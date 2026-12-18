@@ -2,6 +2,7 @@ import type { TGrid } from "./grid";
 import type { TVec } from "./vec";
 
 import { isSolid } from "./grid";
+import { add, length, scale, sub } from "./vec";
 
 
 
@@ -31,15 +32,15 @@ export function resolveCircle(grid: TGrid, position: TVec, radius: number): TVec
       const nearestY = Math.max(tileY * size, Math.min(y, (tileY + 1) * size));
       const dx = x - nearestX;
       const dy = y - nearestY;
-      const distance = Math.hypot(dx, dy);
+      const gap = length({ x: dx, y: dy });
 
-      if (distance >= radius) {
+      if (gap >= radius) {
         continue;
       }
 
-      if (distance > 0) {
-        x += (dx / distance) * (radius - distance);
-        y += (dy / distance) * (radius - distance);
+      if (gap > 0) {
+        x += (dx / gap) * (radius - gap);
+        y += (dy / gap) * (radius - gap);
       }
       else {
         // The center is inside the tile: leave through the closest edge.
@@ -78,19 +79,14 @@ export function resolveCircle(grid: TGrid, position: TVec, radius: number): TVec
  * @returns The corrected position
  */
 export function keepAway(position: TVec, from: TVec, minDistance: number): TVec {
-  const dx = position.x - from.x;
-  const dy = position.y - from.y;
-  const distance = Math.hypot(dx, dy);
+  const offset = sub(position, from);
+  const gap = length(offset);
 
-  if (distance >= minDistance) {
+  if (gap >= minDistance) {
     return position;
   }
 
-  if (distance === 0) {
-    return { x: from.x + minDistance, y: from.y };
-  }
-
-  return { x: from.x + (dx / distance) * minDistance, y: from.y + (dy / distance) * minDistance };
+  return gap === 0 ? { x: from.x + minDistance, y: from.y } : add(from, scale(offset, minDistance / gap));
 }
 
 /**

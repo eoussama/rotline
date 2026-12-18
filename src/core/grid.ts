@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TVec } from "./vec";
 
 import { invariant } from "@eoussama/core";
@@ -44,7 +45,7 @@ export function parseMap(rows: readonly string[], tileSize: number): TParsedMap 
   const width = rows[0]?.length ?? 0;
   const solid: boolean[] = [];
   const enemySpawns: TTile[] = [];
-  let playerSpawn: TTile | undefined;
+  let playerSpawn: TNullable<TTile> = null;
 
   invariant(width > 0 && height > 0, "The map is empty");
 

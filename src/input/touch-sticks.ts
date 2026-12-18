@@ -1,4 +1,6 @@
+import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
+import { isDefined } from "@eoussama/core";
 
 import { length, ZERO } from "../core/vec";
 import { dragToStick } from "./stick";
@@ -16,7 +18,7 @@ const RADIUS = 56;
 class Stick {
   readonly #base: HTMLElement;
   readonly #knob: HTMLElement;
-  #pointer: number | undefined;
+  #pointer: TNullable<number> = null;
   #origin: TVec = ZERO;
   value: TVec = ZERO;
 
@@ -41,7 +43,7 @@ class Stick {
    * @returns Whether it is held
    */
   get held(): boolean {
-    return this.#pointer !== undefined;
+    return isDefined(this.#pointer);
   }
 
   /**
@@ -85,7 +87,7 @@ class Stick {
       return;
     }
 
-    this.#pointer = undefined;
+    this.#pointer = null;
     this.value = ZERO;
     this.#base.classList.remove("stick--held");
   }

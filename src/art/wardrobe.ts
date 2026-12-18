@@ -1,3 +1,4 @@
+import type { TNonEmptyArray, TNullable } from "@eoussama/core";
 import type { TCharacterSkin } from "./skin";
 
 import { Resources, Sheets } from "../resources";
@@ -14,12 +15,12 @@ const SCALE = 0.45;
 /**
  * The survivor's skin.
  */
-let survivor: TCharacterSkin | undefined;
+let survivor: TNullable<TCharacterSkin> = null;
 
 /**
  * The zombie skins.
  */
-let zombies: readonly TCharacterSkin[] | undefined;
+let zombies: TNullable<TNonEmptyArray<TCharacterSkin>> = null;
 
 /**
  * Gets the survivor's skin, shared by every player character.
@@ -37,7 +38,7 @@ export function survivorSkin(): TCharacterSkin {
  *
  * @returns The skins
  */
-export function zombieSkins(): readonly TCharacterSkin[] {
+export function zombieSkins(): TNonEmptyArray<TCharacterSkin> {
   zombies ??= [
     new BakedSkin(Resources.zombieBasic, Sheets.zombieBasic, SCALE),
     new BakedSkin(Resources.zombieChubby, Sheets.zombieChubby, SCALE),

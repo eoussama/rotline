@@ -1,5 +1,7 @@
+import type { TNullable } from "@eoussama/core";
 import type { TGrid } from "./grid";
 import type { TVec } from "./vec";
+import { isDefined } from "@eoussama/core";
 
 import { hitsWall } from "./collision";
 
@@ -26,7 +28,7 @@ export interface TShotResult<T> {
  * @param direction Its unit direction
  * @param distance How far it travels this frame
  * @param maxStep The longest step between checks
- * @param findTarget Returns the target at a position, if any
+ * @param findTarget Returns the target at a position, or `null`
  * @returns Where the shot ended up and what stopped it
  */
 export function traceShot<T>(
@@ -35,7 +37,7 @@ export function traceShot<T>(
   direction: TVec,
   distance: number,
   maxStep: number,
-  findTarget: (position: TVec) => T | undefined,
+  findTarget: (position: TVec) => TNullable<T>,
 ): TShotResult<T> {
   const steps = Math.max(1, Math.ceil(distance / maxStep));
   const step = distance / steps;
@@ -50,7 +52,7 @@ export function traceShot<T>(
 
     const hit = findTarget(position);
 
-    if (hit !== undefined) {
+    if (isDefined(hit)) {
       return { position, hit, blocked: false };
     }
   }

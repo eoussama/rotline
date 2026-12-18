@@ -1,4 +1,6 @@
+import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
+import { isDefined } from "@eoussama/core";
 
 import { dot, length, normalize, sub } from "../core/vec";
 
@@ -18,7 +20,7 @@ import { dot, length, normalize, sub } from "../core/vec";
 export function assistAim(origin: TVec, aim: TVec, targets: Iterable<TVec>, maxAngle: number, maxDistance: number): TVec {
   const direction = normalize(aim);
   const minCos = Math.cos(maxAngle);
-  let best: TVec | undefined;
+  let best: TNullable<TVec> = null;
   let bestCos = minCos;
 
   for (const target of targets) {
@@ -37,5 +39,5 @@ export function assistAim(origin: TVec, aim: TVec, targets: Iterable<TVec>, maxA
     }
   }
 
-  return best ? normalize(best) : direction;
+  return isDefined(best) ? normalize(best) : direction;
 }

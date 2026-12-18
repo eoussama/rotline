@@ -1,9 +1,11 @@
+import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
 
 import { parseMap } from "../src/core/grid";
 import { traceShot } from "../src/core/shot";
+import { distance } from "../src/core/vec";
 
 
 
@@ -25,15 +27,15 @@ describe("traceShot", () => {
    * @returns A finder that returns the index of the target at a position
    */
   function circles(targets: readonly TVec[], radius: number) {
-    return (position: TVec): number | undefined => {
-      const index = targets.findIndex(target => Math.hypot(target.x - position.x, target.y - position.y) <= radius);
+    return (position: TVec): TNullable<number> => {
+      const index = targets.findIndex(target => distance(target, position) <= radius);
 
-      return index === -1 ? undefined : index;
+      return index === -1 ? null : index;
     };
   }
 
   it("flies the full distance through open floor", () => {
-    const result = traceShot(grid, start, right, 100, 6, () => undefined);
+    const result = traceShot(grid, start, right, 100, 6, () => null);
 
     expect(result.position.x).toBeCloseTo(148);
     expect(result.hit).toBeUndefined();
@@ -48,7 +50,7 @@ describe("traceShot", () => {
   });
 
   it("is stopped by walls", () => {
-    const result = traceShot(grid, start, right, 1000, 6, () => undefined);
+    const result = traceShot(grid, start, right, 1000, 6, () => null);
 
     expect(result.blocked).toBe(true);
     expect(result.position.x).toBeGreaterThanOrEqual(11 * 32);

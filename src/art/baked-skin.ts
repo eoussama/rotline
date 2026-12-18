@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { Actor, ImageSource, Sprite } from "excalibur";
 import type { TVec } from "../core/vec";
 import type { TSheetData } from "./sheet";
@@ -37,7 +38,7 @@ export class BakedSkin implements TCharacterSkin {
   readonly #image: ImageSource;
   readonly #sheet: TSheetData;
   readonly #scale: number;
-  #sprites: readonly Sprite[] | undefined;
+  #sprites: TNullable<readonly Sprite[]> = null;
   readonly bodyOffset: TVec;
 
   /**
