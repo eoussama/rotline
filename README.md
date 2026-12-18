@@ -25,8 +25,17 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 | Move   | WASD or arrow keys   | Left stick  | Drag on the left half     |
 | Aim    | Mouse                | Right stick | Drag on the right half    |
 | Shoot  | Left click or Space  | RT or RB    | Push the right stick far  |
+| Reload | R                    | X           | Reload button             |
 | Pause  | Esc or P             | Start       | Pause button              |
-| Retry  | Enter or R           | A           | Try again button          |
+| Retry  | Enter                | A           | Try again button          |
+
+## How to play
+
+Survive rounds of zombies. Each round brings more of them, and tougher ones, with a short break in between.
+
+- **Score:** points for every kill, a combo multiplier that grows with quick kills and resets when you stop, a bonus for clearing a round, and points for every second alive.
+- **Coins:** every kill drops coins; walk near them to collect. Coins will buy weapons and more in a later version.
+- **Ammo:** the pistol holds 12 rounds and carries a reserve. Kills sometimes drop ammo boxes, and always do while you carry less than a magazine.
 
 ### Testing switches
 
@@ -34,10 +43,10 @@ Add these to the page address to test the game, such as `?zombies=200&invincible
 
 | Switch        | Effect                                             |
 | ------------- | -------------------------------------------------- |
-| `zombies=N`   | Keeps `N` zombies alive instead of the default     |
+| `zombies=N`   | Endless mode: no rounds, `N` zombies kept alive     |
 | `invincible`  | The player takes no damage                         |
 
-The `+` and `-` keys also add or remove 25 zombies while playing.
+In endless mode, the `+` and `-` keys add or remove 25 zombies.
 
 ### Art
 
