@@ -27,7 +27,7 @@ import { inWindow } from "../core/level";
 import { tierOf } from "../core/loadout";
 import { seededRandom } from "../core/random";
 import { createRounds, roundPlan, stepRounds } from "../core/rounds";
-import { createScore, multiplier, scoreBoard, scoreKill, scoreRound, tickScore } from "../core/scoring";
+import { createScore, multiplier, scoreBoard, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { useStation } from "../core/stations";
 import { parseTiledMap } from "../core/tiled";
 import { length } from "../core/vec";
@@ -90,8 +90,8 @@ interface TRun {
   seconds: number;
   rounds: TRoundState;
   roundStartedAt: number;
+  /** The score, which is also what everything is bought with */
   score: TScore;
-  coins: number;
   /** The upgrades the bench rolled, while picking one */
   choices: TUpgradeId[];
   /** The choice a gamepad or the arrow keys would pick */
@@ -104,7 +104,7 @@ interface TRun {
 }
 
 /**
- * Creates a fresh run: no score or coins (unless testing `?rich`), and the break before round 1.
+ * Creates a fresh run: no score (unless testing `?rich`), and the break before round 1.
  * The loadout lives in the arsenal, which resets alongside.
  *
  * @returns The run
@@ -115,8 +115,7 @@ function createRun(): TRun {
     seconds: 0,
     rounds: createRounds(SETTINGS.rounds.firstBreak),
     roundStartedAt: -Infinity,
-    score: { ...createScore(), score: DEBUG.rich ? SETTINGS.rich.score : 0 },
-    coins: DEBUG.rich ? SETTINGS.rich.coins : 0,
+    score: DEBUG.rich ? scorePickup(createScore(), SETTINGS.rich.score) : createScore(),
     choices: [],
     highlighted: 0,
     rebuilding: 0,
@@ -345,9 +344,9 @@ export class GameScene extends Scene {
    * @param seconds The frame time
    */
   #interact(engine: Engine, pressed: boolean, held: boolean, seconds: number): void {
-    const { score, coins } = this.#run;
-    const station = this.#stations.update(this.#arsenal.loadout, score.score, coins, this.#player.pos);
-    const barricade = this.#barricades.nearest(this.#player.pos, coins, SETTINGS.stations.range, window => this.#occupied(window));
+    const { score } = this.#run;
+    const station = this.#stations.update(this.#arsenal.loadout, score, this.#player.pos);
+    const barricade = this.#barricades.nearest(this.#player.pos, score, SETTINGS.stations.range, window => this.#occupied(window));
     const inReach: TNullable<TInReach> = isDefined(station) && (!isDefined(barricade) || station.distance <= barricade.distance)
       ? { kind: "station", ...station }
       : barricade;
@@ -376,7 +375,7 @@ export class GameScene extends Scene {
       this.#use(engine, inReach.placed.station);
     }
     else if (inReach.kind === "door" && !isDefined(inReach.offer.blocked)) {
-      this.#run.coins -= inReach.door.cost;
+      this.#run.score = spend(this.#run.score, inReach.door.cost);
       this.#level.open(inReach.door);
     }
   }
@@ -398,14 +397,14 @@ export class GameScene extends Scene {
    * @param station The station
    */
   #use(engine: Engine, station: TStation): void {
-    const used = useStation(station, this.#arsenal.loadout, this.#run.score.score, this.#run.coins);
+    const used = useStation(station, this.#arsenal.loadout, this.#run.score);
 
     if (!isDefined(used)) {
       return;
     }
 
     this.#arsenal.loadout = used.loadout;
-    this.#run.coins = used.coins;
+    this.#run.score = spend(this.#run.score, used.price);
 
     if (used.pick) {
       this.#run.choices = this.#arsenal.rollUpgrades();
@@ -495,7 +494,7 @@ export class GameScene extends Scene {
    */
   #onCollect(kind: TDropKind, amount: number): void {
     if (kind === "coin") {
-      this.#run.coins += amount;
+      this.#run.score = scorePickup(this.#run.score, amount);
     }
     else {
       this.#arsenal.collectAmmo(amount);
@@ -555,7 +554,6 @@ export class GameScene extends Scene {
 
     this.#hud.update({
       health: this.#player.health,
-      coins: this.#run.coins,
       score: this.#run.score.score,
       multiplier: multiplier(this.#run.score, SETTINGS.scoring),
       round: this.#endless ? null : this.#roundNumber,
@@ -597,10 +595,11 @@ export class GameScene extends Scene {
         break;
 
       case "over": {
-        const { score, kills, bestCombo } = this.#run.score;
+        const { earned, kills, bestCombo } = this.#run.score;
         const reached = this.#endless ? "" : `Round ${this.#roundNumber} · `;
 
-        this.#hud.showOverlay("over", `${reached}Score ${points(score)} · Kills ${kills} · Best combo ${bestCombo} · Survived ${clock(this.#run.seconds)}`);
+        // The run is ranked by everything earned, not what was left unspent.
+        this.#hud.showOverlay("over", `${reached}Score ${points(earned)} · Kills ${kills} · Best combo ${bestCombo} · Survived ${clock(this.#run.seconds)}`);
         break;
       }
 

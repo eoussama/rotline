@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TGrid, TParsedMap, TTile } from "./grid";
+import type { TScore } from "./scoring";
 import type { TOffer, TPlacedStation } from "./stations";
 import type { TVec } from "./vec";
 
@@ -277,19 +278,19 @@ export function boardedWindowAhead(level: TLevel, state: TLevelState, tile: TTil
 }
 
 /**
- * Gets what a door offers: opening it, for its cost.
+ * Gets what a door offers: opening it, for its cost in points.
  *
  * @param door The door
- * @param coins The player's coins
+ * @param score The run's score, which pays for it
  * @returns The offer
  */
-export function doorOffer(door: TDoor, coins: number): TOffer {
+export function doorOffer(door: TDoor, score: TScore): TOffer {
   return {
     action: "openDoor",
     label: door.name ? `Open ${door.name}` : "Clear the barricade",
     price: door.cost,
     scoreGate: 0,
-    blocked: coins < door.cost ? "coins" : null,
+    blocked: score.score < door.cost ? "points" : null,
   };
 }
 

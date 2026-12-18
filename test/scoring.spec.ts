@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createScore, multiplier, scoreBoard, scoreKill, scoreRound, tickScore } from "../src/core/scoring";
+import { createScore, multiplier, scoreBoard, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../src/core/scoring";
 
 
 
@@ -83,5 +83,31 @@ describe("scoreBoard", () => {
     const cleared = scoreRound(capped, 1, RULES);
 
     expect(scoreBoard(cleared, RULES).score).toBe(cleared.score + 10);
+  });
+});
+
+describe("the score as currency", () => {
+  it("adds pickups to the score", () => {
+    expect(scorePickup(createScore(), 15)).toMatchObject({ score: 15, earned: 15 });
+  });
+
+  it("spends from the score, but keeps what was earned", () => {
+    const rich = scorePickup(scoreKill(createScore(), RULES), 500);
+    const spent = spend(rich, 300);
+
+    expect(spent.score).toBe(rich.score - 300);
+    expect(spent.earned).toBe(rich.earned);
+  });
+
+  it("counts every kind of gain as earned", () => {
+    const score = tickScore(scoreRound(scoreBoard(scoreKill(createScore(), RULES), RULES), 1, RULES), 2, RULES);
+
+    expect(score.earned).toBe(score.score);
+  });
+});
+
+describe("scoreKill worth", () => {
+  it("pays more for tougher kinds", () => {
+    expect(scoreKill(createScore(), RULES, 4).score).toBe(scoreKill(createScore(), RULES).score * 4);
   });
 });

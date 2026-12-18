@@ -21,10 +21,14 @@ export interface TScoringRules {
 }
 
 /**
- * The score and the combo that multiplies it.
+ * The score and the combo that multiplies it. The score is also the game's only currency:
+ * weapons, ammo, upgrades and doors are paid for with it.
  */
 export interface TScore {
+  /** Points to spend */
   readonly score: number;
+  /** Every point earned this run, spent or not: what stations unlock at and the run is ranked by */
+  readonly earned: number;
   readonly kills: number;
   /** Kills in the current combo */
   readonly combo: number;
@@ -43,7 +47,40 @@ export interface TScore {
  * @returns The score
  */
 export function createScore(): TScore {
-  return { score: 0, kills: 0, combo: 0, comboTimer: 0, bestCombo: 0, survivalCarry: 0, boardPoints: 0 };
+  return { score: 0, earned: 0, kills: 0, combo: 0, comboTimer: 0, bestCombo: 0, survivalCarry: 0, boardPoints: 0 };
+}
+
+/**
+ * Adds points, to both what can be spent and what was earned.
+ *
+ * @param score The score
+ * @param points The points
+ * @returns The new score
+ */
+function gain(score: TScore, points: number): TScore {
+  return { ...score, score: score.score + points, earned: score.earned + points };
+}
+
+/**
+ * Adds points from a pickup, such as coins a zombie dropped.
+ *
+ * @param score The score
+ * @param points The points
+ * @returns The new score
+ */
+export function scorePickup(score: TScore, points: number): TScore {
+  return gain(score, points);
+}
+
+/**
+ * Spends points. What was earned stays, so stations that opened stay open.
+ *
+ * @param score The score
+ * @param points The points to spend, never more than the score
+ * @returns The new score
+ */
+export function spend(score: TScore, points: number): TScore {
+  return { ...score, score: Math.max(score.score - points, 0) };
 }
 
 /**
@@ -62,13 +99,14 @@ export function multiplier(score: TScore, rules: TScoringRules): number {
  *
  * @param score The score
  * @param rules The scoring rules
+ * @param worth Multiplies the kill's points, for tougher kinds of zombie
  * @returns The new score
  */
-export function scoreKill(score: TScore, rules: TScoringRules): TScore {
+export function scoreKill(score: TScore, rules: TScoringRules, worth = 1): TScore {
   const combo = score.combo + 1;
   const extended = { ...score, combo, comboTimer: rules.comboWindow, bestCombo: Math.max(score.bestCombo, combo), kills: score.kills + 1 };
 
-  return { ...extended, score: extended.score + Math.round(rules.killPoints * multiplier(extended, rules)) };
+  return gain(extended, Math.round(rules.killPoints * multiplier(extended, rules) * worth));
 }
 
 /**
@@ -80,7 +118,7 @@ export function scoreKill(score: TScore, rules: TScoringRules): TScore {
  * @returns The new score
  */
 export function scoreRound(score: TScore, round: number, rules: TScoringRules): TScore {
-  return { ...score, score: score.score + round * rules.roundBonus, boardPoints: 0 };
+  return { ...gain(score, round * rules.roundBonus), boardPoints: 0 };
 }
 
 /**
@@ -93,7 +131,7 @@ export function scoreRound(score: TScore, round: number, rules: TScoringRules): 
 export function scoreBoard(score: TScore, rules: TScoringRules): TScore {
   const earned = Math.min(rules.boardPoints, Math.max(rules.boardPointsPerRound - score.boardPoints, 0));
 
-  return { ...score, score: score.score + earned, boardPoints: score.boardPoints + earned };
+  return { ...gain(score, earned), boardPoints: score.boardPoints + earned };
 }
 
 /**
@@ -110,8 +148,7 @@ export function tickScore(score: TScore, seconds: number, rules: TScoringRules):
   const comboTimer = Math.max(0, score.comboTimer - seconds);
 
   return {
-    ...score,
-    score: score.score + whole,
+    ...gain(score, whole),
     survivalCarry: earned - whole,
     comboTimer,
     combo: comboTimer === 0 ? 0 : score.combo,

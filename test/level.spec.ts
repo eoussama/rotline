@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { isSolid } from "../src/core/grid";
 import { activeSpawns, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, inWindow, moverGrid, nearestCovering, openDoor, windowOffer } from "../src/core/level";
+import { createScore } from "../src/core/scoring";
 import { footprintTiles, parseTiledMap, TILED } from "../src/core/tiled";
 
 
@@ -251,8 +252,8 @@ describe("door and window offers", () => {
   const state = createLevelState(level);
 
   it("sells a door for its cost", () => {
-    expect(doorOffer(level.doors[0]!, 1000)).toMatchObject({ action: "openDoor", label: "Open the yard", price: 750, blocked: null });
-    expect(doorOffer(level.doors[0]!, 100).blocked).toBe("coins");
+    expect(doorOffer(level.doors[0]!, { ...createScore(), score: 1000 })).toMatchObject({ action: "openDoor", label: "Open the yard", price: 750, blocked: null });
+    expect(doorOffer(level.doors[0]!, { ...createScore(), score: 100 }).blocked).toBe("points");
   });
 
   it("offers to rebuild a window only while boards are missing, by holding", () => {

@@ -13,7 +13,7 @@ export interface TDebugSwitches {
   readonly zombies: TNullable<number>;
   /** Whether the player ignores damage */
   readonly invincible: boolean;
-  /** Whether runs start with plenty of coins and enough score to open every station */
+  /** Whether runs start with plenty of points: enough to open every station and buy everything */
   readonly rich: boolean;
 }
 

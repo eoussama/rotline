@@ -169,23 +169,6 @@
   cursor: pointer;
 }
 
-.hud__coins {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #ffd24a;
-  font-size: 18px;
-}
-
-.hud__coins::before {
-  content: "";
-  width: 14px;
-  height: 14px;
-  border: 2px solid #b8860b;
-  border-radius: 50%;
-  background: radial-gradient(circle at 65% 35%, #fff4c2 0 18%, #ffd24a 22%);
-}
-
 .hud__center {
   position: absolute;
   top: max(8px, env(safe-area-inset-top));
@@ -202,10 +185,22 @@
   text-transform: uppercase;
 }
 
+/* The score is the money: it carries the coin. */
 .hud__score {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: clamp(20px, 3.4vw, 28px);
   font-variant-numeric: tabular-nums;
+}
+
+.hud__score::before {
+  content: "";
+  width: 0.7em;
+  height: 0.7em;
+  border: 2px solid #b8860b;
+  border-radius: 50%;
+  background: radial-gradient(circle at 65% 35%, #fff4c2 0 18%, #ffd24a 22%);
 }
 
 .hud__multiplier {

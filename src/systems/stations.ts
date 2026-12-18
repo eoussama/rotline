@@ -3,6 +3,7 @@ import type { Scene } from "excalibur";
 import type { TGrid } from "../core/grid";
 import type { TLevel } from "../core/level";
 import type { TLoadout } from "../core/loadout";
+import type { TScore } from "../core/scoring";
 import type { TOffer, TPlacedStation } from "../core/stations";
 import type { TVec } from "../core/vec";
 
@@ -58,18 +59,17 @@ export class Stations {
    * Updates every plaque and finds the station in reach.
    *
    * @param loadout What the player carries
-   * @param score The run's score
-   * @param coins The player's coins
+   * @param score The run's score, which opens stations and pays for them
    * @param feet Where the player stands
    * @returns The station in reach and its offer, or `null`
    */
-  update(loadout: TLoadout, score: number, coins: number, feet: TVec): TNullable<TStationInReach> {
+  update(loadout: TLoadout, score: TScore, feet: TVec): TNullable<TStationInReach> {
     for (const [placed, view] of this.#views) {
-      view.show(stationOffer(placed.station, loadout, score, coins));
+      view.show(stationOffer(placed.station, loadout, score));
     }
 
     const placed = nearestStation(this.#placed, this.#grid, feet, SETTINGS.stations.range);
 
-    return placed ? { placed, offer: stationOffer(placed.station, loadout, score, coins), distance: distance(tileCenter(this.#grid, placed.tile), feet) } : null;
+    return placed ? { placed, offer: stationOffer(placed.station, loadout, score), distance: distance(tileCenter(this.#grid, placed.tile), feet) } : null;
   }
 }

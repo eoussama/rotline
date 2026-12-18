@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TGrid, TTile } from "./grid";
 import type { TLoadout } from "./loadout";
+import type { TScore } from "./scoring";
 import type { TVec } from "./vec";
 
 import { isDefined } from "@eoussama/core";
@@ -39,7 +40,7 @@ export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "openD
 /**
  * Why a station can't be used right now.
  */
-export type TBlockReason = "locked" | "coins" | "owned" | "full" | "maxed" | "occupied";
+export type TBlockReason = "locked" | "points" | "owned" | "full" | "maxed" | "occupied";
 
 /**
  * What a station, door or window offers the player right now.
@@ -58,20 +59,20 @@ export interface TOffer {
 }
 
 /**
- * Builds an offer, blocking it on score first, then coins, unless already blocked.
+ * Builds an offer, blocking it while the points earned this run are short of its gate, then while
+ * the points to spend are short of its price, unless already blocked.
  *
  * @param offer The offer's action, label, price and score gate
  * @param score The run's score
- * @param coins The player's coins
  * @param blocked A reason it is already blocked, such as already owning it
  * @returns The offer
  */
-function offer(offer: Omit<TOffer, "blocked">, score: number, coins: number, blocked: TNullable<TBlockReason> = null): TOffer {
-  if (score < offer.scoreGate) {
+function offer(offer: Omit<TOffer, "blocked">, score: TScore, blocked: TNullable<TBlockReason> = null): TOffer {
+  if (score.earned < offer.scoreGate) {
     return { ...offer, blocked: "locked" };
   }
 
-  return { ...offer, blocked: blocked ?? (coins < offer.price ? "coins" : null) };
+  return { ...offer, blocked: blocked ?? (score.score < offer.price ? "points" : null) };
 }
 
 /**
@@ -80,11 +81,10 @@ function offer(offer: Omit<TOffer, "blocked">, score: number, coins: number, blo
  *
  * @param station The station
  * @param loadout What the player carries
- * @param score The run's score, which opens stations
- * @param coins The player's coins
+ * @param score The run's score: what was earned opens stations, and what's left pays for them
  * @returns The offer
  */
-export function stationOffer(station: TStation, loadout: TLoadout, score: number, coins: number): TOffer {
+export function stationOffer(station: TStation, loadout: TLoadout, score: TScore): TOffer {
   switch (station.kind) {
     case "gun": {
       const gun = GUNS[station.gun];
@@ -93,26 +93,26 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: number
         // With every slot taken, the new gun replaces the one in hand.
         const label = loadout.guns.length >= GUN_SLOTS ? `Swap ${GUNS[activeGun(loadout).id].name} for ${gun.name}` : `Buy ${gun.name}`;
 
-        return offer({ action: "buyGun", label, price: gun.price, scoreGate: gun.scoreGate }, score, coins);
+        return offer({ action: "buyGun", label, price: gun.price, scoreGate: gun.scoreGate }, score);
       }
 
       const carried = loadout.guns.find(owned => owned.id === station.gun);
       const full = carried && carried.ammo.reserve >= gunStats(carried.id, carried.upgrades).maxReserve && carried.ammo.magazine === carried.ammo.magazineSize;
 
-      return offer({ action: "refill", label: `Refill ${gun.name} ammo`, price: gun.ammoPrice, scoreGate: gun.scoreGate }, score, coins, full ? "full" : null);
+      return offer({ action: "refill", label: `Refill ${gun.name} ammo`, price: gun.ammoPrice, scoreGate: gun.scoreGate }, score, full ? "full" : null);
     }
 
     case "melee": {
       const melee = MELEE[station.melee];
 
-      return offer({ action: "buyMelee", label: `Buy ${melee.name}`, price: melee.price, scoreGate: melee.scoreGate }, score, coins, loadout.melee === station.melee ? "owned" : null);
+      return offer({ action: "buyMelee", label: `Buy ${melee.name}`, price: melee.price, scoreGate: melee.scoreGate }, score, loadout.melee === station.melee ? "owned" : null);
     }
 
     case "bench": {
       const gun = activeGun(loadout);
       const tier = tierOf(gun);
 
-      return offer({ action: "upgrade", label: `Upgrade ${GUNS[gun.id].name}`, price: upgradePrice(tier), scoreGate: 0 }, score, coins, tier >= MAX_TIER ? "maxed" : null);
+      return offer({ action: "upgrade", label: `Upgrade ${GUNS[gun.id].name}`, price: upgradePrice(tier), scoreGate: 0 }, score, tier >= MAX_TIER ? "maxed" : null);
     }
   }
 }
@@ -122,38 +122,36 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: number
  */
 export interface TStationUse {
   readonly loadout: TLoadout;
-  readonly coins: number;
+  /** The points it cost */
+  readonly price: number;
   /** Whether the upgrade picker opens: the bench is paid for up front, then one upgrade is picked */
   readonly pick: boolean;
 }
 
 /**
- * Uses a station: pays for its offer and applies it.
+ * Uses a station: applies its offer, and tells what it costs.
  *
  * @param station The station
  * @param loadout What the player carries
  * @param score The run's score
- * @param coins The player's coins
  * @returns What changed, or `null` when the offer is blocked
  */
-export function useStation(station: TStation, loadout: TLoadout, score: number, coins: number): TNullable<TStationUse> {
-  const { price, blocked } = stationOffer(station, loadout, score, coins);
+export function useStation(station: TStation, loadout: TLoadout, score: TScore): TNullable<TStationUse> {
+  const { price, blocked } = stationOffer(station, loadout, score);
 
   if (isDefined(blocked)) {
     return null;
   }
 
-  const paid = coins - price;
-
   switch (station.kind) {
     case "gun":
-      return { loadout: owns(loadout, station.gun) ? refillGun(loadout, station.gun) : takeGun(loadout, station.gun), coins: paid, pick: false };
+      return { loadout: owns(loadout, station.gun) ? refillGun(loadout, station.gun) : takeGun(loadout, station.gun), price, pick: false };
 
     case "melee":
-      return { loadout: { ...loadout, melee: station.melee }, coins: paid, pick: false };
+      return { loadout: { ...loadout, melee: station.melee }, price, pick: false };
 
     case "bench":
-      return { loadout, coins: paid, pick: true };
+      return { loadout, price, pick: true };
   }
 }
 

@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TiledResource } from "@excaliburjs/plugin-tiled";
 import type { Scene } from "excalibur";
 import type { TDoor, TWindow } from "../core/level";
+import type { TScore } from "../core/scoring";
 import type { TOffer } from "../core/stations";
 import type { TVec } from "../core/vec";
 import type { Level } from "./level";
@@ -80,12 +81,12 @@ export class Barricades {
    * Finds the closed door or damaged window closest to the player, within reach.
    *
    * @param feet Where the player stands
-   * @param coins The player's coins
+   * @param score The run's score, which pays for doors
    * @param range How far the player can reach
    * @param occupied Whether a zombie stands in a window's gap, which holds off rebuilding it
    * @returns The door or window and its offer, or `null`
    */
-  nearest(feet: TVec, coins: number, range: number, occupied: (window: TWindow) => boolean): TNullable<TBarricadeInReach> {
+  nearest(feet: TVec, score: TScore, range: number, occupied: (window: TWindow) => boolean): TNullable<TBarricadeInReach> {
     const { data, state } = this.#level;
     const distanceTo = (tile: { x: number; y: number }): number => distance(tileCenter(data.grid, tile), feet);
     const door = nearestCovering(data.doors.filter(candidate => !state.open.has(candidate.id)), distanceTo, range);
@@ -97,6 +98,6 @@ export class Barricades {
       return offer ? { kind: "window", window: window.item, offer, distance: window.distance } : null;
     }
 
-    return door ? { kind: "door", door: door.item, offer: doorOffer(door.item, coins), distance: door.distance } : null;
+    return door ? { kind: "door", door: door.item, offer: doorOffer(door.item, score), distance: door.distance } : null;
   }
 }

@@ -1,3 +1,5 @@
+import type { TScore } from "../src/core/scoring";
+
 import { describe, expect, it } from "vitest";
 
 import { GUNS, MAX_TIER, MELEE, upgradePrice } from "../src/content/weapons";
@@ -5,6 +7,7 @@ import { fire } from "../src/core/ammo";
 import { isSolid, parseMap, tileCenter } from "../src/core/grid";
 import { activeGun, createLoadout, refillGun, takeGun, tierOf, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { inSwing } from "../src/core/melee";
+import { createScore } from "../src/core/scoring";
 import { nearestStation, stationOffer, useStation } from "../src/core/stations";
 import { SETTINGS } from "../src/settings";
 import { TEST_ROOM } from "./fixtures/test-room";
@@ -13,35 +16,51 @@ import { TEST_ROOM } from "./fixtures/test-room";
 
 const RICH = 100_000;
 
+/**
+ * Builds a score with points earned this run and points left to spend.
+ *
+ * @param earned Every point earned, which opens stations
+ * @param balance The points to spend
+ * @returns The score
+ */
+function wallet(earned: number, balance: number): TScore {
+  return { ...createScore(), earned, score: balance };
+}
+
 describe("stationOffer", () => {
   it("sells a gun not carried, once the score opens the station", () => {
-    expect(stationOffer({ kind: "gun", gun: "smg" }, createLoadout(), RICH, RICH)).toMatchObject({ action: "buyGun", price: GUNS.smg.price, blocked: null });
-    expect(stationOffer({ kind: "gun", gun: "smg" }, createLoadout(), 0, RICH).blocked).toBe("locked");
+    expect(stationOffer({ kind: "gun", gun: "smg" }, createLoadout(), wallet(RICH, RICH))).toMatchObject({ action: "buyGun", price: GUNS.smg.price, blocked: null });
+    expect(stationOffer({ kind: "gun", gun: "smg" }, createLoadout(), wallet(0, RICH)).blocked).toBe("locked");
   });
 
-  it("asks for more coins when the player can't afford it", () => {
-    expect(stationOffer({ kind: "gun", gun: "smg" }, createLoadout(), RICH, 10).blocked).toBe("coins");
+  it("stays open after spending: it opens on points earned, not points left", () => {
+    expect(stationOffer({ kind: "gun", gun: "smg" }, createLoadout(), wallet(RICH, GUNS.smg.price)).blocked).toBeNull();
+    expect(stationOffer({ kind: "gun", gun: "smg" }, createLoadout(), wallet(GUNS.smg.scoreGate - 1, RICH)).blocked).toBe("locked");
+  });
+
+  it("asks for more points when the player can't afford it", () => {
+    expect(stationOffer({ kind: "gun", gun: "smg" }, createLoadout(), wallet(RICH, 10)).blocked).toBe("points");
   });
 
   it("refills a carried gun, unless it is already full", () => {
     const full = refillGun(takeGun(createLoadout(), "smg"), "smg");
 
-    expect(stationOffer({ kind: "gun", gun: "smg" }, full, RICH, RICH)).toMatchObject({ action: "refill", blocked: "full" });
+    expect(stationOffer({ kind: "gun", gun: "smg" }, full, wallet(RICH, RICH))).toMatchObject({ action: "refill", blocked: "full" });
 
     const spent = updateActiveGun(full, gun => ({ ...gun, ammo: fire(gun.ammo).ammo }));
 
-    expect(stationOffer({ kind: "gun", gun: "smg" }, spent, RICH, RICH)).toMatchObject({ action: "refill", price: GUNS.smg.ammoPrice, blocked: null });
+    expect(stationOffer({ kind: "gun", gun: "smg" }, spent, wallet(RICH, RICH))).toMatchObject({ action: "refill", price: GUNS.smg.ammoPrice, blocked: null });
   });
 
   it("sells a different melee weapon, but not the one carried", () => {
-    expect(stationOffer({ kind: "melee", melee: "bat" }, createLoadout(), RICH, RICH)).toMatchObject({ action: "buyMelee", price: MELEE.bat.price, blocked: null });
-    expect(stationOffer({ kind: "melee", melee: "knife" }, createLoadout(), RICH, RICH).blocked).toBe("owned");
+    expect(stationOffer({ kind: "melee", melee: "bat" }, createLoadout(), wallet(RICH, RICH))).toMatchObject({ action: "buyMelee", price: MELEE.bat.price, blocked: null });
+    expect(stationOffer({ kind: "melee", melee: "knife" }, createLoadout(), wallet(RICH, RICH)).blocked).toBe("owned");
   });
 
   it("prices the bench by the gun in hand's tier, and stops at the top tier", () => {
     const once = upgradeActiveGun(createLoadout(), "damage");
 
-    expect(stationOffer({ kind: "bench" }, once, 0, RICH)).toMatchObject({ action: "upgrade", price: upgradePrice(1), blocked: null });
+    expect(stationOffer({ kind: "bench" }, once, wallet(0, RICH))).toMatchObject({ action: "upgrade", price: upgradePrice(1), blocked: null });
 
     let maxed = createLoadout();
 
@@ -49,7 +68,7 @@ describe("stationOffer", () => {
       maxed = upgradeActiveGun(maxed, "damage");
     }
 
-    expect(stationOffer({ kind: "bench" }, maxed, 0, RICH).blocked).toBe("maxed");
+    expect(stationOffer({ kind: "bench" }, maxed, wallet(0, RICH)).blocked).toBe("maxed");
   });
 });
 
@@ -57,39 +76,39 @@ describe("stationOffer with both gun slots taken", () => {
   it("says which gun the new one replaces", () => {
     const full = takeGun(createLoadout(), "smg");
 
-    expect(stationOffer({ kind: "gun", gun: "shotgun" }, full, RICH, RICH).label).toBe("Swap SMG for Shotgun");
+    expect(stationOffer({ kind: "gun", gun: "shotgun" }, full, wallet(RICH, RICH)).label).toBe("Swap SMG for Shotgun");
   });
 });
 
 describe("useStation", () => {
   it("buys a gun into hand and takes its price", () => {
-    const used = useStation({ kind: "gun", gun: "smg" }, createLoadout(), RICH, 1000);
+    const used = useStation({ kind: "gun", gun: "smg" }, createLoadout(), wallet(RICH, 1000));
 
     expect(used && activeGun(used.loadout).id).toBe("smg");
-    expect(used).toMatchObject({ coins: 1000 - GUNS.smg.price, pick: false });
+    expect(used).toMatchObject({ price: GUNS.smg.price, pick: false });
   });
 
   it("refills a carried gun", () => {
     const spent = updateActiveGun(createLoadout(), gun => ({ ...gun, ammo: { ...gun.ammo, reserve: 0 } }));
-    const used = useStation({ kind: "gun", gun: "pistol" }, spent, RICH, RICH);
+    const used = useStation({ kind: "gun", gun: "pistol" }, spent, wallet(RICH, RICH));
 
     expect(used && activeGun(used.loadout).ammo.reserve).toBe(GUNS.pistol.maxReserve);
   });
 
   it("swaps the melee weapon", () => {
-    expect(useStation({ kind: "melee", melee: "axe" }, createLoadout(), RICH, RICH)?.loadout.melee).toBe("axe");
+    expect(useStation({ kind: "melee", melee: "axe" }, createLoadout(), wallet(RICH, RICH))?.loadout.melee).toBe("axe");
   });
 
   it("takes the bench's price up front and opens the picker, leaving the gun for the pick", () => {
-    const used = useStation({ kind: "bench" }, createLoadout(), 0, 600);
+    const used = useStation({ kind: "bench" }, createLoadout(), wallet(0, 600));
 
-    expect(used).toMatchObject({ coins: 600 - upgradePrice(0), pick: true });
+    expect(used).toMatchObject({ price: upgradePrice(0), pick: true });
     expect(used && tierOf(activeGun(used.loadout))).toBe(0);
   });
 
   it("does nothing when the offer is blocked", () => {
-    expect(useStation({ kind: "gun", gun: "rifle" }, createLoadout(), 0, RICH)).toBeNull();
-    expect(useStation({ kind: "bench" }, createLoadout(), 0, 10)).toBeNull();
+    expect(useStation({ kind: "gun", gun: "rifle" }, createLoadout(), wallet(0, RICH))).toBeNull();
+    expect(useStation({ kind: "bench" }, createLoadout(), wallet(0, 10))).toBeNull();
   });
 });
 

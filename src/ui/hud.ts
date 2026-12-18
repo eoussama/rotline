@@ -45,7 +45,7 @@ const HOLD_KEYS: Readonly<Record<TDevice, string>> = {
  */
 const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
   locked: offer => `Opens at ${points(offer.scoreGate)} score`,
-  coins: offer => `Needs ${points(offer.price)} coins`,
+  points: offer => `Needs ${points(offer.price)} points`,
   owned: () => "Already yours",
   full: () => "Ammo full",
   maxed: () => "Fully upgraded",
@@ -96,7 +96,6 @@ export interface TPicker {
  */
 export interface THudState {
   readonly health: THealth;
-  readonly coins: number;
   readonly score: number;
   readonly multiplier: number;
   /** The round number, or `null` in the endless testing mode */
@@ -217,7 +216,7 @@ function setIcon(target: HTMLImageElement, weapon: TNullable<TGunId | TMeleeId>)
 }
 
 /**
- * The heads-up display, drawn in HTML over the game canvas: health and coins, round and score,
+ * The heads-up display, drawn in HTML over the game canvas: health, round and score (the points to spend),
  * the weapons and their ammo, station prompts, round banners, the controls for the active device,
  * touch buttons, the upgrade picker, and the pause and game-over overlays.
  */
@@ -225,7 +224,6 @@ export class Hud {
   readonly root: HTMLElement;
   readonly sticks: HTMLElement;
   readonly #healthFill: HTMLElement;
-  readonly #coins: HTMLElement;
   readonly #round: HTMLElement;
   readonly #score: HTMLElement;
   readonly #multiplier: HTMLElement;
@@ -272,8 +270,7 @@ export class Hud {
 
     this.#healthFill = element("div", "hud__health-fill");
     health.append(this.#healthFill);
-    this.#coins = element("div", "hud__coins");
-    left.append(health, this.#coins);
+    left.append(health);
 
     const center = element("div", "hud__center");
 
@@ -381,7 +378,6 @@ export class Hud {
 
     this.#healthFill.style.width = `${healthShare * 100}%`;
     this.#healthFill.classList.toggle("hud__health-fill--low", healthShare < 0.35);
-    setText(this.#coins, points(state.coins));
     setText(this.#round, isDefined(state.round) ? `Round ${state.round}` : "Endless");
     setText(this.#score, points(state.score));
     setText(this.#multiplier, state.multiplier > 1 ? `×${state.multiplier.toFixed(1)}` : "");
@@ -490,7 +486,7 @@ export class Hud {
     }
 
     const key = (offer.hold ? HOLD_KEYS : USE_KEYS)[device];
-    const price = offer.price > 0 ? ` · ${points(offer.price)} coins` : "";
+    const price = offer.price > 0 ? ` · ${points(offer.price)} points` : "";
     const text = isDefined(offer.blocked) ? `${offer.label} · ${BLOCKED[offer.blocked](offer)}` : `${key} · ${offer.label}${price}`;
 
     setText(this.#prompt, text);

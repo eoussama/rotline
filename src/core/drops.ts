@@ -13,9 +13,9 @@ export type TDropKind = "coin" | "ammo";
  * How kills drop pickups.
  */
 export interface TDropRules {
-  /** Coins in a coin drop at round 1 */
+  /** Points in a coin drop at round 1 */
   readonly coinValue: number;
-  /** Extra coins per coin drop for each round after the first */
+  /** Extra points per coin drop for each round after the first */
   readonly coinValuePerRound: number;
   /** The chance a kill also drops ammo, from 0 to 1 */
   readonly ammoChance: number;
@@ -26,12 +26,12 @@ export interface TDropRules {
  */
 export interface TDrop {
   readonly kind: TDropKind;
-  /** Coins for a coin drop, magazines for an ammo drop */
+  /** Points for a coin drop, magazines for an ammo drop */
   readonly amount: number;
 }
 
 /**
- * Rolls what a kill drops: always coins, sometimes a magazine of ammo too. While the player is
+ * Rolls what a kill drops: always coins, worth points, sometimes a magazine of ammo too. While the player is
  * low on ammo, every kill drops ammo, so a run can't dead-end with an empty gun.
  *
  * @param round The current round

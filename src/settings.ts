@@ -40,8 +40,7 @@ export const SETTINGS = {
   },
   /** What a run starts with under the `?rich` testing switch */
   rich: {
-    coins: 50_000,
-    score: 5000,
+    score: 50_000,
   },
   windows: {
     /** Seconds a zombie takes to tear one board off */
