@@ -56,14 +56,16 @@ const SIGHT_STEP = 8;
 const STALLED = 0.5;
 
 /**
- * Called when a zombie dies. It's already gone from the horde, but its state is intact.
+ * What the horde reports as it fights.
  */
-export type TKillListener = (zombie: Zombie) => void;
-
-/**
- * Called when a boss slams the ground.
- */
-export type TSlamListener = (position: TVec) => void;
+export interface THordeListeners {
+  /** A zombie took damage: how much it lost, and whether it died */
+  readonly hit: (zombie: Zombie, dealt: number, killed: boolean) => void;
+  /** A zombie died. It's already gone from the horde, but its state is intact */
+  readonly kill: (zombie: Zombie) => void;
+  /** A boss slammed the ground */
+  readonly slam: (position: TVec) => void;
+}
 
 /**
  * Spawns zombies of every kind at the level's active spawns, walks them to the player along a
@@ -77,8 +79,7 @@ export class Horde {
   readonly #level: Level;
   readonly #pools = new Map<TZombieKind, ActorPool<Zombie>>();
   readonly #hash = new SpatialHash<Zombie>(SETTINGS.tileSize);
-  readonly #onKill: TKillListener;
-  readonly #onSlam: TSlamListener;
+  readonly #on: THordeListeners;
   #field: TNullable<TFlowField> = null;
   /** The level version the field was built for */
   #fieldVersion = -1;
@@ -89,14 +90,12 @@ export class Horde {
    *
    * @param scene The scene zombies are added to
    * @param level The level, whose grids route and stop zombies and whose spawns they come from
-   * @param onKill Called when a zombie dies
-   * @param onSlam Called when a boss slams the ground
+   * @param on What to call as the horde fights
    */
-  constructor(scene: Scene, level: Level, onKill: TKillListener, onSlam: TSlamListener) {
+  constructor(scene: Scene, level: Level, on: THordeListeners) {
     this.#scene = scene;
     this.#level = level;
-    this.#onKill = onKill;
-    this.#onSlam = onSlam;
+    this.#on = on;
   }
 
   /**
@@ -213,15 +212,21 @@ export class Horde {
     // Instakill fells anything but the boss in one hit.
     const dealt = this.instakill && zombie.kind !== "boss" ? zombie.health : amount;
 
+    const before = zombie.health;
+
     zombie.health = afterHit(zombie.health, isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, dealt) : dealt);
 
-    if (zombie.health > 0) {
+    const killed = zombie.health <= 0;
+
+    this.#on.hit(zombie, before - zombie.health, killed);
+
+    if (!killed) {
       return false;
     }
 
     this.#pool(zombie.kind).release(zombie);
     this.#gather();
-    this.#onKill(zombie);
+    this.#on.kill(zombie);
 
     return true;
   }
@@ -334,7 +339,7 @@ export class Horde {
     zombie.powers = step.state;
 
     if (step.slams) {
-      this.#onSlam(zombie.pos.clone());
+      this.#on.slam(zombie.pos.clone());
     }
 
     const { phase, move, direction } = zombie.powers;

@@ -61,4 +61,8 @@ describe("assistAim", () => {
     expect(assistAim(origin, { x: 1, y: 0 }, [{ x: 0, y: 100 }], 0.3, 400)).toEqual({ x: 1, y: 0 });
     expect(assistAim(origin, { x: 1, y: 0 }, [{ x: 900, y: 0 }], 0.3, 400)).toEqual({ x: 1, y: 0 });
   });
+
+  it("leaves the aim alone when turned off with no cone", () => {
+    expect(assistAim(origin, { x: 1, y: 0 }, [{ x: 100, y: 1 }], 0, 400)).toEqual({ x: 1, y: 0 });
+  });
 });

@@ -110,16 +110,21 @@ export const Maps = {
 } as const;
 
 /**
- * Creates the loader for every image and map, shown until the player presses play.
+ * Creates the loader for every image and map. It goes straight to the title screen when done:
+ * the title's Play button is the gesture browsers want before sound starts.
  *
  * @returns The loader
  */
 export function createLoader(): Loader {
-  return new Loader([
+  const loader = new Loader([
     Resources.survivorBody,
     ...Object.values(Resources.creatures),
     ...Object.values(Resources.weaponLayers),
     ...Object.values(Resources.icons),
     ...Object.values(Maps),
   ]);
+
+  loader.suppressPlayButton = true;
+
+  return loader;
 }

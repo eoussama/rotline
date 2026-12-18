@@ -1,5 +1,5 @@
 import type { Player } from "../actors/characters/player";
-import type { TUpgradeId } from "../content/weapons";
+import type { TGunId, TUpgradeId } from "../content/weapons";
 import type { TLoadout, TOwnedGun } from "../core/loadout";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
@@ -8,7 +8,7 @@ import type { Horde } from "./horde";
 
 import { bulletColor } from "../art/tiers";
 import { MELEE } from "../content/weapons";
-import { fire, startReload, tickAmmo } from "../core/ammo";
+import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
 import { activeGun, collectAmmo, createLoadout, gunStats, rollUpgrades, swapGun, tierOf, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { spreadShot, stepTrigger } from "../core/shot";
@@ -32,6 +32,20 @@ export interface TArsenalInput {
 }
 
 /**
+ * What the arsenal reports as the player fights, for sound and screen shake.
+ */
+export interface TArsenalListeners {
+  /** A gun fired: which, and one pellet's damage and the pellets per shot */
+  readonly shot: (gun: TGunId, damage: number, pellets: number) => void;
+  /** The trigger was pulled on a gun with no ammo left at all */
+  readonly dry: () => void;
+  /** A reload started */
+  readonly reload: () => void;
+  /** The melee weapon swung */
+  readonly swing: () => void;
+}
+
+/**
  * The player's weapons in play: the loadout, the trigger and the melee swing. It fires the gun in
  * hand through the bullet system and swings the melee weapon into the horde.
  */
@@ -41,6 +55,7 @@ export class Arsenal {
   readonly #bullets: Bullets;
   readonly #horde: Horde;
   readonly #random: TRandom;
+  readonly #on: TArsenalListeners;
   #loadout: TLoadout = createLoadout();
   #fireCooldown = 0;
   #meleeCooldown = 0;
@@ -51,11 +66,13 @@ export class Arsenal {
    * @param bullets The bullet system guns fire into
    * @param horde The horde melee swings hit
    * @param random The random generator for spread and upgrade rolls
+   * @param on What to call as the player fights
    */
-  constructor(bullets: Bullets, horde: Horde, random: TRandom) {
+  constructor(bullets: Bullets, horde: Horde, random: TRandom, on: TArsenalListeners) {
     this.#bullets = bullets;
     this.#horde = horde;
     this.#random = random;
+    this.#on = on;
   }
 
   /**
@@ -150,6 +167,8 @@ export class Arsenal {
       ammo = startReload(ammo);
     }
 
+    const wasReloading = ammo.reloading > 0;
+
     // No shooting mid-swing: the gun is put away while the melee weapon is out.
     this.#fireCooldown = stepTrigger(this.#fireCooldown, input.trigger && !player.swinging, stats.fireInterval, seconds, () => {
       const shot = fire(ammo);
@@ -163,10 +182,20 @@ export class Arsenal {
         for (const direction of spreadShot(aim, stats.pellets, stats.spread, this.#random)) {
           this.#bullets.fire(muzzle, direction, bullet);
         }
+
+        this.#on.shot(gun.id, stats.damage, stats.pellets);
+      }
+      else if (isDry(ammo)) {
+        this.#on.dry();
       }
 
       return shot.fired;
     });
+
+    // A reload started this frame, by hand or by emptying the magazine.
+    if (!wasReloading && ammo.reloading > 0) {
+      this.#on.reload();
+    }
 
     this.#loadout = updateActiveGun(this.#loadout, held => ({ ...held, ammo }));
     player.equip({ gun: gun.id, tier, melee: this.#loadout.melee });
@@ -184,6 +213,7 @@ export class Arsenal {
 
     player.swing(melee.id);
     this.#meleeCooldown = melee.cooldown;
+    this.#on.swing();
 
     for (const zombie of this.#horde.bodiesWithin(origin, melee.reach)) {
       if (inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc)) {

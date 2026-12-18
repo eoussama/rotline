@@ -8,6 +8,7 @@ import { isDefined } from "@eoussama/core";
 
 import { MAX_TIER } from "../content/weapons";
 import { IconUrls } from "../resources";
+import { button, element, setText } from "./dom";
 
 import "./hud.css";
 
@@ -58,7 +59,6 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
  * What the overlay says for each screen it covers.
  */
 const OVERLAYS = {
-  paused: { title: "Paused", action: "Resume" },
   over: { title: "You died", action: "Try again" },
 } as const;
 
@@ -121,6 +121,8 @@ export interface THudState {
   /** What the station in reach offers, or `null` */
   readonly prompt: TNullable<TOffer>;
   readonly banner: TNullable<TBanner>;
+  /** A combo being called out, such as "Rampage" */
+  readonly call: TNullable<string>;
   /** The boss's health, while one is alive */
   readonly boss: TNullable<TBossBar>;
   /** The perks bought this run */
@@ -152,54 +154,6 @@ export function clock(seconds: number): string {
  */
 export function points(value: number): string {
   return Math.floor(value).toLocaleString("en-US");
-}
-
-/**
- * Creates an element with a class name.
- *
- * @param tag The tag name
- * @param className The class name
- * @returns The element
- */
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
-  const created = document.createElement(tag);
-
-  created.className = className;
-
-  return created;
-}
-
-/**
- * Creates a HUD button that drops focus after a click, so Space (fire) can't press it again.
- *
- * @param className The class name
- * @param label The accessible name
- * @param onPress Called when pressed
- * @returns The button
- */
-function button(className: string, label: string, onPress: () => void): HTMLButtonElement {
-  const created = element("button", className);
-
-  created.type = "button";
-  created.setAttribute("aria-label", label);
-  created.addEventListener("click", () => {
-    created.blur();
-    onPress();
-  });
-
-  return created;
-}
-
-/**
- * Sets an element's text only when it changes, to avoid needless page work every frame.
- *
- * @param target The element
- * @param text The text
- */
-function setText(target: HTMLElement, text: string): void {
-  if (target.textContent !== text) {
-    target.textContent = text;
-  }
 }
 
 /**
@@ -287,6 +241,7 @@ export class Hud {
   readonly #banner: HTMLElement;
   readonly #bannerTitle: HTMLElement;
   readonly #bannerSubtitle: HTMLElement;
+  readonly #call: HTMLElement;
   readonly #stats: HTMLElement;
   readonly #hint: HTMLElement;
   readonly #picker: HTMLElement;
@@ -373,6 +328,8 @@ export class Hud {
     this.#bannerTitle = element("div", "hud__banner-title");
     this.#bannerSubtitle = element("div", "hud__banner-subtitle");
     this.#banner.append(this.#bannerTitle, this.#bannerSubtitle);
+    this.#call = element("div", "hud__call");
+    this.#call.hidden = true;
 
     this.#stats = element("div", "hud__stats");
     this.#hint = element("div", "hud__hint");
@@ -410,11 +367,21 @@ export class Hud {
       button("hud__touch hud__touch--melee", "Swing melee weapon", () => onAction("melee")),
       this.#prompt,
       this.#banner,
+      this.#call,
       this.#hint,
       this.#picker,
       this.#overlay,
     );
     container.append(this.root);
+  }
+
+  /**
+   * Shows or hides the whole HUD, such as behind the title screen.
+   *
+   * @param visible Whether it shows
+   */
+  show(visible: boolean): void {
+    this.root.classList.toggle("hud--hidden", !visible);
   }
 
   /**
@@ -463,6 +430,7 @@ export class Hud {
     setText(this.#bannerTitle, state.banner?.title ?? "");
     setText(this.#bannerSubtitle, state.banner?.subtitle ?? "");
 
+    this.#showCall(state.call);
     setText(this.#stats, `${state.alive} alive · ${Math.round(state.fps)} fps`);
 
     if (state.device !== this.#device) {
@@ -535,6 +503,27 @@ export class Hud {
     setText(this.#gunName, weapons.tier > 0 ? `${weapons.gunName} · ${weapons.tierName}` : weapons.gunName);
     this.#gunName.dataset.tier = String(weapons.tier);
     this.#pips.forEach((pip, index) => pip.classList.toggle("hud__pip--on", index < weapons.tier));
+  }
+
+  /**
+   * Calls out a combo, replaying its entrance each time a new one is called.
+   *
+   * @param call The call, or `null` to hide it
+   */
+  #showCall(call: TNullable<string>): void {
+    this.#call.hidden = !isDefined(call);
+
+    if (isDefined(call) && this.#call.textContent !== call) {
+      this.#call.textContent = call;
+      // Restart the animation by taking the element out of the flow for a frame.
+      this.#call.style.animation = "none";
+      void this.#call.offsetWidth;
+      this.#call.style.animation = "";
+    }
+
+    if (!isDefined(call)) {
+      this.#call.textContent = "";
+    }
   }
 
   /**

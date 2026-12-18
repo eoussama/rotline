@@ -3,9 +3,11 @@ import type { Engine } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
+import type { TSoundId } from "../content/sounds";
 import type { TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TWindow } from "../core/level";
+import type { TPreferences } from "../core/preferences";
 import type { TRoundState } from "../core/rounds";
 import type { TScore } from "../core/scoring";
 import type { TStation } from "../core/stations";
@@ -33,9 +35,11 @@ import { ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
 import { rollDrops } from "../core/drops";
+import { heldSeconds } from "../core/feel";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
 import { refillAll, tierOf } from "../core/loadout";
+import { musicMood } from "../core/mix";
 import { perkLoadout } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
 import { seededRandom } from "../core/random";
@@ -55,22 +59,26 @@ import { Barrels } from "../systems/barrels";
 import { Barricades } from "../systems/barricades";
 import { Bullets } from "../systems/bullets";
 import { Effects } from "../systems/effects";
+import { Feedback } from "../systems/feedback";
 import { Horde } from "../systems/horde";
 import { Level } from "../systems/level";
 import { MysteryBox } from "../systems/mystery-box";
 import { PerkMachines } from "../systems/perk-machines";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
+import { loadPreferences, savePreferences } from "../systems/saved-preferences";
 import { Stations } from "../systems/stations";
 import { Traps } from "../systems/traps";
 import { clock, Hud, points } from "../ui/hud";
+import { Menu } from "../ui/menu";
 
 
 
 /**
- * Whether the game is running, waiting for an upgrade pick at the bench, paused or over.
+ * Whether the game is on its title screen, running, waiting for an upgrade pick at the bench,
+ * paused or over.
  */
-type TPhase = "playing" | "picking" | "paused" | "over";
+type TPhase = "title" | "playing" | "picking" | "paused" | "over";
 
 /**
  * The longest frame simulated at once, so a stall (such as a background tab) cannot teleport anything.
@@ -188,10 +196,15 @@ export class GameScene extends Scene {
   /** Whether a nuke is felling the horde, so its kills don't burst or drop */
   #nuking = false;
   #effects!: Effects;
+  #feedback!: Feedback;
   #stations!: Stations;
   #input!: PlayerInput;
   #hud!: Hud;
-  #phase: TPhase = "playing";
+  #menu!: Menu;
+  #preferences: TPreferences = loadPreferences();
+  #phase: TPhase = "title";
+  /** When the last frame ran, in real milliseconds, for what runs while the world is slowed or stopped */
+  #lastFrame = performance.now();
   #run: TRun = createRun();
   #inReach: TNullable<TInReach> = null;
   #fps = 60;
@@ -236,11 +249,21 @@ export class GameScene extends Scene {
     showTiledMap(this, Maps.town, SETTINGS.tileSize);
     this.#barricades = new Barricades(this, this.#level, Maps.town);
     this.#stations = new Stations(this, this.#level.data);
-    this.#player = new Player(createSurvivorSkin());
+    this.#feedback = new Feedback(this, this.#random, this.#preferences);
+    this.#player = new Player(createSurvivorSkin(), amount => this.#feedback.hurt(amount));
     this.add(this.#player);
     this.#player.reset(grid, playerSpawn);
 
-    this.#horde = new Horde(this, this.#level, zombie => this.#onKill(zombie), position => this.#onSlam(position));
+    this.#horde = new Horde(this, this.#level, {
+      hit: (zombie, dealt, killed) => {
+        // A nuke's kills fall silently.
+        if (!this.#nuking) {
+          this.#feedback.hit(zombie, dealt, killed);
+        }
+      },
+      kill: zombie => this.#onKill(zombie),
+      slam: position => this.#onSlam(position),
+    });
     this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level, position => this.#onBulletWall(position));
     this.#perks = new PerkMachines(this, this.#level.data, Maps.town);
@@ -248,7 +271,12 @@ export class GameScene extends Scene {
     this.#traps = new Traps(this, this.#level.data);
     this.#barrels = new Barrels(this, this.#level, Maps.town);
     this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
-    this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random);
+    this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
+      shot: (gun, damage, pellets) => this.#feedback.shot(gun, damage, pellets),
+      dry: () => this.#feedback.sound("dryFire"),
+      reload: () => this.#feedback.sound("reload"),
+      swing: () => this.#feedback.sound("swing"),
+    });
     this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
     this.#hud = new Hud(
       container,
@@ -258,8 +286,22 @@ export class GameScene extends Scene {
       },
     );
     this.#input = new PlayerInput(engine, new TouchSticks(engine.canvas, this.#hud.sticks));
+    this.#input.assist = this.#preferences.aimAssist;
+    this.#menu = new Menu(container, this.#preferences, {
+      play: () => this.#setPhase(engine, "playing"),
+      resume: () => this.#setPhase(engine, "playing"),
+      quit: () => {
+        this.#restart(engine);
+        this.#setPhase(engine, "title");
+      },
+      change: preferences => this.#applyPreferences(preferences),
+      moved: () => this.#feedback.sound("menuMove"),
+      used: () => this.#feedback.sound("menuConfirm"),
+    });
 
+    // Follow the player, shake, then keep the camera on the map.
     this.camera.strategy.lockToActor(this.#player);
+    this.camera.addStrategy(this.#feedback.shake);
     this.camera.strategy.limitCameraBounds(new BoundingBox(0, 0, grid.width * grid.tileSize, grid.height * grid.tileSize));
 
     // Pause whenever the game can't be seen or played: another tab or window, or a phone turned upright.
@@ -283,6 +325,20 @@ export class GameScene extends Scene {
     if (portrait.matches) {
       interrupt();
     }
+
+    this.#setPhase(engine, "title");
+  }
+
+  /**
+   * Applies and saves changed preferences.
+   *
+   * @param preferences The preferences
+   */
+  #applyPreferences(preferences: TPreferences): void {
+    this.#preferences = preferences;
+    this.#feedback.usePreferences(preferences);
+    this.#input.assist = preferences.aimAssist;
+    savePreferences(preferences);
   }
 
   /**
@@ -303,7 +359,12 @@ export class GameScene extends Scene {
 
     this.camera.zoom = Math.min(screen.width / SETTINGS.resolution.width, screen.height / SETTINGS.resolution.height);
 
-    const seconds = Math.min(elapsed / 1000, MAX_FRAME_SECONDS);
+    const now = performance.now();
+    const real = Math.min((now - this.#lastFrame) / 1000, MAX_FRAME_SECONDS);
+    // A hit-stop slows the world for an instant; it runs out on real time.
+    const seconds = heldSeconds(Math.min(elapsed / 1000, MAX_FRAME_SECONDS), this.#feedback.hold, SETTINGS.feel.holdSlow);
+
+    this.#lastFrame = now;
     // Aim is measured from the body, and aim assist pulls toward bodies, not feet.
     const input = this.#input.read(this.#player.bodyCenter, this.#horde.zombies.map(zombie => zombie.bodyCenter));
     const pressed = new Set([...input.pressed, ...this.#hudPressed]);
@@ -334,13 +395,18 @@ export class GameScene extends Scene {
         break;
 
       case "picking":
-        this.#pickUpgrade(engine, pressed.has("confirm") ? this.#run.highlighted : pick, input.navigate);
+        this.#pickUpgrade(engine, pressed.has("confirm") ? this.#run.highlighted : pick, input.navigate + input.adjust);
         break;
 
+      case "title":
+
       case "paused":
-        if (pressed.has("pause") || pressed.has("confirm")) {
-          this.#setPhase(engine, "playing");
-        }
+        this.#menu.control({
+          navigate: input.navigate,
+          adjust: input.adjust,
+          confirm: pressed.has("confirm"),
+          back: pressed.has("pause") || pressed.has("back"),
+        });
         break;
 
       case "over":
@@ -350,7 +416,17 @@ export class GameScene extends Scene {
         break;
     }
 
+    this.#feedback.update(real, seconds, musicMood(this.#fighting), this.#horde.zombies.length);
     this.#updateHud(input.device);
+  }
+
+  /**
+   * Whether a fight is on, for the music: a round being fought, or the endless testing mode.
+   *
+   * @returns Whether fighting
+   */
+  get #fighting(): boolean {
+    return this.#phase !== "title" && this.#phase !== "over" && (this.#endless || this.#run.rounds.phase === "fighting");
   }
 
   /**
@@ -433,6 +509,7 @@ export class GameScene extends Scene {
         this.#run.rebuilding = 0;
         this.#level.changeBoards(inReach.window, 1);
         this.#run.score = scoreBoard(this.#run.score, SETTINGS.scoring);
+        this.#feedback.sound("board");
       }
 
       return;
@@ -451,10 +528,13 @@ export class GameScene extends Scene {
     }
 
     if (isDefined(inReach.offer.blocked)) {
+      this.#feedback.sound("denied");
+
       return;
     }
 
     this.#run.score = spend(this.#run.score, inReach.offer.price);
+    this.#feedback.sound("buy");
 
     switch (inReach.kind) {
       case "door":
@@ -518,6 +598,8 @@ export class GameScene extends Scene {
    * @param id The power-up
    */
   #onPowerUp(id: TPowerUpId): void {
+    this.#feedback.sound("powerUp");
+
     switch (id) {
       case "maxAmmo":
         this.#arsenal.loadout = refillAll(this.#arsenal.loadout);
@@ -534,6 +616,7 @@ export class GameScene extends Scene {
         this.#nuking = false;
         this.#run.score = scorePickup(this.#run.score, SETTINGS.powerUps.nukePoints);
         this.#effects.burst(this.#player.pos, SETTINGS.resolution.width / 2, "slam");
+        this.#feedback.impact("blast");
         break;
 
       default:
@@ -559,6 +642,7 @@ export class GameScene extends Scene {
 
     this.#level.explode(barrel);
     this.#effects.burst(center, radius, "fire");
+    this.#feedback.impact("blast");
     this.#hurtByBlast(center, radius, playerDamage);
 
     for (const zombie of this.#horde.bodiesWithin(center, radius)) {
@@ -595,11 +679,14 @@ export class GameScene extends Scene {
     const used = useStation(station, this.#arsenal.loadout, this.#run.score);
 
     if (!isDefined(used)) {
+      this.#feedback.sound("denied");
+
       return;
     }
 
     this.#arsenal.loadout = used.loadout;
     this.#run.score = spend(this.#run.score, used.price);
+    this.#feedback.sound("buy");
 
     if (used.pick) {
       this.#run.choices = this.#arsenal.rollUpgrades();
@@ -668,6 +755,7 @@ export class GameScene extends Scene {
 
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
+      this.#feedback.sound("roundStart");
       // Every round sets the barrels up again and opens a fresh allowance of power-ups.
       this.#level.restoreBarrels();
       this.#powerUps.newRound();
@@ -680,6 +768,7 @@ export class GameScene extends Scene {
 
     if (isDefined(step.cleared)) {
       this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring);
+      this.#feedback.sound("roundCleared");
 
       // Surviving the hounds refills every gun.
       if (specialRound(step.cleared) === "hounds") {
@@ -696,13 +785,17 @@ export class GameScene extends Scene {
    */
   #onKill(zombie: Zombie): void {
     const position = zombie.pos.clone();
+    const combo = this.#run.score.combo;
 
     this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * this.#pointsFactor);
+    this.#feedback.combo(combo, this.#run.score.combo);
 
     // A nuke's kills drop nothing and don't burst.
     if (this.#nuking) {
       return;
     }
+
+    this.#feedback.kill(zombie);
 
     const power = rollPowerUp(this.#random, this.#powerUps.dropped, SETTINGS.powerUps);
 
@@ -716,6 +809,7 @@ export class GameScene extends Scene {
       const { blastRadius, blastDamage: damage } = SETTINGS.bloater;
 
       this.#effects.burst(position, blastRadius, "blast");
+      this.#feedback.impact("blast");
       this.#effects.spill(position);
       this.#hurtByBlast(position, blastRadius, damage);
     }
@@ -730,6 +824,7 @@ export class GameScene extends Scene {
     const { slamRadius, slamDamage } = SETTINGS.powers;
 
     this.#effects.burst(position, slamRadius, "slam");
+    this.#feedback.impact("slam");
     this.#hurtByBlast(position, slamRadius, slamDamage);
   }
 
@@ -755,6 +850,10 @@ export class GameScene extends Scene {
    * @param amount Coins, or magazines for the gun in hand
    */
   #onCollect(kind: TDropKind, amount: number): void {
+    const sounds: Readonly<Record<TDropKind, TSoundId>> = { coin: "coin", ammo: "ammo" };
+
+    this.#feedback.sound(sounds[kind]);
+
     if (kind === "coin") {
       this.#run.score = scorePickup(this.#run.score, amount * this.#pointsFactor);
     }
@@ -854,6 +953,7 @@ export class GameScene extends Scene {
       },
       prompt: playing ? (this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
+      call: playing ? this.#feedback.call : null,
       boss: this.#bossBar(),
       perks: [...this.#perks.owned].map(perk => PERKS[perk]),
       buffs: (["doublePoints", "instakill"] as const)
@@ -876,11 +976,10 @@ export class GameScene extends Scene {
     this.#phase = phase;
     engine.timescale = phase === "playing" ? 1 : 0;
 
-    switch (phase) {
-      case "paused":
-        this.#hud.showOverlay("paused", "The horde waits for you.");
-        break;
+    this.#hud.show(phase !== "title");
+    this.#menu.show(phase === "title" || phase === "paused" ? phase : null);
 
+    switch (phase) {
       case "over": {
         const { earned, kills, bestCombo } = this.#run.score;
         const reached = this.#endless ? "" : `Round ${this.#roundNumber} · `;
@@ -909,6 +1008,7 @@ export class GameScene extends Scene {
     this.#bullets.reset();
     this.#pickups.reset();
     this.#effects.reset();
+    this.#feedback.reset();
     this.#perks.reset();
     this.#box.reset();
     this.#traps.reset();

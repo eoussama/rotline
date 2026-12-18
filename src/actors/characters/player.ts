@@ -24,6 +24,7 @@ const HURT_FLASH = 0.15;
  */
 export class Player extends Character {
   readonly #skin: SurvivorSkin;
+  readonly #onHurt: (amount: number) => void;
   #health: THealth = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
   #flash = 0;
   #swing = 0;
@@ -35,10 +36,12 @@ export class Player extends Character {
    * Creates the player.
    *
    * @param skin How the player is drawn; the player keeps its gear on it
+   * @param onHurt Called with the damage whenever the player is hurt, for sound and screen shake
    */
-  constructor(skin: SurvivorSkin) {
+  constructor(skin: SurvivorSkin, onHurt: (amount: number) => void) {
     super(skin);
     this.#skin = skin;
+    this.#onHurt = onHurt;
   }
 
   /**
@@ -170,5 +173,6 @@ export class Player extends Character {
     }
 
     this.#flash = HURT_FLASH;
+    this.#onHurt(amount);
   }
 }

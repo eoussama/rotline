@@ -18,10 +18,10 @@ import { applyDeadzone, moveFromKeys } from "./stick";
 export type TDevice = "keyboard" | "gamepad" | "touch";
 
 /**
- * A button press, as opposed to the held fire trigger. `confirm` resumes, restarts and picks the
- * highlighted upgrade; `interact` uses the station in reach.
+ * A button press, as opposed to the held fire trigger. `confirm` picks the highlighted menu item or
+ * upgrade, and `back` leaves a menu screen; `interact` uses the station in reach.
  */
-export type TAction = "pause" | "confirm" | "reload" | "swap" | "melee" | "interact";
+export type TAction = "pause" | "confirm" | "back" | "reload" | "swap" | "melee" | "interact";
 
 /**
  * Everything the player asks for in one frame, whatever the device.
@@ -38,8 +38,10 @@ export interface TFrameInput {
   readonly pressed: ReadonlySet<TAction>;
   /** An upgrade picked by its number key this frame, counted from 0, or `null` */
   readonly pick: TNullable<number>;
-  /** Moves the upgrade picker's highlight: -1, 0 or 1 */
+  /** Moves a menu's highlight up (-1) or down (1), or 0 */
   readonly navigate: number;
+  /** Moves left (-1) or right (1) in a menu or the upgrade picker, or 0 */
+  readonly adjust: number;
   /** A debug change to the zombie target, from the + and - keys */
   readonly zombieStep: number;
   readonly device: TDevice;
@@ -84,6 +86,8 @@ function firstPassing(tests: readonly boolean[]): TNullable<number> {
  * The device used last drives the player.
  */
 export class PlayerInput {
+  /** How hard touch aiming is pulled onto zombies, from 0 (off) to 1 */
+  assist = 1;
   readonly #engine: Engine;
   readonly #touch: TouchSticks;
   #device: TDevice;
@@ -190,14 +194,15 @@ export class PlayerInput {
       // Each action's keyboard and gamepad presses.
       pause: [keyPressed(Keys.Escape, Keys.P), padPressed(Buttons.Start)],
       confirm: [keyPressed(Keys.Enter), padPressed(Buttons.Face1)],
+      back: [keyPressed(Keys.Backspace), padPressed(Buttons.Face2)],
       reload: [keyPressed(Keys.R), padPressed(Buttons.Face3)],
       swap: [keyPressed(Keys.Q), padPressed(Buttons.Face4)],
       melee: [keyPressed(Keys.V), padPressed(Buttons.RightBumper)],
       interact: [keyPressed(Keys.E), padPressed(Buttons.Face1)],
     };
-    const padBack = padPressed(Buttons.DpadUp) || padPressed(Buttons.DpadLeft);
-    const padNext = padPressed(Buttons.DpadDown) || padPressed(Buttons.DpadRight);
-    let padUsed = length(padMove) > 0 || length(padAim) > 0 || padFire || padBack || padNext;
+    const padArrows = [Buttons.DpadUp, Buttons.DpadDown, Buttons.DpadLeft, Buttons.DpadRight].map(padPressed);
+    const [padUp, padDown, padLeft, padRight] = padArrows;
+    let padUsed = length(padMove) > 0 || length(padAim) > 0 || padFire || padArrows.includes(true);
 
     this.#mousePressed.clear();
 
@@ -217,7 +222,8 @@ export class PlayerInput {
       pressed,
       using: keyboard.isHeld(Keys.E) || (pad.isConnected && pad.isButtonHeld(Buttons.Face1)),
       pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
-      navigate: (keyPressed(Keys.Down, Keys.Right) || padNext ? 1 : 0) - (keyPressed(Keys.Up, Keys.Left) || padBack ? 1 : 0),
+      navigate: (keyPressed(Keys.Down, Keys.S) || padDown ? 1 : 0) - (keyPressed(Keys.Up, Keys.W) || padUp ? 1 : 0),
+      adjust: (keyPressed(Keys.Right, Keys.D) || padRight ? 1 : 0) - (keyPressed(Keys.Left, Keys.A) || padLeft ? 1 : 0),
       zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)
         - (keyboard.wasPressed(Keys.Minus) || keyboard.wasPressed(Keys.NumpadSubtract) ? ZOMBIE_STEP : 0),
       device: this.#device,
@@ -233,7 +239,7 @@ export class PlayerInput {
         return {
           ...shared,
           move: this.#touch.move,
-          aim: length(aim) > 0 ? assistAim(origin, aim, targets, SETTINGS.aimAssist.angle, SETTINGS.aimAssist.range) : ZERO,
+          aim: length(aim) > 0 ? assistAim(origin, aim, targets, SETTINGS.aimAssist.angle * this.assist, SETTINGS.aimAssist.range) : ZERO,
           fire: this.#touch.firing,
         };
       }

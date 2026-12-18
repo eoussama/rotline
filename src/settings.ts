@@ -164,8 +164,8 @@ export const SETTINGS = {
     groanEvery: 4,
   },
   aimAssist: {
-    /** The widest correction, in radians, for touch aiming */
-    angle: 0.22,
+    /** The widest correction, in radians, for touch aiming at full strength */
+    angle: 0.44,
     range: 420,
   },
 } as const;
