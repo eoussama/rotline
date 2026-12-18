@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createHealth, damage, isDead, tick } from "../src/core/health";
+import { afterHit, createHealth, damage, isDead, tick } from "../src/core/health";
 
 
 
@@ -40,5 +40,21 @@ describe("health", () => {
 
     expect(tick(dead, 60).current).toBe(0);
     expect(damage(dead, 10)).toBe(dead);
+  });
+});
+
+describe("afterHit", () => {
+  it("takes the damage off", () => {
+    expect(afterHit(3, 1)).toBe(2);
+  });
+
+  it("kills a 4-hit zombie in exactly five 0.8 hits, despite rounding", () => {
+    let hitPoints = 4;
+
+    for (let hit = 0; hit < 5; hit++) {
+      hitPoints = afterHit(hitPoints, 0.8);
+    }
+
+    expect(hitPoints).toBe(0);
   });
 });

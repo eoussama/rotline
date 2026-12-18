@@ -1,0 +1,181 @@
+import type { TNullable } from "@eoussama/core";
+import type { TGunId, TMeleeId } from "../content/weapons";
+import type { TGrid, TTile } from "./grid";
+import type { TLoadout } from "./loadout";
+import type { TVec } from "./vec";
+
+import { isDefined } from "@eoussama/core";
+
+import { GUNS, MAX_TIER, MELEE, upgradePrice } from "../content/weapons";
+import { tileCenter } from "./grid";
+import { activeGun, GUN_SLOTS, gunStats, owns, refillGun, takeGun, tierOf } from "./loadout";
+import { distance } from "./vec";
+
+
+
+/**
+ * Something the player can use on a wall: a gun for sale, a melee weapon for sale, or the
+ * upgrade bench.
+ */
+export type TStation
+  = | { readonly kind: "gun"; readonly gun: TGunId }
+    | { readonly kind: "melee"; readonly melee: TMeleeId }
+    | { readonly kind: "bench" };
+
+/**
+ * A station fixed to a wall tile of a map.
+ */
+export interface TPlacedStation {
+  /** The wall tile it hangs on */
+  readonly tile: TTile;
+  readonly station: TStation;
+}
+
+/**
+ * What using a station would do.
+ */
+export type TStationAction = "buyGun" | "refill" | "buyMelee" | "upgrade";
+
+/**
+ * Why a station can't be used right now.
+ */
+export type TBlockReason = "locked" | "coins" | "owned" | "full" | "maxed";
+
+/**
+ * What a station offers the player right now.
+ */
+export interface TOffer {
+  readonly action: TStationAction;
+  /** What the prompt says, such as "Buy SMG" */
+  readonly label: string;
+  readonly price: number;
+  /** The score this station needs, for a locked station's prompt */
+  readonly scoreGate: number;
+  /** Why it can't be used, or `null` when it can */
+  readonly blocked: TNullable<TBlockReason>;
+}
+
+/**
+ * Builds an offer, blocking it on score first, then coins, unless already blocked.
+ *
+ * @param offer The offer's action, label, price and score gate
+ * @param score The run's score
+ * @param coins The player's coins
+ * @param blocked A reason it is already blocked, such as already owning it
+ * @returns The offer
+ */
+function offer(offer: Omit<TOffer, "blocked">, score: number, coins: number, blocked: TNullable<TBlockReason> = null): TOffer {
+  if (score < offer.scoreGate) {
+    return { ...offer, blocked: "locked" };
+  }
+
+  return { ...offer, blocked: blocked ?? (coins < offer.price ? "coins" : null) };
+}
+
+/**
+ * Works out what a station offers: buying a gun not carried, refilling one that is, buying a
+ * different melee weapon, or upgrading the gun in hand at the bench.
+ *
+ * @param station The station
+ * @param loadout What the player carries
+ * @param score The run's score, which opens stations
+ * @param coins The player's coins
+ * @returns The offer
+ */
+export function stationOffer(station: TStation, loadout: TLoadout, score: number, coins: number): TOffer {
+  switch (station.kind) {
+    case "gun": {
+      const gun = GUNS[station.gun];
+
+      if (!owns(loadout, station.gun)) {
+        // With every slot taken, the new gun replaces the one in hand.
+        const label = loadout.guns.length >= GUN_SLOTS ? `Swap ${GUNS[activeGun(loadout).id].name} for ${gun.name}` : `Buy ${gun.name}`;
+
+        return offer({ action: "buyGun", label, price: gun.price, scoreGate: gun.scoreGate }, score, coins);
+      }
+
+      const carried = loadout.guns.find(owned => owned.id === station.gun);
+      const full = carried && carried.ammo.reserve >= gunStats(carried.id, carried.upgrades).maxReserve && carried.ammo.magazine === carried.ammo.magazineSize;
+
+      return offer({ action: "refill", label: `Refill ${gun.name} ammo`, price: gun.ammoPrice, scoreGate: gun.scoreGate }, score, coins, full ? "full" : null);
+    }
+
+    case "melee": {
+      const melee = MELEE[station.melee];
+
+      return offer({ action: "buyMelee", label: `Buy ${melee.name}`, price: melee.price, scoreGate: melee.scoreGate }, score, coins, loadout.melee === station.melee ? "owned" : null);
+    }
+
+    case "bench": {
+      const gun = activeGun(loadout);
+      const tier = tierOf(gun);
+
+      return offer({ action: "upgrade", label: `Upgrade ${GUNS[gun.id].name}`, price: upgradePrice(tier), scoreGate: 0 }, score, coins, tier >= MAX_TIER ? "maxed" : null);
+    }
+  }
+}
+
+/**
+ * What using a station changed.
+ */
+export interface TStationUse {
+  readonly loadout: TLoadout;
+  readonly coins: number;
+  /** Whether the upgrade picker opens: the bench is paid for up front, then one upgrade is picked */
+  readonly pick: boolean;
+}
+
+/**
+ * Uses a station: pays for its offer and applies it.
+ *
+ * @param station The station
+ * @param loadout What the player carries
+ * @param score The run's score
+ * @param coins The player's coins
+ * @returns What changed, or `null` when the offer is blocked
+ */
+export function useStation(station: TStation, loadout: TLoadout, score: number, coins: number): TNullable<TStationUse> {
+  const { price, blocked } = stationOffer(station, loadout, score, coins);
+
+  if (isDefined(blocked)) {
+    return null;
+  }
+
+  const paid = coins - price;
+
+  switch (station.kind) {
+    case "gun":
+      return { loadout: owns(loadout, station.gun) ? refillGun(loadout, station.gun) : takeGun(loadout, station.gun), coins: paid, pick: false };
+
+    case "melee":
+      return { loadout: { ...loadout, melee: station.melee }, coins: paid, pick: false };
+
+    case "bench":
+      return { loadout, coins: paid, pick: true };
+  }
+}
+
+/**
+ * Finds the station closest to the player, if any is in range.
+ *
+ * @param stations The map's stations
+ * @param grid The map grid
+ * @param feet Where the player stands
+ * @param range How far from a station's tile center the player can use it
+ * @returns The station, or `null`
+ */
+export function nearestStation(stations: readonly TPlacedStation[], grid: TGrid, feet: TVec, range: number): TNullable<TPlacedStation> {
+  let nearest: TNullable<TPlacedStation> = null;
+  let best = range;
+
+  for (const placed of stations) {
+    const gap = distance(tileCenter(grid, placed.tile), feet);
+
+    if (gap <= best) {
+      nearest = placed;
+      best = gap;
+    }
+  }
+
+  return nearest;
+}

@@ -67,3 +67,21 @@ export function tick(health: THealth, seconds: number): THealth {
 export function isDead(health: THealth): boolean {
   return health.current <= 0;
 }
+
+/**
+ * Hit points below this count as none, so fractional damage can't leave a sliver from rounding.
+ */
+const HIT_EPSILON = 1e-6;
+
+/**
+ * Takes a hit off whole-number hit points, such as a zombie's.
+ *
+ * @param hitPoints The hit points left
+ * @param amount The damage
+ * @returns The hit points left after the hit, snapped to 0 once they are all but gone
+ */
+export function afterHit(hitPoints: number, amount: number): number {
+  const left = hitPoints - amount;
+
+  return left <= HIT_EPSILON ? 0 : left;
+}
