@@ -1,8 +1,10 @@
+import type { TNullable } from "@eoussama/core";
+import type { Material, Object3D } from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import type { TFramePoint } from "../../src/art/sheet";
-import type { TBakeJob } from "./jobs";
+import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
+import type { TBakeJob, TIconJob } from "./jobs";
 
-import { invariant } from "@eoussama/core";
+import { invariant, isDefined } from "@eoussama/core";
 import {
   AnimationMixer,
   Box3,
@@ -22,10 +24,11 @@ import {
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-import { DIRECTION_COUNT, directionAngle, framePosition, layoutSheet, sheetFrame } from "../../src/art/sheet";
-import { BAKE_JOBS, CAMERA_ELEVATION, OUTLINE, PIXELS_PER_UNIT, PORTRAIT } from "./jobs";
+import { DIRECTION_COUNT, directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
+import { BAKE_JOBS, CAMERA_ELEVATION, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAIT } from "./jobs";
 import { outline } from "./outline";
 import { SPRITE_BAKER_ROUTE } from "./route";
+import { touchesEdge, visibleBox } from "./trim";
 
 
 
@@ -81,12 +84,13 @@ function createCamera(job: TBakeJob): OrthographicCamera {
 }
 
 /**
- * Builds a scene lit the same way for every job, with an invisible ground that only shows the
- * shadows falling on it, so baked characters carry a soft shadow at their feet.
+ * Builds a scene lit the same way for every job, optionally with an invisible ground that only
+ * shows the shadows falling on it, so baked characters carry a soft shadow at their feet.
  *
+ * @param shadow Whether to catch a ground shadow
  * @returns The scene
  */
-function createScene(): Scene {
+function createScene(shadow = true): Scene {
   const scene = new Scene();
   // A soft sky-and-ground fill keeps the kit's flat colors; the key light comes from the
   // camera's side, so faces turned toward the player are lit.
@@ -101,7 +105,11 @@ function createScene(): Scene {
   key.shadow.camera.updateProjectionMatrix();
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
-  scene.add(new HemisphereLight(0xFFFFFF, 0x6B6157, 2.2), key, ground);
+  scene.add(new HemisphereLight(0xFFFFFF, 0x6B6157, 2.2), key);
+
+  if (shadow) {
+    scene.add(ground);
+  }
 
   return scene;
 }
@@ -111,17 +119,92 @@ function createScene(): Scene {
  *
  * @param gltf The loaded model
  * @param height The height to scale to, in world units
+ * @param measure The mesh that sets the scale and placement; defaults to the whole model
  */
-function normalize(gltf: GLTF, height: number): void {
+function normalize(gltf: GLTF, height: number, measure?: string): void {
   const model = gltf.scene;
-  const box = new Box3().setFromObject(model);
+  const reference = isDefined(measure) ? model.getObjectByName(measure) : model;
+
+  invariant(reference, `The model has no "${measure}" mesh to measure`);
+
+  const box = new Box3().setFromObject(reference);
 
   model.scale.multiplyScalar(height / (box.max.y - box.min.y));
+  model.updateMatrixWorld(true);
 
-  const scaled = new Box3().setFromObject(model);
+  const scaled = new Box3().setFromObject(reference);
   const center = scaled.getCenter(new Vector3());
 
   model.position.set(-center.x, -scaled.min.y, -center.z);
+}
+
+/**
+ * Finds the first ancestor of an object, itself included, whose name is in a list.
+ *
+ * @param object The object
+ * @param names The names to look for
+ * @returns The matching name, or `null`
+ */
+function namedAncestor(object: Object3D, names: readonly string[]): TNullable<string> {
+  for (let current: TNullable<Object3D> = object; current; current = current.parent) {
+    if (names.includes(current.name)) {
+      return current.name;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Shows only the job's meshes, and turns its occluders invisible but still in the way: they
+ * write depth without color, so they hide whatever is drawn behind them.
+ *
+ * @param root The model
+ * @param job The job
+ */
+function selectMeshes(root: Object3D, job: TBakeJob): void {
+  if (!isDefined(job.meshes)) {
+    return;
+  }
+
+  const occluders = job.occluders ?? [];
+  const kept = [...job.meshes, ...occluders];
+
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) {
+      return;
+    }
+
+    const owner = namedAncestor(object, kept);
+
+    object.visible = isDefined(owner);
+
+    if (isDefined(owner) && occluders.includes(owner)) {
+      const materials = (Array.isArray(object.material) ? object.material : [object.material]) as Material[];
+      const hidden = materials.map((material) => {
+        const copy = material.clone();
+
+        copy.colorWrite = false;
+
+        return copy;
+      });
+
+      object.material = Array.isArray(object.material) ? hidden : hidden[0] ?? object.material;
+      object.renderOrder = -1;
+    }
+  });
+}
+
+/**
+ * Writes a sheet layout as JSON, one frame per line so the file stays readable.
+ *
+ * @param sheet The layout
+ * @returns The JSON text
+ */
+function sheetJson(sheet: TSheetData): string {
+  const frames = sheet.frames.map(frame => `    ${JSON.stringify(frame)}`).join(",\n");
+
+  return `${JSON.stringify({ ...sheet, frames: [] }, null, 2).replace("\"frames\": []", `"frames": [\n${frames}\n  ]`)}\n`;
 }
 
 /**
@@ -146,13 +229,14 @@ function framePoint(camera: OrthographicCamera, frameSize: number, height: numbe
  */
 async function bake(job: TBakeJob): Promise<void> {
   const gltf = await loader.loadAsync(job.model);
-  const scene = createScene();
+  const scene = createScene(job.shadow ?? true);
   const camera = createCamera(job);
   const mixer = new AnimationMixer(gltf.scene);
   const frameSize = Math.round(job.viewSize * PIXELS_PER_UNIT);
 
   renderer.setSize(frameSize, frameSize);
-  normalize(gltf, job.height);
+  normalize(gltf, job.height, job.measure);
+  selectMeshes(gltf.scene, job);
 
   // Turn a pivot at the feet, not the model, whose own origin may sit anywhere.
   const pivot = new Group();
@@ -163,37 +247,37 @@ async function bake(job: TBakeJob): Promise<void> {
     object.castShadow = true;
   });
 
+  const feet = framePoint(camera, frameSize, 0);
   // The body point sits at chest height, where shots come from and land.
-  const layout = layoutSheet(job.animations, frameSize, framePoint(camera, frameSize, 0), framePoint(camera, frameSize, job.height * 0.55));
-  const atlas = document.createElement("canvas");
+  const chest = framePoint(camera, frameSize, job.height * 0.55);
+  const { animations, frameCount } = layoutAnimations(job.animations);
+  const crops: { pixels: ImageData; left: number; top: number }[] = [];
+  const clipped: string[] = [];
   const frame = document.createElement("canvas");
 
-  atlas.width = layout.columns * frameSize;
-  atlas.height = layout.rows * frameSize;
   frame.width = frameSize;
   frame.height = frameSize;
 
-  const atlasContext = atlas.getContext("2d");
   const frameContext = frame.getContext("2d", { willReadFrequently: true });
 
-  invariant(atlasContext && frameContext, "Could not create the baking canvases");
+  invariant(frameContext, "Could not create the baking canvas");
 
   for (const spec of job.animations) {
     const clip = gltf.animations.find(candidate => spec.clip.test(candidate.name));
 
     invariant(clip, `${job.name}: no clip matches ${spec.clip} (clips: ${gltf.animations.map(c => c.name).join(", ")})`);
 
-    const placed = layout.animations[spec.name];
+    const placed = animations[spec.name];
 
     invariant(placed, `${job.name}: ${spec.name} is missing from the layout`);
 
     mixer.stopAllAction();
 
     const action = mixer.clipAction(clip);
+    let clippedFrames = 0;
 
     action.setLoop(spec.loop ? LoopRepeat : LoopOnce, Infinity);
     action.clampWhenFinished = true;
-    action.play();
 
     for (let direction = 0; direction < DIRECTION_COUNT; direction++) {
       const angle = directionAngle(direction);
@@ -204,6 +288,9 @@ async function bake(job: TBakeJob): Promise<void> {
       for (let index = 0; index < spec.frames; index++) {
         const progress = spec.loop ? index / spec.frames : index / Math.max(1, spec.frames - 1);
 
+        // Restart the clip for every frame: a one-shot clip that reached its end stays paused,
+        // which would freeze every later direction on its last pose.
+        action.reset().play();
         mixer.setTime(clip.duration * progress);
         renderer.render(scene, camera);
 
@@ -213,18 +300,110 @@ async function bake(job: TBakeJob): Promise<void> {
         const pixels = frameContext.getImageData(0, 0, frameSize, frameSize);
 
         outline(pixels.data, frameSize, frameSize, OUTLINE.thickness, OUTLINE.color);
+        frameContext.putImageData(pixels, 0, 0);
 
-        const position = framePosition(layout, sheetFrame(placed, direction, index));
+        // Keep only the visible pixels; a frame showing nothing keeps one empty pixel at the feet.
+        const box = visibleBox(pixels.data, frameSize, frameSize) ?? { x: feet.x, y: feet.y, width: 1, height: 1 };
 
-        atlasContext.putImageData(pixels, position.x, position.y);
+        if (touchesEdge(box, frameSize, frameSize)) {
+          clippedFrames++;
+        }
+
+        crops[sheetFrame(placed, direction, index)] = {
+          pixels: frameContext.getImageData(box.x, box.y, box.width, box.height),
+          left: box.x - feet.x,
+          top: box.y - feet.y,
+        };
       }
     }
+
+    if (clippedFrames > 0) {
+      clipped.push(`${spec.name} (${clippedFrames} frames)`);
+    }
+  }
+
+  invariant(crops.length === frameCount, `${job.name}: baked ${crops.length} of ${frameCount} frames`);
+
+  const packed = packFrames(crops.map(crop => crop.pixels), MAX_SHEET_SIZE, FRAME_PADDING);
+
+  invariant(packed.height <= MAX_SHEET_SIZE, `${job.name}: the sheet is ${packed.height} px tall, over the ${MAX_SHEET_SIZE} px limit`);
+
+  const atlas = document.createElement("canvas");
+
+  atlas.width = packed.width;
+  atlas.height = packed.height;
+
+  const atlasContext = atlas.getContext("2d");
+
+  invariant(atlasContext, "Could not create the sheet canvas");
+
+  const frames: TSheetFrame[] = crops.map((crop, index) => {
+    const { x, y } = packed.positions[index] ?? { x: 0, y: 0 };
+
+    atlasContext.putImageData(crop.pixels, x, y);
+
+    return { x, y, width: crop.pixels.width, height: crop.pixels.height, left: crop.left, top: crop.top };
+  });
+
+  if (clipped.length > 0) {
+    write(`${job.name}: cut off at the frame edge in ${clipped.join(", ")}; raise its viewSize`);
   }
 
   await save(job.name, atlas, [
     { path: `${job.name}.webp`, content: atlas.toDataURL("image/webp", IMAGE_QUALITY) },
-    { path: `${job.name}.json`, content: `${JSON.stringify(layout, null, 2)}\n` },
+    { path: `${job.name}.json`, content: sheetJson({ width: packed.width, height: packed.height, body: { x: chest.x - feet.x, y: chest.y - feet.y }, frames, animations }) },
   ]);
+}
+
+/**
+ * Bakes a weapon icon: the model seen down its thinnest side, its length running across the
+ * image, outlined like the characters.
+ *
+ * @param job The job
+ * @returns When the icon is saved
+ */
+async function bakeIcon(job: TIconJob): Promise<void> {
+  const gltf = await loader.loadAsync(job.model);
+  const scene = createScene(false);
+  const box = new Box3().setFromObject(gltf.scene);
+  const size = box.getSize(new Vector3());
+  const center = box.getCenter(new Vector3());
+  // Axes from thinnest to longest: look down the thinnest, with the middle one pointing up.
+  const axes = ([new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)] as const)
+    .map(axis => ({ axis, extent: Math.abs(axis.dot(size)) }))
+    .sort((a, b) => a.extent - b.extent);
+  const [thinnest, middle, longest] = axes;
+
+  invariant(thinnest && middle && longest, "Could not sort the model's axes");
+
+  const half = (longest.extent / 2) * 1.12;
+  const camera = new OrthographicCamera(-half, half, half, -half, 0.01, 100);
+
+  camera.position.copy(center).addScaledVector(thinnest.axis, 10);
+  camera.up.copy(middle.axis);
+  camera.lookAt(center);
+  camera.updateMatrixWorld();
+  scene.add(gltf.scene);
+
+  renderer.setSize(job.size, job.size);
+  renderer.render(scene, camera);
+
+  const image = document.createElement("canvas");
+
+  image.width = job.size;
+  image.height = job.size;
+
+  const context = image.getContext("2d", { willReadFrequently: true });
+
+  invariant(context, "Could not create the icon canvas");
+  context.drawImage(renderer.domElement, 0, 0);
+
+  const pixels = context.getImageData(0, 0, job.size, job.size);
+
+  outline(pixels.data, job.size, job.size, 2, OUTLINE.color);
+  context.putImageData(pixels, 0, 0);
+
+  await save(job.name, image, [{ path: `${job.name}.png`, content: image.toDataURL("image/png") }]);
 }
 
 /**
@@ -332,6 +511,10 @@ document.getElementById("bake")?.addEventListener("click", run(async () => {
   for (const job of BAKE_JOBS) {
     write(`${job.name}: baking…`);
     await bake(job);
+  }
+
+  for (const job of ICON_JOBS) {
+    await bakeIcon(job);
   }
 
   write("Done.");

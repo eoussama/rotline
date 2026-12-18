@@ -1,8 +1,10 @@
 import type { TNonEmptyArray, TNullable } from "@eoussama/core";
 import type { TCharacterSkin } from "./skin";
 
-import { Resources, Sheets } from "../resources";
+import { perWeapon, Resources, Sheets } from "../resources";
 import { BakedSkin } from "./baked-skin";
+import { SheetFrames } from "./sheet-frames";
+import { SurvivorSkin } from "./survivor-skin";
 
 
 
@@ -13,24 +15,21 @@ import { BakedSkin } from "./baked-skin";
 const SCALE = 0.45;
 
 /**
- * The survivor's skin.
- */
-let survivor: TNullable<TCharacterSkin> = null;
-
-/**
- * The zombie skins.
+ * The zombie skins, shared by every zombie.
  */
 let zombies: TNullable<TNonEmptyArray<TCharacterSkin>> = null;
 
 /**
- * Gets the survivor's skin, shared by every player character.
+ * Creates a survivor's skin. Each survivor needs its own, since the skin keeps their gear.
  *
  * @returns The skin
  */
-export function survivorSkin(): TCharacterSkin {
-  survivor ??= new BakedSkin(Resources.survivor, Sheets.survivor, SCALE);
-
-  return survivor;
+export function createSurvivorSkin(): SurvivorSkin {
+  return new SurvivorSkin(
+    new SheetFrames(Resources.survivorBody, Sheets.survivorBody),
+    perWeapon(id => new SheetFrames(Resources.weaponLayers[id], Sheets.weaponLayers[id])),
+    SCALE,
+  );
 }
 
 /**

@@ -1,0 +1,133 @@
+import type { TNullable } from "@eoussama/core";
+import type { Color, ExcaliburGraphicsContext, GraphicOptions } from "excalibur";
+import type { TSheetFrame } from "./sheet";
+
+import { isDefined } from "@eoussama/core";
+import { BoundingBox, Graphic } from "excalibur";
+
+
+
+/**
+ * One layer of a {@link FrameAnimation}: trimmed frames cut from a sheet image.
+ */
+export interface TFrameLayer {
+  readonly image: HTMLImageElement;
+  /** The layer's frames, in play order */
+  readonly frames: readonly TSheetFrame[];
+  /** A color multiplied into the layer, or `null` for none */
+  readonly tint: TNullable<Color>;
+}
+
+/**
+ * How a {@link FrameAnimation} plays.
+ */
+export interface TFrameAnimationOptions {
+  /** Drawn bottom to top; every layer has the same number of frames */
+  readonly layers: readonly TFrameLayer[];
+  readonly frameDurationMs: number;
+  /** Whether it repeats; otherwise it holds its last frame */
+  readonly loop: boolean;
+}
+
+/**
+ * Plays trimmed sheet frames, drawing each where it belongs relative to the character's feet,
+ * with any number of layers (such as a body and the weapon in its hands) stepped together.
+ * The actor using it should have a zero anchor: the feet sit on its position.
+ */
+export class FrameAnimation extends Graphic {
+  readonly #options: TFrameAnimationOptions;
+  readonly #bounds: BoundingBox;
+  readonly #frameCount: number;
+  #elapsedMs = 0;
+  #token = -1;
+
+  /**
+   * Creates the animation, starting from its first frame.
+   *
+   * @param options How it plays
+   * @param graphicOptions Options for the graphic itself
+   */
+  constructor(options: TFrameAnimationOptions, graphicOptions?: GraphicOptions) {
+    super(graphicOptions);
+    this.#options = options;
+    this.#frameCount = Math.max(...options.layers.map(layer => layer.frames.length), 1);
+    // The bounds cover every frame, so culling never hides a pose that reaches farther.
+    this.#bounds = options.layers
+      .flatMap(layer => layer.frames)
+      .reduce((bounds, frame) => bounds.combine(new BoundingBox(frame.left, frame.top, frame.left + frame.width, frame.top + frame.height)), new BoundingBox(0, 0, 0, 0));
+    this.width = this.#bounds.width;
+    this.height = this.#bounds.height;
+  }
+
+  /**
+   * The frame showing now.
+   *
+   * @returns The frame index
+   */
+  get frameIndex(): number {
+    const step = Math.floor(this.#elapsedMs / this.#options.frameDurationMs);
+
+    return this.#options.loop ? step % this.#frameCount : Math.min(step, this.#frameCount - 1);
+  }
+
+  /**
+   * The area every frame covers, relative to the feet.
+   *
+   * @returns The bounds
+   */
+  override get localBounds(): BoundingBox {
+    return this.#bounds;
+  }
+
+  /**
+   * Advances the animation. Called by the engine once per frame for the graphic in use.
+   *
+   * @param elapsed Milliseconds since the last frame
+   * @param idempotencyToken The engine's frame token, so a graphic shown twice only advances once
+   */
+  tick(elapsed: number, idempotencyToken = 0): void {
+    if (this.#token === idempotencyToken) {
+      return;
+    }
+
+    this.#token = idempotencyToken;
+    this.#elapsedMs += elapsed;
+  }
+
+  /**
+   * Copies the animation, starting again from its first frame.
+   *
+   * @returns The copy
+   */
+  override clone(): FrameAnimation {
+    return new FrameAnimation(this.#options, this.cloneGraphicOptions());
+  }
+
+  /**
+   * Draws the current frame of every layer.
+   *
+   * @param context The graphics context
+   * @param x Where the feet are, horizontally
+   * @param y Where the feet are, vertically
+   */
+  protected override _drawImage(context: ExcaliburGraphicsContext, x: number, y: number): void {
+    const index = this.frameIndex;
+
+    for (const { image, frames, tint } of this.#options.layers) {
+      const frame = frames[index];
+
+      if (!isDefined(frame)) {
+        continue;
+      }
+
+      context.save();
+
+      if (isDefined(tint)) {
+        context.tint = tint;
+      }
+
+      context.drawImage(image, frame.x, frame.y, frame.width, frame.height, x + frame.left, y + frame.top, frame.width, frame.height);
+      context.restore();
+    }
+  }
+}

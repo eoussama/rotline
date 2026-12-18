@@ -4,7 +4,7 @@ The game's art is baked from a public-domain (CC0 1.0) 3D pack. Credit isn't req
 
 | Files | Source | Author | License |
 | ----- | ------ | ------ | ------- |
-| `baked/*.webp`, `baked/*.json` | [Zombie Apocalypse Kit](https://quaternius.com/packs/zombieapocalypsekit.html): `Characters_Sam_SingleWeapon`, `Zombie_Basic`, `Zombie_Chubby`, `Zombie_Ribcage`, `Zombie_Arm`, `Characters_GermanShepherd`, rendered into sprite sheets by `tools/sprite-baker` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `baked/*.webp`, `baked/*.json`, `baked/icon-*.png` | [Zombie Apocalypse Kit](https://quaternius.com/packs/zombieapocalypsekit.html): `Characters_Sam` with its weapons, `Zombie_Basic`, `Zombie_Chubby`, `Zombie_Ribcage`, `Zombie_Arm`, `Characters_GermanShepherd`, rendered into trimmed sprite sheets and weapon icons by `tools/sprite-baker` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `baked/icon-portrait.png`, and the app icons in `public/` made from it | The same kit's `Zombie_Basic` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 The Zombie Apocalypse Kit's `License.txt` is headed "Ultimate Platformer Pack", apparently copied from another Quaternius pack, but it states the CC0 1.0 dedication, as does the kit's [download page](https://quaternius.com/packs/zombieapocalypsekit.html).
@@ -15,6 +15,6 @@ The source pack isn't committed. To rebake:
 
 1. Download the Zombie Apocalypse Kit and unpack it so its folders sit in `art-sources/quaternius-zombie-kit/` (for example `art-sources/quaternius-zombie-kit/Characters/glTF/Zombie_Basic.gltf`).
 2. Run `pnpm dev` and open `/tools/sprite-baker/`.
-3. Press **Bake all** for the character sheets, or **Bake icon portrait** for the icon's source image. Files are written to `assets/baked/`; reload the game afterwards.
+3. Press **Bake all** for the character sheets, weapon layers and icons, or **Bake icon portrait** for the icon's source image. Files are written to `assets/baked/`; reload the game afterwards.
 
 What gets baked, and how, is set in `tools/sprite-baker/jobs.ts`.

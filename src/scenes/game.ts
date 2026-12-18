@@ -14,7 +14,7 @@ import { BoundingBox, Scene } from "excalibur";
 
 import { Player } from "../actors/characters/player";
 import { MapView } from "../actors/map-view";
-import { survivorSkin, zombieSkins } from "../art/wardrobe";
+import { createSurvivorSkin, zombieSkins } from "../art/wardrobe";
 import { addAmmo, createAmmo, fire, isLow, startReload, tickAmmo } from "../core/ammo";
 import { rollDrops } from "../core/drops";
 import { parseMap } from "../core/grid";
@@ -156,7 +156,7 @@ export class GameScene extends Scene {
     invariant(container, "The page has no #ui element for the HUD");
 
     this.add(new MapView(grid, enemySpawns));
-    this.#player = new Player(survivorSkin());
+    this.#player = new Player(createSurvivorSkin());
     this.add(this.#player);
     this.#player.reset(grid, playerSpawn);
 

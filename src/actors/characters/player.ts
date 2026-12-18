@@ -1,8 +1,8 @@
-import type { TCharacterSkin } from "../../art/skin";
+import type { SurvivorSkin, TGear } from "../../art/survivor-skin";
 import type { TGrid, TTile } from "../../core/grid";
 import type { THealth } from "../../core/health";
-
 import type { TVec } from "../../core/vec";
+
 import { resolveCircle } from "../../core/collision";
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, isDead, tick } from "../../core/health";
@@ -23,16 +23,56 @@ const HURT_FLASH = 0.15;
  * {@link step}, not by the engine's physics.
  */
 export class Player extends Character {
+  readonly #skin: SurvivorSkin;
   #health: THealth = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
   #flash = 0;
+  #swing = 0;
+  #gear: Omit<TGear, "swinging"> = { gun: "pistol", tier: 0, melee: "knife" };
 
   /**
    * Creates the player.
    *
-   * @param skin How the player is drawn
+   * @param skin How the player is drawn; the player keeps its gear on it
    */
-  constructor(skin: TCharacterSkin) {
+  constructor(skin: SurvivorSkin) {
     super(skin);
+    this.#skin = skin;
+  }
+
+  /**
+   * Whether a melee swing is still playing.
+   *
+   * @returns Whether the player is swinging
+   */
+  get swinging(): boolean {
+    return this.#swing > 0;
+  }
+
+  /**
+   * Shows what the player has in hand.
+   *
+   * @param gear The gun, its tier and the melee weapon; whether it's swinging comes from the player
+   */
+  equip(gear: Omit<TGear, "swinging">): void {
+    this.#gear = gear;
+    this.#showGear();
+  }
+
+  /**
+   * Starts a melee swing with the melee weapon in hand.
+   *
+   * @param melee The melee weapon
+   */
+  swing(melee: TGear["melee"]): void {
+    this.#swing = this.#skin.swingSeconds(melee);
+    this.#showGear();
+  }
+
+  /**
+   * Hands the skin the gear to show, swinging or not.
+   */
+  #showGear(): void {
+    this.#skin.setGear({ ...this.#gear, swinging: this.swinging });
   }
 
   /**
@@ -65,6 +105,8 @@ export class Player extends Character {
     this.pos.setTo(position.x, position.y);
     this.#health = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
     this.#flash = 0;
+    this.#swing = 0;
+    this.#showGear();
     this.facing = { x: 0, y: 1 };
     this.pose = "idle";
     this.graphics.opacity = 1;
@@ -84,9 +126,15 @@ export class Player extends Character {
 
     this.pos.setTo(resolved.x, resolved.y);
     this.pose = move.x === 0 && move.y === 0 ? "idle" : "move";
-    this.face(aim.x === 0 && aim.y === 0 ? move : aim);
+    // Facing holds still mid-swing, so turning doesn't restart the swing in a new direction.
+    if (!this.swinging) {
+      this.face(aim.x === 0 && aim.y === 0 ? move : aim);
+    }
+
     this.#health = tick(this.#health, seconds);
     this.#flash = Math.max(0, this.#flash - seconds);
+    this.#swing = Math.max(0, this.#swing - seconds);
+    this.#showGear();
     this.graphics.opacity = this.#flash > 0 ? 0.4 : 1;
   }
 

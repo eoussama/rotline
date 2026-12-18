@@ -1,4 +1,5 @@
 import type { TAnimationSpec } from "../../src/art/sheet";
+import type { TGunId, TMeleeId } from "../../src/content/weapons";
 
 
 
@@ -11,7 +12,8 @@ export interface TClipSpec extends TAnimationSpec {
 }
 
 /**
- * A character model to bake into an 8-direction animated sprite sheet.
+ * A model to bake into an 8-direction animated sprite sheet: a whole character, a character's
+ * body alone, or one weapon layer that sits over that body.
  */
 export interface TBakeJob {
   /** The output name: `assets/baked/<name>.webp` and `.json` */
@@ -20,11 +22,30 @@ export interface TBakeJob {
   readonly model: string;
   /** How tall the character stands, in world units (a survivor is 1.8) */
   readonly height: number;
-  /** How much of the world a frame shows, top to bottom; sets the frame size */
+  /** How much of the world the bake renders, top to bottom; frames are trimmed afterward */
   readonly viewSize: number;
   readonly animations: readonly TClipSpec[];
+  /** The mesh that sets the scale and placement; defaults to the whole model */
+  readonly measure?: string;
+  /** The meshes to draw; defaults to all of them */
+  readonly meshes?: readonly string[];
+  /** Meshes that hide what's behind them without being drawn, for layers that sit over a body */
+  readonly occluders?: readonly string[];
+  /** Whether to bake the ground shadow; layers over a body leave it to the body */
+  readonly shadow?: boolean;
   /** Extra turn, in radians, for models that don't face +Z */
   readonly yawOffset?: number;
+}
+
+/**
+ * A weapon model rendered once, from its side, into a small icon.
+ */
+export interface TIconJob {
+  /** The output name: `assets/baked/<name>.png` */
+  readonly name: string;
+  readonly model: string;
+  /** The icon's width and height, in pixels */
+  readonly size: number;
 }
 
 /**
@@ -43,17 +64,59 @@ export const CAMERA_ELEVATION = 38;
 export const OUTLINE = { thickness: 1.6, color: { r: 26, g: 20, b: 16, a: 235 } } as const;
 
 /**
- * Where the Quaternius kit's characters are served from in development.
+ * Where the Quaternius kit is served from in development.
  */
-const KIT = "/art-sources/quaternius-zombie-kit/Characters/glTF";
+const CHARACTERS = "/art-sources/quaternius-zombie-kit/Characters/glTF";
+const WEAPONS = "/art-sources/quaternius-zombie-kit/Weapons/glTF";
 
 /**
- * Survivors hold their gun in every animation used here.
+ * The survivor model that carries every kit weapon on its hand; the baker shows one at a time.
  */
-const SURVIVOR: readonly TClipSpec[] = [
+const SURVIVOR_MODEL = `${CHARACTERS}/Characters_Sam.gltf`;
+
+/**
+ * The survivor's body mesh in that model.
+ */
+const SURVIVOR_BODY = "Sam";
+
+/**
+ * The kit's mesh name for each weapon, on the survivor's hand and as its own model.
+ */
+export const WEAPON_MESHES: Readonly<Record<TGunId | TMeleeId, string>> = {
+  pistol: "Pistol",
+  smg: "SMG",
+  shotgun: "Shotgun",
+  rifle: "Rifle",
+  knife: "Knife",
+  bat: "WoodenBat_Barbed",
+  spear: "Spear",
+  axe: "Axe",
+};
+
+/**
+ * The survivor holds a gun while idle, walking and running.
+ */
+const GUN_POSES: readonly TClipSpec[] = [
   { name: "idle", clip: /^Idle_Gun$/, frames: 6, fps: 8, loop: true },
   { name: "walk", clip: /^Walk_Gun$/, frames: 8, fps: 12, loop: true },
   { name: "run", clip: /^Run_Gun$/, frames: 8, fps: 14, loop: true },
+];
+
+/**
+ * Melee swings: a wide slash or a straight stab.
+ */
+const SWINGS: Readonly<Record<"slash" | "stab", TClipSpec>> = {
+  slash: { name: "slash", clip: /^Slash$/, frames: 6, fps: 18, loop: false },
+  stab: { name: "stab", clip: /^Stab$/, frames: 6, fps: 18, loop: false },
+};
+
+/**
+ * The survivor's body: every pose a weapon layer sits over, plus hits and death.
+ */
+const SURVIVOR_BODY_ANIMATIONS: readonly TClipSpec[] = [
+  ...GUN_POSES,
+  SWINGS.slash,
+  SWINGS.stab,
   { name: "hit", clip: /^HitReact$/, frames: 4, fps: 12, loop: false },
   { name: "death", clip: /^Death$/, frames: 8, fps: 12, loop: false },
 ];
@@ -90,16 +153,63 @@ const DOG: readonly TClipSpec[] = [
 ];
 
 /**
- * Everything the baker bakes: the survivor, and the zombie roster for this and later phases.
+ * How much of the world a weapon layer's frame shows while baking, wide enough for long guns and
+ * wide swings. Frames are trimmed afterward, so a generous size costs nothing in the game.
+ */
+const WEAPON_VIEW_SIZE = 4.6;
+
+/**
+ * The spear's thrust reaches farther than any other weapon, so its layer is wider still.
+ */
+const SPEAR_VIEW_SIZE = 5.8;
+
+/**
+ * Bakes a weapon as a layer over the survivor's body, with the body hiding whatever it covers.
+ *
+ * @param weapon The weapon
+ * @param animations The poses it is drawn in
+ * @param viewSize How much of the world its frame shows
+ * @returns The job
+ */
+function weaponLayer(weapon: TGunId | TMeleeId, animations: readonly TClipSpec[], viewSize = WEAPON_VIEW_SIZE): TBakeJob {
+  return {
+    name: `weapon-${weapon}`,
+    model: SURVIVOR_MODEL,
+    height: 1.8,
+    viewSize,
+    animations,
+    measure: SURVIVOR_BODY,
+    meshes: [WEAPON_MESHES[weapon]],
+    occluders: [SURVIVOR_BODY],
+    shadow: false,
+  };
+}
+
+/**
+ * Everything the baker bakes: the survivor's body and weapon layers, and the zombie roster.
  */
 export const BAKE_JOBS: readonly TBakeJob[] = [
-  { name: "survivor-sam", model: `${KIT}/Characters_Sam_SingleWeapon.gltf`, height: 1.8, viewSize: 2.6, animations: SURVIVOR },
-  { name: "zombie-basic", model: `${KIT}/Zombie_Basic.gltf`, height: 1.8, viewSize: 2.6, animations: ZOMBIE },
-  { name: "zombie-chubby", model: `${KIT}/Zombie_Chubby.gltf`, height: 2, viewSize: 2.8, animations: ZOMBIE },
-  { name: "zombie-ribcage", model: `${KIT}/Zombie_Ribcage.gltf`, height: 1.7, viewSize: 2.6, animations: RIBCAGE },
-  { name: "zombie-brute", model: `${KIT}/Zombie_Arm.gltf`, height: 2.8, viewSize: 4, animations: ZOMBIE },
-  { name: "dog-shepherd", model: `${KIT}/Characters_GermanShepherd.gltf`, height: 1, viewSize: 2.6, animations: DOG },
+  { name: "survivor-body", model: SURVIVOR_MODEL, height: 1.8, viewSize: 5, animations: SURVIVOR_BODY_ANIMATIONS, measure: SURVIVOR_BODY, meshes: [SURVIVOR_BODY] },
+  weaponLayer("pistol", GUN_POSES),
+  weaponLayer("smg", GUN_POSES),
+  weaponLayer("shotgun", GUN_POSES),
+  weaponLayer("rifle", GUN_POSES),
+  weaponLayer("knife", [SWINGS.stab]),
+  weaponLayer("bat", [SWINGS.slash]),
+  weaponLayer("spear", [SWINGS.stab], SPEAR_VIEW_SIZE),
+  weaponLayer("axe", [SWINGS.slash]),
+  { name: "zombie-basic", model: `${CHARACTERS}/Zombie_Basic.gltf`, height: 1.8, viewSize: 5.8, animations: ZOMBIE },
+  { name: "zombie-chubby", model: `${CHARACTERS}/Zombie_Chubby.gltf`, height: 2, viewSize: 5.6, animations: ZOMBIE },
+  { name: "zombie-ribcage", model: `${CHARACTERS}/Zombie_Ribcage.gltf`, height: 1.7, viewSize: 5, animations: RIBCAGE },
+  { name: "zombie-brute", model: `${CHARACTERS}/Zombie_Arm.gltf`, height: 2.8, viewSize: 8, animations: ZOMBIE },
+  { name: "dog-shepherd", model: `${CHARACTERS}/Characters_GermanShepherd.gltf`, height: 1, viewSize: 3.6, animations: DOG },
 ];
+
+/**
+ * Icons for every weapon, for the HUD and the wall stations.
+ */
+export const ICON_JOBS: readonly TIconJob[] = (Object.entries(WEAPON_MESHES) as [TGunId | TMeleeId, string][])
+  .map(([weapon, mesh]) => ({ name: `icon-${weapon}`, model: `${WEAPONS}/${mesh}.gltf`, size: 96 }));
 
 /**
  * A close-up still for the app icon: the basic zombie, head and shoulders, turned slightly toward
@@ -107,7 +217,7 @@ export const BAKE_JOBS: readonly TBakeJob[] = [
  */
 export const PORTRAIT = {
   name: "icon-portrait",
-  model: `${KIT}/Zombie_Basic.gltf`,
+  model: `${CHARACTERS}/Zombie_Basic.gltf`,
   height: 1.8,
   /** How much of the world the image shows, top to bottom */
   viewSize: 1.25,

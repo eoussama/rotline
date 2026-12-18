@@ -1,3 +1,7 @@
+import type { TVec } from "../core/vec";
+
+
+
 /**
  * Baked characters are drawn facing 8 directions, clockwise from right in screen space
  * (where y grows downward): right, down-right, down, down-left, left, up-left, up, up-right.
@@ -5,16 +9,21 @@
 export const DIRECTION_COUNT = 8;
 
 /**
- * The widest a sheet may be, in pixels. 4096 is the largest texture many phones accept.
+ * The widest and tallest a sheet may be, in pixels. 4096 is the largest texture many phones accept.
  */
-export const MAX_SHEET_WIDTH = 4096;
+export const MAX_SHEET_SIZE = 4096;
 
 /**
- * One animation in a baked sheet. Its frames are stored direction after direction, starting at
- * frame {@link start}; frames run left to right, wrapping to the next row of the sheet.
+ * Empty pixels kept between packed frames, so smooth scaling never samples a neighbor.
+ */
+export const FRAME_PADDING = 2;
+
+/**
+ * One animation in a baked sheet. Its frames are listed direction after direction, starting at
+ * frame {@link start} of the sheet's frame list.
  */
 export interface TSheetAnimation {
-  /** The index of the animation's first frame in the sheet */
+  /** The index of the animation's first frame in the sheet's frame list */
   readonly start: number;
   /** Frames per direction */
   readonly frames: number;
@@ -23,7 +32,7 @@ export interface TSheetAnimation {
 }
 
 /**
- * A point in a frame, in pixels from its top-left corner.
+ * A point, in pixels.
  */
 export interface TFramePoint {
   readonly x: number;
@@ -31,17 +40,36 @@ export interface TFramePoint {
 }
 
 /**
- * The layout of a baked sprite sheet, saved next to its image as JSON.
+ * A width and height, in pixels.
+ */
+export interface TFrameSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * One baked frame, trimmed to its visible pixels.
+ */
+export interface TSheetFrame extends TFrameSize {
+  /** Where the frame sits in the sheet image */
+  readonly x: number;
+  readonly y: number;
+  /** Where the frame's top-left corner is drawn, relative to the character's feet */
+  readonly left: number;
+  readonly top: number;
+}
+
+/**
+ * The layout of a baked sprite sheet, saved next to its image as JSON. Frames are trimmed to
+ * what they show and packed tightly, so each one carries where it is drawn relative to the feet.
  */
 export interface TSheetData {
-  readonly frameWidth: number;
-  readonly frameHeight: number;
-  readonly columns: number;
-  readonly rows: number;
-  /** The point in each frame that sits on the character's position: their feet */
-  readonly origin: TFramePoint;
-  /** The middle of the character's body in each frame, where they aim from and are hit */
+  /** The sheet image's size */
+  readonly width: number;
+  readonly height: number;
+  /** The middle of the character's body relative to its feet, where they aim from and are hit */
   readonly body: TFramePoint;
+  readonly frames: readonly TSheetFrame[];
   readonly animations: Readonly<Record<string, TSheetAnimation>>;
 }
 
@@ -57,16 +85,13 @@ export interface TAnimationSpec {
 }
 
 /**
- * Lays out a sheet: every animation's frames, direction after direction, packed into rows as
- * wide as fit within {@link MAX_SHEET_WIDTH}.
+ * Lays out the animations in a sheet's frame list: every animation's frames, direction after
+ * direction, one animation after another.
  *
  * @param animations The animations to bake
- * @param frameSize The width and height of a frame in pixels
- * @param origin The feet point in each frame
- * @param body The middle of the body in each frame
- * @returns The layout
+ * @returns Each animation's place in the list, and how many frames the list holds
  */
-export function layoutSheet(animations: readonly TAnimationSpec[], frameSize: number, origin: TFramePoint, body: TFramePoint): TSheetData {
+export function layoutAnimations(animations: readonly TAnimationSpec[]): { animations: Record<string, TSheetAnimation>; frameCount: number } {
   const entries: Record<string, TSheetAnimation> = {};
   let start = 0;
 
@@ -80,17 +105,41 @@ export function layoutSheet(animations: readonly TAnimationSpec[], frameSize: nu
     start += animation.frames * DIRECTION_COUNT;
   }
 
-  const columns = Math.max(1, Math.min(start, Math.floor(MAX_SHEET_WIDTH / frameSize)));
+  return { animations: entries, frameCount: start };
+}
 
-  return {
-    frameWidth: frameSize,
-    frameHeight: frameSize,
-    columns,
-    rows: Math.max(1, Math.ceil(start / columns)),
-    origin,
-    body,
-    animations: entries,
-  };
+/**
+ * Packs frames into rows ("shelves"), tallest first, each row as wide as fits.
+ *
+ * @param sizes Every frame's size
+ * @param maxWidth The widest the sheet may be
+ * @param padding Empty pixels around each frame
+ * @returns Each frame's position, in the order given, and the sheet's size
+ */
+export function packFrames(sizes: readonly TFrameSize[], maxWidth: number, padding: number): { positions: TFramePoint[]; width: number; height: number } {
+  const positions: TFramePoint[] = Array.from({ length: sizes.length }, () => ({ x: 0, y: 0 }));
+  const order = sizes.map((_, index) => index).sort((a, b) => (sizes[b]?.height ?? 0) - (sizes[a]?.height ?? 0));
+  let x = padding;
+  let y = padding;
+  let shelf = 0;
+  let width = 0;
+
+  for (const index of order) {
+    const size = sizes[index] ?? { width: 0, height: 0 };
+
+    if (x + size.width + padding > maxWidth && x > padding) {
+      x = padding;
+      y += shelf + padding;
+      shelf = 0;
+    }
+
+    positions[index] = { x, y };
+    x += size.width + padding;
+    shelf = Math.max(shelf, size.height);
+    width = Math.max(width, x);
+  }
+
+  return { positions, width, height: y + shelf + padding };
 }
 
 /**
@@ -117,24 +166,23 @@ export function directionAngle(index: number): number {
 }
 
 /**
- * Gets the sprite index of one frame, counting left to right, top to bottom.
+ * Gets the index of one frame in a sheet's frame list.
  *
  * @param animation The animation
  * @param direction The direction index, 0 to 7
  * @param frame The frame within the animation
- * @returns The sprite index
+ * @returns The frame's index
  */
 export function sheetFrame(animation: TSheetAnimation, direction: number, frame: number): number {
   return animation.start + direction * animation.frames + frame;
 }
 
 /**
- * Gets where a sprite sits in the sheet.
+ * Picks the closest of the 8 directions for a facing vector.
  *
- * @param sheet The sheet layout
- * @param index The sprite index
- * @returns The sprite's top-left corner, in pixels
+ * @param facing The way a character faces, in screen space
+ * @returns The direction index, 0 to 7
  */
-export function framePosition(sheet: TSheetData, index: number): TFramePoint {
-  return { x: (index % sheet.columns) * sheet.frameWidth, y: Math.floor(index / sheet.columns) * sheet.frameHeight };
+export function facingIndex(facing: TVec): number {
+  return directionIndex(Math.atan2(facing.y, facing.x));
 }
