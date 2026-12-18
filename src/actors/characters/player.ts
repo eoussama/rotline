@@ -1,65 +1,68 @@
-import { Engine, Input } from "excalibur";
-import { Direction } from "../../enums/direction";
-import { PlayerState } from "../../enums/playerState";
+import type { Engine } from "excalibur";
+import type { TControl } from "./intent";
+
+import { Keys, vec, Vector } from "excalibur";
+
+import { Resources } from "../../resources";
 import { Character } from "./character";
-import { AssetLoader } from "../../loader/loader";
+import { DIRECTION_STEP } from "./direction";
+import { readIntent } from "./intent";
 
 
 
 /**
- * The player actor
+ * Walking speed in pixels per second: 2 pixels a frame at 60 frames a second.
+ */
+const SPEED = 120;
+
+/**
+ * The key bound to each control.
+ */
+const KEYS: Readonly<Record<TControl, Keys>> = {
+  up: Keys.Up,
+  down: Keys.Down,
+  left: Keys.Left,
+  right: Keys.Right,
+  attack: Keys.Space,
+};
+
+/**
+ * The character the player controls.
  */
 export class Player extends Character {
-
-  //#region Lifecycle
-
+  /**
+   * Creates the player with the hero's sprite sheet.
+   */
   constructor() {
-    super({ spriteSheet: AssetLoader.getById('player') });
+    super(Resources.hero);
   }
 
   /**
-   * Initializes the player
+   * Moves the player from the keys held this frame.
+   *
    * @param engine The engine object
    */
-  public onInitialize(engine: Engine) {
-    super.onInitialize(engine);
-    console.log('Initializing the player...');
-  }
+  override onPreUpdate(engine: Engine): void {
+    const { keyboard } = engine.input;
+    const intent = readIntent(control => keyboard.isHeld(KEYS[control]));
 
-  /**
-   * Updates the player
-   * @param engine The engine object
-   * @param delta Delta time
-   */
-  public update(engine: Engine, delta: number) {
-    super.update(engine, delta);
+    if (intent.action === "move") {
+      const step = DIRECTION_STEP[intent.direction];
 
-    if (engine.input.keyboard.isHeld(Input.Keys.Up)) {
-      this.body.pos.y -= this.speed;
+      this.vel = vec(step.x * SPEED, step.y * SPEED);
+      this.direction = intent.direction;
+      this.state = "move";
 
-      this.state = PlayerState.Move;
-      this.direction = Direction.Up;
-    } else if (engine.input.keyboard.isHeld(Input.Keys.Down)) {
-      this.body.pos.y += this.speed;
+      return;
+    }
 
-      this.state = PlayerState.Move;
-      this.direction = Direction.Down;
-    } else if (engine.input.keyboard.isHeld(Input.Keys.Left)) {
-      this.body.pos.x -= this.speed;
+    this.vel = Vector.Zero;
+    this.state = "idle";
 
-      this.state = PlayerState.Move;
-      this.direction = Direction.Left;
-    } else if (engine.input.keyboard.isHeld(Input.Keys.Right)) {
-      this.body.pos.x += this.speed;
-
-      this.state = PlayerState.Move;
-      this.direction = Direction.Right;
-    } else if (engine.input.keyboard.isHeld(Input.Keys.Space)) {
-      console.log('Attack');
-    } else {
-      this.state = PlayerState.Idle;
+    if (intent.action === "attack") {
+      // Attacks are not implemented yet; this stands in for one.
+      // eslint-disable-next-line no-console
+      console.log("Attack");
     }
   }
-
-  //#endregion
 }

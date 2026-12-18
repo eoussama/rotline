@@ -1,80 +1,95 @@
-import { Actor, Engine, SpriteSheet, Texture } from "excalibur";
-import { Direction } from "../../enums/direction";
-import { PlayerState } from "../../enums/playerState";
-import { AssetLoader } from "../../loader/loader";
+import type { Engine, ImageSource } from "excalibur";
+import type { TDirection } from "./direction";
+
+import { invariant } from "@eoussama/core";
+import { Actor, Animation, SpriteSheet, vec } from "excalibur";
+
+import { DIRECTIONS } from "./direction";
+import { idleFrame, SPRITE_LAYOUT, walkFrames } from "./sprite-layout";
 
 
 
 /**
- * The character actor
+ * What a character is doing, which picks its animation.
+ */
+export type TCharacterState = "idle" | "move";
+
+/**
+ * How much larger than the sprite sheet characters are drawn.
+ */
+const SCALE = 5;
+
+/**
+ * Gets the name a character graphic is registered under.
+ *
+ * @param state The character state
+ * @param direction The direction faced
+ * @returns The graphic name, such as `move-left`
+ */
+function graphicName(state: TCharacterState, direction: TDirection): string {
+  return `${state}-${direction}`;
+}
+
+/**
+ * A character drawn from a directional sprite sheet.
  */
 export class Character extends Actor {
+  protected direction: TDirection = "down";
+  protected state: TCharacterState = "idle";
 
-  //#region Properties
+  readonly #sheet: ImageSource;
 
-  protected speed: number = 2;
-  protected animations: any = {};
-  protected direction: Direction = Direction.Down;
-  protected state: PlayerState = PlayerState.Idle;
-
-  private spriteSheet: Texture;
-
-  //#endregion
-
-  //#region Lifecycle
-
-  constructor(params?: any) {
-    super(params);
-    this.spriteSheet = params.spriteSheet;
+  /**
+   * Creates a character drawn from a sprite sheet.
+   *
+   * @param sheet The sprite sheet image, laid out as {@link SPRITE_LAYOUT}
+   */
+  constructor(sheet: ImageSource) {
+    super({ scale: vec(SCALE, SCALE) });
+    this.#sheet = sheet;
   }
 
   /**
-   * Initializes the character
+   * Places the character at the center of the screen and registers its graphics.
+   *
    * @param engine The engine object
    */
-  public onInitialize(engine: Engine) {
-    this.pos.x = engine.currentScene.camera.x;
-    this.pos.y = engine.currentScene.camera.y;
+  override onInitialize(engine: Engine): void {
+    this.pos = engine.screen.center;
 
-    this.height = 256;
-    this.width = 256;
+    const sheet = SpriteSheet.fromImageSource({
+      image: this.#sheet,
+      grid: {
+        columns: SPRITE_LAYOUT.columns,
+        rows: SPRITE_LAYOUT.rows,
+        spriteWidth: SPRITE_LAYOUT.frameWidth,
+        spriteHeight: SPRITE_LAYOUT.frameHeight,
+      },
+    });
 
-    this.scale.x = 5;
-    this.scale.y = 5;
+    for (const direction of DIRECTIONS) {
+      const idle = sheet.sprites[idleFrame(direction)];
 
-    if (this.spriteSheet) {
-      this.animations.idle = {
-        down: (new SpriteSheet(this.spriteSheet, 3, 4, 16, 16)).getSprite(1),
-        up: (new SpriteSheet(this.spriteSheet, 3, 4, 16, 16)).getSprite(4),
-        left: (new SpriteSheet(this.spriteSheet, 3, 4, 16, 16)).getSprite(7),
-        right: (new SpriteSheet(this.spriteSheet, 3, 4, 16, 16)).getSprite(10)
-      };
+      invariant(idle, `The sprite sheet has no idle frame for "${direction}"`);
 
-      this.animations.move = {
-        down: (new SpriteSheet(this.spriteSheet, 3, 1, 16, 16)).getAnimationByIndices(engine, [0, 1, 2], 130),
-        up: (new SpriteSheet(this.spriteSheet, 3, 2, 16, 16)).getAnimationByIndices(engine, [3, 4, 5], 130),
-        left: (new SpriteSheet(this.spriteSheet, 3, 3, 16, 16)).getAnimationByIndices(engine, [6, 7, 8], 130),
-        right: (new SpriteSheet(this.spriteSheet, 3, 4, 16, 16)).getAnimationByIndices(engine, [9, 10, 11], 130)
-      };
+      this.graphics.add(graphicName("idle", direction), idle);
+      this.graphics.add(
+        graphicName("move", direction),
+        Animation.fromSpriteSheet(sheet, walkFrames(direction), SPRITE_LAYOUT.frameDurationMs),
+      );
     }
+
+    this.graphics.use(graphicName(this.state, this.direction));
   }
 
   /**
-   * Draws the character
-   * @param ctx The canvas context
-   * @param delta Delta time
+   * Shows the graphic for the current state and direction.
    */
-  public onPostDraw(ctx: CanvasRenderingContext2D, delta: number) {
-    if (this.spriteSheet) {
-      this.currentDrawing = this.animations[this.state][this.direction];
+  override onPostUpdate(): void {
+    const name = graphicName(this.state, this.direction);
+
+    if (this.graphics.current !== this.graphics.getGraphic(name)) {
+      this.graphics.use(name);
     }
   }
-
-  //#endregion
-
-  //#region Methods
-
-  public move(direction: Direction) { }
-
-  //#endregion
 }

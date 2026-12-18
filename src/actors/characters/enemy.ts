@@ -1,26 +1,16 @@
-import { Character } from "./character"
-import { Engine } from "excalibur";
-import { AssetLoader } from "../../loader/loader";
+import { Resources } from "../../resources";
+import { Character } from "./character";
 
 
 
+/**
+ * An enemy. It stands still for now, and borrows the hero's sprite sheet.
+ */
 export class Enemy extends Character {
-
-  //#region Lifecycle
-
-  constructor() {
-    super({ spriteSheet: AssetLoader.getById('enemy') });
-  }
-
   /**
-   * Initializes the enemy
-   * @param engine The engine object
+   * Creates an enemy with the hero's sprite sheet.
    */
-  public onInitialize(engine: Engine) {
-    super.onInitialize(engine);
-    console.log('Initializing the enemy...');
+  constructor() {
+    super(Resources.hero);
   }
-
-  //#endregion
-
 }

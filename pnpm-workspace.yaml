@@ -1,0 +1,13 @@
+minimumReleaseAgeExcludePrune: true
+trustPolicy: no-downgrade
+shellEmulator: true
+
+overrides:
+  # katex is reached only through the markdown linting in @eoussama/dx, and its line resolves
+  # to a release with a known advisory (GHSA-238p-pmpm-9mq7). Remove this once dx pulls 0.18.2 or later.
+  katex: 0.18.2
+
+  # Windows Application Control on the development machine blocks the native binary of Rolldown 1.5.1,
+  # the bundler inside Vite, until Windows trusts the new release. 1.5.0 loads and satisfies Vite's range.
+  # Remove this once 1.5.1 or later loads.
+  rolldown: 1.5.0

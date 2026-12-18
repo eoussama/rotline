@@ -1,19 +1,16 @@
-import {
-  Engine,
-  EngineOptions
-} from "excalibur";
+import { DisplayMode, Engine } from "excalibur";
 
-import { AssetLoader } from "./loader/loader";
-import * as scenes from './scenes/scenes';
+import { createLoader } from "./resources";
+import { Arena } from "./scenes/arena";
 
-const options: EngineOptions = {};
-const game = new Engine(options);
 
-scenes.init(game);
-game.setAntialiasing(false);
 
-game
-  .start(AssetLoader.loader)
-  .then(() => {
-    game.goToScene('menu');
-  });
+const game = new Engine({
+  displayMode: DisplayMode.FillScreen,
+  antialiasing: false,
+  scenes: {
+    arena: Arena,
+  },
+});
+
+void game.start("arena", { loader: createLoader() });
