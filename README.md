@@ -32,7 +32,11 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 | Rebuild      | Hold E                       | Hold A      | Hold the prompt          |
 | Pick upgrade | 1, 2, 3, or arrows and Enter | D-pad and A | Tap a card               |
 | Pause        | Esc or P                     | Start       | Pause button             |
+| Menus        | Arrows or WASD, then Enter   | D-pad and A | Tap                      |
+| Menu back    | Esc or Backspace             | B or Start  | Back button              |
 | Retry        | Enter                        | A           | Try again button         |
+
+In settings, left and right turn the highlighted volume or aim assist down or up.
 
 ## How to play
 
@@ -54,6 +58,16 @@ Survive rounds of zombies in a walled-off town. Each round brings more of them, 
 - **Power-ups:** kills now and then drop a glowing disc: double points and instakill (30 seconds each), max ammo (refills every gun) and nuke (every zombie but a boss drops dead).
 - **Traps and barrels:** pay to switch on an electric floor across a road; it kills zombies that cross it, and burns you too. Shoot a red explosive barrel to blow up the zombies around it; barrels stand again every round.
 - **Ammo:** kills sometimes drop a magazine for the gun in hand, and always do while that gun carries less than a magazine.
+- **Combos:** long kill streaks are called out on screen, from Rampage at 10 kills up to Rotline legend at 200.
+
+### Settings
+
+The title screen and the pause menu open the settings, which the browser remembers between visits:
+
+- **Music and effects volume.**
+- **Touch aim assist:** how hard aiming with a thumb is pulled onto zombies, or off.
+- **Screen shake:** off by default when the device asks for reduced motion.
+- **Damage numbers:** the numbers that float up from zombies as they are hit.
 
 ### Testing switches
 
@@ -70,7 +84,7 @@ In endless mode, the `+` and `-` keys add or remove 25 zombies.
 
 ### Art
 
-Characters and the town are 3D models from a public-domain pack, rendered into three-quarter, 8-direction sprites and map tiles. See [assets/CREDITS.md](assets/CREDITS.md), which also explains how to rebake them.
+Characters and the town are 3D models from a public-domain pack, rendered into three-quarter, 8-direction sprites and map tiles. See [assets/CREDITS.md](assets/CREDITS.md), which also explains how to rebake them and lists where the sounds and music come from.
 
 ### Editing maps
 
