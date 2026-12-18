@@ -1,16 +1,15 @@
+import type { TCharacterSkin } from "../../art/skin";
 import type { TGrid, TTile } from "../../core/grid";
 import type { THealth } from "../../core/health";
-import type { TVec } from "../../core/vec";
 
+import type { TVec } from "../../core/vec";
 import { resolveCircle } from "../../core/collision";
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, isDead, tick } from "../../core/health";
 import { add, scale } from "../../core/vec";
 import { DEBUG } from "../../debug";
-import { Resources } from "../../resources";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
-import { directionOf } from "./direction";
 
 
 
@@ -28,11 +27,12 @@ export class Player extends Character {
   #flash = 0;
 
   /**
-   * Creates the player with the hero's sprite sheet.
+   * Creates the player.
+   *
+   * @param skin How the player is drawn
    */
-  constructor() {
-    super({ sheet: Resources.hero, scale: SETTINGS.player.spriteScale });
-    this.z = 10;
+  constructor(skin: TCharacterSkin) {
+    super(skin);
   }
 
   /**
@@ -65,8 +65,8 @@ export class Player extends Character {
     this.pos.setTo(position.x, position.y);
     this.#health = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
     this.#flash = 0;
-    this.direction = "down";
-    this.state = "idle";
+    this.facing = { x: 0, y: 1 };
+    this.pose = "idle";
     this.graphics.opacity = 1;
   }
 
@@ -83,8 +83,8 @@ export class Player extends Character {
     const resolved = resolveCircle(grid, next, SETTINGS.player.radius);
 
     this.pos.setTo(resolved.x, resolved.y);
-    this.state = move.x === 0 && move.y === 0 ? "idle" : "move";
-    this.direction = directionOf(aim.x === 0 && aim.y === 0 ? move : aim, this.direction);
+    this.pose = move.x === 0 && move.y === 0 ? "idle" : "move";
+    this.face(aim.x === 0 && aim.y === 0 ? move : aim);
     this.#health = tick(this.#health, seconds);
     this.#flash = Math.max(0, this.#flash - seconds);
     this.graphics.opacity = this.#flash > 0 ? 0.4 : 1;

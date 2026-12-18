@@ -2,7 +2,7 @@
  * Tuning values for the game, in world units (pixels at 1× zoom) and seconds.
  */
 export const SETTINGS = {
-  /** The logical screen size; larger screens see the same area, scaled up */
+  /** The area of the world every screen shows at least, in world units; larger screens zoom in */
   resolution: { width: 960, height: 540 },
   tileSize: 32,
   player: {
@@ -11,7 +11,6 @@ export const SETTINGS = {
     health: 100,
     regenDelay: 3,
     regenRate: 25,
-    spriteScale: 2,
   },
   zombie: {
     /** Body radius for crowding and walls */
@@ -25,7 +24,6 @@ export const SETTINGS = {
     /** Seconds of contact before a zombie's first hit */
     windUp: 0.5,
     attackCooldown: 1,
-    spriteScale: 2,
   },
   horde: {
     /** How many zombies are kept alive by default; `?zombies=N` in the URL overrides it */

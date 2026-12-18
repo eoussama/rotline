@@ -83,10 +83,11 @@ export class Hud {
    * Builds the HUD inside a container.
    *
    * @param container The element the HUD fills
-   * @param onPause Called when the on-screen pause button is pressed
-   * @param onConfirm Called when the overlay's button is pressed
+   * @param actions What the on-screen buttons do
+   * @param actions.onPause Called when the pause button is pressed
+   * @param actions.onConfirm Called when the overlay's button is pressed
    */
-  constructor(container: HTMLElement, onPause: () => void, onConfirm: () => void) {
+  constructor(container: HTMLElement, { onPause, onConfirm }: { onPause: () => void; onConfirm: () => void }) {
     this.root = element("div", "hud");
     this.sticks = element("div", "hud__sticks");
 

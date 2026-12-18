@@ -1,8 +1,11 @@
 import type { Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
+import type { TCharacterSkin } from "../art/skin";
 import type { TFlowField } from "../core/flow-field";
 import type { TGrid, TTile } from "../core/grid";
 import type { TVec } from "../core/vec";
+
+import { invariant } from "@eoussama/core";
 
 import { Zombie } from "../actors/characters/zombie";
 import { keepAway, resolveCircle } from "../core/collision";
@@ -30,6 +33,12 @@ const SEPARATION = 0.6;
 const SPAWN_BATCH_DIVISOR = 20;
 
 /**
+ * Zombies pick a variant number below this; it is reduced to however many skins there are,
+ * so a multiple of every likely skin count keeps variants evenly spread.
+ */
+const ZOMBIE_VARIANTS = 12;
+
+/**
  * Spawns zombies at the map's spawn tiles, walks them to the player along a shared flow field,
  * keeps them from stacking up and lets them attack.
  */
@@ -43,6 +52,7 @@ export class Horde {
   #field: TFlowField | undefined;
   #spawnTimer = 0;
   #kills = 0;
+  readonly #skins: readonly TCharacterSkin[];
   target: number;
 
   /**
@@ -52,12 +62,28 @@ export class Horde {
    * @param grid The map grid
    * @param spawns The tiles zombies appear on
    * @param target How many zombies to keep alive
+   * @param skins How zombies are drawn; each zombie wears one, for variety
    */
-  constructor(scene: Scene, grid: TGrid, spawns: readonly TTile[], target: number) {
+  constructor(scene: Scene, grid: TGrid, spawns: readonly TTile[], target: number, skins: readonly TCharacterSkin[]) {
     this.#scene = scene;
     this.#grid = grid;
     this.#spawns = spawns;
     this.target = target;
+    this.#skins = skins;
+  }
+
+  /**
+   * Picks the skin for a zombie variant.
+   *
+   * @param variant The zombie's variant
+   * @returns The skin
+   */
+  #skinFor(variant: number): TCharacterSkin {
+    const skin = this.#skins[variant % this.#skins.length];
+
+    invariant(skin, "The horde has no zombie skins");
+
+    return skin;
   }
 
   /**
@@ -183,6 +209,17 @@ export class Horde {
   }
 
   /**
+   * Creates a zombie with a random variant, wearing that variant's skin.
+   *
+   * @returns The zombie
+   */
+  #createZombie(): Zombie {
+    const variant = Math.floor(Math.random() * ZOMBIE_VARIANTS);
+
+    return new Zombie(this.#skinFor(variant), variant);
+  }
+
+  /**
    * Spawns one zombie at a random spawn tile.
    */
   #spawnOne(): void {
@@ -194,7 +231,7 @@ export class Horde {
 
     const center = tileCenter(this.#grid, tile);
     const jitter = SETTINGS.tileSize * 0.25;
-    const zombie = this.#pool.pop() ?? new Zombie();
+    const zombie = this.#pool.pop() ?? this.#createZombie();
 
     zombie.revive(
       { x: center.x + (Math.random() - 0.5) * jitter, y: center.y + (Math.random() - 0.5) * jitter },
@@ -266,7 +303,7 @@ export class Horde {
     const next = resolveCircle(this.#grid, keepAway(moved, target, radius + SETTINGS.player.radius), radius);
 
     zombie.pos.setTo(next.x, next.y);
-    zombie.face(heading);
+    zombie.walk(heading);
   }
 
   /**

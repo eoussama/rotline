@@ -17,6 +17,11 @@ import { SETTINGS } from "../settings";
 const MAX_STEP = 6;
 
 /**
+ * The farthest a skin draws a body from where the character stands, in world units.
+ */
+const BODY_REACH = SETTINGS.tileSize;
+
+/**
  * Fires, moves and recycles bullets, and applies their hits to the horde.
  */
 export class Bullets {
@@ -124,8 +129,11 @@ export class Bullets {
     const reach = SETTINGS.zombie.hitRadius;
     let found: Zombie | undefined;
 
-    horde.near(position, reach, (zombie) => {
-      if (!found && zombie.health > 0 && Math.hypot(zombie.pos.x - position.x, zombie.pos.y - position.y) <= reach) {
+    // Zombies are indexed by their feet; the extra reach covers the step up to their body.
+    horde.near(position, reach + BODY_REACH, (zombie) => {
+      const body = zombie.bodyCenter;
+
+      if (!found && zombie.health > 0 && Math.hypot(body.x - position.x, body.y - position.y) <= reach) {
         found = zombie;
       }
     });

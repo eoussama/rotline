@@ -8,6 +8,7 @@ import { BoundingBox, Scene } from "excalibur";
 
 import { Player } from "../actors/characters/player";
 import { MapView } from "../actors/map-view";
+import { survivorSkin, zombieSkins } from "../art/wardrobe";
 import { parseMap } from "../core/grid";
 import { add, length, scale } from "../core/vec";
 import { DEBUG } from "../debug";
@@ -72,16 +73,19 @@ export class GameScene extends Scene {
     invariant(container, "The page has no #ui element for the HUD");
 
     this.add(new MapView(grid, enemySpawns));
-    this.#player = new Player();
+    this.#player = new Player(survivorSkin());
     this.add(this.#player);
     this.#player.reset(grid, playerSpawn);
 
-    this.#horde = new Horde(this, grid, enemySpawns, DEBUG.zombies);
+    this.#horde = new Horde(this, grid, enemySpawns, DEBUG.zombies, zombieSkins());
     this.#bullets = new Bullets(this, grid);
-    this.#hud = new Hud(container, () => {
-      this.#pausePressed = true;
-    }, () => {
-      this.#confirmPressed = true;
+    this.#hud = new Hud(container, {
+      onPause: () => {
+        this.#pausePressed = true;
+      },
+      onConfirm: () => {
+        this.#confirmPressed = true;
+      },
     });
     this.#input = new PlayerInput(engine, new TouchSticks(engine.canvas, this.#hud.sticks));
 
@@ -122,8 +126,16 @@ export class GameScene extends Scene {
       this.#fps = this.#fps * 0.9 + (1000 / elapsed) * 0.1;
     }
 
+    // Show at least the logical resolution's worth of world on any screen size. Measured from the
+    // screen resolution: the engine's draw size already divides by the zoom, so using it would make
+    // the zoom flip between two values on alternate frames.
+    const screen = engine.screen.resolution;
+
+    this.camera.zoom = Math.min(screen.width / SETTINGS.resolution.width, screen.height / SETTINGS.resolution.height);
+
     const seconds = Math.min(elapsed / 1000, MAX_FRAME_SECONDS);
-    const input = this.#input.read(this.#player.pos, this.#horde.zombies.map(zombie => zombie.pos));
+    // Aim is measured from the body, and aim assist pulls toward bodies, not feet.
+    const input = this.#input.read(this.#player.bodyCenter, this.#horde.zombies.map(zombie => zombie.bodyCenter));
     const pause = input.pause || this.#pausePressed;
     const confirm = input.confirm || this.#confirmPressed;
 
@@ -194,7 +206,7 @@ export class GameScene extends Scene {
     this.#fireCooldown = Math.max(0, this.#fireCooldown - seconds);
 
     if (input.fire && this.#fireCooldown === 0) {
-      const origin = { x: this.#player.pos.x, y: this.#player.pos.y };
+      const origin = this.#player.bodyCenter;
 
       this.#bullets.fire(add(origin, scale(this.#aim, MUZZLE_OFFSET)), this.#aim);
       this.#fireCooldown = SETTINGS.pistol.fireInterval;

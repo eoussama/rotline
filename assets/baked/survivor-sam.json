@@ -1,0 +1,46 @@
+{
+  "frameWidth": 128,
+  "frameHeight": 128,
+  "columns": 32,
+  "rows": 9,
+  "origin": {
+    "x": 64,
+    "y": 95
+  },
+  "body": {
+    "x": 64,
+    "y": 57
+  },
+  "animations": {
+    "idle": {
+      "start": 0,
+      "frames": 6,
+      "frameDurationMs": 125,
+      "loop": true
+    },
+    "walk": {
+      "start": 48,
+      "frames": 8,
+      "frameDurationMs": 83,
+      "loop": true
+    },
+    "run": {
+      "start": 112,
+      "frames": 8,
+      "frameDurationMs": 71,
+      "loop": true
+    },
+    "hit": {
+      "start": 176,
+      "frames": 4,
+      "frameDurationMs": 83,
+      "loop": false
+    },
+    "death": {
+      "start": 208,
+      "frames": 8,
+      "frameDurationMs": 83,
+      "loop": false
+    }
+  }
+}

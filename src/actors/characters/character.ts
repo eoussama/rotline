@@ -1,127 +1,70 @@
-import type { Color, Engine, ImageSource, Sprite } from "excalibur";
-import type { TDirection } from "./direction";
+import type { TCharacterSkin, TPose } from "../../art/skin";
+import type { TVec } from "../../core/vec";
 
-import { invariant } from "@eoussama/core";
-import { Actor, Animation, SpriteSheet, vec } from "excalibur";
-
-import { DIRECTIONS } from "./direction";
-import { idleFrame, SPRITE_LAYOUT, walkFrames } from "./sprite-layout";
+import { Actor } from "excalibur";
 
 
 
 /**
- * What a character is doing, which picks its animation.
+ * Characters draw between the map (z 0) and bullets (z 8), ordered by how low they stand.
  */
-export type TCharacterState = "idle" | "move";
+const DEPTH_BASE = 1;
+const DEPTH_PER_PIXEL = 0.001;
 
 /**
- * How a character is drawn.
- */
-export interface TCharacterLook {
-  /** The sprite sheet image, laid out as {@link SPRITE_LAYOUT} */
-  readonly sheet: ImageSource;
-  /** How much larger than the sheet the character is drawn */
-  readonly scale: number;
-  /** A color multiplied into the sprites, if any */
-  readonly tint?: Color;
-}
-
-/**
- * Gets the name a character graphic is registered under.
- *
- * @param state The character state
- * @param direction The direction faced
- * @returns The graphic name, such as `move-left`
- */
-function graphicName(state: TCharacterState, direction: TDirection): string {
-  return `${state}-${direction}`;
-}
-
-/**
- * A character drawn from a directional sprite sheet. Subclasses set {@link direction} and
- * {@link state}; the matching graphic is shown after every update.
+ * A character: an actor drawn by a {@link TCharacterSkin}. Subclasses set
+ * {@link pose} and {@link facing}; the skin shows the matching graphic after every update.
  */
 export class Character extends Actor {
-  protected direction: TDirection = "down";
-  protected state: TCharacterState = "idle";
+  protected pose: TPose = "idle";
+  protected facing: TVec = { x: 0, y: 1 };
 
-  readonly #look: TCharacterLook;
+  readonly #skin: TCharacterSkin;
 
   /**
    * Creates a character.
    *
-   * @param look How the character is drawn
+   * @param skin How the character is drawn
    */
-  constructor(look: TCharacterLook) {
-    super({ scale: vec(look.scale, look.scale) });
-    this.#look = look;
+  constructor(skin: TCharacterSkin) {
+    super();
+    this.#skin = skin;
   }
 
   /**
-   * Registers the character's graphics.
+   * The middle of the character's drawn body: where it aims from and where it is hit.
    *
-   * @param _engine The engine object
+   * @returns The body position, in world units
    */
-  override onInitialize(_engine: Engine): void {
-    const sheet = SpriteSheet.fromImageSource({
-      image: this.#look.sheet,
-      grid: {
-        columns: SPRITE_LAYOUT.columns,
-        rows: SPRITE_LAYOUT.rows,
-        spriteWidth: SPRITE_LAYOUT.frameWidth,
-        spriteHeight: SPRITE_LAYOUT.frameHeight,
-      },
-    });
-    const sprites = sheet.sprites.map(sprite => this.#tinted(sprite));
-
-    for (const direction of DIRECTIONS) {
-      const idle = sprites[idleFrame(direction)];
-
-      invariant(idle, `The sprite sheet has no idle frame for "${direction}"`);
-
-      this.graphics.add(graphicName("idle", direction), idle);
-      this.graphics.add(graphicName("move", direction), new Animation({
-        frames: walkFrames(direction).map((index) => {
-          const graphic = sprites[index];
-
-          invariant(graphic, `The sprite sheet has no walk frame ${index}`);
-
-          return { graphic, duration: SPRITE_LAYOUT.frameDurationMs };
-        }),
-      }));
-    }
-
-    this.graphics.use(graphicName(this.state, this.direction));
+  get bodyCenter(): TVec {
+    return { x: this.pos.x + this.#skin.bodyOffset.x, y: this.pos.y + this.#skin.bodyOffset.y };
   }
 
   /**
-   * Shows the graphic for the current state and direction.
+   * Attaches the skin's graphics.
+   */
+  override onInitialize(): void {
+    this.#skin.attach(this);
+    this.#skin.show(this, this.pose, this.facing);
+  }
+
+  /**
+   * Shows the graphic for the current pose and facing, and sorts the character by depth.
    */
   override onPostUpdate(): void {
-    const name = graphicName(this.state, this.direction);
-
-    if (this.graphics.current !== this.graphics.getGraphic(name)) {
-      this.graphics.use(name);
-    }
+    this.#skin.show(this, this.pose, this.facing);
+    // Lower on screen is closer to the camera: drawn later, above the map and below bullets.
+    this.z = DEPTH_BASE + this.pos.y * DEPTH_PER_PIXEL;
   }
 
   /**
-   * Copies a sprite with the character's tint, if it has one.
+   * Turns the character, keeping the old facing when the new one is zero.
    *
-   * @param sprite The sprite
-   * @returns The sprite to draw
+   * @param facing The way to face
    */
-  #tinted(sprite: Sprite): Sprite {
-    const tint = this.#look.tint;
-
-    if (!tint) {
-      return sprite;
+  protected face(facing: TVec): void {
+    if (facing.x !== 0 || facing.y !== 0) {
+      this.facing = facing;
     }
-
-    const copy = sprite.clone();
-
-    copy.tint = tint;
-
-    return copy;
   }
 }

@@ -1,5 +1,5 @@
 <p align="center">
-  <img width="100" src="./public/icon.svg" alt="Rotline logo">
+  <img width="100" src="./public/icon-512.png" alt="Rotline logo">
 </p>
 
 <h1 align="center">Rotline</h1>
@@ -38,6 +38,10 @@ Add these to the page address to test the game, such as `?zombies=200&invincible
 | `invincible`  | The player takes no damage                         |
 
 The `+` and `-` keys also add or remove 25 zombies while playing.
+
+### Art
+
+Characters are 3D models from a public-domain pack, rendered into three-quarter, 8-direction sprites. See [assets/CREDITS.md](assets/CREDITS.md), which also explains how to rebake them.
 
 ## Development
 

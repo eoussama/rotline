@@ -1,0 +1,52 @@
+{
+  "frameWidth": 197,
+  "frameHeight": 197,
+  "columns": 20,
+  "rows": 16,
+  "origin": {
+    "x": 99,
+    "y": 147
+  },
+  "body": {
+    "x": 99,
+    "y": 88
+  },
+  "animations": {
+    "idle": {
+      "start": 0,
+      "frames": 6,
+      "frameDurationMs": 125,
+      "loop": true
+    },
+    "walk": {
+      "start": 48,
+      "frames": 8,
+      "frameDurationMs": 100,
+      "loop": true
+    },
+    "run": {
+      "start": 112,
+      "frames": 8,
+      "frameDurationMs": 83,
+      "loop": true
+    },
+    "attack": {
+      "start": 176,
+      "frames": 6,
+      "frameDurationMs": 83,
+      "loop": true
+    },
+    "hit": {
+      "start": 224,
+      "frames": 4,
+      "frameDurationMs": 83,
+      "loop": false
+    },
+    "death": {
+      "start": 256,
+      "frames": 8,
+      "frameDurationMs": 83,
+      "loop": false
+    }
+  }
+}

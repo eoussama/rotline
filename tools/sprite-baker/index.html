@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Rotline sprite baker</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 24px;
+        background: #1b1b1b;
+        color: #eee;
+        font: 14px/1.5 system-ui, sans-serif;
+      }
+
+      button {
+        padding: 6px 14px;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      #log {
+        max-height: 40vh;
+        overflow: auto;
+        padding: 8px;
+        background: #111;
+        white-space: pre-wrap;
+      }
+
+      #preview {
+        max-width: 100%;
+        background: repeating-conic-gradient(#2a2a2a 0 25%, #333 0 50%) 0 0 / 16px 16px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h1>Sprite baker</h1>
+    <p>Renders each job in <code>tools/sprite-baker/jobs.ts</code> into <code>assets/baked/</code>.</p>
+    <p>
+      <button id="inspect" type="button">List clips</button>
+      <button id="bake" type="button">Bake all</button>
+      <button id="portrait" type="button">Bake icon portrait</button>
+    </p>
+    <div id="log"></div>
+    <h2>Last sheet</h2>
+    <canvas id="preview"></canvas>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

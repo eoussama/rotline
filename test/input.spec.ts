@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { directionOf } from "../src/actors/characters/direction";
 import { length } from "../src/core/vec";
 import { assistAim } from "../src/input/aim-assist";
 import { applyDeadzone, dragToStick, moveFromKeys } from "../src/input/stick";
@@ -61,17 +60,5 @@ describe("assistAim", () => {
   it("keeps the aim when nothing is in the cone or in range", () => {
     expect(assistAim(origin, { x: 1, y: 0 }, [{ x: 0, y: 100 }], 0.3, 400)).toEqual({ x: 1, y: 0 });
     expect(assistAim(origin, { x: 1, y: 0 }, [{ x: 900, y: 0 }], 0.3, 400)).toEqual({ x: 1, y: 0 });
-  });
-});
-
-describe("directionOf", () => {
-  it("picks the closest sprite direction", () => {
-    expect(directionOf({ x: 0.2, y: -1 }, "down")).toBe("up");
-    expect(directionOf({ x: -1, y: 0.4 }, "down")).toBe("left");
-    expect(directionOf({ x: 1, y: 1 }, "down")).toBe("right");
-  });
-
-  it("keeps the fallback when the vector is zero", () => {
-    expect(directionOf({ x: 0, y: 0 }, "left")).toBe("left");
   });
 });

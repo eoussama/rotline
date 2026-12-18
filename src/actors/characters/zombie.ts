@@ -1,18 +1,10 @@
+import type { TCharacterSkin } from "../../art/skin";
 import type { TVec } from "../../core/vec";
 
-import { Color } from "excalibur";
-
-import { Resources } from "../../resources";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
-import { directionOf } from "./direction";
 
 
-
-/**
- * The placeholder zombie look: the hero's sprite tinted sickly green.
- */
-const ZOMBIE_TINT = Color.fromHex("#8fe36a");
 
 /**
  * A zombie. Its behavior lives in the horde system; the actor only holds its state and draws it.
@@ -22,12 +14,17 @@ export class Zombie extends Character {
   speed: number = SETTINGS.zombie.speed;
   attackCooldown = 0;
 
+  readonly variant: number;
+
   /**
    * Creates a zombie.
+   *
+   * @param skin How the zombie is drawn
+   * @param variant Which of the zombie skins it wears
    */
-  constructor() {
-    super({ sheet: Resources.hero, scale: SETTINGS.zombie.spriteScale, tint: ZOMBIE_TINT });
-    this.z = 5;
+  constructor(skin: TCharacterSkin, variant: number) {
+    super(skin);
+    this.variant = variant;
   }
 
   /**
@@ -41,15 +38,16 @@ export class Zombie extends Character {
     this.health = SETTINGS.zombie.health;
     this.speed = speed;
     this.attackCooldown = SETTINGS.zombie.windUp;
-    this.state = "move";
+    this.pose = "move";
   }
 
   /**
-   * Updates the animation for the way the zombie moves.
+   * Turns the zombie to the way it walks.
    *
    * @param heading The direction it walks
    */
-  face(heading: TVec): void {
-    this.direction = directionOf(heading, this.direction);
+  walk(heading: TVec): void {
+    this.pose = "move";
+    this.face(heading);
   }
 }

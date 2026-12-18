@@ -24,3 +24,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Downloaded art packs, unpacked locally; only baked output is committed
+art-sources/
