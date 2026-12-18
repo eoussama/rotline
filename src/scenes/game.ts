@@ -1,6 +1,8 @@
 import type { TNullable } from "@eoussama/core";
 import type { Engine } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
+import type { TPerkId } from "../content/perks";
+import type { TPowerUpId } from "../content/power-ups";
 import type { TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TWindow } from "../core/level";
@@ -11,7 +13,10 @@ import type { TTiledMap } from "../core/tiled";
 import type { TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBarricadeInReach } from "../systems/barricades";
+import type { TBoxInReach } from "../systems/mystery-box";
+import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
+import type { TTrapInReach } from "../systems/traps";
 import type { TBanner, TBossBar, TPicker } from "../ui/hud";
 
 import { invariant, isDefined } from "@eoussama/core";
@@ -21,13 +26,18 @@ import { Player } from "../actors/characters/player";
 import { tierName } from "../art/tiers";
 import { showTiledMap, tilesetsOf } from "../art/tiled-map";
 import { createSurvivorSkin } from "../art/wardrobe";
+import { PERK_EFFECTS, PERKS } from "../content/perks";
+import { POWER_UPS } from "../content/power-ups";
 import { GUNS, UPGRADES } from "../content/weapons";
 import { ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
+import { takePrize } from "../core/box";
 import { rollDrops } from "../core/drops";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
 import { refillAll, tierOf } from "../core/loadout";
+import { perkLoadout } from "../core/perks";
+import { rollPowerUp } from "../core/power-ups";
 import { seededRandom } from "../core/random";
 import { kindHealth, pickKind, specialRound } from "../core/roster";
 import { createRounds, roundPlan, stepRounds } from "../core/rounds";
@@ -41,13 +51,18 @@ import { TouchSticks } from "../input/touch-sticks";
 import { Maps } from "../resources";
 import { SETTINGS } from "../settings";
 import { Arsenal } from "../systems/arsenal";
+import { Barrels } from "../systems/barrels";
 import { Barricades } from "../systems/barricades";
 import { Bullets } from "../systems/bullets";
 import { Effects } from "../systems/effects";
 import { Horde } from "../systems/horde";
 import { Level } from "../systems/level";
+import { MysteryBox } from "../systems/mystery-box";
+import { PerkMachines } from "../systems/perk-machines";
 import { Pickups } from "../systems/pickups";
+import { PowerUps } from "../systems/power-ups";
 import { Stations } from "../systems/stations";
+import { Traps } from "../systems/traps";
 import { clock, Hud, points } from "../ui/hud";
 
 
@@ -103,7 +118,12 @@ function roundName(round: number): string {
 /**
  * Something the player can use where they stand: a station, a door or a window.
  */
-type TInReach = ({ readonly kind: "station" } & TStationInReach) | TBarricadeInReach;
+type TInReach
+  = | ({ readonly kind: "station" } & TStationInReach)
+    | TBarricadeInReach
+    | ({ readonly kind: "perk" } & TPerkInReach)
+    | ({ readonly kind: "box" } & TBoxInReach)
+    | ({ readonly kind: "trap" } & TTrapInReach);
 
 /**
  * Everything one run tracks, from the first round to death. Restarting replaces it whole.
@@ -160,6 +180,13 @@ export class GameScene extends Scene {
   #bullets!: Bullets;
   #arsenal!: Arsenal;
   #pickups!: Pickups;
+  #perks!: PerkMachines;
+  #box!: MysteryBox;
+  #traps!: Traps;
+  #barrels!: Barrels;
+  #powerUps!: PowerUps;
+  /** Whether a nuke is felling the horde, so its kills don't burst or drop */
+  #nuking = false;
   #effects!: Effects;
   #stations!: Stations;
   #input!: PlayerInput;
@@ -215,7 +242,12 @@ export class GameScene extends Scene {
 
     this.#horde = new Horde(this, this.#level, zombie => this.#onKill(zombie), position => this.#onSlam(position));
     this.#effects = new Effects(this);
-    this.#bullets = new Bullets(this, this.#level);
+    this.#bullets = new Bullets(this, this.#level, position => this.#onBulletWall(position));
+    this.#perks = new PerkMachines(this, this.#level.data, Maps.town);
+    this.#box = new MysteryBox(this, this.#level.data, Maps.town, this.#random);
+    this.#traps = new Traps(this, this.#level.data);
+    this.#barrels = new Barrels(this, this.#level, Maps.town);
+    this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
     this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random);
     this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
     this.#hud = new Hud(
@@ -349,6 +381,11 @@ export class GameScene extends Scene {
     this.#spawn(seconds);
     this.#horde.update(this.#player, seconds);
     this.#effects.update(this.#horde.zombies, this.#player, seconds);
+    this.#traps.update(this.#horde, this.#player, seconds);
+    this.#box.update(seconds);
+    this.#powerUps.update(this.#player.pos, seconds);
+    this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
+    this.#barrels.update();
     this.#bullets.update(this.#horde, seconds);
     this.#pickups.update(this.#player.pos, seconds);
     this.#run.score = tickScore(this.#run.score, seconds, SETTINGS.scoring);
@@ -371,11 +408,21 @@ export class GameScene extends Scene {
    */
   #interact(engine: Engine, pressed: boolean, held: boolean, seconds: number): void {
     const { score } = this.#run;
-    const station = this.#stations.update(this.#arsenal.loadout, score, this.#player.pos);
-    const barricade = this.#barricades.nearest(this.#player.pos, score, SETTINGS.stations.range, window => this.#occupied(window));
-    const inReach: TNullable<TInReach> = isDefined(station) && (!isDefined(barricade) || station.distance <= barricade.distance)
-      ? { kind: "station", ...station }
-      : barricade;
+    const feet = this.#player.pos;
+    const range = SETTINGS.stations.range;
+    const station = this.#stations.update(this.#arsenal.loadout, score, feet);
+    const perk = this.#perks.nearest(feet, score, range);
+    const box = this.#box.nearest(feet, score, range);
+    const trap = this.#traps.nearest(feet, score, range);
+    const candidates: TInReach[] = [
+      ...(station ? [{ kind: "station" as const, ...station }] : []),
+      ...(perk ? [{ kind: "perk" as const, ...perk }] : []),
+      ...(box ? [{ kind: "box" as const, ...box }] : []),
+      ...(trap ? [{ kind: "trap" as const, ...trap }] : []),
+      ...[this.#barricades.nearest(feet, score, range, window => this.#occupied(window))].filter(isDefined),
+    ];
+    // The closest thing in reach is the one the prompt offers.
+    const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
 
     this.#inReach = inReach;
 
@@ -399,11 +446,133 @@ export class GameScene extends Scene {
 
     if (inReach.kind === "station") {
       this.#use(engine, inReach.placed.station);
+
+      return;
     }
-    else if (inReach.kind === "door" && !isDefined(inReach.offer.blocked)) {
-      this.#run.score = spend(this.#run.score, inReach.door.cost);
-      this.#level.open(inReach.door);
+
+    if (isDefined(inReach.offer.blocked)) {
+      return;
     }
+
+    this.#run.score = spend(this.#run.score, inReach.offer.price);
+
+    switch (inReach.kind) {
+      case "door":
+        this.#level.open(inReach.door);
+        break;
+
+      case "perk":
+        this.#perks.buy(inReach.perk);
+        this.#applyPerk(inReach.perk);
+        break;
+
+      case "box": {
+        const prize = inReach.offer.action === "takePrize" ? this.#box.take() : null;
+
+        if (isDefined(prize)) {
+          this.#arsenal.loadout = takePrize(this.#arsenal.loadout, prize);
+        }
+        else {
+          this.#box.roll(this.#arsenal.loadout);
+        }
+        break;
+      }
+
+      case "trap":
+        this.#traps.switchOn(inReach.trap);
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Puts a perk to work.
+   *
+   * @param perk The perk just bought
+   */
+  #applyPerk(perk: TPerkId): void {
+    switch (perk) {
+      case "quickHands":
+        this.#arsenal.reloadSpeed = 1 / PERK_EFFECTS.reload;
+        break;
+
+      case "toughSkin":
+        this.#player.toughen(PERK_EFFECTS.health);
+        break;
+
+      case "fleetFoot":
+        this.#player.quicken(PERK_EFFECTS.speed);
+        break;
+
+      case "packMule":
+        this.#arsenal.loadout = perkLoadout(this.#arsenal.loadout, perk);
+        break;
+    }
+  }
+
+  /**
+   * Applies a power-up the player picked up.
+   *
+   * @param id The power-up
+   */
+  #onPowerUp(id: TPowerUpId): void {
+    switch (id) {
+      case "maxAmmo":
+        this.#arsenal.loadout = refillAll(this.#arsenal.loadout);
+        break;
+
+      case "nuke":
+        // Every zombie but the boss falls at once, without bursting or dropping anything.
+        this.#nuking = true;
+
+        for (const zombie of this.#horde.zombies.filter(found => found.kind !== "boss")) {
+          this.#horde.hit(zombie, zombie.health);
+        }
+
+        this.#nuking = false;
+        this.#run.score = scorePickup(this.#run.score, SETTINGS.powerUps.nukePoints);
+        this.#effects.burst(this.#player.pos, SETTINGS.resolution.width / 2, "slam");
+        break;
+
+      default:
+        this.#powerUps.grant(id);
+    }
+  }
+
+  /**
+   * Blows up an explosive barrel a bullet struck, if one stands there: it hurts every zombie and
+   * the player within reach, harder the closer they are.
+   *
+   * @param position Where the bullet struck
+   */
+  #onBulletWall(position: TVec): void {
+    const barrel = this.#barrels.standingAt(position);
+
+    if (!isDefined(barrel)) {
+      return;
+    }
+
+    const center = this.#barrels.center(barrel);
+    const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
+
+    this.#level.explode(barrel);
+    this.#effects.burst(center, radius, "fire");
+    this.#hurtByBlast(center, radius, playerDamage);
+
+    for (const zombie of this.#horde.bodiesWithin(center, radius)) {
+      this.#horde.hit(zombie, blastDamage(distance(zombie.pos, center), radius, zombieDamage));
+    }
+  }
+
+  /**
+   * The points multiplier from double points.
+   *
+   * @returns 2 while double points runs, 1 otherwise
+   */
+  get #pointsFactor(): number {
+    return this.#powerUps.buffs.doublePoints > 0 ? 2 : 1;
   }
 
   /**
@@ -499,6 +668,9 @@ export class GameScene extends Scene {
 
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
+      // Every round sets the barrels up again and opens a fresh allowance of power-ups.
+      this.#level.restoreBarrels();
+      this.#powerUps.newRound();
 
       // A boss round opens with the boss itself, ahead of its smaller wave.
       if (plan.special === "boss") {
@@ -525,7 +697,19 @@ export class GameScene extends Scene {
   #onKill(zombie: Zombie): void {
     const position = zombie.pos.clone();
 
-    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points);
+    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * this.#pointsFactor);
+
+    // A nuke's kills drop nothing and don't burst.
+    if (this.#nuking) {
+      return;
+    }
+
+    const power = rollPowerUp(this.#random, this.#powerUps.dropped, SETTINGS.powerUps);
+
+    if (isDefined(power)) {
+      this.#powerUps.drop(power, { x: position.x + 8, y: position.y });
+    }
+
     this.#pickups.drop(rollDrops(this.#roundNumber, SETTINGS.drops, isLow(this.#arsenal.gun.ammo), this.#random), position);
 
     if (zombie.kind === "bloater") {
@@ -572,7 +756,7 @@ export class GameScene extends Scene {
    */
   #onCollect(kind: TDropKind, amount: number): void {
     if (kind === "coin") {
-      this.#run.score = scorePickup(this.#run.score, amount);
+      this.#run.score = scorePickup(this.#run.score, amount * this.#pointsFactor);
     }
     else {
       this.#arsenal.collectAmmo(amount);
@@ -671,6 +855,10 @@ export class GameScene extends Scene {
       prompt: playing ? (this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       boss: this.#bossBar(),
+      perks: [...this.#perks.owned].map(perk => PERKS[perk]),
+      buffs: (["doublePoints", "instakill"] as const)
+        .filter(id => this.#powerUps.buffs[id] > 0)
+        .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
       alive: this.#horde.zombies.length,
       fps: this.#fps,
       device,
@@ -721,6 +909,10 @@ export class GameScene extends Scene {
     this.#bullets.reset();
     this.#pickups.reset();
     this.#effects.reset();
+    this.#perks.reset();
+    this.#box.reset();
+    this.#traps.reset();
+    this.#powerUps.reset();
     this.#arsenal.reset();
     this.#player.reset(grid, playerSpawn);
     this.#run = createRun();

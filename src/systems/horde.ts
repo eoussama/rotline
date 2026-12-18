@@ -71,6 +71,8 @@ export type TSlamListener = (position: TVec) => void;
  * slam, after a warning.
  */
 export class Horde {
+  /** Whether hits kill outright, from the instakill power-up */
+  instakill = false;
   readonly #scene: Scene;
   readonly #level: Level;
   readonly #pools = new Map<TZombieKind, ActorPool<Zombie>>();
@@ -208,7 +210,10 @@ export class Horde {
       return false;
     }
 
-    zombie.health = afterHit(zombie.health, isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, amount) : amount);
+    // Instakill fells anything but the boss in one hit.
+    const dealt = this.instakill && zombie.kind !== "boss" ? zombie.health : amount;
+
+    zombie.health = afterHit(zombie.health, isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, dealt) : dealt);
 
     if (zombie.health > 0) {
       return false;

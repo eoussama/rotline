@@ -35,6 +35,7 @@ const POOL_FADE = 1.5;
 const COLORS = {
   warning: Color.fromHex("#e0443a"),
   acid: Color.fromHex("#8dff6a"),
+  fire: Color.fromHex("#ff9a3d"),
 } as const;
 
 /**
@@ -197,10 +198,12 @@ export class Effects {
    *
    * @param position Where
    * @param radius How far it reaches
-   * @param kind A bloater's blast or a boss's slam
+   * @param kind A bloater's acid blast, a barrel's fiery one, or a boss's slam
    */
-  burst(position: TVec, radius: number, kind: "blast" | "slam"): void {
-    this.#bursts.acquire().start(position, radius, kind === "blast" ? COLORS.acid : COLORS.warning, kind === "blast");
+  burst(position: TVec, radius: number, kind: "blast" | "fire" | "slam"): void {
+    const colors = { blast: COLORS.acid, fire: COLORS.fire, slam: COLORS.warning } as const;
+
+    this.#bursts.acquire().start(position, radius, colors[kind], kind !== "slam");
   }
 
   /**

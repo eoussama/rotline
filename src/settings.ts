@@ -62,6 +62,37 @@ export const SETTINGS = {
     /** Damage per second to the player standing in acid */
     acidDamage: 15,
   },
+  powerUps: {
+    /** The chance a kill drops one */
+    chance: 0.03,
+    /** The most that drop in a round */
+    perRound: 4,
+    /** Points a nuke earns */
+    nukePoints: 400,
+  },
+  traps: {
+    /** Seconds a trap runs once switched on */
+    seconds: 20,
+    /** Seconds it rests before it can run again */
+    cooldown: 40,
+    /** Damage per second to the player standing on it */
+    playerDamage: 40,
+  },
+  barrels: {
+    radius: 80,
+    /** Damage to the player at the blast's center */
+    playerDamage: 30,
+    /** Damage to zombies at the blast's center, in pistol hits */
+    zombieDamage: 12,
+  },
+  box: {
+    /** Seconds the box spins before showing its prize */
+    spinSeconds: 2.5,
+    /** Seconds the prize waits to be taken */
+    offerSeconds: 8,
+    /** Seconds the box is gone while it moves */
+    awaySeconds: 3,
+  },
   windows: {
     /** Seconds a zombie takes to tear one board off */
     tearSeconds: 1.2,

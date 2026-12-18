@@ -36,6 +36,8 @@ export interface TArsenalInput {
  * hand through the bullet system and swings the melee weapon into the horde.
  */
 export class Arsenal {
+  /** Multiplies how fast reloads go, such as with a perk */
+  reloadSpeed = 1;
   readonly #bullets: Bullets;
   readonly #horde: Horde;
   readonly #random: TRandom;
@@ -87,6 +89,7 @@ export class Arsenal {
    * Goes back to the starting loadout.
    */
   reset(): void {
+    this.reloadSpeed = 1;
     this.#loadout = createLoadout();
     this.#fireCooldown = 0;
     this.#meleeCooldown = 0;
@@ -141,7 +144,7 @@ export class Arsenal {
     const gun = this.gun;
     const stats = gunStats(gun.id, gun.upgrades);
     const tier = tierOf(gun);
-    let ammo = tickAmmo(gun.ammo, seconds);
+    let ammo = tickAmmo(gun.ammo, seconds * this.reloadSpeed);
 
     if (input.reload) {
       ammo = startReload(ammo);

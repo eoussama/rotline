@@ -1,7 +1,7 @@
 import type { TGrid, TTile } from "../core/grid";
 import type { TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
 
-import { activeSpawns, changeBoards, createLevelState, moverGrid, openDoor } from "../core/level";
+import { activeSpawns, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, restoreBarrels } from "../core/level";
 
 
 
@@ -103,6 +103,24 @@ export class Level {
     if ((before === 0) !== ((this.#state.boards.get(window.id) ?? 0) === 0)) {
       this.#rebuild();
     }
+  }
+
+  /**
+   * Blows up an explosive barrel, clearing its tile.
+   *
+   * @param barrel The barrel's index in the level's list
+   */
+  explode(barrel: number): void {
+    this.#state = explodeBarrel(this.#state, barrel);
+    this.#rebuild();
+  }
+
+  /**
+   * Stands every explosive barrel up again.
+   */
+  restoreBarrels(): void {
+    this.#state = restoreBarrels(this.data, this.#state);
+    this.#rebuild();
   }
 
   /**

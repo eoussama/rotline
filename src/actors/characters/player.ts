@@ -28,6 +28,8 @@ export class Player extends Character {
   #flash = 0;
   #swing = 0;
   #gear: Omit<TGear, "swinging"> = { gun: "pistol", tier: 0, melee: "knife" };
+  /** Multiplies walking speed, such as with a perk */
+  #speedFactor = 1;
 
   /**
    * Creates the player.
@@ -76,6 +78,24 @@ export class Player extends Character {
   }
 
   /**
+   * Raises the player's most health, and heals them to it.
+   *
+   * @param factor Multiplies the base health
+   */
+  toughen(factor: number): void {
+    this.#health = { ...this.#health, max: SETTINGS.player.health * factor, current: SETTINGS.player.health * factor };
+  }
+
+  /**
+   * Speeds the player up.
+   *
+   * @param factor Multiplies the base walking speed
+   */
+  quicken(factor: number): void {
+    this.#speedFactor = factor;
+  }
+
+  /**
    * The player's current health.
    *
    * @returns The health
@@ -104,6 +124,7 @@ export class Player extends Character {
 
     this.pos.setTo(position.x, position.y);
     this.#health = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
+    this.#speedFactor = 1;
     this.#flash = 0;
     this.#swing = 0;
     this.#showGear();
@@ -121,7 +142,7 @@ export class Player extends Character {
    * @param seconds The frame time
    */
   step(grid: TGrid, move: TVec, aim: TVec, seconds: number): void {
-    const next = add(this.pos, scale(move, SETTINGS.player.speed * seconds));
+    const next = add(this.pos, scale(move, SETTINGS.player.speed * this.#speedFactor * seconds));
     const resolved = resolveCircle(grid, next, SETTINGS.player.radius);
 
     this.pos.setTo(resolved.x, resolved.y);

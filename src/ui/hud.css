@@ -494,3 +494,24 @@
   background: #e0443a;
   transition: width 0.12s linear;
 }
+
+.hud__perks,
+.hud__buffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hud__buffs {
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.hud__chip {
+  padding: 1px 6px;
+  border: 1.5px solid;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 45%);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

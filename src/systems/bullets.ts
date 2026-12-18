@@ -23,6 +23,7 @@ const MAX_STEP = 6;
  */
 export class Bullets {
   readonly #level: Level;
+  readonly #onWall: (position: TVec) => void;
   readonly #bullets: ActorPool<Bullet>;
 
   /**
@@ -30,9 +31,11 @@ export class Bullets {
    *
    * @param scene The scene bullets are added to
    * @param level The level, whose walls and closed doors stop bullets
+   * @param onWall Called where a bullet hits something solid, such as an explosive barrel
    */
-  constructor(scene: Scene, level: Level) {
+  constructor(scene: Scene, level: Level, onWall: (position: TVec) => void = () => {}) {
     this.#level = level;
+    this.#onWall = onWall;
     this.#bullets = new ActorPool<Bullet>(scene, () => new Bullet());
   }
 
@@ -92,6 +95,9 @@ export class Bullets {
     bullet.pos.setTo(result.position.x, result.position.y);
 
     if (result.blocked) {
+      // Where it struck, a little past where it stopped, inside the solid tile.
+      this.#onWall({ x: result.position.x + bullet.direction.x * MAX_STEP, y: result.position.y + bullet.direction.y * MAX_STEP });
+
       return false;
     }
 

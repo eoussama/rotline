@@ -123,6 +123,10 @@ export interface THudState {
   readonly banner: TNullable<TBanner>;
   /** The boss's health, while one is alive */
   readonly boss: TNullable<TBossBar>;
+  /** The perks bought this run */
+  readonly perks: readonly { readonly name: string; readonly color: string }[];
+  /** The timed power-ups running, and the seconds each has left */
+  readonly buffs: readonly { readonly name: string; readonly color: string; readonly seconds: number }[];
   readonly alive: number;
   readonly fps: number;
   readonly device: TDevice;
@@ -199,6 +203,32 @@ function setText(target: HTMLElement, text: string): void {
 }
 
 /**
+ * Shows a row of small colored labels, such as the perks owned, touching the page only when they
+ * change.
+ *
+ * @param row The row's element
+ * @param chips The labels and their colors
+ */
+function showChips(row: HTMLElement, chips: readonly { readonly text: string; readonly color: string }[]): void {
+  const key = chips.map(chip => `${chip.text}|${chip.color}`).join(",");
+
+  if (row.dataset.key === key) {
+    return;
+  }
+
+  row.dataset.key = key;
+  row.replaceChildren(...chips.map((chip) => {
+    const label = element("span", "hud__chip");
+
+    label.textContent = chip.text;
+    label.style.borderColor = chip.color;
+    label.style.color = chip.color;
+
+    return label;
+  }));
+}
+
+/**
  * Creates a weapon icon.
  *
  * @param className The class name
@@ -241,6 +271,8 @@ export class Hud {
   readonly #score: HTMLElement;
   readonly #multiplier: HTMLElement;
   readonly #boss: HTMLElement;
+  readonly #perks: HTMLElement;
+  readonly #buffs: HTMLElement;
   readonly #bossName: HTMLElement;
   readonly #bossFill: HTMLElement;
   readonly #gunIcon: HTMLImageElement;
@@ -286,7 +318,8 @@ export class Hud {
 
     this.#healthFill = element("div", "hud__health-fill");
     health.append(this.#healthFill);
-    left.append(health);
+    this.#perks = element("div", "hud__perks");
+    left.append(health, this.#perks);
 
     const center = element("div", "hud__center");
 
@@ -301,7 +334,8 @@ export class Hud {
 
     bossBar.append(this.#bossFill);
     this.#boss.append(this.#bossName, bossBar);
-    center.append(this.#round, this.#score, this.#multiplier, this.#boss);
+    this.#buffs = element("div", "hud__buffs");
+    center.append(this.#round, this.#score, this.#multiplier, this.#boss, this.#buffs);
 
     const weapon = element("div", "hud__weapon");
     const arms = element("div", "hud__arms");
@@ -417,6 +451,9 @@ export class Hud {
     this.#reloadFill.style.width = `${(reload ?? 0) * 100}%`;
 
     this.#showPrompt(state.prompt, state.device);
+
+    showChips(this.#perks, state.perks.map(perk => ({ text: perk.name, color: perk.color })));
+    showChips(this.#buffs, state.buffs.map(buff => ({ text: `${buff.name} ${Math.ceil(buff.seconds)}`, color: buff.color })));
 
     this.#boss.hidden = !isDefined(state.boss);
     setText(this.#bossName, state.boss?.name ?? "");
