@@ -32,20 +32,20 @@ export interface TPlacedStation {
 }
 
 /**
- * What using a station would do.
+ * What using a station, door or window would do.
  */
-export type TStationAction = "buyGun" | "refill" | "buyMelee" | "upgrade";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "openDoor" | "rebuild";
 
 /**
  * Why a station can't be used right now.
  */
-export type TBlockReason = "locked" | "coins" | "owned" | "full" | "maxed";
+export type TBlockReason = "locked" | "coins" | "owned" | "full" | "maxed" | "occupied";
 
 /**
- * What a station offers the player right now.
+ * What a station, door or window offers the player right now.
  */
 export interface TOffer {
-  readonly action: TStationAction;
+  readonly action: TOfferAction;
   /** What the prompt says, such as "Buy SMG" */
   readonly label: string;
   readonly price: number;
@@ -53,6 +53,8 @@ export interface TOffer {
   readonly scoreGate: number;
   /** Why it can't be used, or `null` when it can */
   readonly blocked: TNullable<TBlockReason>;
+  /** Whether it's used by holding the button, rather than pressing it once */
+  readonly hold?: boolean;
 }
 
 /**

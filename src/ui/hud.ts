@@ -40,6 +40,7 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
   owned: () => "Already yours",
   full: () => "Ammo full",
   maxed: () => "Fully upgraded",
+  occupied: () => "A zombie is in the way",
 };
 
 /**

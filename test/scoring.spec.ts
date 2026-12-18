@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { createScore, multiplier, scoreKill, scoreRound, tickScore } from "../src/core/scoring";
+import { createScore, multiplier, scoreBoard, scoreKill, scoreRound, tickScore } from "../src/core/scoring";
 
 
 
-const RULES = { killPoints: 10, comboWindow: 3, comboStep: 0.1, maxMultiplier: 2, roundBonus: 50, pointsPerSecond: 1 };
+const RULES = { killPoints: 10, comboWindow: 3, comboStep: 0.1, maxMultiplier: 2, roundBonus: 50, pointsPerSecond: 1, boardPoints: 10, boardPointsPerRound: 25 };
 
 describe("scoring", () => {
   it("scores a lone kill at its base points", () => {
@@ -64,5 +64,24 @@ describe("scoring", () => {
 
   it("pays a bonus per round number for clearing a round", () => {
     expect(scoreRound(createScore(), 4, RULES).score).toBe(200);
+  });
+});
+
+describe("scoreBoard", () => {
+  it("pays for boards up to the cap for the round", () => {
+    let score = createScore();
+
+    for (let board = 0; board < 4; board++) {
+      score = scoreBoard(score, RULES);
+    }
+
+    expect(score.score).toBe(25);
+  });
+
+  it("pays again after a round is cleared", () => {
+    const capped = scoreBoard(scoreBoard(scoreBoard(createScore(), RULES), RULES), RULES);
+    const cleared = scoreRound(capped, 1, RULES);
+
+    expect(scoreBoard(cleared, RULES).score).toBe(cleared.score + 10);
   });
 });

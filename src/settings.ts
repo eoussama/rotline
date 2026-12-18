@@ -43,6 +43,12 @@ export const SETTINGS = {
     coins: 50_000,
     score: 5000,
   },
+  windows: {
+    /** Seconds a zombie takes to tear one board off */
+    tearSeconds: 1.2,
+    /** Seconds the player takes to nail one board back on */
+    rebuildSeconds: 0.6,
+  },
   stations: {
     /** How close the player's feet must be to a station's tile center to use it */
     range: 40,
@@ -54,6 +60,8 @@ export const SETTINGS = {
     maxMultiplier: 5,
     roundBonus: 50,
     pointsPerSecond: 1,
+    boardPoints: 10,
+    boardPointsPerRound: 100,
   },
   drops: {
     coinValue: 10,

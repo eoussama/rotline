@@ -1,0 +1,279 @@
+import type { TTiledMap, TTiledObject } from "../src/core/tiled";
+
+import { describe, expect, it } from "vitest";
+
+import { isSolid } from "../src/core/grid";
+import { activeSpawns, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, inWindow, moverGrid, nearestCovering, openDoor, windowOffer } from "../src/core/level";
+import { footprintTiles, parseTiledMap, TILED } from "../src/core/tiled";
+
+
+
+/**
+ * Tiled pixels per tile in the fixtures: twice the game's, like the real maps.
+ */
+const TILED_TILE = 64;
+
+/**
+ * Builds a Tiled map from a sketch. `#` wall, `G` a wall with an SMG station, `D` a door tile
+ * (one door covering all of them, costing 750), `W` a window tile (one window, 4 boards),
+ * `P` the player and `s` zombie spawns.
+ *
+ * @param rows The sketch
+ * @returns The map JSON
+ */
+function sketch(rows: readonly string[]): TTiledMap {
+  const width = rows[0]?.length ?? 0;
+  const cells = rows.flatMap((row, y) => [...row].map((cell, x) => ({ cell, x, y })));
+  const at = (marks: string): { x: number; y: number }[] => cells.filter(({ cell }) => marks.includes(cell));
+  const point = (id: number, kind: string, { x, y }: { x: number; y: number }, extra: Partial<TTiledObject> = {}): TTiledObject =>
+    ({ id, class: kind, x: (x + 0.5) * TILED_TILE, y: (y + 0.5) * TILED_TILE, ...extra });
+  const rectangle = (id: number, kind: string, tiles: { x: number; y: number }[], extra: Partial<TTiledObject>): TTiledObject => {
+    const xs = tiles.map(tile => tile.x);
+    const ys = tiles.map(tile => tile.y);
+
+    return {
+      id,
+      class: kind,
+      x: Math.min(...xs) * TILED_TILE,
+      y: Math.min(...ys) * TILED_TILE,
+      width: (Math.max(...xs) - Math.min(...xs) + 1) * TILED_TILE,
+      height: (Math.max(...ys) - Math.min(...ys) + 1) * TILED_TILE,
+      ...extra,
+    };
+  };
+  let id = 1;
+  const objects: TTiledObject[] = [
+    ...at("P").map(tile => point(id++, TILED.classes.player, tile)),
+    ...at("s").map(tile => point(id++, TILED.classes.spawn, tile)),
+    ...at("G").map(tile => point(id++, TILED.classes.station, tile, { properties: [{ name: "kind", value: "gun" }, { name: "item", value: "smg" }] })),
+  ];
+
+  if (at("D").length > 0) {
+    objects.push(rectangle(id++, TILED.classes.door, at("D"), { name: "the yard", properties: [{ name: "cost", value: 750 }] }));
+  }
+
+  if (at("W").length > 0) {
+    objects.push(rectangle(id++, TILED.classes.window, at("W"), { properties: [{ name: "boards", value: 4 }] }));
+  }
+
+  return {
+    width,
+    height: rows.length,
+    tilewidth: TILED_TILE,
+    orientation: "orthogonal",
+    layers: [
+      { name: "ground", type: "tilelayer", data: cells.map(() => 3) },
+      { name: TILED.collision, type: "tilelayer", data: cells.map(({ cell }) => ("#G".includes(cell) ? 1 : 0)) },
+      { name: TILED.logic, type: "objectgroup", objects },
+    ],
+  };
+}
+
+/**
+ * Two rooms joined by a door, and a pocket outside a window where zombies gather.
+ */
+const ROOMS = [
+  "############",
+  "#....#.....#",
+  "#.P..D..s..#",
+  "#....D.....#",
+  "G....#######",
+  "#....W.s####",
+  "#....#######",
+  "############",
+];
+
+describe("parseTiledMap", () => {
+  const level = parseTiledMap(sketch(ROOMS), 32);
+
+  it("reads the walls, scaled from Tiled's pixels to the game's tiles", () => {
+    expect(level.grid).toMatchObject({ width: 12, height: 8, tileSize: 32 });
+    expect(isSolid(level.grid, 0, 0)).toBe(true);
+    expect(isSolid(level.grid, 1, 1)).toBe(false);
+  });
+
+  it("reads the player spawn, zombie spawns and stations", () => {
+    expect(level.playerSpawn).toEqual({ x: 2, y: 2 });
+    expect(level.enemySpawns).toEqual([{ x: 8, y: 2 }, { x: 7, y: 5 }]);
+    expect(level.stations).toEqual([{ tile: { x: 0, y: 4 }, station: { kind: "gun", gun: "smg" } }]);
+  });
+
+  it("reads doors and windows with the tiles they cover", () => {
+    expect(level.doors).toEqual([{ id: expect.any(Number), name: "the yard", cost: 750, tiles: [{ x: 5, y: 2 }, { x: 5, y: 3 }] }]);
+    expect(level.windows).toEqual([{ id: expect.any(Number), boards: 4, tiles: [{ x: 5, y: 5 }] }]);
+  });
+
+  it("rejects maps missing what the game needs", () => {
+    const map = sketch(ROOMS);
+
+    expect(() => parseTiledMap({ ...map, layers: map.layers.filter(layer => layer.name !== TILED.logic) }, 32)).toThrow(/logic/);
+    expect(() => parseTiledMap({ ...map, layers: map.layers.map(layer => (layer.name === TILED.collision ? { ...layer, data: "eJw=" } : layer)) }, 32)).toThrow(/CSV/);
+    expect(() => parseTiledMap(sketch(ROOMS.map(row => row.replace("P", "."))), 32)).toThrow(/player/);
+  });
+});
+
+describe("props", () => {
+  // A props tileset: a solid barrel whose base fills the lower half of its image, and loose trash.
+  const tilesets = [{
+    firstgid: 100,
+    tiles: [
+      { id: 0, properties: [{ name: "solid", value: true }, { name: "footx", value: 0 }, { name: "footy", value: 0.5 }, { name: "footw", value: 1 }, { name: "footh", value: 0.5 }] },
+      { id: 1, properties: [{ name: "solid", value: false }, { name: "footx", value: 0 }, { name: "footy", value: 0 }, { name: "footw", value: 1 }, { name: "footh", value: 1 }] },
+    ],
+  }];
+  const withProps = (objects: TTiledObject[]): TTiledMap => {
+    const map = sketch(ROOMS);
+
+    return { ...map, layers: [...map.layers, { name: TILED.props, type: "objectgroup", objects }] };
+  };
+
+  it("makes solid props walls where their base stands", () => {
+    // A barrel two tiles wide, standing on the bottom edge of row 3, its base in row 2.
+    const level = parseTiledMap(withProps([{ id: 90, gid: 100, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: 2 * TILED_TILE, height: 2 * TILED_TILE }]), 32, tilesets);
+
+    expect(isSolid(level.grid, 7, 2)).toBe(true);
+    expect(isSolid(level.grid, 8, 2)).toBe(true);
+    expect(isSolid(level.grid, 7, 1)).toBe(false);
+    // Its base's front edge is the bottom of row 2.
+    expect(level.wallFront[2 * level.grid.width + 7]).toBeCloseTo(3);
+  });
+
+  it("lets the player walk through loose props", () => {
+    const level = parseTiledMap(withProps([{ id: 91, gid: 101, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: TILED_TILE, height: TILED_TILE }]), 32, tilesets);
+
+    expect(isSolid(level.grid, 7, 2)).toBe(false);
+  });
+});
+
+describe("footprintTiles", () => {
+  it("covers tiles the base fills enough of", () => {
+    expect(footprintTiles({ left: 1, top: 1, right: 3.2, bottom: 2 })).toEqual([{ x: 1, y: 1 }, { x: 2, y: 1 }]);
+    expect(footprintTiles({ left: 1, top: 0.6, right: 2, bottom: 2 })).toEqual([{ x: 1, y: 0 }, { x: 1, y: 1 }]);
+  });
+
+  it("covers the middle tile of a base too small for any", () => {
+    expect(footprintTiles({ left: 4.4, top: 2.7, right: 4.6, bottom: 2.9 })).toEqual([{ x: 4, y: 2 }]);
+  });
+});
+
+describe("moverGrid", () => {
+  const level = parseTiledMap(sketch(ROOMS), 32);
+  const closed = createLevelState(level);
+  const door = { x: 5, y: 2 };
+  const window = { x: 5, y: 5 };
+  const blocked = (state: ReturnType<typeof createLevelState>, mover: Parameters<typeof moverGrid>[2], tile: { x: number; y: number }): boolean =>
+    isSolid(moverGrid(level, state, mover), tile.x, tile.y);
+
+  it("closes doors to everyone until they open", () => {
+    for (const mover of ["player", "zombie", "path", "bullet"] as const) {
+      expect(blocked(closed, mover, door)).toBe(true);
+      expect(blocked(openDoor(closed, level.doors[0]!), mover, door)).toBe(false);
+    }
+  });
+
+  it("never lets the player through a window, and stops zombies only while boards remain", () => {
+    const torn = changeBoards(closed, level.windows[0]!, -4);
+    const oneLeft = changeBoards(closed, level.windows[0]!, -3);
+
+    expect(blocked(closed, "player", window)).toBe(true);
+    expect(blocked(torn, "player", window)).toBe(true);
+    expect(blocked(closed, "zombie", window)).toBe(true);
+    expect(blocked(oneLeft, "zombie", window)).toBe(true);
+    expect(blocked(torn, "zombie", window)).toBe(false);
+  });
+
+  it("routes zombies and bullets through windows, boards or not", () => {
+    expect(blocked(closed, "path", window)).toBe(false);
+    expect(blocked(closed, "bullet", window)).toBe(false);
+  });
+});
+
+describe("activeSpawns", () => {
+  const level = parseTiledMap(sketch(ROOMS), 32);
+  const active = (state: ReturnType<typeof createLevelState>): { x: number; y: number }[] => activeSpawns(level, state, level.playerSpawn);
+
+  it("keeps spawns behind closed doors quiet, but not those outside windows", () => {
+    expect(active(createLevelState(level))).toEqual([{ x: 7, y: 5 }]);
+  });
+
+  it("wakes spawns once their door opens", () => {
+    expect(active(openDoor(createLevelState(level), level.doors[0]!))).toHaveLength(2);
+  });
+});
+
+describe("boards", () => {
+  const level = parseTiledMap(sketch(ROOMS), 32);
+  const window = level.windows[0]!;
+
+  it("starts whole, and stays between none and whole", () => {
+    const state = createLevelState(level);
+
+    expect(boardsLeft(state, window)).toBe(4);
+    expect(boardsLeft(changeBoards(state, window, -9), window)).toBe(0);
+    expect(boardsLeft(changeBoards(changeBoards(state, window, -2), window, 5), window)).toBe(4);
+  });
+});
+
+describe("finding doors and windows", () => {
+  const level = parseTiledMap(sketch(ROOMS), 32);
+
+  it("finds what covers a tile", () => {
+    expect(coveringTile(level.doors, { x: 5, y: 3 })).toBe(level.doors[0]);
+    expect(coveringTile(level.doors, { x: 4, y: 3 })).toBeNull();
+  });
+
+  it("finds the closest one in range", () => {
+    const distanceTo = (tile: { x: number; y: number }): number => Math.hypot(tile.x - 4, tile.y - 3);
+
+    expect(nearestCovering(level.doors, distanceTo, 1.5)).toEqual({ item: level.doors[0], distance: 1 });
+    expect(nearestCovering(level.doors, distanceTo, 0.5)).toBeNull();
+  });
+});
+
+describe("boardedWindowAhead", () => {
+  const level = parseTiledMap(sketch(ROOMS), 32);
+  const state = createLevelState(level);
+  const outside = { x: 6, y: 5 };
+  const west = { x: -1, y: 0 };
+
+  it("finds the boarded window a zombie is walking into", () => {
+    expect(boardedWindowAhead(level, state, outside, west)).toBe(level.windows[0]);
+  });
+
+  it("ignores torn-open windows and other directions", () => {
+    expect(boardedWindowAhead(level, changeBoards(state, level.windows[0]!, -4), outside, west)).toBeNull();
+    expect(boardedWindowAhead(level, state, outside, { x: 1, y: 0 })).toBeNull();
+  });
+});
+
+describe("door and window offers", () => {
+  const level = parseTiledMap(sketch(ROOMS), 32);
+  const state = createLevelState(level);
+
+  it("sells a door for its cost", () => {
+    expect(doorOffer(level.doors[0]!, 1000)).toMatchObject({ action: "openDoor", label: "Open the yard", price: 750, blocked: null });
+    expect(doorOffer(level.doors[0]!, 100).blocked).toBe("coins");
+  });
+
+  it("offers to rebuild a window only while boards are missing, by holding", () => {
+    const window = level.windows[0]!;
+
+    expect(windowOffer(state, window)).toBeNull();
+    expect(windowOffer(changeBoards(state, window, -1), window)).toMatchObject({ action: "rebuild", hold: true, blocked: null });
+  });
+
+  it("holds off rebuilding while a zombie climbs through the gap", () => {
+    const window = level.windows[0]!;
+
+    expect(windowOffer(changeBoards(state, window, -1), window, true)?.blocked).toBe("occupied");
+  });
+
+  it("tells when a circle stands in a window's gap", () => {
+    const window = level.windows[0]!;
+    const center = { x: 5.5 * 32, y: 5.5 * 32 };
+
+    expect(inWindow(level.grid, window, center, 10)).toBe(true);
+    expect(inWindow(level.grid, window, { x: center.x + 25, y: center.y }, 10)).toBe(true);
+    expect(inWindow(level.grid, window, { x: center.x + 30, y: center.y }, 10)).toBe(false);
+  });
+});
