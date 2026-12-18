@@ -10,9 +10,9 @@ export default defineConfig({
   // Relative asset URLs, so the build works from any path, such as a GitHub Pages project site.
   base: "./",
   build: {
-    // Excalibur is about 550 kB minified and the Tiled map plugin about 250 kB more, and the game
-    // ships as one bundle.
-    chunkSizeWarningLimit: 1024,
+    // Excalibur is about 550 kB minified, the Tiled map plugin about 250 kB, and the game itself the
+    // rest; it ships as one bundle.
+    chunkSizeWarningLimit: 1280,
   },
   test: {
     include: ["test/**/*.spec.ts"],
