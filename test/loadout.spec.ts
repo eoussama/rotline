@@ -1,8 +1,10 @@
+import type { TOwnedGun } from "../src/core/loadout";
+
 import { describe, expect, it } from "vitest";
 
 import { GUNS, MAX_TIER } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
-import { activeGun, collectAmmo, createLoadout, gunStats, owns, refillGun, rollUpgrades, swapGun, takeGun, tierOf, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
+import { activeGun, collectAmmo, createLoadout, gunStats, owns, refillAll, refillGun, rollUpgrades, swapGun, takeGun, tierOf, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { seededRandom } from "../src/core/random";
 
 
@@ -64,6 +66,15 @@ describe("loadout", () => {
 
     expect(swapped.guns[1]?.ammo.reloading).toBe(0);
     expect(activeGun(swapped).id).toBe("pistol");
+  });
+
+  it("refills every gun at once", () => {
+    const empty = (gun: TOwnedGun): TOwnedGun => ({ ...gun, ammo: { ...gun.ammo, magazine: 0, reserve: 0 } });
+    // Empty the SMG in hand, then swap to the pistol and empty that too.
+    const spent = updateActiveGun(swapGun(updateActiveGun(takeGun(createLoadout(), "smg"), empty)), empty);
+    const refilled = refillAll(spent);
+
+    expect(refilled.guns.map(gun => gun.ammo.reserve)).toEqual([GUNS.pistol.maxReserve, GUNS.smg.maxReserve]);
   });
 
   it("adds a magazine of ammo to the gun in hand", () => {

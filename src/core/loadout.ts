@@ -242,3 +242,13 @@ export function upgradeActiveGun(loadout: TLoadout, upgrade: TUpgradeId): TLoado
     };
   });
 }
+
+/**
+ * Refills every carried gun: a full magazine and the most it can carry.
+ *
+ * @param loadout The loadout
+ * @returns The new loadout
+ */
+export function refillAll(loadout: TLoadout): TLoadout {
+  return loadout.guns.reduce((refilled, gun) => refillGun(refilled, gun.id), loadout);
+}

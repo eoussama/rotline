@@ -1,0 +1,95 @@
+import type { TMoveSet, TPowerState } from "../src/core/powers";
+
+import { describe, expect, it } from "vitest";
+
+import { agePools, blastDamage, inAcid } from "../src/core/hazards";
+import { createPowers, endCharge, stepPowers } from "../src/core/powers";
+
+
+
+const MOVES: TMoveSet = {
+  charge: { range: 200, minRange: 60, windup: 0.5, duration: 1, recover: 0.5, cooldown: 3 },
+  slam: { range: 50, minRange: 0, windup: 0.8, duration: 0, recover: 1, cooldown: 3 },
+};
+const right = { x: 1, y: 0 };
+
+/**
+ * Steps the powers several times with the same target.
+ *
+ * @param state The state
+ * @param distance The player's distance
+ * @param times How many steps of 0.1 seconds
+ * @returns The final state and whether any step slammed
+ */
+function run(state: TPowerState, distance: number, times: number): { state: TPowerState; slammed: boolean } {
+  let slammed = false;
+
+  for (let step = 0; step < times; step++) {
+    const next = stepPowers(state, MOVES, { direction: right, distance }, 0.1);
+
+    state = next.state;
+    slammed ||= next.slams;
+  }
+
+  return { state, slammed };
+}
+
+describe("stepPowers", () => {
+  it("waits out its first cooldown", () => {
+    expect(run(createPowers(1), 100, 5).state.phase).toBe("ready");
+  });
+
+  it("warns, then charges at a player within range, along the way it warned", () => {
+    const warned = run(createPowers(0), 100, 1).state;
+
+    expect(warned).toMatchObject({ phase: "windup", move: "charge", direction: right });
+    expect(run(warned, 100, 5).state.phase).toBe("active");
+  });
+
+  it("recovers after charging, then cools down before the next move", () => {
+    const { state } = run(createPowers(0), 100, 1 + 5 + 10 + 5);
+
+    expect(state.phase).toBe("ready");
+    expect(state.cooldown).toBeGreaterThan(0);
+  });
+
+  it("slams a player up close, once its warning ends", () => {
+    const warned = run(createPowers(0), 30, 1).state;
+
+    expect(warned.move).toBe("slam");
+    expect(run(warned, 30, 9).slammed).toBe(true);
+  });
+
+  it("leaves a player out of sight or out of range alone", () => {
+    expect(stepPowers(createPowers(0), MOVES, null, 0.1).state.phase).toBe("ready");
+    expect(run(createPowers(0), 500, 3).state.phase).toBe("ready");
+  });
+
+  it("stops a charge that hits something", () => {
+    const charging = run(run(createPowers(0), 100, 1).state, 100, 5).state;
+
+    expect(endCharge(charging, MOVES).phase).toBe("recover");
+  });
+});
+
+describe("hazards", () => {
+  it("hits hardest at a blast's center, fading to its edge", () => {
+    expect(blastDamage(0, 50, 40)).toBe(40);
+    expect(blastDamage(25, 50, 40)).toBe(20);
+    expect(blastDamage(60, 50, 40)).toBe(0);
+  });
+
+  it("dries acid pools up over time", () => {
+    const pools = [{ position: { x: 0, y: 0 }, radius: 20, life: 1 }];
+
+    expect(agePools(pools, 0.5)).toHaveLength(1);
+    expect(agePools(pools, 1.5)).toHaveLength(0);
+  });
+
+  it("tells who stands in acid", () => {
+    const pools = [{ position: { x: 0, y: 0 }, radius: 20, life: 1 }];
+
+    expect(inAcid(pools, { x: 10, y: 10 })).toBe(true);
+    expect(inAcid(pools, { x: 30, y: 0 })).toBe(false);
+  });
+});

@@ -1,8 +1,17 @@
+import type { TNullable } from "@eoussama/core";
+import type { TSpecialRound } from "./roster";
+
+import { specialRound } from "./roster";
+
+
+
 /**
  * What a round throws at the player.
  */
 export interface TRoundPlan {
-  /** How many zombies the round spawns in total */
+  /** A hound or boss round, or `null` for a regular one */
+  readonly special: TNullable<TSpecialRound>;
+  /** How many zombies the round spawns in total, not counting a boss */
   readonly total: number;
   /** The most zombies alive at once */
   readonly maxAlive: number;
@@ -15,16 +24,25 @@ export interface TRoundPlan {
 }
 
 /**
- * Gets the plan for a round. Every value grows with the round, gently at first.
+ * Gets the plan for a round. Every value grows with the round, gently at first. A hound round
+ * sends a smaller pack, and a boss round half the usual wave besides the boss.
  *
  * @param round The round number, from 1
  * @returns The plan
  */
 export function roundPlan(round: number): TRoundPlan {
   const step = round - 1;
+  const special = specialRound(round);
+  const regular = Math.round(6 + 2 * step + 0.4 * step * step);
+  const totals: Readonly<Record<TSpecialRound | "regular", number>> = {
+    regular,
+    hounds: Math.round(4 + 0.8 * round),
+    boss: Math.round(regular / 2),
+  };
 
   return {
-    total: Math.round(6 + 2 * step + 0.4 * step * step),
+    special,
+    total: totals[special ?? "regular"],
     maxAlive: Math.min(24 + 2 * step, 60),
     spawnInterval: Math.max(0.25, 1.1 - 0.08 * step),
     zombieHealth: Math.round(2 * 1.15 ** step),
@@ -61,10 +79,11 @@ export interface TRoundStep {
  * The state before round 1: a short break to get ready.
  *
  * @param firstBreak Seconds before round 1 starts
+ * @param after The round already behind, so the run starts with the next one
  * @returns The state
  */
-export function createRounds(firstBreak: number): TRoundState {
-  return { round: 0, phase: "break", timer: firstBreak, toSpawn: 0 };
+export function createRounds(firstBreak: number, after = 0): TRoundState {
+  return { round: after, phase: "break", timer: firstBreak, toSpawn: 0 };
 }
 
 /**

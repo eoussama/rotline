@@ -20,7 +20,10 @@ describe("roundPlan", () => {
       const now = roundPlan(round);
       const next = roundPlan(round + 1);
 
-      expect(next.total).toBeGreaterThan(now.total);
+      if (!now.special && !next.special) {
+        expect(next.total).toBeGreaterThan(now.total);
+      }
+
       expect(next.zombieHealth).toBeGreaterThanOrEqual(now.zombieHealth);
       expect(Number.isInteger(next.zombieHealth)).toBe(true);
       expect(next.spawnInterval).toBeLessThanOrEqual(now.spawnInterval);
@@ -29,6 +32,13 @@ describe("roundPlan", () => {
 
   it("toughens zombies a hit at a time", () => {
     expect([1, 4, 6, 10].map(round => roundPlan(round).zombieHealth)).toEqual([2, 3, 4, 7]);
+  });
+
+  it("sends a smaller pack in hound rounds, and half a wave beside the boss", () => {
+    expect(roundPlan(5)).toMatchObject({ special: "hounds", total: 8 });
+    expect(roundPlan(10).special).toBe("boss");
+    expect(roundPlan(10).total).toBeLessThan(roundPlan(11).total / 2);
+    expect(roundPlan(11).special).toBeNull();
   });
 
   it("keeps the live cap and speed within limits", () => {
