@@ -100,3 +100,14 @@ export function clampLength(a: TVec, max: number): TVec {
 
   return size > max ? scale(a, max / size) : a;
 }
+
+/**
+ * Gets the distance between two points.
+ *
+ * @param a The first point
+ * @param b The second point
+ * @returns The distance
+ */
+export function distance(a: TVec, b: TVec): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
