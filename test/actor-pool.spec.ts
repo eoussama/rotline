@@ -79,4 +79,16 @@ describe("actorPool", () => {
     expect(items.size).toBe(0);
     expect(actors.all).toHaveLength(2);
   });
+
+  it("reuses the oldest item in use once the limit is reached", () => {
+    const { actors, items, created } = pool();
+    const first = actors.acquire();
+    const second = actors.acquire();
+    const third = actors.acquireWithin(2);
+
+    expect(third).toBe(first);
+    expect(actors.active).toEqual([second, first]);
+    expect(items.size).toBe(2);
+    expect(created()).toBe(2);
+  });
 });

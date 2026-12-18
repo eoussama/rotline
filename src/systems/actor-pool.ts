@@ -65,6 +65,23 @@ export class ActorPool<T> {
   }
 
   /**
+   * Takes an item like {@link acquire}, but keeps at most a number in use: past it, the oldest
+   * one in use is released first and reused.
+   *
+   * @param limit The most items in use at once
+   * @returns The item, ready to be set up by the caller
+   */
+  acquireWithin(limit: number): T {
+    const oldest = this.#active[0];
+
+    if (this.#active.length >= limit && isDefined(oldest)) {
+      this.#release(0);
+    }
+
+    return this.acquire();
+  }
+
+  /**
    * Takes an item out of the host and back into the pool. Items not in use are ignored.
    *
    * @param item The item
