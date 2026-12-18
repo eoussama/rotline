@@ -4,9 +4,9 @@ import type { TVec } from "../core/vec";
 
 
 /**
- * What a character is doing, which picks its animation.
+ * What a character is doing, which picks its animation: standing, moving, or rushing (a charge).
  */
-export type TPose = "idle" | "move";
+export type TPose = "idle" | "move" | "rush";
 
 /**
  * How a character is drawn.

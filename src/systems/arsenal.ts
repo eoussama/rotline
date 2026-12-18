@@ -184,7 +184,7 @@ export class Arsenal {
 
     for (const zombie of this.#horde.bodiesWithin(origin, melee.reach)) {
       if (inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc)) {
-        this.#horde.hit(zombie, melee.damage);
+        this.#horde.hit(zombie, melee.damage, aim);
       }
     }
   }

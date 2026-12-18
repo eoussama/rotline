@@ -1,8 +1,10 @@
-import type { TNonEmptyArray, TNullable } from "@eoussama/core";
+import type { TZombieKind } from "../content/zombies";
+import type { TCreatureSheet } from "../resources";
+import type { TPoseAnimations } from "./baked-skin";
 import type { TCharacterSkin } from "./skin";
 
 import { perWeapon, Resources, Sheets } from "../resources";
-import { BakedSkin } from "./baked-skin";
+import { BakedSkin, WALKING } from "./baked-skin";
 import { SheetFrames } from "./sheet-frames";
 import { SurvivorSkin } from "./survivor-skin";
 
@@ -15,9 +17,23 @@ import { SurvivorSkin } from "./survivor-skin";
 const SCALE = 0.45;
 
 /**
- * The zombie skins, shared by every zombie.
+ * How each kind of zombie looks: its sheet, how much bigger than life it's drawn, and the
+ * animation for each pose.
  */
-let zombies: TNullable<TNonEmptyArray<TCharacterSkin>> = null;
+const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number; poses: TPoseAnimations }>> = {
+  walker: { sheet: "zombie-basic", size: 1, poses: WALKING },
+  runner: { sheet: "zombie-ribcage", size: 1, poses: { ...WALKING, move: "run" } },
+  crawler: { sheet: "zombie-ribcage", size: 1, poses: { ...WALKING, move: "crawl", rush: "crawl" } },
+  bloater: { sheet: "zombie-chubby", size: 1.1, poses: WALKING },
+  brute: { sheet: "zombie-brute", size: 1, poses: WALKING },
+  hound: { sheet: "dog-shepherd", size: 1, poses: { ...WALKING, move: "run" } },
+  boss: { sheet: "zombie-brute", size: 1.6, poses: WALKING },
+};
+
+/**
+ * The zombie skins made so far, shared by every zombie of a kind.
+ */
+const zombies = new Map<TZombieKind, TCharacterSkin>();
 
 /**
  * Creates a survivor's skin. Each survivor needs its own, since the skin keeps their gear.
@@ -33,15 +49,20 @@ export function createSurvivorSkin(): SurvivorSkin {
 }
 
 /**
- * Gets the zombie skins. Each zombie wears one of them, for variety.
+ * Gets the skin a kind of zombie wears.
  *
- * @returns The skins
+ * @param kind The kind
+ * @returns The skin
  */
-export function zombieSkins(): TNonEmptyArray<TCharacterSkin> {
-  zombies ??= [
-    new BakedSkin(Resources.zombieBasic, Sheets.zombieBasic, SCALE),
-    new BakedSkin(Resources.zombieChubby, Sheets.zombieChubby, SCALE),
-  ];
+export function zombieSkin(kind: TZombieKind): TCharacterSkin {
+  let skin = zombies.get(kind);
 
-  return zombies;
+  if (!skin) {
+    const { sheet, size, poses } = LOOKS[kind];
+
+    skin = new BakedSkin(Resources.creatures[sheet], Sheets.creatures[sheet], SCALE * size, poses);
+    zombies.set(kind, skin);
+  }
+
+  return skin;
 }

@@ -463,3 +463,34 @@
   font-size: clamp(14px, 2.2vw, 18px);
   opacity: 0.85;
 }
+
+.hud__boss {
+  width: min(320px, 50vw);
+  margin: 6px auto 0;
+}
+
+.hud__boss[hidden] {
+  display: none;
+}
+
+.hud__boss-name {
+  color: #e0443a;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hud__boss-bar {
+  height: 10px;
+  margin-top: 3px;
+  border: 2px solid rgb(0 0 0 / 60%);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 45%);
+  overflow: hidden;
+}
+
+.hud__boss-fill {
+  height: 100%;
+  background: #e0443a;
+  transition: width 0.12s linear;
+}

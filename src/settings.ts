@@ -42,6 +42,26 @@ export const SETTINGS = {
   rich: {
     score: 50_000,
   },
+  /** Big zombies' charges and slams */
+  powers: {
+    /** Seconds after appearing before a first move */
+    firstCooldown: 2,
+    /** How much faster than walking a charge goes */
+    chargeSpeed: 4.5,
+    /** Multiplies a zombie's hit when its charge lands */
+    chargeDamage: 1.6,
+    slamRadius: 90,
+    slamDamage: 45,
+  },
+  /** A bloater's death: a blast, then a pool of acid */
+  bloater: {
+    blastRadius: 72,
+    blastDamage: 35,
+    acidRadius: 34,
+    acidLife: 6,
+    /** Damage per second to the player standing in acid */
+    acidDamage: 15,
+  },
   windows: {
     /** Seconds a zombie takes to tear one board off */
     tearSeconds: 1.2,

@@ -8,7 +8,6 @@ import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
 import { traceShot } from "../core/shot";
-import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
 
@@ -87,7 +86,7 @@ export class Bullets {
       bullet.direction,
       bullet.speed * seconds,
       MAX_STEP,
-      position => horde.bodyAt(position, SETTINGS.zombie.hitRadius, zombie => bullet.hits.has(zombie)),
+      position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)),
     );
 
     bullet.pos.setTo(result.position.x, result.position.y);
@@ -100,7 +99,7 @@ export class Bullets {
       return true;
     }
 
-    horde.hit(result.hit, bullet.damage);
+    horde.hit(result.hit, bullet.damage, bullet.direction);
     bullet.hits.add(result.hit);
 
     return bullet.pierce-- > 0;

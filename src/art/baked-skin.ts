@@ -11,10 +11,12 @@ import { SheetFrames } from "./sheet-frames";
 /**
  * The sheet animation played for each pose.
  */
-const ANIMATION_FOR: Readonly<Record<TPose, string>> = {
-  idle: "idle",
-  move: "walk",
-};
+export type TPoseAnimations = Readonly<Record<TPose, string>>;
+
+/**
+ * The animations most creatures use: walking to move, running to rush.
+ */
+export const WALKING: TPoseAnimations = { idle: "idle", move: "walk", rush: "run" };
 
 /**
  * Gets the name a baked graphic is registered under.
@@ -34,6 +36,7 @@ function graphicName(pose: TPose, direction: number): string {
 export class BakedSkin implements TCharacterSkin {
   readonly #sprites: SheetFrames;
   readonly #scale: number;
+  readonly #poses: TPoseAnimations;
   readonly bodyOffset: TVec;
 
   /**
@@ -42,10 +45,12 @@ export class BakedSkin implements TCharacterSkin {
    * @param image The baked sheet image
    * @param sheet The sheet's layout
    * @param scale How large frames are drawn, relative to their baked size
+   * @param poses The animation played for each pose
    */
-  constructor(image: ImageSource, sheet: TSheetData, scale: number) {
+  constructor(image: ImageSource, sheet: TSheetData, scale: number, poses: TPoseAnimations = WALKING) {
     this.#sprites = new SheetFrames(image, sheet);
     this.#scale = scale;
+    this.#poses = poses;
     this.bodyOffset = this.#sprites.bodyOffset(scale);
   }
 
@@ -55,7 +60,7 @@ export class BakedSkin implements TCharacterSkin {
    * @param actor The character's actor
    */
   attach(actor: Actor): void {
-    for (const [pose, name] of Object.entries(ANIMATION_FOR) as [TPose, string][]) {
+    for (const [pose, name] of Object.entries(this.#poses) as [TPose, string][]) {
       for (let direction = 0; direction < DIRECTION_COUNT; direction++) {
         actor.graphics.add(graphicName(pose, direction), this.#sprites.animation(name, direction));
       }

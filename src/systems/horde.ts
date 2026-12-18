@@ -1,20 +1,27 @@
-import type { TNonEmptyArray, TNullable } from "@eoussama/core";
+import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
-import type { TCharacterSkin } from "../art/skin";
+import type { TZombieKind } from "../content/zombies";
 import type { TFlowField } from "../core/flow-field";
+import type { TPowerTarget } from "../core/powers";
 import type { TVec } from "../core/vec";
 import type { Level } from "./level";
 
+import { isDefined } from "@eoussama/core";
 
 import { Zombie } from "../actors/characters/zombie";
+import { zombieSkin } from "../art/wardrobe";
+import { ZOMBIES } from "../content/zombies";
 import { keepAway, resolveCircle } from "../core/collision";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
 import { tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
 import { boardedWindowAhead } from "../core/level";
+import { endCharge, stepPowers } from "../core/powers";
+import { armoredDamage } from "../core/roster";
+import { traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
-import { distance, normalize } from "../core/vec";
+import { add, distance, length, normalize, scale, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -31,59 +38,63 @@ const DIRECT_CHASE_TILES = 1.5;
 const SEPARATION = 0.6;
 
 /**
- * The farthest a skin draws a body from where the character stands, in world units. Zombies are
- * indexed by their feet, so body lookups search this much farther.
+ * The farthest a skin draws a body from where the character stands, in world units, with room for
+ * the boss. Zombies are indexed by their feet, so body lookups search this much farther.
  */
-const BODY_REACH = SETTINGS.tileSize;
+const BODY_REACH = SETTINGS.tileSize * 2;
 
 /**
- * Zombies pick a variant number below this; it is reduced to however many skins there are,
- * so a multiple of every likely skin count keeps variants evenly spread.
+ * The biggest zombie's body radius, for neighbor lookups.
  */
-const ZOMBIE_VARIANTS = 12;
+const LARGEST_RADIUS = Math.max(...Object.values(ZOMBIES).map(spec => spec.radius));
 
 /**
- * Called when a zombie dies, with where it fell.
+ * The step a big zombie's sight line is traced in, and how much of a charge's dash must be lost
+ * to a wall for the charge to stop.
  */
-export type TKillListener = (position: TVec) => void;
+const SIGHT_STEP = 8;
+const STALLED = 0.5;
 
 /**
- * Spawns zombies at the map's spawn tiles when asked, walks them to the player along a shared
- * flow field, keeps them from stacking up and lets them attack.
+ * Called when a zombie dies. It's already gone from the horde, but its state is intact.
+ */
+export type TKillListener = (zombie: Zombie) => void;
+
+/**
+ * Called when a boss slams the ground.
+ */
+export type TSlamListener = (position: TVec) => void;
+
+/**
+ * Spawns zombies of every kind at the level's active spawns, walks them to the player along a
+ * shared flow field, keeps them from stacking up and lets them attack. Big ones also charge and
+ * slam, after a warning.
  */
 export class Horde {
+  readonly #scene: Scene;
   readonly #level: Level;
-  readonly #zombies: ActorPool<Zombie>;
+  readonly #pools = new Map<TZombieKind, ActorPool<Zombie>>();
   readonly #hash = new SpatialHash<Zombie>(SETTINGS.tileSize);
+  readonly #onKill: TKillListener;
+  readonly #onSlam: TSlamListener;
   #field: TNullable<TFlowField> = null;
   /** The level version the field was built for */
   #fieldVersion = -1;
-  readonly #skins: TNonEmptyArray<TCharacterSkin>;
-  readonly #onKill: TKillListener;
+  #zombies: readonly Zombie[] = [];
 
   /**
    * Creates the horde.
    *
    * @param scene The scene zombies are added to
    * @param level The level, whose grids route and stop zombies and whose spawns they come from
-   * @param skins How zombies are drawn; each zombie wears one, for variety
    * @param onKill Called when a zombie dies
+   * @param onSlam Called when a boss slams the ground
    */
-  constructor(scene: Scene, level: Level, skins: TNonEmptyArray<TCharacterSkin>, onKill: TKillListener) {
+  constructor(scene: Scene, level: Level, onKill: TKillListener, onSlam: TSlamListener) {
+    this.#scene = scene;
     this.#level = level;
-    this.#skins = skins;
     this.#onKill = onKill;
-    this.#zombies = new ActorPool<Zombie>(scene, () => this.#createZombie());
-  }
-
-  /**
-   * Picks the skin for a zombie variant.
-   *
-   * @param variant The zombie's variant
-   * @returns The skin
-   */
-  #skinFor(variant: number): TCharacterSkin {
-    return this.#skins[variant % this.#skins.length] ?? this.#skins[0];
+    this.#onSlam = onSlam;
   }
 
   /**
@@ -92,14 +103,42 @@ export class Horde {
    * @returns The active zombies
    */
   get zombies(): readonly Zombie[] {
-    return this.#zombies.active;
+    return this.#zombies;
+  }
+
+  /**
+   * Gets the pool for a kind of zombie, creating it the first time.
+   *
+   * @param kind The kind
+   * @returns The pool
+   */
+  #pool(kind: TZombieKind): ActorPool<Zombie> {
+    let pool = this.#pools.get(kind);
+
+    if (!pool) {
+      pool = new ActorPool<Zombie>(this.#scene, () => new Zombie(kind, zombieSkin(kind)));
+      this.#pools.set(kind, pool);
+    }
+
+    return pool;
+  }
+
+  /**
+   * Refreshes the list of living zombies after spawns and deaths.
+   */
+  #gather(): void {
+    this.#zombies = [...this.#pools.values()].flatMap(pool => pool.active);
   }
 
   /**
    * Removes every zombie.
    */
   reset(): void {
-    this.#zombies.reset();
+    for (const pool of this.#pools.values()) {
+      pool.reset();
+    }
+
+    this.#gather();
     this.#hash.clear();
     this.#field = null;
   }
@@ -113,22 +152,21 @@ export class Horde {
    * @param visit Called with each nearby zombie
    */
   near(position: TVec, radius: number, visit: (zombie: Zombie) => void): void {
-    this.#hash.query(position.x, position.y, radius + SETTINGS.zombie.radius, visit);
+    this.#hash.query(position.x, position.y, radius + LARGEST_RADIUS, visit);
   }
 
   /**
-   * Finds a living zombie whose drawn body covers a position.
+   * Finds a living zombie whose drawn body covers a position, by each kind's own size.
    *
    * @param position The position
-   * @param reach How far from a body's center still counts
    * @param skip Zombies to pass over, such as those a piercing bullet already hit
    * @returns The zombie, or `null`
    */
-  bodyAt(position: TVec, reach: number, skip: (zombie: Zombie) => boolean = () => false): TNullable<Zombie> {
+  bodyAt(position: TVec, skip: (zombie: Zombie) => boolean = () => false): TNullable<Zombie> {
     let found: TNullable<Zombie> = null;
 
-    this.#eachBody(position, reach, (zombie) => {
-      if (!found && !skip(zombie)) {
+    this.near(position, BODY_REACH, (zombie) => {
+      if (!found && zombie.health > 0 && !skip(zombie) && distance(zombie.bodyCenter, position) <= ZOMBIES[zombie.kind].hitRadius) {
         found = zombie;
       }
     });
@@ -147,48 +185,67 @@ export class Horde {
   bodiesWithin(position: TVec, reach: number): Zombie[] {
     const found: Zombie[] = [];
 
-    this.#eachBody(position, reach, zombie => found.push(zombie));
+    this.near(position, reach + BODY_REACH, (zombie) => {
+      if (zombie.health > 0 && distance(zombie.bodyCenter, position) <= reach) {
+        found.push(zombie);
+      }
+    });
 
     return found;
   }
 
   /**
-   * Visits the living zombies whose drawn bodies are within reach of a position.
-   *
-   * @param position The position
-   * @param reach How far from a body's center still counts
-   * @param visit Called with each zombie
-   */
-  #eachBody(position: TVec, reach: number, visit: (zombie: Zombie) => void): void {
-    this.near(position, reach + BODY_REACH, (zombie) => {
-      if (zombie.health > 0 && distance(zombie.bodyCenter, position) <= reach) {
-        visit(zombie);
-      }
-    });
-  }
-
-  /**
-   * Damages a zombie, killing it when its health runs out.
+   * Damages a zombie, killing it when its health runs out. Armored zombies take less from hits
+   * to their front.
    *
    * @param zombie The zombie
    * @param amount The damage
+   * @param travel The way the hit travels, for armor, or `null` to ignore armor
    * @returns Whether the zombie died
    */
-  hit(zombie: Zombie, amount: number): boolean {
+  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null): boolean {
     if (zombie.health <= 0) {
       return false;
     }
 
-    zombie.health = afterHit(zombie.health, amount);
+    zombie.health = afterHit(zombie.health, isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, amount) : amount);
 
     if (zombie.health > 0) {
       return false;
     }
 
-    this.#zombies.release(zombie);
-    this.#onKill(zombie.pos.clone());
+    this.#pool(zombie.kind).release(zombie);
+    this.#gather();
+    this.#onKill(zombie);
 
     return true;
+  }
+
+  /**
+   * Spawns a zombie of a kind at a random active spawn tile.
+   *
+   * @param kind The kind
+   * @param health Its health, in pistol hits
+   * @param speedFactor Multiplies its walking speed
+   */
+  spawn(kind: TZombieKind, health: number, speedFactor: number): void {
+    const spawns = this.#level.spawns;
+    const tile = spawns[Math.floor(Math.random() * spawns.length)];
+
+    if (!tile) {
+      return;
+    }
+
+    const center = tileCenter(this.#level.grid("path"), tile);
+    const jitter = SETTINGS.tileSize * 0.25;
+    const walking = SETTINGS.zombie.speed + (Math.random() - 0.5) * 2 * SETTINGS.zombie.speedVariance;
+
+    this.#pool(kind).acquire().revive(
+      { x: center.x + (Math.random() - 0.5) * jitter, y: center.y + (Math.random() - 0.5) * jitter },
+      walking * speedFactor * ZOMBIES[kind].speed,
+      health,
+    );
+    this.#gather();
   }
 
   /**
@@ -209,45 +266,14 @@ export class Horde {
 
     this.#rebuildHash();
 
-    for (const zombie of this.#zombies.active) {
+    for (const zombie of this.#zombies) {
+      if (this.#usePowers(zombie, player, seconds)) {
+        continue;
+      }
+
       this.#move(zombie, player.pos, this.#field, seconds);
       this.#attack(zombie, player, seconds);
     }
-  }
-
-  /**
-   * Creates a zombie with a random variant, wearing that variant's skin.
-   *
-   * @returns The zombie
-   */
-  #createZombie(): Zombie {
-    const variant = Math.floor(Math.random() * ZOMBIE_VARIANTS);
-
-    return new Zombie(this.#skinFor(variant), variant);
-  }
-
-  /**
-   * Spawns a zombie at a random active spawn tile.
-   *
-   * @param health Its health, in pistol hits
-   * @param speedFactor Multiplies its walking speed
-   */
-  spawn(health: number, speedFactor: number): void {
-    const spawns = this.#level.spawns;
-    const tile = spawns[Math.floor(Math.random() * spawns.length)];
-
-    if (!tile) {
-      return;
-    }
-
-    const center = tileCenter(this.#level.grid("path"), tile);
-    const jitter = SETTINGS.tileSize * 0.25;
-
-    this.#zombies.acquire().revive(
-      { x: center.x + (Math.random() - 0.5) * jitter, y: center.y + (Math.random() - 0.5) * jitter },
-      (SETTINGS.zombie.speed + (Math.random() - 0.5) * 2 * SETTINGS.zombie.speedVariance) * speedFactor,
-      health,
-    );
   }
 
   /**
@@ -256,9 +282,85 @@ export class Horde {
   #rebuildHash(): void {
     this.#hash.clear();
 
-    for (const zombie of this.#zombies.active) {
+    for (const zombie of this.#zombies) {
       this.#hash.insert(zombie, zombie.pos.x, zombie.pos.y);
     }
+  }
+
+  /**
+   * Sees the player the way a big zombie does: only along a clear line.
+   *
+   * @param zombie The zombie
+   * @param player The player
+   * @returns The player's direction and distance, or `null` when out of sight
+   */
+  #sight(zombie: Zombie, player: Player): TNullable<TPowerTarget> {
+    const gap = sub(player.pos, zombie.pos);
+    const span = length(gap);
+
+    if (span === 0) {
+      return null;
+    }
+
+    const direction = normalize(gap);
+    const blocked = traceShot(this.#level.grid("bullet"), zombie.pos, direction, span, SIGHT_STEP, () => null).blocked;
+
+    return blocked ? null : { direction, distance: span };
+  }
+
+  /**
+   * Runs a big zombie's charge and slam. While one is warming up, landing or wearing off, the
+   * zombie does nothing else.
+   *
+   * @param zombie The zombie
+   * @param player The player
+   * @param seconds The frame time
+   * @returns Whether a move took the zombie's turn
+   */
+  #usePowers(zombie: Zombie, player: Player, seconds: number): boolean {
+    const { moves, damage, radius } = ZOMBIES[zombie.kind];
+
+    if (!isDefined(moves.charge) && !isDefined(moves.slam)) {
+      return false;
+    }
+
+    const step = stepPowers(zombie.powers, moves, this.#sight(zombie, player), seconds);
+
+    zombie.powers = step.state;
+
+    if (step.slams) {
+      this.#onSlam(zombie.pos.clone());
+    }
+
+    const { phase, move, direction } = zombie.powers;
+
+    if (phase === "ready") {
+      return false;
+    }
+
+    if (phase !== "active" || move !== "charge") {
+      zombie.brace(phase === "windup" ? direction : normalize(sub(player.pos, zombie.pos)));
+
+      return true;
+    }
+
+    // Charging: a straight dash, stopped by walls or by running into the player.
+    const dash = zombie.speed * SETTINGS.powers.chargeSpeed * seconds;
+    const next = resolveCircle(this.#level.grid("zombie"), add(zombie.pos, scale(direction, dash)), radius);
+    const moved = distance(next, zombie.pos);
+
+    zombie.pos.setTo(next.x, next.y);
+    zombie.rush(direction);
+
+    if (distance(zombie.pos, player.pos) <= radius + SETTINGS.player.radius + 4) {
+      player.hurt(SETTINGS.zombie.damage * damage * SETTINGS.powers.chargeDamage);
+      zombie.powers = endCharge(zombie.powers, moves);
+    }
+    else if (moved < dash * STALLED) {
+      zombie.powers = endCharge(zombie.powers, moves);
+    }
+
+    return true;
   }
 
   /**
@@ -279,7 +381,7 @@ export class Horde {
 
     if (window) {
       zombie.tearing += seconds;
-      zombie.tear(route);
+      zombie.brace(route);
 
       if (zombie.tearing >= SETTINGS.windows.tearSeconds) {
         zombie.tearing = 0;
@@ -294,11 +396,11 @@ export class Horde {
     const heading = flowDistance(path, field, tile) <= DIRECT_CHASE_TILES
       ? normalize({ x: target.x - position.x, y: target.y - position.y })
       : route;
-    const radius = SETTINGS.zombie.radius;
+    const radius = ZOMBIES[zombie.kind].radius;
     let pushX = 0;
     let pushY = 0;
 
-    this.#hash.query(position.x, position.y, radius * 2, (other) => {
+    this.#hash.query(position.x, position.y, radius + LARGEST_RADIUS, (other) => {
       if (other === zombie) {
         return;
       }
@@ -306,7 +408,7 @@ export class Horde {
       const dx = position.x - other.pos.x;
       const dy = position.y - other.pos.y;
       const gap = distance(position, other.pos);
-      const overlap = radius * 2 - gap;
+      const overlap = radius + ZOMBIES[other.kind].radius - gap;
 
       if (overlap <= 0) {
         return;
@@ -343,9 +445,9 @@ export class Horde {
    * @param seconds The frame time
    */
   #attack(zombie: Zombie, player: Player, seconds: number): void {
-    const reach = SETTINGS.zombie.radius + SETTINGS.player.radius + 2;
+    const { radius, damage } = ZOMBIES[zombie.kind];
 
-    if (player.pos.distance(zombie.pos) > reach) {
+    if (player.pos.distance(zombie.pos) > radius + SETTINGS.player.radius + 2) {
       zombie.attackCooldown = SETTINGS.zombie.windUp;
 
       return;
@@ -357,7 +459,7 @@ export class Horde {
       return;
     }
 
-    player.hurt(SETTINGS.zombie.damage);
+    player.hurt(SETTINGS.zombie.damage * damage);
     zombie.attackCooldown = SETTINGS.zombie.attackCooldown;
   }
 }

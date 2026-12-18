@@ -4,7 +4,7 @@ import { SETTINGS } from "./settings";
 
 
 /**
- * Testing switches read from the page address, such as `?zombies=200&invincible&rich`.
+ * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`.
  */
 export interface TDebugSwitches {
   /**
@@ -15,6 +15,8 @@ export interface TDebugSwitches {
   readonly invincible: boolean;
   /** Whether runs start with plenty of points: enough to open every station and buy everything */
   readonly rich: boolean;
+  /** The round the run starts at, such as 10 for the first boss */
+  readonly round: number;
 }
 
 /**
@@ -31,6 +33,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     zombies: Number.isFinite(requested) ? Math.min(Math.max(requested, 0), SETTINGS.endless.max) : null,
     invincible: params.has("invincible"),
     rich: params.has("rich"),
+    round: Math.max(1, Number.parseInt(params.get("round") ?? "", 10) || 1),
   };
 }
 

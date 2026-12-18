@@ -1,32 +1,39 @@
 import type { TCharacterSkin } from "../../art/skin";
+import type { TZombieKind } from "../../content/zombies";
+import type { TPowerState } from "../../core/powers";
 import type { TVec } from "../../core/vec";
 
+import { createPowers } from "../../core/powers";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
 
 
 
 /**
- * A zombie. Its behavior lives in the horde system; the actor only holds its state and draws it.
+ * A zombie of one kind. Its behavior lives in the horde system; the actor only holds its state
+ * and draws it.
  */
 export class Zombie extends Character {
+  readonly kind: TZombieKind;
   health = 0;
+  /** Its health when it appeared, for health bars */
+  maxHealth = 0;
   speed: number = SETTINGS.zombie.speed;
   attackCooldown = 0;
   /** Seconds spent on the board it's tearing off a window */
   tearing = 0;
-
-  readonly variant: number;
+  /** Its charge and slam, for the kinds that have them */
+  powers: TPowerState = createPowers(0);
 
   /**
    * Creates a zombie.
    *
-   * @param skin How the zombie is drawn
-   * @param variant Which of the zombie skins it wears
+   * @param kind What kind of zombie it is
+   * @param skin How it is drawn
    */
-  constructor(skin: TCharacterSkin, variant: number) {
+  constructor(kind: TZombieKind, skin: TCharacterSkin) {
     super(skin);
-    this.variant = variant;
+    this.kind = kind;
   }
 
   /**
@@ -39,9 +46,11 @@ export class Zombie extends Character {
   revive(position: TVec, speed: number, health: number): void {
     this.pos.setTo(position.x, position.y);
     this.health = health;
+    this.maxHealth = health;
     this.speed = speed;
     this.attackCooldown = SETTINGS.zombie.windUp;
     this.tearing = 0;
+    this.powers = createPowers(SETTINGS.powers.firstCooldown);
     this.pose = "move";
   }
 
@@ -56,12 +65,22 @@ export class Zombie extends Character {
   }
 
   /**
-   * Stands at a window, facing it, while tearing its boards off.
+   * Stands still facing a direction: tearing at a window, bracing for a move, or recovering.
    *
-   * @param heading The way to the window
+   * @param heading The way to face
    */
-  tear(heading: TVec): void {
+  brace(heading: TVec): void {
     this.pose = "idle";
+    this.face(heading);
+  }
+
+  /**
+   * Charges headlong in a direction.
+   *
+   * @param heading The way it charges
+   */
+  rush(heading: TVec): void {
+    this.pose = "rush";
     this.face(heading);
   }
 }

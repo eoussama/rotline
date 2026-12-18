@@ -37,6 +37,15 @@ export class Character extends Actor {
   }
 
   /**
+   * The way the character faces, such as for armor that only covers its front.
+   *
+   * @returns The facing, never zero
+   */
+  get facingTo(): TVec {
+    return this.facing;
+  }
+
+  /**
    * Attaches the skin's graphics.
    */
   override onInitialize(): void {

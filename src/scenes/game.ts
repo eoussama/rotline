@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { Engine } from "excalibur";
+import type { Zombie } from "../actors/characters/zombie";
 import type { TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TWindow } from "../core/level";
@@ -11,7 +12,7 @@ import type { TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBarricadeInReach } from "../systems/barricades";
 import type { TStationInReach } from "../systems/stations";
-import type { TBanner, TPicker } from "../ui/hud";
+import type { TBanner, TBossBar, TPicker } from "../ui/hud";
 
 import { invariant, isDefined } from "@eoussama/core";
 import { BoundingBox, Scene } from "excalibur";
@@ -19,18 +20,21 @@ import { BoundingBox, Scene } from "excalibur";
 import { Player } from "../actors/characters/player";
 import { tierName } from "../art/tiers";
 import { showTiledMap, tilesetsOf } from "../art/tiled-map";
-import { createSurvivorSkin, zombieSkins } from "../art/wardrobe";
+import { createSurvivorSkin } from "../art/wardrobe";
 import { GUNS, UPGRADES } from "../content/weapons";
+import { ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { rollDrops } from "../core/drops";
+import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { tierOf } from "../core/loadout";
+import { refillAll, tierOf } from "../core/loadout";
 import { seededRandom } from "../core/random";
+import { kindHealth, pickKind, specialRound } from "../core/roster";
 import { createRounds, roundPlan, stepRounds } from "../core/rounds";
 import { createScore, multiplier, scoreBoard, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { useStation } from "../core/stations";
 import { parseTiledMap } from "../core/tiled";
-import { length } from "../core/vec";
+import { distance, length } from "../core/vec";
 import { DEBUG } from "../debug";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
@@ -39,6 +43,7 @@ import { SETTINGS } from "../settings";
 import { Arsenal } from "../systems/arsenal";
 import { Barricades } from "../systems/barricades";
 import { Bullets } from "../systems/bullets";
+import { Effects } from "../systems/effects";
 import { Horde } from "../systems/horde";
 import { Level } from "../systems/level";
 import { Pickups } from "../systems/pickups";
@@ -78,6 +83,24 @@ const ENDLESS_STEP = 25;
 const ENDLESS_BATCH_DIVISOR = 20;
 
 /**
+ * The round whose mix of zombies the endless testing mode sends: every regular kind.
+ */
+const ENDLESS_ROUND = 9;
+
+/**
+ * Names a round for the countdown before it.
+ *
+ * @param round The round number
+ * @returns Its name, such as "Round 4" or "Hound round"
+ */
+function roundName(round: number): string {
+  const names = { hounds: "Hound round", boss: "Boss round" } as const;
+  const special = specialRound(round);
+
+  return isDefined(special) ? names[special] : `Round ${round}`;
+}
+
+/**
  * Something the player can use where they stand: a station, a door or a window.
  */
 type TInReach = ({ readonly kind: "station" } & TStationInReach) | TBarricadeInReach;
@@ -113,7 +136,7 @@ function createRun(): TRun {
   return {
     aim: { x: 0, y: 1 },
     seconds: 0,
-    rounds: createRounds(SETTINGS.rounds.firstBreak),
+    rounds: createRounds(SETTINGS.rounds.firstBreak, DEBUG.round - 1),
     roundStartedAt: -Infinity,
     score: DEBUG.rich ? scorePickup(createScore(), SETTINGS.rich.score) : createScore(),
     choices: [],
@@ -137,6 +160,7 @@ export class GameScene extends Scene {
   #bullets!: Bullets;
   #arsenal!: Arsenal;
   #pickups!: Pickups;
+  #effects!: Effects;
   #stations!: Stations;
   #input!: PlayerInput;
   #hud!: Hud;
@@ -189,7 +213,8 @@ export class GameScene extends Scene {
     this.add(this.#player);
     this.#player.reset(grid, playerSpawn);
 
-    this.#horde = new Horde(this, this.#level, zombieSkins(), position => this.#onKill(position));
+    this.#horde = new Horde(this, this.#level, zombie => this.#onKill(zombie), position => this.#onSlam(position));
+    this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level);
     this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random);
     this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
@@ -323,6 +348,7 @@ export class GameScene extends Scene {
     }, seconds);
     this.#spawn(seconds);
     this.#horde.update(this.#player, seconds);
+    this.#effects.update(this.#horde.zombies, this.#player, seconds);
     this.#bullets.update(this.#horde, seconds);
     this.#pickups.update(this.#player.pos, seconds);
     this.#run.score = tickScore(this.#run.score, seconds, SETTINGS.scoring);
@@ -451,7 +477,9 @@ export class GameScene extends Scene {
         this.#run.endlessTimer = SETTINGS.endless.spawnInterval;
 
         for (let count = 0; count < Math.min(missing, 1 + Math.floor(missing / ENDLESS_BATCH_DIVISOR)); count++) {
-          this.#horde.spawn(SETTINGS.endless.zombieHealth, 1);
+          const kind = pickKind(ENDLESS_ROUND, this.#random);
+
+          this.#horde.spawn(kind, kindHealth(kind, SETTINGS.endless.zombieHealth), 1);
         }
       }
 
@@ -464,26 +492,76 @@ export class GameScene extends Scene {
     this.#run.rounds = step.state;
 
     for (let count = 0; count < step.spawn; count++) {
-      this.#horde.spawn(plan.zombieHealth, plan.speedFactor);
+      const kind = pickKind(step.state.round, this.#random);
+
+      this.#horde.spawn(kind, kindHealth(kind, plan.zombieHealth), plan.speedFactor);
     }
 
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
+
+      // A boss round opens with the boss itself, ahead of its smaller wave.
+      if (plan.special === "boss") {
+        this.#horde.spawn("boss", kindHealth("boss", plan.zombieHealth), plan.speedFactor);
+      }
     }
 
     if (isDefined(step.cleared)) {
       this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring);
+
+      // Surviving the hounds refills every gun.
+      if (specialRound(step.cleared) === "hounds") {
+        this.#arsenal.loadout = refillAll(this.#arsenal.loadout);
+      }
     }
   }
 
   /**
-   * Scores a kill and drops its pickups.
+   * Scores a kill by the zombie's kind and drops its pickups. A bloater bursts, hurting the player
+   * nearby, and leaves a pool of acid.
    *
-   * @param position Where the zombie fell
+   * @param zombie The zombie that died
    */
-  #onKill(position: TVec): void {
-    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring);
+  #onKill(zombie: Zombie): void {
+    const position = zombie.pos.clone();
+
+    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points);
     this.#pickups.drop(rollDrops(this.#roundNumber, SETTINGS.drops, isLow(this.#arsenal.gun.ammo), this.#random), position);
+
+    if (zombie.kind === "bloater") {
+      const { blastRadius, blastDamage: damage } = SETTINGS.bloater;
+
+      this.#effects.burst(position, blastRadius, "blast");
+      this.#effects.spill(position);
+      this.#hurtByBlast(position, blastRadius, damage);
+    }
+  }
+
+  /**
+   * Lands a boss's slam: a shockwave that hurts the player nearby.
+   *
+   * @param position Where the boss slammed
+   */
+  #onSlam(position: TVec): void {
+    const { slamRadius, slamDamage } = SETTINGS.powers;
+
+    this.#effects.burst(position, slamRadius, "slam");
+    this.#hurtByBlast(position, slamRadius, slamDamage);
+  }
+
+  /**
+   * Hurts the player by a blast, harder the closer they stand.
+   *
+   * @param position The blast's center
+   * @param radius How far it reaches
+   * @param damage Its damage at the center
+   */
+  #hurtByBlast(position: TVec, radius: number, damage: number): void {
+    const hurt = blastDamage(distance(this.#player.pos, position), radius, damage);
+
+    if (hurt > 0) {
+      this.#player.hurt(hurt);
+    }
   }
 
   /**
@@ -502,6 +580,17 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Gets the boss's health bar, while a boss is alive.
+   *
+   * @returns Its name and health from 0 to 1, or `null`
+   */
+  #bossBar(): TNullable<TBossBar> {
+    const boss = this.#horde.zombies.find(zombie => zombie.kind === "boss");
+
+    return boss ? { name: ZOMBIES.boss.name, health: boss.health / boss.maxHealth } : null;
+  }
+
+  /**
    * Gets the message to show mid-screen, if any.
    *
    * @returns The banner, or `null`
@@ -514,12 +603,21 @@ export class GameScene extends Scene {
     const { round, phase, timer } = this.#run.rounds;
 
     if (phase === "break") {
-      const countdown = `Round ${round + 1} in ${Math.ceil(timer)}`;
+      const countdown = `${roundName(round + 1)} in ${Math.ceil(timer)}`;
+      // Clearing a hound round refilled every gun.
+      const reward = specialRound(round) === "hounds" ? "Ammo refilled · " : "";
 
-      return round === 0 ? { title: "Get ready", subtitle: countdown } : { title: `Round ${round} cleared`, subtitle: countdown };
+      return round < DEBUG.round ? { title: "Get ready", subtitle: countdown } : { title: `Round ${round} cleared`, subtitle: `${reward}${countdown}` };
     }
 
-    return this.#run.seconds - this.#run.roundStartedAt < ROUND_BANNER_SECONDS ? { title: `Round ${round}` } : null;
+    if (this.#run.seconds - this.#run.roundStartedAt >= ROUND_BANNER_SECONDS) {
+      return null;
+    }
+
+    const special = specialRound(round);
+    const subtitles = { hounds: "The hounds are loose", boss: `${ZOMBIES.boss.name} is coming` } as const;
+
+    return isDefined(special) ? { title: `Round ${round}`, subtitle: subtitles[special] } : { title: `Round ${round}` };
   }
 
   /**
@@ -572,6 +670,7 @@ export class GameScene extends Scene {
       },
       prompt: playing ? (this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
+      boss: this.#bossBar(),
       alive: this.#horde.zombies.length,
       fps: this.#fps,
       device,
@@ -621,6 +720,7 @@ export class GameScene extends Scene {
     this.#horde.reset();
     this.#bullets.reset();
     this.#pickups.reset();
+    this.#effects.reset();
     this.#arsenal.reset();
     this.#player.reset(grid, playerSpawn);
     this.#run = createRun();

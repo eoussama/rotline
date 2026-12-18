@@ -69,6 +69,15 @@ export interface TBanner {
 }
 
 /**
+ * A boss's health bar.
+ */
+export interface TBossBar {
+  readonly name: string;
+  /** Its health left, from 0 to 1 */
+  readonly health: number;
+}
+
+/**
  * The weapons the HUD shows.
  */
 export interface THudWeapons {
@@ -110,6 +119,8 @@ export interface THudState {
   /** What the station in reach offers, or `null` */
   readonly prompt: TNullable<TOffer>;
   readonly banner: TNullable<TBanner>;
+  /** The boss's health, while one is alive */
+  readonly boss: TNullable<TBossBar>;
   readonly alive: number;
   readonly fps: number;
   readonly device: TDevice;
@@ -227,6 +238,9 @@ export class Hud {
   readonly #round: HTMLElement;
   readonly #score: HTMLElement;
   readonly #multiplier: HTMLElement;
+  readonly #boss: HTMLElement;
+  readonly #bossName: HTMLElement;
+  readonly #bossFill: HTMLElement;
   readonly #gunIcon: HTMLImageElement;
   readonly #otherIcon: HTMLImageElement;
   readonly #meleeIcon: HTMLImageElement;
@@ -277,7 +291,15 @@ export class Hud {
     this.#round = element("div", "hud__round");
     this.#score = element("div", "hud__score");
     this.#multiplier = element("span", "hud__multiplier");
-    center.append(this.#round, this.#score, this.#multiplier);
+    this.#boss = element("div", "hud__boss");
+    this.#bossName = element("div", "hud__boss-name");
+    this.#bossFill = element("div", "hud__boss-fill");
+
+    const bossBar = element("div", "hud__boss-bar");
+
+    bossBar.append(this.#bossFill);
+    this.#boss.append(this.#bossName, bossBar);
+    center.append(this.#round, this.#score, this.#multiplier, this.#boss);
 
     const weapon = element("div", "hud__weapon");
     const arms = element("div", "hud__arms");
@@ -393,6 +415,10 @@ export class Hud {
     this.#reloadFill.style.width = `${(reload ?? 0) * 100}%`;
 
     this.#showPrompt(state.prompt, state.device);
+
+    this.#boss.hidden = !isDefined(state.boss);
+    setText(this.#bossName, state.boss?.name ?? "");
+    this.#bossFill.style.width = `${(state.boss?.health ?? 0) * 100}%`;
 
     this.#banner.hidden = !isDefined(state.banner);
     setText(this.#bannerTitle, state.banner?.title ?? "");

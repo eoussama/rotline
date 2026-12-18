@@ -29,6 +29,7 @@ export interface TGear {
  * The body animation for each pose while holding a gun.
  */
 const GUN_POSE: Readonly<Record<TPose, string>> = {
+  rush: "run",
   idle: "idle",
   move: "walk",
 };

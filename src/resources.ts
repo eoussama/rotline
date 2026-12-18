@@ -7,10 +7,6 @@ import { ImageSource, Loader } from "excalibur";
 
 import survivorBodySheet from "../assets/baked/survivor-body.json";
 import survivorBodyUrl from "../assets/baked/survivor-body.webp";
-import zombieBasicSheet from "../assets/baked/zombie-basic.json";
-import zombieBasicUrl from "../assets/baked/zombie-basic.webp";
-import zombieChubbySheet from "../assets/baked/zombie-chubby.json";
-import zombieChubbyUrl from "../assets/baked/zombie-chubby.webp";
 import { GUNS, MELEE } from "./content/weapons";
 
 
@@ -31,6 +27,8 @@ export const WEAPON_IDS = [...Object.keys(GUNS), ...Object.keys(MELEE)] as reado
  */
 const layerImages = import.meta.glob<string>("../assets/baked/weapon-*.webp", { eager: true, query: "?url", import: "default" });
 const layerSheets = import.meta.glob<TSheetData>("../assets/baked/weapon-*.json", { eager: true, import: "default" });
+const creatureImages = import.meta.glob<string>(["../assets/baked/zombie-*.webp", "../assets/baked/dog-*.webp"], { eager: true, query: "?url", import: "default" });
+const creatureSheets = import.meta.glob<TSheetData>(["../assets/baked/zombie-*.json", "../assets/baked/dog-*.json"], { eager: true, import: "default" });
 const iconImages = import.meta.glob<string>(["../assets/baked/icon-*.png", "!../assets/baked/icon-portrait.png"], { eager: true, query: "?url", import: "default" });
 
 /**
@@ -59,6 +57,26 @@ export function perWeapon<T>(build: (id: TWeaponId) => T): Readonly<Record<TWeap
 }
 
 /**
+ * The baked creature sheets: zombies of every kind, and the hound.
+ */
+export type TCreatureSheet = "zombie-basic" | "zombie-chubby" | "zombie-ribcage" | "zombie-brute" | "dog-shepherd";
+
+/**
+ * Every creature sheet, in a fixed order.
+ */
+const CREATURE_SHEETS: readonly TCreatureSheet[] = ["zombie-basic", "zombie-chubby", "zombie-ribcage", "zombie-brute", "dog-shepherd"];
+
+/**
+ * Builds a record with one entry per creature sheet.
+ *
+ * @param build Builds a sheet's entry
+ * @returns The record
+ */
+function perCreature<T>(build: (name: TCreatureSheet) => T): Readonly<Record<TCreatureSheet, T>> {
+  return Object.fromEntries(CREATURE_SHEETS.map(name => [name, build(name)])) as Record<TCreatureSheet, T>;
+}
+
+/**
  * The weapon icons' addresses, for the HUD.
  */
 export const IconUrls = perWeapon(id => baked(iconImages, `icon-${id}.png`));
@@ -68,8 +86,7 @@ export const IconUrls = perWeapon(id => baked(iconImages, `icon-${id}.png`));
  */
 export const Resources = {
   survivorBody: new ImageSource(survivorBodyUrl),
-  zombieBasic: new ImageSource(zombieBasicUrl),
-  zombieChubby: new ImageSource(zombieChubbyUrl),
+  creatures: perCreature(name => new ImageSource(baked(creatureImages, `${name}.webp`))),
   weaponLayers: perWeapon(id => new ImageSource(baked(layerImages, `weapon-${id}.webp`))),
   icons: perWeapon(id => new ImageSource(IconUrls[id])),
 } as const;
@@ -79,8 +96,7 @@ export const Resources = {
  */
 export const Sheets = {
   survivorBody: survivorBodySheet as TSheetData,
-  zombieBasic: zombieBasicSheet as TSheetData,
-  zombieChubby: zombieChubbySheet as TSheetData,
+  creatures: perCreature(name => baked(creatureSheets, `${name}.json`)),
   weaponLayers: perWeapon(id => baked(layerSheets, `weapon-${id}.json`)),
 } as const;
 
@@ -101,8 +117,7 @@ export const Maps = {
 export function createLoader(): Loader {
   return new Loader([
     Resources.survivorBody,
-    Resources.zombieBasic,
-    Resources.zombieChubby,
+    ...Object.values(Resources.creatures),
     ...Object.values(Resources.weaponLayers),
     ...Object.values(Resources.icons),
     ...Object.values(Maps),
