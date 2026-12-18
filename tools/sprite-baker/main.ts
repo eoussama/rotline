@@ -4,6 +4,7 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
 import type { TBakeJob, TIconJob } from "./jobs";
 
+import type { TPixelBox } from "./trim";
 import { invariant, isDefined } from "@eoussama/core";
 import {
   AnimationMixer,
@@ -22,12 +23,14 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DIRECTION_COUNT, directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { BAKE_JOBS, CAMERA_ELEVATION, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAIT } from "./jobs";
+import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { outline } from "./outline";
 import { SPRITE_BAKER_ROUTE } from "./route";
+
 import { touchesEdge, visibleBox } from "./trim";
 
 
@@ -52,6 +55,11 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 
 const loader = new GLTFLoader();
+
+/**
+ * The name of the invisible ground that catches shadows, to find it in a scene.
+ */
+const SHADOW_GROUND = "shadow-ground";
 
 /**
  * Writes a line to the page log.
@@ -88,21 +96,24 @@ function createCamera(job: TBakeJob): OrthographicCamera {
  * shows the shadows falling on it, so baked characters carry a soft shadow at their feet.
  *
  * @param shadow Whether to catch a ground shadow
+ * @param extent How wide the shadow-catching ground is, in world units
  * @returns The scene
  */
-function createScene(shadow = true): Scene {
+function createScene(shadow = true, extent = 8): Scene {
   const scene = new Scene();
   // A soft sky-and-ground fill keeps the kit's flat colors; the key light comes from the
   // camera's side, so faces turned toward the player are lit.
   const key = new DirectionalLight(0xFFFFFF, 1.6);
-  const ground = new Mesh(new PlaneGeometry(8, 8), new ShadowMaterial({ opacity: 0.32 }));
+  const ground = new Mesh(new PlaneGeometry(extent, extent), new ShadowMaterial({ opacity: 0.32 }));
 
   key.position.set(-2, 5, 6);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  // The same shadow sharpness at any extent: 128 shadow pixels per world unit.
+  key.shadow.mapSize.set(extent * 128, extent * 128);
   key.shadow.radius = 4;
-  Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
+  Object.assign(key.shadow.camera, { left: -extent / 2, right: extent / 2, top: extent / 2, bottom: -extent / 2 });
   key.shadow.camera.updateProjectionMatrix();
+  ground.name = SHADOW_GROUND;
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(new HemisphereLight(0xFFFFFF, 0x6B6157, 2.2), key);
@@ -463,7 +474,7 @@ async function bakePortrait(): Promise<void> {
  * @param files The files to save
  * @returns When the files are saved
  */
-async function save(name: string, image: HTMLCanvasElement, files: readonly { path: string; content: string }[]): Promise<void> {
+async function save(name: string, image: HTMLCanvasElement, files: readonly { path: string; content: string; folder?: "baked" | "maps" }[]): Promise<void> {
   preview.width = image.width;
   preview.height = image.height;
   preview.getContext("2d")?.drawImage(image, 0, 0);
@@ -475,6 +486,340 @@ async function save(name: string, image: HTMLCanvasElement, files: readonly { pa
   }
 
   write(`${name}: saved ${(await response.json() as { saved: string[] }).saved.join(", ")} (${image.width}×${image.height})`);
+}
+
+/**
+ * Loads a kit model and wraps it so it can be turned about its own middle, resting on the ground.
+ *
+ * @param url The model's URL
+ * @param turns Quarter turns clockwise, seen from above
+ * @returns The wrapper and the model's size
+ */
+async function placeModel(url: string, turns: number): Promise<{ holder: Group; size: Vector3 }> {
+  const gltf = await loader.loadAsync(url);
+  const box = new Box3().setFromObject(gltf.scene);
+  const center = box.getCenter(new Vector3());
+  const holder = new Group();
+
+  gltf.scene.position.set(-center.x, -box.min.y, -center.z);
+  gltf.scene.traverse((object) => {
+    object.castShadow = true;
+  });
+  holder.add(gltf.scene);
+  // Seen from above with screen y running toward the camera, a negative turn about y is clockwise.
+  holder.rotation.y = (-turns * Math.PI) / 2;
+
+  return { holder, size: box.getSize(new Vector3()) };
+}
+
+/**
+ * Writes a Tiled tileset file.
+ *
+ * @param tileset The tileset's fields
+ * @returns The JSON text
+ */
+function tilesetJson(tileset: Record<string, unknown>): string {
+  return `${JSON.stringify({ type: "tileset", version: "1.10", tiledversion: "1.11.0", margin: 0, spacing: 0, ...tileset }, null, 2)}\n`;
+}
+
+/**
+ * Paints a plain ground piece: a flat color with faint speckles, so large areas don't look flat.
+ *
+ * @param context The canvas context
+ * @param left The piece's left edge
+ * @param top The piece's top edge
+ * @param size The piece's size
+ * @param color The ground color
+ */
+function paintFiller(context: CanvasRenderingContext2D, left: number, top: number, size: number, color: string): void {
+  context.fillStyle = color;
+  context.fillRect(left, top, size, size);
+
+  // A fixed pattern, so rebaking gives the same image.
+  for (let speck = 0; speck < 260; speck++) {
+    const value = Math.sin(speck * 12.9898) * 43758.5453;
+    const noise = value - Math.floor(value);
+
+    context.fillStyle = noise > 0.5 ? "rgb(255 255 255 / 5%)" : "rgb(0 0 0 / 7%)";
+    context.fillRect(left + ((noise * 7919) % size), top + ((noise * 104729) % size), 3, 2);
+  }
+}
+
+/**
+ * Bakes the tile Tiled shows on the collision layer: a translucent red square with a cross.
+ *
+ * @returns When the tileset is saved
+ */
+async function bakeCollisionTile(): Promise<void> {
+  const image = document.createElement("canvas");
+
+  image.width = MAP_TILE_PIXELS;
+  image.height = MAP_TILE_PIXELS;
+
+  const context = image.getContext("2d");
+
+  invariant(context, "Could not create the collision tile canvas");
+  context.fillStyle = "rgb(220 40 40 / 45%)";
+  context.fillRect(0, 0, MAP_TILE_PIXELS, MAP_TILE_PIXELS);
+  context.strokeStyle = "rgb(255 90 90 / 90%)";
+  context.lineWidth = 3;
+  context.strokeRect(1.5, 1.5, MAP_TILE_PIXELS - 3, MAP_TILE_PIXELS - 3);
+  context.beginPath();
+  context.moveTo(8, 8);
+  context.lineTo(MAP_TILE_PIXELS - 8, MAP_TILE_PIXELS - 8);
+  context.moveTo(MAP_TILE_PIXELS - 8, 8);
+  context.lineTo(8, MAP_TILE_PIXELS - 8);
+  context.stroke();
+
+  await save("collision", image, [
+    { folder: "maps", path: `${MAP_ART_FOLDER}/collision.png`, content: image.toDataURL("image/png") },
+    {
+      folder: "maps",
+      path: "collision.tsj",
+      content: tilesetJson({
+        name: "collision",
+        class: "collision",
+        tilewidth: MAP_TILE_PIXELS,
+        tileheight: MAP_TILE_PIXELS,
+        columns: 1,
+        tilecount: 1,
+        image: `${MAP_ART_FOLDER}/collision.png`,
+        imagewidth: MAP_TILE_PIXELS,
+        imageheight: MAP_TILE_PIXELS,
+      }),
+    },
+  ]);
+}
+
+/**
+ * Bakes the street pieces seen from straight above into one tileset image, each piece a 6 by 6
+ * block of map tiles, and writes the Tiled tileset for it.
+ *
+ * @returns When the tileset is saved
+ */
+async function bakeGround(): Promise<void> {
+  const pieceSize = STREET_TILES * MAP_TILE_PIXELS;
+  const columns = 5;
+  const atlas = document.createElement("canvas");
+  const half = pieceSize / MAP_PIXELS_PER_UNIT / 2;
+  const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
+
+  atlas.width = columns * pieceSize;
+  atlas.height = Math.ceil(GROUND_PIECES.length / columns) * pieceSize;
+  camera.position.set(0, 20, 0);
+  camera.up.set(0, 0, -1);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  renderer.setSize(pieceSize, pieceSize);
+
+  const context = atlas.getContext("2d");
+
+  invariant(context, "Could not create the ground canvas");
+
+  for (const [index, piece] of GROUND_PIECES.entries()) {
+    const left = (index % columns) * pieceSize;
+    const top = Math.floor(index / columns) * pieceSize;
+
+    if (isDefined(piece.model)) {
+      const scene = createScene(false);
+      const { holder } = await placeModel(piece.model, piece.turns);
+
+      scene.add(holder);
+      renderer.render(scene, camera);
+      context.drawImage(renderer.domElement, left, top);
+    }
+    else {
+      paintFiller(context, left, top, pieceSize, piece.fill);
+    }
+  }
+
+  const tileColumns = atlas.width / MAP_TILE_PIXELS;
+
+  await save("streets", atlas, [
+    { folder: "maps", path: `${MAP_ART_FOLDER}/streets.png`, content: atlas.toDataURL("image/png") },
+    {
+      folder: "maps",
+      path: "streets.tsj",
+      content: tilesetJson({
+        name: "streets",
+        class: "streets",
+        tilewidth: MAP_TILE_PIXELS,
+        tileheight: MAP_TILE_PIXELS,
+        columns: tileColumns,
+        tilecount: tileColumns * (atlas.height / MAP_TILE_PIXELS),
+        image: `${MAP_ART_FOLDER}/streets.png`,
+        imagewidth: atlas.width,
+        imageheight: atlas.height,
+        // Each piece's name on its top-left tile, so maps can be laid out by piece.
+        tiles: GROUND_PIECES.map((piece, index) => ({
+          id: Math.floor(index / columns) * STREET_TILES * tileColumns + (index % columns) * STREET_TILES,
+          properties: [{ name: "piece", type: "string", value: piece.name }],
+        })),
+      }),
+    },
+  ]);
+}
+
+/**
+ * Renders a scene into a canvas and crops it to its visible pixels.
+ *
+ * @param scene The scene
+ * @param camera The camera
+ * @param pixels The render's width and height
+ * @param outlined Whether to outline what's drawn, like the characters
+ * @returns The crop and where it sat in the render, or `null` when nothing shows
+ */
+function renderCropped(scene: Scene, camera: OrthographicCamera, pixels: number, outlined: boolean): TNullable<{ image: HTMLCanvasElement; box: TPixelBox }> {
+  const frame = document.createElement("canvas");
+  const context = frame.getContext("2d", { willReadFrequently: true });
+
+  invariant(context, "Could not create the prop canvas");
+  renderer.setSize(pixels, pixels);
+  renderer.render(scene, camera);
+  frame.width = pixels;
+  frame.height = pixels;
+  context.drawImage(renderer.domElement, 0, 0);
+
+  const full = context.getImageData(0, 0, pixels, pixels);
+
+  if (outlined) {
+    outline(full.data, pixels, pixels, OUTLINE.thickness, OUTLINE.color);
+    context.putImageData(full, 0, 0);
+  }
+
+  const box = visibleBox(full.data, pixels, pixels);
+
+  if (!box) {
+    return null;
+  }
+
+  invariant(!touchesEdge(box, pixels, pixels), "The prop doesn't fit its frame");
+
+  const image = document.createElement("canvas");
+
+  image.width = box.width;
+  image.height = box.height;
+  image.getContext("2d")?.putImageData(context.getImageData(box.x, box.y, box.width, box.height), 0, 0);
+
+  return { image, box };
+}
+
+/**
+ * Bakes each prop at the game's camera angle, trimmed and outlined like the characters, with its
+ * shadow as a separate image drawn on the ground under everyone. Each prop records where its base
+ * sits in its image, so the game can make it solid there and sort it by where it stands. Writes
+ * the Tiled image-collection tileset listing props first, then their shadows.
+ *
+ * @returns When the tileset is saved
+ */
+async function bakeProps(): Promise<void> {
+  const tiles: { id: number; image: string; imagewidth: number; imageheight: number; properties: unknown[] }[] = [];
+  const shadows: typeof tiles = [];
+  const files: { folder: "maps"; path: string; content: string }[] = [];
+  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
+  const extent = 16;
+
+  for (const [id, job] of PROP_JOBS.entries()) {
+    const scene = createScene(true, extent);
+    const ground = scene.getObjectByName(SHADOW_GROUND);
+    const { holder, size } = await placeModel(job.model, job.turns);
+    const half = Math.max(size.x, size.y, size.z) * 0.75 + 0.5;
+    const pixels = Math.ceil(half * 2 * MAP_PIXELS_PER_UNIT);
+    const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
+
+    invariant(ground, "The prop scene has no shadow ground");
+    camera.position.set(0, size.y / 2 + Math.sin(elevation) * 20, Math.cos(elevation) * 20);
+    camera.lookAt(0, size.y / 2, 0);
+    camera.updateMatrixWorld();
+    scene.add(holder);
+    holder.updateMatrixWorld(true);
+
+    // The prop alone, without the ground that catches its shadow.
+    ground.visible = false;
+
+    const prop = renderCropped(scene, camera, pixels, true);
+
+    invariant(prop, `${job.name}: the prop doesn't show`);
+
+    // Its base: the turned model's ground rectangle, as the camera sees it.
+    const base = new Box3().setFromObject(holder);
+    const corners = [new Vector3(base.min.x, 0, base.min.z), new Vector3(base.max.x, 0, base.max.z)]
+      .map(corner => corner.project(camera))
+      .map(point => ({ x: ((point.x + 1) / 2) * pixels - prop.box.x, y: ((1 - point.y) / 2) * pixels - prop.box.y }));
+    const [near, far] = corners as [{ x: number; y: number }, { x: number; y: number }];
+    const footprint = {
+      footx: Math.min(near.x, far.x) / prop.box.width,
+      footy: Math.min(near.y, far.y) / prop.box.height,
+      footw: Math.abs(far.x - near.x) / prop.box.width,
+      footh: Math.abs(far.y - near.y) / prop.box.height,
+    };
+    const path = `${MAP_ART_FOLDER}/props/${job.name}.png`;
+    const properties: { name: string; type: string; value: unknown }[] = [
+      { name: "prop", type: "string", value: job.name },
+      { name: "solid", type: "bool", value: job.solid },
+      { name: "flat", type: "bool", value: job.flat },
+      ...Object.entries(footprint).map(([name, value]) => ({ name, type: "float", value: Math.round(value * 1000) / 1000 })),
+    ];
+
+    files.push({ folder: "maps", path, content: prop.image.toDataURL("image/png") });
+
+    // Its shadow alone: the model still casts it, but draws nothing itself.
+    if (!job.flat) {
+      ground.visible = true;
+      holder.traverse((object) => {
+        if (object instanceof Mesh) {
+          const hide = (material: Material): Material => Object.assign(material.clone(), { colorWrite: false });
+
+          object.material = Array.isArray(object.material) ? object.material.map(hide) : hide(object.material);
+        }
+      });
+
+      const shadow = renderCropped(scene, camera, pixels, false);
+
+      if (shadow) {
+        const shadowPath = `${MAP_ART_FOLDER}/props/${job.name}-shadow.png`;
+
+        files.push({ folder: "maps", path: shadowPath, content: shadow.image.toDataURL("image/png") });
+        shadows.push({ id: 0, image: shadowPath, imagewidth: shadow.box.width, imageheight: shadow.box.height, properties: [{ name: "shadowof", type: "string", value: job.name }] });
+        properties.push(
+          { name: "shadowx", type: "int", value: shadow.box.x - prop.box.x },
+          { name: "shadowy", type: "int", value: shadow.box.y - prop.box.y },
+        );
+      }
+    }
+
+    tiles.push({ id, image: path, imagewidth: prop.box.width, imageheight: prop.box.height, properties });
+    preview.width = prop.image.width;
+    preview.height = prop.image.height;
+    preview.getContext("2d")?.drawImage(prop.image, 0, 0);
+  }
+
+  // Shadows come after every prop, so adding a prop never moves another prop's tile.
+  const all = [...tiles, ...shadows.map((shadow, index) => ({ ...shadow, id: tiles.length + index }))];
+  const widest = Math.max(...all.map(tile => tile.imagewidth));
+  const tallest = Math.max(...all.map(tile => tile.imageheight));
+  const sheet = document.createElement("canvas");
+
+  sheet.width = widest;
+  sheet.height = tallest;
+
+  await save("props", sheet, [
+    ...files,
+    {
+      folder: "maps",
+      path: "props.tsj",
+      content: tilesetJson({
+        name: "props",
+        class: "props",
+        tilewidth: widest,
+        tileheight: tallest,
+        columns: 0,
+        tilecount: all.length,
+        grid: { orientation: "orthogonal", width: 1, height: 1 },
+        tiles: all,
+      }),
+    },
+  ]);
 }
 
 /**
@@ -505,6 +850,12 @@ function run(action: () => Promise<void>): () => void {
 document.getElementById("inspect")?.addEventListener("click", run(inspect));
 document.getElementById("portrait")?.addEventListener("click", run(async () => {
   await bakePortrait();
+  write("Done.");
+}));
+document.getElementById("map-art")?.addEventListener("click", run(async () => {
+  await bakeGround();
+  await bakeProps();
+  await bakeCollisionTile();
   write("Done.");
 }));
 document.getElementById("bake")?.addEventListener("click", run(async () => {

@@ -1,0 +1,188 @@
+{
+  "type": "tileset",
+  "version": "1.10",
+  "tiledversion": "1.11.0",
+  "margin": 0,
+  "spacing": 0,
+  "name": "streets",
+  "class": "streets",
+  "tilewidth": 64,
+  "tileheight": 64,
+  "columns": 30,
+  "tilecount": 720,
+  "image": "art/streets.png",
+  "imagewidth": 1920,
+  "imageheight": 1536,
+  "tiles": [
+    {
+      "id": 0,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-0"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-1"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-cracked-0"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-cracked-1"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-broken-0"
+        }
+      ]
+    },
+    {
+      "id": 180,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-broken-1"
+        }
+      ]
+    },
+    {
+      "id": 186,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-crossing"
+        }
+      ]
+    },
+    {
+      "id": 192,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-t-0"
+        }
+      ]
+    },
+    {
+      "id": 198,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-t-1"
+        }
+      ]
+    },
+    {
+      "id": 204,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-t-2"
+        }
+      ]
+    },
+    {
+      "id": 360,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-t-3"
+        }
+      ]
+    },
+    {
+      "id": 366,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-turn-0"
+        }
+      ]
+    },
+    {
+      "id": 372,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-turn-1"
+        }
+      ]
+    },
+    {
+      "id": 378,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-turn-2"
+        }
+      ]
+    },
+    {
+      "id": 384,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "street-turn-3"
+        }
+      ]
+    },
+    {
+      "id": 540,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "lot"
+        }
+      ]
+    },
+    {
+      "id": 546,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "asphalt"
+        }
+      ]
+    }
+  ]
+}

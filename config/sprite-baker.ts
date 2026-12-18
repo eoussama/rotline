@@ -14,28 +14,45 @@ import { SPRITE_BAKER_ROUTE } from "../tools/sprite-baker/route.ts";
 export const BAKED_DIRECTORY = "assets/baked";
 
 /**
+ * The folders the baker may write into, relative to the project root: sprite sheets the game
+ * imports, and map art served as-is for the Tiled maps that reference it.
+ */
+export const OUTPUT_FOLDERS = {
+  baked: BAKED_DIRECTORY,
+  maps: "public/maps",
+} as const;
+
+/**
+ * A folder the baker may write into.
+ */
+export type TOutputFolder = keyof typeof OUTPUT_FOLDERS;
+
+/**
  * A file the sprite baker sends to be saved.
  */
 interface TBakedFile {
-  /** The path inside the baked folder, such as `zombie.png` */
+  /** The path inside its folder, such as `zombie.png` */
   readonly path: string;
+  /** The folder it goes in; the baked sprite folder unless set */
+  readonly folder?: TOutputFolder;
   /** The file content: a `data:` URL for images, plain text otherwise */
   readonly content: string;
 }
 
 /**
- * Resolves a baked file's path, refusing anything outside the baked folder.
+ * Resolves a baked file's path, refusing anything outside its output folder.
  *
  * @param root The project root
- * @param path The requested path inside the baked folder
+ * @param path The requested path inside the folder
+ * @param output The output folder
  * @returns The absolute path, or `undefined` when the path escapes the folder or has an odd name
  */
-export function resolveBakedPath(root: string, path: string): string | undefined {
-  if (!/^[\w-]+(?:\/[\w-]+)*\.(?:png|webp|json)$/.test(path)) {
+export function resolveBakedPath(root: string, path: string, output: TOutputFolder = "baked"): string | undefined {
+  if (!/^[\w-]+(?:\/[\w-]+)*\.(?:png|webp|json|tsj|tmj)$/.test(path)) {
     return undefined;
   }
 
-  const folder = resolve(root, BAKED_DIRECTORY);
+  const folder = resolve(root, OUTPUT_FOLDERS[output]);
   const target = resolve(folder, path);
 
   return target.startsWith(folder + sep) ? target : undefined;
@@ -55,7 +72,7 @@ function decode(content: string): Buffer {
 
 /**
  * A development-only Vite plugin that lets the sprite baker page save its output into
- * {@link BAKED_DIRECTORY}. It does nothing in builds.
+ * {@link OUTPUT_FOLDERS}. It does nothing in builds.
  *
  * @returns The plugin
  */
@@ -66,7 +83,9 @@ export function spriteBaker(): Plugin {
     // Saving a baked file would otherwise reload every open page, the baker included, mid-bake.
     // Reload the game by hand after baking.
     hotUpdate({ file }) {
-      if (resolve(file).startsWith(resolve(this.environment.config.root, BAKED_DIRECTORY) + sep)) {
+      const root = this.environment.config.root;
+
+      if (Object.values(OUTPUT_FOLDERS).some(folder => resolve(file).startsWith(resolve(root, folder) + sep))) {
         return [];
       }
     },
@@ -89,15 +108,16 @@ export function spriteBaker(): Plugin {
               const saved: string[] = [];
 
               for (const file of files) {
-                const target = resolveBakedPath(server.config.root, file.path);
+                const folder = file.folder ?? "baked";
+                const target = folder in OUTPUT_FOLDERS ? resolveBakedPath(server.config.root, file.path, folder) : undefined;
 
                 if (!target) {
-                  throw new Error(`Refused to write "${file.path}" outside ${BAKED_DIRECTORY}`);
+                  throw new Error(`Refused to write "${file.path}" outside the baker's output folders`);
                 }
 
                 await mkdir(dirname(target), { recursive: true });
                 await writeFile(target, decode(file.content));
-                saved.push(join(BAKED_DIRECTORY, file.path));
+                saved.push(join(OUTPUT_FOLDERS[folder], file.path));
               }
 
               response.setHeader("Content-Type", "application/json");
