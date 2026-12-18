@@ -1,6 +1,6 @@
-# Contributing to Arena Survival
+# Contributing to Rotline
 
-Thank you for your interest in contributing to **Arena Survival**! We appreciate your help in making the project better.
+Thank you for your interest in contributing to **Rotline**! We appreciate your help in making the project better.
 
 Before you start contributing, please take a moment to review this guide, which outlines the process for contributing and the community guidelines we follow.
 
@@ -12,7 +12,7 @@ We have a [Code of Conduct](CODE_OF_CONDUCT.md) that we expect all contributors 
 
 - If you are new to our project, please review our [README](README.md) for an overview of the project and how to get started.
 
-- Check our [Issues](https://github.com/eoussama/arena-survival/issues) to find tasks that need assistance or to report any bugs or feature requests.
+- Check our [Issues](https://github.com/eoussama/rotline/issues) to find tasks that need assistance or to report any bugs or feature requests.
 
 - For security vulnerabilities, do **not** open an issue. Follow the [Security Policy](SECURITY.md) instead.
 

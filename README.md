@@ -1,18 +1,18 @@
-<h1 align="center">Arena Survival</h1>
-<p align="center">Horde survival game set in an arena.</p>
+<h1 align="center">Rotline</h1>
+<p align="center">Top-down zombie survival in the browser.</p>
 
 <p align="center">
-    <img src="https://img.shields.io/github/v/tag/eoussama/arena-survival" alt="Latest tag" />
-    <img src="https://img.shields.io/github/license/eoussama/arena-survival" alt="License" />
-    <img src="https://img.shields.io/github/languages/code-size/eoussama/arena-survival" alt="Code size" />
-    <a href="https://github.com/eoussama/arena-survival/actions/workflows/deploy.yml"><img src="https://github.com/eoussama/arena-survival/actions/workflows/deploy.yml/badge.svg" alt="Deploy workflow status" /></a>
+    <img src="https://img.shields.io/github/v/tag/eoussama/rotline" alt="Latest tag" />
+    <img src="https://img.shields.io/github/license/eoussama/rotline" alt="License" />
+    <img src="https://img.shields.io/github/languages/code-size/eoussama/rotline" alt="Code size" />
+    <a href="https://github.com/eoussama/rotline/actions/workflows/deploy.yml"><img src="https://github.com/eoussama/rotline/actions/workflows/deploy.yml/badge.svg" alt="Deploy workflow status" /></a>
 </p>
 
 ## Description
 
-A browser game built with [Excalibur](https://excaliburjs.com). It builds to a static site, which every push to `master` deploys to GitHub Pages.
+Hold the line against the rot. A browser game built with [Excalibur](https://excaliburjs.com) for desktop, mobile and tablet. It builds to a static site, which every push to `master` deploys to GitHub Pages.
 
-**Play it at [arena-survival.ouss.es](https://arena-survival.ouss.es).**
+**Play it at [rotline.ouss.es](https://rotline.ouss.es).**
 
 ## Controls
 

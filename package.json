@@ -1,24 +1,25 @@
 {
-  "name": "arena-survival",
+  "name": "rotline",
   "type": "module",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@12.21.0",
-  "description": "Horde survival game set in an arena",
+  "description": "Top-down zombie survival in the browser",
   "author": "EOussama",
   "license": "MIT",
-  "homepage": "https://arena-survival.ouss.es",
+  "homepage": "https://rotline.ouss.es",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/EOussama/arena-survival.git"
+    "url": "git+https://github.com/eoussama/rotline.git"
   },
   "bugs": {
-    "url": "https://github.com/EOussama/arena-survival/issues"
+    "url": "https://github.com/eoussama/rotline/issues"
   },
   "keywords": [
-    "arena",
+    "rotline",
+    "zombies",
     "survival",
-    "arena-survival",
+    "top-down",
     "excalibur"
   ],
   "engines": {
