@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { Engine } from "excalibur";
 import type { TVec } from "../core/vec";
 import type { TouchSticks } from "./touch-sticks";
@@ -17,6 +18,12 @@ import { applyDeadzone, moveFromKeys } from "./stick";
 export type TDevice = "keyboard" | "gamepad" | "touch";
 
 /**
+ * A button press, as opposed to the held fire trigger. `confirm` resumes, restarts and picks the
+ * highlighted upgrade; `interact` uses the station in reach.
+ */
+export type TAction = "pause" | "confirm" | "reload" | "swap" | "melee" | "interact";
+
+/**
  * Everything the player asks for in one frame, whatever the device.
  */
 export interface TFrameInput {
@@ -25,12 +32,12 @@ export interface TFrameInput {
   /** Aim direction as a unit vector, or zero to face the way the player moves */
   readonly aim: TVec;
   readonly fire: boolean;
-  /** Reload was pressed this frame */
-  readonly reload: boolean;
-  /** Pause was pressed this frame */
-  readonly pause: boolean;
-  /** Confirm (resume, restart) was pressed this frame */
-  readonly confirm: boolean;
+  /** The buttons pressed this frame */
+  readonly pressed: ReadonlySet<TAction>;
+  /** An upgrade picked by its number key this frame, counted from 0, or `null` */
+  readonly pick: TNullable<number>;
+  /** Moves the upgrade picker's highlight: -1, 0 or 1 */
+  readonly navigate: number;
   /** A debug change to the zombie target, from the + and - keys */
   readonly zombieStep: number;
   readonly device: TDevice;
@@ -42,6 +49,35 @@ export interface TFrameInput {
 const ZOMBIE_STEP = 25;
 
 /**
+ * The number keys that pick an upgrade, in order.
+ */
+const PICK_KEYS = [Keys.Digit1, Keys.Digit2, Keys.Digit3] as const;
+
+/**
+ * The bits of `PointerEvent.buttons` for the left and right mouse buttons.
+ */
+const LEFT_BUTTON = 1;
+const RIGHT_BUTTON = 2;
+
+/**
+ * Milliseconds the mouse wheel is ignored after it swaps guns, since one flick of a trackpad or
+ * smooth-scrolling wheel sends many events.
+ */
+const WHEEL_COOLDOWN_MS = 250;
+
+/**
+ * Gets the first index whose test passes.
+ *
+ * @param tests The tests, in order
+ * @returns The index, or `null`
+ */
+function firstPassing(tests: readonly boolean[]): TNullable<number> {
+  const index = tests.indexOf(true);
+
+  return index === -1 ? null : index;
+}
+
+/**
  * Reads keyboard and mouse, gamepads and touch sticks into one {@link TFrameInput} per frame.
  * The device used last drives the player.
  */
@@ -51,6 +87,10 @@ export class PlayerInput {
   #device: TDevice;
   #mouseAim = false;
   #mouseDown = false;
+  #rightDown = false;
+  #lastWheelSwap = -Infinity;
+  /** Presses from mouse events, collected until the next read */
+  readonly #mousePressed = new Set<TAction>();
 
   /**
    * Starts listening to every device.
@@ -73,28 +113,50 @@ export class PlayerInput {
 
     const canvas = engine.canvas;
 
-    canvas.addEventListener("pointermove", (event) => {
+    // Buttons are read from `buttons`, not `button`: a second button pressed while one is held
+    // arrives as a move, and only the last button released sends a pointer up.
+    const onCanvas = (event: PointerEvent): void => {
       if (event.pointerType === "mouse") {
         this.#mouseAim = true;
         this.#device = "keyboard";
+        this.#readButtons(event.buttons);
       }
-    });
-    canvas.addEventListener("pointerdown", (event) => {
-      if (event.pointerType === "mouse" && event.button === 0) {
-        this.#mouseAim = true;
-        this.#mouseDown = true;
-        this.#device = "keyboard";
-      }
-    });
+    };
+
+    canvas.addEventListener("pointerdown", onCanvas);
+    canvas.addEventListener("pointermove", onCanvas);
     window.addEventListener("pointerup", (event) => {
-      if (event.pointerType === "mouse" && event.button === 0) {
-        this.#mouseDown = false;
+      if (event.pointerType === "mouse") {
+        this.#readButtons(event.buttons);
       }
     });
-    window.addEventListener("blur", () => {
-      this.#mouseDown = false;
-    });
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      this.#device = "keyboard";
+
+      if (event.timeStamp - this.#lastWheelSwap >= WHEEL_COOLDOWN_MS) {
+        this.#lastWheelSwap = event.timeStamp;
+        this.#mousePressed.add("swap");
+      }
+    }, { passive: false });
+    window.addEventListener("blur", () => this.#readButtons(0));
     canvas.addEventListener("contextmenu", event => event.preventDefault());
+  }
+
+  /**
+   * Follows the mouse buttons: the left one holds the trigger, and pressing the right one swings.
+   *
+   * @param buttons The buttons held, as `PointerEvent.buttons` bits
+   */
+  #readButtons(buttons: number): void {
+    const right = (buttons & RIGHT_BUTTON) !== 0;
+
+    if (right && !this.#rightDown) {
+      this.#mousePressed.add("melee");
+    }
+
+    this.#rightDown = right;
+    this.#mouseDown = (buttons & LEFT_BUTTON) !== 0;
   }
 
   /**
@@ -118,19 +180,41 @@ export class PlayerInput {
     const pad = this.#engine.input.gamepads.at(0);
     const padMove = pad.isConnected ? applyDeadzone({ x: pad.getAxes(Axes.LeftStickX), y: pad.getAxes(Axes.LeftStickY) }) : ZERO;
     const padAim = pad.isConnected ? applyDeadzone({ x: pad.getAxes(Axes.RightStickX), y: pad.getAxes(Axes.RightStickY) }) : ZERO;
-    const padFire = pad.isConnected && (pad.isButtonHeld(Buttons.RightTrigger, 0.3) || pad.isButtonHeld(Buttons.RightBumper));
-    const padPause = pad.isConnected && pad.wasButtonPressed(Buttons.Start);
-    const padConfirm = pad.isConnected && pad.wasButtonPressed(Buttons.Face1);
-    const padReload = pad.isConnected && pad.wasButtonPressed(Buttons.Face3);
+    const padPressed = (button: Buttons): boolean => pad.isConnected && pad.wasButtonPressed(button);
+    const padFire = pad.isConnected && pad.isButtonHeld(Buttons.RightTrigger, 0.3);
+    const keyPressed = (...keys: Keys[]): boolean => keys.some(key => keyboard.wasPressed(key));
+    const pressed = new Set<TAction>(this.#mousePressed);
+    const presses: Readonly<Record<TAction, [boolean, boolean]>> = {
+      // Each action's keyboard and gamepad presses.
+      pause: [keyPressed(Keys.Escape, Keys.P), padPressed(Buttons.Start)],
+      confirm: [keyPressed(Keys.Enter), padPressed(Buttons.Face1)],
+      reload: [keyPressed(Keys.R), padPressed(Buttons.Face3)],
+      swap: [keyPressed(Keys.Q), padPressed(Buttons.Face4)],
+      melee: [keyPressed(Keys.V), padPressed(Buttons.RightBumper)],
+      interact: [keyPressed(Keys.E), padPressed(Buttons.Face1)],
+    };
+    const padBack = padPressed(Buttons.DpadUp) || padPressed(Buttons.DpadLeft);
+    const padNext = padPressed(Buttons.DpadDown) || padPressed(Buttons.DpadRight);
+    let padUsed = length(padMove) > 0 || length(padAim) > 0 || padFire || padBack || padNext;
 
-    if (length(padMove) > 0 || length(padAim) > 0 || padFire || padPause || padConfirm || padReload) {
+    this.#mousePressed.clear();
+
+    for (const [action, [key, button]] of Object.entries(presses) as [TAction, [boolean, boolean]][]) {
+      if (key || button) {
+        pressed.add(action);
+      }
+
+      padUsed ||= button;
+    }
+
+    if (padUsed) {
       this.#device = "gamepad";
     }
 
     const shared = {
-      pause: keyboard.wasPressed(Keys.Escape) || keyboard.wasPressed(Keys.P) || padPause,
-      confirm: keyboard.wasPressed(Keys.Enter) || padConfirm,
-      reload: keyboard.wasPressed(Keys.R) || padReload,
+      pressed,
+      pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
+      navigate: (keyPressed(Keys.Down, Keys.Right) || padNext ? 1 : 0) - (keyPressed(Keys.Up, Keys.Left) || padBack ? 1 : 0),
       zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)
         - (keyboard.wasPressed(Keys.Minus) || keyboard.wasPressed(Keys.NumpadSubtract) ? ZOMBIE_STEP : 0),
       device: this.#device,

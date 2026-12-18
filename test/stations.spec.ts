@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { GUNS, MAX_TIER, MELEE, upgradePrice } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
+import { isSolid, parseMap, tileCenter } from "../src/core/grid";
 import { activeGun, createLoadout, refillGun, takeGun, tierOf, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { inSwing } from "../src/core/melee";
-import { stationOffer, useStation } from "../src/core/stations";
+import { nearestStation, stationOffer, useStation } from "../src/core/stations";
+import { TEST_ROOM } from "../src/maps/test-room";
+import { SETTINGS } from "../src/settings";
 
 
 
@@ -87,6 +90,27 @@ describe("useStation", () => {
   it("does nothing when the offer is blocked", () => {
     expect(useStation({ kind: "gun", gun: "rifle" }, createLoadout(), 0, RICH)).toBeNull();
     expect(useStation({ kind: "bench" }, createLoadout(), 0, 10)).toBeNull();
+  });
+});
+
+describe("nearestStation", () => {
+  const room = parseMap(TEST_ROOM.rows, SETTINGS.tileSize);
+
+  it("finds the closest station in range, and none out of range", () => {
+    const [first] = TEST_ROOM.stations;
+    const below = tileCenter(room.grid, { x: first!.tile.x, y: first!.tile.y + 1 });
+
+    expect(nearestStation(TEST_ROOM.stations, room.grid, below, SETTINGS.stations.range)).toBe(first);
+    expect(nearestStation(TEST_ROOM.stations, room.grid, tileCenter(room.grid, room.playerSpawn), SETTINGS.stations.range)).toBeNull();
+  });
+
+  it("hangs every test room station on a wall the player can walk up to", () => {
+    for (const { tile } of TEST_ROOM.stations) {
+      const besideFloor = [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => !isSolid(room.grid, tile.x + dx, tile.y + dy));
+
+      expect(isSolid(room.grid, tile.x, tile.y)).toBe(true);
+      expect(besideFloor).toBe(true);
+    }
   });
 });
 

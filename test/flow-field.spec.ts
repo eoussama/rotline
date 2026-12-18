@@ -77,12 +77,12 @@ describe("computeFlowField", () => {
   });
 
   it("reaches the player from every spawn in the test room", () => {
-    const { grid, playerSpawn, enemySpawns } = parseMap(TEST_ROOM, 32);
+    const { grid, playerSpawn, enemySpawns } = parseMap(TEST_ROOM.rows, 32);
     const field = computeFlowField(grid, playerSpawn);
 
     for (const spawn of enemySpawns) {
       expect(flowDistance(grid, field, spawn)).toBeLessThan(Infinity);
-      expect(walk(TEST_ROOM, spawn).tile).toEqual(playerSpawn);
+      expect(walk(TEST_ROOM.rows, spawn).tile).toEqual(playerSpawn);
     }
   });
 });

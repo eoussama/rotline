@@ -1,47 +1,51 @@
 import type { TNullable } from "@eoussama/core";
 import type { Engine } from "excalibur";
-import type { TAmmo } from "../core/ammo";
+import type { TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TParsedMap } from "../core/grid";
 import type { TRoundState } from "../core/rounds";
 import type { TScore } from "../core/scoring";
+import type { TStation } from "../core/stations";
 import type { TVec } from "../core/vec";
-import type { TFrameInput } from "../input/player-input";
-import type { TBanner } from "../ui/hud";
+import type { TAction, TFrameInput } from "../input/player-input";
+import type { TStationInReach } from "../systems/stations";
+import type { TBanner, TPicker } from "../ui/hud";
 
 import { invariant, isDefined } from "@eoussama/core";
 import { BoundingBox, Scene } from "excalibur";
 
 import { Player } from "../actors/characters/player";
 import { MapView } from "../actors/map-view";
+import { tierName } from "../art/tiers";
 import { createSurvivorSkin, zombieSkins } from "../art/wardrobe";
-import { addAmmo, createAmmo, fire, isLow, startReload, tickAmmo } from "../core/ammo";
+import { GUNS, UPGRADES } from "../content/weapons";
+import { isLow } from "../core/ammo";
 import { rollDrops } from "../core/drops";
 import { parseMap } from "../core/grid";
+import { tierOf } from "../core/loadout";
+import { seededRandom } from "../core/random";
 import { createRounds, roundPlan, stepRounds } from "../core/rounds";
 import { createScore, multiplier, scoreKill, scoreRound, tickScore } from "../core/scoring";
-import { add, length, scale } from "../core/vec";
+import { useStation } from "../core/stations";
+import { length } from "../core/vec";
 import { DEBUG } from "../debug";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
 import { TEST_ROOM } from "../maps/test-room";
 import { SETTINGS } from "../settings";
+import { Arsenal } from "../systems/arsenal";
 import { Bullets } from "../systems/bullets";
 import { Horde } from "../systems/horde";
 import { Pickups } from "../systems/pickups";
+import { Stations } from "../systems/stations";
 import { clock, Hud, points } from "../ui/hud";
 
 
 
 /**
- * Whether the game is running, paused or over.
+ * Whether the game is running, waiting for an upgrade pick at the bench, paused or over.
  */
-type TPhase = "playing" | "paused" | "over";
-
-/**
- * How far in front of the player bullets appear.
- */
-const MUZZLE_OFFSET = 6;
+type TPhase = "playing" | "picking" | "paused" | "over";
 
 /**
  * The longest frame simulated at once, so a stall (such as a background tab) cannot teleport anything.
@@ -73,57 +77,63 @@ const ENDLESS_BATCH_DIVISOR = 20;
  */
 interface TRun {
   aim: TVec;
-  fireCooldown: number;
   seconds: number;
   rounds: TRoundState;
   roundStartedAt: number;
   score: TScore;
   coins: number;
-  ammo: TAmmo;
+  /** The upgrades the bench rolled, while picking one */
+  choices: TUpgradeId[];
+  /** The choice a gamepad or the arrow keys would pick */
+  highlighted: number;
   /** The endless testing mode's zombie count, or `null` to play rounds */
   endlessTarget: TNullable<number>;
   endlessTimer: number;
 }
 
 /**
- * Creates a fresh run: a full pistol, no score or coins, and the break before round 1.
+ * Creates a fresh run: no score or coins (unless testing `?rich`), and the break before round 1.
+ * The loadout lives in the arsenal, which resets alongside.
  *
  * @returns The run
  */
 function createRun(): TRun {
-  const { magazine, reserve, maxReserve, reloadTime } = SETTINGS.pistol;
-
   return {
     aim: { x: 0, y: 1 },
-    fireCooldown: 0,
     seconds: 0,
     rounds: createRounds(SETTINGS.rounds.firstBreak),
     roundStartedAt: -Infinity,
-    score: createScore(),
-    coins: 0,
-    ammo: createAmmo(magazine, reserve, maxReserve, reloadTime),
+    score: { ...createScore(), score: DEBUG.rich ? SETTINGS.rich.score : 0 },
+    coins: DEBUG.rich ? SETTINGS.rich.coins : 0,
+    choices: [],
+    highlighted: 0,
     endlessTarget: DEBUG.zombies,
     endlessTimer: 0,
   };
 }
 
 /**
- * The playable scene: one room, the player, rounds of zombies, pickups, and the HUD.
+ * The playable scene: one room, the player, rounds of zombies, pickups, wall stations and the HUD.
  */
 export class GameScene extends Scene {
-  readonly #map: TParsedMap = parseMap(TEST_ROOM, SETTINGS.tileSize);
+  readonly #map: TParsedMap = parseMap(TEST_ROOM.rows, SETTINGS.tileSize);
+  readonly #random = seededRandom(Date.now());
   #player!: Player;
   #horde!: Horde;
   #bullets!: Bullets;
+  #arsenal!: Arsenal;
   #pickups!: Pickups;
+  #stations!: Stations;
   #input!: PlayerInput;
   #hud!: Hud;
   #phase: TPhase = "playing";
   #run: TRun = createRun();
+  #inReach: TNullable<TStationInReach> = null;
   #fps = 60;
-  #pausePressed = false;
-  #confirmPressed = false;
-  #reloadPressed = false;
+  /** Presses from the HUD's buttons, collected until the next frame */
+  readonly #hudPressed = new Set<TAction>();
+  /** An upgrade clicked or tapped in the picker, until the next frame */
+  #hudPick: TNullable<number> = null;
   #interrupted = false;
 
   /**
@@ -156,24 +166,22 @@ export class GameScene extends Scene {
     invariant(container, "The page has no #ui element for the HUD");
 
     this.add(new MapView(grid, enemySpawns));
+    this.#stations = new Stations(this, grid, TEST_ROOM.stations);
     this.#player = new Player(createSurvivorSkin());
     this.add(this.#player);
     this.#player.reset(grid, playerSpawn);
 
     this.#horde = new Horde(this, grid, enemySpawns, zombieSkins(), position => this.#onKill(position));
     this.#bullets = new Bullets(this, grid);
+    this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random);
     this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
-    this.#hud = new Hud(container, {
-      onPause: () => {
-        this.#pausePressed = true;
+    this.#hud = new Hud(
+      container,
+      action => this.#hudPressed.add(action),
+      (index) => {
+        this.#hudPick = index;
       },
-      onConfirm: () => {
-        this.#confirmPressed = true;
-      },
-      onReload: () => {
-        this.#reloadPressed = true;
-      },
-    });
+    );
     this.#input = new PlayerInput(engine, new TouchSticks(engine.canvas, this.#hud.sticks));
 
     this.camera.strategy.lockToActor(this.#player);
@@ -223,13 +231,11 @@ export class GameScene extends Scene {
     const seconds = Math.min(elapsed / 1000, MAX_FRAME_SECONDS);
     // Aim is measured from the body, and aim assist pulls toward bodies, not feet.
     const input = this.#input.read(this.#player.bodyCenter, this.#horde.zombies.map(zombie => zombie.bodyCenter));
-    const pause = input.pause || this.#pausePressed;
-    const confirm = input.confirm || this.#confirmPressed;
-    const reload = input.reload || this.#reloadPressed;
+    const pressed = new Set([...input.pressed, ...this.#hudPressed]);
+    const pick = this.#hudPick ?? input.pick;
 
-    this.#pausePressed = false;
-    this.#confirmPressed = false;
-    this.#reloadPressed = false;
+    this.#hudPressed.clear();
+    this.#hudPick = null;
 
     if (this.#interrupted && this.#phase === "playing") {
       this.#setPhase(engine, "paused");
@@ -241,24 +247,29 @@ export class GameScene extends Scene {
       this.#run.endlessTarget = Math.min(Math.max(this.#run.endlessTarget + Math.sign(input.zombieStep) * ENDLESS_STEP, 0), SETTINGS.endless.max);
     }
 
+    // One phase handles this frame's presses, so a press that changes phase can't act twice.
     switch (this.#phase) {
       case "playing":
-        if (pause) {
+        if (pressed.has("pause")) {
           this.#setPhase(engine, "paused");
         }
         else {
-          this.#simulate(engine, input, reload, seconds);
+          this.#simulate(engine, input, pressed, seconds);
         }
         break;
 
+      case "picking":
+        this.#pickUpgrade(engine, pressed.has("confirm") ? this.#run.highlighted : pick, input.navigate);
+        break;
+
       case "paused":
-        if (pause || confirm) {
+        if (pressed.has("pause") || pressed.has("confirm")) {
           this.#setPhase(engine, "playing");
         }
         break;
 
       case "over":
-        if (pause || confirm) {
+        if (pressed.has("pause") || pressed.has("confirm")) {
           this.#restart(engine);
         }
         break;
@@ -268,14 +279,14 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Moves, shoots, spawns and resolves one frame of play.
+   * Moves, fights, spawns, collects and resolves one frame of play.
    *
    * @param engine The engine object
    * @param input This frame's input
-   * @param reload Whether reload was pressed, on any device
+   * @param pressed The buttons pressed this frame, on any device or the HUD
    * @param seconds The frame time
    */
-  #simulate(engine: Engine, input: TFrameInput, reload: boolean, seconds: number): void {
+  #simulate(engine: Engine, input: TFrameInput, pressed: ReadonlySet<TAction>, seconds: number): void {
     const { grid } = this.#map;
 
     this.#run.seconds += seconds;
@@ -288,12 +299,22 @@ export class GameScene extends Scene {
       this.#run.aim = input.move;
     }
 
-    this.#shoot(input.fire, reload, seconds);
+    this.#arsenal.update(this.#player, this.#run.aim, {
+      trigger: input.fire,
+      reload: pressed.has("reload"),
+      swap: pressed.has("swap"),
+      melee: pressed.has("melee"),
+    }, seconds);
     this.#spawn(seconds);
     this.#horde.update(this.#player, seconds);
     this.#bullets.update(this.#horde, seconds);
     this.#pickups.update(this.#player.pos, seconds);
     this.#run.score = tickScore(this.#run.score, seconds, SETTINGS.scoring);
+    this.#inReach = this.#stations.update(this.#arsenal.loadout, this.#run.score.score, this.#run.coins, this.#player.pos);
+
+    if (pressed.has("interact") && isDefined(this.#inReach)) {
+      this.#use(engine, this.#inReach.placed.station);
+    }
 
     if (this.#player.dead) {
       this.#setPhase(engine, "over");
@@ -301,32 +322,46 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Reloads and fires the pistol.
+   * Uses a station: buys or refills a weapon, or pays the bench and opens the upgrade picker.
    *
-   * @param trigger Whether fire is held
-   * @param reload Whether reload was pressed
-   * @param seconds The frame time
+   * @param engine The engine object
+   * @param station The station
    */
-  #shoot(trigger: boolean, reload: boolean, seconds: number): void {
-    this.#run.ammo = tickAmmo(this.#run.ammo, seconds);
+  #use(engine: Engine, station: TStation): void {
+    const used = useStation(station, this.#arsenal.loadout, this.#run.score.score, this.#run.coins);
 
-    if (reload) {
-      this.#run.ammo = startReload(this.#run.ammo);
-    }
-
-    this.#run.fireCooldown = Math.max(0, this.#run.fireCooldown - seconds);
-
-    if (!trigger || this.#run.fireCooldown > 0) {
+    if (!isDefined(used)) {
       return;
     }
 
-    const shot = fire(this.#run.ammo);
+    this.#arsenal.loadout = used.loadout;
+    this.#run.coins = used.coins;
 
-    this.#run.ammo = shot.ammo;
+    if (used.pick) {
+      this.#run.choices = this.#arsenal.rollUpgrades();
+      this.#run.highlighted = 0;
+      this.#setPhase(engine, "picking");
+    }
+  }
 
-    if (shot.fired) {
-      this.#bullets.fire(add(this.#player.bodyCenter, scale(this.#run.aim, MUZZLE_OFFSET)), this.#run.aim);
-      this.#run.fireCooldown = SETTINGS.pistol.fireInterval;
+  /**
+   * Moves the picker's highlight, and applies an upgrade once one is picked. The bench is already
+   * paid for, so there is no way out but picking.
+   *
+   * @param engine The engine object
+   * @param picked The index picked this frame, or `null`
+   * @param navigate How far to move the highlight
+   */
+  #pickUpgrade(engine: Engine, picked: TNullable<number>, navigate: number): void {
+    const { choices } = this.#run;
+    const upgrade = isDefined(picked) ? choices[picked] : undefined;
+
+    this.#run.highlighted = (this.#run.highlighted + navigate + choices.length) % choices.length;
+
+    if (isDefined(upgrade)) {
+      this.#arsenal.upgrade(upgrade);
+      this.#run.choices = [];
+      this.#setPhase(engine, "playing");
     }
   }
 
@@ -379,21 +414,21 @@ export class GameScene extends Scene {
    */
   #onKill(position: TVec): void {
     this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring);
-    this.#pickups.drop(rollDrops(this.#roundNumber, SETTINGS.drops, SETTINGS.drops.ammoRounds, isLow(this.#run.ammo), Math.random), position);
+    this.#pickups.drop(rollDrops(this.#roundNumber, SETTINGS.drops, isLow(this.#arsenal.gun.ammo), this.#random), position);
   }
 
   /**
    * Applies a collected pickup.
    *
    * @param kind What it was
-   * @param amount Coins or rounds it gives
+   * @param amount Coins, or magazines for the gun in hand
    */
   #onCollect(kind: TDropKind, amount: number): void {
     if (kind === "coin") {
       this.#run.coins += amount;
     }
     else {
-      this.#run.ammo = addAmmo(this.#run.ammo, amount);
+      this.#arsenal.collectAmmo(amount);
     }
   }
 
@@ -419,12 +454,34 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Gets what the upgrade picker shows, while picking.
+   *
+   * @returns The picker, or `null`
+   */
+  #picker(): TNullable<TPicker> {
+    if (this.#phase !== "picking") {
+      return null;
+    }
+
+    const gun = this.#arsenal.gun;
+
+    return {
+      title: `Upgrade ${GUNS[gun.id].name} to ${tierName(tierOf(gun) + 1)}`,
+      choices: this.#run.choices.map(choice => UPGRADES[choice]),
+      highlighted: this.#run.highlighted,
+    };
+  }
+
+  /**
    * Shows this frame's numbers on the HUD.
    *
    * @param device The device used last
    */
   #updateHud(device: TFrameInput["device"]): void {
-    const ammo = this.#run.ammo;
+    const { loadout, gun } = this.#arsenal;
+    const { ammo } = gun;
+    const tier = tierOf(gun);
+    const playing = this.#phase === "playing";
 
     this.#hud.update({
       health: this.#player.health,
@@ -437,15 +494,25 @@ export class GameScene extends Scene {
         reserve: ammo.reserve,
         reload: ammo.reloading > 0 ? 1 - ammo.reloading / ammo.reloadTime : null,
       },
-      banner: this.#phase === "playing" ? this.#banner() : null,
+      weapons: {
+        gun: gun.id,
+        gunName: GUNS[gun.id].name,
+        tier,
+        tierName: tierName(tier),
+        other: loadout.guns.find((_, index) => index !== loadout.active)?.id ?? null,
+        melee: loadout.melee,
+      },
+      prompt: playing ? (this.#inReach?.offer ?? null) : null,
+      banner: playing ? this.#banner() : null,
       alive: this.#horde.zombies.length,
       fps: this.#fps,
       device,
     });
+    this.#hud.showPicker(this.#picker());
   }
 
   /**
-   * Switches phase, freezing the world while paused or over.
+   * Switches phase, freezing the world unless playing.
    *
    * @param engine The engine object
    * @param phase The new phase
@@ -455,10 +522,6 @@ export class GameScene extends Scene {
     engine.timescale = phase === "playing" ? 1 : 0;
 
     switch (phase) {
-      case "playing":
-        this.#hud.showOverlay(null);
-        break;
-
       case "paused":
         this.#hud.showOverlay("paused", "The horde waits for you.");
         break;
@@ -470,6 +533,9 @@ export class GameScene extends Scene {
         this.#hud.showOverlay("over", `${reached}Score ${points(score)} · Kills ${kills} · Best combo ${bestCombo} · Survived ${clock(this.#run.seconds)}`);
         break;
       }
+
+      default:
+        this.#hud.showOverlay(null);
     }
   }
 
@@ -484,8 +550,10 @@ export class GameScene extends Scene {
     this.#horde.reset();
     this.#bullets.reset();
     this.#pickups.reset();
+    this.#arsenal.reset();
     this.#player.reset(grid, playerSpawn);
     this.#run = createRun();
+    this.#inReach = null;
     this.#setPhase(engine, "playing");
   }
 }

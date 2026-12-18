@@ -32,7 +32,7 @@ describe("parseMap", () => {
   });
 
   it("parses the test room", () => {
-    const room = parseMap(TEST_ROOM, 32);
+    const room = parseMap(TEST_ROOM.rows, 32);
 
     expect(room.enemySpawns.length).toBeGreaterThan(0);
     expect(isSolid(room.grid, room.playerSpawn.x, room.playerSpawn.y)).toBe(false);

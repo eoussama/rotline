@@ -11,6 +11,7 @@ import { Zombie } from "../actors/characters/zombie";
 import { keepAway, resolveCircle } from "../core/collision";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
 import { tileAt, tileCenter } from "../core/grid";
+import { afterHit } from "../core/health";
 import { SpatialHash } from "../core/spatial-hash";
 import { distance, normalize } from "../core/vec";
 import { SETTINGS } from "../settings";
@@ -120,18 +121,50 @@ export class Horde {
    *
    * @param position The position
    * @param reach How far from a body's center still counts
+   * @param skip Zombies to pass over, such as those a piercing bullet already hit
    * @returns The zombie, or `null`
    */
-  bodyAt(position: TVec, reach: number): TNullable<Zombie> {
+  bodyAt(position: TVec, reach: number, skip: (zombie: Zombie) => boolean = () => false): TNullable<Zombie> {
     let found: TNullable<Zombie> = null;
 
-    this.near(position, reach + BODY_REACH, (zombie) => {
-      if (!found && zombie.health > 0 && distance(zombie.bodyCenter, position) <= reach) {
+    this.#eachBody(position, reach, (zombie) => {
+      if (!found && !skip(zombie)) {
         found = zombie;
       }
     });
 
     return found;
+  }
+
+  /**
+   * Lists the living zombies whose drawn bodies are within reach of a position, such as for a
+   * melee swing.
+   *
+   * @param position The position
+   * @param reach How far from a body's center still counts
+   * @returns The zombies
+   */
+  bodiesWithin(position: TVec, reach: number): Zombie[] {
+    const found: Zombie[] = [];
+
+    this.#eachBody(position, reach, zombie => found.push(zombie));
+
+    return found;
+  }
+
+  /**
+   * Visits the living zombies whose drawn bodies are within reach of a position.
+   *
+   * @param position The position
+   * @param reach How far from a body's center still counts
+   * @param visit Called with each zombie
+   */
+  #eachBody(position: TVec, reach: number, visit: (zombie: Zombie) => void): void {
+    this.near(position, reach + BODY_REACH, (zombie) => {
+      if (zombie.health > 0 && distance(zombie.bodyCenter, position) <= reach) {
+        visit(zombie);
+      }
+    });
   }
 
   /**
@@ -146,7 +179,7 @@ export class Horde {
       return false;
     }
 
-    zombie.health -= amount;
+    zombie.health = afterHit(zombie.health, amount);
 
     if (zombie.health > 0) {
       return false;

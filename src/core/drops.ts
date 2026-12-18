@@ -26,26 +26,25 @@ export interface TDropRules {
  */
 export interface TDrop {
   readonly kind: TDropKind;
-  /** Coins for a coin drop, rounds for an ammo drop */
+  /** Coins for a coin drop, magazines for an ammo drop */
   readonly amount: number;
 }
 
 /**
- * Rolls what a kill drops: always coins, sometimes ammo too. While the player is low on ammo,
- * every kill drops ammo, so a run can't dead-end with an empty gun.
+ * Rolls what a kill drops: always coins, sometimes a magazine of ammo too. While the player is
+ * low on ammo, every kill drops ammo, so a run can't dead-end with an empty gun.
  *
  * @param round The current round
  * @param rules The drop rules
- * @param ammoRounds Rounds in an ammo drop
  * @param lowOnAmmo Whether the player is low on ammo
  * @param random Returns a number from 0 up to 1
  * @returns The drops
  */
-export function rollDrops(round: number, rules: TDropRules, ammoRounds: number, lowOnAmmo: boolean, random: () => number): TDrop[] {
+export function rollDrops(round: number, rules: TDropRules, lowOnAmmo: boolean, random: () => number): TDrop[] {
   const drops: TDrop[] = [{ kind: "coin", amount: rules.coinValue + (round - 1) * rules.coinValuePerRound }];
 
   if (lowOnAmmo || random() < rules.ammoChance) {
-    drops.push({ kind: "ammo", amount: ammoRounds });
+    drops.push({ kind: "ammo", amount: 1 });
   }
 
   return drops;

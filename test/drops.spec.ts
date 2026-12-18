@@ -8,21 +8,21 @@ const RULES = { coinValue: 10, coinValuePerRound: 2, ammoChance: 0.2 };
 
 describe("rollDrops", () => {
   it("always drops coins, worth more in later rounds", () => {
-    expect(rollDrops(1, RULES, 12, false, () => 0.9)).toEqual([{ kind: "coin", amount: 10 }]);
-    expect(rollDrops(5, RULES, 12, false, () => 0.9)).toEqual([{ kind: "coin", amount: 18 }]);
+    expect(rollDrops(1, RULES, false, () => 0.9)).toEqual([{ kind: "coin", amount: 10 }]);
+    expect(rollDrops(5, RULES, false, () => 0.9)).toEqual([{ kind: "coin", amount: 18 }]);
   });
 
-  it("sometimes drops ammo too", () => {
-    expect(rollDrops(1, RULES, 12, false, () => 0.1)).toEqual([
+  it("sometimes drops a magazine of ammo too", () => {
+    expect(rollDrops(1, RULES, false, () => 0.1)).toEqual([
       { kind: "coin", amount: 10 },
-      { kind: "ammo", amount: 12 },
+      { kind: "ammo", amount: 1 },
     ]);
   });
 });
 
 describe("rollDrops when low on ammo", () => {
   it("always drops ammo, so the gun never stays empty", () => {
-    expect(rollDrops(1, RULES, 12, true, () => 0.99).map(drop => drop.kind)).toEqual(["coin", "ammo"]);
+    expect(rollDrops(1, RULES, true, () => 0.99).map(drop => drop.kind)).toEqual(["coin", "ammo"]);
   });
 });
 

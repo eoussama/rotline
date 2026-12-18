@@ -38,15 +38,14 @@ export const SETTINGS = {
     /** Zombie health in pistol hits */
     zombieHealth: 2,
   },
-  pistol: {
-    fireInterval: 0.2,
-    bulletSpeed: 720,
-    bulletLife: 0.9,
-    damage: 1,
-    magazine: 12,
-    reserve: 72,
-    maxReserve: 120,
-    reloadTime: 1.3,
+  /** What a run starts with under the `?rich` testing switch */
+  rich: {
+    coins: 50_000,
+    score: 5000,
+  },
+  stations: {
+    /** How close the player's feet must be to a station's tile center to use it */
+    range: 40,
   },
   scoring: {
     killPoints: 10,
@@ -60,8 +59,6 @@ export const SETTINGS = {
     coinValue: 10,
     coinValuePerRound: 2,
     ammoChance: 0.25,
-    /** Rounds in an ammo drop: one magazine */
-    ammoRounds: 12,
     /** Seconds before an uncollected pickup disappears */
     life: 20,
     /** Pickups blink for this long before disappearing */

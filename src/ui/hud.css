@@ -223,12 +223,79 @@
   display: none;
 }
 
-.hud__ammo {
+.hud__weapon {
   position: absolute;
   right: max(14px, env(safe-area-inset-right));
   bottom: max(34px, calc(env(safe-area-inset-bottom) + 24px));
-  min-width: 96px;
+  min-width: 120px;
   text-align: right;
+}
+
+.hud__arms {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.hud__icon {
+  width: 34px;
+  height: 34px;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 70%));
+}
+
+.hud__icon[hidden] {
+  display: none;
+}
+
+.hud__icon--gun {
+  width: 56px;
+  height: 56px;
+}
+
+.hud__icon--other {
+  opacity: 0.45;
+}
+
+.hud__gun {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.hud__gun-name[data-tier="1"] {
+  color: #ffae6b;
+}
+
+.hud__gun-name[data-tier="2"] {
+  color: #cfe9ff;
+}
+
+.hud__gun-name[data-tier="3"] {
+  color: #ffd84a;
+}
+
+.hud__gun-name[data-tier="4"] {
+  color: #8dff6a;
+}
+
+.hud__pips {
+  display: flex;
+  gap: 3px;
+}
+
+.hud__pip {
+  width: 6px;
+  height: 6px;
+  border: 1px solid rgb(243 239 226 / 60%);
+  border-radius: 50%;
+}
+
+.hud__pip--on {
+  border-color: #ffd84a;
+  background: #ffd84a;
 }
 
 .hud__ammo-count {
@@ -260,22 +327,29 @@
   font-size: 12px;
 }
 
-.hud__reload-button {
+/* Touch-only buttons, stacked above the weapon panel. */
+.hud__touch {
   display: none;
   position: absolute;
   right: max(14px, env(safe-area-inset-right));
-  bottom: max(104px, calc(env(safe-area-inset-bottom) + 94px));
+  bottom: max(150px, calc(env(safe-area-inset-bottom) + 140px));
   width: 56px;
   height: 56px;
   border: 2px solid rgb(243 239 226 / 60%);
   border-radius: 50%;
   background: rgb(0 0 0 / 40%);
+  color: #f3efe2;
+  font: 700 24px/1 system-ui, sans-serif;
   pointer-events: auto;
   cursor: pointer;
 }
 
+.hud[data-device="touch"] .hud__touch {
+  display: block;
+}
+
 /* A circular arrow, drawn with borders. */
-.hud__reload-button::before {
+.hud__touch--reload::before {
   content: "";
   position: absolute;
   inset: 14px;
@@ -284,8 +358,91 @@
   border-radius: 50%;
 }
 
-.hud[data-device="touch"] .hud__reload-button {
-  display: block;
+.hud__touch--swap {
+  bottom: max(216px, calc(env(safe-area-inset-bottom) + 206px));
+}
+
+.hud__touch--swap::before {
+  content: "⇄";
+}
+
+.hud__touch--melee {
+  right: max(80px, calc(env(safe-area-inset-right) + 66px));
+}
+
+/* A blade, drawn as a slanted bar. */
+.hud__touch--melee::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: 24px;
+  width: 6px;
+  height: 28px;
+  border-radius: 3px 3px 1px 1px;
+  background: #f3efe2;
+  rotate: 40deg;
+}
+
+.hud__prompt {
+  position: absolute;
+  bottom: max(44px, calc(env(safe-area-inset-bottom) + 34px));
+  left: 50%;
+  translate: -50% 0;
+  max-width: 90vw;
+  padding: 8px 14px;
+  border: 2px solid #ff7a3d;
+  border-radius: 10px;
+  background: rgb(32 20 15 / 85%);
+  color: #f3efe2;
+  font: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hud__prompt[hidden] {
+  display: none;
+}
+
+.hud__prompt--blocked {
+  border-color: #6d655d;
+  color: #b9b0a6;
+  cursor: default;
+}
+
+.picker__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  width: min(560px, 86vw);
+}
+
+.picker__choice {
+  display: grid;
+  gap: 4px;
+  padding: 14px 12px;
+  border: 2px solid rgb(243 239 226 / 25%);
+  border-radius: 12px;
+  background: rgb(0 0 0 / 30%);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker__choice:hover,
+.picker__choice--highlighted {
+  border-color: #ff7a3d;
+  background: rgb(255 122 61 / 15%);
+}
+
+.picker__name {
+  font-size: 16px;
+}
+
+.picker__text {
+  font-size: 13px;
+  font-weight: 400;
+  opacity: 0.85;
 }
 
 .hud__banner {
