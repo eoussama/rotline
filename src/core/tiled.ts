@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TPerkId } from "../content/perks";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TTile } from "./grid";
 import type { TDoor, TLevel, TWindow } from "./level";
@@ -6,6 +7,7 @@ import type { TPlacedStation, TStation } from "./stations";
 
 import { invariant, isDefined } from "@eoussama/core";
 
+import { PERKS } from "../content/perks";
 import { GUNS, MELEE } from "../content/weapons";
 
 
@@ -95,7 +97,7 @@ export const TILED = {
   props: "props",
   /** Object layer: the player spawn, zombie spawns, stations, doors and windows */
   logic: "logic",
-  classes: { player: "player", spawn: "spawn", station: "station", door: "door", window: "window" },
+  classes: { player: "player", spawn: "spawn", station: "station", door: "door", window: "window", perk: "perk", box: "box", trap: "trap", barrel: "barrel" },
 } as const;
 
 /**
@@ -203,6 +205,20 @@ function classOf(object: TTiledObject): string {
 }
 
 /**
+ * Reads a perk machine's perk from its `perk` property.
+ *
+ * @param object The machine's object
+ * @returns The perk
+ */
+function readPerk(object: TTiledObject): TPerkId {
+  const perk = String(property(object, "perk") ?? "");
+
+  invariant(perk in PERKS, `Perk machine ${object.id} sells an unknown perk "${perk}"`);
+
+  return perk as TPerkId;
+}
+
+/**
  * Reads a station from its object's properties: `kind` (gun, melee or bench) and `item`.
  *
  * @param object The station object
@@ -303,6 +319,16 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
 
   invariant(enemySpawns.length > 0, `The map has no "${TILED.classes.spawn}" points`);
 
+  // Perk machines and every spot the mystery box can stand on are solid, like props.
+  for (const object of [...ofClass(TILED.classes.perk), ...ofClass(TILED.classes.box)]) {
+    const tile = toTile(object.x, object.y);
+
+    if (tile.x >= 0 && tile.y >= 0 && tile.x < map.width && tile.y < map.height) {
+      solid[tile.y * map.width + tile.x] = true;
+      wallFront[tile.y * map.width + tile.x] = tile.y + 1;
+    }
+  }
+
   const stations: TPlacedStation[] = ofClass(TILED.classes.station).map(object => ({ tile: toTile(object.x, object.y), station: readStation(object) }));
   const doors: TDoor[] = ofClass(TILED.classes.door).map(object => ({
     id: object.id,
@@ -324,5 +350,9 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
     stations,
     doors,
     windows,
+    perks: ofClass(TILED.classes.perk).map(object => ({ tile: toTile(object.x, object.y), perk: readPerk(object) })),
+    boxes: ofClass(TILED.classes.box).map(object => toTile(object.x, object.y)),
+    traps: ofClass(TILED.classes.trap).map(object => ({ id: object.id, cost: Number(property(object, "cost") ?? 0), tiles: covered(object) })),
+    barrels: ofClass(TILED.classes.barrel).map(object => toTile(object.x, object.y)),
   };
 }

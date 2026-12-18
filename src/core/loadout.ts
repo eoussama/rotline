@@ -31,10 +31,12 @@ export interface TLoadout {
   /** The index of the gun in hand */
   readonly active: number;
   readonly melee: TMeleeId;
+  /** The most guns carried at once */
+  readonly slots: number;
 }
 
 /**
- * The most guns carried at once.
+ * The most guns carried at once, before any perk adds a slot.
  */
 export const GUN_SLOTS = 2;
 
@@ -92,7 +94,7 @@ export function newGun(id: TGunId): TOwnedGun {
  * @returns The loadout
  */
 export function createLoadout(): TLoadout {
-  return { guns: [newGun("pistol")], active: 0, melee: "knife" };
+  return { guns: [newGun("pistol")], active: 0, melee: "knife", slots: GUN_SLOTS };
 }
 
 /**
@@ -165,7 +167,7 @@ export function collectAmmo(loadout: TLoadout, magazines: number): TLoadout {
  * @returns The new loadout
  */
 export function takeGun(loadout: TLoadout, id: TGunId): TLoadout {
-  if (loadout.guns.length < GUN_SLOTS) {
+  if (loadout.guns.length < loadout.slots) {
     return { ...loadout, guns: [...loadout.guns, newGun(id)], active: loadout.guns.length };
   }
 

@@ -114,4 +114,19 @@ describe("the town map", () => {
       area = grown;
     }
   });
+
+  it("puts every perk machine, box spot, trap and barrel within the player's reach once doors open", () => {
+    const open = level.doors.reduce(openDoor, createLevelState(level));
+    const area = regionOf(moverGrid(level, open, "player"), level.playerSpawn);
+    const reachable = (tile: TTile): boolean => [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => area.has((tile.y + dy) * level.grid.width + tile.x + dx));
+
+    expect(level.perks).toHaveLength(4);
+    expect(level.boxes).toHaveLength(3);
+    expect(level.traps).toHaveLength(2);
+    expect(level.barrels).toHaveLength(6);
+
+    for (const tile of [...level.perks.map(perk => perk.tile), ...level.boxes, ...level.traps.flatMap(trap => trap.tiles), ...level.barrels]) {
+      expect(reachable(tile)).toBe(true);
+    }
+  });
 });

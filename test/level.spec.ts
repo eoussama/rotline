@@ -3,7 +3,7 @@ import type { TTiledMap, TTiledObject } from "../src/core/tiled";
 import { describe, expect, it } from "vitest";
 
 import { isSolid } from "../src/core/grid";
-import { activeSpawns, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, inWindow, moverGrid, nearestCovering, openDoor, windowOffer } from "../src/core/level";
+import { activeSpawns, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, moverGrid, nearestCovering, openDoor, restoreBarrels, windowOffer } from "../src/core/level";
 import { createScore } from "../src/core/scoring";
 import { footprintTiles, parseTiledMap, TILED } from "../src/core/tiled";
 
@@ -276,5 +276,47 @@ describe("door and window offers", () => {
     expect(inWindow(level.grid, window, center, 10)).toBe(true);
     expect(inWindow(level.grid, window, { x: center.x + 25, y: center.y }, 10)).toBe(true);
     expect(inWindow(level.grid, window, { x: center.x + 30, y: center.y }, 10)).toBe(false);
+  });
+});
+
+describe("parsing extras", () => {
+  const map = sketch(ROOMS);
+  const logic = map.layers.find(layer => layer.name === TILED.logic);
+  const extras: TTiledObject[] = [
+    { id: 200, class: TILED.classes.perk, x: 3.5 * TILED_TILE, y: 1.5 * TILED_TILE, properties: [{ name: "perk", value: "quickHands" }] },
+    { id: 201, class: TILED.classes.box, x: 8.5 * TILED_TILE, y: 3.5 * TILED_TILE },
+    { id: 202, class: TILED.classes.trap, x: 7 * TILED_TILE, y: 1 * TILED_TILE, width: 2 * TILED_TILE, height: TILED_TILE, properties: [{ name: "cost", value: 1000 }] },
+    { id: 203, class: TILED.classes.barrel, x: 2.5 * TILED_TILE, y: 6.5 * TILED_TILE },
+  ];
+  const level = parseTiledMap({ ...map, layers: map.layers.map(layer => (layer === logic ? { ...layer, objects: [...(layer.objects ?? []), ...extras] } : layer)) }, 32);
+
+  it("reads perk machines, box spots, traps and barrels", () => {
+    expect(level.perks).toEqual([{ tile: { x: 3, y: 1 }, perk: "quickHands" }]);
+    expect(level.boxes).toEqual([{ x: 8, y: 3 }]);
+    expect(level.traps).toEqual([{ id: 202, cost: 1000, tiles: [{ x: 7, y: 1 }, { x: 8, y: 1 }] }]);
+    expect(level.barrels).toEqual([{ x: 2, y: 6 }]);
+  });
+
+  it("rejects unknown perks", () => {
+    const bad = { ...extras[0]!, properties: [{ name: "perk", value: "flying" }] };
+
+    expect(() => parseTiledMap({ ...map, layers: map.layers.map(layer => (layer === logic ? { ...layer, objects: [...(layer.objects ?? []), bad] } : layer)) }, 32)).toThrow(/unknown perk/);
+  });
+});
+
+describe("explosive barrels", () => {
+  const map = sketch(ROOMS);
+  const logic = map.layers.find(layer => layer.name === TILED.logic);
+  const barrel: TTiledObject = { id: 300, class: TILED.classes.barrel, x: 3.5 * TILED_TILE, y: 3.5 * TILED_TILE };
+  const level = parseTiledMap({ ...map, layers: map.layers.map(layer => (layer === logic ? { ...layer, objects: [...(layer.objects ?? []), barrel] } : layer)) }, 32);
+
+  it("block everyone while standing, and nothing once blown up, until restored", () => {
+    const state = createLevelState(level);
+    const blown = explodeBarrel(state, 0);
+
+    expect(isSolid(moverGrid(level, state, "player"), 3, 3)).toBe(true);
+    expect(isSolid(moverGrid(level, state, "bullet"), 3, 3)).toBe(true);
+    expect(isSolid(moverGrid(level, blown, "zombie"), 3, 3)).toBe(false);
+    expect(isSolid(moverGrid(level, restoreBarrels(level, blown), "path"), 3, 3)).toBe(true);
   });
 });

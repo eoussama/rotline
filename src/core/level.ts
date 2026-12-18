@@ -1,7 +1,9 @@
 import type { TNullable } from "@eoussama/core";
+import type { TPerkId } from "../content/perks";
 import type { TGrid, TParsedMap, TTile } from "./grid";
 import type { TScore } from "./scoring";
 import type { TOffer, TPlacedStation } from "./stations";
+import type { TTrap } from "./traps";
 import type { TVec } from "./vec";
 
 import { isDefined } from "@eoussama/core";
@@ -45,6 +47,13 @@ export interface TLevel extends TParsedMap {
   readonly stations: readonly TPlacedStation[];
   readonly doors: readonly TDoor[];
   readonly windows: readonly TWindow[];
+  /** Perk machines: where each stands and the perk it sells */
+  readonly perks: readonly { readonly tile: TTile; readonly perk: TPerkId }[];
+  /** Spots the mystery box can stand on; it starts on the first */
+  readonly boxes: readonly TTile[];
+  readonly traps: readonly TTrap[];
+  /** Where explosive barrels stand */
+  readonly barrels: readonly TTile[];
 }
 
 /**
@@ -53,6 +62,8 @@ export interface TLevel extends TParsedMap {
 export interface TLevelState {
   readonly open: ReadonlySet<number>;
   readonly boards: ReadonlyMap<number, number>;
+  /** The explosive barrels still standing, by their index in the level's list */
+  readonly barrels: ReadonlySet<number>;
 }
 
 /**
@@ -71,7 +82,7 @@ export type TMover = "player" | "zombie" | "path" | "bullet";
  * @returns The state
  */
 export function createLevelState(level: TLevel): TLevelState {
-  return { open: new Set(), boards: new Map(level.windows.map(window => [window.id, window.boards])) };
+  return { open: new Set(), boards: new Map(level.windows.map(window => [window.id, window.boards])), barrels: new Set(level.barrels.keys()) };
 }
 
 /**
@@ -112,6 +123,9 @@ export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGr
       block(window.tiles);
     }
   }
+
+  // Standing barrels are in everyone's way, until they're shot.
+  block(level.barrels.filter((_, index) => state.barrels.has(index)));
 
   return { ...level.grid, solid };
 }
@@ -327,4 +341,30 @@ export function inWindow(grid: TGrid, window: TWindow, position: TVec, radius: n
 
     return Math.hypot(position.x - nearestX, position.y - nearestY) < radius;
   });
+}
+
+/**
+ * Blows up a barrel: it's gone from the level until barrels stand again.
+ *
+ * @param state The level state
+ * @param barrel The barrel's index in the level's list
+ * @returns The new state
+ */
+export function explodeBarrel(state: TLevelState, barrel: number): TLevelState {
+  const barrels = new Set(state.barrels);
+
+  barrels.delete(barrel);
+
+  return { ...state, barrels };
+}
+
+/**
+ * Stands every barrel up again, such as at the start of a round.
+ *
+ * @param level The level
+ * @param state The level state
+ * @returns The new state
+ */
+export function restoreBarrels(level: TLevel, state: TLevelState): TLevelState {
+  return { ...state, barrels: new Set(level.barrels.keys()) };
 }

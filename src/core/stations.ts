@@ -9,7 +9,7 @@ import { isDefined } from "@eoussama/core";
 
 import { GUNS, MAX_TIER, MELEE, upgradePrice } from "../content/weapons";
 import { tileCenter } from "./grid";
-import { activeGun, GUN_SLOTS, gunStats, owns, refillGun, takeGun, tierOf } from "./loadout";
+import { activeGun, gunStats, owns, refillGun, takeGun, tierOf } from "./loadout";
 import { distance } from "./vec";
 
 
@@ -35,12 +35,12 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "openDoor" | "rebuild";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap";
 
 /**
  * Why a station can't be used right now.
  */
-export type TBlockReason = "locked" | "points" | "owned" | "full" | "maxed" | "occupied";
+export type TBlockReason = "locked" | "points" | "owned" | "full" | "maxed" | "occupied" | "busy" | "cooling";
 
 /**
  * What a station, door or window offers the player right now.
@@ -91,7 +91,7 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
 
       if (!owns(loadout, station.gun)) {
         // With every slot taken, the new gun replaces the one in hand.
-        const label = loadout.guns.length >= GUN_SLOTS ? `Swap ${GUNS[activeGun(loadout).id].name} for ${gun.name}` : `Buy ${gun.name}`;
+        const label = loadout.guns.length >= loadout.slots ? `Swap ${GUNS[activeGun(loadout).id].name} for ${gun.name}` : `Buy ${gun.name}`;
 
         return offer({ action: "buyGun", label, price: gun.price, scoreGate: gun.scoreGate }, score);
       }
