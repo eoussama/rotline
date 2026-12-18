@@ -49,6 +49,10 @@ Survive rounds of zombies in a walled-off town. Each round brings more of them, 
 - **Weapons:** you start with a pistol and a knife, and carry up to two guns and one melee weapon. Each gun has its own ammo.
 - **Wall stations:** each sells a gun or a melee weapon, and opens once you've earned the points shown on it this run. Buying a gun with both slots full replaces the one in hand. At a gun you already carry, the same station refills its ammo.
 - **Upgrade bench:** pay to upgrade the gun in hand, then pick one of three upgrades, such as more damage, a faster trigger or bullets that pass through zombies. Each gun takes four upgrades, and each one changes its color: bronze, silver, gold, then rot green.
+- **Perk machines:** glowing chests that sell lasting boosts for the run: Quick Hands (reload 40% faster), Tough Skin (75% more health), Fleet Foot (move 20% faster) and Pack Mule (carry a third gun).
+- **Mystery box:** pay 950 points to spin for a random prize: a gun that comes already upgraded, or a melee weapon no wall sells (a spiked guitar or a saw bat). Take it before it vanishes. After a few spins the box moves somewhere else in town.
+- **Power-ups:** kills now and then drop a glowing disc: double points and instakill (30 seconds each), max ammo (refills every gun) and nuke (every zombie but a boss drops dead).
+- **Traps and barrels:** pay to switch on an electric floor across a road; it kills zombies that cross it, and burns you too. Shoot a red explosive barrel to blow up the zombies around it; barrels stand again every round.
 - **Ammo:** kills sometimes drop a magazine for the gun in hand, and always do while that gun carries less than a magazine.
 
 ### Testing switches
@@ -86,6 +90,10 @@ Maps are made in [Tiled](https://www.mapeditor.org) and live in `public/maps/`. 
 | `station` | Point     | `kind` (`gun`, `melee` or `bench`) and `item` (such as `smg`); on a wall tile       |
 | `door`    | Rectangle | `cost`; its name finishes the prompt "Open …". Leave its tiles open on `collision`. |
 | `window`  | Rectangle | `boards` (5 if unset). Leave its tiles open on `collision`.                         |
+| `perk`    | Point     | `perk`: `quickHands`, `toughSkin`, `fleetFoot` or `packMule`; solid where it stands |
+| `box`     | Point     | A spot the mystery box can stand on; it starts on the first; solid                  |
+| `trap`    | Rectangle | An electric floor; `cost`                                                           |
+| `barrel`  | Point     | An explosive barrel; solid until shot                                               |
 
 Snap doors and windows to whole tiles, and keep solid props off their tiles. A spawn is active when it's in the player's area, or in a pocket with a window straight into it; spawns behind closed doors wait until those doors open. `pnpm test` checks the town map against these rules.
 
