@@ -1,5 +1,9 @@
+import type { TVec } from "../../core/vec";
+
+
+
 /**
- * The way a character faces. Characters move along one axis at a time.
+ * The way a character's sprite faces. The placeholder sprite sheet has four.
  */
 export type TDirection = "up" | "right" | "down" | "left";
 
@@ -9,11 +13,21 @@ export type TDirection = "up" | "right" | "down" | "left";
 export const DIRECTIONS: readonly TDirection[] = ["up", "right", "down", "left"];
 
 /**
- * One unit of movement per direction, in screen space, where y grows downward.
+ * Picks the sprite direction closest to a vector, in screen space where y grows downward.
+ * Exact diagonals favor the horizontal direction.
+ *
+ * @param vector The way the character looks or moves
+ * @param fallback The direction to keep when the vector is zero
+ * @returns The closest direction
  */
-export const DIRECTION_STEP: Readonly<Record<TDirection, { readonly x: number; readonly y: number }>> = {
-  up: { x: 0, y: -1 },
-  right: { x: 1, y: 0 },
-  down: { x: 0, y: 1 },
-  left: { x: -1, y: 0 },
-};
+export function directionOf(vector: TVec, fallback: TDirection): TDirection {
+  if (vector.x === 0 && vector.y === 0) {
+    return fallback;
+  }
+
+  if (Math.abs(vector.x) >= Math.abs(vector.y)) {
+    return vector.x > 0 ? "right" : "left";
+  }
+
+  return vector.y > 0 ? "down" : "up";
+}

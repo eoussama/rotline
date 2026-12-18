@@ -1,19 +1,22 @@
-import { DisplayMode, Engine } from "excalibur";
+import { Color, DisplayMode, Engine } from "excalibur";
 
 import { registerServiceWorker } from "./pwa";
 import { createLoader } from "./resources";
-import { Arena } from "./scenes/arena";
+import { GameScene } from "./scenes/game";
+import { SETTINGS } from "./settings";
 
 
 
 registerServiceWorker();
 
 const game = new Engine({
-  displayMode: DisplayMode.FillScreen,
+  resolution: SETTINGS.resolution,
+  displayMode: DisplayMode.FitScreenAndFill,
   antialiasing: false,
+  backgroundColor: Color.fromHex("#0d0f0c"),
   scenes: {
-    arena: Arena,
+    game: GameScene,
   },
 });
 
-void game.start("arena", { loader: createLoader() });
+void game.start("game", { loader: createLoader() });

@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-import { serviceWorker } from "./config/service-worker";
+import { serviceWorker } from "./config/service-worker.ts";
 
 
 

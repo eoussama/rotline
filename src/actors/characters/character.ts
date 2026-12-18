@@ -1,4 +1,4 @@
-import type { Engine, ImageSource } from "excalibur";
+import type { Color, Engine, ImageSource, Sprite } from "excalibur";
 import type { TDirection } from "./direction";
 
 import { invariant } from "@eoussama/core";
@@ -15,9 +15,16 @@ import { idleFrame, SPRITE_LAYOUT, walkFrames } from "./sprite-layout";
 export type TCharacterState = "idle" | "move";
 
 /**
- * How much larger than the sprite sheet characters are drawn.
+ * How a character is drawn.
  */
-const SCALE = 5;
+export interface TCharacterLook {
+  /** The sprite sheet image, laid out as {@link SPRITE_LAYOUT} */
+  readonly sheet: ImageSource;
+  /** How much larger than the sheet the character is drawn */
+  readonly scale: number;
+  /** A color multiplied into the sprites, if any */
+  readonly tint?: Color;
+}
 
 /**
  * Gets the name a character graphic is registered under.
@@ -31,34 +38,33 @@ function graphicName(state: TCharacterState, direction: TDirection): string {
 }
 
 /**
- * A character drawn from a directional sprite sheet.
+ * A character drawn from a directional sprite sheet. Subclasses set {@link direction} and
+ * {@link state}; the matching graphic is shown after every update.
  */
 export class Character extends Actor {
   protected direction: TDirection = "down";
   protected state: TCharacterState = "idle";
 
-  readonly #sheet: ImageSource;
+  readonly #look: TCharacterLook;
 
   /**
-   * Creates a character drawn from a sprite sheet.
+   * Creates a character.
    *
-   * @param sheet The sprite sheet image, laid out as {@link SPRITE_LAYOUT}
+   * @param look How the character is drawn
    */
-  constructor(sheet: ImageSource) {
-    super({ scale: vec(SCALE, SCALE) });
-    this.#sheet = sheet;
+  constructor(look: TCharacterLook) {
+    super({ scale: vec(look.scale, look.scale) });
+    this.#look = look;
   }
 
   /**
-   * Places the character at the center of the screen and registers its graphics.
+   * Registers the character's graphics.
    *
-   * @param engine The engine object
+   * @param _engine The engine object
    */
-  override onInitialize(engine: Engine): void {
-    this.pos = engine.screen.center;
-
+  override onInitialize(_engine: Engine): void {
     const sheet = SpriteSheet.fromImageSource({
-      image: this.#sheet,
+      image: this.#look.sheet,
       grid: {
         columns: SPRITE_LAYOUT.columns,
         rows: SPRITE_LAYOUT.rows,
@@ -66,17 +72,23 @@ export class Character extends Actor {
         spriteHeight: SPRITE_LAYOUT.frameHeight,
       },
     });
+    const sprites = sheet.sprites.map(sprite => this.#tinted(sprite));
 
     for (const direction of DIRECTIONS) {
-      const idle = sheet.sprites[idleFrame(direction)];
+      const idle = sprites[idleFrame(direction)];
 
       invariant(idle, `The sprite sheet has no idle frame for "${direction}"`);
 
       this.graphics.add(graphicName("idle", direction), idle);
-      this.graphics.add(
-        graphicName("move", direction),
-        Animation.fromSpriteSheet(sheet, walkFrames(direction), SPRITE_LAYOUT.frameDurationMs),
-      );
+      this.graphics.add(graphicName("move", direction), new Animation({
+        frames: walkFrames(direction).map((index) => {
+          const graphic = sprites[index];
+
+          invariant(graphic, `The sprite sheet has no walk frame ${index}`);
+
+          return { graphic, duration: SPRITE_LAYOUT.frameDurationMs };
+        }),
+      }));
     }
 
     this.graphics.use(graphicName(this.state, this.direction));
@@ -91,5 +103,25 @@ export class Character extends Actor {
     if (this.graphics.current !== this.graphics.getGraphic(name)) {
       this.graphics.use(name);
     }
+  }
+
+  /**
+   * Copies a sprite with the character's tint, if it has one.
+   *
+   * @param sprite The sprite
+   * @returns The sprite to draw
+   */
+  #tinted(sprite: Sprite): Sprite {
+    const tint = this.#look.tint;
+
+    if (!tint) {
+      return sprite;
+    }
+
+    const copy = sprite.clone();
+
+    copy.tint = tint;
+
+    return copy;
   }
 }

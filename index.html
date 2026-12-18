@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="description" content="Top-down zombie survival in the browser." />
     <meta name="theme-color" content="#20140f" />
     <title>Rotline</title>
@@ -11,14 +11,43 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <style>
+      html,
       body {
+        height: 100%;
         margin: 0;
         overflow: hidden;
+        background: #0d0f0c;
+        overscroll-behavior: none;
+      }
+
+      canvas {
+        touch-action: none;
+      }
+
+      #rotate {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: none;
+        place-items: center;
+        padding: 24px;
+        background: #20140f;
+        color: #f3efe2;
+        font: 600 18px/1.4 system-ui, sans-serif;
+        text-align: center;
+      }
+
+      @media (orientation: portrait) and (pointer: coarse) {
+        #rotate {
+          display: grid;
+        }
       }
     </style>
   </head>
 
   <body>
+    <div id="ui"></div>
+    <div id="rotate">Turn your device sideways to play.</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

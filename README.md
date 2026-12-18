@@ -20,10 +20,24 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 
 ## Controls
 
-| Key        | Action               |
-| ---------- | -------------------- |
-| Arrow keys | Walk                 |
-| Space      | Attack (placeholder) |
+| Action | Keyboard and mouse   | Gamepad     | Touch                     |
+| ------ | -------------------- | ----------- | ------------------------- |
+| Move   | WASD or arrow keys   | Left stick  | Drag on the left half     |
+| Aim    | Mouse                | Right stick | Drag on the right half    |
+| Shoot  | Left click or Space  | RT or RB    | Push the right stick far  |
+| Pause  | Esc or P             | Start       | Pause button              |
+| Retry  | Enter or R           | A           | Try again button          |
+
+### Testing switches
+
+Add these to the page address to test the game, such as `?zombies=200&invincible`:
+
+| Switch        | Effect                                             |
+| ------------- | -------------------------------------------------- |
+| `zombies=N`   | Keeps `N` zombies alive instead of the default     |
+| `invincible`  | The player takes no damage                         |
+
+The `+` and `-` keys also add or remove 25 zombies while playing.
 
 ## Development
 
