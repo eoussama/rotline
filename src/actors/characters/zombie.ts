@@ -10,7 +10,7 @@ import { Character } from "./character";
  * A zombie. Its behavior lives in the horde system; the actor only holds its state and draws it.
  */
 export class Zombie extends Character {
-  health: number = SETTINGS.zombie.health;
+  health = 0;
   speed: number = SETTINGS.zombie.speed;
   attackCooldown = 0;
 
@@ -32,10 +32,11 @@ export class Zombie extends Character {
    *
    * @param position Where it appears
    * @param speed Its walking speed
+   * @param health Its health, in pistol hits
    */
-  revive(position: TVec, speed: number): void {
+  revive(position: TVec, speed: number, health: number): void {
     this.pos.setTo(position.x, position.y);
-    this.health = SETTINGS.zombie.health;
+    this.health = health;
     this.speed = speed;
     this.attackCooldown = SETTINGS.zombie.windUp;
     this.pose = "move";

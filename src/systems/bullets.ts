@@ -1,5 +1,4 @@
 import type { Scene } from "excalibur";
-import type { Zombie } from "../actors/characters/zombie";
 import type { TGrid } from "../core/grid";
 import type { TVec } from "../core/vec";
 import type { Horde } from "./horde";
@@ -7,6 +6,7 @@ import type { Horde } from "./horde";
 import { Bullet } from "../actors/bullet";
 import { traceShot } from "../core/shot";
 import { SETTINGS } from "../settings";
+import { ActorPool } from "./actor-pool";
 
 
 
@@ -17,18 +17,11 @@ import { SETTINGS } from "../settings";
 const MAX_STEP = 6;
 
 /**
- * The farthest a skin draws a body from where the character stands, in world units.
- */
-const BODY_REACH = SETTINGS.tileSize;
-
-/**
  * Fires, moves and recycles bullets, and applies their hits to the horde.
  */
 export class Bullets {
-  readonly #scene: Scene;
   readonly #grid: TGrid;
-  readonly #active: Bullet[] = [];
-  readonly #pool: Bullet[] = [];
+  readonly #bullets: ActorPool<Bullet>;
 
   /**
    * Creates the bullet system.
@@ -37,8 +30,8 @@ export class Bullets {
    * @param grid The map grid, whose walls stop bullets
    */
   constructor(scene: Scene, grid: TGrid) {
-    this.#scene = scene;
     this.#grid = grid;
+    this.#bullets = new ActorPool<Bullet>(scene, () => new Bullet());
   }
 
   /**
@@ -48,23 +41,14 @@ export class Bullets {
    * @param direction Its unit direction
    */
   fire(position: TVec, direction: TVec): void {
-    const bullet = this.#pool.pop() ?? new Bullet();
-
-    bullet.launch(position, direction, SETTINGS.pistol.bulletLife, SETTINGS.pistol.damage);
-    this.#active.push(bullet);
-    this.#scene.add(bullet);
+    this.#bullets.acquire().launch(position, direction, SETTINGS.pistol.bulletLife, SETTINGS.pistol.damage);
   }
 
   /**
    * Removes every bullet.
    */
   reset(): void {
-    for (const bullet of this.#active) {
-      this.#scene.remove(bullet);
-      this.#pool.push(bullet);
-    }
-
-    this.#active.length = 0;
+    this.#bullets.reset();
   }
 
   /**
@@ -74,15 +58,7 @@ export class Bullets {
    * @param seconds The frame time
    */
   update(horde: Horde, seconds: number): void {
-    for (let index = this.#active.length - 1; index >= 0; index--) {
-      const bullet = this.#active[index];
-
-      if (bullet && !this.#fly(bullet, horde, seconds)) {
-        this.#active.splice(index, 1);
-        this.#scene.remove(bullet);
-        this.#pool.push(bullet);
-      }
-    }
+    this.#bullets.sweep(bullet => this.#fly(bullet, horde, seconds));
   }
 
   /**
@@ -102,11 +78,11 @@ export class Bullets {
 
     const result = traceShot(
       this.#grid,
-      { x: bullet.pos.x, y: bullet.pos.y },
+      bullet.pos,
       bullet.direction,
       SETTINGS.pistol.bulletSpeed * seconds,
       MAX_STEP,
-      position => this.#zombieAt(horde, position),
+      position => horde.bodyAt(position, SETTINGS.zombie.hitRadius),
     );
 
     bullet.pos.setTo(result.position.x, result.position.y);
@@ -116,28 +92,5 @@ export class Bullets {
     }
 
     return !result.hit && !result.blocked;
-  }
-
-  /**
-   * Finds a living zombie whose body covers a position.
-   *
-   * @param horde The horde
-   * @param position The position
-   * @returns The zombie, if any
-   */
-  #zombieAt(horde: Horde, position: TVec): Zombie | undefined {
-    const reach = SETTINGS.zombie.hitRadius;
-    let found: Zombie | undefined;
-
-    // Zombies are indexed by their feet; the extra reach covers the step up to their body.
-    horde.near(position, reach + BODY_REACH, (zombie) => {
-      const body = zombie.bodyCenter;
-
-      if (!found && zombie.health > 0 && Math.hypot(body.x - position.x, body.y - position.y) <= reach) {
-        found = zombie;
-      }
-    });
-
-    return found;
   }
 }

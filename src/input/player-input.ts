@@ -25,6 +25,8 @@ export interface TFrameInput {
   /** Aim direction as a unit vector, or zero to face the way the player moves */
   readonly aim: TVec;
   readonly fire: boolean;
+  /** Reload was pressed this frame */
+  readonly reload: boolean;
   /** Pause was pressed this frame */
   readonly pause: boolean;
   /** Confirm (resume, restart) was pressed this frame */
@@ -119,14 +121,16 @@ export class PlayerInput {
     const padFire = pad.isConnected && (pad.isButtonHeld(Buttons.RightTrigger, 0.3) || pad.isButtonHeld(Buttons.RightBumper));
     const padPause = pad.isConnected && pad.wasButtonPressed(Buttons.Start);
     const padConfirm = pad.isConnected && pad.wasButtonPressed(Buttons.Face1);
+    const padReload = pad.isConnected && pad.wasButtonPressed(Buttons.Face3);
 
-    if (length(padMove) > 0 || length(padAim) > 0 || padFire || padPause || padConfirm) {
+    if (length(padMove) > 0 || length(padAim) > 0 || padFire || padPause || padConfirm || padReload) {
       this.#device = "gamepad";
     }
 
     const shared = {
       pause: keyboard.wasPressed(Keys.Escape) || keyboard.wasPressed(Keys.P) || padPause,
-      confirm: keyboard.wasPressed(Keys.Enter) || keyboard.wasPressed(Keys.R) || padConfirm,
+      confirm: keyboard.wasPressed(Keys.Enter) || padConfirm,
+      reload: keyboard.wasPressed(Keys.R) || padReload,
       zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)
         - (keyboard.wasPressed(Keys.Minus) || keyboard.wasPressed(Keys.NumpadSubtract) ? ZOMBIE_STEP : 0),
       device: this.#device,

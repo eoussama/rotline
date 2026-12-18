@@ -9,11 +9,16 @@
   -webkit-user-select: none;
 }
 
-.hud__health {
+.hud__left {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
   left: max(12px, env(safe-area-inset-left));
-  width: min(240px, 40vw);
+  display: grid;
+  gap: 6px;
+}
+
+.hud__health {
+  width: min(240px, 34vw);
   height: 14px;
   border: 2px solid rgb(0 0 0 / 60%);
   border-radius: 8px;
@@ -33,9 +38,11 @@
 
 .hud__stats {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top));
+  top: max(16px, env(safe-area-inset-top));
   right: max(64px, env(safe-area-inset-right));
+  font-size: 11px;
   text-align: right;
+  opacity: 0.6;
 }
 
 .hud__hint {
@@ -162,3 +169,145 @@
   cursor: pointer;
 }
 
+.hud__coins {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffd24a;
+  font-size: 18px;
+}
+
+.hud__coins::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid #b8860b;
+  border-radius: 50%;
+  background: radial-gradient(circle at 65% 35%, #fff4c2 0 18%, #ffd24a 22%);
+}
+
+.hud__center {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  translate: -50% 0;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.hud__round {
+  color: #ff7a3d;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hud__score {
+  display: inline-block;
+  font-size: clamp(20px, 3.4vw, 28px);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud__multiplier {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #ff7a3d;
+  color: #20140f;
+  font-size: 14px;
+  text-shadow: none;
+  vertical-align: 4px;
+}
+
+.hud__multiplier[hidden] {
+  display: none;
+}
+
+.hud__ammo {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(34px, calc(env(safe-area-inset-bottom) + 24px));
+  min-width: 96px;
+  text-align: right;
+}
+
+.hud__ammo-count {
+  font-size: clamp(22px, 3.6vw, 30px);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud__ammo-count--empty {
+  color: #e0443a;
+}
+
+.hud__reload {
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: rgb(0 0 0 / 40%);
+  overflow: hidden;
+}
+
+.hud__reload-fill {
+  width: 0;
+  height: 100%;
+  background: #f3efe2;
+}
+
+.hud__ammo-status {
+  min-height: 1.3em;
+  color: #ffb08a;
+  font-size: 12px;
+}
+
+.hud__reload-button {
+  display: none;
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(104px, calc(env(safe-area-inset-bottom) + 94px));
+  width: 56px;
+  height: 56px;
+  border: 2px solid rgb(243 239 226 / 60%);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 40%);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* A circular arrow, drawn with borders. */
+.hud__reload-button::before {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  border: 4px solid #f3efe2;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+.hud[data-device="touch"] .hud__reload-button {
+  display: block;
+}
+
+.hud__banner {
+  position: absolute;
+  top: 26%;
+  left: 50%;
+  translate: -50% 0;
+  text-align: center;
+}
+
+.hud__banner[hidden] {
+  display: none;
+}
+
+.hud__banner-title {
+  color: #ff7a3d;
+  font-size: clamp(28px, 6vw, 52px);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.hud__banner-subtitle {
+  font-size: clamp(14px, 2.2vw, 18px);
+  opacity: 0.85;
+}

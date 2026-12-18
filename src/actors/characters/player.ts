@@ -79,7 +79,7 @@ export class Player extends Character {
    * @param seconds The frame time
    */
   step(grid: TGrid, move: TVec, aim: TVec, seconds: number): void {
-    const next = add({ x: this.pos.x, y: this.pos.y }, scale(move, SETTINGS.player.speed * seconds));
+    const next = add(this.pos, scale(move, SETTINGS.player.speed * seconds));
     const resolved = resolveCircle(grid, next, SETTINGS.player.radius);
 
     this.pos.setTo(resolved.x, resolved.y);

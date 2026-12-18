@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import { SETTINGS } from "./settings";
 
 
@@ -6,8 +7,10 @@ import { SETTINGS } from "./settings";
  * Testing switches read from the page address, such as `?zombies=200&invincible`.
  */
 export interface TDebugSwitches {
-  /** How many zombies to keep alive, instead of the default */
-  readonly zombies: number;
+  /**
+   * Endless mode: keep this many zombies alive, with no rounds. `null` plays rounds.
+   */
+  readonly zombies: TNullable<number>;
   /** Whether the player ignores damage */
   readonly invincible: boolean;
 }
@@ -23,7 +26,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
   const requested = Number.parseInt(params.get("zombies") ?? "", 10);
 
   return {
-    zombies: Number.isFinite(requested) ? Math.min(Math.max(requested, 0), SETTINGS.horde.max) : SETTINGS.horde.target,
+    zombies: Number.isFinite(requested) ? Math.min(Math.max(requested, 0), SETTINGS.endless.max) : null,
     invincible: params.has("invincible"),
   };
 }
