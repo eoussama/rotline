@@ -20,31 +20,39 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 
 ## Controls
 
-| Action | Keyboard and mouse   | Gamepad     | Touch                     |
-| ------ | -------------------- | ----------- | ------------------------- |
-| Move   | WASD or arrow keys   | Left stick  | Drag on the left half     |
-| Aim    | Mouse                | Right stick | Drag on the right half    |
-| Shoot  | Left click or Space  | RT or RB    | Push the right stick far  |
-| Reload | R                    | X           | Reload button             |
-| Pause  | Esc or P             | Start       | Pause button              |
-| Retry  | Enter                | A           | Try again button          |
+| Action        | Keyboard and mouse           | Gamepad     | Touch                    |
+| ------------- | ---------------------------- | ----------- | ------------------------ |
+| Move          | WASD or arrow keys           | Left stick  | Drag on the left half    |
+| Aim           | Mouse                        | Right stick | Drag on the right half   |
+| Shoot         | Left click or Space          | RT          | Push the right stick far |
+| Melee         | Right click or V             | RB          | Blade button             |
+| Swap guns     | Q or mouse wheel             | Y           | Swap button              |
+| Reload        | R                            | X           | Reload button            |
+| Use a station | E                            | A           | Tap the prompt           |
+| Pick upgrade  | 1, 2, 3, or arrows and Enter | D-pad and A | Tap a card               |
+| Pause         | Esc or P                     | Start       | Pause button             |
+| Retry         | Enter                        | A           | Try again button         |
 
 ## How to play
 
 Survive rounds of zombies. Each round brings more of them, and tougher ones, with a short break in between.
 
 - **Score:** points for every kill, a combo multiplier that grows with quick kills and resets when you stop, a bonus for clearing a round, and points for every second alive.
-- **Coins:** every kill drops coins; walk near them to collect. Coins will buy weapons and more in a later version.
-- **Ammo:** the pistol holds 12 rounds and carries a reserve. Kills sometimes drop ammo boxes, and always do while you carry less than a magazine.
+- **Coins:** every kill drops coins; walk near them to collect. Spend them at the stations on the walls.
+- **Weapons:** you start with a pistol and a knife, and carry up to two guns and one melee weapon. Each gun has its own ammo.
+- **Wall stations:** each sells a gun or a melee weapon, and opens once your score this run reaches the number on it. Buying a gun with both slots full replaces the one in hand. At a gun you already carry, the same station refills its ammo.
+- **Upgrade bench:** pay to upgrade the gun in hand, then pick one of three upgrades, such as more damage, a faster trigger or bullets that pass through zombies. Each gun takes four upgrades, and each one changes its color: bronze, silver, gold, then rot green.
+- **Ammo:** kills sometimes drop a magazine for the gun in hand, and always do while that gun carries less than a magazine.
 
 ### Testing switches
 
-Add these to the page address to test the game, such as `?zombies=200&invincible`:
+Add these to the page address to test the game, such as `?zombies=200&invincible&rich`:
 
-| Switch        | Effect                                             |
-| ------------- | -------------------------------------------------- |
-| `zombies=N`   | Endless mode: no rounds, `N` zombies kept alive     |
-| `invincible`  | The player takes no damage                         |
+| Switch       | Effect                                                         |
+| ------------ | -------------------------------------------------------------- |
+| `zombies=N`  | Endless mode: no rounds, `N` zombies kept alive                |
+| `invincible` | The player takes no damage                                     |
+| `rich`       | Start with 50,000 coins and enough score to open every station |
 
 In endless mode, the `+` and `-` keys add or remove 25 zombies.
 
