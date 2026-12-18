@@ -91,6 +91,8 @@ export const WEAPON_MESHES: Readonly<Record<TGunId | TMeleeId, string>> = {
   bat: "WoodenBat_Barbed",
   spear: "Spear",
   axe: "Axe",
+  guitar: "Guitar",
+  sawBat: "WoodenBat_Saw",
 };
 
 /**
@@ -202,6 +204,8 @@ export const BAKE_JOBS: readonly TBakeJob[] = [
   weaponLayer("bat", [SWINGS.slash]),
   weaponLayer("spear", [SWINGS.stab], SPEAR_VIEW_SIZE),
   weaponLayer("axe", [SWINGS.slash]),
+  weaponLayer("guitar", [SWINGS.slash]),
+  weaponLayer("sawBat", [SWINGS.slash]),
   { name: "zombie-basic", model: `${CHARACTERS}/Zombie_Basic.gltf`, height: 1.8, viewSize: 5.8, animations: ZOMBIE },
   { name: "zombie-chubby", model: `${CHARACTERS}/Zombie_Chubby.gltf`, height: 2, viewSize: 5.6, animations: ZOMBIE },
   { name: "zombie-ribcage", model: `${CHARACTERS}/Zombie_Ribcage.gltf`, height: 1.7, viewSize: 5, animations: RIBCAGE },

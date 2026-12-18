@@ -129,4 +129,7 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...prop("pallet-broken", `${ENVIRONMENT}/Pallet_Broken.gltf`, "flat"),
   ...prop("blood-1", `${ENVIRONMENT}/Blood_2.gltf`, "flat"),
   ...prop("blood-2", `${ENVIRONMENT}/Blood_3.gltf`, "flat"),
+  // Perk machines and the mystery box.
+  ...prop("chest", `${ENVIRONMENT}/Chest.gltf`, "solid"),
+  ...prop("chest-special", `${ENVIRONMENT}/Chest_Special.gltf`, "solid"),
 ];

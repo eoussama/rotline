@@ -9,7 +9,7 @@
   "tilewidth": 327,
   "tileheight": 267,
   "columns": 0,
-  "tilecount": 58,
+  "tilecount": 62,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -1621,6 +1621,112 @@
     },
     {
       "id": 31,
+      "image": "art/props/chest.png",
+      "imagewidth": 33,
+      "imageheight": 29,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "chest"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.03
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.519
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.94
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.497
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "image": "art/props/chest-special.png",
+      "imagewidth": 42,
+      "imageheight": 30,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "chest-special"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.518
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.98
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.478
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": 33,
       "image": "art/props/container-green-0-shadow.png",
       "imagewidth": 327,
       "imageheight": 169,
@@ -1633,7 +1739,7 @@
       ]
     },
     {
-      "id": 32,
+      "id": 34,
       "image": "art/props/container-green-1-shadow.png",
       "imagewidth": 176,
       "imageheight": 262,
@@ -1646,7 +1752,7 @@
       ]
     },
     {
-      "id": 33,
+      "id": 35,
       "image": "art/props/container-red-0-shadow.png",
       "imagewidth": 327,
       "imageheight": 169,
@@ -1659,7 +1765,7 @@
       ]
     },
     {
-      "id": 34,
+      "id": 36,
       "image": "art/props/container-red-1-shadow.png",
       "imagewidth": 175,
       "imageheight": 261,
@@ -1672,7 +1778,7 @@
       ]
     },
     {
-      "id": 35,
+      "id": 37,
       "image": "art/props/barrier-striped-0-shadow.png",
       "imagewidth": 93,
       "imageheight": 55,
@@ -1685,7 +1791,7 @@
       ]
     },
     {
-      "id": 36,
+      "id": 38,
       "image": "art/props/barrier-striped-1-shadow.png",
       "imagewidth": 47,
       "imageheight": 76,
@@ -1698,7 +1804,7 @@
       ]
     },
     {
-      "id": 37,
+      "id": 39,
       "image": "art/props/barrier-low-0-shadow.png",
       "imagewidth": 90,
       "imageheight": 43,
@@ -1711,7 +1817,7 @@
       ]
     },
     {
-      "id": 38,
+      "id": 40,
       "image": "art/props/barrier-low-1-shadow.png",
       "imagewidth": 41,
       "imageheight": 74,
@@ -1724,7 +1830,7 @@
       ]
     },
     {
-      "id": 39,
+      "id": 41,
       "image": "art/props/barrier-plastic-0-shadow.png",
       "imagewidth": 65,
       "imageheight": 32,
@@ -1737,7 +1843,7 @@
       ]
     },
     {
-      "id": 40,
+      "id": 42,
       "image": "art/props/barrier-plastic-1-shadow.png",
       "imagewidth": 27,
       "imageheight": 55,
@@ -1750,7 +1856,7 @@
       ]
     },
     {
-      "id": 41,
+      "id": 43,
       "image": "art/props/car-pickup-0-shadow.png",
       "imagewidth": 132,
       "imageheight": 181,
@@ -1763,7 +1869,7 @@
       ]
     },
     {
-      "id": 42,
+      "id": 44,
       "image": "art/props/car-pickup-1-shadow.png",
       "imagewidth": 257,
       "imageheight": 124,
@@ -1776,7 +1882,7 @@
       ]
     },
     {
-      "id": 43,
+      "id": 45,
       "image": "art/props/car-sports-0-shadow.png",
       "imagewidth": 128,
       "imageheight": 191,
@@ -1789,7 +1895,7 @@
       ]
     },
     {
-      "id": 44,
+      "id": 46,
       "image": "art/props/car-sports-1-shadow.png",
       "imagewidth": 269,
       "imageheight": 123,
@@ -1802,7 +1908,7 @@
       ]
     },
     {
-      "id": 45,
+      "id": 47,
       "image": "art/props/car-truck-0-shadow.png",
       "imagewidth": 169,
       "imageheight": 228,
@@ -1815,7 +1921,7 @@
       ]
     },
     {
-      "id": 46,
+      "id": 48,
       "image": "art/props/car-truck-1-shadow.png",
       "imagewidth": 280,
       "imageheight": 162,
@@ -1828,7 +1934,7 @@
       ]
     },
     {
-      "id": 47,
+      "id": 49,
       "image": "art/props/couch-0-shadow.png",
       "imagewidth": 157,
       "imageheight": 77,
@@ -1841,7 +1947,7 @@
       ]
     },
     {
-      "id": 48,
+      "id": 50,
       "image": "art/props/couch-1-shadow.png",
       "imagewidth": 80,
       "imageheight": 122,
@@ -1854,7 +1960,7 @@
       ]
     },
     {
-      "id": 49,
+      "id": 51,
       "image": "art/props/pipes-0-shadow.png",
       "imagewidth": 40,
       "imageheight": 124,
@@ -1867,7 +1973,7 @@
       ]
     },
     {
-      "id": 50,
+      "id": 52,
       "image": "art/props/pipes-1-shadow.png",
       "imagewidth": 176,
       "imageheight": 36,
@@ -1880,7 +1986,7 @@
       ]
     },
     {
-      "id": 51,
+      "id": 53,
       "image": "art/props/barrel-shadow.png",
       "imagewidth": 58,
       "imageheight": 63,
@@ -1893,7 +1999,7 @@
       ]
     },
     {
-      "id": 52,
+      "id": 54,
       "image": "art/props/cone-shadow.png",
       "imagewidth": 37,
       "imageheight": 39,
@@ -1906,7 +2012,7 @@
       ]
     },
     {
-      "id": 53,
+      "id": 55,
       "image": "art/props/hydrant-shadow.png",
       "imagewidth": 32,
       "imageheight": 35,
@@ -1919,7 +2025,7 @@
       ]
     },
     {
-      "id": 54,
+      "id": 56,
       "image": "art/props/wheels-shadow.png",
       "imagewidth": 41,
       "imageheight": 39,
@@ -1932,7 +2038,7 @@
       ]
     },
     {
-      "id": 55,
+      "id": 57,
       "image": "art/props/trash-bag-shadow.png",
       "imagewidth": 28,
       "imageheight": 27,
@@ -1945,7 +2051,7 @@
       ]
     },
     {
-      "id": 56,
+      "id": 58,
       "image": "art/props/trash-bags-shadow.png",
       "imagewidth": 50,
       "imageheight": 29,
@@ -1958,7 +2064,7 @@
       ]
     },
     {
-      "id": 57,
+      "id": 59,
       "image": "art/props/cinder-block-shadow.png",
       "imagewidth": 30,
       "imageheight": 17,
@@ -1967,6 +2073,32 @@
           "name": "shadowof",
           "type": "string",
           "value": "cinder-block"
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "image": "art/props/chest-shadow.png",
+      "imagewidth": 43,
+      "imageheight": 30,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "chest"
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "image": "art/props/chest-special-shadow.png",
+      "imagewidth": 52,
+      "imageheight": 30,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "chest-special"
         }
       ]
     }

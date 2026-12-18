@@ -6,7 +6,7 @@ export type TGunId = "pistol" | "smg" | "shotgun" | "rifle";
 /**
  * The melee weapons sold or carried.
  */
-export type TMeleeId = "knife" | "bat" | "axe" | "spear";
+export type TMeleeId = "knife" | "bat" | "axe" | "spear" | "guitar" | "sawBat";
 
 /**
  * Upgrades the bench can roll for a gun. The same upgrade can be picked again later; it stacks.
@@ -64,6 +64,8 @@ export interface TMeleeSpec {
   readonly swing: "slash" | "stab";
   readonly price: number;
   readonly scoreGate: number;
+  /** Whether only the mystery box hands it out; no wall sells it */
+  readonly boxOnly: boolean;
 }
 
 /**
@@ -157,10 +159,12 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
  * Every melee weapon.
  */
 export const MELEE: Readonly<Record<TMeleeId, TMeleeSpec>> = {
-  knife: { id: "knife", name: "Knife", damage: 2, reach: 30, arc: Math.PI / 2, cooldown: 0.45, swing: "stab", price: 0, scoreGate: 0 },
-  bat: { id: "bat", name: "Barbed bat", damage: 4, reach: 38, arc: Math.PI * 0.8, cooldown: 0.6, swing: "slash", price: 400, scoreGate: 700 },
-  spear: { id: "spear", name: "Spear", damage: 5, reach: 52, arc: Math.PI / 4, cooldown: 0.55, swing: "stab", price: 600, scoreGate: 1200 },
-  axe: { id: "axe", name: "Axe", damage: 7, reach: 36, arc: Math.PI * 0.7, cooldown: 0.75, swing: "slash", price: 800, scoreGate: 1600 },
+  knife: { id: "knife", name: "Knife", damage: 2, reach: 30, arc: Math.PI / 2, cooldown: 0.45, swing: "stab", price: 0, scoreGate: 0, boxOnly: false },
+  bat: { id: "bat", name: "Barbed bat", damage: 4, reach: 38, arc: Math.PI * 0.8, cooldown: 0.6, swing: "slash", price: 400, scoreGate: 700, boxOnly: false },
+  spear: { id: "spear", name: "Spear", damage: 5, reach: 52, arc: Math.PI / 4, cooldown: 0.55, swing: "stab", price: 600, scoreGate: 1200, boxOnly: false },
+  axe: { id: "axe", name: "Axe", damage: 7, reach: 36, arc: Math.PI * 0.7, cooldown: 0.75, swing: "slash", price: 800, scoreGate: 1600, boxOnly: false },
+  guitar: { id: "guitar", name: "Spiked guitar", damage: 10, reach: 42, arc: Math.PI * 0.9, cooldown: 0.7, swing: "slash", price: 0, scoreGate: 0, boxOnly: true },
+  sawBat: { id: "sawBat", name: "Saw bat", damage: 12, reach: 40, arc: Math.PI * 0.75, cooldown: 0.65, swing: "slash", price: 0, scoreGate: 0, boxOnly: true },
 };
 
 /**
