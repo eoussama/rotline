@@ -136,9 +136,13 @@ const ZOMBIE: readonly TClipSpec[] = [
 /**
  * The skeletal zombie has no attack or arms-up run clip of its own.
  */
-const RIBCAGE: readonly TClipSpec[] = ZOMBIE
-  .filter(spec => spec.name !== "attack")
-  .map(spec => (spec.name === "run" ? { ...spec, clip: /^Run$/ } : spec));
+const RIBCAGE: readonly TClipSpec[] = [
+  ...ZOMBIE
+    .filter(spec => spec.name !== "attack")
+    .map(spec => (spec.name === "run" ? { ...spec, clip: /^Run$/ } : spec)),
+  // The skeleton also plays the crawler, dragging itself along the ground.
+  { name: "crawl", clip: /^Crawl$/, frames: 8, fps: 10, loop: true },
+];
 
 /**
  * Dogs walk, run and bite on all fours.
