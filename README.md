@@ -20,22 +20,26 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 
 ## Controls
 
-| Action        | Keyboard and mouse           | Gamepad     | Touch                    |
-| ------------- | ---------------------------- | ----------- | ------------------------ |
-| Move          | WASD or arrow keys           | Left stick  | Drag on the left half    |
-| Aim           | Mouse                        | Right stick | Drag on the right half   |
-| Shoot         | Left click or Space          | RT          | Push the right stick far |
-| Melee         | Right click or V             | RB          | Blade button             |
-| Swap guns     | Q or mouse wheel             | Y           | Swap button              |
-| Reload        | R                            | X           | Reload button            |
-| Use a station | E                            | A           | Tap the prompt           |
-| Pick upgrade  | 1, 2, 3, or arrows and Enter | D-pad and A | Tap a card               |
-| Pause         | Esc or P                     | Start       | Pause button             |
-| Retry         | Enter                        | A           | Try again button         |
+| Action       | Keyboard and mouse           | Gamepad     | Touch                    |
+| ------------ | ---------------------------- | ----------- | ------------------------ |
+| Move         | WASD or arrow keys           | Left stick  | Drag on the left half    |
+| Aim          | Mouse                        | Right stick | Drag on the right half   |
+| Shoot        | Left click or Space          | RT          | Push the right stick far |
+| Melee        | Right click or V             | RB          | Blade button             |
+| Swap guns    | Q or mouse wheel             | Y           | Swap button              |
+| Reload       | R                            | X           | Reload button            |
+| Use          | E                            | A           | Tap the prompt           |
+| Rebuild      | Hold E                       | Hold A      | Hold the prompt          |
+| Pick upgrade | 1, 2, 3, or arrows and Enter | D-pad and A | Tap a card               |
+| Pause        | Esc or P                     | Start       | Pause button             |
+| Retry        | Enter                        | A           | Try again button         |
 
 ## How to play
 
-Survive rounds of zombies. Each round brings more of them, and tougher ones, with a short break in between.
+Survive rounds of zombies in a walled-off town. Each round brings more of them, and tougher ones, with a short break in between.
+
+- **The town:** you start at the central crossing. Barricades close off the four roads and the four container lots around it; pay to open them and the town grows, but zombies then come from those parts too.
+- **Windows:** zombies climb in through boarded gaps in the walls, stopping to tear the boards off first. They climb over the window's low sill, which stops you: only doors open new ground. Stand at a broken window and hold Use to nail boards back on, for a few points each (up to 100 points a round); you can't while a zombie is climbing through.
 
 - **Score:** points for every kill, a combo multiplier that grows with quick kills and resets when you stop, a bonus for clearing a round, and points for every second alive.
 - **Coins:** every kill drops coins; walk near them to collect. Spend them at the stations on the walls.
@@ -58,7 +62,28 @@ In endless mode, the `+` and `-` keys add or remove 25 zombies.
 
 ### Art
 
-Characters are 3D models from a public-domain pack, rendered into three-quarter, 8-direction sprites. See [assets/CREDITS.md](assets/CREDITS.md), which also explains how to rebake them.
+Characters and the town are 3D models from a public-domain pack, rendered into three-quarter, 8-direction sprites and map tiles. See [assets/CREDITS.md](assets/CREDITS.md), which also explains how to rebake them.
+
+### Editing maps
+
+Maps are made in [Tiled](https://www.mapeditor.org) and live in `public/maps/`. Open `public/maps/town.tmj` in Tiled, edit, and save; reload the game to play it. A map needs these layers:
+
+| Layer       | Kind                 | What it holds                                                                                                                                                         |
+| ----------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ground`    | Tile layer           | Street tiles, from `streets.tsj`                                                                                                                                      |
+| `props`     | Object layer         | Containers, cars, barriers and clutter, from `props.tsj`. Solid props are walls where their base stands, so walls are built from props; moving a prop moves its wall. |
+| `logic`     | Object layer         | The objects below, by class                                                                                                                                           |
+| `collision` | Tile layer, optional | Extra walls where no prop stands: any tile from `collision.tsj`. Hidden in the game; keep it saved as CSV.                                                            |
+
+| Class     | Shape     | Properties                                                                          |
+| --------- | --------- | ----------------------------------------------------------------------------------- |
+| `player`  | Point     | Where the player starts; exactly one                                                |
+| `spawn`   | Point     | Where zombies appear                                                                |
+| `station` | Point     | `kind` (`gun`, `melee` or `bench`) and `item` (such as `smg`); on a wall tile       |
+| `door`    | Rectangle | `cost`; its name finishes the prompt "Open …". Leave its tiles open on `collision`. |
+| `window`  | Rectangle | `boards` (5 if unset). Leave its tiles open on `collision`.                         |
+
+Snap doors and windows to whole tiles, and keep solid props off their tiles. A spawn is active when it's in the player's area, or in a pocket with a window straight into it; spawns behind closed doors wait until those doors open. `pnpm test` checks the town map against these rules.
 
 ## Development
 
