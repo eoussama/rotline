@@ -1,8 +1,8 @@
 import type { Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
-import type { TGrid } from "../core/grid";
 import type { TVec } from "../core/vec";
 import type { Horde } from "./horde";
+import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
 
@@ -23,17 +23,17 @@ const MAX_STEP = 6;
  * Fires, moves and recycles bullets, and applies their hits to the horde.
  */
 export class Bullets {
-  readonly #grid: TGrid;
+  readonly #level: Level;
   readonly #bullets: ActorPool<Bullet>;
 
   /**
    * Creates the bullet system.
    *
    * @param scene The scene bullets are added to
-   * @param grid The map grid, whose walls stop bullets
+   * @param level The level, whose walls and closed doors stop bullets
    */
-  constructor(scene: Scene, grid: TGrid) {
-    this.#grid = grid;
+  constructor(scene: Scene, level: Level) {
+    this.#level = level;
     this.#bullets = new ActorPool<Bullet>(scene, () => new Bullet());
   }
 
@@ -82,7 +82,7 @@ export class Bullets {
     }
 
     const result = traceShot(
-      this.#grid,
+      this.#level.grid("bullet"),
       bullet.pos,
       bullet.direction,
       bullet.speed * seconds,

@@ -2,6 +2,7 @@ import type { TSheetData } from "./art/sheet";
 import type { TGunId, TMeleeId } from "./content/weapons";
 
 import { invariant } from "@eoussama/core";
+import { TiledResource } from "@excaliburjs/plugin-tiled";
 import { ImageSource, Loader } from "excalibur";
 
 import survivorBodySheet from "../assets/baked/survivor-body.json";
@@ -84,7 +85,16 @@ export const Sheets = {
 } as const;
 
 /**
- * Creates the loader for every image, shown until the player presses play.
+ * The maps, made in Tiled and served as-is from `public/maps/`, since they refer to their
+ * tilesets and images by relative path. The plugin only loads and draws them: the game reads
+ * the map data itself, so the plugin's colliders and camera control stay off.
+ */
+export const Maps = {
+  town: new TiledResource(`${import.meta.env.BASE_URL}maps/town.tmj`, { useExcaliburWiring: false, useTilemapCameraStrategy: false }),
+} as const;
+
+/**
+ * Creates the loader for every image and map, shown until the player presses play.
  *
  * @returns The loader
  */
@@ -95,5 +105,6 @@ export function createLoader(): Loader {
     Resources.zombieChubby,
     ...Object.values(Resources.weaponLayers),
     ...Object.values(Resources.icons),
+    ...Object.values(Maps),
   ]);
 }

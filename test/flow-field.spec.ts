@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { computeFlowField, flowDirection, flowDistance } from "../src/core/flow-field";
 import { parseMap } from "../src/core/grid";
-import { TEST_ROOM } from "../src/maps/test-room";
+import { TEST_ROOM } from "./fixtures/test-room";
 
 
 

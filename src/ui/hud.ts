@@ -19,7 +19,7 @@ import "./hud.css";
 const HINTS: Readonly<Record<TDevice, string>> = {
   keyboard: "WASD moves · Mouse aims · Click shoots · Right click or V swings · Q or wheel swaps · R reloads · E uses · Esc pauses",
   gamepad: "Left stick moves · Right stick aims · RT shoots · RB swings · Y swaps · X reloads · A uses · Start pauses",
-  touch: "Left thumb moves · Right thumb aims and shoots · Tap a prompt to use it",
+  touch: "Left thumb moves · Right thumb aims and shoots · Tap or hold a prompt to use it",
 };
 
 /**
@@ -29,6 +29,15 @@ const USE_KEYS: Readonly<Record<TDevice, string>> = {
   keyboard: "E",
   gamepad: "A",
   touch: "Tap",
+};
+
+/**
+ * The button that uses a station by holding it, as shown for each device.
+ */
+const HOLD_KEYS: Readonly<Record<TDevice, string>> = {
+  keyboard: "Hold E",
+  gamepad: "Hold A",
+  touch: "Hold",
 };
 
 /**
@@ -244,6 +253,7 @@ export class Hud {
   readonly #overlayButton: HTMLButtonElement;
   #device: TNullable<TDevice> = null;
   #pickerKey = "";
+  #promptHeld = false;
 
   /**
    * Builds the HUD inside a container.
@@ -293,6 +303,16 @@ export class Hud {
     weapon.append(arms, name, this.#ammoCount, reload, this.#ammoStatus);
 
     this.#prompt = button("hud__prompt", "Use", () => onAction("interact"));
+    // Some prompts are used by holding, such as rebuilding a window.
+    this.#prompt.addEventListener("pointerdown", () => {
+      this.#promptHeld = true;
+    });
+
+    for (const release of ["pointerup", "pointercancel", "pointerleave"] as const) {
+      this.#prompt.addEventListener(release, () => {
+        this.#promptHeld = false;
+      });
+    }
 
     this.#banner = element("div", "hud__banner");
     this.#bannerTitle = element("div", "hud__banner-title");
@@ -340,6 +360,15 @@ export class Hud {
       this.#overlay,
     );
     container.append(this.root);
+  }
+
+  /**
+   * Whether the on-screen prompt is being held down, for prompts used by holding.
+   *
+   * @returns Whether it is held
+   */
+  get promptHeld(): boolean {
+    return this.#promptHeld && !this.#prompt.hidden;
   }
 
   /**
@@ -460,7 +489,9 @@ export class Hud {
       return;
     }
 
-    const text = isDefined(offer.blocked) ? `${offer.label} · ${BLOCKED[offer.blocked](offer)}` : `${USE_KEYS[device]} · ${offer.label} · ${points(offer.price)} coins`;
+    const key = (offer.hold ? HOLD_KEYS : USE_KEYS)[device];
+    const price = offer.price > 0 ? ` · ${points(offer.price)} coins` : "";
+    const text = isDefined(offer.blocked) ? `${offer.label} · ${BLOCKED[offer.blocked](offer)}` : `${key} · ${offer.label}${price}`;
 
     setText(this.#prompt, text);
     this.#prompt.classList.toggle("hud__prompt--blocked", isDefined(offer.blocked));

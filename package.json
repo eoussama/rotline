@@ -1,7 +1,7 @@
 {
   "name": "rotline",
   "type": "module",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "packageManager": "pnpm@12.21.0",
   "description": "Top-down zombie survival in the browser",
@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@eoussama/core": "^0.1.2",
+    "@excaliburjs/plugin-tiled": "1.0.0",
     "excalibur": "^1.0.1"
   },
   "devDependencies": {

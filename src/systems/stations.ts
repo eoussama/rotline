@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { TGrid } from "../core/grid";
+import type { TLevel } from "../core/level";
 import type { TLoadout } from "../core/loadout";
 import type { TOffer, TPlacedStation } from "../core/stations";
 import type { TVec } from "../core/vec";
@@ -8,6 +9,7 @@ import type { TVec } from "../core/vec";
 import { StationView } from "../actors/station-view";
 import { tileCenter } from "../core/grid";
 import { nearestStation, stationOffer } from "../core/stations";
+import { distance } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
@@ -18,6 +20,8 @@ import { SETTINGS } from "../settings";
 export interface TStationInReach {
   readonly placed: TPlacedStation;
   readonly offer: TOffer;
+  /** How far the player stands from it */
+  readonly distance: number;
 }
 
 /**
@@ -33,15 +37,17 @@ export class Stations {
    * Hangs a plaque for each station.
    *
    * @param scene The scene the plaques are added to
-   * @param grid The map grid
-   * @param placed The map's stations
+   * @param level The level: its grid, stations, and the walls they hang on
    */
-  constructor(scene: Scene, grid: TGrid, placed: readonly TPlacedStation[]) {
-    this.#grid = grid;
-    this.#placed = placed;
+  constructor(scene: Scene, level: TLevel) {
+    const { grid, stations, wallFront } = level;
 
-    for (const station of placed) {
-      const view = new StationView(station.station, tileCenter(grid, station.tile));
+    this.#grid = grid;
+    this.#placed = stations;
+
+    for (const station of stations) {
+      const front = (wallFront[station.tile.y * grid.width + station.tile.x] || station.tile.y + 1) * grid.tileSize;
+      const view = new StationView(station.station, tileCenter(grid, station.tile), front);
 
       this.#views.set(station, view);
       scene.add(view);
@@ -64,6 +70,6 @@ export class Stations {
 
     const placed = nearestStation(this.#placed, this.#grid, feet, SETTINGS.stations.range);
 
-    return placed ? { placed, offer: stationOffer(placed.station, loadout, score, coins) } : null;
+    return placed ? { placed, offer: stationOffer(placed.station, loadout, score, coins), distance: distance(tileCenter(this.#grid, placed.tile), feet) } : null;
   }
 }

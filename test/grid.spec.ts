@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { isSolid, parseMap, tileAt, tileCenter } from "../src/core/grid";
-import { TEST_ROOM } from "../src/maps/test-room";
+import { TEST_ROOM } from "./fixtures/test-room";
 
 
 

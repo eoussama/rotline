@@ -3,13 +3,9 @@ import type { TVec } from "../../core/vec";
 
 import { Actor } from "excalibur";
 
+import { depthAt } from "../../art/depth";
 
 
-/**
- * Characters draw between the map (z 0) and bullets (z 8), ordered by how low they stand.
- */
-const DEPTH_BASE = 1;
-const DEPTH_PER_PIXEL = 0.001;
 
 /**
  * A character: an actor drawn by a {@link TCharacterSkin}. Subclasses set
@@ -53,8 +49,7 @@ export class Character extends Actor {
    */
   override onPostUpdate(): void {
     this.#skin.show(this, this.pose, this.facing);
-    // Lower on screen is closer to the camera: drawn later, above the map and below bullets.
-    this.z = DEPTH_BASE + this.pos.y * DEPTH_PER_PIXEL;
+    this.z = depthAt(this.pos.y);
   }
 
   /**

@@ -13,6 +13,8 @@ export class Zombie extends Character {
   health = 0;
   speed: number = SETTINGS.zombie.speed;
   attackCooldown = 0;
+  /** Seconds spent on the board it's tearing off a window */
+  tearing = 0;
 
   readonly variant: number;
 
@@ -39,6 +41,7 @@ export class Zombie extends Character {
     this.health = health;
     this.speed = speed;
     this.attackCooldown = SETTINGS.zombie.windUp;
+    this.tearing = 0;
     this.pose = "move";
   }
 
@@ -49,6 +52,16 @@ export class Zombie extends Character {
    */
   walk(heading: TVec): void {
     this.pose = "move";
+    this.face(heading);
+  }
+
+  /**
+   * Stands at a window, facing it, while tearing its boards off.
+   *
+   * @param heading The way to the window
+   */
+  tear(heading: TVec): void {
+    this.pose = "idle";
     this.face(heading);
   }
 }

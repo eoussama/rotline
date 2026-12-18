@@ -1,11 +1,20 @@
-import type { TMapLayout } from "./layout";
+import type { TPlacedStation } from "../../src/core/stations";
 
 
 
 /**
- * The first test room: a walled arena with six spawn corridors, pillars and low walls.
- * `#` wall, `.` floor, `P` player spawn, `S` enemy spawn. Guns and the upgrade bench hang on
- * the top wall, melee weapons and the rifle on the bottom one.
+ * A map as rows of text (see `parseMap`), and the stations on its walls.
+ */
+interface TMapLayout {
+  readonly rows: readonly string[];
+  readonly stations: readonly TPlacedStation[];
+}
+
+/**
+ * The first test room, kept as a fixture for pathing and station tests: a walled arena with six
+ * spawn corridors, pillars and low walls. `#` wall, `.` floor, `P` player spawn, `S` enemy
+ * spawn. Guns and the upgrade bench hang on the top wall, melee weapons and the rifle on the
+ * bottom one.
  */
 export const TEST_ROOM: TMapLayout = {
   rows: [

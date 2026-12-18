@@ -5,6 +5,7 @@ import type { TVec } from "../core/vec";
 import { isDefined } from "@eoussama/core";
 import { Actor, Canvas, vec } from "excalibur";
 
+import { depthAt } from "../art/depth";
 import { Resources } from "../resources";
 
 
@@ -21,9 +22,9 @@ const HEIGHT = 34;
 const QUALITY = 4;
 
 /**
- * Plaques sit on the walls: above the map (z 0), below characters (z 1 and up).
+ * Plaques draw just in front of the wall they hang on, so it never covers them.
  */
-const DEPTH = 0.5;
+const IN_FRONT = 0.0001;
 
 /**
  * The plaque's colors.
@@ -94,9 +95,10 @@ export class StationView extends Actor {
    *
    * @param station The station
    * @param position Where it hangs: its wall tile's center
+   * @param wallFront How far down the map the front of its wall reaches, in world units
    */
-  constructor(station: TStation, position: TVec) {
-    super({ pos: vec(position.x, position.y), z: DEPTH });
+  constructor(station: TStation, position: TVec, wallFront: number) {
+    super({ pos: vec(position.x, position.y), z: depthAt(wallFront) + IN_FRONT });
     this.#station = station;
     this.#canvas = new Canvas({ width: WIDTH, height: HEIGHT, quality: QUALITY, cache: true, draw: context => this.#paint(context) });
     this.graphics.use(this.#canvas);

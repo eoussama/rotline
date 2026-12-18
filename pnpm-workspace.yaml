@@ -3,6 +3,10 @@ trustPolicy: no-downgrade
 shellEmulator: true
 
 overrides:
+  # The Tiled plugin lists jsdom as optional, only to read Tiled's XML maps outside a browser.
+  # The game loads JSON maps in the browser, so skip it and its ~36 packages.
+  "jsdom:optional": "-"
+
   # katex is reached only through the markdown linting in @eoussama/dx, and its line resolves
   # to a release with a known advisory (GHSA-238p-pmpm-9mq7). Remove this once dx pulls 0.18.2 or later.
   katex: 0.18.2

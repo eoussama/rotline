@@ -6,8 +6,8 @@ import { isSolid, parseMap, tileCenter } from "../src/core/grid";
 import { activeGun, createLoadout, refillGun, takeGun, tierOf, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { inSwing } from "../src/core/melee";
 import { nearestStation, stationOffer, useStation } from "../src/core/stations";
-import { TEST_ROOM } from "../src/maps/test-room";
 import { SETTINGS } from "../src/settings";
+import { TEST_ROOM } from "./fixtures/test-room";
 
 
 

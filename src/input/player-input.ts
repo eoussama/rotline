@@ -32,6 +32,8 @@ export interface TFrameInput {
   /** Aim direction as a unit vector, or zero to face the way the player moves */
   readonly aim: TVec;
   readonly fire: boolean;
+  /** Whether use (interact) is held, for things used by holding, such as rebuilding a window */
+  readonly using: boolean;
   /** The buttons pressed this frame */
   readonly pressed: ReadonlySet<TAction>;
   /** An upgrade picked by its number key this frame, counted from 0, or `null` */
@@ -213,6 +215,7 @@ export class PlayerInput {
 
     const shared = {
       pressed,
+      using: keyboard.isHeld(Keys.E) || (pad.isConnected && pad.isButtonHeld(Buttons.Face1)),
       pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
       navigate: (keyPressed(Keys.Down, Keys.Right) || padNext ? 1 : 0) - (keyPressed(Keys.Up, Keys.Left) || padBack ? 1 : 0),
       zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)

@@ -3,8 +3,8 @@ import type { Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { TCharacterSkin } from "../art/skin";
 import type { TFlowField } from "../core/flow-field";
-import type { TGrid, TTile } from "../core/grid";
 import type { TVec } from "../core/vec";
+import type { Level } from "./level";
 
 
 import { Zombie } from "../actors/characters/zombie";
@@ -12,6 +12,7 @@ import { keepAway, resolveCircle } from "../core/collision";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
 import { tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
+import { boardedWindowAhead } from "../core/level";
 import { SpatialHash } from "../core/spatial-hash";
 import { distance, normalize } from "../core/vec";
 import { SETTINGS } from "../settings";
@@ -51,11 +52,12 @@ export type TKillListener = (position: TVec) => void;
  * flow field, keeps them from stacking up and lets them attack.
  */
 export class Horde {
-  readonly #grid: TGrid;
-  readonly #spawns: readonly TTile[];
+  readonly #level: Level;
   readonly #zombies: ActorPool<Zombie>;
   readonly #hash = new SpatialHash<Zombie>(SETTINGS.tileSize);
   #field: TNullable<TFlowField> = null;
+  /** The level version the field was built for */
+  #fieldVersion = -1;
   readonly #skins: TNonEmptyArray<TCharacterSkin>;
   readonly #onKill: TKillListener;
 
@@ -63,14 +65,12 @@ export class Horde {
    * Creates the horde.
    *
    * @param scene The scene zombies are added to
-   * @param grid The map grid
-   * @param spawns The tiles zombies appear on
+   * @param level The level, whose grids route and stop zombies and whose spawns they come from
    * @param skins How zombies are drawn; each zombie wears one, for variety
    * @param onKill Called when a zombie dies
    */
-  constructor(scene: Scene, grid: TGrid, spawns: readonly TTile[], skins: TNonEmptyArray<TCharacterSkin>, onKill: TKillListener) {
-    this.#grid = grid;
-    this.#spawns = spawns;
+  constructor(scene: Scene, level: Level, skins: TNonEmptyArray<TCharacterSkin>, onKill: TKillListener) {
+    this.#level = level;
     this.#skins = skins;
     this.#onKill = onKill;
     this.#zombies = new ActorPool<Zombie>(scene, () => this.#createZombie());
@@ -198,10 +198,13 @@ export class Horde {
    * @param seconds The frame time
    */
   update(player: Player, seconds: number): void {
-    const playerTile = tileAt(this.#grid, player.pos);
+    const path = this.#level.grid("path");
+    const playerTile = tileAt(path, player.pos);
 
-    if (!this.#field || this.#field.target.x !== playerTile.x || this.#field.target.y !== playerTile.y) {
-      this.#field = computeFlowField(this.#grid, playerTile);
+    // Routes change when the player moves to another tile, or a door opens.
+    if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== playerTile.x || this.#field.target.y !== playerTile.y) {
+      this.#field = computeFlowField(path, playerTile);
+      this.#fieldVersion = this.#level.version;
     }
 
     this.#rebuildHash();
@@ -224,19 +227,20 @@ export class Horde {
   }
 
   /**
-   * Spawns a zombie at a random spawn tile.
+   * Spawns a zombie at a random active spawn tile.
    *
    * @param health Its health, in pistol hits
    * @param speedFactor Multiplies its walking speed
    */
   spawn(health: number, speedFactor: number): void {
-    const tile = this.#spawns[Math.floor(Math.random() * this.#spawns.length)];
+    const spawns = this.#level.spawns;
+    const tile = spawns[Math.floor(Math.random() * spawns.length)];
 
     if (!tile) {
       return;
     }
 
-    const center = tileCenter(this.#grid, tile);
+    const center = tileCenter(this.#level.grid("path"), tile);
     const jitter = SETTINGS.tileSize * 0.25;
 
     this.#zombies.acquire().revive(
@@ -258,7 +262,8 @@ export class Horde {
   }
 
   /**
-   * Walks a zombie toward the player, pushed apart from its neighbors and out of walls.
+   * Walks a zombie toward the player, pushed apart from its neighbors and out of walls. A zombie
+   * whose path leads into a boarded window stops there and tears the boards off one by one.
    *
    * @param zombie The zombie
    * @param target The player's position
@@ -267,10 +272,28 @@ export class Horde {
    */
   #move(zombie: Zombie, target: TVec, field: TFlowField, seconds: number): void {
     const position = zombie.pos;
-    const tile = tileAt(this.#grid, position);
-    const heading = flowDistance(this.#grid, field, tile) <= DIRECT_CHASE_TILES
+    const path = this.#level.grid("path");
+    const tile = tileAt(path, position);
+    const route = flowDirection(path, field, tile);
+    const window = boardedWindowAhead(this.#level.data, this.#level.state, tile, route);
+
+    if (window) {
+      zombie.tearing += seconds;
+      zombie.tear(route);
+
+      if (zombie.tearing >= SETTINGS.windows.tearSeconds) {
+        zombie.tearing = 0;
+        this.#level.changeBoards(window, -1);
+      }
+
+      return;
+    }
+
+    zombie.tearing = 0;
+
+    const heading = flowDistance(path, field, tile) <= DIRECT_CHASE_TILES
       ? normalize({ x: target.x - position.x, y: target.y - position.y })
-      : flowDirection(this.#grid, field, tile);
+      : route;
     const radius = SETTINGS.zombie.radius;
     let pushX = 0;
     let pushY = 0;
@@ -305,7 +328,7 @@ export class Horde {
       x: position.x + heading.x * step + pushX,
       y: position.y + heading.y * step + pushY,
     };
-    const next = resolveCircle(this.#grid, keepAway(moved, target, radius + SETTINGS.player.radius), radius);
+    const next = resolveCircle(this.#level.grid("zombie"), keepAway(moved, target, radius + SETTINGS.player.radius), radius);
 
     zombie.pos.setTo(next.x, next.y);
     zombie.walk(heading);

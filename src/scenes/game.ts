@@ -2,12 +2,14 @@ import type { TNullable } from "@eoussama/core";
 import type { Engine } from "excalibur";
 import type { TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
-import type { TParsedMap } from "../core/grid";
+import type { TWindow } from "../core/level";
 import type { TRoundState } from "../core/rounds";
 import type { TScore } from "../core/scoring";
 import type { TStation } from "../core/stations";
+import type { TTiledMap } from "../core/tiled";
 import type { TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
+import type { TBarricadeInReach } from "../systems/barricades";
 import type { TStationInReach } from "../systems/stations";
 import type { TBanner, TPicker } from "../ui/hud";
 
@@ -15,27 +17,30 @@ import { invariant, isDefined } from "@eoussama/core";
 import { BoundingBox, Scene } from "excalibur";
 
 import { Player } from "../actors/characters/player";
-import { MapView } from "../actors/map-view";
 import { tierName } from "../art/tiers";
+import { showTiledMap, tilesetsOf } from "../art/tiled-map";
 import { createSurvivorSkin, zombieSkins } from "../art/wardrobe";
 import { GUNS, UPGRADES } from "../content/weapons";
 import { isLow } from "../core/ammo";
 import { rollDrops } from "../core/drops";
-import { parseMap } from "../core/grid";
+import { inWindow } from "../core/level";
 import { tierOf } from "../core/loadout";
 import { seededRandom } from "../core/random";
 import { createRounds, roundPlan, stepRounds } from "../core/rounds";
-import { createScore, multiplier, scoreKill, scoreRound, tickScore } from "../core/scoring";
+import { createScore, multiplier, scoreBoard, scoreKill, scoreRound, tickScore } from "../core/scoring";
 import { useStation } from "../core/stations";
+import { parseTiledMap } from "../core/tiled";
 import { length } from "../core/vec";
 import { DEBUG } from "../debug";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
-import { TEST_ROOM } from "../maps/test-room";
+import { Maps } from "../resources";
 import { SETTINGS } from "../settings";
 import { Arsenal } from "../systems/arsenal";
+import { Barricades } from "../systems/barricades";
 import { Bullets } from "../systems/bullets";
 import { Horde } from "../systems/horde";
+import { Level } from "../systems/level";
 import { Pickups } from "../systems/pickups";
 import { Stations } from "../systems/stations";
 import { clock, Hud, points } from "../ui/hud";
@@ -73,6 +78,11 @@ const ENDLESS_STEP = 25;
 const ENDLESS_BATCH_DIVISOR = 20;
 
 /**
+ * Something the player can use where they stand: a station, a door or a window.
+ */
+type TInReach = ({ readonly kind: "station" } & TStationInReach) | TBarricadeInReach;
+
+/**
  * Everything one run tracks, from the first round to death. Restarting replaces it whole.
  */
 interface TRun {
@@ -86,6 +96,8 @@ interface TRun {
   choices: TUpgradeId[];
   /** The choice a gamepad or the arrow keys would pick */
   highlighted: number;
+  /** Seconds spent nailing the next board onto a window */
+  rebuilding: number;
   /** The endless testing mode's zombie count, or `null` to play rounds */
   endlessTarget: TNullable<number>;
   endlessTimer: number;
@@ -107,17 +119,20 @@ function createRun(): TRun {
     coins: DEBUG.rich ? SETTINGS.rich.coins : 0,
     choices: [],
     highlighted: 0,
+    rebuilding: 0,
     endlessTarget: DEBUG.zombies,
     endlessTimer: 0,
   };
 }
 
 /**
- * The playable scene: one room, the player, rounds of zombies, pickups, wall stations and the HUD.
+ * The playable scene: the town map, the player, rounds of zombies, pickups, wall stations, doors
+ * and windows, and the HUD.
  */
 export class GameScene extends Scene {
-  readonly #map: TParsedMap = parseMap(TEST_ROOM.rows, SETTINGS.tileSize);
   readonly #random = seededRandom(Date.now());
+  #level!: Level;
+  #barricades!: Barricades;
   #player!: Player;
   #horde!: Horde;
   #bullets!: Bullets;
@@ -128,7 +143,7 @@ export class GameScene extends Scene {
   #hud!: Hud;
   #phase: TPhase = "playing";
   #run: TRun = createRun();
-  #inReach: TNullable<TStationInReach> = null;
+  #inReach: TNullable<TInReach> = null;
   #fps = 60;
   /** Presses from the HUD's buttons, collected until the next frame */
   readonly #hudPressed = new Set<TAction>();
@@ -155,24 +170,28 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Builds the room, the player, the systems, input and HUD.
+   * Builds the map, the player, the systems, input and HUD. Runs after the loader, so the map is loaded.
    *
    * @param engine The engine object
    */
   override onInitialize(engine: Engine): void {
-    const { grid, playerSpawn, enemySpawns } = this.#map;
     const container = document.getElementById("ui");
 
     invariant(container, "The page has no #ui element for the HUD");
 
-    this.add(new MapView(grid, enemySpawns));
-    this.#stations = new Stations(this, grid, TEST_ROOM.stations);
+    this.#level = new Level(parseTiledMap(Maps.town.map as TTiledMap, SETTINGS.tileSize, tilesetsOf(Maps.town)));
+
+    const { grid, playerSpawn } = this.#level.data;
+
+    showTiledMap(this, Maps.town, SETTINGS.tileSize);
+    this.#barricades = new Barricades(this, this.#level, Maps.town);
+    this.#stations = new Stations(this, this.#level.data);
     this.#player = new Player(createSurvivorSkin());
     this.add(this.#player);
     this.#player.reset(grid, playerSpawn);
 
-    this.#horde = new Horde(this, grid, enemySpawns, zombieSkins(), position => this.#onKill(position));
-    this.#bullets = new Bullets(this, grid);
+    this.#horde = new Horde(this, this.#level, zombieSkins(), position => this.#onKill(position));
+    this.#bullets = new Bullets(this, this.#level);
     this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random);
     this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
     this.#hud = new Hud(
@@ -254,7 +273,7 @@ export class GameScene extends Scene {
           this.#setPhase(engine, "paused");
         }
         else {
-          this.#simulate(engine, input, pressed, seconds);
+          this.#simulate(engine, { ...input, using: input.using || this.#hud.promptHeld }, pressed, seconds);
         }
         break;
 
@@ -287,10 +306,8 @@ export class GameScene extends Scene {
    * @param seconds The frame time
    */
   #simulate(engine: Engine, input: TFrameInput, pressed: ReadonlySet<TAction>, seconds: number): void {
-    const { grid } = this.#map;
-
     this.#run.seconds += seconds;
-    this.#player.step(grid, input.move, input.aim, seconds);
+    this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds);
 
     if (length(input.aim) > 0) {
       this.#run.aim = input.aim;
@@ -310,15 +327,68 @@ export class GameScene extends Scene {
     this.#bullets.update(this.#horde, seconds);
     this.#pickups.update(this.#player.pos, seconds);
     this.#run.score = tickScore(this.#run.score, seconds, SETTINGS.scoring);
-    this.#inReach = this.#stations.update(this.#arsenal.loadout, this.#run.score.score, this.#run.coins, this.#player.pos);
-
-    if (pressed.has("interact") && isDefined(this.#inReach)) {
-      this.#use(engine, this.#inReach.placed.station);
-    }
+    this.#interact(engine, pressed.has("interact"), input.using, seconds);
+    this.#barricades.update();
 
     if (this.#player.dead) {
       this.#setPhase(engine, "over");
     }
+  }
+
+  /**
+   * Finds what the player can use where they stand, and uses it: stations and doors with a press,
+   * windows by holding, a board at a time.
+   *
+   * @param engine The engine object
+   * @param pressed Whether use was pressed this frame
+   * @param held Whether use is held
+   * @param seconds The frame time
+   */
+  #interact(engine: Engine, pressed: boolean, held: boolean, seconds: number): void {
+    const { score, coins } = this.#run;
+    const station = this.#stations.update(this.#arsenal.loadout, score.score, coins, this.#player.pos);
+    const barricade = this.#barricades.nearest(this.#player.pos, coins, SETTINGS.stations.range, window => this.#occupied(window));
+    const inReach: TNullable<TInReach> = isDefined(station) && (!isDefined(barricade) || station.distance <= barricade.distance)
+      ? { kind: "station", ...station }
+      : barricade;
+
+    this.#inReach = inReach;
+
+    if (inReach?.kind === "window" && held && !isDefined(inReach.offer.blocked)) {
+      this.#run.rebuilding += seconds;
+
+      if (this.#run.rebuilding >= SETTINGS.windows.rebuildSeconds) {
+        this.#run.rebuilding = 0;
+        this.#level.changeBoards(inReach.window, 1);
+        this.#run.score = scoreBoard(this.#run.score, SETTINGS.scoring);
+      }
+
+      return;
+    }
+
+    this.#run.rebuilding = 0;
+
+    if (!pressed || !isDefined(inReach)) {
+      return;
+    }
+
+    if (inReach.kind === "station") {
+      this.#use(engine, inReach.placed.station);
+    }
+    else if (inReach.kind === "door" && !isDefined(inReach.offer.blocked)) {
+      this.#run.coins -= inReach.door.cost;
+      this.#level.open(inReach.door);
+    }
+  }
+
+  /**
+   * Checks whether a zombie is climbing through a window's gap.
+   *
+   * @param window The window
+   * @returns Whether one is in it
+   */
+  #occupied(window: TWindow): boolean {
+    return this.#horde.zombies.some(zombie => inWindow(this.#level.data.grid, window, zombie.pos, SETTINGS.zombie.radius));
   }
 
   /**
@@ -545,8 +615,10 @@ export class GameScene extends Scene {
    * @param engine The engine object
    */
   #restart(engine: Engine): void {
-    const { grid, playerSpawn } = this.#map;
+    const { grid, playerSpawn } = this.#level.data;
 
+    this.#level.reset();
+    this.#barricades.update();
     this.#horde.reset();
     this.#bullets.reset();
     this.#pickups.reset();
