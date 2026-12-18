@@ -41,22 +41,26 @@ Survive rounds of zombies in a walled-off town. Each round brings more of them, 
 - **The town:** you start at the central crossing. Barricades close off the four roads and the four container lots around it; pay to open them and the town grows, but zombies then come from those parts too.
 - **Windows:** zombies climb in through boarded gaps in the walls, stopping to tear the boards off first. They climb over the window's low sill, which stops you: only doors open new ground. Stand at a broken window and hold Use to nail boards back on, for a few points each (up to 100 points a round); you can't while a zombie is climbing through.
 
-- **Score:** points for every kill, a combo multiplier that grows with quick kills and resets when you stop, a bonus for clearing a round, and points for every second alive.
-- **Coins:** every kill drops coins; walk near them to collect. Spend them at the stations on the walls.
+- **Zombies:** walkers from the start; then runners (fast and fragile, round 3), crawlers (low to the ground and hard to hit, round 4), bloaters (they burst when killed and leave acid that burns, round 5) and brutes (armored in front, and they charge in a straight line after a red warning, round 7).
+- **Special rounds:** every 5th round is a hound round, a fast pack of dogs; clearing it refills all your ammo. Every 10th round brings the Hulk, a boss with a health bar that charges and slams the ground, with a red warning before each move.
+- **Score:** points for every kill (more for tougher zombies), a combo multiplier that grows with quick kills and resets when you stop, a bonus for clearing a round, and points for every second alive.
+- **Coins:** every kill drops coins worth points; walk near them to collect.
+- **Spending:** your score is also your money. Spend it on weapons, ammo, upgrades and doors; stations open once you've earned enough this run, and stay open after you spend.
 - **Weapons:** you start with a pistol and a knife, and carry up to two guns and one melee weapon. Each gun has its own ammo.
-- **Wall stations:** each sells a gun or a melee weapon, and opens once your score this run reaches the number on it. Buying a gun with both slots full replaces the one in hand. At a gun you already carry, the same station refills its ammo.
+- **Wall stations:** each sells a gun or a melee weapon, and opens once you've earned the points shown on it this run. Buying a gun with both slots full replaces the one in hand. At a gun you already carry, the same station refills its ammo.
 - **Upgrade bench:** pay to upgrade the gun in hand, then pick one of three upgrades, such as more damage, a faster trigger or bullets that pass through zombies. Each gun takes four upgrades, and each one changes its color: bronze, silver, gold, then rot green.
 - **Ammo:** kills sometimes drop a magazine for the gun in hand, and always do while that gun carries less than a magazine.
 
 ### Testing switches
 
-Add these to the page address to test the game, such as `?zombies=200&invincible&rich`:
+Add these to the page address to test the game, such as `?zombies=200&invincible&rich` or `?round=10`:
 
-| Switch       | Effect                                                         |
-| ------------ | -------------------------------------------------------------- |
-| `zombies=N`  | Endless mode: no rounds, `N` zombies kept alive                |
-| `invincible` | The player takes no damage                                     |
-| `rich`       | Start with 50,000 coins and enough score to open every station |
+| Switch       | Effect                                                                     |
+| ------------ | -------------------------------------------------------------------------- |
+| `zombies=N`  | Endless mode: no rounds, `N` zombies of every regular kind kept alive      |
+| `invincible` | The player takes no damage                                                 |
+| `rich`       | Start with 50,000 points: enough to open every station and buy everything  |
+| `round=N`    | Start at round `N`, such as 5 for the first hound round or 10 for the boss |
 
 In endless mode, the `+` and `-` keys add or remove 25 zombies.
 
