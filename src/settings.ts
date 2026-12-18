@@ -125,6 +125,44 @@ export const SETTINGS = {
     magnetSpeed: 420,
     collectRadius: 14,
   },
+  /** Screen shake, hit-stop, damage numbers and blood */
+  feel: {
+    /** The camera's farthest shake at full trauma, in world units */
+    maxShake: 12,
+    /** How fast shake wanders */
+    shakeFrequency: 28,
+    /** Trauma drained per second */
+    traumaDecay: 1.8,
+    /** A shot's kick per point of damage it deals, and the most one shot kicks */
+    shotTrauma: 0.2,
+    maxShotTrauma: 0.4,
+    /** Trauma the player's wounds add per point of damage */
+    hurtTrauma: 0.035,
+    /** Trauma explosions and big moments add */
+    trauma: { blast: 0.8, slam: 0.85, bigKill: 0.55, bossKill: 1 },
+    /** Seconds of hit-stop for big moments */
+    hold: { blast: 0.05, bigKill: 0.06, bossKill: 0.35 },
+    /** How fast the world runs during a hit-stop */
+    holdSlow: 0.05,
+    /** What a pistol hit shows as in damage numbers */
+    damageScale: 10,
+    /** Seconds a damage number floats */
+    numberSeconds: 0.7,
+    /** Seconds after a hit that the next adds to its number */
+    stackWindow: 0.3,
+    maxNumbers: 48,
+    /** Blood decals on the ground, oldest replaced first, and the seconds each lasts */
+    maxDecals: 160,
+    decalLife: 30,
+    /** Seconds a combo call stays on screen */
+    callSeconds: 1.6,
+  },
+  audio: {
+    /** Seconds the music takes to crossfade between moods */
+    fadeSeconds: 2.5,
+    /** Seconds between groans from the horde, at random up to twice this */
+    groanEvery: 4,
+  },
   aimAssist: {
     /** The widest correction, in radians, for touch aiming */
     angle: 0.22,
