@@ -1,8 +1,11 @@
 import { defineConfig } from "vitest/config";
 
+import { serviceWorker } from "./config/service-worker";
+
 
 
 export default defineConfig({
+  plugins: [serviceWorker()],
   // Relative asset URLs, so the build works from any path, such as a GitHub Pages project site.
   base: "./",
   build: {

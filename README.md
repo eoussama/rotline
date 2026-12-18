@@ -1,3 +1,7 @@
+<p align="center">
+  <img width="100" src="./public/icon.svg" alt="Rotline logo">
+</p>
+
 <h1 align="center">Rotline</h1>
 <p align="center">Top-down zombie survival in the browser.</p>
 
