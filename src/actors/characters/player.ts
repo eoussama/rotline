@@ -1,4 +1,5 @@
 import type { SurvivorSkin, TGear } from "../../art/survivor-skin";
+import type { TGunId } from "../../content/weapons";
 import type { TGrid, TTile } from "../../core/grid";
 import type { THealth } from "../../core/health";
 import type { TVec } from "../../core/vec";
@@ -28,6 +29,8 @@ export class Player extends Character {
   #health: THealth = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
   #flash = 0;
   #swing = 0;
+  /** Seconds left reeling from a hard hit */
+  #reel = 0;
   #gear: Omit<TGear, "swinging"> = { gun: "pistol", tier: 0, melee: "knife" };
   /** Multiplies walking speed, such as with a perk */
   #speedFactor = 1;
@@ -42,6 +45,18 @@ export class Player extends Character {
     super(skin);
     this.#skin = skin;
     this.#onHurt = onHurt;
+  }
+
+  /**
+   * Where the gun in hand's barrel ends, the way the player faces.
+   *
+   * @param gun The gun
+   * @returns The barrel's tip, in the world
+   */
+  muzzle(gun: TGunId): TVec {
+    const offset = this.#skin.muzzle(gun, this.facing);
+
+    return { x: this.pos.x + offset.x, y: this.pos.y + offset.y };
   }
 
   /**
@@ -130,6 +145,7 @@ export class Player extends Character {
     this.#speedFactor = 1;
     this.#flash = 0;
     this.#swing = 0;
+    this.#reel = 0;
     this.#showGear();
     this.facing = { x: 0, y: 1 };
     this.pose = "idle";
@@ -145,11 +161,19 @@ export class Player extends Character {
    * @param seconds The frame time
    */
   step(grid: TGrid, move: TVec, aim: TVec, seconds: number): void {
+    if (this.dead) {
+      this.pose = "death";
+      this.graphics.opacity = 1;
+
+      return;
+    }
+
     const next = add(this.pos, scale(move, SETTINGS.player.speed * this.#speedFactor * seconds));
     const resolved = resolveCircle(grid, next, SETTINGS.player.radius);
 
+    this.#reel = Math.max(0, this.#reel - seconds);
     this.pos.setTo(resolved.x, resolved.y);
-    this.pose = move.x === 0 && move.y === 0 ? "idle" : "move";
+    this.pose = this.#reel > 0 ? "hit" : move.x === 0 && move.y === 0 ? "idle" : "move";
     // Facing holds still mid-swing, so turning doesn't restart the swing in a new direction.
     if (!this.swinging) {
       this.face(aim.x === 0 && aim.y === 0 ? move : aim);
@@ -168,11 +192,18 @@ export class Player extends Character {
    * @param amount The damage
    */
   hurt(amount: number): void {
-    if (!DEBUG.invincible) {
-      this.#health = damage(this.#health, amount);
+    // Under the testing switch, nothing touches the player: no wound, flinch, flash or shake.
+    if (DEBUG.invincible) {
+      return;
     }
 
+    this.#health = damage(this.#health, amount);
     this.#flash = HURT_FLASH;
+
+    if (amount >= SETTINGS.player.reelDamage && !this.swinging) {
+      this.#reel = SETTINGS.player.reelSeconds;
+    }
+
     this.#onHurt(amount);
   }
 }

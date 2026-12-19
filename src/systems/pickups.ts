@@ -3,6 +3,7 @@ import type { TDrop, TDropKind } from "../core/drops";
 import type { TVec } from "../core/vec";
 
 import { Pickup } from "../actors/pickup";
+import { launch, stepDebris } from "../core/debris";
 import { magnetStep } from "../core/drops";
 import { distance } from "../core/vec";
 import { SETTINGS } from "../settings";
@@ -49,7 +50,11 @@ export class Pickups {
       const angle = index * 2.4 + Math.random();
       const spread = index === 0 ? 0 : SCATTER;
 
-      this.#pickups.acquire().drop(item.kind, item.amount, { x: position.x + Math.cos(angle) * spread, y: position.y + Math.sin(angle) * spread }, SETTINGS.drops.life);
+      const from = { x: position.x + Math.cos(angle) * spread * 0.3, y: position.y + Math.sin(angle) * spread * 0.3 };
+      // Each pops out of the kill, arcs, bounces and settles before the magnet can take it.
+      const hop = launch(from.x, from.y, angle, 30 + Math.random() * 50, 140 + Math.random() * 80, 0, 10);
+
+      this.#pickups.acquire().drop(item.kind, item.amount, from, SETTINGS.drops.life, hop);
     });
   }
 
@@ -71,6 +76,16 @@ export class Pickups {
 
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
+
+      if (!pickup.hop.resting) {
+        stepDebris(pickup.hop, seconds, SETTINGS.fx.pickupHop);
+        pickup.pos.setTo(pickup.hop.x, pickup.hop.y);
+        pickup.graphics.offset.y = -pickup.hop.height;
+
+        return true;
+      }
+
+      pickup.graphics.offset.y = 0;
 
       const position = magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds);
 

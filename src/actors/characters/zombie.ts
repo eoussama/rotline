@@ -1,5 +1,6 @@
 import type { TCharacterSkin } from "../../art/skin";
 import type { TZombieKind } from "../../content/zombies";
+import type { TPush } from "../../core/knockback";
 import type { TPowerState } from "../../core/powers";
 import type { TVec } from "../../core/vec";
 
@@ -24,6 +25,10 @@ export class Zombie extends Character {
   tearing = 0;
   /** Its charge and slam, for the kinds that have them */
   powers: TPowerState = createPowers(0);
+  /** How fast a hit is shoving it, fading */
+  readonly push: TPush = { x: 0, y: 0 };
+  /** Seconds left reeling from a hit */
+  flinch = 0;
 
   /**
    * Creates a zombie.
@@ -51,6 +56,9 @@ export class Zombie extends Character {
     this.attackCooldown = SETTINGS.zombie.windUp;
     this.tearing = 0;
     this.powers = createPowers(SETTINGS.powers.firstCooldown);
+    this.push.x = 0;
+    this.push.y = 0;
+    this.flinch = 0;
     this.pose = "move";
   }
 
@@ -60,7 +68,17 @@ export class Zombie extends Character {
    * @param heading The direction it walks
    */
   walk(heading: TVec): void {
-    this.pose = "move";
+    this.pose = this.flinch > 0 ? "hit" : "move";
+    this.face(heading);
+  }
+
+  /**
+   * Swings at the player while touching them.
+   *
+   * @param heading The way to the player
+   */
+  strike(heading: TVec): void {
+    this.pose = "attack";
     this.face(heading);
   }
 

@@ -1,7 +1,6 @@
-import type { Color } from "excalibur";
 import type { TVec } from "../core/vec";
 
-import { Actor, Rectangle } from "excalibur";
+import { Actor, Color } from "excalibur";
 
 
 
@@ -15,12 +14,14 @@ export interface TShot {
   readonly life: number;
   /** Extra zombies it passes through */
   readonly pierce: number;
+  /** How hard it shoves a zombie of mass 1 */
+  readonly knockback: number;
   readonly color: Color;
 }
 
 /**
- * A bullet in flight. The bullet system moves it and checks hits; the actor holds its state
- * and draws it.
+ * A bullet in flight. The bullet system moves it and checks hits; the actor holds its state,
+ * and the effects layer draws its streak.
  */
 export class Bullet extends Actor {
   direction: TVec = { x: 1, y: 0 };
@@ -30,15 +31,17 @@ export class Bullet extends Actor {
   pierce = 0;
   /** What it has already hit, so a piercing bullet doesn't hit the same zombie twice */
   readonly hits = new Set<unknown>();
-
-  readonly #trail = new Rectangle({ width: 10, height: 3 });
+  /** Where it was fired from, for its trail */
+  readonly origin = { x: 0, y: 0 };
+  knockback = 0;
+  /** Its streak's color, by the gun's tier */
+  streak: Color = Color.White;
 
   /**
    * Creates a bullet.
    */
   constructor() {
     super({ z: 8 });
-    this.graphics.use(this.#trail);
   }
 
   /**
@@ -55,8 +58,10 @@ export class Bullet extends Actor {
     this.speed = shot.speed;
     this.life = shot.life;
     this.pierce = shot.pierce;
+    this.knockback = shot.knockback;
+    this.streak = shot.color;
+    this.origin.x = position.x;
+    this.origin.y = position.y;
     this.hits.clear();
-    this.#trail.color = shot.color;
-    this.rotation = Math.atan2(direction.y, direction.x);
   }
 }

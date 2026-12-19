@@ -19,11 +19,21 @@ import { ActorPool } from "./actor-pool";
 const MAX_STEP = 6;
 
 /**
+ * What the bullet system reports as bullets fly.
+ */
+export interface TBulletListeners {
+  /** A bullet struck a wall: where, a little inside it, and the way it flew */
+  readonly wall: (position: TVec, direction: TVec) => void;
+  /** A bullet stopped, for any reason: where it was fired from and where it ended */
+  readonly ended: (origin: TVec, end: TVec) => void;
+}
+
+/**
  * Fires, moves and recycles bullets, and applies their hits to the horde.
  */
 export class Bullets {
   readonly #level: Level;
-  readonly #onWall: (position: TVec) => void;
+  readonly #on: TBulletListeners;
   readonly #bullets: ActorPool<Bullet>;
 
   /**
@@ -31,11 +41,11 @@ export class Bullets {
    *
    * @param scene The scene bullets are added to
    * @param level The level, whose walls and closed doors stop bullets
-   * @param onWall Called where a bullet hits something solid, such as an explosive barrel
+   * @param on What to call as bullets strike walls and stop
    */
-  constructor(scene: Scene, level: Level, onWall: (position: TVec) => void = () => {}) {
+  constructor(scene: Scene, level: Level, on: TBulletListeners) {
     this.#level = level;
-    this.#onWall = onWall;
+    this.#on = on;
     this.#bullets = new ActorPool<Bullet>(scene, () => new Bullet());
   }
 
@@ -65,7 +75,24 @@ export class Bullets {
    * @param seconds The frame time
    */
   update(horde: Horde, seconds: number): void {
-    this.#bullets.sweep(bullet => this.#fly(bullet, horde, seconds));
+    this.#bullets.sweep((bullet) => {
+      const flying = this.#fly(bullet, horde, seconds);
+
+      if (!flying) {
+        this.#on.ended(bullet.origin, bullet.pos);
+      }
+
+      return flying;
+    });
+  }
+
+  /**
+   * The bullets in flight.
+   *
+   * @returns The bullets
+   */
+  get flying(): readonly Bullet[] {
+    return this.#bullets.active;
   }
 
   /**
@@ -96,7 +123,7 @@ export class Bullets {
 
     if (result.blocked) {
       // Where it struck, a little past where it stopped, inside the solid tile.
-      this.#onWall({ x: result.position.x + bullet.direction.x * MAX_STEP, y: result.position.y + bullet.direction.y * MAX_STEP });
+      this.#on.wall({ x: result.position.x + bullet.direction.x * MAX_STEP, y: result.position.y + bullet.direction.y * MAX_STEP }, bullet.direction);
 
       return false;
     }
@@ -105,7 +132,7 @@ export class Bullets {
       return true;
     }
 
-    horde.hit(result.hit, bullet.damage, bullet.direction);
+    horde.hit(result.hit, bullet.damage, bullet.direction, bullet.knockback);
     bullet.hits.add(result.hit);
 
     return bullet.pierce-- > 0;

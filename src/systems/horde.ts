@@ -16,6 +16,7 @@ import { keepAway, resolveCircle } from "../core/collision";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
 import { tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
+import { addPush, shove, stepPush } from "../core/knockback";
 import { boardedWindowAhead } from "../core/level";
 import { endCharge, stepPowers } from "../core/powers";
 import { pickOne } from "../core/random";
@@ -60,8 +61,8 @@ const STALLED = 0.5;
  * What the horde reports as it fights.
  */
 export interface THordeListeners {
-  /** A zombie took damage: how much it lost, and whether it died */
-  readonly hit: (zombie: Zombie, dealt: number, killed: boolean) => void;
+  /** A zombie took damage: how much it lost, whether it died, and the way the hit went */
+  readonly hit: (zombie: Zombie, dealt: number, killed: boolean, travel: TNullable<TVec>) => void;
   /** A zombie died. It's already gone from the horde, but its state is intact */
   readonly kill: (zombie: Zombie) => void;
   /** A boss slammed the ground */
@@ -202,10 +203,11 @@ export class Horde {
    *
    * @param zombie The zombie
    * @param amount The damage
-   * @param travel The way the hit travels, for armor, or `null` to ignore armor
+   * @param travel The way the hit travels, for armor and knockback, or `null` to ignore both
+   * @param knockback How hard the hit shoves a zombie of mass 1
    * @returns Whether the zombie died
    */
-  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null): boolean {
+  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null, knockback = 0): boolean {
     if (zombie.health <= 0) {
       return false;
     }
@@ -219,9 +221,11 @@ export class Horde {
 
     const killed = zombie.health <= 0;
 
-    this.#on.hit(zombie, before - zombie.health, killed);
+    this.#on.hit(zombie, before - zombie.health, killed, travel);
 
     if (!killed) {
+      this.#reel(zombie, travel, knockback);
+
       return false;
     }
 
@@ -298,6 +302,9 @@ export class Horde {
     this.#rebuildHash();
 
     for (const zombie of this.#zombies) {
+      zombie.flinch = Math.max(0, zombie.flinch - seconds);
+      this.#shove(zombie, seconds);
+
       if (this.#usePowers(zombie, player, seconds)) {
         continue;
       }
@@ -305,6 +312,45 @@ export class Horde {
       this.#move(zombie, player.pos, this.#field, seconds);
       this.#attack(zombie, player, seconds);
     }
+  }
+
+  /**
+   * Shoves a zombie that survived a hit back along the hit's way, harder the lighter it is, and
+   * makes it reel. A zombie mid-charge, or the boss, shrugs both off.
+   *
+   * @param zombie The zombie
+   * @param travel The way the hit travels, or `null`
+   * @param knockback How hard the hit shoves a zombie of mass 1
+   */
+  #reel(zombie: Zombie, travel: TNullable<TVec>, knockback: number): void {
+    if (zombie.powers.phase === "active") {
+      return;
+    }
+
+    if (isDefined(travel) && knockback > 0) {
+      addPush(zombie.push, normalize(travel), shove(knockback, 1, ZOMBIES[zombie.kind].mass), SETTINGS.knockback.most);
+    }
+
+    if (zombie.kind !== "boss") {
+      zombie.flinch = SETTINGS.zombie.flinch;
+    }
+  }
+
+  /**
+   * Moves a shoved zombie along its push, stopped by walls like any step.
+   *
+   * @param zombie The zombie
+   * @param seconds The frame time
+   */
+  #shove(zombie: Zombie, seconds: number): void {
+    if (zombie.push.x === 0 && zombie.push.y === 0) {
+      return;
+    }
+
+    const moved = stepPush(zombie.push, seconds, SETTINGS.knockback.fade);
+    const next = resolveCircle(this.#level.grid("zombie"), { x: zombie.pos.x + moved.x, y: zombie.pos.y + moved.y }, ZOMBIES[zombie.kind].radius);
+
+    zombie.pos.setTo(next.x, next.y);
   }
 
   /**
@@ -456,7 +502,8 @@ export class Horde {
       pushY += (dy / gap) * overlap * SEPARATION;
     });
 
-    const step = zombie.speed * seconds;
+    // A reeling zombie staggers forward slower.
+    const step = zombie.speed * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1);
     const moved = {
       x: position.x + heading.x * step + pushX,
       y: position.y + heading.y * step + pushY,
@@ -484,6 +531,7 @@ export class Horde {
       return;
     }
 
+    zombie.strike(normalize(sub(player.pos, zombie.pos)));
     zombie.attackCooldown -= seconds;
 
     if (zombie.attackCooldown > 0) {

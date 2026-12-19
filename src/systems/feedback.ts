@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { CameraStrategy, Scene } from "excalibur";
+import type { CameraStrategy, Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TSoundId } from "../content/sounds";
 import type { TGunId } from "../content/weapons";
@@ -7,16 +7,16 @@ import type { TMood } from "../core/mix";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
+import type { TExplosion } from "../fx/fx";
+import type { TTracer } from "../fx/gunfire";
 
 import { isDefined } from "@eoussama/core";
 import { vec } from "excalibur";
 
 import { COMBO_CALLS } from "../content/combos";
-import { ZOMBIES } from "../content/zombies";
 import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma } from "../core/feel";
+import { Fx } from "../fx/fx";
 import { SETTINGS } from "../settings";
-import { DamageNumbers } from "./damage-numbers";
-import { Gore } from "./gore";
 import { Mixer } from "./mixer";
 
 
@@ -27,27 +27,23 @@ import { Mixer } from "./mixer";
 export type TImpact = "blast" | "slam" | "bigKill" | "bossKill";
 
 /**
- * How a hit's blood compares to the zombie's size: a hit leaves a spot, a death a pool.
+ * The shake and hit-stop each explosion brings, and whether it booms.
  */
-const HIT_SPLASH = 0.5;
-const KILL_SPLASH = 1.4;
-
-/**
- * The sound each big moment makes, if any.
- */
-const IMPACT_SOUNDS: Readonly<Partial<Record<TImpact, TSoundId>>> = {
-  blast: "explosion",
+const EXPLOSIONS: Readonly<Record<TExplosion, { readonly impact: TImpact; readonly boom: boolean }>> = {
+  barrel: { impact: "blast", boom: true },
+  bloater: { impact: "blast", boom: true },
+  nuke: { impact: "blast", boom: true },
+  slam: { impact: "slam", boom: false },
 };
 
 /**
- * Turns what happens in a fight into what the player hears and feels: sounds, screen shake,
- * hit-stop, damage numbers, blood and combo calls. Each honors the player's preferences.
+ * Turns what happens in a fight into what the player sees, hears and feels: effects, sounds,
+ * screen shake, hit-stop and combo calls. Each honors the player's preferences.
  */
 export class Feedback {
   readonly #random: TRandom;
   readonly #mixer: Mixer;
-  readonly #gore: Gore;
-  readonly #numbers: DamageNumbers;
+  readonly #fx: Fx;
   #preferences: TPreferences;
   #trauma = 0;
   #clock = 0;
@@ -58,15 +54,16 @@ export class Feedback {
   /**
    * Creates the feedback.
    *
-   * @param scene The scene blood and numbers are added to
+   * @param engine The engine, for WebGL effects
+   * @param scene The scene effects are drawn in
    * @param random The random generator
    * @param preferences The player's preferences
+   * @param tracers The bullets in flight, for their streaks
    */
-  constructor(scene: Scene, random: TRandom, preferences: TPreferences) {
+  constructor(engine: Engine, scene: Scene, random: TRandom, preferences: TPreferences, tracers: () => Iterable<TTracer>) {
     this.#random = random;
     this.#mixer = new Mixer(random);
-    this.#gore = new Gore(scene, random);
-    this.#numbers = new DamageNumbers(scene);
+    this.#fx = new Fx(engine, scene, random, tracers);
     this.#preferences = preferences;
     this.usePreferences(preferences);
   }
@@ -79,6 +76,7 @@ export class Feedback {
   usePreferences(preferences: TPreferences): void {
     this.#preferences = preferences;
     this.#mixer.setVolumes(preferences.musicVolume, preferences.effectsVolume);
+    this.#fx.useQuality(preferences.highEffects);
   }
 
   /**
@@ -135,13 +133,16 @@ export class Feedback {
    * A gun fired.
    *
    * @param gun The gun
+   * @param muzzle Where its barrel ends
+   * @param angle The way it fired, in radians
    * @param damage One pellet's damage
    * @param pellets Pellets per shot
    */
-  shot(gun: TGunId, damage: number, pellets: number): void {
+  shot(gun: TGunId, muzzle: TVec, angle: number, damage: number, pellets: number): void {
     const { shotTrauma: perDamage, maxShotTrauma } = SETTINGS.feel;
 
     this.#mixer.play(gun);
+    this.#fx.muzzle(gun, muzzle, angle);
     this.#trauma = kickTrauma(this.#trauma, shotTrauma(damage, pellets, perDamage, maxShotTrauma));
   }
 
@@ -151,19 +152,51 @@ export class Feedback {
    * @param zombie The zombie
    * @param dealt The damage it took
    * @param killed Whether the hit killed it
+   * @param travel The way the hit went, or `null`
    */
-  hit(zombie: Zombie, dealt: number, killed: boolean): void {
-    const radius = ZOMBIES[zombie.kind].radius;
-
-    if (this.#preferences.damageNumbers && dealt > 0) {
-      const body = zombie.bodyCenter;
-
-      this.#numbers.show(zombie, { x: body.x, y: body.y - radius }, dealt, killed);
-    }
+  hit(zombie: Zombie, dealt: number, killed: boolean, travel: TVec | null): void {
+    this.#fx.bleed(zombie, dealt, killed, travel, this.#preferences.damageNumbers);
 
     if (!killed) {
-      this.#gore.splash(this.#scatter(zombie.pos, radius), radius * HIT_SPLASH);
       this.#mixer.play("zombieHit");
+    }
+  }
+
+  /**
+   * A bullet stopped: its smoke trail lingers.
+   *
+   * @param from Where it was fired
+   * @param to Where it stopped
+   */
+  trail(from: TVec, to: TVec): void {
+    this.#fx.trail(from, to);
+  }
+
+  /**
+   * A bullet struck a wall.
+   *
+   * @param position Where
+   * @param direction The way it flew
+   */
+  ricochet(position: TVec, direction: TVec): void {
+    this.#fx.ricochet(position, direction);
+  }
+
+  /**
+   * Something blew up: fire, smoke and debris, a boom, shake and a hit-stop.
+   *
+   * @param kind What
+   * @param position Its center
+   * @param radius How far it reaches
+   */
+  explode(kind: TExplosion, position: TVec, radius: number): void {
+    const { impact, boom } = EXPLOSIONS[kind];
+
+    this.#fx.explode(kind, position, radius);
+    this.impact(impact);
+
+    if (boom) {
+      this.#mixer.play("explosion");
     }
   }
 
@@ -175,7 +208,7 @@ export class Feedback {
   kill(zombie: Zombie): void {
     const big = zombie.kind === "brute" || zombie.kind === "boss";
 
-    this.#gore.splash(zombie.pos, ZOMBIES[zombie.kind].radius * KILL_SPLASH, big);
+    this.#fx.fall(zombie);
     this.#mixer.play("zombieDeath");
 
     if (zombie.kind === "boss") {
@@ -217,14 +250,9 @@ export class Feedback {
    */
   impact(impact: TImpact): void {
     const { trauma, hold } = SETTINGS.feel;
-    const sound = IMPACT_SOUNDS[impact];
 
     this.#trauma = addTrauma(this.#trauma, trauma[impact]);
     this.#hold = holdFor(this.#hold, hold[impact]);
-
-    if (isDefined(sound)) {
-      this.#mixer.play(sound);
-    }
   }
 
   /**
@@ -241,8 +269,7 @@ export class Feedback {
     this.#hold = Math.max(0, this.#hold - real);
     this.#trauma = decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay);
     this.#mixer.update(mood, real);
-    this.#gore.update(game);
-    this.#numbers.update(game);
+    this.#fx.update(game);
 
     if (isDefined(this.#call)) {
       this.#call.seconds -= real;
@@ -274,21 +301,9 @@ export class Feedback {
    * Clears blood, numbers, shake and calls for a fresh run.
    */
   reset(): void {
-    this.#gore.reset();
-    this.#numbers.reset();
+    this.#fx.reset();
     this.#trauma = 0;
     this.#hold = 0;
     this.#call = null;
-  }
-
-  /**
-   * Picks a spot near a position, so blood from repeated hits doesn't pile up in one place.
-   *
-   * @param position The position
-   * @param radius How far to stray
-   * @returns The spot
-   */
-  #scatter(position: TVec, radius: number): TVec {
-    return { x: position.x + (this.#random() - 0.5) * radius, y: position.y + (this.#random() - 0.5) * radius };
   }
 }

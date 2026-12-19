@@ -12,14 +12,8 @@ import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
 import { activeGun, collectAmmo, createLoadout, gunStats, rollUpgrades, swapGun, tierOf, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { spreadShot, stepTrigger } from "../core/shot";
-import { add, scale } from "../core/vec";
 
 
-
-/**
- * How far in front of the player's body bullets appear.
- */
-const MUZZLE_OFFSET = 6;
 
 /**
  * The weapon controls pressed or held in one frame.
@@ -35,8 +29,8 @@ export interface TArsenalInput {
  * What the arsenal reports as the player fights, for sound and screen shake.
  */
 export interface TArsenalListeners {
-  /** A gun fired: which, and one pellet's damage and the pellets per shot */
-  readonly shot: (gun: TGunId, damage: number, pellets: number) => void;
+  /** A gun fired: which, from where and which way (in radians), one pellet's damage and the pellets per shot */
+  readonly shot: (gun: TGunId, muzzle: TVec, angle: number, damage: number, pellets: number) => void;
   /** The trigger was pulled on a gun with no ammo left at all */
   readonly dry: () => void;
   /** A reload started */
@@ -52,6 +46,8 @@ export interface TArsenalListeners {
 export class Arsenal {
   /** Multiplies how fast reloads go, such as with a perk */
   reloadSpeed = 1;
+  /** Multiplies every weapon's knockback, such as with a perk */
+  knockbackBoost = 1;
   readonly #bullets: Bullets;
   readonly #horde: Horde;
   readonly #random: TRandom;
@@ -107,6 +103,7 @@ export class Arsenal {
    */
   reset(): void {
     this.reloadSpeed = 1;
+    this.knockbackBoost = 1;
     this.#loadout = createLoadout();
     this.#fireCooldown = 0;
     this.#meleeCooldown = 0;
@@ -175,14 +172,14 @@ export class Arsenal {
       ammo = shot.ammo;
 
       if (shot.fired) {
-        const muzzle = add(player.bodyCenter, scale(aim, MUZZLE_OFFSET));
-        const bullet = { damage: stats.damage, speed: stats.bulletSpeed, life: stats.bulletLife, pierce: stats.pierce, color: bulletColor(tier) };
+        const muzzle = player.muzzle(gun.id);
+        const bullet = { damage: stats.damage, speed: stats.bulletSpeed, life: stats.bulletLife, pierce: stats.pierce, knockback: stats.knockback * this.knockbackBoost, color: bulletColor(tier) };
 
         for (const direction of spreadShot(aim, stats.pellets, stats.spread, this.#random)) {
           this.#bullets.fire(muzzle, direction, bullet);
         }
 
-        this.#on.shot(gun.id, stats.damage, stats.pellets);
+        this.#on.shot(gun.id, muzzle, Math.atan2(aim.y, aim.x), stats.damage, stats.pellets);
       }
       else if (isDry(ammo)) {
         this.#on.dry();
@@ -216,7 +213,7 @@ export class Arsenal {
 
     for (const zombie of this.#horde.bodiesWithin(origin, melee.reach)) {
       if (inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc)) {
-        this.#horde.hit(zombie, melee.damage, aim);
+        this.#horde.hit(zombie, melee.damage, aim, melee.knockback * this.knockbackBoost);
       }
     }
   }

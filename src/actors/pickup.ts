@@ -1,7 +1,10 @@
+import type { TDebris } from "../core/debris";
 import type { TDropKind } from "../core/drops";
 import type { TVec } from "../core/vec";
 
 import { Actor, Circle, Color, GraphicsGroup, Rectangle, vec } from "excalibur";
+
+import { launch } from "../core/debris";
 
 
 
@@ -43,6 +46,8 @@ export class Pickup extends Actor {
   kind: TDropKind = "coin";
   amount = 0;
   life = 0;
+  /** Its hop out of the kill, until it settles on the ground */
+  hop: TDebris = launch(0, 0, 0, 0, 0, 0);
 
   readonly #graphics: Readonly<Record<TDropKind, GraphicsGroup>> = { coin: coinGraphic(), ammo: ammoGraphic() };
 
@@ -61,11 +66,13 @@ export class Pickup extends Actor {
    * @param amount Coins or rounds it gives
    * @param position Where it lies
    * @param life Seconds before it disappears
+   * @param hop How it pops out of the kill
    */
-  drop(kind: TDropKind, amount: number, position: TVec, life: number): void {
+  drop(kind: TDropKind, amount: number, position: TVec, life: number, hop: TDebris): void {
     this.kind = kind;
     this.amount = amount;
     this.life = life;
+    this.hop = hop;
     this.pos.setTo(position.x, position.y);
     this.graphics.use(this.#graphics[kind]);
     this.graphics.opacity = 1;

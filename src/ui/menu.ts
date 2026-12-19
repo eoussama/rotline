@@ -224,6 +224,7 @@ export class Menu {
           { kind: "level", label: "Touch aim assist", key: "aimAssist" },
           { kind: "toggle", label: "Screen shake", key: "screenShake" },
           { kind: "toggle", label: "Damage numbers", key: "damageNumbers" },
+          { kind: "toggle", label: "High effects", key: "highEffects" },
           { kind: "button", label: "Back", use: () => this.#back() },
         ];
     }

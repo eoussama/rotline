@@ -169,7 +169,6 @@ export const SETTINGS = {
     /** Seconds after a hit that the next adds to its number */
     stackWindow: 0.3,
     maxNumbers: 48,
-    maxDecals: 160,
     /** Seconds a mark on the ground lasts before fading */
     decalLife: 30,
     /** Seconds a combo call stays on screen */

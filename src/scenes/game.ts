@@ -46,7 +46,7 @@ import { createRounds, roundPlan, stepRounds } from "../core/rounds";
 import { createScore, multiplier, scoreBoard, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { useStation } from "../core/stations";
 import { parseTiledMap } from "../core/tiled";
-import { distance, length } from "../core/vec";
+import { distance, length, normalize, sub } from "../core/vec";
 import { DEBUG } from "../debug";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
@@ -150,6 +150,8 @@ interface TRun {
   /** The endless testing mode's zombie count, or `null` to play rounds */
   endlessTarget: TNullable<number>;
   endlessTimer: number;
+  /** Seconds the player's death has left to play before the run ends */
+  dying: number;
 }
 
 /**
@@ -170,6 +172,7 @@ function createRun(): TRun {
     rebuilding: 0,
     endlessTarget: DEBUG.zombies,
     endlessTimer: 0,
+    dying: SETTINGS.player.deathSeconds,
   };
 }
 
@@ -247,25 +250,28 @@ export class GameScene extends Scene {
     const preferences = loadPreferences();
 
     // Feedback rolls its own dice, so sounds and blood don't shift the run's rolls.
-    this.#feedback = new Feedback(this, Math.random, preferences);
+    this.#feedback = new Feedback(engine, this, Math.random, preferences, () => this.#bullets.flying);
     this.#player = new Player(createSurvivorSkin(), amount => this.#feedback.hurt(amount));
     this.add(this.#player);
     this.#player.reset(grid, playerSpawn);
 
     this.#horde = new Horde(this, this.#level, {
-      hit: (zombie, dealt, killed) => this.#feedback.hit(zombie, dealt, killed),
+      hit: (zombie, dealt, killed, travel) => this.#feedback.hit(zombie, dealt, killed, travel),
       kill: zombie => this.#onKill(zombie),
       slam: position => this.#onSlam(position),
     });
     this.#effects = new Effects(this);
-    this.#bullets = new Bullets(this, this.#level, position => this.#onBulletWall(position));
+    this.#bullets = new Bullets(this, this.#level, {
+      wall: (position, direction) => this.#onBulletWall(position, direction),
+      ended: (origin, end) => this.#feedback.trail(origin, end),
+    });
     this.#perks = new PerkMachines(this, this.#level.data, Maps.town);
     this.#box = new MysteryBox(this, this.#level.data, Maps.town, this.#random);
     this.#traps = new Traps(this, this.#level.data);
     this.#barrels = new Barrels(this, this.#level, Maps.town);
     this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
     this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
-      shot: (gun, damage, pellets) => this.#feedback.shot(gun, damage, pellets),
+      shot: (gun, muzzle, angle, damage, pellets) => this.#feedback.shot(gun, muzzle, angle, damage, pellets),
       dry: () => this.#feedback.sound("dryFire"),
       reload: () => this.#feedback.sound("reload"),
       swing: () => this.#feedback.sound("swing"),
@@ -411,15 +417,17 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Sets how fast the world runs: stopped unless playing, and nearly still during a hit-stop.
+   * Sets how fast the world runs: stopped unless playing, slowed while the player dies, and nearly
+   * still during a hit-stop.
    * The only place the timescale is set.
    *
    * @param engine The engine object
    */
   #updateTimescale(engine: Engine): void {
     const playing = this.#phase === "playing" ? 1 : 0;
+    const slow = this.#player.dead ? SETTINGS.player.deathSlow : 1;
 
-    engine.timescale = playing * (this.#feedback.hold > 0 ? SETTINGS.feel.holdSlow : 1);
+    engine.timescale = playing * slow * (this.#feedback.hold > 0 ? SETTINGS.feel.holdSlow : 1);
   }
 
   /**
@@ -450,11 +458,14 @@ export class GameScene extends Scene {
       this.#run.aim = input.move;
     }
 
+    const alive = !this.#player.dead;
+
+    // The dead don't fight.
     this.#arsenal.update(this.#player, this.#run.aim, {
-      trigger: input.fire,
-      reload: pressed.has("reload"),
-      swap: pressed.has("swap"),
-      melee: pressed.has("melee"),
+      trigger: input.fire && alive,
+      reload: pressed.has("reload") && alive,
+      swap: pressed.has("swap") && alive,
+      melee: pressed.has("melee") && alive,
     }, seconds);
     this.#spawn(seconds);
     this.#horde.update(this.#player, seconds);
@@ -467,11 +478,16 @@ export class GameScene extends Scene {
     this.#bullets.update(this.#horde, seconds);
     this.#pickups.update(this.#player.pos, seconds);
     this.#run.score = tickScore(this.#run.score, seconds, SETTINGS.scoring);
-    this.#interact(engine, pressed.has("interact"), input.using, seconds);
+    this.#interact(engine, pressed.has("interact") && alive, input.using && alive, seconds);
     this.#barricades.update();
 
+    // The player's death plays out in slow motion before the run ends.
     if (this.#player.dead) {
-      this.#setPhase(engine, "over");
+      this.#run.dying -= seconds / SETTINGS.player.deathSlow;
+
+      if (this.#run.dying <= 0) {
+        this.#setPhase(engine, "over");
+      }
     }
   }
 
@@ -591,6 +607,10 @@ export class GameScene extends Scene {
       case "packMule":
         this.#arsenal.loadout = perkLoadout(this.#arsenal.loadout, perk);
         break;
+
+      case "heavyHitter":
+        this.#arsenal.knockbackBoost = PERK_EFFECTS.knockback;
+        break;
     }
   }
 
@@ -614,8 +634,7 @@ export class GameScene extends Scene {
         }
 
         this.#run.score = scorePickup(this.#run.score, SETTINGS.powerUps.nukePoints);
-        this.#effects.burst(this.#player.pos, SETTINGS.resolution.width / 2, "slam");
-        this.#feedback.impact("blast");
+        this.#feedback.explode("nuke", this.#player.pos, SETTINGS.resolution.width / 2);
         break;
 
       default:
@@ -624,15 +643,19 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Blows up an explosive barrel a bullet struck, if one stands there: it hurts every zombie and
-   * the player within reach, harder the closer they are.
+   * Handles a bullet striking something solid. An explosive barrel there blows up, hurting every
+   * zombie and the player within reach, harder the closer they are, and throwing zombies back;
+   * anything else throws sparks.
    *
    * @param position Where the bullet struck
+   * @param direction The way it flew
    */
-  #onBulletWall(position: TVec): void {
+  #onBulletWall(position: TVec, direction: TVec): void {
     const barrel = this.#barrels.standingAt(position);
 
     if (!isDefined(barrel)) {
+      this.#feedback.ricochet(position, direction);
+
       return;
     }
 
@@ -640,12 +663,14 @@ export class GameScene extends Scene {
     const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
 
     this.#level.explode(barrel);
-    this.#effects.burst(center, radius, "fire");
-    this.#feedback.impact("blast");
+    this.#feedback.explode("barrel", center, radius);
     this.#hurtByBlast(center, radius, playerDamage);
 
     for (const zombie of this.#horde.bodiesWithin(center, radius)) {
-      this.#horde.hit(zombie, blastDamage(distance(zombie.pos, center), radius, zombieDamage));
+      const away = sub(zombie.pos, center);
+      const reach = distance(zombie.pos, center);
+
+      this.#horde.hit(zombie, blastDamage(reach, radius, zombieDamage), length(away) > 0 ? normalize(away) : null, blastDamage(reach, radius, SETTINGS.knockback.blast));
     }
   }
 
@@ -799,8 +824,7 @@ export class GameScene extends Scene {
     if (zombie.kind === "bloater") {
       const { blastRadius, blastDamage: damage } = SETTINGS.bloater;
 
-      this.#effects.burst(position, blastRadius, "blast");
-      this.#feedback.impact("blast");
+      this.#feedback.explode("bloater", position, blastRadius);
       this.#effects.spill(position);
       this.#hurtByBlast(position, blastRadius, damage);
     }
@@ -826,8 +850,7 @@ export class GameScene extends Scene {
   #onSlam(position: TVec): void {
     const { slamRadius, slamDamage } = SETTINGS.powers;
 
-    this.#effects.burst(position, slamRadius, "slam");
-    this.#feedback.impact("slam");
+    this.#feedback.explode("slam", position, slamRadius);
     this.#hurtByBlast(position, slamRadius, slamDamage);
   }
 
