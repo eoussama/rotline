@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="40" viewBox="0 0 64 40">
+  <!-- A rusted orange metal plate for buttons: a bright top edge, a dark lower one and a rivet in each corner, inside the slice so it stays round. Slice at 14. -->
+  <defs>
+    <linearGradient id="rust" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e2722f"/>
+      <stop offset="0.55" stop-color="#b9531d"/>
+      <stop offset="1" stop-color="#7d3510"/>
+    </linearGradient>
+    <radialGradient id="rivet" cx="0.35" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#ffd2a8"/>
+      <stop offset="0.6" stop-color="#9a4a1c"/>
+      <stop offset="1" stop-color="#3b1a08"/>
+    </radialGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="63" height="39" rx="5" fill="#1a0d06"/>
+  <rect x="2" y="2" width="60" height="36" rx="4" fill="url(#rust)"/>
+  <path d="M4 6 Q4 4 6 4 H58" fill="none" stroke="#ffb27a" stroke-width="1.5" opacity="0.8"/>
+  <path d="M60 8 V34 Q60 36 58 36 H6" fill="none" stroke="#4a1f08" stroke-width="1.5" opacity="0.9"/>
+  <circle cx="7" cy="7" r="2.3" fill="url(#rivet)"/>
+  <circle cx="57" cy="7" r="2.3" fill="url(#rivet)"/>
+  <circle cx="7" cy="33" r="2.3" fill="url(#rivet)"/>
+  <circle cx="57" cy="33" r="2.3" fill="url(#rivet)"/>
+</svg>

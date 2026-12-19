@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- The arrow over anything that can be pressed: rust orange with a dark edge, its tip at 3,2. -->
+  <path d="M3 2 V19.5 L7.6 15.2 L10.8 21.6 L14 20.1 L10.9 13.9 H17.2 Z" fill="#ff7a3d" stroke="#120e0b" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M4.6 5.6 V15.4" stroke="#ffd2a8" stroke-width="1" stroke-linecap="round" opacity="0.8"/>
+</svg>

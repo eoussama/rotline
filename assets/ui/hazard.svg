@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="12" viewBox="0 0 32 12">
+  <!-- Hazard tape: yellow and black diagonal stripes that repeat seamlessly across. -->
+  <rect width="32" height="12" fill="#1c1a17"/>
+  <path d="M-4 12 L4 0 H12 L4 12 Z M12 12 L20 0 H28 L20 12 Z M28 12 L36 0 H44 L36 12 Z" fill="#e8b923"/>
+  <rect width="32" height="1" fill="#000" opacity="0.35"/>
+  <rect y="11" width="32" height="1" fill="#000" opacity="0.35"/>
+</svg>
