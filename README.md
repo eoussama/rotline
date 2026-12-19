@@ -44,17 +44,18 @@ In settings, left and right turn the highlighted volume or aim assist down or up
 
 Survive rounds of zombies in a walled-off town. Each round brings more of them, and tougher ones, with a short break in between.
 
-- **The town:** you start at the central crossing. Barricades close off the four roads and the four container lots around it; pay to open them and the town grows, but zombies then come from those parts too.
+- **The town:** you start at the central crossing. Barricades close off the four roads and the four container lots around it; pay to open them, but zombies then come from those parts too. Past the start, the town is generated as you go and never ends: open downtown blocks where streets loop round squares and parking lots, roadworks and wreck-strewn strips, and slums and industrial yards whose streets close into alleys, bends and dead ends. Lamp posts, traffic lights, sign gantries and water towers mark the districts. Lots come walled or fenced, small or as wide yards, with one way in or several: barricades to pay for, or gaps left open, the first always on the side you come from. Some blocks are built up instead, shops and offices downtown, houses with fenced backyards, factories by the yards, fronting the street with every gap fenced off; and some squares are parks of lawns, trees, hedges, benches and a dry fountain.
+- **Seeds:** every town grows from a seed. Play builds a random one; Load seed replays a town by its seed, and Try again keeps it. The seed shows on the pause and game-over screens; click it to copy.
 - **Windows:** zombies climb in through boarded gaps in the walls, stopping to tear the boards off first. They climb over the window's low sill, which stops you: only doors open new ground. Stand at a broken window and hold Use to nail boards back on, for 10 points a board; you can't while a zombie is climbing through.
 
-- **Zombies:** walkers from the start; then runners (fast and fragile, round 3), crawlers (low to the ground and hard to hit, round 4), bloaters (they burst when killed and leave acid that burns, round 5) and brutes (armored in front, and they charge in a straight line after a red warning, throwing you back if it lands; never through a boarded window, round 7).
+- **Zombies:** they arrive from out of sight, from lots behind windows, and stragglers left far behind catch up unseen. Walkers from the start; then runners (fast and fragile, round 3), crawlers (low to the ground and hard to hit, round 4), bloaters (they burst when killed and leave acid that burns, round 5) and brutes (armored in front, and they charge in a straight line after a red warning, throwing you back if it lands; never through a boarded window, round 7).
 - **Special rounds:** every 5th round is a hound round, a fast pack of dogs; clearing it refills all your ammo. Every 10th round brings the Hulk, a boss with a health bar that charges and slams the ground, with a red warning before each move.
 - **Score:** points for every kill (more for tougher zombies), a combo multiplier that grows with quick kills and resets when you stop (shown on the score), and a bonus for clearing a round that grows with every round. Time alone earns nothing.
 - **Coins:** every kill drops a coin; walk near it to collect. Coins come in tiers, colored like the gun tiers: bronze (1 point), silver (10), gold (100) and rot (1,000). Weak zombies only drop bronze and silver; bloaters can drop gold, and brutes and the boss rot, more often the tougher they are.
 - **Spending:** your score is also your money. Spend it on weapons, ammo, upgrades and doors; stations open once you've earned enough this run, and stay open after you spend.
 - **Weapons:** you start with a pistol and a knife, and carry up to two guns and one melee weapon. Each gun has its own ammo. Shots fly from the muzzle to the point under the mouse, marked by a crosshair whose gap shows how far shots can stray there and which flashes on hits (red on kills); held fire widens each gun's spread with recoil (the SMG most, the shotgun not at all), which settles once you let go. Melee swings show their reach and width as a slash or a thrust.
 - **Dash:** dash a short way the way you move, or the way you aim while standing still; nothing can hurt you mid-dash. It recharges in 1.5 seconds, shown by the bar under your health, which will split into a part for each cooldown once perks bring more.
-- **Carrying:** walk up to a traffic cone, a tire stack, a blue barrel or a red explosive barrel and press Use to lift it over your head. You walk slower and can't fight or dash while carrying. Use again sets it down in the nearest clear spot ahead, and Shoot throws it: it knocks back the first zombie it hits, and an explosive barrel blows up where it hits or lands. Props go back where they stood on a new run.
+- **Carrying:** walk up to a traffic cone, a tire or a stack of them, a blue barrel or a red explosive barrel and press Use to lift it over your head. You walk slower and can't fight or dash while carrying. Use again sets it down in the nearest clear spot ahead, and Shoot throws it at the first zombie in its way: a cone only knocks it back and staggers it, tires and barrels hurt, and an explosive barrel blows up where it hits or lands. Tougher zombies take less from a throw, and heavier ones are knocked back less. Props go back where they stood on a new run.
 - **Wounds:** zombies bleed as they weaken, and kills burst into blood and torn chunks, sometimes a head or a limb. A badly hurt walker can lose its flesh and keep coming as a runner, and a hurt runner can lose its legs and crawl on.
 - **Knockback:** shots and swings shove zombies back, the heavier ones less: a hound flies, a brute barely budges, and the boss stands firm. Hit zombies also reel for a moment.
 - **Cover:** low props such as traffic cones, hydrants, low barriers and couches block your way but not your bullets. Tall ones such as containers and cars also hide the ground behind them from your shots, unless you stand behind them yourself; they turn see-through while they hide you.
@@ -89,38 +90,27 @@ Add these to the page address to test the game, such as `?zombies=200&invincible
 | `invincible` | The player takes no damage                                                 |
 | `rich`       | Start with 50,000 points: enough to open every station and buy everything  |
 | `round=N`    | Start at round `N`, such as 5 for the first hound round or 10 for the boss |
+| `seed=TEXT`  | Build the town from a seed, such as `seed=K3F9QZ`                          |
 
 In endless mode, the `+` and `-` keys add or remove 25 zombies.
 
 ### Art
 
-Characters and the town are 3D models from a public-domain pack, rendered into three-quarter, 8-direction sprites and map tiles. See [assets/CREDITS.md](assets/CREDITS.md), which also explains how to rebake them and lists where the sounds and music come from.
+Characters and the town are 3D models from public-domain packs, rendered into three-quarter, 8-direction sprites and map tiles. See [assets/CREDITS.md](assets/CREDITS.md), which also explains how to rebake them and lists where the sounds and music come from.
 
-### Editing maps
+### The town
 
-Maps are made in [Tiled](https://www.mapeditor.org) and live in `public/maps/`. Open `public/maps/town.tmj` in Tiled, edit, and save; reload the game to play it. A map needs these layers:
+The town is built in code, in `src/world/`, from the map art the sprite baker writes to `public/maps/`: `props.tsj` (each prop's image, the base it stands on, whether it's solid or low, and its shadow) and `streets.tsj` (the ground, a street piece per 6 by 6 tile cell).
 
-| Layer       | Kind                 | What it holds                                                                                                                                                         |
-| ----------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ground`    | Tile layer           | Street tiles, from `streets.tsj`                                                                                                                                      |
-| `props`     | Object layer         | Containers, cars, barriers and clutter, from `props.tsj`. Solid props are walls where their base stands, so walls are built from props; moving a prop moves its wall. |
-| `logic`     | Object layer         | The objects below, by class                                                                                                                                           |
-| `collision` | Tile layer, optional | Extra walls where no prop stands: any tile from `collision.tsj`. Hidden in the game; keep it saved as CSV.                                                            |
+- `src/world/lattice.ts` is the town's layout: a crossing every 3 cells across and 2 down, with a block of lots between each four.
+- `src/world/streets.ts` decides, from the seed and the coordinates alone, how each street runs: gated by a barricade, free (no barricade, inside a quarter of four crossings), or closed into the lot beside it. Every crossing keeps its street toward the start, so the town stays connected. `src/world/districts.ts` picks each quarter's district from smooth noise, which sets those odds and what's left lying around.
+- `src/world/lots.ts`, `src/world/plazas.ts`, `src/world/buildings.ts` and `src/world/roads.ts` build each block's lot, square or row of buildings and each crossing's area; `src/world/start.ts` builds the start by hand. A lot's open gaps all face one area, so they never join two areas a barricade keeps apart, and a block of buildings is walled off whole.
+- `src/world/plan.ts` grows the town a crossing at a time, the same whatever order it's built in, and places the seed's perk machines and box spots.
+- `src/world/builder.ts` builds a piece of the town (a *fragment*): street pieces, props placed by their base, walls of containers, and the things the game reads: the player's start, zombie spawns, stands, doors, windows, perk machines, box spots, traps with their terminals and barrels.
+- `src/core/fragment.ts` adds fragments to the level one after another: solid props wall off the tiles their base stands on, small ones block with their base alone, and tall ones hide the ground behind them from shots.
+- `src/systems/world.ts` builds the town a crossing past what the camera shows, a few pieces a frame, fading each in. `src/art/stage.ts` keeps only the stretch of town near the camera in the scene, so a town grown large costs the engine no more each frame than a small one.
 
-| Class      | Shape     | Properties                                                                                         |
-| ---------- | --------- | -------------------------------------------------------------------------------------------------- |
-| `player`   | Point     | Where the player starts; exactly one                                                               |
-| `spawn`    | Point     | Where zombies appear                                                                               |
-| `station`  | Point     | `kind` (`gun`, `melee` or `bench`) and `item` (such as `smg`); on a wall tile                      |
-| `door`     | Rectangle | `cost`; its name finishes the prompt "Open …". Leave its tiles open on `collision`.                |
-| `window`   | Rectangle | `boards` (5 if unset). Leave its tiles open on `collision`.                                        |
-| `perk`     | Point     | `perk`: `quickHands`, `toughSkin`, `fleetFoot`, `packMule` or `heavyHitter`; blocks with its base  |
-| `box`      | Point     | A spot the mystery box can stand on; it starts on the first; the box blocks with its base          |
-| `trap`     | Rectangle | Live wires across a road; `cost`                                                                   |
-| `terminal` | Point     | Where a trap is switched on; each trap needs its own, paired by distance                           |
-| `barrel`   | Point     | An explosive barrel; blocks with its base until shot                                               |
-
-Snap doors and windows to whole tiles, and keep solid props off their tiles. A spawn is active when it's in the player's area, or in a pocket with a window straight into it; spawns behind closed doors wait until those doors open. `pnpm test` checks the town map against these rules.
+Keep solid props off door and window tiles, and give a stand the ground it's used from in the same fragment or an earlier one. A spawn is active when it's in the player's area, or in a pocket with a window straight into it; spawns behind closed doors wait until those doors open. `pnpm test` checks the town against these rules.
 
 ## Development
 

@@ -1,11 +1,13 @@
 # Credits
 
-The game's art is baked from a public-domain (CC0 1.0) 3D pack. Credit isn't required, but it's given gladly.
+The game's art is baked from public-domain (CC0 1.0) 3D packs. Credit isn't required, but it's given gladly.
 
 | Files | Source | Author | License |
 | ----- | ------ | ------ | ------- |
 | `baked/*.webp`, `baked/*.json`, `baked/icon-*.png` | [Zombie Apocalypse Kit](https://quaternius.com/packs/zombieapocalypsekit.html): `Characters_Sam` with its weapons, `Zombie_Basic`, `Zombie_Chubby`, `Zombie_Ribcage`, `Zombie_Arm`, `Characters_GermanShepherd`, rendered into trimmed sprite sheets and weapon icons by `tools/sprite-baker` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `../public/maps/art/` | The same kit's street pieces, containers, barriers, vehicles and props, rendered into map tiles and props by `tools/sprite-baker`. The weapon stands, upgrade bench, perk machines, windows, trap terminals, coins, power-up tokens and ammo crate are built in `tools/sprite-baker/set-pieces.ts` from simple shapes and the kit's weapon models, and the slanted barricades from its `TrafficBarrier_1` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/maps/art/` | The same kit's street pieces, containers, barriers, vehicles (armored ones too), street lights, traffic lights, its sign gantry, water tower and other props, rendered into map tiles and props by `tools/sprite-baker`. The weapon stands, upgrade bench, perk machines, windows, trap terminals, coins, power-up tokens, ammo crate, the parks' fountain and benches, and the low walls round blocks of buildings are built in `tools/sprite-baker/set-pieces.ts` from simple shapes and the kit's weapon models, and the slanted barricades from its `TrafficBarrier_1` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/maps/art/props/shop-*`, `house-*`, `factory-*`, `yard-fence-*` | [City Kit (Commercial)](https://kenney.nl/assets/city-kit-commercial) 2.1, [City Kit (Suburban)](https://kenney.nl/assets/city-kit-suburban) 2.0 and [City Kit (Industrial)](https://kenney.nl/assets/city-kit-industrial) 2.0: shops and offices, houses, factories and a wooden fence rendered into props by `tools/sprite-baker`, the shops also in the commercial kit's brick color variation, the houses and fence in the suburban kit's gray-roofed one and some factories in the industrial kit's gray one | [Kenney](https://kenney.nl) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/maps/art/props/tree-*`, `pine-*`, `birch-bare-*`, `bush-*`, `stump`, `log`, `grass-*`, `flowers`, `plant`, `hedge-long` | [Ultimate Nature Pack](https://quaternius.itch.io/150-lowpoly-nature-models): common, autumn and pine trees, dead trees and birches, bushes, a stump, a log, grass, flowers and a plant, from its OBJ models, and three of its bushes grown into a hedge by `tools/sprite-baker/set-pieces.ts` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `baked/gore.png`, `baked/gore.json` | The same kit's `Zombie_Basic`, `Zombie_Chubby`, `Zombie_Arm` and `Zombie_Ribcage`: heads, forearms and lower legs cut along their skeletons in Blender by `tools/gore-cutter`, the wounds capped with flesh and bone, plus flesh chunks and bone shards made there, then rendered by `tools/sprite-baker` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `baked/icon-portrait.png`, and the app icons in `public/` made from it | The same kit's `Zombie_Basic` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `baked/portrait-survivor.png`, the HUD's portrait | The same kit's `Characters_Sam` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
@@ -43,11 +45,14 @@ Every sound and track is public domain (CC0 1.0), as stated on its download page
 
 ## Rebaking
 
-The source pack isn't committed. To rebake:
+The source packs aren't committed. To rebake:
 
-1. Download the Zombie Apocalypse Kit and unpack it so its folders sit in `art-sources/quaternius-zombie-kit/` (for example `art-sources/quaternius-zombie-kit/Characters/glTF/Zombie_Basic.gltf`).
+1. Download the packs and unpack each into its own folder in `art-sources/`:
+   - the Zombie Apocalypse Kit so its folders sit in `art-sources/quaternius-zombie-kit/` (for example `art-sources/quaternius-zombie-kit/Characters/glTF/Zombie_Basic.gltf`);
+   - each Kenney City Kit into `art-sources/kenney-city-kit-commercial/unpacked/`, `art-sources/kenney-city-kit-suburban/unpacked/` and `art-sources/kenney-city-kit-industrial/unpacked/` (for example `art-sources/kenney-city-kit-commercial/unpacked/Models/GLB format/building-a.glb`);
+   - the Ultimate Nature Pack into `art-sources/quaternius-ultimate-nature/unpacked/` (`.../unpacked/OBJ/CommonTree_1.obj`).
 2. Run `pnpm dev` and open `/tools/sprite-baker/`.
-3. Press **Bake all** for the character sheets, weapon layers and icons, **Bake map art** for the street tiles, props and their Tiled tilesets, or **Bake portraits** for the app icon's source image and the HUD's survivor portrait. Files are written to `assets/baked/` and `public/maps/`; reload the game afterwards.
+3. Press **Bake all** for the character sheets, weapon layers and icons, **Bake map art** for the street pieces, props and the tilesets that list them, or **Bake portraits** for the app icon's source image and the HUD's survivor portrait. Files are written to `assets/baked/` and `public/maps/`; reload the game afterwards. Add `?only=` and a pattern to the page address, such as `?only=^tree-`, to bake just the sheets, street pieces or props whose names match: everything else is kept as it is, and new props join the end of the tileset.
 
 Gore is cut first, in [Blender](https://www.blender.org) (any recent version), from the command line:
 
