@@ -1,7 +1,9 @@
+import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../../src/content/perks";
 import type { TPowerUpId } from "../../src/content/power-ups";
 import type { TEmblem, TPerkEmblem, TPieceBuilder } from "./set-pieces";
 
+import { isDefined } from "@eoussama/core";
 import { SPIN_FRAMES } from "../../src/art/spin";
 import { PERKS } from "../../src/content/perks";
 import { POWER_UP_IDS, POWER_UPS } from "../../src/content/power-ups";
@@ -9,7 +11,7 @@ import { ALONG_WINDOW_LENGTHS, MAX_BOARDS } from "../../src/core/level";
 
 import { WEAPON_MESHES } from "./jobs";
 
-import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, perkPiece, rackPiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
+import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, fountainPiece, hedgePiece, lowWallPiece, parkBenchPiece, perkPiece, rackPiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
 
 
 
@@ -18,6 +20,37 @@ import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, perkPiece, rackPiec
  */
 const ENVIRONMENT = "/art-sources/quaternius-zombie-kit/Environment/glTF";
 const VEHICLES = "/art-sources/quaternius-zombie-kit/Vehicles/glTF";
+
+/**
+ * Where the building, tree and park packs' models are served from in development.
+ */
+const SUBURBAN = "/art-sources/kenney-city-kit-suburban/unpacked/Models";
+const COMMERCIAL = "/art-sources/kenney-city-kit-commercial/unpacked/Models";
+const INDUSTRIAL = "/art-sources/kenney-city-kit-industrial/unpacked/Models";
+const NATURE = "/art-sources/quaternius-ultimate-nature/unpacked/OBJ";
+
+/**
+ * How much larger than their own units each pack is baked, to stand at the kit's scale of about a
+ * model unit to a meter: Kenney's city kits are about a unit to a house, and the nature pack's
+ * trees small.
+ */
+const KENNEY_SCALE = 6;
+const TREE_SCALE = 2.2;
+
+/**
+ * Kenney's fence is brighter than the kit: its colors are muted to sit in a town gone to ruin.
+ */
+const MUTED = "saturate(55%) brightness(85%)";
+
+/**
+ * How high up a tree's base is taken from, in model units: its trunk, under the canopy.
+ */
+const TRUNK_FOOT = 0.6;
+
+/**
+ * How high up a post's base is taken from, in model units: its foot, below any arm or sign.
+ */
+const POST_FOOT = 0.3;
 
 /**
  * Map art pixels per game tile. Maps are drawn at twice the game's 32-unit tiles, so they stay
@@ -79,6 +112,8 @@ export const GROUND_PIECES: readonly TGroundPiece[] = [
   // Fillers in the street pieces' own sidewalk and asphalt colors, for blocks and open lots.
   { name: "lot", turns: 0, fill: "#cbc3bd" },
   { name: "asphalt", turns: 0, fill: "#413f3f" },
+  // A lawn, for parks and houses, gone dry and patchy.
+  { name: "grass", turns: 0, fill: "#5a6340" },
 ];
 
 /**
@@ -98,6 +133,18 @@ export interface TPropJob {
   readonly flat: boolean;
   /** Whether it is solid but low enough that bullets fly over it, like a traffic cone */
   readonly low: boolean;
+  /**
+   * How high up its base is taken from, in model units, for a prop narrower at the foot than
+   * above, such as a lamp post under its arm: only what stands this low is solid. Absent, its
+   * whole outline is.
+   */
+  readonly foot?: number;
+  /** How much larger than its own units the model is baked, for a pack made at another scale than the kit's */
+  readonly scale?: number;
+  /** Another texture to paint the model with, laid out like its own, such as a pack's color variation */
+  readonly texture?: string;
+  /** A CSS filter for its colors, such as muting a pack brighter than the kit */
+  readonly look?: string;
 }
 
 /**
@@ -157,9 +204,10 @@ const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
  * @param kind Solid props block movement and bullets, low ones block movement but not bullets, loose
  * ones can be walked through, and flat ones lie on the ground
  * @param turns The quarter turns to bake
+ * @param foot How high up its base is taken from, in model units, for a prop narrower at the foot
  * @returns The prop jobs
  */
-function prop(name: string, model: string, kind: TPropKind, turns: readonly number[] = [0]): TPropJob[] {
+function prop(name: string, model: string, kind: TPropKind, turns: readonly number[] = [0], foot?: number): TPropJob[] {
   return turns.map(turn => ({
     name: turns.length > 1 ? `${name}-${turn}` : name,
     model,
@@ -167,7 +215,65 @@ function prop(name: string, model: string, kind: TPropKind, turns: readonly numb
     solid: kind === "solid" || kind === "low",
     flat: kind === "flat",
     low: kind === "low",
+    ...(isDefined(foot) ? { foot } : {}),
   }));
+}
+
+/**
+ * Bakes props from a pack made at another scale than the kit's, larger by a factor.
+ *
+ * @param scale How much larger than its own units
+ * @param jobs The props
+ * @returns The props, scaled
+ */
+function scaled(scale: number, jobs: readonly TPropJob[]): TPropJob[] {
+  return jobs.map(job => ({ ...job, scale }));
+}
+
+/**
+ * Lists a prop built from shapes, sometimes with kit models on it, placed on the map like any
+ * other.
+ *
+ * @param name Its name
+ * @param build Builds it
+ * @param kind How it behaves on the map
+ * @returns The prop job
+ */
+function built(name: string, build: TPieceBuilder, kind: TPropKind): TPropJob {
+  return { ...prop(name, "", kind)[0]!, build };
+}
+
+/**
+ * Lists a run of the nature pack's numbered models, such as its five common trees, named by letter,
+ * such as `tree-a` to `tree-e`.
+ *
+ * @param name The props' shared name
+ * @param model The models' shared name, before the number
+ * @param count How many, numbered from 1
+ * @param kind How they behave on the map
+ * @param foot How high up their base is taken from, for one narrower at the foot
+ * @returns The prop jobs
+ */
+function nature(name: string, model: string, count: number, kind: TPropKind, foot?: number): TPropJob[] {
+  return Array.from({ length: count }, (_, index) => prop(`${name}-${String.fromCodePoint(97 + index)}`, `${NATURE}/${model}_${index + 1}.obj`, kind, [0], foot)).flat();
+}
+
+/**
+ * Lists a pack's buildings, each baked from its GLB model and painted with one of the pack's color
+ * variations, named by kind and letter, such as `shop-a-brick`.
+ *
+ * @param pack The pack's models folder
+ * @param kind What the buildings are, such as `shop`
+ * @param letters Which of the pack's buildings, by the letter ending each model's name
+ * @param variation The color variation's texture, or `null` for the pack's own colors
+ * @param suffix What a variation adds to each name
+ * @returns The prop jobs
+ */
+function buildings(pack: string, kind: string, letters: string, variation: TNullable<string>, suffix = ""): TPropJob[] {
+  const model = kind === "house" ? "building-type" : "building";
+  const jobs = [...letters].flatMap(letter => prop(`${kind}-${letter}${suffix}`, `${pack}/GLB%20format/${model}-${letter}.glb`, "solid"));
+
+  return jobs.map(job => (isDefined(variation) ? { ...job, texture: `${pack}/Textures/${variation}.png` } : job));
 }
 
 /**
@@ -214,4 +320,52 @@ export const PROP_JOBS: readonly TPropJob[] = [
   setPiece("terminal", terminalPiece()),
   // A perk machine for each perk, in its color with its emblem.
   ...Object.values(PERKS).map(({ id, color }) => setPiece(`perk-${id}`, perkPiece(color, PERK_EMBLEMS[id]))),
+  // Street furniture and landmarks: lamp posts and traffic lights solid only at their posts.
+  ...prop("street-light", `${ENVIRONMENT}/StreetLights.gltf`, "solid", [0, 1, 2, 3], POST_FOOT),
+  ...prop("traffic-light", `${ENVIRONMENT}/TrafficLight_1.gltf`, "solid", [0], POST_FOOT),
+  ...prop("traffic-arm", `${ENVIRONMENT}/TrafficLight_2.gltf`, "solid", [0, 1, 2, 3], POST_FOOT),
+  ...prop("town-sign", `${ENVIRONMENT}/TownSign.gltf`, "solid", [0], POST_FOOT),
+  ...prop("water-tower", `${ENVIRONMENT}/WaterTower.gltf`, "solid", [0], POST_FOOT),
+  ...prop("cone-short", `${ENVIRONMENT}/TrafficCone_1.gltf`, "low"),
+  ...prop("wheel", `${ENVIRONMENT}/Wheel.gltf`, "low"),
+  ...prop("blood-0", `${ENVIRONMENT}/Blood_1.gltf`, "flat"),
+  ...prop("car-pickup-armored", `${VEHICLES}/Vehicle_Pickup_Armored.gltf`, "solid", [0, 1]),
+  ...prop("car-sports-armored", `${VEHICLES}/Vehicle_Sports_Armored.gltf`, "solid", [0, 1]),
+  ...prop("car-truck-armored", `${VEHICLES}/Vehicle_Truck_Armored.gltf`, "solid", [0, 1]),
+  // Buildings, whole blocks of them, none deeper than a block: shops and offices downtown, white
+  // or brick; houses with gray roofs; and factories, white or gray.
+  ...scaled(KENNEY_SCALE, [
+    ...buildings(COMMERCIAL, "shop", "abcdefghk", null),
+    // A wooden fence round a house's yard, in the houses' colors, along and down the screen.
+    ...prop("yard-fence", `${SUBURBAN}/GLB%20format/fence.glb`, "low", [0, 1]).map(job => ({ ...job, texture: `${SUBURBAN}/Textures/variation-c.png`, look: MUTED })),
+    ...buildings(COMMERCIAL, "shop", "abcdefghk", "variation-b", "-brick"),
+    ...buildings(SUBURBAN, "house", "abcdehijlops", "variation-c"),
+    ...buildings(INDUSTRIAL, "factory", "abeghkprs", null),
+    ...buildings(INDUSTRIAL, "factory", "aehks", "variation-c", "-gray"),
+  ]),
+  // Trees by the kit's own author, in leaf, autumn or dead: blocking the way only at their
+  // trunks, which shots pass.
+  ...scaled(TREE_SCALE, [
+    ...nature("tree", "CommonTree", 5, "low", TRUNK_FOOT),
+    ...nature("tree-autumn", "CommonTree_Autumn", 3, "low", TRUNK_FOOT),
+    ...nature("pine", "PineTree", 2, "low", TRUNK_FOOT),
+    ...nature("tree-bare", "CommonTree_Dead", 5, "low", TRUNK_FOOT),
+    ...nature("birch-bare", "BirchTree_Dead", 3, "low", TRUNK_FOOT),
+  ]),
+  // Bushes, stumps, logs, plants and tufts of grass.
+  ...nature("bush", "Bush", 2, "low"),
+  ...prop("bush-berries", `${NATURE}/BushBerries_1.obj`, "low"),
+  ...prop("stump", `${NATURE}/TreeStump.obj`, "low"),
+  ...prop("log", `${NATURE}/WoodLog.obj`, "low", [1]),
+  ...prop("grass-a", `${NATURE}/Grass.obj`, "loose"),
+  ...prop("grass-b", `${NATURE}/Grass_Short.obj`, "loose"),
+  ...prop("flowers", `${NATURE}/Flowers.obj`, "loose"),
+  ...prop("plant", `${NATURE}/Plant_1.obj`, "loose"),
+  // A park's fountain, benches and hedges, built in the kit's style, the hedges from its bushes.
+  built("fountain", fountainPiece(), "low"),
+  built("park-bench", parkBenchPiece(), "low"),
+  built("hedge-long", hedgePiece([`${NATURE}/Bush_1.obj`, `${NATURE}/Bush_2.obj`, `${NATURE}/Bush_1.obj`], 1.25), "low"),
+  // A low concrete wall round blocks of shops and factories, along and down the screen.
+  built("low-wall-0", lowWallPiece(), "low"),
+  { ...built("low-wall-1", lowWallPiece(), "low"), turns: 1 },
 ];

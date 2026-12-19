@@ -51,6 +51,10 @@ const COLORS = {
   cabinet: "#6b7378",
   cabinetDark: "#50575c",
   cabinetDoor: "#7b8489",
+  stone: "#8a857c",
+  stoneDark: "#67625a",
+  pool: "#3d4f47",
+  iron: "#2f3233",
 } as const;
 
 /**
@@ -70,6 +74,27 @@ function box(size: readonly [number, number, number], color: string | CanvasText
 
   mesh.position.set(...at);
   mesh.rotation.z = turn;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  return mesh;
+}
+
+/**
+ * A drum of few sides, placed by its center, faceted like the kit's round things.
+ *
+ * @param radius Its radius at the foot
+ * @param height Its height
+ * @param sides How many sides it has
+ * @param color Its color
+ * @param at Its center
+ * @param top Its radius at the top, the foot's if not given
+ * @returns The drum
+ */
+function drum(radius: number, height: number, sides: number, color: string, at: readonly [number, number, number], top = radius): Mesh {
+  const mesh = new Mesh(new CylinderGeometry(top, radius, height, sides), new MeshStandardMaterial({ color, roughness: 0.9, flatShading: true }));
+
+  mesh.position.set(...at);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
 
@@ -427,6 +452,101 @@ export function benchPiece(): TPieceBuilder {
     pistol.rotation.x = -Math.PI / 2;
     pistol.position.set(0.05, 0.87, 0.12);
     group.add(pistol);
+
+    return group;
+  };
+}
+
+/**
+ * Builds a park's fountain, long dry but for a stagnant pool: an eight-sided stone basin, and a
+ * pedestal holding a bowl.
+ *
+ * @returns The builder
+ */
+export function fountainPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+
+    group.add(drum(2, 0.6, 8, COLORS.stone, [0, 0.3, 0]));
+    group.add(drum(1.7, 0.04, 8, COLORS.pool, [0, 0.61, 0]));
+    group.add(drum(0.34, 1.2, 6, COLORS.stoneDark, [0, 1.2, 0], 0.26));
+    group.add(drum(0.85, 0.24, 8, COLORS.stone, [0, 1.85, 0], 0.95));
+    group.add(drum(0.72, 0.04, 8, COLORS.pool, [0, 1.98, 0]));
+    group.add(drum(0.1, 0.3, 6, COLORS.stoneDark, [0, 2.12, 0]));
+
+    return group;
+  };
+}
+
+/**
+ * Builds a park bench: wooden slats on cast-iron ends, facing the viewer.
+ *
+ * @returns The builder
+ */
+export function parkBenchPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+
+    for (const z of [-0.16, 0, 0.16]) {
+      group.add(box([1.9, 0.06, 0.13], COLORS.wood, [0, 0.46, z]));
+    }
+
+    for (const y of [0.72, 0.9]) {
+      group.add(box([1.9, 0.12, 0.05], COLORS.woodDark, [0, y, -0.3]));
+    }
+
+    for (const x of [-0.82, 0.82]) {
+      group.add(box([0.07, 0.43, 0.46], COLORS.iron, [x, 0.22, 0]));
+      group.add(box([0.07, 0.62, 0.06], COLORS.iron, [x, 0.76, -0.28]));
+      group.add(box([0.07, 0.06, 0.42], COLORS.iron, [x, 0.64, 0.02]));
+    }
+
+    return group;
+  };
+}
+
+/**
+ * Builds a stretch of low concrete wall, capped, closing off the ground round a block of
+ * buildings: two map tiles long, waist high.
+ *
+ * @returns The builder
+ */
+export function lowWallPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const length = tile() * 2;
+
+    group.add(box([length, 0.8, 0.28], COLORS.concrete, [0, 0.4, 0]));
+    group.add(box([length + 0.04, 0.1, 0.36], COLORS.concreteDark, [0, 0.85, 0]));
+
+    return group;
+  };
+}
+
+/**
+ * Builds a hedge from bushes grown into each other, side by side along a line, every other one
+ * turned so they don't repeat.
+ *
+ * @param bushes The bushes' models, left to right
+ * @param spacing How far apart their middles stand, in model units
+ * @returns The builder
+ */
+export function hedgePiece(bushes: readonly string[], spacing: number): TPieceBuilder {
+  return async (load) => {
+    const group = new Group();
+
+    for (const [index, url] of bushes.entries()) {
+      const bush = await load(url);
+      const holder = new Group();
+      const bounds = new Box3().setFromObject(bush);
+      const middle = bounds.getCenter(new Vector3());
+
+      bush.position.set(-middle.x, -bounds.min.y, -middle.z);
+      holder.add(bush);
+      holder.rotation.y = index % 2 === 1 ? Math.PI / 2 : 0;
+      holder.position.x = (index - (bushes.length - 1) / 2) * spacing;
+      group.add(holder);
+    }
 
     return group;
   };

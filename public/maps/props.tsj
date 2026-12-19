@@ -6,10 +6,10 @@
   "spacing": 0,
   "name": "props",
   "class": "props",
-  "tilewidth": 327,
-  "tileheight": 267,
+  "tilewidth": 856,
+  "tileheight": 532,
   "columns": 0,
-  "tilecount": 175,
+  "tilecount": 369,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -6788,6 +6788,6918 @@
           "name": "shadowof",
           "type": "string",
           "value": "perk-heavyHitter"
+        }
+      ]
+    },
+    {
+      "id": 175,
+      "image": "art/props/street-light-0.png",
+      "imagewidth": 20,
+      "imageheight": 219,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "street-light-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.091
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.952
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.817
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.046
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 15
+        }
+      ]
+    },
+    {
+      "id": 176,
+      "image": "art/props/street-light-1.png",
+      "imagewidth": 142,
+      "imageheight": 262,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "street-light-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.88
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.957
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.115
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.038
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 123
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 19
+        }
+      ]
+    },
+    {
+      "id": 177,
+      "image": "art/props/street-light-2.png",
+      "imagewidth": 20,
+      "imageheight": 338,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "street-light-2"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.091
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.967
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.817
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.03
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 57
+        }
+      ]
+    },
+    {
+      "id": 178,
+      "image": "art/props/street-light-3.png",
+      "imagewidth": 142,
+      "imageheight": 262,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "street-light-3"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.957
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.115
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.038
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 19
+        }
+      ]
+    },
+    {
+      "id": 179,
+      "image": "art/props/traffic-light.png",
+      "imagewidth": 74,
+      "imageheight": 187,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "traffic-light"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.941
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.221
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.054
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    {
+      "id": 180,
+      "image": "art/props/traffic-arm-0.png",
+      "imagewidth": 257,
+      "imageheight": 195,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "traffic-arm-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.716
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.946
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.064
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.052
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 66
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 10
+        }
+      ]
+    },
+    {
+      "id": 181,
+      "image": "art/props/traffic-arm-1.png",
+      "imagewidth": 94,
+      "imageheight": 296,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "traffic-arm-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.613
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.963
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.174
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.034
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 56
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 14
+        }
+      ]
+    },
+    {
+      "id": 182,
+      "image": "art/props/traffic-arm-2.png",
+      "imagewidth": 258,
+      "imageheight": 196,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "traffic-arm-2"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.223
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.943
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.063
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.051
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 56
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 183,
+      "image": "art/props/traffic-arm-3.png",
+      "imagewidth": 94,
+      "imageheight": 186,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "traffic-arm-3"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.224
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.943
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.174
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.054
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 20
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 10
+        }
+      ]
+    },
+    {
+      "id": 184,
+      "image": "art/props/town-sign.png",
+      "imagewidth": 290,
+      "imageheight": 246,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "town-sign"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.844
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.787
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.152
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.209
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 80
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 185,
+      "image": "art/props/water-tower.png",
+      "imagewidth": 129,
+      "imageheight": 397,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "water-tower"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.008
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.796
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.985
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.202
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 119
+        }
+      ]
+    },
+    {
+      "id": 186,
+      "image": "art/props/cone-short.png",
+      "imagewidth": 26,
+      "imageheight": 35,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "cone-short"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.017
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.544
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.966
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.442
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 188,
+      "image": "art/props/blood-0.png",
+      "imagewidth": 165,
+      "imageheight": 107,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "blood-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.007
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.995
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.985
+        }
+      ]
+    },
+    {
+      "id": 189,
+      "image": "art/props/car-pickup-armored-0.png",
+      "imagewidth": 129,
+      "imageheight": 203,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.006
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.241
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.987
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.802
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 13
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 190,
+      "image": "art/props/car-pickup-armored-1.png",
+      "imagewidth": 267,
+      "imageheight": 131,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.459
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.598
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 6
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 191,
+      "image": "art/props/car-sports-armored-0.png",
+      "imagewidth": 144,
+      "imageheight": 196,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.007
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.223
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.985
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.853
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 16
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 192,
+      "image": "art/props/car-sports-armored-1.png",
+      "imagewidth": 274,
+      "imageheight": 126,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.386
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.693
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 22
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 193,
+      "image": "art/props/car-truck-armored-0.png",
+      "imagewidth": 144,
+      "imageheight": 252,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.39
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.993
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.656
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 20
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 194,
+      "image": "art/props/car-truck-armored-1.png",
+      "imagewidth": 270,
+      "imageheight": 172,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.564
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.512
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 6
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 195,
+      "image": "art/props/street-light-0-shadow.png",
+      "imagewidth": 146,
+      "imageheight": 204,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "street-light-0"
+        }
+      ]
+    },
+    {
+      "id": 196,
+      "image": "art/props/street-light-1-shadow.png",
+      "imagewidth": 111,
+      "imageheight": 243,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "street-light-1"
+        }
+      ]
+    },
+    {
+      "id": 197,
+      "image": "art/props/street-light-2-shadow.png",
+      "imagewidth": 139,
+      "imageheight": 281,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "street-light-2"
+        }
+      ]
+    },
+    {
+      "id": 198,
+      "image": "art/props/street-light-3-shadow.png",
+      "imagewidth": 269,
+      "imageheight": 243,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "street-light-3"
+        }
+      ]
+    },
+    {
+      "id": 199,
+      "image": "art/props/traffic-light-shadow.png",
+      "imagewidth": 136,
+      "imageheight": 176,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "traffic-light"
+        }
+      ]
+    },
+    {
+      "id": 200,
+      "image": "art/props/traffic-arm-0-shadow.png",
+      "imagewidth": 251,
+      "imageheight": 185,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "traffic-arm-0"
+        }
+      ]
+    },
+    {
+      "id": 201,
+      "image": "art/props/traffic-arm-1-shadow.png",
+      "imagewidth": 126,
+      "imageheight": 282,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "traffic-arm-1"
+        }
+      ]
+    },
+    {
+      "id": 202,
+      "image": "art/props/traffic-arm-2-shadow.png",
+      "imagewidth": 290,
+      "imageheight": 184,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "traffic-arm-2"
+        }
+      ]
+    },
+    {
+      "id": 203,
+      "image": "art/props/traffic-arm-3-shadow.png",
+      "imagewidth": 139,
+      "imageheight": 176,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "traffic-arm-3"
+        }
+      ]
+    },
+    {
+      "id": 204,
+      "image": "art/props/town-sign-shadow.png",
+      "imagewidth": 294,
+      "imageheight": 234,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "town-sign"
+        }
+      ]
+    },
+    {
+      "id": 205,
+      "image": "art/props/water-tower-shadow.png",
+      "imagewidth": 255,
+      "imageheight": 278,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "water-tower"
+        }
+      ]
+    },
+    {
+      "id": 206,
+      "image": "art/props/cone-short-shadow.png",
+      "imagewidth": 29,
+      "imageheight": 34,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "cone-short"
+        }
+      ]
+    },
+    {
+      "id": 207,
+      "image": "art/props/car-pickup-armored-0-shadow.png",
+      "imagewidth": 133,
+      "imageheight": 201,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-0"
+        }
+      ]
+    },
+    {
+      "id": 208,
+      "image": "art/props/car-pickup-armored-1-shadow.png",
+      "imagewidth": 283,
+      "imageheight": 127,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-1"
+        }
+      ]
+    },
+    {
+      "id": 209,
+      "image": "art/props/car-sports-armored-0-shadow.png",
+      "imagewidth": 146,
+      "imageheight": 195,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-0"
+        }
+      ]
+    },
+    {
+      "id": 210,
+      "image": "art/props/car-sports-armored-1-shadow.png",
+      "imagewidth": 267,
+      "imageheight": 123,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-1"
+        }
+      ]
+    },
+    {
+      "id": 211,
+      "image": "art/props/car-truck-armored-0-shadow.png",
+      "imagewidth": 163,
+      "imageheight": 247,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-0"
+        }
+      ]
+    },
+    {
+      "id": 212,
+      "image": "art/props/car-truck-armored-1-shadow.png",
+      "imagewidth": 307,
+      "imageheight": 167,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-1"
+        }
+      ]
+    },
+    {
+      "id": 213,
+      "image": "art/props/wheel.png",
+      "imagewidth": 29,
+      "imageheight": 25,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "wheel"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.026
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.316
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.949
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.677
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": 224,
+      "image": "art/props/wheel-shadow.png",
+      "imagewidth": 33,
+      "imageheight": 25,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "wheel"
+        }
+      ]
+    },
+    {
+      "id": 225,
+      "image": "art/props/shop-a.png",
+      "imagewidth": 257,
+      "imageheight": 458,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.635
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.99
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.364
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 226,
+      "image": "art/props/shop-b.png",
+      "imagewidth": 282,
+      "imageheight": 459,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.635
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.363
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 37
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 227,
+      "image": "art/props/shop-c.png",
+      "imagewidth": 257,
+      "imageheight": 368,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-c"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.473
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.525
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 228,
+      "image": "art/props/shop-d.png",
+      "imagewidth": 244,
+      "imageheight": 370,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-d"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.586
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.992
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.431
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 229,
+      "image": "art/props/shop-e.png",
+      "imagewidth": 475,
+      "imageheight": 368,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-e"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.531
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.486
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    {
+      "id": 230,
+      "image": "art/props/shop-f.png",
+      "imagewidth": 243,
+      "imageheight": 532,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-f"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.668
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.343
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 23
+        }
+      ]
+    },
+    {
+      "id": 231,
+      "image": "art/props/shop-g.png",
+      "imagewidth": 282,
+      "imageheight": 532,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-g"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.704
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.307
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 37
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 23
+        }
+      ]
+    },
+    {
+      "id": 232,
+      "image": "art/props/shop-h.png",
+      "imagewidth": 257,
+      "imageheight": 441,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-h"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.61
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.405
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 233,
+      "image": "art/props/shop-k.png",
+      "imagewidth": 601,
+      "imageheight": 442,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-k"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.635
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.999
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.378
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 8
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 18
+        }
+      ]
+    },
+    {
+      "id": 234,
+      "image": "art/props/shop-a-brick.png",
+      "imagewidth": 257,
+      "imageheight": 458,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-a-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.635
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.99
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.364
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 235,
+      "image": "art/props/shop-b-brick.png",
+      "imagewidth": 282,
+      "imageheight": 459,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-b-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.635
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.363
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 37
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 236,
+      "image": "art/props/shop-c-brick.png",
+      "imagewidth": 257,
+      "imageheight": 368,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-c-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.473
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.525
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 237,
+      "image": "art/props/shop-d-brick.png",
+      "imagewidth": 244,
+      "imageheight": 370,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-d-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.586
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.992
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.431
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 238,
+      "image": "art/props/shop-e-brick.png",
+      "imagewidth": 475,
+      "imageheight": 368,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-e-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.531
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.486
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    {
+      "id": 239,
+      "image": "art/props/shop-f-brick.png",
+      "imagewidth": 243,
+      "imageheight": 532,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-f-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.668
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.343
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 23
+        }
+      ]
+    },
+    {
+      "id": 240,
+      "image": "art/props/shop-g-brick.png",
+      "imagewidth": 282,
+      "imageheight": 532,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-g-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.704
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.307
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 37
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 23
+        }
+      ]
+    },
+    {
+      "id": 241,
+      "image": "art/props/shop-h-brick.png",
+      "imagewidth": 257,
+      "imageheight": 441,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-h-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.61
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.405
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 242,
+      "image": "art/props/shop-k-brick.png",
+      "imagewidth": 601,
+      "imageheight": 442,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "shop-k-brick"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.635
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.999
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.378
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 8
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 18
+        }
+      ]
+    },
+    {
+      "id": 243,
+      "image": "art/props/house-a.png",
+      "imagewidth": 377,
+      "imageheight": 294,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.401
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.62
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 8
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "id": 244,
+      "image": "art/props/house-b.png",
+      "imagewidth": 529,
+      "imageheight": 441,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.539
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.459
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 15
+        }
+      ]
+    },
+    {
+      "id": 245,
+      "image": "art/props/house-c.png",
+      "imagewidth": 373,
+      "imageheight": 340,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-c"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.481
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.536
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 4
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    {
+      "id": 246,
+      "image": "art/props/house-d.png",
+      "imagewidth": 507,
+      "imageheight": 396,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-d"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.555
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.998
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.46
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 4
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 14
+        }
+      ]
+    },
+    {
+      "id": 247,
+      "image": "art/props/house-e.png",
+      "imagewidth": 377,
+      "imageheight": 397,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-e"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.555
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.459
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 8
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 15
+        }
+      ]
+    },
+    {
+      "id": 248,
+      "image": "art/props/house-h.png",
+      "imagewidth": 377,
+      "imageheight": 254,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-h"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.382
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.993
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.64
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 8
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 249,
+      "image": "art/props/house-i.png",
+      "imagewidth": 373,
+      "imageheight": 306,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-i"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.422
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.596
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 4
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 9
+        }
+      ]
+    },
+    {
+      "id": 250,
+      "image": "art/props/house-j.png",
+      "imagewidth": 396,
+      "imageheight": 322,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-j"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.514
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.997
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.505
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 8
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 14
+        }
+      ]
+    },
+    {
+      "id": 251,
+      "image": "art/props/house-l.png",
+      "imagewidth": 300,
+      "imageheight": 390,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-l"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.548
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.993
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.464
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 14
+        }
+      ]
+    },
+    {
+      "id": 252,
+      "image": "art/props/house-o.png",
+      "imagewidth": 368,
+      "imageheight": 342,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-o"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.485
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.533
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 253,
+      "image": "art/props/house-p.png",
+      "imagewidth": 359,
+      "imageheight": 343,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-p"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.487
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.995
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.512
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    {
+      "id": 254,
+      "image": "art/props/house-s.png",
+      "imagewidth": 407,
+      "imageheight": 415,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "house-s"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.545
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.995
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.464
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 10
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 255,
+      "image": "art/props/factory-a.png",
+      "imagewidth": 601,
+      "imageheight": 512,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.569
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.999
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.43
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 256,
+      "image": "art/props/factory-b.png",
+      "imagewidth": 601,
+      "imageheight": 512,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.561
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.999
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.437
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 8
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 257,
+      "image": "art/props/factory-e.png",
+      "imagewidth": 487,
+      "imageheight": 436,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-e"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.473
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.525
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 36
+        }
+      ]
+    },
+    {
+      "id": 258,
+      "image": "art/props/factory-g.png",
+      "imagewidth": 486,
+      "imageheight": 441,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-g"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.482
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.995
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.516
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 259,
+      "image": "art/props/factory-h.png",
+      "imagewidth": 382,
+      "imageheight": 393,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-h"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.425
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.997
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.591
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 10
+        }
+      ]
+    },
+    {
+      "id": 260,
+      "image": "art/props/factory-k.png",
+      "imagewidth": 377,
+      "imageheight": 324,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-k"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.514
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.995
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.5
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 7
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 10
+        }
+      ]
+    },
+    {
+      "id": 261,
+      "image": "art/props/factory-p.png",
+      "imagewidth": 486,
+      "imageheight": 283,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-p"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.375
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.998
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.622
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 8
+        }
+      ]
+    },
+    {
+      "id": 262,
+      "image": "art/props/factory-r.png",
+      "imagewidth": 717,
+      "imageheight": 441,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-r"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.487
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.998
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.512
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 10
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 263,
+      "image": "art/props/factory-s.png",
+      "imagewidth": 612,
+      "imageheight": 272,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-s"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.425
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.998
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.598
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "id": 264,
+      "image": "art/props/factory-a-gray.png",
+      "imagewidth": 601,
+      "imageheight": 512,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-a-gray"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.569
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.999
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.43
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 17
+        }
+      ]
+    },
+    {
+      "id": 265,
+      "image": "art/props/factory-e-gray.png",
+      "imagewidth": 487,
+      "imageheight": 436,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-e-gray"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.473
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.525
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 36
+        }
+      ]
+    },
+    {
+      "id": 266,
+      "image": "art/props/factory-h-gray.png",
+      "imagewidth": 382,
+      "imageheight": 393,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-h-gray"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.425
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.997
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.591
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 10
+        }
+      ]
+    },
+    {
+      "id": 267,
+      "image": "art/props/factory-k-gray.png",
+      "imagewidth": 377,
+      "imageheight": 324,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-k-gray"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.514
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.995
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.5
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 7
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 10
+        }
+      ]
+    },
+    {
+      "id": 268,
+      "image": "art/props/factory-s-gray.png",
+      "imagewidth": 612,
+      "imageheight": 272,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "factory-s-gray"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.001
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.425
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.998
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.598
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "id": 289,
+      "image": "art/props/shop-a-shadow.png",
+      "imagewidth": 396,
+      "imageheight": 441,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-a"
+        }
+      ]
+    },
+    {
+      "id": 290,
+      "image": "art/props/shop-b-shadow.png",
+      "imagewidth": 393,
+      "imageheight": 442,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-b"
+        }
+      ]
+    },
+    {
+      "id": 291,
+      "image": "art/props/shop-c-shadow.png",
+      "imagewidth": 350,
+      "imageheight": 356,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-c"
+        }
+      ]
+    },
+    {
+      "id": 292,
+      "image": "art/props/shop-d-shadow.png",
+      "imagewidth": 393,
+      "imageheight": 353,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-d"
+        }
+      ]
+    },
+    {
+      "id": 293,
+      "image": "art/props/shop-e-shadow.png",
+      "imagewidth": 577,
+      "imageheight": 357,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-e"
+        }
+      ]
+    },
+    {
+      "id": 294,
+      "image": "art/props/shop-f-shadow.png",
+      "imagewidth": 439,
+      "imageheight": 509,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-f"
+        }
+      ]
+    },
+    {
+      "id": 295,
+      "image": "art/props/shop-g-shadow.png",
+      "imagewidth": 439,
+      "imageheight": 509,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-g"
+        }
+      ]
+    },
+    {
+      "id": 296,
+      "image": "art/props/shop-h-shadow.png",
+      "imagewidth": 396,
+      "imageheight": 424,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-h"
+        }
+      ]
+    },
+    {
+      "id": 297,
+      "image": "art/props/shop-k-shadow.png",
+      "imagewidth": 742,
+      "imageheight": 424,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-k"
+        }
+      ]
+    },
+    {
+      "id": 298,
+      "image": "art/props/shop-a-brick-shadow.png",
+      "imagewidth": 396,
+      "imageheight": 441,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-a-brick"
+        }
+      ]
+    },
+    {
+      "id": 299,
+      "image": "art/props/shop-b-brick-shadow.png",
+      "imagewidth": 393,
+      "imageheight": 442,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-b-brick"
+        }
+      ]
+    },
+    {
+      "id": 300,
+      "image": "art/props/shop-c-brick-shadow.png",
+      "imagewidth": 350,
+      "imageheight": 356,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-c-brick"
+        }
+      ]
+    },
+    {
+      "id": 301,
+      "image": "art/props/shop-d-brick-shadow.png",
+      "imagewidth": 393,
+      "imageheight": 353,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-d-brick"
+        }
+      ]
+    },
+    {
+      "id": 302,
+      "image": "art/props/shop-e-brick-shadow.png",
+      "imagewidth": 577,
+      "imageheight": 357,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-e-brick"
+        }
+      ]
+    },
+    {
+      "id": 303,
+      "image": "art/props/shop-f-brick-shadow.png",
+      "imagewidth": 439,
+      "imageheight": 509,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-f-brick"
+        }
+      ]
+    },
+    {
+      "id": 304,
+      "image": "art/props/shop-g-brick-shadow.png",
+      "imagewidth": 439,
+      "imageheight": 509,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-g-brick"
+        }
+      ]
+    },
+    {
+      "id": 305,
+      "image": "art/props/shop-h-brick-shadow.png",
+      "imagewidth": 396,
+      "imageheight": 424,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-h-brick"
+        }
+      ]
+    },
+    {
+      "id": 306,
+      "image": "art/props/shop-k-brick-shadow.png",
+      "imagewidth": 742,
+      "imageheight": 424,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "shop-k-brick"
+        }
+      ]
+    },
+    {
+      "id": 307,
+      "image": "art/props/house-a-shadow.png",
+      "imagewidth": 442,
+      "imageheight": 287,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-a"
+        }
+      ]
+    },
+    {
+      "id": 308,
+      "image": "art/props/house-b-shadow.png",
+      "imagewidth": 622,
+      "imageheight": 426,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-b"
+        }
+      ]
+    },
+    {
+      "id": 309,
+      "image": "art/props/house-c-shadow.png",
+      "imagewidth": 465,
+      "imageheight": 329,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-c"
+        }
+      ]
+    },
+    {
+      "id": 310,
+      "image": "art/props/house-d-shadow.png",
+      "imagewidth": 644,
+      "imageheight": 382,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-d"
+        }
+      ]
+    },
+    {
+      "id": 311,
+      "image": "art/props/house-e-shadow.png",
+      "imagewidth": 500,
+      "imageheight": 382,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-e"
+        }
+      ]
+    },
+    {
+      "id": 312,
+      "image": "art/props/house-h-shadow.png",
+      "imagewidth": 454,
+      "imageheight": 247,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-h"
+        }
+      ]
+    },
+    {
+      "id": 313,
+      "image": "art/props/house-i-shadow.png",
+      "imagewidth": 454,
+      "imageheight": 296,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-i"
+        }
+      ]
+    },
+    {
+      "id": 314,
+      "image": "art/props/house-j-shadow.png",
+      "imagewidth": 506,
+      "imageheight": 308,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-j"
+        }
+      ]
+    },
+    {
+      "id": 315,
+      "image": "art/props/house-l-shadow.png",
+      "imagewidth": 352,
+      "imageheight": 376,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-l"
+        }
+      ]
+    },
+    {
+      "id": 316,
+      "image": "art/props/house-o-shadow.png",
+      "imagewidth": 500,
+      "imageheight": 330,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-o"
+        }
+      ]
+    },
+    {
+      "id": 317,
+      "image": "art/props/house-p-shadow.png",
+      "imagewidth": 459,
+      "imageheight": 332,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-p"
+        }
+      ]
+    },
+    {
+      "id": 318,
+      "image": "art/props/house-s-shadow.png",
+      "imagewidth": 464,
+      "imageheight": 397,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "house-s"
+        }
+      ]
+    },
+    {
+      "id": 319,
+      "image": "art/props/factory-a-shadow.png",
+      "imagewidth": 741,
+      "imageheight": 495,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-a"
+        }
+      ]
+    },
+    {
+      "id": 320,
+      "image": "art/props/factory-b-shadow.png",
+      "imagewidth": 742,
+      "imageheight": 495,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-b"
+        }
+      ]
+    },
+    {
+      "id": 321,
+      "image": "art/props/factory-e-shadow.png",
+      "imagewidth": 546,
+      "imageheight": 400,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-e"
+        }
+      ]
+    },
+    {
+      "id": 322,
+      "image": "art/props/factory-g-shadow.png",
+      "imagewidth": 545,
+      "imageheight": 424,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-g"
+        }
+      ]
+    },
+    {
+      "id": 323,
+      "image": "art/props/factory-h-shadow.png",
+      "imagewidth": 432,
+      "imageheight": 383,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-h"
+        }
+      ]
+    },
+    {
+      "id": 324,
+      "image": "art/props/factory-k-shadow.png",
+      "imagewidth": 430,
+      "imageheight": 314,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-k"
+        }
+      ]
+    },
+    {
+      "id": 325,
+      "image": "art/props/factory-p-shadow.png",
+      "imagewidth": 545,
+      "imageheight": 274,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-p"
+        }
+      ]
+    },
+    {
+      "id": 326,
+      "image": "art/props/factory-r-shadow.png",
+      "imagewidth": 856,
+      "imageheight": 424,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-r"
+        }
+      ]
+    },
+    {
+      "id": 327,
+      "image": "art/props/factory-s-shadow.png",
+      "imagewidth": 698,
+      "imageheight": 265,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-s"
+        }
+      ]
+    },
+    {
+      "id": 328,
+      "image": "art/props/factory-a-gray-shadow.png",
+      "imagewidth": 741,
+      "imageheight": 495,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-a-gray"
+        }
+      ]
+    },
+    {
+      "id": 329,
+      "image": "art/props/factory-e-gray-shadow.png",
+      "imagewidth": 546,
+      "imageheight": 400,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-e-gray"
+        }
+      ]
+    },
+    {
+      "id": 330,
+      "image": "art/props/factory-h-gray-shadow.png",
+      "imagewidth": 432,
+      "imageheight": 383,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-h-gray"
+        }
+      ]
+    },
+    {
+      "id": 331,
+      "image": "art/props/factory-k-gray-shadow.png",
+      "imagewidth": 430,
+      "imageheight": 314,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-k-gray"
+        }
+      ]
+    },
+    {
+      "id": 332,
+      "image": "art/props/factory-s-gray-shadow.png",
+      "imagewidth": 698,
+      "imageheight": 265,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "factory-s-gray"
+        }
+      ]
+    },
+    {
+      "id": 370,
+      "image": "art/props/tree-a.png",
+      "imagewidth": 201,
+      "imageheight": 263,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.419
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.936
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.126
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.059
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 83
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 371,
+      "image": "art/props/tree-b.png",
+      "imagewidth": 178,
+      "imageheight": 289,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.4
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.928
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.181
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.069
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 70
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 15
+        }
+      ]
+    },
+    {
+      "id": 372,
+      "image": "art/props/tree-c.png",
+      "imagewidth": 136,
+      "imageheight": 299,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-c"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.47
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.955
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.164
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.046
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 63
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 16
+        }
+      ]
+    },
+    {
+      "id": 373,
+      "image": "art/props/tree-d.png",
+      "imagewidth": 169,
+      "imageheight": 292,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-d"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.606
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.936
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.178
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.064
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 101
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 374,
+      "image": "art/props/tree-e.png",
+      "imagewidth": 138,
+      "imageheight": 255,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-e"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.509
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.928
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.216
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.081
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 69
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 375,
+      "image": "art/props/tree-autumn-a.png",
+      "imagewidth": 201,
+      "imageheight": 263,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-autumn-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.419
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.936
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.126
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.059
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 83
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 376,
+      "image": "art/props/tree-autumn-b.png",
+      "imagewidth": 178,
+      "imageheight": 289,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-autumn-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.4
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.928
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.181
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.069
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 70
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 15
+        }
+      ]
+    },
+    {
+      "id": 377,
+      "image": "art/props/tree-autumn-c.png",
+      "imagewidth": 136,
+      "imageheight": 299,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-autumn-c"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.47
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.955
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.164
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.046
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 63
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 16
+        }
+      ]
+    },
+    {
+      "id": 378,
+      "image": "art/props/pine-a.png",
+      "imagewidth": 208,
+      "imageheight": 265,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "pine-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.371
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.85
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.201
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.112
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 71
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 14
+        }
+      ]
+    },
+    {
+      "id": 379,
+      "image": "art/props/pine-b.png",
+      "imagewidth": 191,
+      "imageheight": 322,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "pine-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.432
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.914
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.252
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.083
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 90
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 18
+        }
+      ]
+    },
+    {
+      "id": 380,
+      "image": "art/props/tree-bare-a.png",
+      "imagewidth": 112,
+      "imageheight": 239,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-bare-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.409
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.929
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.227
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.065
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 45
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    {
+      "id": 381,
+      "image": "art/props/tree-bare-b.png",
+      "imagewidth": 142,
+      "imageheight": 273,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-bare-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.409
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.925
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.227
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.073
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 57
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 13
+        }
+      ]
+    },
+    {
+      "id": 382,
+      "image": "art/props/tree-bare-c.png",
+      "imagewidth": 68,
+      "imageheight": 271,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-bare-c"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.66
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.95
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.328
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.051
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 44
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 16
+        }
+      ]
+    },
+    {
+      "id": 383,
+      "image": "art/props/tree-bare-d.png",
+      "imagewidth": 87,
+      "imageheight": 261,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-bare-d"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.544
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.926
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.346
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.071
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 46
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    {
+      "id": 384,
+      "image": "art/props/tree-bare-e.png",
+      "imagewidth": 90,
+      "imageheight": 211,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "tree-bare-e"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.521
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.91
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.332
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.098
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 46
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "id": 385,
+      "image": "art/props/birch-bare-a.png",
+      "imagewidth": 53,
+      "imageheight": 280,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "birch-bare-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.06
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.94
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.513
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.058
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 6
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    {
+      "id": 386,
+      "image": "art/props/birch-bare-b.png",
+      "imagewidth": 75,
+      "imageheight": 207,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "birch-bare-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.383
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.92
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.339
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.076
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 27
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 13
+        }
+      ]
+    },
+    {
+      "id": 387,
+      "image": "art/props/birch-bare-c.png",
+      "imagewidth": 78,
+      "imageheight": 286,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "birch-bare-c"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.946
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.315
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.053
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 15
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 16
+        }
+      ]
+    },
+    {
+      "id": 388,
+      "image": "art/props/bush-a.png",
+      "imagewidth": 65,
+      "imageheight": 79,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "bush-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.008
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.43
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.984
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.634
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 5
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 389,
+      "image": "art/props/bush-b.png",
+      "imagewidth": 66,
+      "imageheight": 67,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "bush-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.009
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.483
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.982
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.588
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 9
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 390,
+      "image": "art/props/bush-berries.png",
+      "imagewidth": 68,
+      "imageheight": 83,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "bush-berries"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.008
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.455
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.984
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.613
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 12
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 391,
+      "image": "art/props/stump.png",
+      "imagewidth": 67,
+      "imageheight": 50,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "stump"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.013
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.38
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.975
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.61
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 393,
+      "image": "art/props/log.png",
+      "imagewidth": 130,
+      "imageheight": 37,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "log"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.006
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.671
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.988
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.506
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 394,
+      "image": "art/props/grass-a.png",
+      "imagewidth": 19,
+      "imageheight": 48,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "grass-a"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.026
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.789
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.948
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.202
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 395,
+      "image": "art/props/grass-b.png",
+      "imagewidth": 16,
+      "imageheight": 27,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "grass-b"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.024
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.486
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.951
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.485
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 396,
+      "image": "art/props/flowers.png",
+      "imagewidth": 25,
+      "imageheight": 37,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "flowers"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.03
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.625
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.94
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.49
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 12
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 397,
+      "image": "art/props/plant.png",
+      "imagewidth": 59,
+      "imageheight": 39,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "plant"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.011
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.439
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.977
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.717
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": 399,
+      "image": "art/props/tree-a-shadow.png",
+      "imagewidth": 196,
+      "imageheight": 250,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-a"
+        }
+      ]
+    },
+    {
+      "id": 400,
+      "image": "art/props/tree-b-shadow.png",
+      "imagewidth": 206,
+      "imageheight": 273,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-b"
+        }
+      ]
+    },
+    {
+      "id": 401,
+      "image": "art/props/tree-c-shadow.png",
+      "imagewidth": 190,
+      "imageheight": 284,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-c"
+        }
+      ]
+    },
+    {
+      "id": 402,
+      "image": "art/props/tree-d-shadow.png",
+      "imagewidth": 163,
+      "imageheight": 280,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-d"
+        }
+      ]
+    },
+    {
+      "id": 403,
+      "image": "art/props/tree-e-shadow.png",
+      "imagewidth": 155,
+      "imageheight": 244,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-e"
+        }
+      ]
+    },
+    {
+      "id": 404,
+      "image": "art/props/tree-autumn-a-shadow.png",
+      "imagewidth": 196,
+      "imageheight": 250,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-autumn-a"
+        }
+      ]
+    },
+    {
+      "id": 405,
+      "image": "art/props/tree-autumn-b-shadow.png",
+      "imagewidth": 206,
+      "imageheight": 273,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-autumn-b"
+        }
+      ]
+    },
+    {
+      "id": 406,
+      "image": "art/props/tree-autumn-c-shadow.png",
+      "imagewidth": 190,
+      "imageheight": 284,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-autumn-c"
+        }
+      ]
+    },
+    {
+      "id": 407,
+      "image": "art/props/pine-a-shadow.png",
+      "imagewidth": 170,
+      "imageheight": 254,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "pine-a"
+        }
+      ]
+    },
+    {
+      "id": 408,
+      "image": "art/props/pine-b-shadow.png",
+      "imagewidth": 163,
+      "imageheight": 308,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "pine-b"
+        }
+      ]
+    },
+    {
+      "id": 409,
+      "image": "art/props/tree-bare-a-shadow.png",
+      "imagewidth": 143,
+      "imageheight": 227,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-bare-a"
+        }
+      ]
+    },
+    {
+      "id": 410,
+      "image": "art/props/tree-bare-b-shadow.png",
+      "imagewidth": 183,
+      "imageheight": 260,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-bare-b"
+        }
+      ]
+    },
+    {
+      "id": 411,
+      "image": "art/props/tree-bare-c-shadow.png",
+      "imagewidth": 144,
+      "imageheight": 256,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-bare-c"
+        }
+      ]
+    },
+    {
+      "id": 412,
+      "image": "art/props/tree-bare-d-shadow.png",
+      "imagewidth": 133,
+      "imageheight": 250,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-bare-d"
+        }
+      ]
+    },
+    {
+      "id": 413,
+      "image": "art/props/tree-bare-e-shadow.png",
+      "imagewidth": 126,
+      "imageheight": 199,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "tree-bare-e"
+        }
+      ]
+    },
+    {
+      "id": 414,
+      "image": "art/props/birch-bare-a-shadow.png",
+      "imagewidth": 141,
+      "imageheight": 269,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "birch-bare-a"
+        }
+      ]
+    },
+    {
+      "id": 415,
+      "image": "art/props/birch-bare-b-shadow.png",
+      "imagewidth": 159,
+      "imageheight": 193,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "birch-bare-b"
+        }
+      ]
+    },
+    {
+      "id": 416,
+      "image": "art/props/birch-bare-c-shadow.png",
+      "imagewidth": 148,
+      "imageheight": 270,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "birch-bare-c"
+        }
+      ]
+    },
+    {
+      "id": 417,
+      "image": "art/props/bush-a-shadow.png",
+      "imagewidth": 78,
+      "imageheight": 78,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "bush-a"
+        }
+      ]
+    },
+    {
+      "id": 418,
+      "image": "art/props/bush-b-shadow.png",
+      "imagewidth": 65,
+      "imageheight": 67,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "bush-b"
+        }
+      ]
+    },
+    {
+      "id": 419,
+      "image": "art/props/bush-berries-shadow.png",
+      "imagewidth": 75,
+      "imageheight": 81,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "bush-berries"
+        }
+      ]
+    },
+    {
+      "id": 420,
+      "image": "art/props/stump-shadow.png",
+      "imagewidth": 75,
+      "imageheight": 49,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "stump"
+        }
+      ]
+    },
+    {
+      "id": 422,
+      "image": "art/props/log-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 37,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "log"
+        }
+      ]
+    },
+    {
+      "id": 423,
+      "image": "art/props/grass-a-shadow.png",
+      "imagewidth": 38,
+      "imageheight": 47,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "grass-a"
+        }
+      ]
+    },
+    {
+      "id": 424,
+      "image": "art/props/grass-b-shadow.png",
+      "imagewidth": 23,
+      "imageheight": 25,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "grass-b"
+        }
+      ]
+    },
+    {
+      "id": 425,
+      "image": "art/props/flowers-shadow.png",
+      "imagewidth": 30,
+      "imageheight": 36,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "flowers"
+        }
+      ]
+    },
+    {
+      "id": 426,
+      "image": "art/props/plant-shadow.png",
+      "imagewidth": 60,
+      "imageheight": 40,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "plant"
+        }
+      ]
+    },
+    {
+      "id": 427,
+      "image": "art/props/yard-fence-0.png",
+      "imagewidth": 139,
+      "imageheight": 74,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "yard-fence-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.008
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.804
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.984
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.18
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 428,
+      "image": "art/props/yard-fence-1.png",
+      "imagewidth": 23,
+      "imageheight": 145,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "yard-fence-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.03
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.414
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.939
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.581
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 429,
+      "image": "art/props/fountain.png",
+      "imagewidth": 194,
+      "imageheight": 164,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "fountain"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.273
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.722
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "id": 430,
+      "image": "art/props/park-bench.png",
+      "imagewidth": 93,
+      "imageheight": 58,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "park-bench"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.008
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.698
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.984
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.284
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 4
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 431,
+      "image": "art/props/hedge-long.png",
+      "imagewidth": 185,
+      "imageheight": 79,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "hedge-long"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.431
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.633
+        }
+      ]
+    },
+    {
+      "id": 432,
+      "image": "art/props/yard-fence-0-shadow.png",
+      "imagewidth": 168,
+      "imageheight": 70,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "yard-fence-0"
+        }
+      ]
+    },
+    {
+      "id": 433,
+      "image": "art/props/yard-fence-1-shadow.png",
+      "imagewidth": 52,
+      "imageheight": 142,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "yard-fence-1"
+        }
+      ]
+    },
+    {
+      "id": 434,
+      "image": "art/props/fountain-shadow.png",
+      "imagewidth": 206,
+      "imageheight": 158,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "fountain"
+        }
+      ]
+    },
+    {
+      "id": 435,
+      "image": "art/props/park-bench-shadow.png",
+      "imagewidth": 108,
+      "imageheight": 55,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "park-bench"
+        }
+      ]
+    },
+    {
+      "id": 436,
+      "image": "art/props/low-wall-0.png",
+      "imagewidth": 132,
+      "imageheight": 46,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "low-wall-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.766
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.987
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.232
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 437,
+      "image": "art/props/low-wall-1.png",
+      "imagewidth": 19,
+      "imageheight": 116,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "low-wall-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.044
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.306
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.912
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.691
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 438,
+      "image": "art/props/low-wall-0-shadow.png",
+      "imagewidth": 150,
+      "imageheight": 43,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "low-wall-0"
+        }
+      ]
+    },
+    {
+      "id": 439,
+      "image": "art/props/low-wall-1-shadow.png",
+      "imagewidth": 36,
+      "imageheight": 113,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "low-wall-1"
         }
       ]
     }

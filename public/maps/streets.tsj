@@ -183,6 +183,16 @@
           "value": "asphalt"
         }
       ]
+    },
+    {
+      "id": 552,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "grass"
+        }
+      ]
     }
   ]
 }

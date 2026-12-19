@@ -24,11 +24,15 @@ import {
   Scene,
   ShadowMaterial,
   Sphere,
+  SRGBColorSpace,
+  TextureLoader,
   Vector3,
   WebGLRenderer,
 } from "three";
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
 import { BAKE_JOBS, CAMERA_ELEVATION, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
@@ -60,6 +64,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 
 const loader = new GLTFLoader();
+const textures = new TextureLoader();
 
 /**
  * The name of the invisible ground that catches shadows, to find it in a scene.
@@ -607,23 +612,130 @@ async function save(name: string, image: HTMLCanvasElement, files: readonly { pa
 }
 
 /**
+ * Reads which jobs to bake from the page address: `?only=survivor-body` bakes just the ones whose
+ * names match, such as after changing one, and keeps everything else as it was.
+ *
+ * @returns Whether a job is picked, by its name
+ */
+function pickedByAddress(): (name: string) => boolean {
+  const only = new URLSearchParams(location.search).get("only");
+
+  return (name: string): boolean => !isDefined(only) || new RegExp(only).test(name);
+}
+
+/**
+ * Loads an image.
+ *
+ * @param url Its URL
+ * @returns The image, once it's loaded
+ */
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  const image = new Image();
+
+  image.src = url;
+  await image.decode();
+
+  return image;
+}
+
+/**
+ * Paints a model with another texture laid out like its own, such as one of a pack's color
+ * variations.
+ *
+ * @param model The model
+ * @param url The texture's URL
+ * @returns When it's painted
+ */
+async function retexture(model: Object3D, url: string): Promise<void> {
+  const texture = await textures.loadAsync(url);
+
+  // Laid out the way glTF lays textures out.
+  texture.flipY = false;
+  texture.colorSpace = SRGBColorSpace;
+  model.traverse((object) => {
+    if (object instanceof Mesh) {
+      const swap = (material: Material): Material => {
+        const copy = material.clone();
+
+        if ("map" in copy && copy.map) {
+          texture.magFilter = (copy.map as typeof texture).magFilter;
+          texture.minFilter = (copy.map as typeof texture).minFilter;
+          copy.map = texture;
+        }
+
+        return copy;
+      };
+
+      object.material = Array.isArray(object.material) ? object.material.map(swap) : swap(object.material);
+    }
+  });
+}
+
+/**
+ * Loads a model: glTF, or OBJ with the material file beside it, its colors made matte like the
+ * kit's. The material file's colors are linear, as Blender writes them, though the loader reads
+ * them as sRGB, which would darken them.
+ *
+ * @param url The model's URL
+ * @returns The model
+ */
+async function loadModel(url: string): Promise<Object3D> {
+  if (!url.endsWith(".obj")) {
+    return (await loader.loadAsync(url)).scene;
+  }
+
+  const materials = await new MTLLoader().loadAsync(url.replace(/\.obj$/, ".mtl"));
+
+  materials.preload();
+
+  const model = await new OBJLoader().setMaterials(materials).loadAsync(url);
+
+  model.traverse((object) => {
+    if (object instanceof Mesh) {
+      for (const material of [object.material].flat()) {
+        if ("specular" in material && "shininess" in material) {
+          Object.assign(material, { shininess: 0 });
+          (material.specular as { setScalar: (value: number) => void }).setScalar(0);
+        }
+
+        if ("color" in material) {
+          (material.color as { convertLinearToSRGB: () => void }).convertLinearToSRGB();
+        }
+      }
+    }
+  });
+
+  return model;
+}
+
+/**
  * Loads a kit model and wraps it so it can be turned about its own middle, resting on the ground.
  *
  * @param url The model's URL
  * @param turns Quarter turns clockwise, seen from above
+ * @param scale How much larger than its own units to make it
+ * @param texture Another texture to paint it with, laid out like its own
  * @returns The wrapper and the model's size
  */
-async function placeModel(url: string, turns: number): Promise<{ holder: Group; size: Vector3 }> {
-  const gltf = await loader.loadAsync(url);
-  const box = new Box3().setFromObject(gltf.scene);
+async function placeModel(url: string, turns: number, scale = 1, texture?: string): Promise<{ holder: Group; size: Vector3 }> {
+  const model = await loadModel(url);
+
+  if (isDefined(texture)) {
+    await retexture(model, texture);
+  }
+
+  model.scale.multiplyScalar(scale);
+  model.updateMatrixWorld(true);
+
+  const box = new Box3().setFromObject(model);
   const center = box.getCenter(new Vector3());
   const holder = new Group();
 
-  gltf.scene.position.set(-center.x, -box.min.y, -center.z);
-  gltf.scene.traverse((object) => {
+  model.position.set(-center.x, -box.min.y, -center.z);
+  model.traverse((object) => {
     object.castShadow = true;
   });
-  holder.add(gltf.scene);
+  holder.add(model);
   // Seen from above with screen y running toward the camera, a negative turn about y is clockwise.
   holder.rotation.y = (-turns * Math.PI) / 2;
 
@@ -638,7 +750,7 @@ async function placeModel(url: string, turns: number): Promise<{ holder: Group; 
  * @returns The turned piece and its size before turning
  */
 async function placeBuilt(build: TPieceBuilder, turns: number): Promise<{ holder: Group; size: Vector3 }> {
-  const piece = await build(async (url: string) => (await loader.loadAsync(url)).scene);
+  const piece = await build(loadModel);
   const box = new Box3().setFromObject(piece);
   const center = box.getCenter(new Vector3());
   const holder = new Group();
@@ -684,63 +796,19 @@ function paintFiller(context: CanvasRenderingContext2D, left: number, top: numbe
 }
 
 /**
- * Bakes the tile Tiled shows on the collision layer: a translucent red square with a cross.
- *
- * @returns When the tileset is saved
- */
-async function bakeCollisionTile(): Promise<void> {
-  const image = document.createElement("canvas");
-
-  image.width = MAP_TILE_PIXELS;
-  image.height = MAP_TILE_PIXELS;
-
-  const context = image.getContext("2d");
-
-  invariant(context, "Could not create the collision tile canvas");
-  context.fillStyle = "rgb(220 40 40 / 45%)";
-  context.fillRect(0, 0, MAP_TILE_PIXELS, MAP_TILE_PIXELS);
-  context.strokeStyle = "rgb(255 90 90 / 90%)";
-  context.lineWidth = 3;
-  context.strokeRect(1.5, 1.5, MAP_TILE_PIXELS - 3, MAP_TILE_PIXELS - 3);
-  context.beginPath();
-  context.moveTo(8, 8);
-  context.lineTo(MAP_TILE_PIXELS - 8, MAP_TILE_PIXELS - 8);
-  context.moveTo(MAP_TILE_PIXELS - 8, 8);
-  context.lineTo(8, MAP_TILE_PIXELS - 8);
-  context.stroke();
-
-  await save("collision", image, [
-    { folder: "maps", path: `${MAP_ART_FOLDER}/collision.png`, content: image.toDataURL("image/png") },
-    {
-      folder: "maps",
-      path: "collision.tsj",
-      content: tilesetJson({
-        name: "collision",
-        class: "collision",
-        tilewidth: MAP_TILE_PIXELS,
-        tileheight: MAP_TILE_PIXELS,
-        columns: 1,
-        tilecount: 1,
-        image: `${MAP_ART_FOLDER}/collision.png`,
-        imagewidth: MAP_TILE_PIXELS,
-        imageheight: MAP_TILE_PIXELS,
-      }),
-    },
-  ]);
-}
-
-/**
  * Bakes the street pieces seen from straight above into one tileset image, each piece a 6 by 6
  * block of map tiles, and writes the Tiled tileset for it.
  *
+ * @param picked Whether a piece or prop is baked, by its name: the rest stay as they were
  * @returns When the tileset is saved
  */
-async function bakeGround(): Promise<void> {
+async function bakeGround(picked: (name: string) => boolean): Promise<void> {
   const pieceSize = STREET_TILES * MAP_TILE_PIXELS;
   const columns = 5;
   const atlas = document.createElement("canvas");
   const half = pieceSize / MAP_PIXELS_PER_UNIT / 2;
   const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
+  const everything = GROUND_PIECES.every(piece => picked(piece.name));
 
   atlas.width = columns * pieceSize;
   atlas.height = Math.ceil(GROUND_PIECES.length / columns) * pieceSize;
@@ -754,9 +822,20 @@ async function bakeGround(): Promise<void> {
 
   invariant(context, "Could not create the ground canvas");
 
+  // Baking only some pieces keeps the rest as they were.
+  if (!everything) {
+    context.drawImage(await loadImage(`/maps/${MAP_ART_FOLDER}/streets.png`), 0, 0);
+  }
+
   for (const [index, piece] of GROUND_PIECES.entries()) {
     const left = (index % columns) * pieceSize;
     const top = Math.floor(index / columns) * pieceSize;
+
+    if (!picked(piece.name)) {
+      continue;
+    }
+
+    context.clearRect(left, top, pieceSize, pieceSize);
 
     if (isDefined(piece.model)) {
       const scene = createScene(false);
@@ -805,9 +884,10 @@ async function bakeGround(): Promise<void> {
  * @param camera The camera
  * @param pixels The render's width and height
  * @param outlined Whether to outline what's drawn, like the characters
+ * @param look A CSS filter for its colors, such as muting a pack brighter than the kit
  * @returns The crop and where it sat in the render, or `null` when nothing shows
  */
-function renderCropped(scene: Scene, camera: OrthographicCamera, pixels: number, outlined: boolean): TNullable<{ image: HTMLCanvasElement; box: TPixelBox }> {
+function renderCropped(scene: Scene, camera: OrthographicCamera, pixels: number, outlined: boolean, look = "none"): TNullable<{ image: HTMLCanvasElement; box: TPixelBox }> {
   const frame = document.createElement("canvas");
   const context = frame.getContext("2d", { willReadFrequently: true });
 
@@ -816,7 +896,9 @@ function renderCropped(scene: Scene, camera: OrthographicCamera, pixels: number,
   renderer.render(scene, camera);
   frame.width = pixels;
   frame.height = pixels;
+  context.filter = look;
   context.drawImage(renderer.domElement, 0, 0);
+  context.filter = "none";
 
   const full = context.getImageData(0, 0, pixels, pixels);
 
@@ -843,25 +925,87 @@ function renderCropped(scene: Scene, camera: OrthographicCamera, pixels: number,
 }
 
 /**
+ * How tall a prop is, in model units, before it's framed with more room for its long shadow.
+ */
+const TALL_PROP = 4;
+
+/**
+ * How far a prop's shadow reaches out across the ground for each model unit of its height, from
+ * the key light's angle.
+ */
+const SHADOW_LENGTH = 1.3;
+
+/**
+ * The widest shadow-catching ground, in model units: its shadow map grows with it.
+ */
+const MOST_SHADOW_GROUND = 64;
+
+/**
+ * A tile in a Tiled image-collection tileset.
+ */
+interface TTilesetTile {
+  readonly id: number;
+  readonly image: string;
+  readonly imagewidth: number;
+  readonly imageheight: number;
+  readonly properties: readonly { readonly name: string; readonly type: string; readonly value: unknown }[];
+}
+
+/**
+ * Finds the box round what of a model stands low enough, such as a lamp post's foot under its arm.
+ *
+ * @param holder The model, placed
+ * @param height How high up to look, in model units
+ * @returns The box
+ */
+function footBox(holder: Object3D, height: number): Box3 {
+  const box = new Box3();
+  const point = new Vector3();
+
+  holder.updateMatrixWorld(true);
+  holder.traverse((object) => {
+    if (object instanceof Mesh) {
+      const position = object.geometry.getAttribute("position");
+
+      for (let index = 0; index < position.count; index++) {
+        point.fromBufferAttribute(position, index).applyMatrix4(object.matrixWorld);
+
+        if (point.y <= height) {
+          box.expandByPoint(point);
+        }
+      }
+    }
+  });
+
+  invariant(!box.isEmpty(), "A model has nothing standing at its foot");
+
+  return box;
+}
+
+/**
  * Bakes each prop at the game's camera angle, trimmed and outlined like the characters, with its
  * shadow as a separate image drawn on the ground under everyone. Each prop records where its base
  * sits in its image, so the game can make it solid there and sort it by where it stands. Writes
  * the Tiled image-collection tileset listing props first, then their shadows.
  *
+ * @param picked Whether a piece or prop is baked, by its name: the rest stay as they were
  * @returns When the tileset is saved
  */
-async function bakeProps(): Promise<void> {
-  const tiles: { id: number; image: string; imagewidth: number; imageheight: number; properties: unknown[] }[] = [];
-  const shadows: typeof tiles = [];
+async function bakeProps(picked: (name: string) => boolean): Promise<void> {
+  const tiles: TTilesetTile[] = [];
+  const shadows: TTilesetTile[] = [];
   const files: { folder: "maps"; path: string; content: string }[] = [];
   const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
-  const extent = 16;
+  const jobs = PROP_JOBS.filter(job => picked(job.name));
 
-  for (const [id, job] of PROP_JOBS.entries()) {
-    const scene = createScene(true, extent);
+  for (const [id, job] of jobs.entries()) {
+    const { holder, size } = job.build ? await placeBuilt(job.build, job.turns) : await placeModel(job.model, job.turns, job.scale, job.texture);
+    // Room for the prop, and for its shadow, which reaches well past anything tall: a water tower,
+    // a tree or a building.
+    const shadowReach = Math.max(size.x, size.z) / 2 + size.y * SHADOW_LENGTH;
+    const half = Math.max(Math.max(size.x, size.y, size.z) * (size.y > TALL_PROP ? 1.2 : 0.75), shadowReach) + 0.5;
+    const scene = createScene(true, Math.min(half * 2, MOST_SHADOW_GROUND));
     const ground = scene.getObjectByName(SHADOW_GROUND);
-    const { holder, size } = job.build ? await placeBuilt(job.build, job.turns) : await placeModel(job.model, job.turns);
-    const half = Math.max(size.x, size.y, size.z) * 0.75 + 0.5;
     const pixels = Math.ceil(half * 2 * MAP_PIXELS_PER_UNIT);
     const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
 
@@ -875,12 +1019,13 @@ async function bakeProps(): Promise<void> {
     // The prop alone, without the ground that catches its shadow.
     ground.visible = false;
 
-    const prop = renderCropped(scene, camera, pixels, true);
+    const prop = renderCropped(scene, camera, pixels, true, job.look);
 
     invariant(prop, `${job.name}: the prop doesn't show`);
 
-    // Its base: the turned model's ground rectangle, as the camera sees it.
-    const base = new Box3().setFromObject(holder);
+    // Its base: the turned model's ground rectangle, as the camera sees it, or for a post only
+    // what stands at its foot.
+    const base = isDefined(job.foot) ? footBox(holder, job.foot) : new Box3().setFromObject(holder);
     const corners = [new Vector3(base.min.x, 0, base.min.z), new Vector3(base.max.x, 0, base.max.z)]
       .map(corner => corner.project(camera))
       .map(point => ({ x: ((point.x + 1) / 2) * pixels - prop.box.x, y: ((1 - point.y) / 2) * pixels - prop.box.y }));
@@ -933,8 +1078,14 @@ async function bakeProps(): Promise<void> {
     preview.getContext("2d")?.drawImage(prop.image, 0, 0);
   }
 
-  // Shadows come after every prop, so adding a prop never moves another prop's tile.
-  const all = [...tiles, ...shadows.map((shadow, index) => ({ ...shadow, id: tiles.length + index }))];
+  // Shadows come after every prop, so adding a prop never moves another prop's tile. Baking only
+  // some props keeps every other tile, and adds the new ones after them.
+  const baked = new Set(jobs.map(job => job.name));
+  const kept = jobs.length === PROP_JOBS.length
+    ? []
+    : ((await (await fetch("/maps/props.tsj")).json()) as { tiles: TTilesetTile[] }).tiles.filter(tile => !tile.properties.some(property => (property.name === "prop" || property.name === "shadowof") && baked.has(String(property.value))));
+  const first = Math.max(-1, ...kept.map(tile => tile.id)) + 1;
+  const all = [...kept, ...[...tiles, ...shadows].map((tile, index) => ({ ...tile, id: first + index }))];
   const widest = Math.max(...all.map(tile => tile.imagewidth));
   const tallest = Math.max(...all.map(tile => tile.imageheight));
   const sheet = document.createElement("canvas");
@@ -999,15 +1150,14 @@ document.getElementById("gore")?.addEventListener("click", run(async () => {
   write("Done.");
 }));
 document.getElementById("map-art")?.addEventListener("click", run(async () => {
-  await bakeGround();
-  await bakeProps();
-  await bakeCollisionTile();
+  const picked = pickedByAddress();
+
+  await bakeGround(picked);
+  await bakeProps(picked);
   write("Done.");
 }));
 document.getElementById("bake")?.addEventListener("click", run(async () => {
-  // `?only=survivor-body` bakes just the sheets whose names match, such as after changing one.
-  const only = new URLSearchParams(location.search).get("only");
-  const picked = (name: string): boolean => !isDefined(only) || new RegExp(only).test(name);
+  const picked = pickedByAddress();
 
   for (const job of BAKE_JOBS.filter(job => picked(job.name))) {
     write(`${job.name}: baking…`);
