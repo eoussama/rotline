@@ -51,9 +51,11 @@ Survive rounds of zombies in a walled-off town. Each round brings more of them, 
 - **Coins:** every kill drops coins worth points; walk near them to collect.
 - **Spending:** your score is also your money. Spend it on weapons, ammo, upgrades and doors; stations open once you've earned enough this run, and stay open after you spend.
 - **Weapons:** you start with a pistol and a knife, and carry up to two guns and one melee weapon. Each gun has its own ammo.
+- **Knockback:** shots and swings shove zombies back, the heavier ones less: a hound flies, a brute barely budges, and the boss stands firm. Hit zombies also reel for a moment.
+- **Cover:** low props such as traffic cones, hydrants, low barriers and couches block your way but not your bullets.
 - **Wall stations:** each sells a gun or a melee weapon, and opens once you've earned the points shown on it this run. Buying a gun with both slots full replaces the one in hand. At a gun you already carry, the same station refills its ammo.
-- **Upgrade bench:** pay to upgrade the gun in hand, then pick one of three upgrades, such as more damage, a faster trigger or bullets that pass through zombies. Each gun takes four upgrades, and each one changes its color: bronze, silver, gold, then rot green.
-- **Perk machines:** glowing chests that sell lasting boosts for the run: Quick Hands (reload 40% faster), Tough Skin (75% more health), Fleet Foot (move 20% faster) and Pack Mule (carry a third gun).
+- **Upgrade bench:** pay to upgrade the gun in hand, then pick one of three upgrades, such as more damage, a faster trigger, bullets that pass through zombies or stopping power (more knockback). Each gun takes four upgrades, and each one changes its color: bronze, silver, gold, then rot green.
+- **Perk machines:** glowing chests that sell lasting boosts for the run: Quick Hands (reload 40% faster), Tough Skin (75% more health), Fleet Foot (move 20% faster), Pack Mule (carry a third gun) and Heavy Hitter (double knockback).
 - **Mystery box:** pay 950 points to spin for a random prize: a gun that comes already upgraded, or a melee weapon no wall sells (a spiked guitar or a saw bat). Take it before it vanishes. After a few spins the box moves somewhere else in town.
 - **Power-ups:** kills now and then drop a glowing disc: double points and instakill (30 seconds each), max ammo (refills every gun) and nuke (every zombie but a boss drops dead).
 - **Traps and barrels:** pay to switch on an electric floor across a road; it kills zombies that cross it, and burns you too. Shoot a red explosive barrel to blow up the zombies around it; barrels stand again every round.
@@ -68,6 +70,7 @@ The title screen and the pause menu open the settings, which the browser remembe
 - **Touch aim assist:** how hard aiming with a thumb is pulled onto zombies, or off.
 - **Screen shake:** off by default when the device asks for reduced motion.
 - **Damage numbers:** the numbers that float up from zombies as they are hit.
+- **High effects:** the full load of particles, debris, blood and corpses; off by default on phones and tablets, for a lighter load.
 
 ### Testing switches
 
