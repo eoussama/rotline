@@ -106,15 +106,16 @@ void main() {
 
 /**
  * An electrified floor: jagged arcs that jump to new paths several times a second, with a blue
- * haze. Arcs run along the floor's longer side.
+ * haze. Arcs run along the floor's longer side. The floor's size is the quad's own, \`u_size\`, so
+ * every floor shares one material whatever its size.
  */
 const ELECTRIC = `${HEADER}
-uniform vec2 u_area;
+uniform vec2 u_size;
 
 void main() {
-  bool tall = u_area.y > u_area.x;
+  bool tall = u_size.y > u_size.x;
   vec2 point = tall ? vec2(v_uv.y, v_uv.x) : v_uv;
-  vec2 size = tall ? u_area.yx : u_area;
+  vec2 size = tall ? u_size.yx : u_size;
   float tick = floor(u_time_ms / 70.0);
   float glow = 0.0;
 

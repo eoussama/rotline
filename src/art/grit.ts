@@ -1,5 +1,7 @@
 import type { TRandom } from "../core/random";
 
+import { seededRandom } from "../core/random";
+import { diceFor } from "../core/seed";
 import { blob, paintCanvas } from "./canvas";
 
 
@@ -88,44 +90,109 @@ function crack(context: CanvasRenderingContext2D, random: TRandom, x: number, y:
 }
 
 /**
- * Wears the ground: fine grain all over, darker stains, faint dust and thin cracks, painted once
- * over the composed ground from a fixed seed, so every run looks the same.
- *
- * @param context The canvas context the ground is drawn in
- * @param width The ground's width, in pixels
- * @param height The ground's height, in pixels
- * @param tile A tile's size, in pixels
- * @param random The random generator, seeded
+ * The seed the grain is speckled from, the same everywhere.
  */
-export function paintGrit(context: CanvasRenderingContext2D, width: number, height: number, tile: number, random: TRandom): void {
-  const tiles = (width * height) / (tile * tile);
-  const grain = context.createPattern(grainTile(random), "repeat");
+const GRAIN_SEED = 0x6F7B;
 
-  context.save();
+/**
+ * The grain, speckled once and repeated over the whole town.
+ */
+let grain: HTMLCanvasElement | null = null;
 
-  // Stains: soft dark patches of oil and grime, and a few paler ones of dust.
+/**
+ * Where a cell's wear is: the cell, and how big cells and tiles are.
+ */
+export interface TGritCell {
+  /** The cell's column and row */
+  readonly x: number;
+  readonly y: number;
+  /** A cell's size, in pixels */
+  readonly size: number;
+  /** A tile's size, in pixels */
+  readonly tile: number;
+}
+
+/**
+ * Lays one cell's stains: soft dark patches of oil and grime, and a few paler ones of dust.
+ *
+ * @param context The canvas context, with the cell's corner at its origin
+ * @param size The cell's size, in pixels
+ * @param tile A tile's size, in pixels
+ * @param random The cell's dice
+ */
+function stains(context: CanvasRenderingContext2D, size: number, tile: number, random: TRandom): void {
+  const tiles = (size * size) / (tile * tile);
+
   for (let count = 0; count < tiles * STAINS_PER_TILE; count++) {
-    const x = random() * width;
-    const y = random() * height;
+    const x = random() * size;
+    const y = random() * size;
     const radius = between(random, 0.4, 2.2) * tile;
     const dust = random() < 0.25;
 
     blob(context, x, y, radius, [dust ? "rgb(255 244 225 / 6%)" : `rgb(12 10 8 / ${between(random, 8, 20).toFixed(0)}%)`, "rgb(0 0 0 / 0%)"]);
   }
+}
 
-  // Cracks.
+/**
+ * Lays one cell's cracks.
+ *
+ * @param context The canvas context, with the cell's corner at its origin
+ * @param size The cell's size, in pixels
+ * @param tile A tile's size, in pixels
+ * @param random The cell's dice
+ */
+function cracks(context: CanvasRenderingContext2D, size: number, tile: number, random: TRandom): void {
+  const tiles = (size * size) / (tile * tile);
+
   context.strokeStyle = "rgb(18 15 12 / 42%)";
   context.lineCap = "round";
   context.lineJoin = "round";
 
   for (let count = 0; count < tiles * CRACKS_PER_TILE; count++) {
-    crack(context, random, random() * width, random() * height, between(random, 0.6, 1.8) * tile, between(random, 1.2, 2.2));
+    crack(context, random, random() * size, random() * size, between(random, 0.6, 1.8) * tile, between(random, 1.2, 2.2));
+  }
+}
+
+/**
+ * Wears a cell's ground: darker stains, faint dust and thin cracks, then fine grain over
+ * everything. The wear is laid out over the whole town rather than cell by cell: a cell also
+ * paints the wear of its neighbors that spills over its edges, and the grain repeats from the
+ * town's corner, so cells meet without a seam. The same seed always wears the same way.
+ *
+ * @param context The canvas context, with the cell's corner at its origin
+ * @param cell The cell
+ * @param seed The seed the wear is rolled from
+ * @param cracked Whether the ground cracks, unlike a lawn
+ */
+export function paintGrit(context: CanvasRenderingContext2D, cell: TGritCell, seed: number, cracked = true): void {
+  const { x, y, size, tile } = cell;
+  const layers = cracked ? [[0, stains], [1, cracks]] as const : [[0, stains]] as const;
+
+  context.save();
+
+  // Neighbors in the same order from every cell, so where two cells paint the same patch they
+  // layer it the same way.
+  for (const [layer, paint] of layers) {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        context.save();
+        context.translate(dx * size, dy * size);
+        paint(context, size, tile, diceFor(seed, x + dx, y + dy, layer));
+        context.restore();
+      }
+    }
   }
 
-  // Grain over everything.
-  if (grain) {
-    context.fillStyle = grain;
-    context.fillRect(0, 0, width, height);
+  grain ??= grainTile(seededRandom(GRAIN_SEED));
+
+  const pattern = context.createPattern(grain, "repeat");
+
+  if (pattern) {
+    const repeat = (value: number): number => ((value % GRAIN_SIZE) + GRAIN_SIZE) % GRAIN_SIZE;
+
+    pattern.setTransform(new DOMMatrix().translate(-repeat(x * size), -repeat(y * size)));
+    context.fillStyle = pattern;
+    context.fillRect(0, 0, size, size);
   }
 
   context.restore();

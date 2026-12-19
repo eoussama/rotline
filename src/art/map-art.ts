@@ -1,0 +1,453 @@
+import type { TNullable } from "@eoussama/core";
+import type { Sprite, Vector } from "excalibur";
+import type { TAdded, TAddedProp } from "../core/fragment";
+import type { TTile } from "../core/grid";
+import type { TLevel } from "../core/level";
+import type { TBox } from "../core/vec";
+import type { Stage } from "./stage";
+
+import { isDefined } from "@eoussama/core";
+import { Actor, Animation, AnimationStrategy, Canvas, vec } from "excalibur";
+import { CELL_TILES } from "../core/grid";
+
+
+import { standMiddle } from "../core/level";
+import { ART_TILE_PIXELS } from "../core/props";
+import { Art } from "../resources";
+import { SOFT_PIECES } from "../world/pieces";
+import { depthAt } from "./depth";
+import { paintGrit } from "./grit";
+import { SPIN_FRAMES } from "./spin";
+
+
+
+/**
+ * The ground draws below everything, then prop shadows, then flat props such as blood; standing
+ * props sort with the characters.
+ */
+const GROUND_DEPTH = -1;
+const SHADOW_DEPTH = -0.75;
+const FLAT_DEPTH = -0.5;
+
+/**
+ * The seed each cell's ground wear is painted from, mixed with the cell, so the same cell always
+ * wears the same way.
+ */
+const GRIT_SEED = 0x6F7A;
+
+/**
+ * How many pixels of its own edge each cell's ground repeats past its sides, under its neighbors',
+ * so the camera's fractional zoom never opens a hairline seam between cells.
+ */
+const SKIRT = 1;
+
+/**
+ * How many cells' painted ground is kept for later towns: enough for a town of a good size.
+ */
+const PAINTED_KEPT = 96;
+
+/**
+ * Cells' painted ground, by cell and piece, least recently used first.
+ */
+const PAINTED = new Map<string, Canvas>();
+
+/**
+ * Gets how large map art is drawn at the game's tile size.
+ *
+ * @param tileSize The game's tile size, in world units
+ * @returns The scale
+ */
+export function artScale(tileSize: number): number {
+  return tileSize / ART_TILE_PIXELS;
+}
+
+/**
+ * Gets the sprite a baked prop is drawn with, such as for door barricades.
+ *
+ * @param name The prop's name, such as `barrier-striped-0`
+ * @returns The sprite, its own
+ */
+export function propSprite(name: string): Sprite {
+  return Art.sprite(name);
+}
+
+/**
+ * A baked set piece the game places itself, such as a window or a weapon stand.
+ */
+export interface TPropPiece {
+  readonly sprite: Sprite;
+  /** Where the middle of its base's front edge sits in its image, as fractions of its size */
+  readonly anchor: Vector;
+  /** Its image's size, in the image's own pixels */
+  readonly size: Vector;
+  /** How wide its base is, in the image's own pixels */
+  readonly width: number;
+  /** How deep its base is, front to back, in the image's own pixels */
+  readonly depth: number;
+  /** Its baked shadow, and where the shadow's top-left sits from the image's, in the image's pixels */
+  readonly shadow: TNullable<{ readonly sprite: Sprite; readonly offset: Vector }>;
+}
+
+/**
+ * Gets a baked set piece: its sprite, and where its base stands, so it can be stood on the ground.
+ *
+ * @param name The piece's name, such as `window-across-3`
+ * @returns The piece
+ */
+export function propPiece(name: string): TPropPiece {
+  const spec = Art.spec(name);
+  const { x = 0, y = 0, w = 0, h = 0 } = spec.foot ?? {};
+  const sprite = Art.sprite(name);
+  const shadow = Art.shadow(name);
+
+  return {
+    sprite,
+    anchor: vec(x + w / 2, y + h),
+    size: vec(sprite.width, sprite.height),
+    width: w * sprite.width,
+    depth: h * sprite.height,
+    shadow: shadow ? { sprite: shadow, offset: vec(spec.shadowOffset?.x ?? 0, spec.shadowOffset?.y ?? 0) } : null,
+  };
+}
+
+/**
+ * Gets where a piece's base front edge goes so its back edge rests against a wall's front.
+ *
+ * @param piece The piece
+ * @param back Where the wall's front is, down the screen
+ * @param scale How large the piece is drawn
+ * @returns Where its base front goes, down the screen
+ */
+export function frontAgainst(piece: TPropPiece, back: number, scale: number): number {
+  return back + piece.depth * scale;
+}
+
+/**
+ * Finds where a piece stands on a tile so it rests against whatever is behind it: centered on the
+ * wall behind, or on its own tile, its base's back against that wall's front (or the tile's top
+ * edge, with none).
+ *
+ * @param level The level
+ * @param tile The tile it stands on
+ * @param piece The piece
+ * @param scale How large the piece is drawn
+ * @param centered Whether it centers on the wall behind
+ * @returns Where the middle of its base's front edge goes
+ */
+export function againstWall(level: TLevel, tile: TTile, piece: TPropPiece, scale: number, centered = true): Vector {
+  const { tileSize, width } = level.grid;
+  const behind = level.wallFront[(tile.y - 1) * width + tile.x] ?? 0;
+
+  return vec(standMiddle(level, tile, centered) * tileSize, frontAgainst(piece, (behind > 0 ? behind : tile.y) * tileSize, scale));
+}
+
+/**
+ * Gets how far down the screen a piece's top is, for a piece stood with its base front at a point.
+ *
+ * @param piece The piece
+ * @param front Where the middle of its base's front edge stands
+ * @param scale How large the piece is drawn
+ * @returns Its top, down the screen
+ */
+export function pieceTop(piece: TPropPiece, front: Vector, scale: number): number {
+  return front.y - piece.anchor.y * piece.size.y * scale;
+}
+
+/**
+ * Gets the ground a piece's base covers, for a piece stood with its base front at a point.
+ *
+ * @param piece The piece
+ * @param front Where the middle of its base's front edge stands
+ * @param scale How large the piece is drawn
+ * @returns Its base, in world units
+ */
+export function pieceBase(piece: TPropPiece, front: Vector, scale: number): TBox {
+  const half = (piece.width * scale) / 2;
+
+  return { left: front.x - half, top: front.y - piece.depth * scale, right: front.x + half, bottom: front.y };
+}
+
+/**
+ * A piece stood on the ground: its actor, its shadow, where its top is, and the ground its base
+ * covers, which nothing walks through.
+ */
+export interface TPlacedPiece<T extends Actor = Actor> {
+  readonly body: T;
+  readonly shadow: TNullable<Actor>;
+  /** How far down the screen its top is */
+  readonly top: number;
+  readonly base: TBox;
+}
+
+/**
+ * Stands a piece on an actor at the actor's position, sorted by where it stands, with its baked
+ * shadow under it, and adds both to the town.
+ *
+ * @param stage The town's stage
+ * @param body The actor, placed where the middle of the piece's base front edge goes
+ * @param piece The piece
+ * @param scale How large the piece is drawn
+ * @returns The placed piece
+ */
+export function placePiece<T extends Actor>(stage: Stage, body: T, piece: TPropPiece, scale: number): TPlacedPiece<T> {
+  const shadow = pieceShadow(piece, body.pos, scale);
+
+  body.z = depthAt(body.pos.y);
+  standPiece(body, piece, scale);
+  stage.add(body);
+
+  if (isDefined(shadow)) {
+    stage.add(shadow);
+  }
+
+  return { body, shadow, top: pieceTop(piece, body.pos, scale), base: pieceBase(piece, body.pos, scale) };
+}
+
+/**
+ * Shows or hides a placed piece with its shadow.
+ *
+ * @param placed The placed piece
+ * @param visible Whether it shows
+ * @param shadowed Whether its shadow shows, such as not while it's off the ground
+ */
+export function showPiece(placed: TPlacedPiece, visible: boolean, shadowed = visible): void {
+  placed.body.graphics.isVisible = visible;
+
+  if (isDefined(placed.shadow)) {
+    placed.shadow.graphics.isVisible = shadowed;
+  }
+}
+
+/**
+ * Lays a piece's baked shadow on the ground under it, for a piece stood with its base front at a
+ * point.
+ *
+ * @param piece The piece
+ * @param front Where the middle of its base's front edge stands
+ * @param scale How large the piece is drawn
+ * @returns The shadow's actor, to add to the scene, or `null` when the piece has none
+ */
+export function pieceShadow(piece: TPropPiece, front: Vector, scale: number): TNullable<Actor> {
+  if (!isDefined(piece.shadow)) {
+    return null;
+  }
+
+  const topLeft = vec(front.x - piece.anchor.x * piece.size.x * scale, pieceTop(piece, front, scale));
+
+  return shadowActor(piece.shadow.sprite, topLeft.add(piece.shadow.offset.scale(scale)), scale);
+}
+
+/**
+ * Stands a set piece on an actor: the actor's position is where the middle of the piece's base
+ * front edge goes.
+ *
+ * @param actor The actor
+ * @param piece The piece
+ * @param scale How large map art is drawn
+ */
+export function standPiece(actor: Actor, piece: TPropPiece, scale: number): void {
+  piece.sprite.scale = vec(scale, scale);
+  actor.anchor = piece.anchor;
+  actor.graphics.use(piece.sprite);
+}
+
+/**
+ * Builds a looping animation from a pickup's baked spin, such as a coin's frames named `coin-0`
+ * to `coin-7`. Each actor needs its own, since an animation keeps its place.
+ *
+ * @param name The frames' shared name, before the frame number
+ * @param scale How large map art is drawn
+ * @param frameMs How long each frame shows, in milliseconds
+ * @returns The animation
+ */
+export function spinAnimation(name: string, scale: number, frameMs: number): Animation {
+  const animation = new Animation({
+    frames: Array.from({ length: SPIN_FRAMES }, (_, frame) => ({ graphic: propSprite(`${name}-${frame}`), duration: frameMs })),
+    strategy: AnimationStrategy.Loop,
+  });
+
+  animation.scale = vec(scale, scale);
+
+  return animation;
+}
+
+/**
+ * A map prop as drawn: its actor, and its shadow if it casts one.
+ */
+export interface TShownProp {
+  readonly body: Actor;
+  readonly shadow: TNullable<Actor>;
+}
+
+/**
+ * What drawing a fragment put in the town.
+ */
+export interface TShownFragment {
+  /** The props that stand up off the ground, which can hide what's behind them */
+  readonly standing: readonly Actor[];
+  /** Every prop, by its id in the level */
+  readonly props: ReadonlyMap<number, TShownProp>;
+}
+
+/**
+ * Draws what a fragment added to the level: its ground, a painted image per cell, below
+ * everything; prop shadows on the ground; and props sorted with the characters by the front edge
+ * of their base, or flat on the ground.
+ *
+ * @param stage The town's stage
+ * @param added What the fragment added
+ * @param tileSize The game's tile size, in world units
+ * @returns What was drawn
+ */
+export function showFragment(stage: Stage, added: TAdded, tileSize: number): TShownFragment {
+  const actors: Actor[] = added.ground.map(({ cell, piece }) => groundCell(cell, piece, tileSize));
+  const standing: Actor[] = [];
+  const props = new Map<number, TShownProp>();
+
+  for (const prop of added.props) {
+    const shown = showProp(prop, tileSize);
+
+    actors.push(shown.body, ...(shown.shadow ? [shown.shadow] : []));
+    props.set(prop.id, shown);
+
+    if (!prop.spec.flat) {
+      standing.push(shown.body);
+    }
+  }
+
+  for (const actor of actors) {
+    stage.add(actor);
+  }
+
+  return { standing, props };
+}
+
+/**
+ * Paints one cell's ground: its street piece, worn with grit seeded by the cell.
+ *
+ * @param cell The cell
+ * @param piece The street piece, by its index in the streets tileset
+ * @param tileSize The game's tile size, in world units
+ * @returns Its actor
+ */
+function groundCell(cell: TTile, piece: number, tileSize: number): Actor {
+  const { tile } = Art.streets;
+  const scale = tileSize / tile;
+  const corner = vec(cell.x * CELL_TILES * tileSize - SKIRT * scale, cell.y * CELL_TILES * tileSize - SKIRT * scale);
+  const actor = new Actor({ pos: corner, anchor: vec(0, 0), z: GROUND_DEPTH, scale: vec(scale, scale) });
+
+  actor.graphics.use(paintedGround(cell, piece));
+
+  return actor;
+}
+
+/**
+ * Paints a cell's ground, or reuses it from an earlier town: the same cell with the same piece
+ * always looks the same, so a new run's town repaints only what's new.
+ *
+ * @param cell The cell
+ * @param piece The street piece, by its index in the streets tileset
+ * @returns The painted ground
+ */
+function paintedGround(cell: TTile, piece: number): Canvas {
+  const key = `${cell.x},${cell.y},${piece}`;
+  const kept = PAINTED.get(key);
+
+  if (kept) {
+    // Most recently used last, so the oldest goes first.
+    PAINTED.delete(key);
+    PAINTED.set(key, kept);
+
+    return kept;
+  }
+
+  const { image, tile, columns } = Art.streets;
+  const size = CELL_TILES * tile;
+  const perRow = columns / CELL_TILES;
+  const sourceX = (piece % perRow) * size;
+  const sourceY = Math.floor(piece / perRow) * size;
+  const ground = new Canvas({
+    width: size + SKIRT * 2,
+    height: size + SKIRT * 2,
+    cache: true,
+    draw: (context) => {
+      // The piece drawn a pixel off every way first, then over it in place: its edge pixels repeat
+      // out into the skirt.
+      for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [0, 0]] as const) {
+        context.drawImage(image, sourceX, sourceY, size, size, SKIRT + dx * SKIRT, SKIRT + dy * SKIRT, size, size);
+      }
+
+      context.save();
+      context.translate(SKIRT, SKIRT);
+      paintGrit(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, !SOFT_PIECES.has(piece));
+      context.restore();
+    },
+  });
+
+  // Painted now, while the town is built, rather than on the first frame it shows.
+  ground.rasterize();
+  PAINTED.set(key, ground);
+
+  for (const oldest of PAINTED.keys()) {
+    if (PAINTED.size <= PAINTED_KEPT) {
+      break;
+    }
+
+    PAINTED.delete(oldest);
+  }
+
+  return ground;
+}
+
+/**
+ * Draws a prop: its image over the box the level placed it at, sorted by where its base stands (or
+ * flat on the ground), with its baked shadow.
+ *
+ * @param prop The prop
+ * @param tileSize The game's tile size, in world units
+ * @returns Its actor and shadow
+ */
+function showProp(prop: TAddedProp, tileSize: number): TShownProp {
+  const { spec, image, base } = prop;
+  // Drawn over its box, which is the baked image at map scale unless a map stretched it.
+  const stretch = ((image.right - image.left) * ART_TILE_PIXELS) / spec.width;
+  const scale = artScale(tileSize) * stretch;
+  const body = new Actor({ pos: vec(image.left * tileSize, image.bottom * tileSize), anchor: vec(0, 1), scale: vec(scale, scale) });
+
+  body.graphics.use(Art.sprite(spec.name));
+
+  if (spec.flat) {
+    body.z = FLAT_DEPTH;
+
+    return { body, shadow: null };
+  }
+
+  body.z = depthAt(base ? base.bottom * tileSize : body.pos.y);
+
+  const shadow = Art.shadow(spec.name);
+
+  if (!shadow || !spec.shadowOffset) {
+    return { body, shadow: null };
+  }
+
+  // Offsets are in the prop image's own pixels.
+  const topLeft = vec(image.left * tileSize + spec.shadowOffset.x * scale, image.top * tileSize + spec.shadowOffset.y * scale);
+
+  return { body, shadow: shadowActor(shadow, topLeft, scale) };
+}
+
+/**
+ * Lays a baked shadow on the ground.
+ *
+ * @param sprite The shadow
+ * @param topLeft Where its top-left corner goes
+ * @param scale How large it's drawn
+ * @returns Its actor
+ */
+function shadowActor(sprite: Sprite, topLeft: Vector, scale: number): Actor {
+  const shadow = new Actor({ pos: topLeft, anchor: vec(0, 0), scale: vec(scale, scale), z: SHADOW_DEPTH });
+
+  shadow.graphics.use(sprite);
+
+  return shadow;
+}

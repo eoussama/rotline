@@ -33,6 +33,10 @@ export class Zombie extends Character {
   blink = 0;
   /** How far into its next stride it is, for footsteps */
   stride = 0;
+  /** Seconds it has been out of the player's sight */
+  unseen = 0;
+  /** Seconds left of its fading in, where it appeared in sight */
+  emerging = 0;
 
   /**
    * Creates a zombie.
@@ -66,6 +70,46 @@ export class Zombie extends Character {
     this.blink = 0;
     this.graphics.material = null;
     this.pose = "move";
+    this.unseen = 0;
+    this.emerging = 0;
+    this.graphics.opacity = 1;
+  }
+
+  /**
+   * Fades it in over a while, as if stepping out of the shadows, where it appeared in sight.
+   *
+   * @param seconds How long it takes
+   */
+  emerge(seconds: number): void {
+    this.emerging = seconds;
+    this.graphics.opacity = 0;
+  }
+
+  /**
+   * Carries on fading in, if it is.
+   *
+   * @param seconds The frame time
+   * @param total How long fading in takes
+   */
+  stepEmerging(seconds: number, total: number): void {
+    if (this.emerging > 0) {
+      this.emerging = Math.max(0, this.emerging - seconds);
+      this.graphics.opacity = 1 - this.emerging / total;
+    }
+  }
+
+  /**
+   * Moves it somewhere else at once, unseen, dropping whatever it was doing.
+   *
+   * @param position Where it goes
+   */
+  relocate(position: TVec): void {
+    this.pos.setTo(position.x, position.y);
+    this.push.x = 0;
+    this.push.y = 0;
+    this.tearing = 0;
+    this.attackCooldown = SETTINGS.zombie.windUp;
+    this.unseen = 0;
   }
 
   /**

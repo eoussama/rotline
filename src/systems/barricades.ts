@@ -1,6 +1,8 @@
 import type { TNullable } from "@eoussama/core";
-import type { TiledResource } from "@excaliburjs/plugin-tiled";
-import type { Actor, Scene } from "excalibur";
+import type { Actor } from "excalibur";
+import type { TDoorSprites } from "../actors/door-view";
+import type { TWindowPieces } from "../actors/window-view";
+import type { Stage } from "../art/stage";
 import type { TDoor, TWindow } from "../core/level";
 import type { TScore } from "../core/scoring";
 import type { TOffer } from "../core/stations";
@@ -11,13 +13,20 @@ import { isDefined } from "@eoussama/core";
 
 import { DoorView } from "../actors/door-view";
 import { WindowView } from "../actors/window-view";
-import { propPiece, propSprite } from "../art/tiled-map";
-import { tileCenter } from "../core/grid";
+import { artScale, propPiece, propSprite } from "../art/map-art";
+import { inScene } from "../art/stage";
+import { BoxIndex } from "../core/box-index";
+import { tileCenter, tilesBox } from "../core/grid";
 import { ALONG_WINDOW_LENGTHS, boardsLeft, doorOffer, isDamaged, MAX_BOARDS, nearestCovering, windowOffer } from "../core/level";
-import { distance } from "../core/vec";
+import { boxAround, distance } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
+
+/**
+ * How wide the buckets doors and windows are filed in are, in world units: a few tiles.
+ */
+const REACH_BUCKET = 128;
 
 /**
  * A door or window the player can use, what it offers, and how far away it is.
@@ -31,58 +40,87 @@ export type TBarricadeInReach
  * planks that come and go as zombies tear them off and the player nails them back.
  */
 export class Barricades {
-  readonly #scene: Scene;
+  readonly #stage: Stage;
   readonly #level: Level;
-  readonly #doors: DoorView[];
-  readonly #windows: WindowView[];
+  #doors: DoorView[] = [];
+  readonly #windows: WindowView[] = [];
+  /** The doors and windows filed by where they stand, so finding those in reach looks only nearby */
+  readonly #doorsAt = new BoxIndex<DoorView>(REACH_BUCKET);
+  readonly #windowsAt = new BoxIndex<WindowView>(REACH_BUCKET);
+  readonly #sprites: TDoorSprites;
+  readonly #pieces: TWindowPieces;
+  readonly #scale: number;
 
   /**
-   * Puts up every door and window.
+   * Starts with no doors or windows; the town adds them as it's built.
    *
-   * @param scene The scene
+   * @param stage The town's stage
    * @param level The level
-   * @param map The loaded map, whose props draw the doors
    */
-  constructor(scene: Scene, level: Level, map: TiledResource) {
-    const grid = level.data.grid;
-    const scale = grid.tileSize / map.map.tilewidth;
-    const sprites = { across: [propSprite(map, "barrier-striped-0")], along: [propSprite(map, "barrier-slant-0"), propSprite(map, "barrier-slant-1")] };
-
-    this.#scene = scene;
-    this.#level = level;
-    this.#doors = level.data.doors.map(door => new DoorView(grid, door, sprites, scale));
+  constructor(stage: Stage, level: Level) {
     const boards = Array.from({ length: MAX_BOARDS + 1 }, (_, count) => count);
-    const pieces = {
-      across: boards.map(count => propPiece(map, `window-across-${count}`)),
-      along: Object.keys(ALONG_WINDOW_LENGTHS).map(size => boards.map(count => propPiece(map, `window-along-${size}-${count}`))),
+
+    this.#stage = stage;
+    this.#level = level;
+    this.#scale = artScale(level.data.grid.tileSize);
+    this.#sprites = { across: [propSprite("barrier-striped-0")], along: [propSprite("barrier-slant-0"), propSprite("barrier-slant-1")] };
+    this.#pieces = {
+      across: boards.map(count => propPiece(`window-across-${count}`)),
+      along: Object.keys(ALONG_WINDOW_LENGTHS).map(size => boards.map(count => propPiece(`window-along-${size}-${count}`))),
     };
+  }
 
-    this.#windows = level.data.windows.map(window => new WindowView(level.data, window, pieces, scale));
+  /**
+   * Puts up new doors and windows.
+   *
+   * @param doors The doors
+   * @param windows The windows
+   */
+  add(doors: readonly TDoor[], windows: readonly TWindow[]): void {
+    const { data } = this.#level;
 
-    for (const view of [...this.#doors, ...this.#windows]) {
-      scene.add(view);
+    for (const door of doors) {
+      const view = this.#stage.add(new DoorView(data.grid, door, this.#sprites, this.#scale));
+
+      this.#doors.push(view);
+      this.#doorsAt.add(tilesBox(data.grid, door.tiles), view);
+    }
+
+    for (const window of windows) {
+      const view = this.#stage.add(new WindowView(data, window, this.#pieces, this.#scale));
+
+      this.#windows.push(view);
+      this.#windowsAt.add(tilesBox(data.grid, window.tiles), view);
     }
   }
 
   /**
-   * Shows the doors and windows as they stand: opened doors gone, and each window's boards.
+   * Shows the doors and windows as they stand: opened doors gone, and the boards of each window in
+   * the scene.
    */
   update(): void {
-    for (const view of this.#doors) {
-      const open = this.#level.state.open.has(view.door.id);
+    const { state } = this.#level;
+    let cleared = false;
 
-      // An opened door clears itself away, then leaves the scene; a fresh run stands it again.
-      if (open && view.scene && !view.opening) {
-        view.open();
+    // An opened door clears itself away, then leaves the town.
+    for (const view of this.#doors) {
+      if (view.cleared) {
+        this.#stage.remove(view);
+        cleared = true;
       }
-      else if (!open && !view.scene) {
-        view.close();
-        this.#scene.add(view);
+      else if (!view.opening && state.open.has(view.door.id)) {
+        view.open();
       }
     }
 
+    if (cleared) {
+      this.#doors = this.#doors.filter(view => !view.cleared);
+    }
+
     for (const view of this.#windows) {
-      view.show(boardsLeft(this.#level.state, view.window));
+      if (inScene(view)) {
+        view.show(boardsLeft(state, view.window));
+      }
     }
   }
 
@@ -98,8 +136,9 @@ export class Barricades {
   nearest(feet: TVec, score: TScore, range: number, occupied: (window: TWindow) => boolean): TNullable<TBarricadeInReach> {
     const { data, state } = this.#level;
     const distanceTo = (tile: { x: number; y: number }): number => distance(tileCenter(data.grid, tile), feet);
-    const door = nearestCovering(this.#doors.filter(view => !state.open.has(view.door.id)), distanceTo, range);
-    const window = nearestCovering(this.#windows.filter(view => isDamaged(state, view.window)), distanceTo, range);
+    const reach = boxAround(feet, range);
+    const door = nearestCovering(this.#doorsAt.itemsNear(reach).filter(view => !state.open.has(view.door.id)), distanceTo, range);
+    const window = nearestCovering(this.#windowsAt.itemsNear(reach).filter(view => isDamaged(state, view.window)), distanceTo, range);
 
     if (isDefined(window) && (!isDefined(door) || window.distance < door.distance)) {
       const offer = windowOffer(state, window.item.window, score, SETTINGS.windows.boardPrice, occupied(window.item.window));

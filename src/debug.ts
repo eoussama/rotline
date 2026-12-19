@@ -4,7 +4,8 @@ import { SETTINGS } from "./settings";
 
 
 /**
- * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`.
+ * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`,
+ * and the town's seed, such as `?seed=rot`.
  */
 export interface TDebugSwitches {
   /**
@@ -17,6 +18,8 @@ export interface TDebugSwitches {
   readonly rich: boolean;
   /** The round the run starts at, such as 10 for the first boss */
   readonly round: number;
+  /** The seed every run's town grows from, such as `?seed=rot`, or `null` for the title's own */
+  readonly seed: TNullable<string>;
 }
 
 /**
@@ -34,6 +37,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     invincible: params.has("invincible"),
     rich: params.has("rich"),
     round: Math.max(1, Number.parseInt(params.get("round") ?? "", 10) || 1),
+    seed: params.get("seed")?.trim() || null,
   };
 }
 

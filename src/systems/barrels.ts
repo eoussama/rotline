@@ -1,12 +1,11 @@
-import type { TiledResource } from "@excaliburjs/plugin-tiled";
-import type { Scene } from "excalibur";
-import type { TPlacedPiece } from "../art/tiled-map";
+import type { TPlacedPiece, TPropPiece } from "../art/map-art";
+import type { Stage } from "../art/stage";
 import type { TVec } from "../core/vec";
 import type { Level } from "./level";
 
 import { Actor, Color, vec } from "excalibur";
 
-import { placePiece, propPiece, showPiece } from "../art/tiled-map";
+import { artScale, placePiece, propPiece, showPiece } from "../art/map-art";
 import { boxMiddle } from "../core/vec";
 
 
@@ -20,28 +19,46 @@ const TINT = Color.fromHex("#ff8a7a");
  * The level's explosive barrels: standing until shot, then gone until they're set up again.
  */
 export class Barrels {
+  readonly #stage: Stage;
   readonly #level: Level;
-  readonly #views: readonly TPlacedPiece[];
+  readonly #piece: TPropPiece;
+  readonly #views: TPlacedPiece[] = [];
 
   /**
-   * Stands every barrel up.
+   * Starts with no barrels; the town adds them as it's built.
    *
-   * @param scene The scene
+   * @param stage The town's stage
    * @param level The level, which tracks which barrels still stand
-   * @param map The loaded map, whose props tileset has the barrel
    */
-  constructor(scene: Scene, level: Level, map: TiledResource) {
-    const { tileSize } = level.data.grid;
-    const scale = tileSize / map.map.tilewidth;
-
-    const piece = propPiece(map, "barrel");
-
-    piece.sprite.tint = TINT;
+  constructor(stage: Stage, level: Level) {
+    this.#stage = stage;
     this.#level = level;
-    // Each base centered on its tile, like the barrels the map places; each blocks with its base,
-    // the same as theirs.
-    this.#views = level.data.barrels.map(tile => placePiece(scene, new Actor({ pos: vec((tile.x + 0.5) * tileSize, (tile.y + 0.5) * tileSize + (piece.depth * scale) / 2) }), piece, scale));
-    level.standBarrels(this.#views.map(({ base, top }) => ({ box: base, body: { ...base, top } })));
+    this.#piece = propPiece("barrel");
+    this.#piece.sprite.tint = TINT;
+  }
+
+  /**
+   * Stands new barrels up, each base centered on its tile like the barrels the map places, blocking
+   * with its base the same as theirs.
+   *
+   * @param indices The new barrels' indices in the level's list
+   * @returns Each new barrel as drawn
+   */
+  add(indices: readonly number[]): readonly TPlacedPiece[] {
+    const { barrels, grid } = this.#level.data;
+    const { tileSize } = grid;
+    const piece = this.#piece;
+    const scale = artScale(tileSize);
+    const placed = indices.flatMap((index) => {
+      const tile = barrels[index];
+
+      return tile ? [placePiece(this.#stage, new Actor({ pos: vec((tile.x + 0.5) * tileSize, (tile.y + 0.5) * tileSize + (piece.depth * scale) / 2) }), piece, scale)] : [];
+    });
+
+    this.#views.push(...placed);
+    this.#level.addBarrels(placed.map(({ base, top }) => ({ box: base, body: { ...base, top } })));
+
+    return placed;
   }
 
   /**

@@ -1,8 +1,8 @@
 import type { TNullable } from "@eoussama/core";
-import type { TiledResource } from "@excaliburjs/plugin-tiled";
-import type { Scene, Vector } from "excalibur";
+import type { Material, Scene, Vector } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { TLabel } from "../actors/sign";
+import type { Stage } from "../art/stage";
 import type { TGrid } from "../core/grid";
 import type { TLevel } from "../core/level";
 import type { TScore } from "../core/scoring";
@@ -15,9 +15,9 @@ import { isDefined } from "@eoussama/core";
 import { Actor, Canvas, Circle, Color, vec } from "excalibur";
 
 import { Sign } from "../actors/sign";
-import { againstWall, pieceTop, placePiece, propPiece } from "../art/tiled-map";
+import { againstWall, artScale, pieceTop, placePiece, propPiece } from "../art/map-art";
 import { points } from "../core/format";
-import { reachPoint, tileAt } from "../core/grid";
+import { reachPoint, tileAt, tilesBox } from "../core/grid";
 import { createTrap, stepTrap, switchOn, trapOffer } from "../core/traps";
 import { nearestTo } from "../core/vec";
 import { shaderMaterial, useShader } from "../fx/materials";
@@ -186,6 +186,12 @@ function feedOf(trap: TTrap, tileSize: number, base: TVec): TNullable<TFeed> {
 }
 
 /**
+ * The arcs' material, made once and shared by every trap in every town: making one compiles its
+ * shader. `null` until the first trap, or without WebGL.
+ */
+let arcs: TNullable<Material> = null;
+
+/**
  * One trap's cables, lying over its tiles.
  */
 class TrapFloor extends Actor {
@@ -203,12 +209,9 @@ class TrapFloor extends Actor {
    * @param terminal Where its terminal's base stands, which a lead runs in from
    */
   constructor(scene: Scene, grid: TGrid, trap: TTrap, terminal: TVec) {
-    const xs = trap.tiles.map(tile => tile.x);
-    const ys = trap.tiles.map(tile => tile.y);
-    const left = Math.min(...xs) * grid.tileSize;
-    const top = Math.min(...ys) * grid.tileSize;
-    const width = (Math.max(...xs) + 1) * grid.tileSize - left;
-    const height = (Math.max(...ys) + 1) * grid.tileSize - top;
+    const { left, top, right, bottom } = tilesBox(grid, trap.tiles);
+    const width = right - left;
+    const height = bottom - top;
 
     super({ pos: vec(left, top), anchor: vec(0, 0), z: FLOOR_DEPTH });
 
@@ -217,7 +220,9 @@ class TrapFloor extends Actor {
     this.#canvas = new Canvas({ width, height, quality: 2, cache: true, draw: context => paintCables(context, width, height, feed, this.#on) });
     this.graphics.use(this.#canvas);
 
-    const material = shaderMaterial(scene, "electric", { u_area: vec(width, height) });
+    arcs ??= shaderMaterial(scene, "electric");
+
+    const material = arcs;
 
     // A child's depth adds to its parent's, so this lies just over the floor.
     this.#arcs = material ? new Actor({ anchor: vec(0, 0), z: 0.01 }) : null;
@@ -322,8 +327,9 @@ interface TLaidTrap {
  * it can run again.
  */
 export class Traps {
+  readonly #stage: Stage;
   readonly #level: TLevel;
-  readonly #traps: readonly TLaidTrap[];
+  readonly #traps: TLaidTrap[] = [];
   /** Seconds since each running trap last shocked the zombies on it */
   #sinceShock: number[] = [];
 
@@ -336,35 +342,42 @@ export class Traps {
     return this.#traps.map(laid => laid.sign);
   }
 
-  #states: TTrapState[];
+  #states: TTrapState[] = [];
 
   /**
-   * Lays out every trap.
+   * Starts with no traps; the town adds them as it's built.
    *
-   * @param scene The scene
-   * @param level The level
-   * @param map The loaded map, whose props tileset has the terminal
+   * @param stage The town's stage
+   * @param level The level, whose walls the terminals stand against
    */
-  constructor(scene: Scene, level: TLevel, map: TiledResource) {
-    const scale = level.grid.tileSize / map.map.tilewidth;
-    const piece = propPiece(map, "terminal");
-
+  constructor(stage: Stage, level: TLevel) {
+    this.#stage = stage;
     this.#level = level;
-    this.#states = level.traps.map(createTrap);
-    this.#traps = level.traps.map((trap, index) => {
+  }
+
+  /**
+   * Lays out new traps, each with its terminal.
+   *
+   * @param traps The traps
+   */
+  add(traps: readonly TTrap[]): void {
+    const level = this.#level;
+    const scale = artScale(level.grid.tileSize);
+    const piece = propPiece("terminal");
+
+    for (const trap of traps) {
+      const index = this.#traps.length;
       // Its own tile, right beside the wires, rather than centered on what's behind it.
       const front = againstWall(level, trap.terminal, piece, scale, false);
-      const placed = placePiece(scene, new Terminal(front, pieceTop(piece, front, scale)), piece, scale);
+      const placed = placePiece(this.#stage, new Terminal(front, pieceTop(piece, front, scale)), piece, scale);
       // The lead leaves from just behind the base's front edge.
-      const floor = new TrapFloor(scene, level.grid, trap, { x: front.x, y: front.y - (piece.depth * scale) / 2 });
-      const sign = new Sign().over(placed);
-
-      scene.add(floor);
-      scene.add(sign);
+      const floor = this.#stage.add(new TrapFloor(this.#stage.scene, level.grid, trap, { x: front.x, y: front.y - (piece.depth * scale) / 2 }));
+      const sign = this.#stage.add(new Sign().over(placed));
 
       // A trap is switched on at its terminal.
-      return { index, trap, floor, terminal: placed.body, base: placed.base, sign, reach: reachPoint(level.grid, trap.terminal, front.x) };
-    });
+      this.#traps.push({ index, trap, floor, terminal: placed.body, base: placed.base, sign, reach: reachPoint(level.grid, trap.terminal, front.x) });
+      this.#states.push(createTrap());
+    }
   }
 
   /**
@@ -374,14 +387,6 @@ export class Traps {
    */
   get blockers(): readonly TBox[] {
     return this.#traps.map(laid => laid.base);
-  }
-
-  /**
-   * Switches every trap off, for a new run.
-   */
-  reset(): void {
-    this.#states = this.#level.traps.map(createTrap);
-    this.#sinceShock = [];
   }
 
   /**
@@ -410,7 +415,7 @@ export class Traps {
    * @param trap The trap
    */
   switchOn(trap: TTrap): void {
-    const index = this.#level.traps.indexOf(trap);
+    const index = this.#traps.findIndex(laid => laid.trap === trap);
 
     if (index !== -1) {
       this.#states[index] = switchOn(SETTINGS.traps);

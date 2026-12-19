@@ -1,5 +1,4 @@
 import type { TNullable } from "@eoussama/core";
-import type { TiledResource } from "@excaliburjs/plugin-tiled";
 import type { Animation, Material, Scene } from "excalibur";
 import type { TPowerUpId } from "../content/power-ups";
 import type { TBuffs } from "../core/power-ups";
@@ -7,7 +6,7 @@ import type { TVec } from "../core/vec";
 
 import { Actor, Color, vec } from "excalibur";
 
-import { spinAnimation } from "../art/tiled-map";
+import { artScale, spinAnimation } from "../art/map-art";
 import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
 import { magnetStep } from "../core/drops";
 import { createBuffs, grant, tickBuffs } from "../core/power-ups";
@@ -34,6 +33,12 @@ const PICKUP_DEPTH = 7.5;
  * How close the player must come to pick one up.
  */
 const REACH = 18;
+
+/**
+ * How many power-ups are made before play, each compiling its glow's shader then, rather than as
+ * one drops.
+ */
+const PICKUPS_STOCKED = 3;
 
 /**
  * A power-up token's spin: how long each frame shows, and how much bigger than baked it's drawn.
@@ -65,13 +70,12 @@ class PowerUpPickup extends Actor {
    * Creates a pickup.
    *
    * @param scene The scene, whose engine draws its glow
-   * @param map The loaded map, whose props tileset holds the baked tokens
    */
-  constructor(scene: Scene, map: TiledResource) {
-    const scale = (SETTINGS.tileSize / map.map.tilewidth) * TOKEN_SCALE;
+  constructor(scene: Scene) {
+    const scale = artScale(SETTINGS.tileSize) * TOKEN_SCALE;
 
     super({ z: PICKUP_DEPTH, anchor: vec(0.5, 0.9) });
-    this.#looks = recordOf(POWER_UP_IDS, id => spinAnimation(map, `token-${id}`, scale, TOKEN_FRAME_MS));
+    this.#looks = recordOf(POWER_UP_IDS, id => spinAnimation(`token-${id}`, scale, TOKEN_FRAME_MS));
     this.#glow = shaderMaterial(scene, "glow", { u_tone: Color.White });
 
     // The glow lies on the ground under the token, its light pooled at the token's feet.
@@ -122,11 +126,10 @@ export class PowerUps {
    * Creates the power-up system.
    *
    * @param scene The scene drops are added to
-   * @param map The loaded map, whose props tileset holds the baked tokens
    * @param onCollect Called with each power-up picked up
    */
-  constructor(scene: Scene, map: TiledResource, onCollect: (id: TPowerUpId) => void) {
-    this.#pickups = new ActorPool<PowerUpPickup>(scene, () => new PowerUpPickup(scene, map));
+  constructor(scene: Scene, onCollect: (id: TPowerUpId) => void) {
+    this.#pickups = new ActorPool<PowerUpPickup>(scene, () => new PowerUpPickup(scene)).stock(PICKUPS_STOCKED);
     this.#onCollect = onCollect;
   }
 

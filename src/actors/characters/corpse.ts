@@ -1,6 +1,7 @@
 import type { TCharacterSkin } from "../../art/skin";
 import type { TVec } from "../../core/vec";
 
+import { depthWithin } from "../../art/depth";
 import { FrameAnimation } from "../../art/frame-animation";
 import { Character } from "./character";
 
@@ -9,8 +10,7 @@ import { Character } from "./character";
 /**
  * Corpses lie on the ground: over the map, under pickups and everyone standing.
  */
-const CORPSE_DEPTH = 0.3;
-const DEPTH_PER_PIXEL = 0.0001;
+const CORPSE_DEPTH = { from: 0.3, to: 0.6 } as const;
 
 /**
  * A fallen zombie: it plays its death where it fell, lies there, then fades away.
@@ -58,7 +58,7 @@ export class Corpse extends Character {
    */
   override onPostUpdate(): void {
     super.onPostUpdate();
-    this.z = CORPSE_DEPTH + this.pos.y * DEPTH_PER_PIXEL;
+    this.z = depthWithin(this.pos.y, CORPSE_DEPTH);
     this.graphics.opacity = Math.min(1, this.life / this.fade);
   }
 }

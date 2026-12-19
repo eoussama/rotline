@@ -1,10 +1,13 @@
 import type { TNullable } from "@eoussama/core";
+import type { TAdded } from "../core/fragment";
 import type { TGrid, TTile } from "../core/grid";
 import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
 import type { TBox, TVec } from "../core/vec";
 
-import { activeSpawns, barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, restoreBarrels, standBarrel, standingBases } from "../core/level";
+import { BoxIndex } from "../core/box-index";
+import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, restoreBarrels, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
+import { boxAround } from "../core/vec";
 
 
 
@@ -14,14 +17,25 @@ import { recordOf } from "../core/record";
 const MOVERS: readonly TMover[] = ["player", "zombie", "path", "bullet"];
 
 /**
+ * How wide the buckets boxes are filed in are, in world units: a couple of tiles, about a prop.
+ */
+const BUCKET = 64;
+
+/**
+ * A box no lookup ever reaches, filed when a list comes up short.
+ */
+const NOWHERE: TBox = { left: -1, top: -1, right: -1, bottom: -1 };
+
+/**
  * A level in play: its doors and windows as they stand this run, the grid each kind of mover
  * sees, and the spawns that send zombies at the player. Everything derived is rebuilt only when
- * a door opens or a window gains or loses its last board.
+ * something that blocks movement changes, such as a door opening or a window losing its last
+ * board, and then only once, when next read, however many changes came in between.
  */
 export class Level {
-  readonly data: TLevel;
+  #data: TLevel;
   /** Each explosive barrel's base and body where the map stands it, by its index in the level's list */
-  #homeBarrels: readonly Pick<TBlocker, "box" | "body">[] = [];
+  readonly #homeBarrels: Pick<TBlocker, "box" | "body">[] = [];
   /** Each explosive barrel's base and body where it stands now, moved as the player carries it */
   #barrels: Pick<TBlocker, "box" | "body">[] = [];
   /** The explosive barrels being carried, which stand nowhere until set down or blown up */
@@ -30,22 +44,82 @@ export class Level {
   readonly #props = new Map<number, TBlocker>();
   /** The bases of props smaller than a tile and of standing barrels, which block walkers on their own */
   #blockers: readonly TBox[] = [];
-  #playerBlockers: readonly TBox[] = [];
+  /** The covers tall props cast, by index, and the bigger props' bases, filed as the town grows */
+  readonly #covers = new BoxIndex<number>(BUCKET);
+  readonly #bases = new BoxIndex<number>(BUCKET);
+  #filed = { covers: 0, bases: 0 };
+  /** The blockers, and the small props that stop shots, filed afresh whenever they change */
+  readonly #walkers = new BoxIndex<number>(BUCKET);
+  readonly #shots = new BoxIndex<number>(BUCKET);
   #state: TLevelState;
   #grids!: Readonly<Record<TMover, TGrid>>;
   #spawns: readonly TTile[] = [];
+  /** Of those, the ones behind windows, out of the player's open ground */
+  #behind: readonly TTile[] = [];
   #version = 0;
+  /** Whether what's derived needs working out again before it's next read */
+  #stale = true;
 
   /**
    * Starts a level with every door closed and every window boarded.
    *
-   * @param data The parsed level
+   * @param data The level, which may go on growing
    */
   constructor(data: TLevel) {
-    this.data = data;
+    this.#data = data;
     this.#state = createLevelState(data);
     this.#placeProps();
-    this.#rebuild();
+    this.#stale = true;
+  }
+
+  /**
+   * The level: its walls, doors, windows and everything placed in it, growing as the town does.
+   *
+   * @returns The level
+   */
+  get data(): TLevel {
+    return this.#data;
+  }
+
+  /**
+   * Starts over on another level, such as a new run's town, with every door closed and every
+   * window boarded.
+   *
+   * @param data The level
+   */
+  start(data: TLevel): void {
+    this.#data = data;
+    this.#covers.clear();
+    this.#bases.clear();
+    this.#filed = { covers: 0, bases: 0 };
+    this.#homeBarrels.length = 0;
+    this.#barrels.length = 0;
+    this.#lifted.clear();
+    this.#state = createLevelState(data);
+    this.#placeProps();
+    this.#stale = true;
+  }
+
+  /**
+   * Takes in what the town grew by: its windows start boarded, its barrels standing and its small
+   * props in place, and every grid and spawn is worked out again.
+   *
+   * @param added What the town grew by
+   */
+  grow(added: TAdded): void {
+    const ids = new Set(added.props.map(prop => prop.id));
+
+    this.#state = {
+      ...this.#state,
+      boards: new Map([...this.#state.boards, ...added.windows.map(window => [window.id, window.boards] as const)]),
+      barrels: new Set([...this.#state.barrels, ...added.barrels]),
+    };
+
+    for (const prop of this.#data.blockers.filter(blocker => ids.has(blocker.id))) {
+      this.#props.set(prop.id, prop);
+    }
+
+    this.#stale = true;
   }
 
   /**
@@ -64,7 +138,7 @@ export class Level {
    */
   liftProp(id: number): void {
     this.#props.delete(id);
-    this.#rebuild();
+    this.#stale = true;
   }
 
   /**
@@ -74,7 +148,7 @@ export class Level {
    */
   setProp(prop: TBlocker): void {
     this.#props.set(prop.id, prop);
-    this.#rebuild();
+    this.#stale = true;
   }
 
   /**
@@ -85,7 +159,7 @@ export class Level {
   liftBarrel(index: number): void {
     this.#lifted.add(index);
     this.#state = explodeBarrel(this.#state, index);
-    this.#rebuild();
+    this.#stale = true;
   }
 
   /**
@@ -98,7 +172,7 @@ export class Level {
     this.#lifted.delete(index);
     this.#barrels[index] = barrel;
     this.#state = standBarrel(this.#state, index);
-    this.#rebuild();
+    this.#stale = true;
   }
 
   /**
@@ -136,6 +210,8 @@ export class Level {
    * @returns The version
    */
   get version(): number {
+    this.#settle();
+
     return this.#version;
   }
 
@@ -145,29 +221,74 @@ export class Level {
    * @returns Their bases
    */
   get blockers(): readonly TBox[] {
+    this.#settle();
+
     return this.#blockers;
   }
 
   /**
-   * What blocks the player beyond their grid: the blockers, and the bigger props' bases, which
-   * stand in for the tiles those props only partly cover.
+   * Finds the blockers near a walker: props smaller than a tile and standing barrels.
    *
-   * @returns The bases
+   * @param center The walker's middle
+   * @param radius How far around it to look
+   * @returns Their bases
    */
-  get playerBlockers(): readonly TBox[] {
-    return this.#playerBlockers;
+  blockersNear(center: TVec, radius: number): TBox[] {
+    this.#settle();
+
+    return this.#walkers.near(boxAround(center, radius));
   }
 
   /**
-   * Sets where each explosive barrel stands, once they're drawn: its base, which blocks walkers,
-   * and its body, which bullets strike.
+   * Finds what blocks the player near them beyond their grid: the blockers, and the bigger props'
+   * bases, which stand in for the tiles those props only partly cover.
    *
-   * @param barrels Each barrel's base and body, by its index in the level's list
+   * @param center The player's middle
+   * @param radius How far around them to look
+   * @returns The bases
    */
-  standBarrels(barrels: readonly Pick<TBlocker, "box" | "body">[]): void {
-    this.#homeBarrels = barrels;
-    this.#barrels = [...barrels];
-    this.#rebuild();
+  playerBlockersNear(center: TVec, radius: number): TBox[] {
+    this.#settle();
+
+    const area = boxAround(center, radius);
+
+    return [...this.#walkers.near(area), ...this.#bases.near(area)];
+  }
+
+  /**
+   * Finds the covers tall props cast over a point.
+   *
+   * @param point The point
+   * @returns Their indices in the level's list of covers
+   */
+  coversAt(point: TVec): number[] {
+    this.#settle();
+
+    return this.#covers.at(point);
+  }
+
+  /**
+   * Checks whether a small prop that bullets don't fly over stands over a point, as drawn.
+   *
+   * @param point The point
+   * @returns Whether one does
+   */
+  stopsShots(point: TVec): boolean {
+    this.#settle();
+
+    return this.#shots.at(point).length > 0;
+  }
+
+  /**
+   * Adds where new explosive barrels stand, once they're drawn: each one's base, which blocks
+   * walkers, and its body, which bullets strike.
+   *
+   * @param barrels Each new barrel's base and body, in the order of the level's list
+   */
+  addBarrels(barrels: readonly Pick<TBlocker, "box" | "body">[]): void {
+    this.#homeBarrels.push(...barrels);
+    this.#barrels.push(...barrels);
+    this.#stale = true;
   }
 
   /**
@@ -207,7 +328,21 @@ export class Level {
    * @returns The spawn tiles
    */
   get spawns(): readonly TTile[] {
+    this.#settle();
+
     return this.#spawns;
+  }
+
+  /**
+   * The spawns that send zombies at the player from behind windows, out of the open ground they
+   * walk.
+   *
+   * @returns The spawn tiles
+   */
+  get spawnsBehind(): readonly TTile[] {
+    this.#settle();
+
+    return this.#behind;
   }
 
   /**
@@ -217,19 +352,9 @@ export class Level {
    * @returns The grid
    */
   grid(mover: TMover): TGrid {
-    return this.#grids[mover];
-  }
+    this.#settle();
 
-  /**
-   * Closes every door, boards up every window and puts every prop and barrel back where the map
-   * stands it, for a new run.
-   */
-  reset(): void {
-    this.#state = createLevelState(this.data);
-    this.#lifted.clear();
-    this.#barrels = [...this.#homeBarrels];
-    this.#placeProps();
-    this.#rebuild();
+    return this.#grids[mover];
   }
 
   /**
@@ -250,7 +375,7 @@ export class Level {
    */
   open(door: TDoor): void {
     this.#state = openDoor(this.#state, door);
-    this.#rebuild();
+    this.#stale = true;
   }
 
   /**
@@ -266,7 +391,7 @@ export class Level {
 
     // Zombies are only stopped by a window with boards, so only its last board changes the grids.
     if ((before === 0) !== ((this.#state.boards.get(window.id) ?? 0) === 0)) {
-      this.#rebuild();
+      this.#stale = true;
     }
   }
 
@@ -277,7 +402,7 @@ export class Level {
    */
   explode(barrel: number): void {
     this.#state = explodeBarrel(this.#state, barrel);
-    this.#rebuild();
+    this.#stale = true;
   }
 
   /**
@@ -286,7 +411,43 @@ export class Level {
   restoreBarrels(): void {
     // One still being carried stays in the player's hands.
     this.#state = [...this.#lifted].reduce(explodeBarrel, restoreBarrels(this.data, this.#state));
-    this.#rebuild();
+    this.#stale = true;
+  }
+
+  /**
+   * Files the boxes lookups need: the town's new covers and bases, and every blocker and
+   * shot-stopping prop afresh, since those move.
+   */
+  #fileBoxes(): void {
+    const { covers, bases } = this.#data;
+
+    for (; this.#filed.covers < covers.length; this.#filed.covers++) {
+      this.#covers.add(covers[this.#filed.covers] ?? NOWHERE, this.#filed.covers);
+    }
+
+    for (; this.#filed.bases < bases.length; this.#filed.bases++) {
+      this.#bases.add(bases[this.#filed.bases] ?? NOWHERE, this.#filed.bases);
+    }
+
+    this.#walkers.clear();
+    this.#blockers.forEach((box, index) => this.#walkers.add(box, index));
+    this.#shots.clear();
+
+    for (const prop of this.#props.values()) {
+      if (!prop.low) {
+        this.#shots.add(prop.body, prop.id);
+      }
+    }
+  }
+
+  /**
+   * Works out what's derived again if something changed since it was last read.
+   */
+  #settle(): void {
+    if (this.#stale) {
+      this.#stale = false;
+      this.#rebuild();
+    }
   }
 
   /**
@@ -295,8 +456,11 @@ export class Level {
   #rebuild(): void {
     this.#grids = recordOf(MOVERS, mover => moverGrid(this.data, this.#state, mover));
     this.#blockers = [...[...this.#props.values()].map(prop => prop.box), ...standingBases(this.#barrels, this.#state)];
-    this.#playerBlockers = [...this.#blockers, ...this.data.bases];
-    this.#spawns = activeSpawns(this.data, this.#state, this.data.playerSpawn);
+    this.#fileBoxes();
+    const { open, behind } = spawnsByReach(this.data, this.#state, this.data.playerSpawn);
+
+    this.#spawns = [...open, ...behind];
+    this.#behind = behind;
     this.#version++;
   }
 }

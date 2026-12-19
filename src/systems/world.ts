@@ -1,0 +1,268 @@
+import type { Scene } from "excalibur";
+import type { TLabel } from "../actors/sign";
+import type { TFragment, TGrowingLevel } from "../core/fragment";
+import type { TDoor } from "../core/level";
+import type { TRandom } from "../core/random";
+import type { TBox } from "../core/vec";
+import type { TNode } from "../world/lattice";
+import type { TCarryListeners } from "./carrying";
+import type { Horde } from "./horde";
+import type { Level } from "./level";
+
+import { showFragment } from "../art/map-art";
+import { Stage } from "../art/stage";
+import { addFragment, createLevel } from "../core/fragment";
+import { CELL_TILES } from "../core/grid";
+import { SeeThrough } from "../fx/see-through";
+import { Art } from "../resources";
+import { SETTINGS } from "../settings";
+import { nodesNear, WORLD_CELLS } from "../world/lattice";
+import { TownPlan } from "../world/plan";
+import { Barrels } from "./barrels";
+import { Barricades } from "./barricades";
+import { Carrying } from "./carrying";
+import { MysteryBox } from "./mystery-box";
+import { PerkMachines } from "./perk-machines";
+import { Stations } from "./stations";
+import { Traps } from "./traps";
+
+
+
+/**
+ * What a run's town needs from the rest of the game.
+ */
+export interface TWorldNeeds {
+  readonly scene: Scene;
+  /** The run's seed, which the town grows from */
+  readonly seed: number;
+  /** The level, which starts over on this town */
+  readonly level: Level;
+  /** The horde thrown props hit */
+  readonly horde: Horde;
+  /** The run's dice, for the box */
+  readonly random: TRandom;
+  /** Called when a thrown barrel blows up and when a carried thing lands */
+  readonly carry: TCarryListeners;
+}
+
+/**
+ * How long a piece of the town takes to fade in once it's built, in milliseconds.
+ */
+const FADE_IN_MS = 600;
+
+/**
+ * How many crossings past what the camera shows the town is built, so its edge is never seen.
+ */
+const BUILD_MARGIN = 1;
+
+/**
+ * How long the town may spend growing in a frame, in milliseconds: at least one piece, then more
+ * while there's time.
+ */
+const GROW_BUDGET_MS = 4;
+
+/**
+ * One run's town: the level it grows, and everything placed in it, drawn on a stage of its own.
+ * It grows from its seed as the player opens doors, a fragment at a time, and a new run tears it
+ * down and builds the next.
+ */
+export class World {
+  readonly stations: Stations;
+  readonly perks: PerkMachines;
+  readonly box: MysteryBox;
+  readonly traps: Traps;
+  readonly barricades: Barricades;
+  readonly barrels: Barrels;
+  readonly carrying: Carrying;
+  readonly seeThrough: SeeThrough;
+  readonly #stage: Stage;
+  readonly #level: Level;
+  readonly #growing: TGrowingLevel;
+  readonly #plan: TownPlan;
+  /** Pieces of the town worked out but not built yet */
+  readonly #queue: TFragment[] = [];
+  /** Crossings to work out next, nearest the camera first: those a door opened come before them */
+  #nodes: TNode[] = [];
+  /** Crossings a door opened onto, worked out before any the camera shows */
+  readonly #reached: TNode[] = [];
+  /** The cells the camera last showed, so the town is only looked over again when they change */
+  #shown = "";
+
+  /**
+   * Starts an empty town, on which the level starts over.
+   *
+   * @param needs What the town needs from the rest of the game
+   */
+  constructor(needs: TWorldNeeds) {
+    const { scene, seed, level, horde, random, carry } = needs;
+    const size = WORLD_CELLS * CELL_TILES;
+
+    this.#growing = createLevel(size, size, SETTINGS.tileSize);
+    this.#level = level;
+    level.start(this.#growing.level);
+    this.#stage = new Stage(scene, CELL_TILES * SETTINGS.tileSize);
+    this.stations = new Stations(this.#stage, SETTINGS.tileSize);
+    this.perks = new PerkMachines(this.#stage, level.data);
+    this.box = new MysteryBox(this.#stage, level.data, random);
+    this.traps = new Traps(this.#stage, level.data);
+    this.barricades = new Barricades(this.#stage, level);
+    this.barrels = new Barrels(this.#stage, level);
+    this.carrying = new Carrying(this.#stage, level, horde, carry);
+    this.seeThrough = new SeeThrough();
+    this.#plan = new TownPlan(seed, Art.catalog);
+
+    for (const fragment of this.#plan.start()) {
+      this.#add(fragment);
+    }
+  }
+
+  /**
+   * The seed the town grows from.
+   *
+   * @returns The seed
+   */
+  get seed(): number {
+    return this.#plan.seed;
+  }
+
+  /**
+   * Grows the town around the crossings a door joins, now that it's open: what lies past every
+   * barricade around them is built over the next frames.
+   *
+   * @param door The door
+   */
+  reach(door: TDoor): void {
+    for (const node of door.opens ?? []) {
+      this.#reached.push(node);
+    }
+  }
+
+  /**
+   * Grows the town out past what the camera shows, a few pieces a frame, fading each in: the
+   * crossings a door opened onto first, then those nearest the camera. Only the stretch of town
+   * near the camera is kept in the scene.
+   *
+   * @param view What the camera shows, in world units
+   * @returns Whether the town grew this frame
+   */
+  update(view: TBox): boolean {
+    this.#stage.update(view);
+    this.#extend(view);
+
+    const deadline = performance.now() + GROW_BUDGET_MS;
+    let grew = false;
+
+    this.#stage.fadeIn = FADE_IN_MS;
+
+    do {
+      const fragment = this.#queue.shift() ?? this.#next();
+
+      if (!fragment) {
+        break;
+      }
+
+      this.#add(fragment);
+      grew = true;
+    } while (performance.now() < deadline);
+
+    this.#stage.fadeIn = 0;
+
+    return grew;
+  }
+
+  /**
+   * Works out the pieces of the next crossing waiting, and hands back the first.
+   *
+   * @returns The first piece, or `null` once every crossing waiting is built
+   */
+  #next(): TFragment | null {
+    while (this.#queue.length === 0) {
+      const reached = this.#reached.shift();
+      const node = reached ?? this.#nodes.shift();
+
+      if (!node) {
+        return null;
+      }
+
+      this.#queue.push(...(reached ? this.#plan.reach(node) : this.#plan.build(node)));
+    }
+
+    return this.#queue.shift() ?? null;
+  }
+
+  /**
+   * Queues every crossing in or near the camera's view not built yet, nearest first, so the town
+   * is always there past the screen's edges, however far the player walks or zooms out.
+   *
+   * @param view What the camera shows, in world units
+   */
+  #extend(view: TBox): void {
+    const size = CELL_TILES * SETTINGS.tileSize;
+    const cells = { left: Math.floor(view.left / size), top: Math.floor(view.top / size), right: Math.floor(view.right / size), bottom: Math.floor(view.bottom / size) };
+    const shown = `${cells.left},${cells.top},${cells.right},${cells.bottom}`;
+
+    if (shown === this.#shown) {
+      return;
+    }
+
+    this.#shown = shown;
+
+    this.#nodes = nodesNear(cells, BUILD_MARGIN);
+  }
+
+  /**
+   * Grows the town by a fragment: into the level, then drawn, with its stands, machines, box
+   * spots, traps, doors, windows, barrels and props each handed to what shows them.
+   *
+   * @param fragment The fragment
+   */
+  #add(fragment: TFragment): void {
+    const added = addFragment(this.#growing, fragment, Art.catalog);
+
+    this.#level.grow(added);
+
+    const shown = showFragment(this.#stage, added, SETTINGS.tileSize);
+    const barrels = this.barrels.add(added.barrels);
+
+    this.stations.add(added.stations);
+    this.perks.add(added.perks);
+    this.box.add(added.boxes);
+    this.traps.add(added.traps);
+    this.barricades.add(added.doors, added.windows);
+
+    // Props that can be carried move, so they're left out of fading: small enough to hide no one.
+    const carried = new Set(this.carrying.add(shown.props, new Map(added.barrels.flatMap((index, at) => {
+      const piece = barrels[at];
+
+      return piece ? [[index, piece] as const] : [];
+    }))));
+
+    this.seeThrough.add(shown.standing.filter(prop => !carried.has(prop)));
+  }
+
+  /**
+   * Every sign and plaque in the town, shown only near the player.
+   *
+   * @returns The labels
+   */
+  get labels(): readonly TLabel[] {
+    return [...this.stations.labels, ...this.perks.labels, ...this.box.labels, ...this.traps.labels];
+  }
+
+  /**
+   * The ground the stands, machines, the box and terminals take up, which blocks the player and
+   * where nothing can be set down.
+   *
+   * @returns Their bases
+   */
+  get fixtures(): TBox[] {
+    return [...this.stations.blockers, ...this.perks.blockers, ...this.box.blockers, ...this.traps.blockers];
+  }
+
+  /**
+   * Takes the whole town out of the scene.
+   */
+  dispose(): void {
+    this.#stage.clear();
+  }
+}

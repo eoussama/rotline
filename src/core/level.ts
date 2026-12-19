@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TGrid, TParsedMap, TTile } from "./grid";
+import type { TTileRect } from "./props";
 import type { TScore } from "./scoring";
 import type { TOffer, TPlacedStation } from "./stations";
 import type { TTrap } from "./traps";
@@ -22,6 +23,8 @@ export interface TDoor {
   readonly name: string;
   readonly cost: number;
   readonly tiles: readonly TTile[];
+  /** The crossings of the town it joins, which the town grows around once it's open */
+  readonly opens?: readonly TTile[];
 }
 
 /**
@@ -102,6 +105,8 @@ export interface TLevel extends TParsedMap {
   readonly traps: readonly TTrap[];
   /** Where explosive barrels stand */
   readonly barrels: readonly TTile[];
+  /** The tiles the town covers so far, right and bottom exclusive: everything past them is solid */
+  readonly bounds: TTileRect;
 }
 
 /**
@@ -153,7 +158,7 @@ export function boardsLeft(state: TLevelState, window: TWindow): number {
  * @returns The grid
  */
 export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGrid {
-  const solid = [...level.grid.solid];
+  const solid = level.grid.solid.slice();
 
   if (mover === "bullet") {
     for (const index of level.low) {
@@ -232,22 +237,17 @@ export function coveringTile<T extends { readonly tiles: readonly TTile[] }>(ite
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 /**
- * Finds every open tile connected to a tile, without crossing anything solid.
+ * Finds every open tile connected to a tile, without crossing anything solid, adding them to a
+ * region already found, which the flood doesn't go back into.
  *
  * @param grid The grid
- * @param start The first tile
- * @returns The tiles' indices, or none when the start is solid
+ * @param start The first tile's index
+ * @param region The region to add to
  */
-export function regionOf(grid: TGrid, start: TTile): Set<number> {
-  const region = new Set<number>();
+function flood(grid: TGrid, start: number, region: Set<number>): void {
+  const queue = [start];
 
-  if (isSolid(grid, start.x, start.y)) {
-    return region;
-  }
-
-  const queue = [start.y * grid.width + start.x];
-
-  region.add(queue[0] ?? 0);
+  region.add(start);
 
   for (let index = queue.pop(); isDefined(index); index = queue.pop()) {
     const x = index % grid.width;
@@ -262,26 +262,73 @@ export function regionOf(grid: TGrid, start: TTile): Set<number> {
       }
     }
   }
+}
+
+/**
+ * Finds every open tile connected to a tile, without crossing anything solid.
+ *
+ * @param grid The grid
+ * @param start The first tile
+ * @returns The tiles' indices, or none when the start is solid
+ */
+export function regionOf(grid: TGrid, start: TTile): Set<number> {
+  const region = new Set<number>();
+
+  if (!isSolid(grid, start.x, start.y)) {
+    flood(grid, start.y * grid.width + start.x, region);
+  }
 
   return region;
 }
 
 /**
- * Checks whether a window opens onto a region: one of its tiles borders it.
+ * Lists the open tiles beside a window's tiles.
  *
  * @param grid The grid
  * @param window The window
- * @param region The region's tile indices
- * @returns Whether it borders the region
+ * @returns The tiles' indices
  */
-function windowBorders(grid: TGrid, window: TWindow, region: ReadonlySet<number>): boolean {
-  return window.tiles.some(tile => SIDES.some(([dx, dy]) => region.has((tile.y + dy) * grid.width + tile.x + dx)));
+function besideWindow(grid: TGrid, window: TWindow): number[] {
+  return window.tiles.flatMap(tile => SIDES
+    .filter(([dx, dy]) => !isSolid(grid, tile.x + dx, tile.y + dy))
+    .map(([dx, dy]) => (tile.y + dy) * grid.width + tile.x + dx));
 }
 
 /**
- * Lists the spawns that send zombies at the player: those inside the area the player can walk,
- * and those in a pocket with a window straight into it. Spawns farther away, or behind closed
- * doors, stay quiet until doors open.
+ * Sorts the spawns that send zombies at the player: those inside the area the player can walk,
+ * and those behind windows, in a pocket with a window straight into it. Spawns farther away, or
+ * behind closed doors, stay quiet until doors open.
+ *
+ * @param level The level
+ * @param state The level state
+ * @param player The player's tile
+ * @returns The active spawn tiles, out in the open and behind windows
+ */
+export function spawnsByReach(level: TLevel, state: TLevelState, player: TTile): { readonly open: TTile[]; readonly behind: TTile[] } {
+  // As zombies see it: tiles bases only partly cover, such as along a fence, are walls here, though
+  // the player walks them up to the bases.
+  const grid = moverGrid(level, state, "zombie");
+  const playerArea = regionOf(grid, player);
+  const feeding = level.windows.filter(window => besideWindow(grid, window).some(index => playerArea.has(index)));
+  // The pockets behind those windows: flooded from each window's other sides, once each.
+  const pockets = new Set<number>();
+
+  for (const index of feeding.flatMap(window => besideWindow(grid, window))) {
+    if (!playerArea.has(index) && !pockets.has(index)) {
+      flood(grid, index, pockets);
+    }
+  }
+
+  const at = (spawn: TTile): number => spawn.y * grid.width + spawn.x;
+
+  return {
+    open: level.enemySpawns.filter(spawn => playerArea.has(at(spawn))),
+    behind: level.enemySpawns.filter(spawn => !playerArea.has(at(spawn)) && pockets.has(at(spawn))),
+  };
+}
+
+/**
+ * Lists the spawns that send zombies at the player, in the open or behind windows.
  *
  * @param level The level
  * @param state The level state
@@ -289,19 +336,9 @@ function windowBorders(grid: TGrid, window: TWindow, region: ReadonlySet<number>
  * @returns The active spawn tiles
  */
 export function activeSpawns(level: TLevel, state: TLevelState, player: TTile): TTile[] {
-  const grid = moverGrid(level, state, "player");
-  const playerArea = regionOf(grid, player);
-  const feeding = level.windows.filter(window => windowBorders(grid, window, playerArea));
+  const { open, behind } = spawnsByReach(level, state, player);
 
-  return level.enemySpawns.filter((spawn) => {
-    if (playerArea.has(spawn.y * grid.width + spawn.x)) {
-      return true;
-    }
-
-    const pocket = regionOf(grid, spawn);
-
-    return feeding.some(window => windowBorders(grid, window, pocket));
-  });
+  return level.enemySpawns.filter(spawn => open.includes(spawn) || behind.includes(spawn));
 }
 
 /**
@@ -314,6 +351,40 @@ export function activeSpawns(level: TLevel, state: TLevelState, player: TTile): 
  */
 export function nearestCovering<T extends { readonly tiles: readonly TTile[] }>(items: readonly T[], distanceTo: (tile: TTile) => number, range: number): TNullable<{ item: T; distance: number }> {
   return closest(items, item => Math.min(...item.tiles.map(distanceTo)), range);
+}
+
+/**
+ * Each level's windows by the tiles they cover, filed as the level grows: its list of windows only
+ * ever gets longer, so only the new ones are filed.
+ */
+const WINDOW_TILES = new WeakMap<readonly TWindow[], { filed: number; readonly byTile: Map<number, TWindow> }>();
+
+/**
+ * Finds the window covering a tile, without looking at every window.
+ *
+ * @param level The level
+ * @param tile The tile
+ * @returns The window, or `null`
+ */
+export function windowAt(level: TLevel, tile: TTile): TNullable<TWindow> {
+  let filed = WINDOW_TILES.get(level.windows);
+
+  if (!filed) {
+    filed = { filed: 0, byTile: new Map() };
+    WINDOW_TILES.set(level.windows, filed);
+  }
+
+  if (filed.filed < level.windows.length) {
+    for (const window of level.windows.slice(filed.filed)) {
+      for (const covered of window.tiles) {
+        filed.byTile.set(covered.y * level.grid.width + covered.x, window);
+      }
+    }
+
+    filed.filed = level.windows.length;
+  }
+
+  return filed.byTile.get(tile.y * level.grid.width + tile.x) ?? null;
 }
 
 /**
@@ -330,7 +401,7 @@ export function nearestCovering<T extends { readonly tiles: readonly TTile[] }>(
  */
 export function boardedWindowAhead(level: TLevel, state: TLevelState, tile: TTile, heading: { readonly x: number; readonly y: number }): TNullable<TWindow> {
   const next = { x: tile.x + Math.sign(Math.round(heading.x)), y: tile.y + Math.sign(Math.round(heading.y)) };
-  const window = coveringTile(level.windows, next);
+  const window = windowAt(level, next);
 
   return isDefined(window) && boardsLeft(state, window) > 0 ? window : null;
 }
@@ -385,6 +456,12 @@ export function windowOffer(state: TLevelState, window: TWindow, score: TScore, 
 }
 
 /**
+ * How far along its wall {@link backingMiddle} looks for the wall's ends, in tiles: far enough to
+ * center on a container's end, near enough that walls built later farther along never move it.
+ */
+const BACKING_REACH = 2;
+
+/**
  * Finds where across something standing on a tile goes: centered on the wall behind it, or on its
  * own tile, such as a trap terminal kept right beside its wires.
  *
@@ -393,23 +470,30 @@ export function windowOffer(state: TLevelState, window: TWindow, score: TScore, 
  * @param centered Whether it centers on the wall behind
  * @returns The middle, across, in tiles
  */
-export function standMiddle(level: Pick<TLevel, "grid" | "low">, tile: TTile, centered: boolean): number {
+export function standMiddle(level: Pick<TLevel, "grid" | "low" | "wallFront">, tile: TTile, centered: boolean): number {
   return centered ? backingMiddle(level, { x: tile.x, y: tile.y - 1 }) : tile.x + 0.5;
 }
 
 /**
  * Finds where across something standing against a wall goes, so it sits centered on the wall: the
- * middle of the run of solid tiles along the wall's row, leaving out low props. It moves at most
- * half a tile from the spot's own middle, so against a long wall it's only nudged toward the middle.
+ * middle of the run of solid tiles along the wall's row, leaving out low props and the town's
+ * unbuilt edge, looked for no farther than {@link BACKING_REACH} tiles either side. It moves at
+ * most half a tile from the spot's own middle, so against a long wall it's only nudged toward the
+ * middle. Looking only nearby keeps it the same whatever is built later farther along the row.
  *
  * @param level The level
  * @param wall The wall tile directly behind the spot
  * @returns The middle, across, in tiles: a tile's own middle is its x plus a half
  */
-export function backingMiddle(level: Pick<TLevel, "grid" | "low">, wall: TTile): number {
-  const { grid, low } = level;
+export function backingMiddle(level: Pick<TLevel, "grid" | "low" | "wallFront">, wall: TTile): number {
+  const { grid, low, wallFront } = level;
   const own = wall.x + 0.5;
-  const solid = (x: number): boolean => x >= 0 && x < grid.width && isSolid(grid, x, wall.y) && !low.has(wall.y * grid.width + x);
+  // Unbuilt tiles are solid too, but nothing stands on them: they have no front.
+  const solid = (x: number): boolean => {
+    const index = wall.y * grid.width + x;
+
+    return Math.abs(x - wall.x) <= BACKING_REACH && x >= 0 && x < grid.width && isSolid(grid, x, wall.y) && !low.has(index) && (wallFront[index] ?? 0) > 0;
+  };
 
   if (!solid(wall.x)) {
     return own;

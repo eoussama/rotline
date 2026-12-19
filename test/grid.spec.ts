@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isSolid, parseMap, reachPoint, tileAt, tileCenter } from "../src/core/grid";
+import { isSolid, nearestTiles, parseMap, reachPoint, tileAt, tileCenter } from "../src/core/grid";
 import { TEST_ROOM } from "./fixtures/test-room";
 
 
@@ -52,5 +52,14 @@ describe("tile conversions", () => {
 
   it("reaches something from where it's drawn across and its tile's middle down", () => {
     expect(reachPoint(grid, { x: 2, y: 1 }, 64)).toEqual({ x: 64, y: 48 });
+  });
+});
+
+describe("nearestTiles", () => {
+  it("keeps the tiles nearest a tile, nearest first", () => {
+    const tiles = [{ x: 10, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 5 }, { x: 3, y: 0 }];
+
+    expect(nearestTiles(tiles, { x: 0, y: 0 }, 2)).toEqual([{ x: 1, y: 1 }, { x: 3, y: 0 }]);
+    expect(nearestTiles(tiles, { x: 0, y: 0 }, 10)).toHaveLength(4);
   });
 });

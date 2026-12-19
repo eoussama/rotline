@@ -3,9 +3,10 @@ import type { TTiledMap, TTiledObject } from "../src/core/tiled";
 import { describe, expect, it } from "vitest";
 
 import { isSolid } from "../src/core/grid";
-import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, restoreBarrels, standingBases, windowOffer } from "../src/core/level";
+import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, restoreBarrels, standingBases, windowAt, windowOffer } from "../src/core/level";
+import { footprintTiles } from "../src/core/props";
 import { createScore } from "../src/core/scoring";
-import { footprintTiles, parseTiledMap, TILED } from "../src/core/tiled";
+import { parseTiledMap, TILED } from "../src/core/tiled";
 
 
 
@@ -101,7 +102,7 @@ describe("parseTiledMap", () => {
   });
 
   it("reads doors and windows with the tiles they cover", () => {
-    expect(level.doors).toEqual([{ id: expect.any(Number), name: "the yard", cost: 750, tiles: [{ x: 5, y: 2 }, { x: 5, y: 3 }] }]);
+    expect(level.doors).toEqual([{ id: expect.any(Number), name: "the yard", cost: 750, tiles: [{ x: 5, y: 2 }, { x: 5, y: 3 }], opens: [] }]);
     expect(level.windows).toEqual([{ id: expect.any(Number), boards: 4, tiles: [{ x: 5, y: 5 }] }]);
   });
 
@@ -294,6 +295,21 @@ describe("boardedWindowAhead", () => {
   });
 });
 
+describe("windowAt", () => {
+  it("finds the window covering a tile, including windows added as the level grows", () => {
+    const level = parseTiledMap(sketch(ROOMS), 32);
+    const [first] = level.windows;
+
+    expect(windowAt(level, first!.tiles[0]!)).toBe(first);
+    expect(windowAt(level, { x: 0, y: 0 })).toBeNull();
+
+    const added = { id: 999, boards: 2, tiles: [{ x: 1, y: 1 }] };
+
+    (level.windows as unknown as (typeof added)[]).push(added);
+    expect(windowAt(level, { x: 1, y: 1 })).toBe(added);
+  });
+});
+
 describe("door and window offers", () => {
   const level = parseTiledMap(sketch(ROOMS), 32);
   const state = createLevelState(level);
@@ -349,7 +365,7 @@ describe("parsing extras", () => {
   it("reads perk machines, box spots, traps and barrels", () => {
     expect(level.perks).toEqual([{ tile: { x: 3, y: 1 }, perk: "quickHands" }]);
     expect(level.boxes).toEqual([{ x: 8, y: 3 }]);
-    expect(level.traps).toEqual([{ id: 202, cost: 1000, tiles: [{ x: 7, y: 1 }, { x: 8, y: 1 }], terminal: { x: 6, y: 1 } }]);
+    expect(level.traps).toEqual([{ id: expect.any(Number) as number, cost: 1000, tiles: [{ x: 7, y: 1 }, { x: 8, y: 1 }], terminal: { x: 6, y: 1 } }]);
     expect(level.barrels).toEqual([{ x: 2, y: 6 }]);
   });
 

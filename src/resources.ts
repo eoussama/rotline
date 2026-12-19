@@ -5,13 +5,13 @@ import type { TSheetData } from "./art/sheet";
 import type { TGunId, TMeleeId } from "./content/weapons";
 import { invariant } from "@eoussama/core";
 
-import { TiledResource } from "@excaliburjs/plugin-tiled";
 import { ImageSource, Loader } from "excalibur";
 
 import goreSheet from "../assets/baked/gore.json";
 import goreUrl from "../assets/baked/gore.png";
 import survivorBodySheet from "../assets/baked/survivor-body.json";
 import survivorBodyUrl from "../assets/baked/survivor-body.webp";
+import { Atlas } from "./art/atlas";
 import { DISPLAY_FAMILY } from "./art/plaque";
 import { GUNS, MELEE } from "./content/weapons";
 import { recordOf } from "./core/record";
@@ -149,13 +149,10 @@ export const Sheets = {
 } as const;
 
 /**
- * The maps, made in Tiled and served as-is from `public/maps/`, since they refer to their
- * tilesets and images by relative path. The plugin only loads and draws them: the game reads
- * the map data itself, so the plugin's colliders and camera control stay off.
+ * The map art: the props and street pieces the town is built from, baked by the sprite baker and
+ * served from `public/maps/`.
  */
-export const Maps = {
-  town: new TiledResource(`${import.meta.env.BASE_URL}maps/town.tmj`, { useExcaliburWiring: false, useTilemapCameraStrategy: false }),
-} as const;
+export const Art = new Atlas(`${import.meta.env.BASE_URL}maps/`);
 
 /**
  * Waits for the display font the stylesheet declares, so signs painted once on canvases never
@@ -177,7 +174,7 @@ class FontReady implements Loadable<boolean> {
 }
 
 /**
- * Creates the loader for every image, map and the display font. It goes straight to the title screen when done:
+ * Creates the loader for every image, the map art and the display font. It goes straight to the title screen when done:
  * the title's Play button is the gesture browsers want before sound starts.
  *
  * @returns The loader
@@ -197,7 +194,7 @@ export function createLoader(): Loader {
     Resources.fx.smoke,
     Resources.fx.cloud,
     ...Resources.fx.scorches,
-    ...Object.values(Maps),
+    Art,
     new FontReady(),
   ]);
 

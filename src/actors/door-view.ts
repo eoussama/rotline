@@ -98,7 +98,16 @@ export class DoorView extends Actor {
   }
 
   /**
-   * Starts clearing the door away; it leaves the scene when done.
+   * Whether the door has cleared away, so it can leave the town.
+   *
+   * @returns Whether it has
+   */
+  get cleared(): boolean {
+    return this.#opening !== null && this.#opening >= OPEN_SECONDS;
+  }
+
+  /**
+   * Starts clearing the door away.
    */
   open(): void {
     this.#opening = 0;
@@ -132,9 +141,5 @@ export class DoorView extends Actor {
     this.graphics.opacity = 1 - progress * progress;
     this.graphics.offset.setTo(0, -Math.sin(progress * Math.PI) * OPEN_JUMP);
     this.rotation = progress * 0.08;
-
-    if (progress >= 1) {
-      this.scene?.remove(this);
-    }
   }
 }

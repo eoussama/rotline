@@ -1,42 +1,117 @@
+import type { TFragment } from "../src/core/fragment";
 import type { TGrid, TTile } from "../src/core/grid";
-import type { TLevelState } from "../src/core/level";
-import type { TTiledMap, TTiledTileset } from "../src/core/tiled";
+import type { TLevel, TLevelState } from "../src/core/level";
+import type { TTilesetTile } from "../src/core/props";
+import type { TNode } from "../src/world/lattice";
 
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { BoxIndex } from "../src/core/box-index";
 import { resolveCircle } from "../src/core/collision";
-import { isSolid } from "../src/core/grid";
+import { addFragment, createLevel } from "../src/core/fragment";
+import { CELL_TILES, isSolid } from "../src/core/grid";
 import { activeSpawns, backingMiddle, columnsAt, createLevelState, moverGrid, openDoor, regionOf, standMiddle } from "../src/core/level";
-import { parseTiledMap } from "../src/core/tiled";
+import { propCatalog } from "../src/core/props";
+import { seedOf } from "../src/core/seed";
 import { inBox } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
+import { Level } from "../src/systems/level";
+import { ringOf, WORLD_CELLS } from "../src/world/lattice";
+import { TownPlan } from "../src/world/plan";
 
 
+
+// The props as the game sees them, from the tileset the sprite baker writes.
+const catalog = propCatalog((JSON.parse(readFileSync("public/maps/props.tsj", "utf8")) as { tiles: TTilesetTile[] }).tiles);
+const size = WORLD_CELLS * CELL_TILES;
+const SEEDS = ["rot", "K3F9QZ", "12345", "survivor", "7", "ZZZZZZ", "line", "horde", "2048", "QWERTY", "brute", "a", "MNPQRS", "999999", "bloater", "town", "east", "HJKLMN", "ash", "last"];
 
 /**
- * Reads a JSON file from the maps folder.
+ * Lists every crossing within some rings of the start.
  *
- * @param name The file name
- * @returns The parsed JSON
+ * @param rings How many rings out
+ * @returns The crossings, ring by ring
  */
-function readMapFile<T>(name: string): T {
-  return JSON.parse(readFileSync(`public/maps/${name}`, "utf8")) as T;
+function crossingsWithin(rings: number): TNode[] {
+  const nodes: TNode[] = [];
+
+  for (let y = -rings; y <= rings; y++) {
+    for (let x = -rings; x <= rings; x++) {
+      nodes.push({ x, y });
+    }
+  }
+
+  return nodes.sort((a, b) => ringOf(a) - ringOf(b));
 }
 
-const map = readMapFile<TTiledMap & { tilesets: { firstgid: number; source: string }[] }>("town.tmj");
-// The tilesets as the game sees them, from the files the map refers to.
-const tilesets: TTiledTileset[] = map.tilesets.map(({ firstgid, source }) => ({ firstgid, tiles: readMapFile<{ tiles?: TTiledTileset["tiles"] }>(source).tiles ?? [] }));
-const level = parseTiledMap(map, 32, tilesets);
+/**
+ * Grows a seed's town as if the player had reached some crossings, in an order.
+ *
+ * @param text The seed
+ * @param reached The crossings reached, in order
+ * @returns The level
+ */
+function grow(text: string, reached: readonly TNode[]): TLevel {
+  const plan = new TownPlan(seedOf(text)!.value, catalog);
+  const growing = createLevel(size, size, 32);
+  const fragments: TFragment[] = [...plan.start(), ...reached.flatMap(node => plan.reach(node))];
+
+  for (const fragment of fragments) {
+    addFragment(growing, fragment, catalog);
+  }
+
+  return growing.level;
+}
+
+/**
+ * Builds a seed's town crossing by crossing in an order, as the camera would, noting where each
+ * machine, box spot and trap terminal is drawn the moment its piece is added, as the game draws it.
+ *
+ * @param text The seed
+ * @param order The crossings, in the order they're built
+ * @returns The level, and where each was drawn
+ */
+function buildInOrder(text: string, order: readonly TNode[]): { level: TLevel; drawn: string[] } {
+  const plan = new TownPlan(seedOf(text)!.value, catalog);
+  const growing = createLevel(size, size, 32);
+  const drawn: string[] = [];
+
+  for (const fragment of [...plan.start(), ...order.flatMap(node => plan.build(node))]) {
+    const added = addFragment(growing, fragment, catalog);
+    const level = growing.level;
+
+    drawn.push(
+      ...added.perks.map(perk => `${perk.perk} ${perk.tile.y} ${standMiddle(level, perk.tile, true)}`),
+      ...added.boxes.map(tile => `box ${tile.y} ${standMiddle(level, tile, true)}`),
+      ...added.stations.map(placed => `${JSON.stringify(placed.station)} ${placed.stand.x} ${placed.stand.y}`),
+      ...added.traps.map(trap => `terminal ${trap.terminal.y} ${standMiddle(level, trap.terminal, false)}`),
+    );
+  }
+
+  return { level: growing.level, drawn: drawn.sort() };
+}
+
+/**
+ * Shuffles a list the same way every time.
+ *
+ * @param items The list
+ * @param salt Picks the order
+ * @returns A shuffled copy
+ */
+function shuffledBy<T>(items: readonly T[], salt: number): T[] {
+  return items.map((item, index) => ({ item, order: Math.sin((index + 1) * 12.9898 + salt * 78.233) })).sort((a, b) => a.order - b.order).map(({ item }) => item);
+}
 
 /**
  * Lists the spawns zombies can reach the player from.
  *
+ * @param level The level
  * @param state The level state
  * @returns The spawn tiles
  */
-function active(state: TLevelState): TTile[] {
+function active(level: TLevel, state: TLevelState): TTile[] {
   return activeSpawns(level, state, level.playerSpawn);
 }
 
@@ -51,12 +126,13 @@ function besideFloor(grid: TGrid, tile: TTile): boolean {
   return [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => !isSolid(grid, tile.x + dx, tile.y + dy));
 }
 
-describe("the town map", () => {
-  it("is walled by its props", () => {
-    expect(level.grid.solid.filter(Boolean).length).toBeGreaterThan(100);
-  });
+describe.each(SEEDS)("the town grown from seed %s", (text) => {
+  const level = grow(text, crossingsWithin(1));
 
-  it("starts the player in the central crossing, closed off by doors and windows", () => {
+  it("is walled by its props, and starts the player on open ground, closed off by doors and windows", () => {
+    expect(level.grid.solid.filter(Boolean).length).toBeGreaterThan(500);
+    expect(isSolid(level.grid, level.playerSpawn.x, level.playerSpawn.y)).toBe(false);
+
     const start = regionOf(moverGrid(level, createLevelState(level), "player"), level.playerSpawn);
 
     // The crossing and its four short roads, a few hundred tiles at most: nothing leaks out.
@@ -64,55 +140,12 @@ describe("the town map", () => {
     expect(start.size).toBeLessThan(250);
   });
 
-  it("keeps a survivor-sized body out of the pockets and lots, though it walks right up to every prop's edge", () => {
-    // Every door open: the whole town is the player's, all but what the boarded windows shut off.
-    const state = level.doors.reduce(openDoor, createLevelState(level));
-    const grid = moverGrid(level, state, "player");
-    const boxes = [...level.blockers.map(blocker => blocker.box), ...level.bases];
-    const step = 4;
-    const radius = SETTINGS.player.radius;
-    const columns = (grid.width * grid.tileSize) / step;
-    const rows = (grid.height * grid.tileSize) / step;
-    // Where the body's middle can be: clear of every solid tile and every base.
-    const free = (column: number, row: number): boolean => {
-      const at = { x: column * step + step / 2, y: row * step + step / 2 };
-
-      return resolveCircle(grid, at, radius, boxes).x === at.x && resolveCircle(grid, at, radius, boxes).y === at.y;
-    };
-    const tiles = regionOf(moverGrid(level, state, "zombie"), level.playerSpawn);
-    const start = { column: Math.floor(((level.playerSpawn.x + 0.5) * grid.tileSize) / step), row: Math.floor(((level.playerSpawn.y + 0.5) * grid.tileSize) / step) };
-    const seen = new Set([start.row * columns + start.column]);
-    const queue = [start];
-    let escaped = 0;
-    let margins = 0;
-
-    while (queue.length > 0) {
-      const { column, row } = queue.pop()!;
-      const tile = Math.floor((row * step) / grid.tileSize) * grid.width + Math.floor((column * step) / grid.tileSize);
-
-      // Every spot the body reaches lies in the ground the walls' tiles close off, or the edges of
-      // props it walks right up to.
-      escaped += tiles.has(tile) || level.margins.has(tile) ? 0 : 1;
-      margins += level.margins.has(tile) ? 1 : 0;
-
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const next = { column: column + dx, row: row + dy };
-        const key = next.row * columns + next.column;
-
-        if (next.column >= 0 && next.row >= 0 && next.column < columns && next.row < rows && !seen.has(key) && free(next.column, next.row)) {
-          seen.add(key);
-          queue.push(next);
-        }
+  it("leaves door and window tiles open, since they block by themselves", () => {
+    for (const { tiles } of [...level.doors, ...level.windows]) {
+      for (const tile of tiles) {
+        expect(isSolid(level.grid, tile.x, tile.y)).toBe(false);
       }
     }
-
-    expect(seen.size).toBeGreaterThan(1000);
-    expect(margins).toBeGreaterThan(0);
-    expect(escaped).toBe(0);
-  });
-
-  it("starts the player on open ground", () => {
-    expect(isSolid(level.grid, level.playerSpawn.x, level.playerSpawn.y)).toBe(false);
   });
 
   it("hangs every station on a wall the player can walk up to", () => {
@@ -122,80 +155,23 @@ describe("the town map", () => {
     }
   });
 
-  it("leaves door and window tiles open in the collision layer, since they block by themselves", () => {
-    for (const { tiles } of [...level.doors, ...level.windows]) {
-      for (const tile of tiles) {
-        expect(isSolid(level.grid, tile.x, tile.y)).toBe(false);
-      }
-    }
-  });
-
   it("starts with zombies coming only through windows into the start", () => {
-    const start = active(createLevelState(level));
+    const start = active(level, createLevelState(level));
 
     expect(start.length).toBeGreaterThan(0);
     expect(start.length).toBeLessThan(level.enemySpawns.length);
   });
 
-  it("wakes every spawn once every door is open", () => {
-    const open = level.doors.reduce(openDoor, createLevelState(level));
-
-    expect(active(open)).toHaveLength(level.enemySpawns.length);
-  });
-
-  it("gives the player more ground with every door opened, in the order they can be reached", () => {
-    let state = createLevelState(level);
-    let area = regionOf(moverGrid(level, state, "player"), level.playerSpawn);
-    let remaining = [...level.doors];
-
-    while (remaining.length > 0) {
-      const grid = moverGrid(level, state, "player");
-      // Any door beside the ground the player already has.
-      const next = remaining.find(door => door.tiles.some(tile => [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => area.has((tile.y + dy) * grid.width + tile.x + dx))));
-
-      expect(next).toBeDefined();
-
-      state = openDoor(state, next!);
-      remaining = remaining.filter(door => door !== next);
-
-      const grown = regionOf(moverGrid(level, state, "player"), level.playerSpawn);
-
-      expect(grown.size).toBeGreaterThan(area.size);
-      area = grown;
-    }
-  });
-
-  it("puts every perk machine, box spot, trap and barrel within the player's reach once doors open", () => {
-    const open = level.doors.reduce(openDoor, createLevelState(level));
-    const area = regionOf(moverGrid(level, open, "player"), level.playerSpawn);
-    const reachable = (tile: TTile): boolean => [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => area.has((tile.y + dy) * level.grid.width + tile.x + dx));
-
-    expect(level.perks).toHaveLength(5);
-    expect(level.boxes).toHaveLength(3);
-    expect(level.traps).toHaveLength(2);
-    expect(level.barrels).toHaveLength(6);
-
-    for (const tile of [...level.perks.map(perk => perk.tile), ...level.boxes, ...level.traps.flatMap(trap => [...trap.tiles, trap.terminal]), ...level.barrels]) {
-      expect(reachable(tile)).toBe(true);
-    }
-  });
-
   it("stands everything usable against something solid, with open ground on both sides", () => {
-    // The walls' own tiles, including those a prop only partly covers.
     const grid = moverGrid(level, createLevelState(level), "zombie");
     const passages = new Set([...level.doors, ...level.windows].flatMap(opening => opening.tiles).map(tile => `${tile.x},${tile.y}`));
     const explosive = new Set(level.barrels.map(tile => `${tile.x},${tile.y}`));
-    const items = [
-      ...level.perks.map(perk => ({ name: perk.perk, tile: perk.tile, centered: true })),
-      ...level.boxes.map((tile, index) => ({ name: `box spot ${index}`, tile, centered: true })),
-      ...level.traps.map(trap => ({ name: `trap ${trap.id} terminal`, tile: trap.terminal, centered: false })),
-    ];
-    // The map's edge isn't something to stand against.
-    const backing = (x: number, y: number): boolean => y >= 0 && isSolid(grid, x, y) && !passages.has(`${x},${y}`) && !explosive.has(`${x},${y}`);
+    const backing = (x: number, y: number): boolean => isSolid(grid, x, y) && !passages.has(`${x},${y}`) && !explosive.has(`${x},${y}`);
     const clear = (x: number, y: number): boolean => !isSolid(grid, x, y) && !passages.has(`${x},${y}`);
     const spots = [
-      // Items are drawn over these columns: centered on the wall behind them, or terminals on their own.
-      ...items.map(({ name, tile, centered }) => ({ name, row: tile.y, columns: columnsAt(standMiddle(level, tile, centered)) })),
+      ...level.perks.map(perk => ({ name: perk.perk, row: perk.tile.y, columns: columnsAt(standMiddle(level, perk.tile, true)) })),
+      ...level.boxes.map((tile, index) => ({ name: `box spot ${index}`, row: tile.y, columns: columnsAt(standMiddle(level, tile, true)) })),
+      ...level.traps.map(trap => ({ name: `trap ${trap.id} terminal`, row: trap.terminal.y, columns: columnsAt(standMiddle(level, trap.terminal, false)) })),
       ...level.stations.map(placed => ({ name: `${placed.station.kind} station`, row: placed.tile.y + 1, columns: [placed.tile.x] })),
     ];
 
@@ -214,23 +190,6 @@ describe("the town map", () => {
     }
   });
 
-  it("centers what stands against a short wall on it, and nudges it half a tile toward the middle of a long one", () => {
-    const quickHands = level.perks.find(({ perk }) => perk === "quickHands")!.tile;
-    const pistol = level.stations.find(({ station }) => station.kind === "gun" && station.gun === "pistol")!.tile;
-    const smg = level.stations.find(({ station }) => station.kind === "gun" && station.gun === "smg")!.tile;
-
-    // Two-tile wall ends: half a tile over, onto the line between their tiles.
-    expect(backingMiddle(level, { x: quickHands.x, y: quickHands.y - 1 }) % 1).toBe(0);
-    expect(backingMiddle(level, pistol) % 1).toBe(0);
-    // A four-tile container, the SMG at its right end: half a tile toward its middle.
-    expect(backingMiddle(level, smg)).toBe(smg.x);
-  });
-
-  it("hides the ground behind every tall prop from shots", () => {
-    expect(level.covers.length).toBeGreaterThan(20);
-    expect(level.covers.every(cover => cover.bottom > cover.top && cover.right > cover.left)).toBe(true);
-  });
-
   it("keeps every explosive barrel in sight, clear of what tall props hide", () => {
     for (const barrel of level.barrels) {
       const middle = { x: (barrel.x + 0.5) * 32, y: (barrel.y + 0.5) * 32 };
@@ -239,10 +198,158 @@ describe("the town map", () => {
     }
   });
 
-  it("keeps each trap terminal on its own tile, right beside its wires", () => {
+  it("keeps each trap terminal on its own tile, right beside its wires, and the wires on open ground", () => {
     for (const { terminal, tiles } of level.traps) {
       expect(standMiddle(level, terminal, false)).toBe(terminal.x + 0.5);
       expect(tiles.some(tile => Math.abs(tile.x - terminal.x) + Math.abs(tile.y - terminal.y) === 1)).toBe(true);
+      expect(tiles.every(tile => !isSolid(level.grid, tile.x, tile.y))).toBe(true);
     }
+  });
+});
+
+describe("a seed's landmarks", () => {
+  it.each(SEEDS)("puts every outer perk machine and box spot within two rings, for seed %s", (text) => {
+    const level = grow(text, crossingsWithin(2));
+
+    expect(level.perks.map(({ perk }) => perk).sort()).toEqual(["fleetFoot", "heavyHitter", "packMule", "quickHands", "toughSkin"]);
+    expect(level.boxes.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(SEEDS)("starts the box one barricade from the start, for seed %s", (text) => {
+    const level = grow(text, []);
+    const [first] = level.boxes;
+
+    expect(first).toBeDefined();
+    // On a road straight out from the start.
+    expect(Math.abs(first!.x - level.playerSpawn.x) + Math.abs(first!.y - level.playerSpawn.y)).toBeLessThan(CELL_TILES * 5);
+  });
+});
+
+describe("growing the town", () => {
+  it.each(SEEDS.slice(0, 5))("gives the player more ground with every door opened, growing as the game does, for seed %s", (text) => {
+    const plan = new TownPlan(seedOf(text)!.value, catalog);
+    const growing = createLevel(size, size, 32);
+    const level = new Level(growing.level);
+    const add = (fragments: readonly TFragment[]): void => {
+      for (const fragment of fragments) {
+        level.grow(addFragment(growing, fragment, catalog));
+      }
+    };
+
+    add(plan.start());
+
+    let area = regionOf(level.grid("player"), level.data.playerSpawn);
+
+    // Opens a dozen doors beside the player's ground, one at a time.
+    for (let opened = 0; opened < 12; opened++) {
+      const grid = level.grid("player");
+      const door = level.data.doors.find(found => !level.state.open.has(found.id) && found.tiles.some(tile => [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => area.has((tile.y + dy) * grid.width + tile.x + dx))));
+
+      expect(door).toBeDefined();
+      level.open(door!);
+
+      for (const node of door!.opens ?? []) {
+        add(plan.reach(node));
+      }
+
+      const grown = regionOf(level.grid("player"), level.data.playerSpawn);
+
+      expect(grown.size).toBeGreaterThan(area.size);
+      area = grown;
+    }
+  });
+
+  it.each(SEEDS.slice(0, 5))("builds the same town whatever order its crossings are reached in, for seed %s", (text) => {
+    const nodes = crossingsWithin(2);
+    const forward = grow(text, nodes);
+    const backward = grow(text, [...nodes].reverse());
+    const sorted = (list: readonly unknown[]): string[] => list.map(item => JSON.stringify(item)).sort();
+
+    expect(backward.grid.solid).toEqual(forward.grid.solid);
+    expect(backward.wallFront).toEqual(forward.wallFront);
+    expect(sorted(backward.stations)).toEqual(sorted(forward.stations));
+    expect(sorted(backward.perks)).toEqual(sorted(forward.perks));
+    expect(sorted(backward.doors.map(door => door.tiles))).toEqual(sorted(forward.doors.map(door => door.tiles)));
+    expect(sorted(backward.windows.map(window => window.tiles))).toEqual(sorted(forward.windows.map(window => window.tiles)));
+  });
+
+  it.each(SEEDS.slice(5, 10))("draws everything in the same place whatever order the camera builds crossings in, for seed %s", (text) => {
+    const nodes = crossingsWithin(3);
+    const first = buildInOrder(text, nodes);
+
+    for (const salt of [1, 2, 3]) {
+      const other = buildInOrder(text, shuffledBy(nodes, salt));
+
+      expect(other.drawn).toEqual(first.drawn);
+      expect(other.level.grid.solid).toEqual(first.level.grid.solid);
+    }
+  });
+
+  it.each(SEEDS.slice(0, 3))("keeps a survivor-sized body out of the lots, though it walks right up to every prop's edge, for seed %s", (text) => {
+    const level = grow(text, crossingsWithin(1));
+    // Every door open: the whole town is the player's, all but what the boarded windows shut off.
+    const state = level.doors.reduce(openDoor, createLevelState(level));
+    const grid = moverGrid(level, state, "player");
+    const boxes = new BoxIndex<number>(64);
+
+    [...level.blockers.map(blocker => blocker.box), ...level.bases].forEach((box, index) => boxes.add(box, index));
+
+    const step = 4;
+    const radius = SETTINGS.player.radius;
+    const columns = (grid.width * grid.tileSize) / step;
+    // Where the body's middle can be: clear of every solid tile and every base.
+    const free = (column: number, row: number): boolean => {
+      const at = { x: column * step + step / 2, y: row * step + step / 2 };
+      const near = boxes.near({ left: at.x - radius, top: at.y - radius, right: at.x + radius, bottom: at.y + radius });
+      const resolved = resolveCircle(grid, at, radius, near);
+
+      return resolved.x === at.x && resolved.y === at.y;
+    };
+    const tiles = regionOf(moverGrid(level, state, "zombie"), level.playerSpawn);
+    const start = { column: Math.floor(((level.playerSpawn.x + 0.5) * grid.tileSize) / step), row: Math.floor(((level.playerSpawn.y + 0.5) * grid.tileSize) / step) };
+    const seen = new Set([start.row * columns + start.column]);
+    const queue = [start];
+    let escaped = 0;
+
+    while (queue.length > 0) {
+      const { column, row } = queue.pop()!;
+      const tile = Math.floor((row * step) / grid.tileSize) * grid.width + Math.floor((column * step) / grid.tileSize);
+
+      // Every spot the body reaches lies in the ground the walls' tiles close off, or the edges of
+      // props it walks right up to.
+      escaped += tiles.has(tile) || level.margins.has(tile) ? 0 : 1;
+
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const next = { column: column + dx, row: row + dy };
+        const key = next.row * columns + next.column;
+
+        if (!seen.has(key) && free(next.column, next.row)) {
+          seen.add(key);
+          queue.push(next);
+        }
+      }
+    }
+
+    expect(seen.size).toBeGreaterThan(1000);
+    expect(escaped).toBe(0);
+  });
+});
+
+describe("the start", () => {
+  const level = grow("rot", crossingsWithin(1));
+
+  it("centers what stands against a short wall on it, and nudges it half a tile toward the middle of a long one", () => {
+    const pistol = level.stations.find(({ station }) => station.kind === "gun" && station.gun === "pistol")!.tile;
+    const smg = level.stations.find(({ station }) => station.kind === "gun" && station.gun === "smg")!.tile;
+
+    // A two-tile wall end: half a tile over, onto the line between its tiles.
+    expect(backingMiddle(level, pistol) % 1).toBe(0);
+    // A four-tile container, the SMG at its right end: half a tile toward its middle.
+    expect(backingMiddle(level, smg)).toBe(smg.x);
+  });
+
+  it("hides the ground behind every tall prop from shots", () => {
+    expect(level.covers.length).toBeGreaterThan(20);
+    expect(level.covers.every(cover => cover.bottom > cover.top && cover.right > cover.left)).toBe(true);
   });
 });

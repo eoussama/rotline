@@ -1,8 +1,7 @@
 import type { TNullable } from "@eoussama/core";
-import type { TiledResource } from "@excaliburjs/plugin-tiled";
-import type { Actor, Scene } from "excalibur";
+import type { Actor } from "excalibur";
 import type { TLabel } from "../actors/sign";
-import type { TLevel } from "../core/level";
+import type { Stage } from "../art/stage";
 import type { TLoadout } from "../core/loadout";
 import type { TScore } from "../core/scoring";
 import type { TOffer, TPlacedStation, TStation } from "../core/stations";
@@ -12,8 +11,8 @@ import { isDefined } from "@eoussama/core";
 import { vec } from "excalibur";
 
 import { StationView } from "../actors/station-view";
-import { groundGlow } from "../art/lit-piece";
-import { frontAgainst, pieceTop, placePiece, propPiece } from "../art/tiled-map";
+import { groundGlow, prepareGlows } from "../art/lit-piece";
+import { artScale, frontAgainst, pieceTop, placePiece, propPiece } from "../art/map-art";
 import { stationOffer } from "../core/stations";
 import { nearestTo } from "../core/vec";
 import { SETTINGS } from "../settings";
@@ -42,6 +41,8 @@ export interface TStationInReach {
  * player can use.
  */
 export class Stations {
+  readonly #stage: Stage;
+  readonly #tileSize: number;
   readonly #views = new Map<TPlacedStation, StationView>();
   readonly #bases: TBox[] = [];
 
@@ -64,25 +65,34 @@ export class Stations {
   }
 
   /**
-   * Hangs a plaque for each station.
+   * Starts with no stations; the town adds them as it's built.
    *
-   * @param scene The scene the plaques are added to
-   * @param level The level: its grid, stations, and the walls they hang on
-   * @param map The loaded map, whose props tileset holds the baked stands and bench
+   * @param stage The town's stage
+   * @param tileSize The game's tile size, in world units
    */
-  constructor(scene: Scene, level: TLevel, map: TiledResource) {
-    const { grid, stations } = level;
-    const scale = grid.tileSize / map.map.tilewidth;
+  constructor(stage: Stage, tileSize: number) {
+    this.#stage = stage;
+    this.#tileSize = tileSize;
+    prepareGlows(stage.scene, Object.values(GLOWS));
+  }
+
+  /**
+   * Stands a booth for each new station, with its plaque.
+   *
+   * @param stations The stations, placed against their walls
+   */
+  add(stations: readonly TPlacedStation[]): void {
+    const scale = artScale(this.#tileSize);
 
     for (const station of stations) {
       const { kind } = station.station;
-      const piece = propPiece(map, kind === "bench" ? "bench" : `rack-${kind === "gun" ? station.station.gun : station.station.melee}`);
+      const piece = propPiece(kind === "bench" ? "bench" : `rack-${kind === "gun" ? station.station.gun : station.station.melee}`);
       // Its base's back edge rests against the wall's front.
       const stand = vec(station.stand.x, frontAgainst(piece, station.stand.y, scale));
-      const { body, base } = placePiece(scene, new StationView(station.station, stand, pieceTop(piece, stand, scale)), piece, scale);
+      const { body, base } = placePiece(this.#stage, new StationView(station.station, stand, pieceTop(piece, stand, scale)), piece, scale);
 
       // A pool of light under it, like the perk machines': warm for guns, red for blades, cool for the bench.
-      groundGlow(scene, vec(stand.x, stand.y - (piece.depth * scale) / 2), GLOWS[kind], grid.tileSize);
+      groundGlow(this.#stage, vec(stand.x, stand.y - (piece.depth * scale) / 2), GLOWS[kind], this.#tileSize);
       this.#views.set(station, body);
       this.#bases.push(base);
     }

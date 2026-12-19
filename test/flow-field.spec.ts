@@ -51,6 +51,19 @@ describe("computeFlowField", () => {
     expect(flowDistance(grid, field, { x: 5, y: 1 })).toBeGreaterThan(4);
   });
 
+  it("covers no longer a walk than its reach, leaving tiles past it with no way", () => {
+    const { grid, playerSpawn } = parseMap([
+      "##########",
+      "#P......S#",
+      "##########",
+    ], 32);
+    const field = computeFlowField(grid, playerSpawn, undefined, 3);
+
+    expect(flowDistance(grid, field, { x: 4, y: 1 })).toBe(3);
+    expect(flowDistance(grid, field, { x: 5, y: 1 })).toBe(Infinity);
+    expect(flowDirection(grid, field, { x: 6, y: 1 })).toEqual({ x: 0, y: 0 });
+  });
+
   it("leads every walker to the target", () => {
     const result = walk([
       "#########",
@@ -84,5 +97,16 @@ describe("computeFlowField", () => {
       expect(flowDistance(grid, field, spawn)).toBeLessThan(Infinity);
       expect(walk(TEST_ROOM.rows, spawn).tile).toEqual(playerSpawn);
     }
+  });
+
+  it("gives the same field when it reuses an earlier one's buffers", () => {
+    const { grid, playerSpawn, enemySpawns } = parseMap(TEST_ROOM.rows, 32);
+    const [elsewhere] = enemySpawns;
+    const reused = computeFlowField(grid, playerSpawn, computeFlowField(grid, elsewhere ?? playerSpawn));
+    const fresh = computeFlowField(grid, playerSpawn);
+
+    expect([...reused.distance]).toEqual([...fresh.distance]);
+    expect([...reused.directionX]).toEqual([...fresh.directionX]);
+    expect([...reused.directionY]).toEqual([...fresh.directionY]);
   });
 });

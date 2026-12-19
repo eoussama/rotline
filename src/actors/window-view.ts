@@ -1,10 +1,10 @@
-import type { TPropPiece } from "../art/tiled-map";
+import type { TPropPiece } from "../art/map-art";
 import type { TLevel, TWindow } from "../core/level";
 
 import { Actor, vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
-import { standPiece } from "../art/tiled-map";
+import { standPiece } from "../art/map-art";
 import { shownDownTo } from "../core/see-through";
 
 

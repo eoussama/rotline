@@ -6,6 +6,7 @@ import { isDefined } from "@eoussama/core";
 import { version } from "../../package.json";
 import { clock, points } from "../core/format";
 import { adjustLevel, clampLevel, LEVEL_STEPS, toggle } from "../core/preferences";
+import { TYPED_SEED_LENGTH } from "../core/seed";
 import { button, element, setText } from "./dom";
 
 import "./theme.css";
@@ -16,13 +17,16 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "paused" | "settings" | "over";
+export type TMenuScreen = "title" | "seed" | "paused" | "settings" | "over";
 
 /**
  * What the menu asks the game to do.
  */
 export interface TMenuActions {
+  /** Plays a random town */
   readonly play: () => void;
+  /** Plays the town a seed grows, or a random one for blank text */
+  readonly playSeed: (text: string) => void;
   readonly resume: () => void;
   /** Starts a fresh run after dying */
   readonly retry: () => void;
@@ -66,7 +70,8 @@ export interface TRunSummary {
 type TItem
   = | { readonly kind: "button"; readonly label: string; readonly use: () => void }
     | { readonly kind: "level"; readonly label: string; readonly key: TLevelPreference }
-    | { readonly kind: "toggle"; readonly label: string; readonly key: TTogglePreference };
+    | { readonly kind: "toggle"; readonly label: string; readonly key: TTogglePreference }
+    | { readonly kind: "seed" };
 
 /**
  * Keys whose native action inside the menu would repeat what the game's own menu controls do,
@@ -74,10 +79,11 @@ type TItem
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", paused: "Paused", settings: "Settings", over: "You died" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Load seed", paused: "Paused", settings: "Settings", over: "You died" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
+  seed: "",
   paused: "",
   settings: "",
   over: "The line broke.",
@@ -134,6 +140,9 @@ export class Menu {
   readonly #tagline: HTMLElement;
   readonly #summary: HTMLElement;
   readonly #list: HTMLElement;
+  /** The run's seed, under the pause and game-over screens, which copies it when pressed */
+  readonly #seedLine: HTMLButtonElement;
+  #seed = "";
   #preferences: TPreferences;
   #screen: TNullable<TMenuScreen> = null;
   /** The screen settings go back to */
@@ -161,10 +170,11 @@ export class Menu {
     this.#tagline = element("p", "menu__tagline");
     this.#summary = element("dl", "menu__summary");
     this.#list = element("div", "menu__list");
+    this.#seedLine = button("menu__seed-line", "", () => this.#copySeed());
     const build = element("p", "menu__version");
 
     build.textContent = `v${version}`;
-    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#summary, this.#list, build);
+    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#summary, this.#list, this.#seedLine, build);
     this.#root.append(panel);
     container.append(this.#root);
 
@@ -198,11 +208,16 @@ export class Menu {
     setText(this.#tagline, TAGLINES[screen]);
     this.#tagline.hidden = TAGLINES[screen] === "";
     this.#summary.hidden = screen !== "over";
+    this.#seedLine.hidden = screen !== "paused" && screen !== "over";
+    this.#showSeed();
     this.#items = this.#itemsOf(screen);
     this.#rows = this.#items.map((item, index) => this.#row(item, index));
     this.#list.replaceChildren(...this.#rows);
     this.#highlighted = 0;
     this.#refresh();
+
+    // The seed screen is for typing: its field takes the keys straight away.
+    this.#seedInput()?.focus();
   }
 
   /**
@@ -224,6 +239,25 @@ export class Menu {
   }
 
   /**
+   * The run's seed, shown under the pause and game-over screens.
+   *
+   * @returns The seed, as the player would type it
+   */
+  get seed(): string {
+    return this.#seed;
+  }
+
+  /**
+   * Sets the run's seed, shown under the pause and game-over screens.
+   *
+   * @param text The seed, as the player would type it
+   */
+  set seed(text: string) {
+    this.#seed = text;
+    this.#showSeed();
+  }
+
+  /**
    * Follows this frame's keyboard or gamepad presses.
    *
    * @param controls The presses
@@ -240,9 +274,7 @@ export class Menu {
     }
 
     if (controls.navigate !== 0) {
-      this.#highlighted = (this.#highlighted + controls.navigate + this.#items.length) % this.#items.length;
-      this.#actions.moved();
-      this.#refresh();
+      this.#move(controls.navigate);
     }
 
     const item = this.#items[this.#highlighted];
@@ -258,6 +290,27 @@ export class Menu {
   }
 
   /**
+   * Moves the highlight. Landing on the seed's field is ready to type; leaving it lets keys move
+   * the highlight again.
+   *
+   * @param step Up (-1) or down (1)
+   */
+  #move(step: number): void {
+    this.#highlighted = (this.#highlighted + step + this.#items.length) % this.#items.length;
+    this.#actions.moved();
+    this.#refresh();
+
+    const field = this.#seedInput();
+
+    if (this.#items[this.#highlighted]?.kind === "seed") {
+      field?.focus();
+    }
+    else {
+      field?.blur();
+    }
+  }
+
+  /**
    * Lists a screen's items.
    *
    * @param screen The screen
@@ -268,7 +321,18 @@ export class Menu {
 
     switch (screen) {
       case "title":
-        return [{ kind: "button", label: "Play", use: this.#actions.play }, settings];
+        return [
+          { kind: "button", label: "Play", use: this.#actions.play },
+          { kind: "button", label: "Load seed", use: () => this.show("seed") },
+          settings,
+        ];
+
+      case "seed":
+        return [
+          { kind: "seed" },
+          { kind: "button", label: "Play", use: () => this.#playSeed() },
+          { kind: "button", label: "Return", use: () => this.#back() },
+        ];
 
       case "paused":
         return [
@@ -307,7 +371,9 @@ export class Menu {
   #row(item: TItem, index: number): HTMLElement {
     const row = item.kind === "level"
       ? this.#slider(item.label, item.key)
-      : button(`menu__item menu__item--${item.kind} plate--steel`, item.label, () => this.#use(item));
+      : item.kind === "seed"
+        ? this.#seedField()
+        : button(`menu__item menu__item--${item.kind} plate--steel`, item.label, () => this.#use(item));
 
     if (item.kind === "toggle") {
       row.append(label(item.label), element("span", "menu__value"));
@@ -326,6 +392,78 @@ export class Menu {
     }
 
     return row;
+  }
+
+  /**
+   * Builds the seed's row: an empty field for the seed a town grows from. The field keeps its key
+   * presses from the game, so keys such as Backspace, P or S type rather than go back or move;
+   * Enter plays the seed, Escape goes back, and the arrows move the highlight. Releases still reach
+   * the game, so a key held as the field takes the keys isn't left held.
+   *
+   * @returns The row
+   */
+  #seedField(): HTMLElement {
+    const row = element("label", "menu__item menu__item--seed plate--steel");
+    const field = element("input", "menu__seed-input");
+
+    field.type = "text";
+    field.placeholder = "Type a seed";
+    field.ariaLabel = "Seed";
+    field.maxLength = TYPED_SEED_LENGTH;
+    field.spellcheck = false;
+    field.autocomplete = "off";
+    field.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+
+      if (event.key === "Enter") {
+        this.#playSeed();
+      }
+      else if (event.key === "Escape") {
+        this.#back();
+      }
+      else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        this.#move(event.key === "ArrowUp" ? -1 : 1);
+      }
+    });
+    row.append(field);
+
+    return row;
+  }
+
+  /**
+   * Gets the seed screen's field, while it's shown.
+   *
+   * @returns The field, or `null`
+   */
+  #seedInput(): HTMLInputElement | null {
+    return this.#list.querySelector<HTMLInputElement>(".menu__seed-input");
+  }
+
+  /**
+   * Plays the seed typed on the seed screen.
+   */
+  #playSeed(): void {
+    this.#actions.used();
+    this.#actions.playSeed(this.#seedInput()?.value ?? "");
+  }
+
+  /**
+   * Shows the run's seed, ready to copy.
+   */
+  #showSeed(): void {
+    setText(this.#seedLine, `Seed ${this.#seed}`);
+    this.#seedLine.title = "Copy the seed";
+  }
+
+  /**
+   * Copies the run's seed, so the town can be shared and played again.
+   */
+  #copySeed(): void {
+    this.#actions.used();
+    void navigator.clipboard?.writeText(this.#seed).then(() => {
+      setText(this.#seedLine, `Seed ${this.#seed} copied`);
+    }, () => {});
   }
 
   /**
@@ -365,13 +503,22 @@ export class Menu {
     else if (item.kind === "toggle") {
       this.#setPreferences(toggle(this.#preferences, item.key));
     }
+    else if (item.kind === "seed") {
+      // A keyboard or gamepad lands in the field, to type a seed.
+      this.#seedInput()?.focus();
+    }
   }
 
   /**
-   * Leaves the screen: settings go back to where they were opened from, and the pause screen resumes.
+   * Leaves the screen: settings go back to where they were opened from, the seed screen to the
+   * title, and the pause screen resumes.
    */
   #back(): void {
-    if (this.#screen === "settings") {
+    if (this.#screen === "seed") {
+      this.#actions.used();
+      this.show("title");
+    }
+    else if (this.#screen === "settings") {
       this.#actions.used();
       this.show(this.#returnTo);
     }

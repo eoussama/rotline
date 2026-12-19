@@ -34,6 +34,11 @@ export interface TFlowField {
   readonly distance: Float64Array;
   readonly directionX: Float32Array;
   readonly directionY: Float32Array;
+  /**
+   * The tiles worked out, by index: those that reach the target, and the blocked rim around them,
+   * which points back out onto them. Every other tile has no distance and no direction.
+   */
+  readonly touched: readonly number[];
 }
 
 /**
@@ -165,27 +170,41 @@ class TileHeap {
 }
 
 /**
- * Computes the flow field toward a target tile. Tiles that cannot reach it keep an infinite
- * distance and no direction.
+ * Computes the flow field toward a target tile. Tiles that cannot reach it, or only by a longer
+ * walk than the reach, keep an infinite distance and no direction. Only the tiles that reach the
+ * target are worked out, so a big world costs no more than the open ground near the target.
  *
  * @param grid The grid
  * @param target The tile everything flows to
+ * @param reuse A field computed before on the same grid, whose buffers are reused rather than made
+ * anew; it's overwritten
+ * @param reach How long a walk the field covers, in tiles
  * @returns The flow field
  */
-export function computeFlowField(grid: TGrid, target: TTile): TFlowField {
+export function computeFlowField(grid: TGrid, target: TTile, reuse?: TFlowField, reach = Infinity): TFlowField {
   const size = grid.width * grid.height;
-  const distance = new Float64Array(size).fill(Infinity);
-  const directionX = new Float32Array(size);
-  const directionY = new Float32Array(size);
+  const fits = reuse?.distance.length === size;
+  const distance = fits ? reuse.distance : new Float64Array(size).fill(Infinity);
+  const directionX = fits ? reuse.directionX : new Float32Array(size);
+  const directionY = fits ? reuse.directionY : new Float32Array(size);
+  const reached: number[] = [];
+
+  // Only what the last field touched needs clearing.
+  for (const index of fits ? reuse.touched : []) {
+    distance[index] = Infinity;
+    directionX[index] = 0;
+    directionY[index] = 0;
+  }
 
   if (isSolid(grid, target.x, target.y)) {
-    return { target, distance, directionX, directionY };
+    return { target, distance, directionX, directionY, touched: reached };
   }
 
   const heap = new TileHeap(distance);
   const start = target.y * grid.width + target.x;
 
   distance[start] = 0;
+  reached.push(start);
   heap.push(start);
 
   while (!heap.empty) {
@@ -200,15 +219,38 @@ export function computeFlowField(grid: TGrid, target: TTile): TFlowField {
       }
 
       const next = (y + dy) * grid.width + x + dx;
+      const before = distance[next] ?? Infinity;
 
-      if (base + cost < (distance[next] ?? Infinity)) {
+      if (base + cost < before && base + cost <= reach * STRAIGHT) {
+        if (before === Infinity) {
+          reached.push(next);
+        }
+
         distance[next] = base + cost;
         heap.push(next);
       }
     }
   }
 
-  for (let index = 0; index < size; index++) {
+  // Blocked tiles beside reached ones point back out, for anything nudged into a wall.
+  const rim = new Set<number>();
+
+  for (const index of reached) {
+    const x = index % grid.width;
+    const y = (index - x) / grid.width;
+
+    for (const [dx, dy] of NEIGHBORS) {
+      const next = (y + dy) * grid.width + x + dx;
+
+      if (inBounds(grid, x + dx, y + dy) && (distance[next] ?? Infinity) === Infinity) {
+        rim.add(next);
+      }
+    }
+  }
+
+  const touched = [...reached, ...rim];
+
+  for (const index of touched) {
     const x = index % grid.width;
     const y = (index - x) / grid.width;
     let best = distance[index] ?? Infinity;
@@ -230,7 +272,7 @@ export function computeFlowField(grid: TGrid, target: TTile): TFlowField {
     directionY[index] = direction.y;
   }
 
-  return { target, distance, directionX, directionY };
+  return { target, distance, directionX, directionY, touched };
 }
 
 /**

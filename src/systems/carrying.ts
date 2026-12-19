@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Actor, Vector } from "excalibur";
-import type { TPlacedPiece, TShownProp } from "../art/tiled-map";
+import type { TPlacedPiece, TShownProp } from "../art/map-art";
+import type { Stage } from "../art/stage";
 import type { TDebris } from "../core/debris";
 import type { TBlocker } from "../core/level";
 import type { TOffer } from "../core/stations";
@@ -12,10 +13,11 @@ import { isDefined } from "@eoussama/core";
 import { vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
+import { BoxIndex } from "../core/box-index";
 import { setDownSpots } from "../core/carry";
 import { launch, stepDebris } from "../core/debris";
 import { isSolid } from "../core/grid";
-import { boxesOverlap, boxMiddle, circleTouchesBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
+import { boxAround, boxesOverlap, boxMiddle, circleTouchesBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
@@ -37,10 +39,24 @@ const HELD_OPACITY = 0.55;
 const WALL_BOUNCE = 0.25;
 
 /**
+ * How wide the buckets carryable things are filed in are, in world units: a few tiles.
+ */
+const REACH_BUCKET = 128;
+
+/**
+ * A kind of thing that can be carried: what the prompt calls it, and how hard it hits when thrown.
+ */
+interface TCarriedThing {
+  readonly name: string;
+  readonly damage: number;
+  readonly knockback: number;
+}
+
+/**
  * Something the player can pick up: a small map prop, or an explosive barrel.
  */
 interface TCarryable {
-  readonly name: string;
+  readonly thing: TCarriedThing;
   readonly body: Actor;
   readonly shadow: TNullable<Actor>;
   /** For a small prop, the prop as the map stands it; `null` for an explosive barrel */
@@ -83,9 +99,14 @@ export interface TCarryInReach {
  * and an explosive barrel blows up where it hits or lands.
  */
 export class Carrying {
+  readonly #stage: Stage;
   readonly #level: Level;
   readonly #horde: Horde;
-  readonly #items: readonly TCarryable[];
+  readonly #items: TCarryable[] = [];
+  /** The things, filed by where they stand, so finding one in reach looks only nearby */
+  readonly #standing = new BoxIndex<TCarryable>(REACH_BUCKET);
+  /** Whether a thing was put somewhere new since they were filed */
+  #moved = false;
   readonly #on: TCarryListeners;
   #held: TNullable<TCarryable> = null;
   /** How high the carried thing is held, from the last frame, for where a throw starts */
@@ -93,48 +114,57 @@ export class Carrying {
   #flying: TNullable<{ readonly item: TCarryable; readonly debris: TDebris; readonly hit: Set<unknown> }> = null;
 
   /**
-   * Gathers what can be carried.
+   * Starts with nothing to carry; the town adds what can be as it's built.
    *
+   * @param stage The town's stage, which files things again where they're put down
    * @param level The level, which tracks where props and barrels stand
-   * @param props The map's props as drawn, by map object
-   * @param barrels The explosive barrels as drawn, by index
    * @param horde The horde thrown props hit
    * @param on Called when a thrown barrel blows up and when a thing lands
    */
-  constructor(level: Level, props: ReadonlyMap<number, TShownProp>, barrels: readonly TPlacedPiece[], horde: Horde, on: TCarryListeners) {
-    const { carry } = SETTINGS;
-    const items: TCarryable[] = [];
-
-    for (const prop of level.data.blockers) {
-      const shown = props.get(prop.id);
-      const name = (carry.props as Readonly<Record<string, string>>)[prop.prop];
-
-      if (shown && isDefined(name)) {
-        items.push(carryable(name, shown.body, shown.shadow, prop, null, prop.box, prop.body));
-      }
-    }
-
-    barrels.forEach((piece, index) => {
-      const base = level.barrelBase(index);
-
-      if (base) {
-        items.push(carryable(carry.barrel, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }));
-      }
-    });
-
+  constructor(stage: Stage, level: Level, horde: Horde, on: TCarryListeners) {
+    this.#stage = stage;
     this.#level = level;
     this.#horde = horde;
-    this.#items = items;
     this.#on = on;
   }
 
   /**
-   * Every carryable thing's actor, which moves, so it can't be measured once like the map's props.
+   * Adds what the town grew by that can be carried: its small carryable props, and its explosive
+   * barrels.
    *
-   * @returns The actors
+   * @param props The new props as drawn, by their id in the level
+   * @param barrels The new barrels as drawn, by their index in the level's list
+   * @returns The new carryable things' actors, which move, so they can't be measured once like
+   * the map's other props
    */
-  get bodies(): readonly Actor[] {
-    return this.#items.map(item => item.body);
+  add(props: ReadonlyMap<number, TShownProp>, barrels: ReadonlyMap<number, TPlacedPiece>): readonly Actor[] {
+    const { carry } = SETTINGS;
+    const added: TCarryable[] = [];
+
+    for (const prop of this.#level.data.blockers) {
+      const shown = props.get(prop.id);
+      const thing = (carry.things as Readonly<Record<string, TCarriedThing>>)[prop.prop];
+
+      if (shown && isDefined(thing)) {
+        added.push(carryable(thing, shown.body, shown.shadow, prop, null, prop.box, prop.body));
+      }
+    }
+
+    for (const [index, piece] of barrels) {
+      const base = this.#level.barrelBase(index);
+
+      if (base) {
+        added.push(carryable(carry.barrel, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }));
+      }
+    }
+
+    this.#items.push(...added);
+
+    for (const item of added) {
+      this.#standing.add(item.base, item);
+    }
+
+    return added.map(item => item.body);
   }
 
   /**
@@ -152,7 +182,7 @@ export class Carrying {
    * @returns The offer, or `null` with nothing carried
    */
   get heldOffer(): TNullable<TOffer> {
-    return this.#held ? { ...offer("setDown", `Set down ${this.#held.name}`), throws: true } : null;
+    return this.#held ? { ...offer("setDown", `Set down ${this.#held.thing.name}`), throws: true } : null;
   }
 
   /**
@@ -167,14 +197,23 @@ export class Carrying {
       return null;
     }
 
+    if (this.#moved) {
+      this.#moved = false;
+      this.#standing.clear();
+
+      for (const item of this.#items) {
+        this.#standing.add(item.base, item);
+      }
+    }
+
     let best: TNullable<TCarryInReach> = null;
 
-    for (const item of this.#items) {
+    for (const item of this.#standing.itemsNear(boxAround(feet, range))) {
       const gap = distance(feet, boxMiddle(item.base));
       const standing = isDefined(item.barrel) ? this.#level.state.barrels.has(item.barrel) : true;
 
       if (standing && gap <= range && (!best || gap < best.distance)) {
-        best = { offer: offer("pickUp", `Pick up ${item.name}`), distance: gap, view: item.body, item };
+        best = { offer: offer("pickUp", `Pick up ${item.thing.name}`), distance: gap, view: item.body, item };
       }
     }
 
@@ -308,7 +347,7 @@ export class Carrying {
 
       const way = normalize(sub(struck.pos, debris));
 
-      this.#horde.hit(struck, SETTINGS.carry.damage, way, SETTINGS.carry.knockback);
+      this.#horde.hit(struck, item.thing.damage, way, item.thing.knockback);
       debris.vx *= -0.2;
       debris.vy *= -0.2;
     }
@@ -326,25 +365,6 @@ export class Carrying {
 
       this.#flying = null;
       this.#settle(item, spot);
-    }
-  }
-
-  /**
-   * Puts every thing back where the map stood it, for a fresh run.
-   */
-  reset(): void {
-    this.#held = null;
-    this.#flying = null;
-
-    for (const item of this.#items) {
-      item.body.graphics.opacity = 1;
-      item.base = item.home.base;
-      item.top = item.home.top;
-      show(item, boxMiddle(item.base), 0);
-
-      if (item.shadow) {
-        item.shadow.graphics.isVisible = true;
-      }
     }
   }
 
@@ -383,13 +403,26 @@ export class Carrying {
       this.#level.dropBarrel(item.barrel);
     }
 
-    show(item, boxMiddle(item.base), 0);
+    this.#put(item, boxMiddle(item.base));
+    this.#on.blast({ x: at.x, y: at.y });
+  }
+
+  /**
+   * Draws a thing on the ground with its base's middle at a spot, with its shadow, filed on the
+   * stage where it now is.
+   *
+   * @param item The thing
+   * @param middle Where its base's middle goes
+   */
+  #put(item: TCarryable, middle: TVec): void {
+    show(item, middle, 0);
+    this.#moved = true;
+    this.#stage.moved(item.body);
 
     if (item.shadow) {
       item.shadow.graphics.isVisible = true;
+      this.#stage.moved(item.shadow);
     }
-
-    this.#on.blast({ x: at.x, y: at.y });
   }
 
   /**
@@ -403,11 +436,7 @@ export class Carrying {
 
     item.base = moveBox(item.base, by);
     item.top = moveBox(item.top, by);
-    show(item, middle, 0);
-
-    if (item.shadow) {
-      item.shadow.graphics.isVisible = true;
-    }
+    this.#put(item, middle);
 
     if (item.prop) {
       this.#level.setProp({ ...item.prop, box: item.base, body: item.top });
@@ -464,7 +493,7 @@ export class Carrying {
 /**
  * Builds a carryable thing, remembering where its actor and shadow sit from its base.
  *
- * @param name What the prompt calls it
+ * @param thing What kind of thing it is: what the prompt calls it, and how hard it hits
  * @param body Its actor
  * @param shadow Its shadow, if it casts one
  * @param prop The prop it is, for a small prop
@@ -473,11 +502,11 @@ export class Carrying {
  * @param top Its body as drawn, in world units
  * @returns The thing
  */
-function carryable(name: string, body: Actor, shadow: TNullable<Actor>, prop: TNullable<TBlocker>, barrel: TNullable<number>, base: TBox, top: TBox): TCarryable {
+function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, prop: TNullable<TBlocker>, barrel: TNullable<number>, base: TBox, top: TBox): TCarryable {
   const middle = boxMiddle(base);
 
   return {
-    name,
+    thing,
     body,
     shadow,
     prop,

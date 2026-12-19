@@ -1,7 +1,7 @@
 import type { TNullable } from "@eoussama/core";
-import type { TiledResource } from "@excaliburjs/plugin-tiled";
-import type { Actor, Scene } from "excalibur";
+import type { Actor } from "excalibur";
 import type { TLabel } from "../actors/sign";
+import type { Stage } from "../art/stage";
 import type { TPerkId } from "../content/perks";
 import type { TLevel } from "../core/level";
 import type { TScore } from "../core/scoring";
@@ -11,8 +11,8 @@ import type { TBox, TVec } from "../core/vec";
 import { isDefined } from "@eoussama/core";
 
 import { Sign } from "../actors/sign";
-import { placeLit } from "../art/lit-piece";
-import { propPiece } from "../art/tiled-map";
+import { placeLit, prepareGlows } from "../art/lit-piece";
+import { artScale, propPiece } from "../art/map-art";
 import { PERKS } from "../content/perks";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
@@ -54,7 +54,9 @@ interface TMachine {
  * the perks bought this run.
  */
 export class PerkMachines {
-  readonly #machines: readonly TMachine[];
+  readonly #stage: Stage;
+  readonly #level: TLevel;
+  readonly #machines: TMachine[] = [];
 
   /**
    * The machines' signs, shown only near the player.
@@ -68,23 +70,33 @@ export class PerkMachines {
   #owned = new Set<TPerkId>();
 
   /**
-   * Sets up every machine.
+   * Starts with no machines; the town adds them as it's built.
    *
-   * @param scene The scene
-   * @param level The level
-   * @param map The loaded map, whose props tileset has the machines
+   * @param stage The town's stage
+   * @param level The level, whose walls the machines stand against
    */
-  constructor(scene: Scene, level: TLevel, map: TiledResource) {
-    const mapScale = level.grid.tileSize / map.map.tilewidth;
+  constructor(stage: Stage, level: TLevel) {
+    this.#stage = stage;
+    this.#level = level;
+    prepareGlows(stage.scene, Object.values(PERKS).map(perk => perk.color));
+  }
 
-    this.#machines = level.perks.map(({ tile, perk }) => {
-      const placed = placeLit(scene, level, tile, propPiece(map, `perk-${perk}`), PERKS[perk].color, mapScale * MACHINE_SCALE);
-      const sign = new Sign().over(placed);
+  /**
+   * Stands new machines against their walls.
+   *
+   * @param perks Each machine's tile and perk
+   */
+  add(perks: TLevel["perks"]): void {
+    const level = this.#level;
+    const mapScale = artScale(level.grid.tileSize);
 
-      scene.add(sign);
+    for (const { tile, perk } of perks) {
+      const placed = placeLit(this.#stage, level, tile, propPiece(`perk-${perk}`), PERKS[perk].color, mapScale * MACHINE_SCALE);
+      const sign = this.#stage.add(new Sign().over(placed));
 
-      return { perk, body: placed.body, base: placed.base, sign, reach: reachPoint(level.grid, tile, placed.body.pos.x) };
-    });
+      this.#machines.push({ perk, body: placed.body, base: placed.base, sign, reach: reachPoint(level.grid, tile, placed.body.pos.x) });
+    }
+
     this.#show();
   }
 
@@ -104,14 +116,6 @@ export class PerkMachines {
    */
   get owned(): ReadonlySet<TPerkId> {
     return this.#owned;
-  }
-
-  /**
-   * Forgets every perk, for a new run.
-   */
-  reset(): void {
-    this.#owned = new Set();
-    this.#show();
   }
 
   /**

@@ -1,9 +1,14 @@
 import type { TNullable } from "@eoussama/core";
-import type { TVec } from "./vec";
+import type { TBox, TVec } from "./vec";
 
 import { invariant } from "@eoussama/core";
 
 
+
+/**
+ * How many tiles a street piece covers each way: the ground is laid a piece per cell.
+ */
+export const CELL_TILES = 6;
 
 /**
  * A tile position, in whole tiles.
@@ -119,6 +124,20 @@ export function tileCenter(grid: TGrid, tile: TTile): TVec {
 }
 
 /**
+ * Gets the box tiles cover together, in world units.
+ *
+ * @param grid The grid
+ * @param tiles The tiles, at least one
+ * @returns The box
+ */
+export function tilesBox(grid: TGrid, tiles: readonly TTile[]): TBox {
+  const xs = tiles.map(tile => tile.x);
+  const ys = tiles.map(tile => tile.y);
+
+  return { left: Math.min(...xs) * grid.tileSize, top: Math.min(...ys) * grid.tileSize, right: (Math.max(...xs) + 1) * grid.tileSize, bottom: (Math.max(...ys) + 1) * grid.tileSize };
+}
+
+/**
  * Where something solid standing on a tile, such as a perk machine, is reached from: across,
  * where it's drawn; down, its tile's middle, since its whole tile is solid and the player stops
  * at its edge.
@@ -130,4 +149,18 @@ export function tileCenter(grid: TGrid, tile: TTile): TVec {
  */
 export function reachPoint(grid: TGrid, tile: TTile, drawnX: number): TVec {
   return { x: drawnX, y: tileCenter(grid, tile).y };
+}
+
+/**
+ * Picks the tiles nearest another, such as the spawns closest to the player.
+ *
+ * @param tiles The tiles to pick from
+ * @param from The tile to measure from
+ * @param count How many to keep
+ * @returns Up to that many tiles, nearest first
+ */
+export function nearestTiles(tiles: readonly TTile[], from: TTile, count: number): TTile[] {
+  const gap = (tile: TTile): number => Math.hypot(tile.x - from.x, tile.y - from.y);
+
+  return [...tiles].sort((a, b) => gap(a) - gap(b)).slice(0, count);
 }

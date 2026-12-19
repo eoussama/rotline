@@ -8,7 +8,6 @@ import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
 import { traceShot } from "../core/shot";
-import { inBox } from "../core/vec";
 import { ActorPool } from "./actor-pool";
 
 
@@ -109,7 +108,7 @@ export class Bullets {
    * @returns Their indices in the level's list of covers
    */
   #coversAt(position: TVec): number[] {
-    return this.#level.data.covers.flatMap((cover, index) => (inBox(position, cover) ? [index] : []));
+    return this.#level.coversAt(position);
   }
 
   /**
@@ -136,8 +135,8 @@ export class Bullets {
       position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)),
       // Ground a tall prop hides is out of sight, so out of reach, unless fired from behind that prop.
       // Small props stop bullets too, unless they're low.
-      position => this.#level.data.covers.some((cover, index) => !bullet.behind.has(index) && inBox(position, cover))
-        || [...this.#level.props].some(({ body, low }) => !low && inBox(position, body))
+      position => this.#level.coversAt(position).some(index => !bullet.behind.has(index))
+        || this.#level.stopsShots(position)
         || isDefined(this.#level.barrelAt(position)),
     );
 

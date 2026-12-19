@@ -1,4 +1,4 @@
-import type { TPlacedPiece } from "../art/tiled-map";
+import type { TPlacedPiece } from "../art/map-art";
 import type { TVec } from "../core/vec";
 
 import { Actor, Canvas, vec } from "excalibur";

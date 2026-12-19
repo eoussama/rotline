@@ -1,4 +1,43 @@
 /**
+ * How many bucket columns or rows a key tells apart, either side of zero.
+ */
+const BUCKET_OFFSET = 32768;
+
+/**
+ * The room a bucket's row takes in its key.
+ */
+const BUCKET_SPAN = BUCKET_OFFSET * 2;
+
+/**
+ * A bucket's place on a coarse grid.
+ */
+export interface TBucket {
+  readonly column: number;
+  readonly row: number;
+}
+
+/**
+ * Packs a bucket's column and row into one number, for a map key.
+ *
+ * @param column The column
+ * @param row The row
+ * @returns The key
+ */
+export function bucketKey(column: number, row: number): number {
+  return (column + BUCKET_OFFSET) * BUCKET_SPAN + (row + BUCKET_OFFSET);
+}
+
+/**
+ * Reads a bucket's column and row back from its key.
+ *
+ * @param key The key
+ * @returns The bucket
+ */
+export function bucketOf(key: number): TBucket {
+  return { column: Math.floor(key / BUCKET_SPAN) - BUCKET_OFFSET, row: (key % BUCKET_SPAN) - BUCKET_OFFSET };
+}
+
+/**
  * Buckets items by position on a coarse grid, so neighbor lookups only check nearby buckets
  * instead of every item. Rebuilt from scratch each frame.
  */
@@ -77,6 +116,6 @@ export class SpatialHash<T> {
    * @returns The key
    */
   #key(x: number, y: number): number {
-    return (x + 32768) * 65536 + (y + 32768);
+    return bucketKey(x, y);
   }
 }

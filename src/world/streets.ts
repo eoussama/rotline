@@ -1,0 +1,452 @@
+import type { TTile } from "../core/grid";
+import type { TDistrict } from "./districts";
+import type { TBlock, TNode, TStreet, TWay } from "./lattice";
+
+import { isDefined } from "@eoussama/core";
+
+import { diceFor } from "../core/seed";
+import { districtOf, DISTRICTS } from "./districts";
+import { blockCells, holdsBarricade, keyOf, ringOf, START_CELL, WAYS } from "./lattice";
+
+
+
+/**
+ * What a cell of the town is: a crossing or street the areas walk, or ground of a block's lot or
+ * square, which may have taken a closed street into it.
+ */
+/**
+ * Open ground a cell is part of: its area's name, and how far out from the start it is, in rings.
+ */
+export interface TOpenGround {
+  readonly area: string;
+  readonly ring: number;
+}
+
+export type TCellUse
+  = | { readonly kind: "road" }
+    | { readonly kind: "block"; readonly block: TBlock };
+
+/**
+ * Tells dice for streets and blocks apart from dice for anything else at the same coordinates.
+ */
+const PARENT_SALT = 11;
+const CLOSE_SALT = 12;
+const FREE_SALT = 13;
+const PLAZA_SALT = 14;
+
+/**
+ * A street, named by its crossing to the west or north and whether it runs across from there, or
+ * down.
+ */
+interface TEdge {
+  readonly from: TNode;
+  readonly across: boolean;
+}
+
+/**
+ * The blocks around the start, laid out by hand: they never take a street, and never open up.
+ *
+ * @param block The block
+ * @returns Whether it's one of the start's
+ */
+export function isStartBlock(block: TBlock): boolean {
+  return block.x >= -1 && block.x <= 0 && block.y >= -1 && block.y <= 0;
+}
+
+/**
+ * Gets the quarter a crossing or block is in: four crossings, two across and two down, whose
+ * streets may run free between them, with the block in their middle.
+ *
+ * @param at The crossing, or a block by its top-left crossing
+ * @returns The quarter
+ */
+export function quarterOf(at: TTile): TTile {
+  return { x: Math.floor(at.x / 2), y: Math.floor(at.y / 2) };
+}
+
+/**
+ * Gets the street leaving a crossing one way.
+ *
+ * @param node The crossing
+ * @param way The way
+ * @returns The street
+ */
+function edgeOf(node: TNode, way: TWay): TEdge {
+  switch (way) {
+    case "east":
+      return { from: node, across: true };
+
+    case "west":
+      return { from: { x: node.x - 1, y: node.y }, across: true };
+
+    case "south":
+      return { from: node, across: false };
+
+    case "north":
+      return { from: { x: node.x, y: node.y - 1 }, across: false };
+  }
+}
+
+/**
+ * Gets the key a street is filed under.
+ *
+ * @param edge The street
+ * @returns Its key
+ */
+function edgeKey(edge: TEdge): string {
+  return `${keyOf(edge.from)},${edge.across ? "e" : "s"}`;
+}
+
+/**
+ * Gets the block that would take a street into its lot: the block above a street across, or the
+ * block left of a street down.
+ *
+ * @param edge The street
+ * @returns The block
+ */
+function takerOf(edge: TEdge): TBlock {
+  return edge.across ? { x: edge.from.x, y: edge.from.y - 1 } : { x: edge.from.x - 1, y: edge.from.y };
+}
+
+/**
+ * Gets a street's crossing at its east or south end.
+ *
+ * @param edge The street
+ * @returns The crossing
+ */
+function endOf(edge: TEdge): TNode {
+  return edge.across ? { x: edge.from.x + 1, y: edge.from.y } : { x: edge.from.x, y: edge.from.y + 1 };
+}
+
+/**
+ * Checks whether a crossing is the start's.
+ *
+ * @param node The crossing
+ * @returns Whether it is
+ */
+function isStart(node: TNode): boolean {
+  return node.x === 0 && node.y === 0;
+}
+
+/**
+ * Every way out of a crossing.
+ */
+const WAY_LIST: readonly TWay[] = ["north", "east", "south", "west"];
+
+/**
+ * Finds where a cell sits in the lattice: the crossing up and left of it, and how many cells
+ * across and down from that crossing.
+ *
+ * @param cell The cell
+ * @returns The crossing, column and row
+ */
+function placeOf(cell: TTile): { readonly node: TNode; readonly column: number; readonly row: number } {
+  const across = cell.x - START_CELL.x;
+  const down = cell.y - START_CELL.y;
+  const node = { x: Math.floor(across / 3), y: Math.floor(down / 2) };
+
+  return { node, column: across - node.x * 3, row: down - node.y * 2 };
+}
+
+/**
+ * A seed's streets: which run free, which are gated by barricades, and which are closed off into
+ * the lots beside them. Every crossing keeps one street toward the start that never closes, so the
+ * whole town stays connected; quarters in open districts run free and may open a square in their
+ * middle, and closed districts take most streets into their lots, leaving alleys with one way
+ * through. Everything here is worked out from the seed and the coordinates alone, so it's the same
+ * whatever has been built.
+ */
+export class Streets {
+  readonly #seed: number;
+  readonly #streets = new Map<string, TStreet>();
+  /** Whether each street is closed, kept apart since a street across looks up the one above it */
+  readonly #closings = new Map<string, boolean>();
+  /** Each crossing's area, by the crossing */
+  readonly #areas = new Map<string, string>();
+
+  /**
+   * Lays out a seed's streets.
+   *
+   * @param seed The run's seed
+   */
+  constructor(seed: number) {
+    this.#seed = seed;
+  }
+
+  /**
+   * Gets a crossing's or block's district.
+   *
+   * @param at The crossing, or a block by its top-left crossing
+   * @returns The district
+   */
+  district(at: TTile): TDistrict {
+    return districtOf(this.#seed, quarterOf(at));
+  }
+
+  /**
+   * Gets the street a crossing always keeps toward the start: west or east toward the start's
+   * column, or north or south toward its row, picked by the seed where both lead there.
+   *
+   * @param node The crossing
+   * @returns The way, or `null` for the start itself
+   */
+  homeward(node: TNode): TWay | null {
+    const across: TWay | null = node.x > 0 ? "west" : node.x < 0 ? "east" : null;
+    const down: TWay | null = node.y > 0 ? "north" : node.y < 0 ? "south" : null;
+
+    if (across && down) {
+      return diceFor(this.#seed, PARENT_SALT, node.x, node.y)() < 0.5 ? across : down;
+    }
+
+    return across ?? down;
+  }
+
+  /**
+   * Gets how the street leaving a crossing one way runs.
+   *
+   * @param node The crossing
+   * @param way The way
+   * @returns How it runs
+   */
+  street(node: TNode, way: TWay): TStreet {
+    const edge = edgeOf(node, way);
+    const key = edgeKey(edge);
+    let street = this.#streets.get(key);
+
+    if (!street) {
+      street = this.#closed(edge) ? "closed" : this.#free(edge) ? "free" : "gated";
+      this.#streets.set(key, street);
+    }
+
+    return street;
+  }
+
+  /**
+   * Gets which streets a block takes into its lot: the one down its right side, the one along its
+   * bottom, both, or neither.
+   *
+   * @param block The block
+   * @returns What it takes
+   */
+  takes(block: TBlock): { readonly right: boolean; readonly down: boolean } {
+    return {
+      right: this.street({ x: block.x + 1, y: block.y }, "south") === "closed",
+      down: this.street({ x: block.x, y: block.y + 1 }, "east") === "closed",
+    };
+  }
+
+  /**
+   * Checks whether a block is left open as a square: the middle block of a quarter whose four
+   * crossings are one area, so walking across it goes round no barricade.
+   *
+   * @param block The block
+   * @returns Whether it's a square
+   */
+  plaza(block: TBlock): boolean {
+    const middle = block.x % 2 === 0 && block.y % 2 === 0;
+
+    if (!middle || isStartBlock(block) || !this.#joined(quarterOf(block))) {
+      return false;
+    }
+
+    return diceFor(this.#seed, PLAZA_SALT, block.x, block.y)() < DISTRICTS[this.district(block)].plaza;
+  }
+
+  /**
+   * Lists the cells of a block's ground: its own two, and those of the streets it takes.
+   *
+   * @param block The block
+   * @returns The cells, its own first
+   */
+  cellsOf(block: TBlock): TTile[] {
+    const [left, right] = blockCells(block);
+    const takes = this.takes(block);
+
+    return [
+      left,
+      right,
+      ...(takes.right ? [{ x: right.x + 1, y: right.y }] : []),
+      ...(takes.down ? [{ x: left.x, y: left.y + 1 }, { x: right.x, y: right.y + 1 }] : []),
+    ];
+  }
+
+  /**
+   * Finds what a cell is: a crossing or street, or a block's ground.
+   *
+   * @param cell The cell
+   * @returns What it is
+   */
+  use(cell: TTile): TCellUse {
+    const { node, column, row } = placeOf(cell);
+
+    if (row === 1 && column > 0) {
+      return { kind: "block", block: node };
+    }
+
+    if (row === 0 && column > 0 && this.street(node, "east") === "closed") {
+      return { kind: "block", block: takerOf(edgeOf(node, "east")) };
+    }
+
+    if (row === 1 && column === 0 && this.street(node, "south") === "closed") {
+      return { kind: "block", block: takerOf(edgeOf(node, "south")) };
+    }
+
+    return { kind: "road" };
+  }
+
+  /**
+   * Finds what open ground a cell is part of: its area, the crossings joined by free streets whose
+   * roads, or square, it's part of, and how far out the crossing holding it is. Cells of two areas
+   * are kept apart by a barricade.
+   *
+   * @param cell The cell
+   * @returns Its area's name and ring, or `null` for a lot's or buildings' ground
+   */
+  groundAt(cell: TTile): TOpenGround | null {
+    const use = this.use(cell);
+
+    if (use.kind === "block") {
+      return this.plaza(use.block) ? { area: this.#areaOf(use.block), ring: ringOf(use.block) } : null;
+    }
+
+    // A street across is held half by each end; a street down by the end holding its barricade.
+    const { node, column, row } = placeOf(cell);
+    const owner = row === 0
+      ? (column === 2 ? { x: node.x + 1, y: node.y } : node)
+      : (holdsBarricade(node, "south") ? node : { x: node.x, y: node.y + 1 });
+
+    return { area: this.#areaOf(owner), ring: ringOf(owner) };
+  }
+
+  /**
+   * Names a crossing's area by the first of its crossings: those it reaches over free streets.
+   *
+   * @param node The crossing
+   * @returns The area's name
+   */
+  #areaOf(node: TNode): string {
+    let name = this.#areas.get(keyOf(node));
+
+    if (!isDefined(name)) {
+      const area = new Map([[keyOf(node), node]]);
+
+      for (const reached of area.values()) {
+        for (const way of WAY_LIST.filter(found => this.street(reached, found) === "free")) {
+          const next = { x: reached.x + WAYS[way].x, y: reached.y + WAYS[way].y };
+
+          area.set(keyOf(next), next);
+        }
+      }
+
+      name = [...area.keys()].sort()[0] ?? keyOf(node);
+      this.#areas.set(keyOf(node), name);
+    }
+
+    return name;
+  }
+
+  /**
+   * Checks whether a street is closed: the block beside it rolled to take it, unless that's a
+   * start block or the street is a crossing's way toward the start, and for a street across,
+   * unless the block above took its own top street, which would leave its lot no road to open
+   * onto.
+   *
+   * @param edge The street
+   * @returns Whether it's closed
+   */
+  #closed(edge: TEdge): boolean {
+    const key = edgeKey(edge);
+    let closed = this.#closings.get(key);
+
+    if (closed === undefined) {
+      closed = this.#wantsClosed(edge) && (!edge.across || !this.#closed({ from: { x: edge.from.x, y: edge.from.y - 1 }, across: true }));
+      this.#closings.set(key, closed);
+    }
+
+    return closed;
+  }
+
+  /**
+   * Checks whether the block beside a street would take it, by the seed alone: never a street
+   * along one of the start's lots, whose doors and windows were laid out by hand facing them.
+   *
+   * @param edge The street
+   * @returns Whether it would
+   */
+  #wantsClosed(edge: TEdge): boolean {
+    const taker = takerOf(edge);
+
+    // The block on the street's other side: below a street across, right of a street down.
+    if (isStartBlock(taker) || isStartBlock(edge.from) || this.#homeward(edge)) {
+      return false;
+    }
+
+    return diceFor(this.#seed, CLOSE_SALT, edge.from.x, edge.from.y, edge.across ? 0 : 1)() < DISTRICTS[this.district(taker)].closed;
+  }
+
+  /**
+   * Checks whether a street is either end's way toward the start.
+   *
+   * @param edge The street
+   * @returns Whether it is
+   */
+  #homeward(edge: TEdge): boolean {
+    const end = endOf(edge);
+
+    return edge.across
+      ? this.homeward(edge.from) === "east" || this.homeward(end) === "west"
+      : this.homeward(edge.from) === "south" || this.homeward(end) === "north";
+  }
+
+  /**
+   * Checks whether a street runs free: it's inside one quarter, and rolled free, or its quarter's
+   * other free streets join all four of its crossings anyway, so a barricade there would gate
+   * nothing.
+   *
+   * @param edge The street
+   * @returns Whether it's free
+   */
+  #free(edge: TEdge): boolean {
+    const quarter = quarterOf(edge.from);
+
+    if (keyOf(quarterOf(endOf(edge))) !== keyOf(quarter) || isStart(edge.from) || isStart(endOf(edge))) {
+      return false;
+    }
+
+    return this.#rolledFree(edge) || this.#joined(quarter);
+  }
+
+  /**
+   * Checks whether a street inside a quarter rolled free, by the seed alone: never one of the
+   * start's, and never a closed one.
+   *
+   * @param edge The street
+   * @returns Whether it did
+   */
+  #rolledFree(edge: TEdge): boolean {
+    if (isStart(edge.from) || isStart(endOf(edge)) || this.#closed(edge)) {
+      return false;
+    }
+
+    return diceFor(this.#seed, FREE_SALT, edge.from.x, edge.from.y, edge.across ? 0 : 1)() < DISTRICTS[this.district(edge.from)].free;
+  }
+
+  /**
+   * Checks whether a quarter's free streets join all four of its crossings: any three of the four
+   * streets round its middle block do.
+   *
+   * @param quarter The quarter
+   * @returns Whether they're one area
+   */
+  #joined(quarter: TTile): boolean {
+    const corner = { x: quarter.x * 2, y: quarter.y * 2 };
+    const round: readonly TEdge[] = [
+      { from: corner, across: true },
+      { from: { x: corner.x, y: corner.y + 1 }, across: true },
+      { from: corner, across: false },
+      { from: { x: corner.x + 1, y: corner.y }, across: false },
+    ];
+
+    return round.filter(edge => this.#rolledFree(edge)).length >= 3;
+  }
+}

@@ -19,6 +19,22 @@ export const SETTINGS = {
     deathSlow: 0.4,
   },
   zombie: {
+    /** How many of the active spawns nearest the player zombies come from, as the town sprawls */
+    nearestSpawns: 6,
+    /**
+     * How far past the screen's edge a spawn must be, in tiles, for zombies to appear there: they
+     * never pop up in sight, only creep in from its edges.
+     */
+    hiddenMargin: 1.5,
+    /**
+     * Zombies out of sight this many seconds, and farther than this many tiles' walk from the
+     * player, move to a spawn nearer, still out of sight, so they never take long to arrive.
+     */
+    /** How long a walk to the player zombies find their way along, in tiles: those farther stand until they're moved nearer, out of sight */
+    pathReach: 80,
+    regroup: { seconds: 3, tiles: 36 },
+    /** Seconds a zombie fades in over where it has to appear in sight, behind a window */
+    emergeSeconds: 0.8,
     /** Body radius for crowding and walls */
     radius: 9,
     /** Radius bullets hit, matching the visible body, which is wider than the crowding radius */
@@ -176,16 +192,26 @@ export const SETTINGS = {
     magnetSpeed: 420,
     collectRadius: 14,
   },
-  /** Carrying small props: which can be picked up and what the prompt calls them, how far ahead they're set down, how much they slow the player, and how a throw flies and hits */
+  /** Carrying small props: how far ahead they're set down, how much they slow the player, and how a throw flies */
   carry: {
-    props: { barrel: "barrel", cone: "cone", wheels: "tires" },
-    barrel: "explosive barrel",
+    /**
+     * What can be picked up, by prop: what the prompt calls it, and how hard it hits a zombie when
+     * thrown. Light things mostly knock a zombie back and stagger it; heavy ones hurt. A zombie's
+     * health and weight take their share, so a brute shrugs off what fells a walker.
+     */
+    things: {
+      "cone-short": { name: "cone", damage: 0.2, knockback: 220 },
+      "cone": { name: "cone", damage: 0.4, knockback: 280 },
+      "wheel": { name: "tire", damage: 0.8, knockback: 340 },
+      "wheels": { name: "tires", damage: 1.5, knockback: 400 },
+      "barrel": { name: "barrel", damage: 2, knockback: 420 },
+    },
+    /** An explosive barrel, which blows up where it hits instead */
+    barrel: { name: "explosive barrel", damage: 0, knockback: 0 },
     setDown: 22,
     slow: 0.8,
     throwSpeed: 300,
     throwLift: 170,
-    damage: 2,
-    knockback: 320,
   },
   /** The dash on Shift: how long it lasts, how much faster than walking, how long from its start nothing can hurt, and the wait before the next */
   dash: { seconds: 0.3, speed: 3, untouchable: 0.24, cooldown: 1.5 },

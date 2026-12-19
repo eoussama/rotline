@@ -3,9 +3,10 @@ import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { TZombieKind } from "../content/zombies";
 import type { TFlowField } from "../core/flow-field";
+import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TPowerTarget } from "../core/powers";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
@@ -16,7 +17,7 @@ import { ZOMBIES } from "../content/zombies";
 import { breakDown } from "../core/breakdown";
 import { keepAway, resolveCircle } from "../core/collision";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
-import { tileAt, tileCenter } from "../core/grid";
+import { nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
 import { addPush, shove, stepPush } from "../core/knockback";
 import { boardedWindowAhead, inWindow } from "../core/level";
@@ -26,7 +27,7 @@ import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
 import { traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
-import { add, distance, length, normalize, scale, sub } from "../core/vec";
+import { add, distance, inBox, length, normalize, scale, sub } from "../core/vec";
 import { shaderMaterial } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -113,6 +114,8 @@ export class Horde {
   /** The level version the field was built for */
   #fieldVersion = -1;
   #zombies: readonly Zombie[] = [];
+  /** Zombies sent but not yet appeared, waiting for a spawn out of the player's sight */
+  #waiting: { readonly kind: TZombieKind; readonly health: number; readonly speed: number }[] = [];
 
   /**
    * Creates the horde.
@@ -135,6 +138,15 @@ export class Horde {
    */
   get zombies(): readonly Zombie[] {
     return this.#zombies;
+  }
+
+  /**
+   * How many zombies are in play: those walking, and those about to appear.
+   *
+   * @returns The count
+   */
+  get count(): number {
+    return this.#zombies.length + this.#waiting.length;
   }
 
   /**
@@ -170,6 +182,7 @@ export class Horde {
     }
 
     this.#gather();
+    this.#waiting = [];
     this.#hash.clear();
     this.#field = null;
   }
@@ -319,51 +332,155 @@ export class Horde {
   }
 
   /**
-   * Spawns a zombie of a kind at a random active spawn tile.
+   * Sends a zombie of a kind: it appears at one of the active spawns nearest the player, so a
+   * sprawling town never sends them from far away, but out of the player's sight, as soon as one is.
    *
    * @param kind The kind
    * @param health Its health, in pistol hits
    * @param speedFactor Multiplies its walking speed
    */
   spawn(kind: TZombieKind, health: number, speedFactor: number): void {
-    const spawns = this.#level.spawns;
-    const tile = pickOne(spawns, Math.random);
-
-    if (!tile) {
-      return;
-    }
-
-    const center = tileCenter(this.#level.grid("path"), tile);
-    const jitter = SETTINGS.tileSize * 0.25;
     const walking = SETTINGS.zombie.speed + (Math.random() - 0.5) * 2 * SETTINGS.zombie.speedVariance;
 
-    this.#pool(kind).acquire().revive(
-      { x: center.x + (Math.random() - 0.5) * jitter, y: center.y + (Math.random() - 0.5) * jitter },
-      walking * speedFactor * ZOMBIES[kind].speed,
-      health,
-    );
-    this.#gather();
+    this.#waiting.push({ kind, health, speed: walking * speedFactor * ZOMBIES[kind].speed });
   }
 
   /**
-   * Moves and attacks for one frame.
+   * Lists the active spawns out of the player's sight: past the screen's edges by a margin.
+   *
+   * @param view What the camera shows, in world units
+   * @returns The spawns
+   */
+  #hiddenSpawns(view: TBox): TTile[] {
+    const margin = SETTINGS.zombie.hiddenMargin * SETTINGS.tileSize;
+    const seen = { left: view.left - margin, top: view.top - margin, right: view.right + margin, bottom: view.bottom + margin };
+    const grid = this.#level.grid("path");
+
+    return this.#level.spawns.filter(tile => !inBox(tileCenter(grid, tile), seen));
+  }
+
+  /**
+   * Picks where a zombie appears: one of the spawns out of sight nearest the player, a little off
+   * the spawn's middle so a crowd doesn't stack.
+   *
+   * @param near Where the player is
+   * @param hidden The spawns out of sight
+   * @returns Where it appears, or `null` while every spawn is in sight
+   */
+  #spotNear(near: TVec, hidden: readonly TTile[]): TNullable<TVec> {
+    const grid = this.#level.grid("path");
+    const tile = pickOne(nearestTiles(hidden, tileAt(grid, near), SETTINGS.zombie.nearestSpawns), Math.random);
+
+    if (!tile) {
+      return null;
+    }
+
+    const center = tileCenter(grid, tile);
+    const jitter = SETTINGS.tileSize * 0.25;
+
+    return { x: center.x + (Math.random() - 0.5) * jitter, y: center.y + (Math.random() - 0.5) * jitter };
+  }
+
+  /**
+   * Brings in the zombies waiting, each at a spawn out of sight near the player, or while every
+   * spawn is in sight, behind a window, fading in as if stepping out of the shadows: never out in
+   * the open in front of the player.
+   *
+   * @param near Where the player is
+   * @param hidden The spawns out of sight
+   */
+  #appear(near: TVec, hidden: readonly TTile[]): void {
+    let appeared = false;
+
+    for (let next = this.#waiting[0]; next; next = this.#waiting[0]) {
+      const unseen = this.#spotNear(near, hidden);
+      const spot = unseen ?? this.#spotNear(near, this.#level.spawnsBehind);
+
+      if (!spot) {
+        break;
+      }
+
+      const zombie = this.#pool(next.kind).acquire();
+
+      zombie.revive(spot, next.speed, next.health);
+
+      if (!unseen) {
+        zombie.emerge(SETTINGS.zombie.emergeSeconds);
+      }
+
+      this.#waiting.shift();
+      appeared = true;
+    }
+
+    if (appeared) {
+      this.#gather();
+    }
+  }
+
+  /**
+   * Moves zombies long out of sight and a long walk away to a spawn nearer the player, still out
+   * of sight, so stragglers left behind across the town come back into the fight.
+   *
+   * @param near Where the player is
+   * @param view What the camera shows, in world units
+   * @param hidden The spawns out of sight
+   * @param field The flow field toward the player
+   * @param seconds The frame time
+   */
+  #regroup(near: TVec, view: TBox, hidden: readonly TTile[], field: TFlowField, seconds: number): void {
+    const grid = this.#level.grid("path");
+    const { seconds: after, tiles: far } = SETTINGS.zombie.regroup;
+
+    for (const zombie of this.#zombies) {
+      if (inBox(zombie.pos, view)) {
+        zombie.unseen = 0;
+        continue;
+      }
+
+      zombie.unseen += seconds;
+
+      if (zombie.unseen < after) {
+        continue;
+      }
+
+      zombie.unseen = 0;
+
+      const walk = flowDistance(grid, field, tileAt(grid, zombie.pos));
+      const spot = walk > far ? this.#spotNear(near, hidden) : null;
+
+      // Only ever nearer: half the way at least.
+      if (spot && flowDistance(grid, field, tileAt(grid, spot)) < walk / 2) {
+        zombie.relocate(spot);
+      }
+    }
+  }
+
+  /**
+   * Moves and attacks for one frame, after bringing in the zombies waiting and regrouping those
+   * left far behind out of sight.
    *
    * @param player The player everything chases
    * @param seconds The frame time
+   * @param view What the camera shows, in world units
    */
-  update(player: Player, seconds: number): void {
+  update(player: Player, seconds: number, view: TBox): void {
     const path = this.#level.grid("path");
     const playerTile = tileAt(path, player.pos);
+    const hidden = this.#hiddenSpawns(view);
+
+    this.#appear(player.pos, hidden);
 
     // Routes change when the player moves to another tile, or a door opens.
     if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== playerTile.x || this.#field.target.y !== playerTile.y) {
-      this.#field = computeFlowField(path, playerTile);
+      this.#field = computeFlowField(path, playerTile, this.#field ?? undefined, SETTINGS.zombie.pathReach);
       this.#fieldVersion = this.#level.version;
     }
 
+    this.#regroup(player.pos, view, hidden, this.#field, seconds);
     this.#rebuildHash();
 
     for (const zombie of this.#zombies) {
+      zombie.stepEmerging(seconds, SETTINGS.zombie.emergeSeconds);
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
       this.#fadeFlash(zombie, seconds);
       this.#shove(zombie, seconds);
@@ -446,7 +563,9 @@ export class Horde {
     }
 
     const moved = stepPush(zombie.push, seconds, SETTINGS.knockback.fade);
-    const next = resolveCircle(this.#level.grid("zombie"), { x: zombie.pos.x + moved.x, y: zombie.pos.y + moved.y }, ZOMBIES[zombie.kind].radius, this.#level.blockers);
+    const radius = ZOMBIES[zombie.kind].radius;
+    const shoved = { x: zombie.pos.x + moved.x, y: zombie.pos.y + moved.y };
+    const next = resolveCircle(this.#level.grid("zombie"), shoved, radius, this.#level.blockersNear(shoved, radius));
 
     zombie.pos.setTo(next.x, next.y);
   }
@@ -522,7 +641,8 @@ export class Horde {
 
     // Charging: a straight dash, stopped by walls or by running into the player.
     const dash = zombie.speed * SETTINGS.powers.chargeSpeed * seconds;
-    const next = resolveCircle(this.#level.grid("zombie"), add(zombie.pos, scale(direction, dash)), radius, this.#level.blockers);
+    const ahead = add(zombie.pos, scale(direction, dash));
+    const next = resolveCircle(this.#level.grid("zombie"), ahead, radius, this.#level.blockersNear(ahead, radius));
     const moved = distance(next, zombie.pos);
 
     zombie.pos.setTo(next.x, next.y);
@@ -615,7 +735,8 @@ export class Horde {
       x: position.x + heading.x * step + pushX,
       y: position.y + heading.y * step + pushY,
     };
-    const next = resolveCircle(this.#level.grid("zombie"), keepAway(moved, target, radius + SETTINGS.player.radius), radius, this.#level.blockers);
+    const kept = keepAway(moved, target, radius + SETTINGS.player.radius);
+    const next = resolveCircle(this.#level.grid("zombie"), kept, radius, this.#level.blockersNear(kept, radius));
 
     const walked = strides(zombie.stride, distance(position, next), SETTINGS.audio.zombieStride);
 

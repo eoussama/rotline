@@ -2,6 +2,7 @@ import type { Actor } from "excalibur";
 import type { Character } from "../actors/characters/character";
 import type { TDrawn } from "../core/see-through";
 
+import { BoxIndex } from "../core/box-index";
 import { fadeToward, hides } from "../core/see-through";
 
 
@@ -39,21 +40,38 @@ function drawnOf(actor: Actor): TDrawn {
 }
 
 /**
+ * How wide the buckets props are filed in are, in world units: about a big prop.
+ */
+const BUCKET = 128;
+
+/**
+ * A prop and where it's drawn.
+ */
+interface TFadingProp {
+  readonly prop: Actor;
+  readonly drawn: TDrawn;
+}
+
+/**
  * Fades props out while the player is behind them, so they're never lost from view, and back in
- * once they step out.
+ * once they step out. Only the props around the player, and those still fading back, are looked
+ * at each frame, however big the town grows.
  */
 export class SeeThrough {
-  readonly #props: readonly Actor[];
-  /** Where each prop is drawn, measured once on the first update: props don't move */
-  #drawn: readonly TDrawn[] = [];
+  /** Props added since the last update, measured then: they don't move */
+  readonly #added: Actor[] = [];
+  /** Every prop, filed by where it's drawn */
+  readonly #props = new BoxIndex<TFadingProp>(BUCKET);
+  /** The props not fully back in, still fading */
+  readonly #faded = new Set<TFadingProp>();
 
   /**
-   * Creates the fader.
+   * Adds props that can hide the player, as the town grows.
    *
-   * @param props The props that can hide the player
+   * @param props The props
    */
-  constructor(props: readonly Actor[]) {
-    this.#props = props;
+  add(props: readonly Actor[]): void {
+    this.#added.push(...props);
   }
 
   /**
@@ -63,30 +81,30 @@ export class SeeThrough {
    * @param seconds The frame time
    */
   update(player: Character, seconds: number): void {
-    if (this.#drawn.length !== this.#props.length) {
-      this.#drawn = this.#props.map(drawnOf);
+    for (const prop of this.#added.splice(0)) {
+      const drawn = drawnOf(prop);
+
+      this.#props.add(drawn.box, { prop, drawn });
     }
 
     const { x, y } = player.bodyCenter;
     const subject: TDrawn = { box: { left: x - BODY.halfWidth, top: y - BODY.halfHeight, right: x + BODY.halfWidth, bottom: y + BODY.halfHeight }, depth: player.z };
     const step = FADE_RATE * seconds;
 
-    this.#props.forEach((prop, index) => {
-      const drawn = this.#drawn[index];
-      const target = drawn && hides(drawn, subject, LEAST_COVER) ? BEHIND_OPACITY : 1;
+    for (const entry of new Set([...this.#props.itemsNear(subject.box), ...this.#faded])) {
+      const { graphics } = entry.prop;
+      const target = hides(entry.drawn, subject, LEAST_COVER) ? BEHIND_OPACITY : 1;
 
-      if (prop.graphics.opacity !== target) {
-        prop.graphics.opacity = fadeToward(prop.graphics.opacity, target, step);
+      if (graphics.opacity !== target) {
+        graphics.opacity = fadeToward(graphics.opacity, target, step);
       }
-    });
-  }
 
-  /**
-   * Shows every prop fully again.
-   */
-  reset(): void {
-    for (const prop of this.#props) {
-      prop.graphics.opacity = 1;
+      if (graphics.opacity < 1) {
+        this.#faded.add(entry);
+      }
+      else {
+        this.#faded.delete(entry);
+      }
     }
   }
 }

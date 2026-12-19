@@ -78,6 +78,17 @@ export function boxMiddle(box: TBox): TVec {
 }
 
 /**
+ * Gets the square around a circle, such as the ground within someone's reach.
+ *
+ * @param center The circle's middle
+ * @param radius Its radius
+ * @returns The square
+ */
+export function boxAround(center: TVec, radius: number): TBox {
+  return { left: center.x - radius, top: center.y - radius, right: center.x + radius, bottom: center.y + radius };
+}
+
+/**
  * The zero vector.
  */
 export const ZERO: TVec = { x: 0, y: 0 };

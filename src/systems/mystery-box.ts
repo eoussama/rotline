@@ -1,9 +1,10 @@
 import type { TNullable } from "@eoussama/core";
-import type { TiledResource } from "@excaliburjs/plugin-tiled";
-import type { Scene, Sprite } from "excalibur";
+import type { Sprite } from "excalibur";
 import type { TLabel } from "../actors/sign";
 import type { TLitPiece } from "../art/lit-piece";
+import type { Stage } from "../art/stage";
 import type { TBoxPrize } from "../core/box";
+import type { TTile } from "../core/grid";
 import type { TLevel } from "../core/level";
 import type { TLoadout } from "../core/loadout";
 import type { TRandom } from "../core/random";
@@ -16,8 +17,8 @@ import { isDefined } from "@eoussama/core";
 
 import { Actor, vec } from "excalibur";
 import { Sign } from "../actors/sign";
-import { placeLit } from "../art/lit-piece";
-import { propPiece, showPiece } from "../art/tiled-map";
+import { placeLit, prepareGlows } from "../art/lit-piece";
+import { propPiece, showPiece } from "../art/map-art";
 import { BOX_PRICE, boxOffer, nextSpot, prizeName, rollPrize, usesBeforeMoving } from "../core/box";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
@@ -69,10 +70,11 @@ export interface TBoxInReach {
  * nothing.
  */
 export class MysteryBox {
+  readonly #stage: Stage;
   readonly #level: TLevel;
   readonly #random: TRandom;
   /** Each spot's chest and glow, shown while the box stands there */
-  readonly #spots: readonly (TLitPiece & { readonly reach: TVec })[];
+  readonly #spots: (TLitPiece & { readonly reach: TVec })[] = [];
   readonly #sign: Sign;
 
   /**
@@ -93,28 +95,37 @@ export class MysteryBox {
   #prize: TNullable<TBoxPrize> = null;
 
   /**
-   * Sets up the box on its first spot.
+   * Sets up the box with no spots yet; it stands on the first one the town adds.
    *
-   * @param scene The scene
-   * @param level The level
-   * @param map The loaded map, whose props tileset has the chest
+   * @param stage The town's stage
+   * @param level The level, whose walls the box stands against
    * @param random The random generator
    */
-  constructor(scene: Scene, level: TLevel, map: TiledResource, random: TRandom) {
+  constructor(stage: Stage, level: TLevel, random: TRandom) {
+    this.#stage = stage;
     this.#level = level;
     this.#random = random;
-    this.#spots = level.boxes.map((tile) => {
+    prepareGlows(stage.scene, [BOX_COLOR]);
+    // The sign and the weapon over it move with the box, so they stay in the scene wherever it is.
+    this.#sign = stage.add(new Sign(), true);
+    this.#icon = stage.add(new Actor({ z: ICON_DEPTH, scale: vec(0.4, 0.4) }), true);
+    this.#reset();
+  }
+
+  /**
+   * Adds spots the box can stand on.
+   *
+   * @param tiles The spots' tiles
+   */
+  add(tiles: readonly TTile[]): void {
+    for (const tile of tiles) {
       // As large as its tile allows.
-      const placed = placeLit(scene, level, tile, propPiece(map, "chest-special"), BOX_COLOR);
+      const placed = placeLit(this.#stage, this.#level, tile, propPiece("chest-special"), BOX_COLOR);
 
-      return { ...placed, reach: reachPoint(level.grid, tile, placed.body.pos.x) };
-    });
+      this.#spots.push({ ...placed, reach: reachPoint(this.#level.grid, tile, placed.body.pos.x) });
+    }
 
-    this.#sign = new Sign();
-    this.#icon = new Actor({ z: ICON_DEPTH, scale: vec(0.4, 0.4) });
-    scene.add(this.#sign);
-    scene.add(this.#icon);
-    this.reset();
+    this.#show();
   }
 
   /**
@@ -130,9 +141,9 @@ export class MysteryBox {
   }
 
   /**
-   * Puts the box back on its first spot, for a new run.
+   * Puts the box on its first spot, idle.
    */
-  reset(): void {
+  #reset(): void {
     this.#spot = 0;
     this.#phase = "idle";
     this.#prize = null;
