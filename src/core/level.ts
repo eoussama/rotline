@@ -44,6 +44,8 @@ export interface TLevel extends TParsedMap {
    * of it. 0 where nothing stands.
    */
   readonly wallFront: readonly number[];
+  /** Tiles walled only by low props, such as traffic cones, by index: bullets fly over them */
+  readonly low: ReadonlySet<number>;
   readonly stations: readonly TPlacedStation[];
   readonly doors: readonly TDoor[];
   readonly windows: readonly TWindow[];
@@ -106,6 +108,13 @@ export function boardsLeft(state: TLevelState, window: TWindow): number {
  */
 export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGrid {
   const solid = [...level.grid.solid];
+
+  if (mover === "bullet") {
+    for (const index of level.low) {
+      solid[index] = false;
+    }
+  }
+
   const block = (tiles: readonly TTile[]): void => {
     for (const tile of tiles) {
       solid[tile.y * level.grid.width + tile.x] = true;

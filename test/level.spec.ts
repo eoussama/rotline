@@ -120,6 +120,7 @@ describe("props", () => {
     tiles: [
       { id: 0, properties: [{ name: "solid", value: true }, { name: "footx", value: 0 }, { name: "footy", value: 0.5 }, { name: "footw", value: 1 }, { name: "footh", value: 0.5 }] },
       { id: 1, properties: [{ name: "solid", value: false }, { name: "footx", value: 0 }, { name: "footy", value: 0 }, { name: "footw", value: 1 }, { name: "footh", value: 1 }] },
+      { id: 2, properties: [{ name: "solid", value: true }, { name: "low", value: true }, { name: "footx", value: 0 }, { name: "footy", value: 0 }, { name: "footw", value: 1 }, { name: "footh", value: 1 }] },
     ],
   }];
   const withProps = (objects: TTiledObject[]): TTiledMap => {
@@ -137,6 +138,22 @@ describe("props", () => {
     expect(isSolid(level.grid, 7, 1)).toBe(false);
     // Its base's front edge is the bottom of row 2.
     expect(level.wallFront[2 * level.grid.width + 7]).toBeCloseTo(3);
+  });
+
+  it("lets bullets fly over low props, which still block everyone walking", () => {
+    // A traffic cone in row 2, and a barrel's base over the same tile next to it.
+    const level = parseTiledMap(withProps([
+      { id: 92, gid: 102, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: TILED_TILE, height: TILED_TILE },
+      { id: 93, gid: 102, x: 8 * TILED_TILE, y: 3 * TILED_TILE, width: TILED_TILE, height: TILED_TILE },
+      { id: 94, gid: 100, x: 8 * TILED_TILE, y: 3 * TILED_TILE, width: TILED_TILE, height: 2 * TILED_TILE },
+    ]), 32, tilesets);
+    const state = createLevelState(level);
+
+    expect(isSolid(moverGrid(level, state, "player"), 7, 2)).toBe(true);
+    expect(isSolid(moverGrid(level, state, "zombie"), 7, 2)).toBe(true);
+    expect(isSolid(moverGrid(level, state, "bullet"), 7, 2)).toBe(false);
+    // A tall prop over the same tile still stops bullets.
+    expect(isSolid(moverGrid(level, state, "bullet"), 8, 2)).toBe(true);
   });
 
   it("lets the player walk through loose props", () => {

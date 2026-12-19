@@ -273,6 +273,8 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
 
   const solid: boolean[] = Array.from({ length: map.width * map.height }, (_, index) => (collision[index] ?? 0) !== 0);
   const wallFront: number[] = solid.map((wall, index) => (wall ? Math.floor(index / map.width) + 1 : 0));
+  // Tiles walled only by low props, such as traffic cones, which bullets fly over.
+  const low = new Set<number>();
 
   // Solid props are walls wherever their base stands.
   for (const object of map.layers.find(candidate => candidate.name === TILED.props)?.objects ?? []) {
@@ -282,6 +284,13 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
     for (const tile of base ? footprintTiles(base) : []) {
       if (tile.x >= 0 && tile.y >= 0 && tile.x < map.width && tile.y < map.height) {
         const index = tile.y * map.width + tile.x;
+
+        if (properties.get("low") !== true) {
+          low.delete(index);
+        }
+        else if (solid[index] !== true) {
+          low.add(index);
+        }
 
         solid[index] = true;
         wallFront[index] = Math.max(wallFront[index] ?? 0, base?.bottom ?? 0);
@@ -326,6 +335,7 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
     if (tile.x >= 0 && tile.y >= 0 && tile.x < map.width && tile.y < map.height) {
       solid[tile.y * map.width + tile.x] = true;
       wallFront[tile.y * map.width + tile.x] = tile.y + 1;
+      low.delete(tile.y * map.width + tile.x);
     }
   }
 
@@ -345,6 +355,7 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
   return {
     grid: { width: map.width, height: map.height, tileSize, solid },
     wallFront,
+    low,
     playerSpawn,
     enemySpawns,
     stations,

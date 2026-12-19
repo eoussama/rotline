@@ -78,19 +78,22 @@ export interface TPropJob {
   readonly solid: boolean;
   /** Whether it lies flat on the ground, drawn under everyone, without a shadow */
   readonly flat: boolean;
+  /** Whether it is solid but low enough that bullets fly over it, like a traffic cone */
+  readonly low: boolean;
 }
 
 /**
  * How a prop behaves on the map.
  */
-type TPropKind = "solid" | "loose" | "flat";
+type TPropKind = "solid" | "low" | "loose" | "flat";
 
 /**
  * Lists a prop in the given turns.
  *
  * @param name The base name
  * @param model The kit model's URL
- * @param kind Solid props block movement, loose ones can be walked through, flat ones lie on the ground
+ * @param kind Solid props block movement and bullets, low ones block movement but not bullets, loose
+ * ones can be walked through, and flat ones lie on the ground
  * @param turns The quarter turns to bake
  * @returns The prop jobs
  */
@@ -99,8 +102,9 @@ function prop(name: string, model: string, kind: TPropKind, turns: readonly numb
     name: turns.length > 1 ? `${name}-${turn}` : name,
     model,
     turns: turn,
-    solid: kind === "solid",
+    solid: kind === "solid" || kind === "low",
     flat: kind === "flat",
+    low: kind === "low",
   }));
 }
 
@@ -111,17 +115,17 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...prop("container-green", `${ENVIRONMENT}/Container_Green.gltf`, "solid", [0, 1]),
   ...prop("container-red", `${ENVIRONMENT}/Container_Red.gltf`, "solid", [0, 1]),
   ...prop("barrier-striped", `${ENVIRONMENT}/TrafficBarrier_1.gltf`, "solid", [0, 1]),
-  ...prop("barrier-low", `${ENVIRONMENT}/TrafficBarrier_2.gltf`, "solid", [0, 1]),
-  ...prop("barrier-plastic", `${ENVIRONMENT}/PlasticBarrier.gltf`, "solid", [0, 1]),
+  ...prop("barrier-low", `${ENVIRONMENT}/TrafficBarrier_2.gltf`, "low", [0, 1]),
+  ...prop("barrier-plastic", `${ENVIRONMENT}/PlasticBarrier.gltf`, "low", [0, 1]),
   ...prop("car-pickup", `${VEHICLES}/Vehicle_Pickup.gltf`, "solid", [0, 1]),
   ...prop("car-sports", `${VEHICLES}/Vehicle_Sports.gltf`, "solid", [0, 1]),
   ...prop("car-truck", `${VEHICLES}/Vehicle_Truck.gltf`, "solid", [0, 1]),
-  ...prop("couch", `${ENVIRONMENT}/Couch.gltf`, "solid", [0, 1]),
-  ...prop("pipes", `${ENVIRONMENT}/Pipes.gltf`, "solid", [0, 1]),
+  ...prop("couch", `${ENVIRONMENT}/Couch.gltf`, "low", [0, 1]),
+  ...prop("pipes", `${ENVIRONMENT}/Pipes.gltf`, "low", [0, 1]),
   ...prop("barrel", `${ENVIRONMENT}/Barrel.gltf`, "solid"),
-  ...prop("cone", `${ENVIRONMENT}/TrafficCone_2.gltf`, "solid"),
-  ...prop("hydrant", `${ENVIRONMENT}/FireHydrant.gltf`, "solid"),
-  ...prop("wheels", `${ENVIRONMENT}/Wheels_Stack.gltf`, "solid"),
+  ...prop("cone", `${ENVIRONMENT}/TrafficCone_2.gltf`, "low"),
+  ...prop("hydrant", `${ENVIRONMENT}/FireHydrant.gltf`, "low"),
+  ...prop("wheels", `${ENVIRONMENT}/Wheels_Stack.gltf`, "low"),
   ...prop("trash-bag", `${ENVIRONMENT}/TrashBag_1.gltf`, "loose"),
   ...prop("trash-bags", `${ENVIRONMENT}/TrashBag_2.gltf`, "loose"),
   ...prop("cinder-block", `${ENVIRONMENT}/CinderBlock.gltf`, "loose"),

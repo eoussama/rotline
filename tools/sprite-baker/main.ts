@@ -758,6 +758,7 @@ async function bakeProps(): Promise<void> {
       { name: "prop", type: "string", value: job.name },
       { name: "solid", type: "bool", value: job.solid },
       { name: "flat", type: "bool", value: job.flat },
+      { name: "low", type: "bool", value: job.low },
       ...Object.entries(footprint).map(([name, value]) => ({ name, type: "float", value: Math.round(value * 1000) / 1000 })),
     ];
 
