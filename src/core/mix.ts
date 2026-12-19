@@ -75,3 +75,32 @@ export interface TVoiceRules {
 export function voiceAllowed(playing: number, lastStarted: number, now: number, rules: TVoiceRules): boolean {
   return playing < rules.maxVoices && now - lastStarted >= rules.minGap;
 }
+
+/**
+ * Counts the footsteps taken over a stretch of walking: one every stride, carrying what's left
+ * of a stride into the next stretch.
+ *
+ * @param carry How far into a stride the walker already is
+ * @param moved How far it walked now
+ * @param stride How long a stride is
+ * @returns The steps taken, and how far into the next stride it is
+ */
+export function strides(carry: number, moved: number, stride: number): { readonly steps: number; readonly carry: number } {
+  const walked = carry + moved;
+  const steps = stride > 0 ? Math.floor(walked / stride) : 0;
+
+  return { steps, carry: walked - steps * stride };
+}
+
+/**
+ * How loud a sound is at a distance: full up close, fading to nothing at the edge of hearing.
+ *
+ * @param distance How far away it is
+ * @param range How far it can be heard
+ * @returns Its loudness, from 0 to 1
+ */
+export function falloff(distance: number, range: number): number {
+  const near = Math.max(0, 1 - distance / range);
+
+  return near * near;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { crossfade, loudness, musicMood, SILENT, voiceAllowed } from "../src/core/mix";
+import { crossfade, falloff, loudness, musicMood, SILENT, strides, voiceAllowed } from "../src/core/mix";
 
 
 
@@ -41,5 +41,19 @@ describe("voices", () => {
   it("refuses too many copies or starts too close together", () => {
     expect(voiceAllowed(2, 0, 5, rules)).toBe(false);
     expect(voiceAllowed(0, 1, 1.01, rules)).toBe(false);
+  });
+});
+
+describe("footsteps", () => {
+  it("steps once a stride, carrying the rest", () => {
+    expect(strides(0, 25, 30)).toEqual({ steps: 0, carry: 25 });
+    expect(strides(25, 40, 30)).toEqual({ steps: 2, carry: 5 });
+    expect(strides(0, 10, 0)).toEqual({ steps: 0, carry: 10 });
+  });
+
+  it("fades with distance to silence at the edge of hearing", () => {
+    expect(falloff(0, 200)).toBe(1);
+    expect(falloff(100, 200)).toBe(0.25);
+    expect(falloff(300, 200)).toBe(0);
   });
 });
