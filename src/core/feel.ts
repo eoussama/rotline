@@ -155,3 +155,47 @@ export function smoothDampVec(current: TVec, target: TVec, velocity: TVec, smoot
 
   return { value: { x: x.value, y: y.value }, velocity: { x: x.velocity, y: y.velocity } };
 }
+
+/**
+ * Zooms the camera by a scroll: each pixel scrolled multiplies the zoom a little, so steps feel
+ * the same zoomed in or out, kept within limits.
+ *
+ * @param zoom The zoom now
+ * @param scrolled How far was scrolled toward zooming in, in pixels; negative zooms out
+ * @param perPixel How much each pixel zooms
+ * @param least The farthest out it goes
+ * @param most The farthest in it goes
+ * @returns The new zoom
+ */
+export function zoomBy(zoom: number, scrolled: number, perPixel: number, least: number, most: number): number {
+  return Math.min(most, Math.max(least, zoom * Math.exp(scrolled * perPixel)));
+}
+
+/**
+ * How hard the screen flashes red for a wound: a fresh hit flashes at least a base amount, more
+ * for heavier hits, never less than a flash still fading.
+ *
+ * @param flash The flash now, from 0 to 1
+ * @param damage The wound's damage
+ * @param base The flash for the lightest hit
+ * @param perPoint How much more each point of damage adds
+ * @returns The new flash, at most 1
+ */
+export function hurtFlash(flash: number, damage: number, base: number, perPoint: number): number {
+  return Math.min(1, Math.max(flash, base + damage * perPoint));
+}
+
+/**
+ * How badly the player is hurt, for the screen to show it: nothing above one share of health,
+ * fully at or below another, easing in between.
+ *
+ * @param share The share of health left, from 0 to 1
+ * @param from The share where it starts showing
+ * @param to The share where it shows fully
+ * @returns How badly, from 0 to 1
+ */
+export function woundedness(share: number, from: number, to: number): number {
+  const amount = Math.min(1, Math.max(0, (from - share) / (from - to)));
+
+  return amount * amount * (3 - 2 * amount);
+}

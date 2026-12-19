@@ -12,6 +12,11 @@ describe("preferences", () => {
     expect(DEFAULTS.screenShake).toBe(true);
   });
 
+  it("hides the frame rate until it's asked for", () => {
+    expect(DEFAULTS.showFps).toBe(false);
+    expect(readPreferences({ showFps: true }, DEFAULTS).showFps).toBe(true);
+  });
+
   it("starts phones and tablets on lighter effects", () => {
     expect(defaultPreferences(false, true).highEffects).toBe(false);
     expect(DEFAULTS.highEffects).toBe(true);

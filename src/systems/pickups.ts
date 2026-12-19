@@ -6,9 +6,10 @@ import type { TVec } from "../core/vec";
 import { vec } from "excalibur";
 
 import { Pickup } from "../actors/pickup";
+import { gunTint } from "../art/tiers";
 import { propSprite, spinAnimation } from "../art/tiled-map";
 import { launch, stepDebris } from "../core/debris";
-import { magnetStep } from "../core/drops";
+import { coinTierOf, magnetStep } from "../core/drops";
 import { distance } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -20,6 +21,11 @@ import { ActorPool } from "./actor-pool";
  */
 const COIN_FRAME_MS = 70;
 const COIN_SCALE = 1.2;
+
+/**
+ * How big each tier of coin is drawn, from the least worth to the most: richer coins are bigger.
+ */
+const COIN_SIZES = [0.85, 1, 1.18, 1.4] as const;
 
 /**
  * Scales a sprite to the size map art is drawn at.
@@ -81,7 +87,16 @@ export class Pickups {
       // Each pops out of the kill, arcs, bounces and settles before the magnet can take it.
       const hop = launch(from.x, from.y, angle, 30 + Math.random() * 50, 140 + Math.random() * 80, 0, 10);
 
-      this.#pickups.acquire().drop(item.kind, item.amount, from, SETTINGS.drops.life, hop);
+      const pickup = this.#pickups.acquire();
+
+      pickup.drop(item.kind, item.amount, from, SETTINGS.drops.life, hop);
+
+      // Coins come in tiers, tinted like the gun tiers: bronze, silver, gold, then rot.
+      if (item.kind === "coin") {
+        const tier = coinTierOf(item.amount, SETTINGS.drops.coins);
+
+        pickup.dress(gunTint(tier + 1), COIN_SIZES[tier] ?? 1);
+      }
     });
   }
 

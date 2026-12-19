@@ -137,7 +137,7 @@ export class Bullets {
       // Ground a tall prop hides is out of sight, so out of reach, unless fired from behind that prop.
       // Small props stop bullets too, unless they're low.
       position => this.#level.data.covers.some((cover, index) => !bullet.behind.has(index) && inBox(position, cover))
-        || this.#level.data.blockers.some(({ body, low }) => !low && inBox(position, body))
+        || [...this.#level.props].some(({ body, low }) => !low && inBox(position, body))
         || isDefined(this.#level.barrelAt(position)),
     );
 

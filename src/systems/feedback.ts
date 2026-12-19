@@ -18,6 +18,7 @@ import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, sh
 import { falloff, strides } from "../core/mix";
 import { add, distance, ZERO } from "../core/vec";
 import { Fx } from "../fx/fx";
+import { PostFx } from "../fx/post";
 import { SETTINGS } from "../settings";
 import { Mixer } from "./mixer";
 
@@ -56,6 +57,7 @@ export class Feedback {
   readonly #random: TRandom;
   readonly #mixer: Mixer;
   readonly #fx: Fx;
+  readonly #post: PostFx;
   #preferences: TPreferences;
   #trauma = 0;
   /** How far shots have knocked the camera back, springing home */
@@ -86,6 +88,7 @@ export class Feedback {
     this.#random = random;
     this.#mixer = new Mixer(random);
     this.#fx = new Fx(engine, scene, random, tracers, position => this.#playAt("casing", position));
+    this.#post = new PostFx(engine);
     this.#preferences = preferences;
     this.usePreferences(preferences);
   }
@@ -99,6 +102,7 @@ export class Feedback {
     this.#preferences = preferences;
     this.#mixer.setVolumes(preferences.musicVolume, preferences.effectsVolume);
     this.#fx.useQuality(preferences.highEffects);
+    this.#post.useBloom(preferences.highEffects);
   }
 
   /**
@@ -238,6 +242,17 @@ export class Feedback {
   }
 
   /**
+   * The player dashed: a whoosh and a burst of dust behind them.
+   *
+   * @param feet Where they stood
+   * @param angle The way they dashed, in radians
+   */
+  dash(feet: TVec, angle: number): void {
+    this.#mixer.play("swing");
+    this.#fx.dash(feet, angle);
+  }
+
+  /**
    * The player walked: a faint footstep and a puff of dust every stride.
    *
    * @param from Where they stood
@@ -255,12 +270,28 @@ export class Feedback {
   }
 
   /**
-   * A zombie took a step: heard only nearby, fainter the farther it is.
+   * A zombie took a step: heard only nearby, fainter the farther it is, and bleeding when badly hurt.
    *
    * @param zombie The zombie
    */
   zombieStep(zombie: Zombie): void {
     this.#playAt("zombieStep", zombie.pos);
+
+    // Badly hurt, it bleeds where it goes.
+    if (zombie.health / zombie.maxHealth < SETTINGS.gore.bleedingBelow) {
+      this.#fx.bleedOnto(zombie);
+    }
+  }
+
+  /**
+   * A zombie broke down under its wounds: its head and flesh burst off, or its legs give out.
+   *
+   * @param zombie The zombie, as it was
+   * @param crippled Whether it lost its legs
+   */
+  burst(zombie: Zombie, crippled: boolean): void {
+    this.#mixer.play("zombieDeath");
+    this.#fx.burst(zombie, crippled);
   }
 
   /**
@@ -371,6 +402,7 @@ export class Feedback {
    * @param amount The damage
    */
   hurt(amount: number): void {
+    this.#post.hurt(amount);
     this.#mixer.play("playerHurt");
     this.#mixer.play("playerVoice");
     this.#trauma = addTrauma(this.#trauma, amount * SETTINGS.feel.hurtTrauma);
@@ -420,9 +452,11 @@ export class Feedback {
    * @param mood The music's mood
    * @param alive How many zombies are alive, who groan now and then
    * @param listener Where the player stands, who hears everything from there
+   * @param health The share of health the player has left, which the screen shows when low
    */
-  update(real: number, game: number, mood: TMood, alive: number, listener: TVec): void {
+  update(real: number, game: number, mood: TMood, alive: number, listener: TVec, health: number): void {
     this.#listener = { x: listener.x, y: listener.y };
+    this.#post.update(real, health);
     this.#clock += real;
     this.#hold = Math.max(0, this.#hold - real);
     this.#trauma = decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay);
@@ -485,6 +519,7 @@ export class Feedback {
    */
   reset(): void {
     this.#fx.reset();
+    this.#post.reset();
     this.settle();
     this.#hold = 0;
     this.#call = null;

@@ -1,4 +1,5 @@
-import type { Graphic } from "excalibur";
+import type { TNullable } from "@eoussama/core";
+import type { Color, Graphic } from "excalibur";
 import type { TDebris } from "../core/debris";
 import type { TDropKind } from "../core/drops";
 
@@ -56,5 +57,17 @@ export class Pickup extends Actor {
     this.pos.setTo(position.x, position.y);
     this.graphics.use(this.#looks[kind]);
     this.graphics.opacity = 1;
+    this.dress(null, 1);
+  }
+
+  /**
+   * Colors and sizes the pickup, such as a coin by its tier.
+   *
+   * @param tint The color its look is tinted, or `null` for its own
+   * @param size How much bigger than usual it's drawn
+   */
+  dress(tint: TNullable<Color>, size: number): void {
+    this.#looks[this.kind].tint = tint ?? undefined;
+    this.scale = vec(size, size);
   }
 }

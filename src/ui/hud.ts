@@ -10,7 +10,7 @@ import portraitUrl from "../../assets/baked/portrait-survivor.png";
 import { MAX_TIER } from "../content/weapons";
 import { points } from "../core/format";
 import { IconUrls } from "../resources";
-import { button, element, setText } from "./dom";
+import { button, element, replay, setText } from "./dom";
 
 import "./theme.css";
 import "./hud.css";
@@ -43,6 +43,40 @@ const HOLD_KEYS: Readonly<Record<TDevice, string>> = {
   gamepad: "Hold A",
   touch: "Hold",
 };
+
+/**
+ * The button that throws what the player carries, as shown for each device.
+ */
+const THROW_KEYS: Readonly<Record<TDevice, string>> = {
+  keyboard: "Click",
+  gamepad: "RT",
+  touch: "Shoot",
+};
+
+/**
+ * How the prompt reacts when used: a gold pop when it works, a red shake when it's refused.
+ */
+export type TPromptReaction = "success" | "fail";
+
+/**
+ * The classes that play each reaction.
+ */
+const PROMPT_REACTIONS = ["hud__prompt--success", "hud__prompt--fail"] as const;
+
+/**
+ * Creates a span of text for the prompt.
+ *
+ * @param className Its class name
+ * @param text Its text
+ * @returns The span
+ */
+function chip(className: string, text: string): HTMLSpanElement {
+  const span = element("span", className);
+
+  span.textContent = text;
+
+  return span;
+}
 
 /**
  * Why a station can't be used, as the prompt says it.
@@ -126,7 +160,12 @@ export interface THudState {
   /** The timed power-ups running, and the seconds each has left */
   readonly buffs: readonly { readonly name: string; readonly color: string; readonly seconds: number }[];
   readonly alive: number;
-  readonly fps: number;
+  /** Zombies killed this run */
+  readonly kills: number;
+  /** How ready each ability with a cooldown is, from 0 to 1, the dash first */
+  readonly cooldowns: readonly number[];
+  /** The frame rate, or `null` to hide it, as the settings ask */
+  readonly fps: TNullable<number>;
   readonly device: TDevice;
   /** Whether the controls hint shows, at the start of a run */
   readonly hint: boolean;
@@ -198,8 +237,12 @@ export class Hud {
   readonly sticks: HTMLElement;
   readonly #healthFill: HTMLElement;
   readonly #round: HTMLElement;
+  readonly #tally: HTMLElement;
+  readonly #cooldowns: HTMLElement;
   readonly #score: HTMLElement;
   readonly #multiplier: HTMLElement;
+  /** The multiplier shown now, to bump it as it climbs */
+  #shownMultiplier = 1;
   readonly #boss: HTMLElement;
   readonly #perks: HTMLElement;
   readonly #buffs: HTMLElement;
@@ -227,6 +270,8 @@ export class Hud {
   readonly #pickerChoices: HTMLElement;
   readonly #onPick: (index: number) => void;
   #device: TNullable<TDevice> = null;
+  /** What the prompt shows now, so it's rebuilt only when that changes */
+  #promptKey = "";
   #pickerKey = "";
   #promptHeld = false;
 
@@ -254,12 +299,23 @@ export class Hud {
     health.append(this.#healthFill);
     this.#perks = element("div", "hud__perks");
     this.#round = element("div", "hud__round stencil");
-    left.append(portrait, health, this.#round, this.#perks);
+    this.#tally = element("div", "hud__tally legible");
+    this.#cooldowns = element("div", "hud__cooldowns");
+
+    // Under the health, the cooldowns; then the round, with kills and zombies up beside it.
+    const standing = element("div", "hud__standing");
+
+    standing.append(this.#round, this.#tally);
+    left.append(portrait, health, this.#cooldowns, standing, this.#perks);
 
     const center = element("div", "hud__center");
 
-    this.#score = element("div", "hud__score plate--steel");
-    this.#multiplier = element("span", "hud__multiplier plate--rust");
+    const scorePlate = element("div", "hud__score-plate plate--steel");
+
+    this.#score = element("span", "hud__score");
+    this.#multiplier = element("span", "hud__multiplier");
+    this.#multiplier.hidden = true;
+    scorePlate.append(this.#score, this.#multiplier);
     this.#boss = element("div", "hud__boss");
     this.#bossName = element("div", "hud__boss-name stencil");
     this.#bossFill = element("div", "hud__boss-fill");
@@ -269,7 +325,7 @@ export class Hud {
     bossBar.append(this.#bossFill);
     this.#boss.append(this.#bossName, bossBar);
     this.#buffs = element("div", "hud__buffs");
-    center.append(this.#score, this.#multiplier, this.#boss, this.#buffs);
+    center.append(scorePlate, this.#boss, this.#buffs);
 
     // The gun in hand on a plate: its icon, ammo, name and tier, and the reload under them; the
     // other gun and the melee weapon wait in slots above.
@@ -342,6 +398,7 @@ export class Hud {
       button("hud__touch hud__touch--reload", "Reload", () => onAction("reload")),
       button("hud__touch hud__touch--swap", "Swap guns", () => onAction("swap")),
       button("hud__touch hud__touch--melee", "Swing melee weapon", () => onAction("melee")),
+      button("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
       this.#prompt,
       this.#banner,
       this.#call,
@@ -381,8 +438,7 @@ export class Hud {
     this.#healthFill.classList.toggle("hud__health-fill--low", healthShare < 0.35);
     setText(this.#round, isDefined(state.round) ? `Round ${state.round}` : "Endless");
     setText(this.#score, points(state.score));
-    setText(this.#multiplier, state.multiplier > 1 ? `×${state.multiplier.toFixed(1)}` : "");
-    this.#multiplier.hidden = state.multiplier <= 1;
+    this.#showMultiplier(state.multiplier);
 
     this.#showWeapons(state.weapons);
 
@@ -418,7 +474,10 @@ export class Hud {
     setText(this.#bannerSubtitle, state.banner?.subtitle ?? "");
 
     this.#showCall(state.call);
-    setText(this.#stats, `${state.alive} alive · ${Math.round(state.fps)} FPS`);
+    setText(this.#tally, `${points(state.kills)} kills · ${points(state.alive)} alive`);
+    this.#showCooldowns(state.cooldowns);
+    this.#stats.hidden = !isDefined(state.fps);
+    setText(this.#stats, isDefined(state.fps) ? `${Math.round(state.fps)} FPS` : "");
 
     this.#hint.classList.toggle("hud__hint--shown", state.hint);
 
@@ -504,6 +563,66 @@ export class Hud {
   }
 
   /**
+   * Shows how ready each ability is: the line under the health split into a meter for each,
+   * filling as it cools down, lit when ready.
+   *
+   * @param cooldowns How ready each is, from 0 to 1
+   */
+  #showCooldowns(cooldowns: readonly number[]): void {
+    while (this.#cooldowns.children.length !== cooldowns.length) {
+      if (this.#cooldowns.children.length < cooldowns.length) {
+        this.#cooldowns.append(element("div", "hud__cooldown"));
+      }
+      else {
+        this.#cooldowns.lastElementChild?.remove();
+      }
+    }
+
+    cooldowns.forEach((readiness, index) => {
+      const meter = this.#cooldowns.children[index];
+      const shown = String(Math.round(readiness * 20) / 20);
+
+      if (meter instanceof HTMLElement && meter.dataset.ready !== shown) {
+        meter.dataset.ready = shown;
+        meter.style.setProperty("--ready", shown);
+        meter.classList.toggle("hud__cooldown--ready", readiness >= 1);
+      }
+    });
+  }
+
+  /**
+   * Plays the prompt's reaction to being used, from the start even if one is still playing.
+   *
+   * @param reaction How it went
+   */
+  react(reaction: TPromptReaction): void {
+    replay(this.#prompt, `hud__prompt--${reaction}`, PROMPT_REACTIONS);
+  }
+
+  /**
+   * Shows the combo multiplier on the score plate while a combo runs, bumping it each time it
+   * climbs.
+   *
+   * @param multiplier The multiplier, 1 with no combo
+   */
+  #showMultiplier(multiplier: number): void {
+    const shown = Math.round(multiplier * 10) / 10;
+
+    if (shown === this.#shownMultiplier) {
+      return;
+    }
+
+    this.#multiplier.hidden = shown <= 1;
+    setText(this.#multiplier, `×${shown.toFixed(1)}`);
+
+    if (shown > this.#shownMultiplier) {
+      replay(this.#multiplier, "hud__multiplier--bump");
+    }
+
+    this.#shownMultiplier = shown;
+  }
+
+  /**
    * Shows what the station in reach offers, or hides the prompt.
    *
    * @param offer The offer, or `null`
@@ -513,14 +632,35 @@ export class Hud {
     this.#prompt.hidden = !isDefined(offer);
 
     if (!isDefined(offer)) {
+      // Shown again later, it pops in afresh.
+      this.#prompt.classList.remove(...PROMPT_REACTIONS);
+
       return;
     }
 
     const key = (offer.hold ? HOLD_KEYS : USE_KEYS)[device];
-    const price = offer.price > 0 ? ` · ${points(offer.price)} points` : "";
-    const text = isDefined(offer.blocked) ? `${offer.label} · ${BLOCKED[offer.blocked](offer)}` : `${key} · ${offer.label}${price}`;
+    // Short on points shows the price in red; any other reason is spelled out.
+    const short = offer.blocked === "points";
+    const why = isDefined(offer.blocked) && !short ? BLOCKED[offer.blocked](offer) : null;
+    const price = !isDefined(why) && offer.price > 0 ? points(offer.price) : null;
+    const thrown = offer.throws === true ? THROW_KEYS[device] : null;
+    const shown = [key, offer.label, why, price, short, thrown].join("|");
 
-    setText(this.#prompt, text);
+    if (shown === this.#promptKey) {
+      return;
+    }
+
+    this.#promptKey = shown;
+    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked) ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}` : `${key}: ${offer.label}${isDefined(price) ? `, ${price} points` : ""}${isDefined(thrown) ? `; ${thrown}: throw` : ""}`);
     this.#prompt.classList.toggle("hud__prompt--blocked", isDefined(offer.blocked));
+    // The key to press, what it does, then its price (red when short), or why it can't be done
+    // yet; then the key that throws, for what's carried.
+    this.#prompt.replaceChildren(
+      ...(isDefined(offer.blocked) ? [] : [chip("hud__key", key)]),
+      chip("hud__action", offer.label),
+      ...(isDefined(thrown) ? [chip("hud__key", thrown), chip("hud__action", "Throw")] : []),
+      ...(isDefined(price) ? [chip(short ? "hud__cost hud__cost--short" : "hud__cost", price)] : []),
+      ...(isDefined(why) ? [chip("hud__why", why)] : []),
+    );
   }
 }

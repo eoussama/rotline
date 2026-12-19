@@ -16,6 +16,8 @@ export interface TPreferences {
   readonly damageNumbers: boolean;
   /** Whether to draw the full load of particles, debris and corpses, rather than a lighter one */
   readonly highEffects: boolean;
+  /** Whether the frame rate shows in a corner */
+  readonly showFps: boolean;
 }
 
 /**
@@ -26,7 +28,7 @@ export type TLevelPreference = "musicVolume" | "effectsVolume" | "aimAssist";
 /**
  * The preferences that are on or off.
  */
-export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects";
+export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects" | "showFps";
 
 /**
  * The steps a level has from 0 to 1: one press of left or right moves it one step.
@@ -48,6 +50,7 @@ export function defaultPreferences(reducedMotion: boolean, touch = false): TPref
     screenShake: !reducedMotion,
     damageNumbers: true,
     highEffects: !touch,
+    showFps: false,
   };
 }
 
@@ -93,6 +96,7 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
     screenShake: flag("screenShake"),
     damageNumbers: flag("damageNumbers"),
     highEffects: flag("highEffects"),
+    showFps: flag("showFps"),
   };
 }
 

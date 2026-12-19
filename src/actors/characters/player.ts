@@ -1,12 +1,16 @@
 import type { SurvivorSkin, TGear } from "../../art/survivor-skin";
 import type { TGunId } from "../../content/weapons";
+import type { TDash } from "../../core/dash";
 import type { TGrid, TTile } from "../../core/grid";
 import type { THealth } from "../../core/health";
+import type { TPush } from "../../core/knockback";
 import type { TBox, TVec } from "../../core/vec";
 
 import { resolveCircle } from "../../core/collision";
+import { dashLeft, dashReadiness, READY, startDash, stepDash, untouchable } from "../../core/dash";
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, isDead, tick } from "../../core/health";
+import { addPush, stepPush } from "../../core/knockback";
 import { add, scale } from "../../core/vec";
 import { DEBUG } from "../../debug";
 import { SETTINGS } from "../../settings";
@@ -28,12 +32,18 @@ export class Player extends Character {
   readonly #onHurt: (amount: number) => void;
   #health: THealth = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
   #flash = 0;
+  /** The dash under way, and its cooldown */
+  #dash: TDash = READY;
   #swing = 0;
   /** Seconds left reeling from a hard hit */
   #reel = 0;
-  #gear: Omit<TGear, "swinging"> = { gun: "pistol", tier: 0, melee: "knife" };
+  /** A shove under way, such as from a charge, fading fast */
+  readonly #push: TPush = { x: 0, y: 0 };
+  #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", tier: 0, melee: "knife" };
   /** Multiplies walking speed, such as with a perk */
   #speedFactor = 1;
+  /** Whether something is held overhead, which slows the player and raises their arms */
+  #carrying = false;
 
   /**
    * Creates the player.
@@ -60,6 +70,17 @@ export class Player extends Character {
   }
 
   /**
+   * Where the top of the player's hands is when raised to carry something.
+   *
+   * @returns The point, in the world
+   */
+  get hands(): TVec {
+    const offset = this.#skin.hands(this.facing);
+
+    return { x: this.pos.x + offset.x, y: this.pos.y + offset.y };
+  }
+
+  /**
    * Whether a melee swing is still playing.
    *
    * @returns Whether the player is swinging
@@ -73,7 +94,7 @@ export class Player extends Character {
    *
    * @param gear The gun, its tier and the melee weapon; whether it's swinging comes from the player
    */
-  equip(gear: Omit<TGear, "swinging">): void {
+  equip(gear: Omit<TGear, "swinging" | "carrying">): void {
     this.#gear = gear;
     this.#showGear();
   }
@@ -92,7 +113,7 @@ export class Player extends Character {
    * Hands the skin the gear to show, swinging or not.
    */
   #showGear(): void {
-    this.#skin.setGear({ ...this.#gear, swinging: this.swinging });
+    this.#skin.setGear({ ...this.#gear, swinging: this.swinging, carrying: this.#carrying });
   }
 
   /**
@@ -111,6 +132,18 @@ export class Player extends Character {
    */
   quicken(factor: number): void {
     this.#speedFactor = factor;
+  }
+
+  /**
+   * Raises the player's arms to carry something overhead, slowing them, or lowers them again.
+   *
+   * @param carrying Whether they carry something
+   */
+  carry(carrying: boolean): void {
+    if (carrying !== this.#carrying) {
+      this.#carrying = carrying;
+      this.#showGear();
+    }
   }
 
   /**
@@ -143,9 +176,13 @@ export class Player extends Character {
     this.pos.setTo(position.x, position.y);
     this.#health = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
     this.#speedFactor = 1;
+    this.#carrying = false;
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;
+    this.#push.x = 0;
+    this.#push.y = 0;
+    this.#dash = READY;
     this.#showGear();
     this.facing = { x: 0, y: 1 };
     this.pose = "idle";
@@ -169,12 +206,17 @@ export class Player extends Character {
       return;
     }
 
-    const next = add(this.pos, scale(move, SETTINGS.player.speed * this.#speedFactor * seconds));
+    // A dash carries the player its own way, faster than walking, whatever the stick says.
+    const dashing = this.#dash.left > 0;
+    const going = dashing ? scale(this.#dash.direction, SETTINGS.dash.speed) : move;
+    const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
+    const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
     const resolved = resolveCircle(grid, next, SETTINGS.player.radius, blockers);
 
+    this.#dash = stepDash(this.#dash, seconds);
     this.#reel = Math.max(0, this.#reel - seconds);
     this.pos.setTo(resolved.x, resolved.y);
-    this.pose = this.#reel > 0 ? "hit" : move.x === 0 && move.y === 0 ? "idle" : "move";
+    this.pose = this.#reel > 0 ? "hit" : going.x === 0 && going.y === 0 ? "idle" : "move";
     // Facing holds still mid-swing, so turning doesn't restart the swing in a new direction.
     if (!this.swinging) {
       this.face(aim.x === 0 && aim.y === 0 ? move : aim);
@@ -184,7 +226,61 @@ export class Player extends Character {
     this.#flash = Math.max(0, this.#flash - seconds);
     this.#swing = Math.max(0, this.#swing - seconds);
     this.#showGear();
-    this.graphics.opacity = this.#flash > 0 ? 0.4 : 1;
+    // Half there while nothing can touch them, so the dodge reads.
+    this.graphics.opacity = this.#flash > 0 ? 0.4 : this.untouchable ? 0.55 : 1;
+  }
+
+  /**
+   * Starts a dash, if the last one has cooled down.
+   *
+   * @param direction The way to dash
+   * @returns Whether it started
+   */
+  dash(direction: TVec): boolean {
+    const before = this.#dash;
+
+    this.#dash = startDash(this.#dash, direction, SETTINGS.dash);
+
+    return this.#dash !== before;
+  }
+
+  /**
+   * Whether the dash has the player out of harm's way.
+   *
+   * @returns Whether nothing can hurt them
+   */
+  get untouchable(): boolean {
+    return untouchable(this.#dash, SETTINGS.dash);
+  }
+
+  /**
+   * The dash under way, for its look: how much of it is left and the way it goes.
+   *
+   * @returns From 1, just started, to 0 when not dashing, and the way
+   */
+  get dashing(): { readonly left: number; readonly direction: TVec } {
+    return { left: dashLeft(this.#dash, SETTINGS.dash), direction: this.#dash.direction };
+  }
+
+  /**
+   * How ready the next dash is, for the HUD.
+   *
+   * @returns From 0, just dashed, to 1, ready
+   */
+  get dashReadiness(): number {
+    return dashReadiness(this.#dash, SETTINGS.dash);
+  }
+
+  /**
+   * Throws the player back, such as when a charge lands, unless a dash has them out of harm's way.
+   *
+   * @param direction The way they're thrown, a unit vector
+   * @param speed How hard, in world units per second
+   */
+  shove(direction: TVec, speed: number): void {
+    if (!this.untouchable) {
+      addPush(this.#push, direction, speed, speed);
+    }
   }
 
   /**
@@ -193,8 +289,9 @@ export class Player extends Character {
    * @param amount The damage
    */
   hurt(amount: number): void {
-    // Under the testing switch, nothing touches the player: no wound, flinch, flash or shake.
-    if (DEBUG.invincible) {
+    // Under the testing switch, or early in a dash, nothing touches the player: no wound, flinch,
+    // flash or shake.
+    if (DEBUG.invincible || this.untouchable) {
       return;
     }
 

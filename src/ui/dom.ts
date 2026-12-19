@@ -49,3 +49,17 @@ export function setText(target: HTMLElement, text: string): void {
     target.textContent = text;
   }
 }
+
+/**
+ * Plays a class's animation from the start, even if it's still playing.
+ *
+ * @param target The element
+ * @param className The class whose animation plays
+ * @param others Classes with other animations, taken off first so only this one plays
+ */
+export function replay(target: HTMLElement, className: string, others: readonly string[] = []): void {
+  target.classList.remove(className, ...others);
+  // Reading the layout makes the browser notice the class came off, so putting it back restarts.
+  void target.offsetWidth;
+  target.classList.add(className);
+}

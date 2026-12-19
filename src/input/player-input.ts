@@ -21,7 +21,7 @@ export type TDevice = "keyboard" | "gamepad" | "touch";
  * A button press, as opposed to the held fire trigger. `confirm` picks the highlighted menu item or
  * upgrade, and `back` leaves a menu screen; `interact` uses the station in reach.
  */
-export type TAction = "pause" | "confirm" | "back" | "reload" | "swap" | "melee" | "interact";
+export type TAction = "pause" | "confirm" | "back" | "reload" | "swap" | "melee" | "interact" | "dash";
 
 /**
  * Everything the player asks for in one frame, whatever the device.
@@ -48,6 +48,8 @@ export interface TFrameInput {
   readonly adjust: number;
   /** A debug change to the zombie target, from the + and - keys */
   readonly zombieStep: number;
+  /** How far the wheel was scrolled with Ctrl held since the last frame, in pixels, toward zooming in */
+  readonly zoom: number;
   readonly device: TDevice;
 }
 
@@ -66,6 +68,11 @@ const PICK_KEYS = [Keys.Digit1, Keys.Digit2, Keys.Digit3] as const;
  */
 const LEFT_BUTTON = 1;
 const RIGHT_BUTTON = 2;
+
+/**
+ * How many pixels one line of wheel scrolling counts as, for wheels that scroll by lines.
+ */
+const WHEEL_LINE_PIXELS = 16;
 
 /**
  * Milliseconds the mouse wheel is ignored after it swaps guns, since one flick of a trackpad or
@@ -99,6 +106,8 @@ export class PlayerInput {
   #mouseDown = false;
   #rightDown = false;
   #lastWheelSwap = -Infinity;
+  /** Ctrl and wheel scrolling, collected until the next read */
+  #zoom = 0;
   /** Presses from mouse events, collected until the next read */
   readonly #mousePressed = new Set<TAction>();
 
@@ -141,8 +150,16 @@ export class PlayerInput {
       }
     });
     canvas.addEventListener("wheel", (event) => {
+      // Kept from the page, which would zoom itself or scroll.
       event.preventDefault();
       this.#device = "keyboard";
+
+      // With Ctrl, or a trackpad pinch, which browsers send the same way, the wheel zooms.
+      if (event.ctrlKey) {
+        this.#zoom -= event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PIXELS : 1);
+
+        return;
+      }
 
       if (event.timeStamp - this.#lastWheelSwap >= WHEEL_COOLDOWN_MS) {
         this.#lastWheelSwap = event.timeStamp;
@@ -201,6 +218,7 @@ export class PlayerInput {
       back: [keyPressed(Keys.Backspace), padPressed(Buttons.Face2)],
       reload: [keyPressed(Keys.R), padPressed(Buttons.Face3)],
       swap: [keyPressed(Keys.Q), padPressed(Buttons.Face4)],
+      dash: [keyPressed(Keys.ShiftLeft, Keys.ShiftRight), padPressed(Buttons.Face2)],
       melee: [keyPressed(Keys.V), padPressed(Buttons.RightBumper)],
       interact: [keyPressed(Keys.E), padPressed(Buttons.Face1)],
     };
@@ -211,6 +229,10 @@ export class PlayerInput {
     let padUsed = length(padMove) > 0 || length(padAim) > 0 || padFire || padUp || padDown || padLeft || padRight;
 
     this.#mousePressed.clear();
+
+    const zoom = this.#zoom;
+
+    this.#zoom = 0;
 
     for (const [action, [key, button]] of Object.entries(presses) as [TAction, [boolean, boolean]][]) {
       if (key || button) {
@@ -234,6 +256,7 @@ export class PlayerInput {
       zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)
         - (keyboard.wasPressed(Keys.Minus) || keyboard.wasPressed(Keys.NumpadSubtract) ? ZOMBIE_STEP : 0),
       device: this.#device,
+      zoom,
     };
 
     switch (this.#device) {

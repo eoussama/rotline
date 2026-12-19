@@ -317,12 +317,15 @@ interface TLaidTrap {
 }
 
 /**
- * The level's live wires: each switched on at its terminal for a price, killing zombies that cross it and
- * hurting the player who does, then resting before it can run again.
+ * The level's live wires: each switched on at its terminal for a price, shocking zombies that
+ * cross it, who keep coming as it burns them, and hurting the player who does, then resting before
+ * it can run again.
  */
 export class Traps {
   readonly #level: TLevel;
   readonly #traps: readonly TLaidTrap[];
+  /** Seconds since each running trap last shocked the zombies on it */
+  #sinceShock: number[] = [];
 
   /**
    * The traps' signs, shown only near the player.
@@ -378,6 +381,7 @@ export class Traps {
    */
   reset(): void {
     this.#states = this.#level.traps.map(createTrap);
+    this.#sinceShock = [];
   }
 
   /**
@@ -414,13 +418,17 @@ export class Traps {
   }
 
   /**
-   * Runs the traps for one frame: kills zombies on running ones and burns a player on them.
+   * Runs the traps for one frame: shocks zombies on running ones every so often, and burns a
+   * player on them.
    *
    * @param horde The horde
    * @param player The player
    * @param seconds The frame time
+   * @param walkerHealth A walker's health this round, which the shocks are measured against
    */
-  update(horde: Horde, player: Player, seconds: number): void {
+  update(horde: Horde, player: Player, seconds: number, walkerHealth: number): void {
+    const { shock, zombieDamage } = SETTINGS.traps;
+
     const { grid } = this.#level;
 
     this.#states = this.#states.map(state => stepTrap(state, SETTINGS.traps, seconds));
@@ -443,12 +451,17 @@ export class Traps {
       });
 
       if (!on) {
+        this.#sinceShock[index] = 0;
         continue;
       }
 
-      for (const zombie of horde.zombies) {
-        if (covers(zombie.pos)) {
-          horde.hit(zombie, zombie.health);
+      this.#sinceShock[index] = (this.#sinceShock[index] ?? 0) + seconds;
+
+      if ((this.#sinceShock[index] ?? 0) >= shock) {
+        this.#sinceShock[index] = (this.#sinceShock[index] ?? 0) - shock;
+
+        for (const zombie of horde.zombies.filter(found => covers(found.pos))) {
+          horde.hit(zombie, zombieDamage * walkerHealth * shock, null, 0, true);
         }
       }
 

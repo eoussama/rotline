@@ -1,11 +1,15 @@
+import type { TNullable } from "@eoussama/core";
 import type { Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
+import type { TGore } from "../art/gore";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
 import type { TTracer } from "./gunfire";
 
 import { Color } from "excalibur";
+
+import { goreOf } from "../art/gore";
 
 import { MELEE } from "../content/weapons";
 import { ZOMBIES } from "../content/zombies";
@@ -162,6 +166,17 @@ export class Fx {
   }
 
   /**
+   * The player dashed: dust bursts up behind them and trails along the way they went.
+   *
+   * @param feet Where they stood
+   * @param angle The way they dashed, in radians
+   */
+  dash(feet: TVec, angle: number): void {
+    this.#particles.burst("footDust", feet, 10, angle + Math.PI, 2.4);
+    this.#particles.burst("dust", feet, 4, angle, 0.6);
+  }
+
+  /**
    * A foot came down: a small puff of dust kicks up behind it.
    *
    * @param feet Where the walker stands
@@ -214,11 +229,154 @@ export class Fx {
       this.#numbers.show(zombie, { x: body.x, y: body.y - radius }, dealt, killed);
     }
 
-    this.#particles.burst("blood", body, killed ? 14 : 7, angle, 1.1);
+    this.#particles.burst("blood", body, killed ? 26 : 10, angle, 1.2);
 
-    for (let drop = 0; drop < (killed ? 4 : 2); drop++) {
+    for (let drop = 0; drop < (killed ? 7 : 3); drop++) {
       this.#drip(body, zombie.pos.y, angle + (this.#random() - 0.5) * 1.2);
     }
+
+    if (killed) {
+      this.#gore(zombie, angle, dealt / Math.max(zombie.maxHealth, 1));
+    }
+  }
+
+  /**
+   * A zombie broke down from its wounds: its head and flesh burst off, or its legs give out, in a
+   * spray of blood.
+   *
+   * @param zombie The zombie, as it was
+   * @param crippled Whether it lost its legs, rather than its head and flesh
+   */
+  burst(zombie: Zombie, crippled: boolean): void {
+    const body = zombie.bodyCenter;
+    const gore = goreOf(zombie.kind);
+
+    this.#particles.burst("blood", body, 30);
+
+    for (let drop = 0; drop < 8; drop++) {
+      this.#drip(body, zombie.pos.y, this.#random() * Math.PI * 2);
+    }
+
+    if (crippled) {
+      for (const leg of ["leg-left", "leg-right"] as const) {
+        this.#tear(gore.part(leg, this.#random), gore.scale, body, zombie.pos.y, this.#random() * Math.PI * 2);
+      }
+    }
+    else {
+      this.#tear(gore.part("head", this.#random), gore.scale, { x: body.x, y: body.y - ZOMBIES[zombie.kind].radius }, zombie.pos.y, this.#random() * Math.PI * 2);
+      this.#gibs(gore, body, zombie.pos.y, 6);
+    }
+  }
+
+  /**
+   * A badly hurt zombie took a step: a drop of blood marks the ground, and a crawler drags a smear.
+   *
+   * @param zombie The zombie
+   */
+  bleedOnto(zombie: Zombie): void {
+    const spatter = pickOne(fxTextures().spatters, this.#random);
+
+    if (spatter) {
+      const crawling = zombie.kind === "crawler";
+
+      this.#decals.add(spatter, {
+        x: zombie.pos.x + (this.#random() - 0.5) * 6,
+        y: zombie.pos.y + (this.#random() - 0.5) * 4,
+        rotation: crawling ? Math.atan2(zombie.facingTo.y, zombie.facingTo.x) : this.#random() * Math.PI * 2,
+        scale: crawling ? 0.45 : 0.18 + this.#random() * 0.12,
+        stretch: crawling ? 2.2 : 1,
+        opacity: crawling ? 0.75 : 0.85,
+        life: SETTINGS.feel.decalLife,
+      });
+    }
+  }
+
+  /**
+   * A kill's gore: chunks thrown along the hit, more for heavier hits, and now and then the head or
+   * a limb torn off.
+   *
+   * @param zombie The zombie
+   * @param angle The way the killing hit went, in radians
+   * @param share How much of its health the hit took, heavier hits taking more
+   */
+  #gore(zombie: Zombie, angle: number, share: number): void {
+    const { gibs, headChance, limbChance } = SETTINGS.gore;
+    const body = zombie.bodyCenter;
+    const gore = goreOf(zombie.kind);
+    const chance = this.#random();
+
+    this.#gibs(gore, body, zombie.pos.y, Math.round(gibs.least + (gibs.most - gibs.least) * Math.min(1, share)), angle);
+
+    if (chance < headChance) {
+      this.#tear(gore.part("head", this.#random), gore.scale, { x: body.x, y: body.y - ZOMBIES[zombie.kind].radius }, zombie.pos.y, angle + (this.#random() - 0.5) * 1.4);
+    }
+    else if (chance < headChance + limbChance) {
+      this.#tear(gore.limb(this.#random), gore.scale, body, zombie.pos.y, angle + (this.#random() - 0.5) * 1.8);
+    }
+  }
+
+  /**
+   * Throws bloody chunks of flesh and bone from a body, spattering where they land.
+   *
+   * @param gore What the zombie sheds
+   * @param from Where they burst from
+   * @param ground The ground under it
+   * @param count How many
+   * @param angle The way they're thrown, or `null` for every way
+   */
+  #gibs(gore: TGore, from: TVec, ground: number, count: number, angle: number | null = null): void {
+    for (let gib = 0; gib < count; gib++) {
+      const image = gore.loose(this.#random);
+      const way = angle === null ? this.#random() * Math.PI * 2 : angle + (this.#random() - 0.5) * 1.6;
+
+      if (image) {
+        this.#torn(image, from, ground, way, gore.scale * (0.8 + this.#random() * 0.4));
+      }
+    }
+  }
+
+  /**
+   * Tears a head or limb off, sending it tumbling, in a spurt of blood.
+   *
+   * @param image The piece, or `null` when the zombie has none such to lose
+   * @param scale How big it's drawn
+   * @param from Where it comes off
+   * @param ground The ground under it
+   * @param angle The way it flies, in radians
+   */
+  #tear(image: TNullable<HTMLCanvasElement>, scale: number, from: TVec, ground: number, angle: number): void {
+    this.#particles.burst("blood", from, 12, angle, 0.8);
+
+    if (image) {
+      this.#torn(image, from, ground, angle, scale);
+    }
+  }
+
+  /**
+   * Throws a torn-off piece that bounces, spatters where it lands and lies a while.
+   *
+   * @param image The piece
+   * @param from Where it comes off
+   * @param ground The ground under it
+   * @param angle The way it flies, in radians
+   * @param scale How big it's drawn
+   */
+  #torn(image: HTMLCanvasElement, from: TVec, ground: number, angle: number, scale: number): void {
+    this.#debris.throw(
+      { x: from.x, y: ground, angle, speed: 70 + this.#random() * 150, lift: 120 + this.#random() * 140, spin: (this.#random() - 0.5) * 20, height: Math.max(0, ground - from.y) },
+      {
+        image,
+        scale,
+        linger: SETTINGS.gore.linger,
+        landed: (x, y) => {
+          const spatter = pickOne(fxTextures().spatters, this.#random);
+
+          if (spatter) {
+            this.#decals.add(spatter, { x, y, rotation: this.#random() * Math.PI * 2, scale: 0.35 + this.#random() * 0.25, opacity: 0.85, life: SETTINGS.feel.decalLife });
+          }
+        },
+      },
+    );
   }
 
   /**
@@ -240,7 +398,7 @@ export class Fx {
         x: zombie.pos.x,
         y: zombie.pos.y,
         rotation: (this.#random() - 0.5) * 0.6,
-        scale: 0.5 * (radius / 9) * (0.8 + this.#random() * 0.4),
+        scale: 0.7 * (radius / 9) * (0.8 + this.#random() * 0.4),
         opacity: 0.9,
         life: SETTINGS.feel.decalLife,
         tint: zombie.kind === "brute" || zombie.kind === "boss" ? TINTS.bloodDark : null,
@@ -272,7 +430,7 @@ export class Fx {
       case "bloater":
         this.#particles.burst("acid", position, 40);
         this.#particles.burst("blood", position, 30);
-        this.#blasts.ring(position, radius, TINTS.acid, 0.35);
+        this.#blasts.splash(position, radius, TINTS.acid, 0.35);
         this.#blasts.light(position, radius * 1.3, TINTS.acid, 0.3);
         this.#scatter(position, 10, TINTS.gore, 0.65);
 

@@ -13,7 +13,7 @@ import { DoorView } from "../actors/door-view";
 import { WindowView } from "../actors/window-view";
 import { propPiece, propSprite } from "../art/tiled-map";
 import { tileCenter } from "../core/grid";
-import { boardsLeft, doorOffer, isDamaged, MAX_BOARDS, nearestCovering, windowOffer } from "../core/level";
+import { ALONG_WINDOW_LENGTHS, boardsLeft, doorOffer, isDamaged, MAX_BOARDS, nearestCovering, windowOffer } from "../core/level";
 import { distance } from "../core/vec";
 import { SETTINGS } from "../settings";
 
@@ -54,10 +54,10 @@ export class Barricades {
     const boards = Array.from({ length: MAX_BOARDS + 1 }, (_, count) => count);
     const pieces = {
       across: boards.map(count => propPiece(map, `window-across-${count}`)),
-      along: boards.map(count => propPiece(map, `window-along-${count}`)),
+      along: Object.keys(ALONG_WINDOW_LENGTHS).map(size => boards.map(count => propPiece(map, `window-along-${size}-${count}`))),
     };
 
-    this.#windows = level.data.windows.map(window => new WindowView(grid, window, pieces, scale));
+    this.#windows = level.data.windows.map(window => new WindowView(level.data, window, pieces, scale));
 
     for (const view of [...this.#doors, ...this.#windows]) {
       scene.add(view);

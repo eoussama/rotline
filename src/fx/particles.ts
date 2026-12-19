@@ -66,7 +66,8 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
   }),
   embers: () => ({ particle: round("#ffe08a", "#ff3a08", { life: 950, startSize: 2.2, endSize: 0.4, minSpeed: 90, maxSpeed: 300 }), max: 500, z: 8.85, radius: 6 }),
   splinters: () => ({ particle: round("#d9a56b", "#5a3a1e", { life: 620, startSize: 3.2, endSize: 1.4, minSpeed: 60, maxSpeed: 230 }), max: 500, z: 8.6, radius: 6 }),
-  acid: () => ({ particle: round("#d8ff8a", "#2f7a12", { life: 640, startSize: 9, endSize: 2.5, minSpeed: 40, maxSpeed: 190, opacity: 0.9 }), max: 500, z: 8.8, radius: 8 }),
+  // Acid splashes across the ground, under everyone standing in it.
+  acid: () => ({ particle: round("#d8ff8a", "#2f7a12", { life: 640, startSize: 9, endSize: 2.5, minSpeed: 40, maxSpeed: 190, opacity: 0.9 }), max: 500, z: -0.35, radius: 8 }),
 };
 
 /**

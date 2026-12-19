@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clampLength, distance, inBox, nearestTo, normalize } from "../src/core/vec";
+import { boxesOverlap, boxMiddle, circleTouchesBox, clampLength, distance, inBox, moveBox, nearestTo, normalize } from "../src/core/vec";
 
 
 
@@ -44,5 +44,28 @@ describe("inBox", () => {
   it("leaves points outside out", () => {
     expect(inBox({ x: 11, y: 2 }, box)).toBe(false);
     expect(inBox({ x: 5, y: -1 }, box)).toBe(false);
+  });
+});
+
+describe("boxes", () => {
+  it("moves a box and finds its middle", () => {
+    const moved = moveBox({ left: 0, top: 0, right: 10, bottom: 4 }, { x: 5, y: -2 });
+
+    expect(moved).toEqual({ left: 5, top: -2, right: 15, bottom: 2 });
+    expect(boxMiddle(moved)).toEqual({ x: 10, y: 0 });
+  });
+});
+
+describe("box overlaps", () => {
+  const box = { left: 0, top: 0, right: 10, bottom: 10 };
+
+  it("finds boxes that overlap, but not ones that only touch", () => {
+    expect(boxesOverlap(box, { left: 5, top: 5, right: 15, bottom: 15 })).toBe(true);
+    expect(boxesOverlap(box, { left: 10, top: 0, right: 20, bottom: 10 })).toBe(false);
+  });
+
+  it("finds circles touching a box", () => {
+    expect(circleTouchesBox({ x: 14, y: 5 }, 5, box)).toBe(true);
+    expect(circleTouchesBox({ x: 16, y: 5 }, 5, box)).toBe(false);
   });
 });

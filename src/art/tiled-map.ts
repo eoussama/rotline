@@ -167,15 +167,17 @@ function flattenTiles(scene: Scene, tilemap: TileMap, depth: number, finish: (co
  * @param scene The scene
  * @param map The loaded map
  * @param tileSize The game's tile size, in world units
- * @returns The props that stand up off the ground, which can hide what's behind them
+ * @returns The props that stand up off the ground, which can hide what's behind them, and every
+ * prop drawn, with its shadow, by map object
  */
-export function showTiledMap(scene: Scene, map: TiledResource, tileSize: number): Actor[] {
+export function showTiledMap(scene: Scene, map: TiledResource, tileSize: number): TShownMap {
   // Maps are drawn at a higher resolution than the game's tiles, so they stay sharp zoomed in.
   const tilePixels = map.map.tilewidth;
   const scale = tileSize / tilePixels;
   const tilesets = tilesetsOf(map);
 
   const standing: Actor[] = [];
+  const props = new Map<number, TShownProp>();
 
   map.addToScene(scene);
 
@@ -202,13 +204,39 @@ export function showTiledMap(scene: Scene, map: TiledResource, tileSize: number)
 
       const object = layer.getObjectByEntity(entity)?.tiledObject as TTiledObject | undefined;
 
-      if (isDefined(object?.gid) && showProp(scene, map, tilesets, entity, object, tilePixels, tileSize)) {
+      if (!isDefined(object?.gid)) {
+        continue;
+      }
+
+      const shown = showProp(scene, map, tilesets, entity, object, tilePixels, tileSize);
+
+      props.set(object.id, { body: entity, shadow: shown.shadow });
+
+      if (shown.standing) {
         standing.push(entity);
       }
     }
   }
 
-  return standing;
+  return { standing, props };
+}
+
+/**
+ * A map prop as drawn: its actor, and its shadow if it casts one.
+ */
+export interface TShownProp {
+  readonly body: Actor;
+  readonly shadow: TNullable<Actor>;
+}
+
+/**
+ * What showing a map put in the scene.
+ */
+export interface TShownMap {
+  /** The props that stand up off the ground, which can hide what's behind them */
+  readonly standing: readonly Actor[];
+  /** Every prop, by map object */
+  readonly props: ReadonlyMap<number, TShownProp>;
 }
 
 /**
@@ -221,9 +249,9 @@ export function showTiledMap(scene: Scene, map: TiledResource, tileSize: number)
  * @param object The prop's map object
  * @param tilePixels The map's pixels per tile
  * @param tileSize The game's tile size
- * @returns Whether it stands up off the ground, rather than lying flat on it
+ * @returns Whether it stands up off the ground, rather than lying flat on it, and its shadow
  */
-function showProp(scene: Scene, map: TiledResource, tilesets: readonly TTiledTileset[], actor: Actor, object: TTiledObject, tilePixels: number, tileSize: number): boolean {
+function showProp(scene: Scene, map: TiledResource, tilesets: readonly TTiledTileset[], actor: Actor, object: TTiledObject, tilePixels: number, tileSize: number): { readonly standing: boolean; readonly shadow: TNullable<Actor> } {
   const gid = object.gid ?? 0;
   const properties = tileProperties(tilesets, gid);
   const base = propBase(object, properties, tilePixels);
@@ -231,7 +259,7 @@ function showProp(scene: Scene, map: TiledResource, tilesets: readonly TTiledTil
   if (properties.get("flat") === true) {
     actor.z = FLAT_DEPTH;
 
-    return false;
+    return { standing: false, shadow: null };
   }
 
   actor.z = depthAt(base ? base.bottom * tileSize : actor.pos.y);
@@ -241,7 +269,7 @@ function showProp(scene: Scene, map: TiledResource, tilesets: readonly TTiledTil
   const shadowY = properties.get("shadowy");
 
   if (!isDefined(shadowGid) || typeof shadowX !== "number" || typeof shadowY !== "number") {
-    return true;
+    return { standing: true, shadow: null };
   }
 
   // Offsets are in the prop image's own pixels; the object may be drawn larger or smaller.
@@ -249,9 +277,11 @@ function showProp(scene: Scene, map: TiledResource, tilesets: readonly TTiledTil
   const stretch = (object.width ?? propSprite.width) / propSprite.width;
   const scale = tileSize / tilePixels;
 
-  scene.add(shadowActor(spriteFor(map, shadowGid), vec((object.x + shadowX * stretch) * scale, (object.y - (object.height ?? 0) + shadowY * stretch) * scale), scale * stretch));
+  const shadow = shadowActor(spriteFor(map, shadowGid), vec((object.x + shadowX * stretch) * scale, (object.y - (object.height ?? 0) + shadowY * stretch) * scale), scale * stretch);
 
-  return true;
+  scene.add(shadow);
+
+  return { standing: true, shadow };
 }
 
 /**
@@ -429,12 +459,13 @@ export function placePiece<T extends Actor>(scene: Scene, body: T, piece: TPropP
  *
  * @param placed The placed piece
  * @param visible Whether it shows
+ * @param shadowed Whether its shadow shows, such as not while it's off the ground
  */
-export function showPiece(placed: TPlacedPiece, visible: boolean): void {
+export function showPiece(placed: TPlacedPiece, visible: boolean, shadowed = visible): void {
   placed.body.graphics.isVisible = visible;
 
   if (isDefined(placed.shadow)) {
-    placed.shadow.graphics.isVisible = visible;
+    placed.shadow.graphics.isVisible = shadowed;
   }
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { COMBO_CALLS } from "../src/content/combos";
-import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, shownDamage, smoothDamp, smoothDampVec } from "../src/core/feel";
+import { addTrauma, comboCall, decayTrauma, holdFor, hurtFlash, kickTrauma, shakeOffset, shotTrauma, shownDamage, smoothDamp, smoothDampVec, woundedness, zoomBy } from "../src/core/feel";
 import { length } from "../src/core/vec";
 
 
@@ -113,5 +113,34 @@ describe("springs", () => {
 
     expect(value.x).toBeCloseTo(10, 0);
     expect(value.y).toBeCloseTo(-10, 0);
+  });
+});
+
+describe("wounds on screen", () => {
+  it("flashes harder for heavier hits, never weaker than a flash still fading, and no more than full", () => {
+    expect(hurtFlash(0, 10, 0.35, 0.02)).toBeCloseTo(0.55);
+    expect(hurtFlash(0.8, 5, 0.35, 0.02)).toBe(0.8);
+    expect(hurtFlash(0, 100, 0.35, 0.02)).toBe(1);
+  });
+
+  it("shows nothing while healthy, fully when near death, and eases in between", () => {
+    expect(woundedness(0.8, 0.45, 0.15)).toBe(0);
+    expect(woundedness(0.45, 0.45, 0.15)).toBe(0);
+    expect(woundedness(0.3, 0.45, 0.15)).toBeCloseTo(0.5);
+    expect(woundedness(0.1, 0.45, 0.15)).toBe(1);
+  });
+});
+
+describe("zoom", () => {
+  it("zooms in for a scroll up and out for a scroll down, by the same factor either way", () => {
+    const zoomedIn = zoomBy(1, 100, 0.002, 0.5, 2);
+
+    expect(zoomedIn).toBeGreaterThan(1);
+    expect(zoomBy(zoomedIn, -100, 0.002, 0.5, 2)).toBeCloseTo(1);
+  });
+
+  it("stays within its limits", () => {
+    expect(zoomBy(1, 10000, 0.002, 0.5, 2)).toBe(2);
+    expect(zoomBy(1, -10000, 0.002, 0.5, 2)).toBe(0.5);
   });
 });

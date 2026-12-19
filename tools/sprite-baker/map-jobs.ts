@@ -5,7 +5,7 @@ import type { TEmblem, TPerkEmblem, TPieceBuilder } from "./set-pieces";
 import { SPIN_FRAMES } from "../../src/art/spin";
 import { PERKS } from "../../src/content/perks";
 import { POWER_UP_IDS, POWER_UPS } from "../../src/content/power-ups";
-import { MAX_BOARDS } from "../../src/core/level";
+import { ALONG_WINDOW_LENGTHS, MAX_BOARDS } from "../../src/core/level";
 
 import { WEAPON_MESHES } from "./jobs";
 
@@ -200,7 +200,7 @@ export const PROP_JOBS: readonly TPropJob[] = [
   // Set pieces the game places itself: windows with every count of boards, both ways, weapon
   // stands for each station, and the upgrade bench.
   ...BOARD_COUNTS.map(boards => setPiece(`window-across-${boards}`, windowPiece(2, 1, boards))),
-  ...BOARD_COUNTS.map(boards => setPiece(`window-along-${boards}`, alongWindowPiece(3, 2, boards))),
+  ...Object.entries(ALONG_WINDOW_LENGTHS).flatMap(([size, length]) => BOARD_COUNTS.map(boards => setPiece(`window-along-${size}-${boards}`, alongWindowPiece(length, 2, boards)))),
   // A stand for every weapon, so a map can put a station for any of them.
   ...Object.entries(WEAPON_MESHES).map(([id, mesh]) => setPiece(`rack-${id}`, rackPiece(mesh, 1.15))),
   setPiece("bench", benchPiece()),

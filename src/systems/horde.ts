@@ -13,6 +13,7 @@ import { isDefined } from "@eoussama/core";
 import { Zombie } from "../actors/characters/zombie";
 import { zombieSkin } from "../art/wardrobe";
 import { ZOMBIES } from "../content/zombies";
+import { breakDown } from "../core/breakdown";
 import { keepAway, resolveCircle } from "../core/collision";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
 import { tileAt, tileCenter } from "../core/grid";
@@ -63,6 +64,12 @@ const SIGHT_STEP = 8;
  * How close a zombie's body must come to a window, past touching it, to tear at its boards.
  */
 const TEAR_REACH = 4;
+
+/**
+ * How far past a charging zombie's body a barrel's base middle can be and still be run into: about
+ * half a barrel's width.
+ */
+const RAM_REACH = 10;
 const STALLED = 0.5;
 
 /**
@@ -79,6 +86,10 @@ export interface THordeListeners {
   readonly tear: (window: TWindow, zombie: Zombie) => void;
   /** A zombie took a step */
   readonly step: (zombie: Zombie) => void;
+  /** A zombie broke down under its wounds into another kind, which took its place */
+  readonly broke: (zombie: Zombie, into: TZombieKind) => void;
+  /** A charging zombie ran into a standing explosive barrel */
+  readonly rammed: (barrel: number) => void;
 }
 
 /**
@@ -89,6 +100,8 @@ export interface THordeListeners {
 export class Horde {
   /** Whether hits kill outright, from the instakill power-up */
   instakill = false;
+  /** The round being fought, from 1: later rounds break zombies down more often */
+  round = 1;
   readonly #scene: Scene;
   /** One white-out shared by every zombie flashing from a hit, or nothing without WebGL */
   readonly #flash: TNullable<Material>;
@@ -193,6 +206,27 @@ export class Horde {
   }
 
   /**
+   * Finds a living zombie standing within reach of a point on the ground, by each kind's own
+   * size, such as for something thrown low enough to strike it.
+   *
+   * @param position The point on the ground
+   * @param reach How far beyond each zombie's own size still counts
+   * @param skip Zombies to pass over, such as those already struck
+   * @returns The zombie, or `null`
+   */
+  standingAt(position: TVec, reach: number, skip: (zombie: Zombie) => boolean = () => false): TNullable<Zombie> {
+    let found: TNullable<Zombie> = null;
+
+    this.near(position, reach, (zombie) => {
+      if (!found && zombie.health > 0 && !skip(zombie) && distance(zombie.pos, position) <= ZOMBIES[zombie.kind].radius + reach) {
+        found = zombie;
+      }
+    });
+
+    return found;
+  }
+
+  /**
    * Lists the living zombies whose drawn bodies are within reach of a position, such as for a
    * melee swing.
    *
@@ -220,9 +254,10 @@ export class Horde {
    * @param amount The damage
    * @param travel The way the hit travels, for armor and knockback, or `null` to ignore both
    * @param knockback How hard the hit shoves a zombie of mass 1
+   * @param steady Whether it keeps coming without reeling, such as through a trap's shocks
    * @returns Whether the zombie died
    */
-  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null, knockback = 0): boolean {
+  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null, knockback = 0, steady = false): boolean {
     if (zombie.health <= 0) {
       return false;
     }
@@ -239,9 +274,19 @@ export class Horde {
     this.#on.hit(zombie, before - zombie.health, killed, travel);
 
     if (!killed) {
+      const into = breakDown(zombie.kind, before, zombie.health, zombie.maxHealth, this.round, SETTINGS.zombie.breakdown, Math.random);
+
+      if (isDefined(into)) {
+        this.#breakInto(zombie, into);
+
+        return false;
+      }
+
       zombie.blink = SETTINGS.zombie.hitFlash;
       zombie.graphics.material = this.#flash;
-      this.#reel(zombie, travel, knockback);
+      if (!steady) {
+        this.#reel(zombie, travel, knockback);
+      }
 
       return false;
     }
@@ -333,6 +378,23 @@ export class Horde {
   }
 
   /**
+   * Swaps a zombie for the kind it breaks down into, where it stood and the way it faced, with the
+   * health it had left and the round's pace.
+   *
+   * @param zombie The zombie
+   * @param kind The kind it becomes
+   */
+  #breakInto(zombie: Zombie, kind: TZombieKind): void {
+    const next = this.#pool(kind).acquire();
+
+    next.revive({ x: zombie.pos.x, y: zombie.pos.y }, (zombie.speed / ZOMBIES[zombie.kind].speed) * ZOMBIES[kind].speed, zombie.health);
+    next.walk(zombie.facingTo);
+    this.#pool(zombie.kind).release(zombie);
+    this.#gather();
+    this.#on.broke(zombie, kind);
+  }
+
+  /**
    * Ends a zombie's hit flash once its time is up.
    *
    * @param zombie The zombie
@@ -401,7 +463,8 @@ export class Horde {
   }
 
   /**
-   * Sees the player the way a big zombie does: only along a clear line.
+   * Sees the player the way a big zombie does: only along a line it could run, so never through a
+   * boarded window or a closed door.
    *
    * @param zombie The zombie
    * @param player The player
@@ -416,7 +479,7 @@ export class Horde {
     }
 
     const direction = normalize(gap);
-    const blocked = traceShot(this.#level.grid("bullet"), zombie.pos, direction, span, SIGHT_STEP, () => null).blocked;
+    const blocked = traceShot(this.#level.grid("zombie"), zombie.pos, direction, span, SIGHT_STEP, () => null).blocked;
 
     return blocked ? null : { direction, distance: span };
   }
@@ -465,8 +528,14 @@ export class Horde {
     zombie.pos.setTo(next.x, next.y);
     zombie.rush(direction);
 
-    if (distance(zombie.pos, player.pos) <= radius + SETTINGS.player.radius + 4) {
+    // Running into an explosive barrel sets it off.
+    for (const barrel of this.#level.barrelsWithin(zombie.pos, radius + RAM_REACH)) {
+      this.#on.rammed(barrel);
+    }
+
+    if (distance(zombie.pos, player.pos) <= radius + SETTINGS.player.radius + SETTINGS.powers.chargeGrace) {
       player.hurt(SETTINGS.zombie.damage * damage * SETTINGS.powers.chargeDamage);
+      player.shove(direction, SETTINGS.powers.chargeShove);
       zombie.powers = endCharge(zombie.powers, moves);
     }
     else if (moved < dash * STALLED) {

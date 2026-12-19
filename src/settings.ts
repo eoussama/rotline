@@ -35,6 +35,15 @@ export const SETTINGS = {
     flinchSpeed: 0.35,
     /** Seconds a zombie flashes white when hit */
     hitFlash: 0.06,
+    /**
+     * How zombies break down under wounds: a walker hit under about half its health can burst into
+     * the skeleton runner, a badly hurt runner into the crawler. One roll each, rare in round 1 and
+     * likelier every round, capped well under the odds of simply dying.
+     */
+    breakdown: [
+      { from: "walker", to: "runner", below: 0.55, chance: 0.04, perRound: 0.025, most: 0.3 },
+      { from: "runner", to: "crawler", below: 0.5, chance: 0.04, perRound: 0.025, most: 0.3 },
+    ],
   },
   /** How hits shove zombies */
   knockback: {
@@ -70,6 +79,10 @@ export const SETTINGS = {
     chargeSpeed: 4.5,
     /** Multiplies a zombie's hit when its charge lands */
     chargeDamage: 1.6,
+    /** How much farther than touching a charge still lands, in world units */
+    chargeGrace: 4,
+    /** How hard a landed charge throws the player back, in world units per second */
+    chargeShove: 520,
     slamRadius: 90,
     slamDamage: 45,
   },
@@ -97,6 +110,10 @@ export const SETTINGS = {
     cooldown: 40,
     /** Damage per second to the player standing on it */
     playerDamage: 40,
+    /** Damage per second to zombies on it, in the round's walker health: walkers rarely make it across, brutes do, hurt */
+    zombieDamage: 0.8,
+    /** Seconds between the shocks that deal it */
+    shock: 0.25,
   },
   barrels: {
     radius: 80,
@@ -137,11 +154,19 @@ export const SETTINGS = {
     comboStep: 0.1,
     maxMultiplier: 5,
     roundBonus: 50,
-    pointsPerSecond: 1,
   },
   drops: {
-    coinValue: 10,
-    coinValuePerRound: 2,
+    /**
+     * Coins come in tiers worth 1, 10, 100 and 1000, tinted like the gun tiers from bronze to
+     * rot. Weak zombies only drop 1s and 10s, the 10s growing commoner each round; bloaters and up
+     * can drop 100s, and brutes and the boss 1000s, more often the tougher they are.
+     */
+    coins: [
+      { value: 1, weight: 0.4, perRound: -0.015, minWorth: 0, perWorth: 0 },
+      { value: 10, weight: 0.6, perRound: 0.03, minWorth: 0, perWorth: 0 },
+      { value: 100, weight: 0, perRound: 0, minWorth: 1.5, perWorth: 0.15 },
+      { value: 1000, weight: 0, perRound: 0, minWorth: 4, perWorth: 0.02 },
+    ],
     ammoChance: 0.25,
     /** Seconds before an uncollected pickup disappears */
     life: 20,
@@ -151,6 +176,31 @@ export const SETTINGS = {
     magnetSpeed: 420,
     collectRadius: 14,
   },
+  /** Carrying small props: which can be picked up and what the prompt calls them, how far ahead they're set down, how much they slow the player, and how a throw flies and hits */
+  carry: {
+    props: { barrel: "barrel", cone: "cone", wheels: "tires" },
+    barrel: "explosive barrel",
+    setDown: 22,
+    slow: 0.8,
+    throwSpeed: 300,
+    throwLift: 170,
+    damage: 2,
+    knockback: 320,
+  },
+  /** The dash on Shift: how long it lasts, how much faster than walking, how long from its start nothing can hurt, and the wait before the next */
+  dash: { seconds: 0.3, speed: 3, untouchable: 0.24, cooldown: 1.5 },
+  /** How gory kills and wounds are */
+  gore: {
+    /** Chunks thrown by a kill, at least and at most: heavier hits throw more */
+    gibs: { least: 3, most: 9 },
+    /** The chance a kill knocks the head off, and else a limb */
+    headChance: 0.22,
+    limbChance: 0.2,
+    /** Seconds torn-off pieces lie before fading */
+    linger: 8,
+    /** Zombies hurt below this share of their health drip blood as they walk */
+    bleedingBelow: 0.6,
+  },
   /** How guns aim and kick */
   aim: {
     /** The nearest point the mouse can aim a shot at, from the muzzle, in world units */
@@ -158,12 +208,25 @@ export const SETTINGS = {
     /** How fast recoil settles once firing stops: higher is quicker */
     recoilSettle: 6,
   },
+  /** Full-screen effects over the game */
+  post: {
+    /** Bloom, with High effects only: how bright a pixel must be to glow, how strongly, and how far the glow spreads (each level twice as wide) */
+    bloom: { threshold: 0.86, intensity: 0.8, levels: 4 },
+    /** The red flash at the screen's edges on a wound: the least, how much more per point of damage, and how fast it fades per second */
+    hurt: { base: 0.35, perPoint: 0.02, fade: 2.2 },
+    /** The share of health where the screen starts draining of color and pulsing red, and where it does fully */
+    wounded: { from: 0.45, to: 0.15 },
+  },
   /** How the camera follows the player */
   camera: {
     /** Roughly how many seconds the camera takes to catch up with the player */
     smoothTime: 0.16,
     /** How far ahead the camera looks the way the player aims, in world units */
     aimLead: 40,
+    /** Zooming with Ctrl and the wheel: how much each pixel scrolled zooms, the limits either way, and roughly how many seconds the camera takes to get there */
+    zoom: { perPixel: 0.0015, least: 0.75, most: 1.6, smoothTime: 0.12 },
+    /** How far in phones and tablets start, so the survivor isn't tiny on a small screen */
+    touchZoom: 1.45,
   },
   /** Screen shake, hit-stop, damage numbers and blood */
   feel: {

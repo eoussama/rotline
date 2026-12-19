@@ -25,6 +25,8 @@ export interface TGear {
   readonly melee: TMeleeId;
   /** Whether a melee swing is playing, which shows the melee weapon instead of the gun */
   readonly swinging: boolean;
+  /** Whether something is held overhead, which raises both arms and puts the weapon away */
+  readonly carrying: boolean;
 }
 
 /**
@@ -40,9 +42,21 @@ const GUN_POSE: Readonly<Record<TPose, string>> = {
 };
 
 /**
+ * The body animation for each pose while carrying something overhead.
+ */
+const CARRY_POSE: Readonly<Record<TPose, string>> = {
+  rush: "carryWalk",
+  idle: "carryIdle",
+  move: "carryWalk",
+  attack: "carryIdle",
+  hit: "hit",
+  death: "death",
+};
+
+/**
  * Poses the body plays alone, its weapon dropped out of sight.
  */
-const BODY_ONLY: ReadonlySet<string> = new Set(["hit", "death"]);
+const BODY_ONLY: ReadonlySet<string> = new Set(["hit", "death", "carryIdle", "carryWalk"]);
 
 /**
  * The survivor's skin: the baked body with a baked weapon layer over it, drawn together and
@@ -54,10 +68,12 @@ export class SurvivorSkin implements TCharacterSkin {
   readonly #body: SheetFrames;
   readonly #weapons: Readonly<Record<TGunId | TMeleeId, SheetFrames>>;
   readonly #scale: number;
-  #gear: TGear = { gun: "pistol", tier: 0, melee: "knife", swinging: false };
+  #gear: TGear = { gun: "pistol", tier: 0, melee: "knife", swinging: false, carrying: false };
   #shown = "";
   /** Each gun's barrel tip in each direction, from the feet, found once */
   readonly #muzzles = new Map<string, TVec>();
+  /** The top of the raised hands in each direction while carrying, from the feet, found once */
+  readonly #hands = new Map<number, TVec>();
 
   /**
    * Creates the skin.
@@ -118,6 +134,26 @@ export class SurvivorSkin implements TCharacterSkin {
   }
 
   /**
+   * Finds the top of the hands raised to carry something, facing a way, from the baked pose.
+   *
+   * @param facing The way the survivor faces
+   * @returns The hands' top, in world units from the feet
+   */
+  hands(facing: TVec): TVec {
+    const direction = this.#body.facing(facing);
+    let hands = this.#hands.get(direction);
+
+    if (!isDefined(hands)) {
+      const top = this.#body.crown(CARRY_POSE.idle, direction) ?? { x: 0, y: this.bodyOffset.y * 2 / this.#scale };
+
+      hands = { x: top.x * this.#scale, y: top.y * this.#scale };
+      this.#hands.set(direction, hands);
+    }
+
+    return hands;
+  }
+
+  /**
    * Places the survivor's frames on the actor.
    *
    * @param actor The survivor's actor
@@ -135,8 +171,9 @@ export class SurvivorSkin implements TCharacterSkin {
    * @param facing The way it faces
    */
   show(actor: Actor, pose: TPose, facing: TVec): void {
-    const { gun, tier, melee, swinging } = this.#gear;
-    const animation = swinging && !BODY_ONLY.has(GUN_POSE[pose]) ? MELEE[melee].swing : GUN_POSE[pose];
+    const { gun, tier, melee, swinging, carrying } = this.#gear;
+    const posed = (carrying ? CARRY_POSE : GUN_POSE)[pose];
+    const animation = swinging && !BODY_ONLY.has(posed) ? MELEE[melee].swing : posed;
     const weapon = swinging ? melee : gun;
     const direction = this.#body.facing(facing);
     const key = `${animation}|${weapon}|${swinging ? 0 : tier}|${direction}`;

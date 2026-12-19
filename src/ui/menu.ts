@@ -77,8 +77,8 @@ const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft",
 const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", paused: "Paused", settings: "Settings", over: "You died" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
-  title: "Hold the line. The dead keep coming.",
-  paused: "The horde waits for you.",
+  title: "",
+  paused: "",
   settings: "",
   over: "The line broke.",
 };
@@ -291,6 +291,7 @@ export class Menu {
           { kind: "toggle", label: "Screen shake", key: "screenShake" },
           { kind: "toggle", label: "Damage numbers", key: "damageNumbers" },
           { kind: "toggle", label: "High effects", key: "highEffects" },
+          { kind: "toggle", label: "Show FPS", key: "showFps" },
           { kind: "button", label: "Back", use: () => this.#back() },
         ];
     }

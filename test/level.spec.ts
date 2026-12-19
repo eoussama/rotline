@@ -3,7 +3,7 @@ import type { TTiledMap, TTiledObject } from "../src/core/tiled";
 import { describe, expect, it } from "vitest";
 
 import { isSolid } from "../src/core/grid";
-import { activeSpawns, barrelAt, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, restoreBarrels, standingBases, windowOffer } from "../src/core/level";
+import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, restoreBarrels, standingBases, windowOffer } from "../src/core/level";
 import { createScore } from "../src/core/scoring";
 import { footprintTiles, parseTiledMap, TILED } from "../src/core/tiled";
 
@@ -383,6 +383,14 @@ describe("explosive barrels", () => {
     expect(barrelAt(barrels, state, { x: 112, y: 110 })).toBe(0);
     expect(barrelAt(barrels, state, { x: 112, y: 95 })).toBe(0);
     expect(barrelAt(barrels, state, { x: 100, y: 110 })).toBeNull();
+  });
+
+  it("are found within reach of a blast or a charge, only while standing", () => {
+    const state = createLevelState(level);
+
+    expect(barrelsWithin(barrels, state, { x: 140, y: 111 }, 30)).toEqual([0]);
+    expect(barrelsWithin(barrels, state, { x: 160, y: 111 }, 30)).toEqual([]);
+    expect(barrelsWithin(barrels, explodeBarrel(state, 0), { x: 140, y: 111 }, 30)).toEqual([]);
   });
 
   it("block nothing once blown up, until restored", () => {

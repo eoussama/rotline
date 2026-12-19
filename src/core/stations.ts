@@ -36,7 +36,7 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
 
 /**
  * Why a station can't be used right now.
@@ -57,6 +57,8 @@ export interface TOffer {
   readonly blocked: TNullable<TBlockReason>;
   /** Whether it's used by holding the button, rather than pressing it once */
   readonly hold?: boolean;
+  /** Whether firing throws it, which the prompt shows after the label */
+  readonly throws?: boolean;
 }
 
 /**

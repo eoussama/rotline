@@ -5,19 +5,25 @@ import type { TLabel } from "../actors/sign";
 import type { TLevel } from "../core/level";
 import type { TLoadout } from "../core/loadout";
 import type { TScore } from "../core/scoring";
-import type { TOffer, TPlacedStation } from "../core/stations";
+import type { TOffer, TPlacedStation, TStation } from "../core/stations";
 import type { TBox, TVec } from "../core/vec";
 
 import { isDefined } from "@eoussama/core";
 import { vec } from "excalibur";
 
 import { StationView } from "../actors/station-view";
+import { groundGlow } from "../art/lit-piece";
 import { frontAgainst, pieceTop, placePiece, propPiece } from "../art/tiled-map";
 import { stationOffer } from "../core/stations";
 import { nearestTo } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
+
+/**
+ * The color of the light under each kind of station.
+ */
+const GLOWS: Readonly<Record<TStation["kind"], string>> = { gun: "#ffc75a", melee: "#ff7a4d", bench: "#62c8ff" };
 
 /**
  * The station the player stands at, and what it offers.
@@ -75,6 +81,8 @@ export class Stations {
       const stand = vec(station.stand.x, frontAgainst(piece, station.stand.y, scale));
       const { body, base } = placePiece(scene, new StationView(station.station, stand, pieceTop(piece, stand, scale)), piece, scale);
 
+      // A pool of light under it, like the perk machines': warm for guns, red for blades, cool for the bench.
+      groundGlow(scene, vec(stand.x, stand.y - (piece.depth * scale) / 2), GLOWS[kind], grid.tileSize);
       this.#views.set(station, body);
       this.#bases.push(base);
     }

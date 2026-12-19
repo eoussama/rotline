@@ -32,6 +32,17 @@ const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number;
 };
 
 /**
+ * How large a kind of zombie's baked frames are drawn, for things baked at the same detail, such
+ * as its gore.
+ *
+ * @param kind The kind
+ * @returns The scale
+ */
+export function zombieScale(kind: TZombieKind): number {
+  return SCALE * LOOKS[kind].size;
+}
+
+/**
  * The zombie skins made so far, shared by every zombie of a kind.
  */
 const zombies = new Map<TZombieKind, TCharacterSkin>();
@@ -59,9 +70,9 @@ export function zombieSkin(kind: TZombieKind): TCharacterSkin {
   let skin = zombies.get(kind);
 
   if (!skin) {
-    const { sheet, size, poses } = LOOKS[kind];
+    const { sheet, poses } = LOOKS[kind];
 
-    skin = new BakedSkin(Resources.creatures[sheet], Sheets.creatures[sheet], SCALE * size, poses);
+    skin = new BakedSkin(Resources.creatures[sheet], Sheets.creatures[sheet], zombieScale(kind), poses);
     zombies.set(kind, skin);
   }
 

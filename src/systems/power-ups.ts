@@ -9,6 +9,7 @@ import { Actor, Color, vec } from "excalibur";
 
 import { spinAnimation } from "../art/tiled-map";
 import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
+import { magnetStep } from "../core/drops";
 import { createBuffs, grant, tickBuffs } from "../core/power-ups";
 import { recordOf } from "../core/record";
 import { distance } from "../core/vec";
@@ -184,18 +185,25 @@ export class PowerUps {
   }
 
   /**
-   * Ages drops, picks up those the player reaches, and runs the timers down.
+   * Ages drops, pulls them toward the player like coins once they come close, picks up those the
+   * player reaches, and runs the timers down.
    *
    * @param player Where the player stands
    * @param seconds The frame time
    */
   update(player: TVec, seconds: number): void {
+    const { magnetRadius, magnetSpeed } = SETTINGS.drops;
+
     this.#buffs = tickBuffs(this.#buffs, seconds);
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
       pickup.bob(LIFE - pickup.life);
 
-      if (distance(pickup.pos, player) <= REACH) {
+      const position = magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds);
+
+      pickup.pos.setTo(position.x, position.y);
+
+      if (distance(position, player) <= REACH) {
         this.#onCollect(pickup.power);
 
         return false;

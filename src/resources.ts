@@ -1,4 +1,5 @@
 import type { Loadable } from "excalibur";
+import type { TGoreSheet } from "./art/gore";
 import type { TSheetData } from "./art/sheet";
 
 import type { TGunId, TMeleeId } from "./content/weapons";
@@ -7,6 +8,8 @@ import { invariant } from "@eoussama/core";
 import { TiledResource } from "@excaliburjs/plugin-tiled";
 import { ImageSource, Loader } from "excalibur";
 
+import goreSheet from "../assets/baked/gore.json";
+import goreUrl from "../assets/baked/gore.png";
 import survivorBodySheet from "../assets/baked/survivor-body.json";
 import survivorBodyUrl from "../assets/baked/survivor-body.webp";
 import { DISPLAY_FAMILY } from "./art/plaque";
@@ -119,6 +122,8 @@ export const Resources = {
   creatures: perCreature(name => new ImageSource(baked(creatureImages, `${name}.webp`))),
   weaponLayers: perWeapon(id => new ImageSource(baked(layerImages, `weapon-${id}.webp`))),
   icons: perWeapon(id => new ImageSource(IconUrls[id])),
+  /** Heads, limbs, flesh and bone torn off zombies, cut from their models and baked */
+  gore: new ImageSource(goreUrl),
   /** Pools of blood, baked with the map's props, for the ground under fallen zombies */
   blood: [1, 2].map(index => new ImageSource(`${import.meta.env.BASE_URL}maps/art/props/blood-${index}.png`)),
   /** Effects: melee swipes, muzzle flashes, smoke, blast marks and glints */
@@ -138,6 +143,7 @@ export const Resources = {
  */
 export const Sheets = {
   survivorBody: survivorBodySheet as TSheetData,
+  gore: goreSheet as TGoreSheet,
   creatures: perCreature(name => baked(creatureSheets, `${name}.json`)),
   weaponLayers: perWeapon(id => baked(layerSheets, `weapon-${id}.json`)),
 } as const;
@@ -183,6 +189,7 @@ export function createLoader(): Loader {
     ...Object.values(Resources.weaponLayers),
     ...Object.values(Resources.icons),
     ...Resources.blood,
+    Resources.gore,
     Resources.fx.slash,
     Resources.fx.thrust,
     Resources.fx.flare,

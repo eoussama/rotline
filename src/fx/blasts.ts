@@ -13,6 +13,11 @@ import { fxTextures } from "./textures";
 const RING_DEPTH = 8.75;
 
 /**
+ * Splashes spread across the ground, under everyone standing in them.
+ */
+const SPLASH_DEPTH = -0.36;
+
+/**
  * A short burst of light, such as under an explosion.
  */
 interface TLight {
@@ -29,6 +34,7 @@ interface TLight {
  */
 export class Blasts {
   readonly #rings: ShaderBursts;
+  readonly #splashes: ShaderBursts;
   readonly #lights: TLight[] = [];
 
   /**
@@ -38,6 +44,7 @@ export class Blasts {
    */
   constructor(scene: Scene) {
     this.#rings = new ShaderBursts(scene, "shockwave", RING_DEPTH);
+    this.#splashes = new ShaderBursts(scene, "shockwave", SPLASH_DEPTH);
   }
 
   /**
@@ -50,6 +57,18 @@ export class Blasts {
    */
   ring(position: TVec, radius: number, tone: Color, seconds = 0.45): void {
     this.#rings.play(position, radius, 0, seconds, { u_tone: tone });
+  }
+
+  /**
+   * Spreads a ring across the ground, under everyone, such as a bloater's acid splashing out.
+   *
+   * @param position Where it starts
+   * @param radius How far it spreads
+   * @param tone Its color
+   * @param seconds How long it takes
+   */
+  splash(position: TVec, radius: number, tone: Color, seconds = 0.45): void {
+    this.#splashes.play(position, radius, 0, seconds, { u_tone: tone });
   }
 
   /**
@@ -71,6 +90,7 @@ export class Blasts {
    */
   update(seconds: number): void {
     this.#rings.update(seconds);
+    this.#splashes.update(seconds);
 
     let kept = 0;
 
@@ -105,6 +125,7 @@ export class Blasts {
    */
   reset(): void {
     this.#rings.reset();
+    this.#splashes.reset();
     this.#lights.length = 0;
   }
 }

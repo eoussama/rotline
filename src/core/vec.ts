@@ -32,6 +32,52 @@ export function inBox(point: TVec, box: TBox): boolean {
 }
 
 /**
+ * Moves a box by an offset.
+ *
+ * @param box The box
+ * @param by How far to move it
+ * @returns The moved box
+ */
+export function moveBox(box: TBox, by: TVec): TBox {
+  return { left: box.left + by.x, top: box.top + by.y, right: box.right + by.x, bottom: box.bottom + by.y };
+}
+
+/**
+ * Checks whether two boxes overlap, edges touching not counting.
+ *
+ * @param a One box
+ * @param b The other
+ * @returns Whether they overlap
+ */
+export function boxesOverlap(a: TBox, b: TBox): boolean {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+/**
+ * Checks whether a circle touches a box.
+ *
+ * @param center The circle's middle
+ * @param radius Its radius
+ * @param box The box
+ * @returns Whether they touch
+ */
+export function circleTouchesBox(center: TVec, radius: number, box: TBox): boolean {
+  const nearest = { x: Math.max(box.left, Math.min(center.x, box.right)), y: Math.max(box.top, Math.min(center.y, box.bottom)) };
+
+  return distance(center, nearest) < radius;
+}
+
+/**
+ * The middle of a box.
+ *
+ * @param box The box
+ * @returns Its middle
+ */
+export function boxMiddle(box: TBox): TVec {
+  return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+}
+
+/**
  * The zero vector.
  */
 export const ZERO: TVec = { x: 0, y: 0 };

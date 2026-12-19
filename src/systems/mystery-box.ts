@@ -17,7 +17,7 @@ import { isDefined } from "@eoussama/core";
 import { Actor, vec } from "excalibur";
 import { Sign } from "../actors/sign";
 import { placeLit } from "../art/lit-piece";
-import { propPiece, propSprite, showPiece } from "../art/tiled-map";
+import { propPiece, showPiece } from "../art/tiled-map";
 import { BOX_PRICE, boxOffer, nextSpot, prizeName, rollPrize, usesBeforeMoving } from "../core/box";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
@@ -65,14 +65,14 @@ export interface TBoxInReach {
 
 /**
  * The mystery box: it stands on one of the level's box spots, spins for a random prize when paid,
- * offers the prize for a while, and after a few uses moves to another spot. Empty spots show a
- * broken pallet.
+ * offers the prize for a while, and after a few uses moves to another spot. Empty spots show
+ * nothing.
  */
 export class MysteryBox {
   readonly #level: TLevel;
   readonly #random: TRandom;
-  /** Each spot's chest and glow, shown while the box stands there, and the pallet shown otherwise */
-  readonly #spots: readonly (TLitPiece & { readonly pallet: Actor; readonly reach: TVec })[];
+  /** Each spot's chest and glow, shown while the box stands there */
+  readonly #spots: readonly (TLitPiece & { readonly reach: TVec })[];
   readonly #sign: Sign;
 
   /**
@@ -97,25 +97,17 @@ export class MysteryBox {
    *
    * @param scene The scene
    * @param level The level
-   * @param map The loaded map, whose props tileset has the chests and pallet
+   * @param map The loaded map, whose props tileset has the chest
    * @param random The random generator
    */
   constructor(scene: Scene, level: TLevel, map: TiledResource, random: TRandom) {
-    const mapScale = level.grid.tileSize / map.map.tilewidth;
-    const pallet = propSprite(map, "pallet-broken");
-
     this.#level = level;
     this.#random = random;
     this.#spots = level.boxes.map((tile) => {
       // As large as its tile allows.
       const placed = placeLit(scene, level, tile, propPiece(map, "chest-special"), BOX_COLOR);
-      const empty = new Actor({ pos: placed.body.pos.clone(), anchor: vec(0.5, 1), z: placed.body.z });
 
-      empty.graphics.use(pallet.clone());
-      empty.scale = vec(mapScale * 1.5, mapScale * 1.5);
-      scene.add(empty);
-
-      return { ...placed, pallet: empty, reach: reachPoint(level.grid, tile, placed.body.pos.x) };
+      return { ...placed, reach: reachPoint(level.grid, tile, placed.body.pos.x) };
     });
 
     this.#sign = new Sign();
@@ -275,7 +267,6 @@ export class MysteryBox {
     this.#spots.forEach((spot, index) => {
       showPiece(spot, index === here);
       spot.glow.graphics.isVisible = index === here;
-      spot.pallet.graphics.isVisible = index !== here;
     });
 
     const spot = this.#spots[here];

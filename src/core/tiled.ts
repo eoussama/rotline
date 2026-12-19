@@ -115,6 +115,12 @@ const GID_MASK = 0x1FFFFFFF;
 const SOLID_COVER = 0.3;
 
 /**
+ * How much of a tile, across and down, a prop's base must cover to fill it: a tile covered less is
+ * solid for zombies and bullets, but the player walks into it up to the base's edge.
+ */
+const FULL_COVER = 0.5;
+
+/**
  * Checks whether a prop's base is smaller than a tile both ways, such as a traffic cone's, so it
  * blocks with its own base instead of a whole tile.
  *
@@ -313,6 +319,10 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
   // The ground tall props hide behind them, and props smaller than a tile, which block with their own base.
   const covers: TBox[] = [];
   const blockers: TBlocker[] = [];
+  // Bigger props' bases, and the tiles they fill or only partly cover.
+  const bases: TBox[] = [];
+  const filled = new Set(solid.flatMap((wall, index) => (wall ? [index] : [])));
+  const partly = new Set<number>();
 
   // Solid props are walls wherever their base stands; small ones block just their base.
   for (const object of map.layers.find(candidate => candidate.name === TILED.props)?.objects ?? []) {
@@ -323,7 +333,7 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
       // Struck where it's drawn, over the base's width.
       const body = { ...base, top: imageOf(map, object).top };
 
-      blockers.push({ box: inWorld(base, tileSize), body: inWorld(body, tileSize), low: properties.get("low") === true });
+      blockers.push({ id: object.id, prop: String(properties.get("prop") ?? ""), box: inWorld(base, tileSize), body: inWorld(body, tileSize), low: properties.get("low") === true });
 
       continue;
     }
@@ -332,9 +342,17 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
       covers.push(inWorld({ ...imageOf(map, object), bottom: base.top }, tileSize));
     }
 
+    if (base) {
+      bases.push(inWorld(base, tileSize));
+    }
+
     for (const tile of base ? footprintTiles(base) : []) {
-      if (tile.x >= 0 && tile.y >= 0 && tile.x < map.width && tile.y < map.height) {
+      if (tile.x >= 0 && tile.y >= 0 && tile.x < map.width && tile.y < map.height && base) {
         const index = tile.y * map.width + tile.x;
+        const across = Math.min(base.right, tile.x + 1) - Math.max(base.left, tile.x);
+        const down = Math.min(base.bottom, tile.y + 1) - Math.max(base.top, tile.y);
+
+        (across >= FULL_COVER && down >= FULL_COVER ? filled : partly).add(index);
 
         if (properties.get("low") !== true) {
           low.delete(index);
@@ -344,7 +362,7 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
         }
 
         solid[index] = true;
-        wallFront[index] = Math.max(wallFront[index] ?? 0, base?.bottom ?? 0);
+        wallFront[index] = Math.max(wallFront[index] ?? 0, base.bottom);
       }
     }
   }
@@ -407,6 +425,8 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
     low,
     covers,
     blockers,
+    bases,
+    margins: new Set([...partly].filter(index => !filled.has(index))),
     playerSpawn,
     enemySpawns,
     stations,

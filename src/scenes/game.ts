@@ -4,7 +4,7 @@ import type { Zombie } from "../actors/characters/zombie";
 import type { TLabel } from "../actors/sign";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TUpgradeId } from "../content/weapons";
+import type { TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
@@ -13,9 +13,10 @@ import type { TRoundState } from "../core/rounds";
 import type { TScore } from "../core/scoring";
 import type { TStation } from "../core/stations";
 import type { TTiledMap } from "../core/tiled";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBarricadeInReach } from "../systems/barricades";
+import type { TCarryInReach } from "../systems/carrying";
 import type { TBoxInReach } from "../systems/mystery-box";
 import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
@@ -31,15 +32,17 @@ import { showTiledMap, tilesetsOf } from "../art/tiled-map";
 import { createSurvivorSkin } from "../art/wardrobe";
 import { PERK_EFFECTS, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
-import { GUNS, UPGRADES } from "../content/weapons";
+import { GUNS, MELEE, UPGRADES } from "../content/weapons";
 import { ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
 import { rollDrops } from "../core/drops";
+import { smoothDamp, zoomBy } from "../core/feel";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
 import { refillAll, tierOf } from "../core/loadout";
+import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
 import { perkLoadout } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
@@ -52,6 +55,7 @@ import { parseTiledMap } from "../core/tiled";
 import { distance, length, normalize, sub, ZERO } from "../core/vec";
 import { DEBUG } from "../debug";
 import { CameraRig } from "../fx/camera-rig";
+import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
 import { SeeThrough } from "../fx/see-through";
 import { PlayerInput } from "../input/player-input";
@@ -62,6 +66,7 @@ import { Arsenal } from "../systems/arsenal";
 import { Barrels } from "../systems/barrels";
 import { Barricades } from "../systems/barricades";
 import { Bullets } from "../systems/bullets";
+import { Carrying } from "../systems/carrying";
 import { Effects } from "../systems/effects";
 import { Feedback } from "../systems/feedback";
 import { Horde } from "../systems/horde";
@@ -84,6 +89,11 @@ import { Menu } from "../ui/menu";
  * paused or over.
  */
 type TPhase = "title" | "playing" | "picking" | "paused" | "over";
+
+/**
+ * A screen driven by touch, such as a phone or tablet.
+ */
+const TOUCH_SCREEN = "(pointer: coarse)";
 
 /**
  * The longest frame simulated at once, so a stall (such as a background tab) cannot teleport anything.
@@ -121,6 +131,12 @@ const ENDLESS_BATCH_DIVISOR = 20;
 const ENDLESS_ROUND = 9;
 
 /**
+ * How much past a swing's reach an explosive barrel's middle can be and still be caught: about
+ * half a barrel, since the swing only needs to touch it.
+ */
+const BARREL_REACH = 10;
+
+/**
  * Names a round for the countdown before it.
  *
  * @param round The round number
@@ -141,7 +157,8 @@ type TInReach
     | TBarricadeInReach
     | ({ readonly kind: "perk" } & TPerkInReach)
     | ({ readonly kind: "box" } & TBoxInReach)
-    | ({ readonly kind: "trap" } & TTrapInReach);
+    | ({ readonly kind: "trap" } & TTrapInReach)
+    | ({ readonly kind: "carry" } & TCarryInReach);
 
 /**
  * Everything one run tracks, from the first round to death. Restarting replaces it whole.
@@ -205,6 +222,7 @@ export class GameScene extends Scene {
   #box!: MysteryBox;
   #traps!: Traps;
   #barrels!: Barrels;
+  #carrying!: Carrying;
   #powerUps!: PowerUps;
   #effects!: Effects;
   #feedback!: Feedback;
@@ -212,9 +230,13 @@ export class GameScene extends Scene {
   /** Every label in the world, shown only near the player */
   #labels: readonly TLabel[] = [];
   #highlight!: Highlight;
+  /** The dash's look on the survivor */
+  #chroma!: ChromaSplit;
   #seeThrough!: SeeThrough;
   #crosshair!: Crosshair;
   readonly #rig = new CameraRig();
+  /** The player's own zoom, from Ctrl and the wheel: where it's heading, where it is, how fast it moves, and the farthest out that still fits the map */
+  readonly #zoom = { target: 1, current: 1, velocity: 0, least: 1 };
   #input!: PlayerInput;
   #hud!: Hud;
   #menu!: Menu;
@@ -223,7 +245,11 @@ export class GameScene extends Scene {
   #lastFrame = performance.now();
   #run: TRun = createRun();
   #inReach: TNullable<TInReach> = null;
+  /** Whether the trigger was held through a throw or a pick-up, so it waits for its release before firing or throwing */
+  #triggerSpent = false;
   #fps = 60;
+  /** Whether the frame rate shows, as the settings ask */
+  #showFps = false;
   /** Presses from the HUD's buttons, collected until the next frame */
   readonly #hudPressed = new Set<TAction>();
   /** An upgrade clicked or tapped in the picker, until the next frame */
@@ -262,10 +288,18 @@ export class GameScene extends Scene {
 
     const { grid, playerSpawn } = this.#level.data;
 
-    this.#seeThrough = new SeeThrough(showTiledMap(this, Maps.town, SETTINGS.tileSize));
+    const shown = showTiledMap(this, Maps.town, SETTINGS.tileSize);
+
+    // Small touch screens start closer in, so the survivor reads at a glance.
+    if (window.matchMedia(TOUCH_SCREEN).matches) {
+      this.#zoom.target = SETTINGS.camera.touchZoom;
+      this.#zoom.current = SETTINGS.camera.touchZoom;
+    }
     this.#barricades = new Barricades(this, this.#level, Maps.town);
     this.#stations = new Stations(this, this.#level.data, Maps.town);
     const preferences = loadPreferences();
+
+    this.#showFps = preferences.showFps;
 
     // Feedback rolls its own dice, so sounds and blood don't shift the run's rolls.
     this.#feedback = new Feedback(engine, this, Math.random, preferences, () => this.#bullets.flying);
@@ -279,6 +313,8 @@ export class GameScene extends Scene {
       slam: position => this.#onSlam(position),
       tear: (window, zombie) => this.#feedback.tearBoard(this.#middle(window.tiles), Math.atan2(zombie.facingTo.y, zombie.facingTo.x)),
       step: zombie => this.#feedback.zombieStep(zombie),
+      broke: (zombie, into) => this.#feedback.burst(zombie, into === "crawler"),
+      rammed: barrel => this.#detonate(barrel),
     });
     this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level, {
@@ -290,6 +326,15 @@ export class GameScene extends Scene {
     this.#box = new MysteryBox(this, this.#level.data, Maps.town, this.#random);
     this.#traps = new Traps(this, this.#level.data, Maps.town);
     this.#barrels = new Barrels(this, this.#level, Maps.town);
+    this.#carrying = new Carrying(this.#level, shown.props, this.#barrels.pieces, this.#horde, {
+      blast: center => this.#blowUp(center),
+      land: () => this.#feedback.sound("board"),
+    });
+
+    // Props the player can carry move, so they're left out of fading: small enough to hide no one.
+    const carried = new Set(this.#carrying.bodies);
+
+    this.#seeThrough = new SeeThrough(shown.standing.filter(prop => !carried.has(prop)));
     this.#powerUps = new PowerUps(this, Maps.town, id => this.#onPowerUp(id));
     this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
       shot: (gun, muzzle, angle, damage, pellets) => {
@@ -299,12 +344,16 @@ export class GameScene extends Scene {
       dry: () => this.#feedback.sound("dryFire"),
       reload: gun => this.#feedback.reload(gun),
       reloadEnd: () => this.#feedback.reloadEnd(),
-      swing: (melee, origin, angle) => this.#feedback.swing(melee, origin, angle),
+      swing: (melee, origin, angle) => {
+        this.#feedback.swing(melee, origin, angle);
+        this.#swingAtBarrels(melee, origin, angle);
+      },
       strike: () => this.#feedback.strike(),
     });
     this.#pickups = new Pickups(this, Maps.town, (kind, amount) => this.#onCollect(kind, amount));
     this.#labels = [...this.#stations.labels, ...this.#perks.labels, ...this.#box.labels, ...this.#traps.labels];
     this.#highlight = new Highlight(this);
+    this.#chroma = new ChromaSplit(this);
     this.#crosshair = new Crosshair(container);
     this.#hud = new Hud(
       container,
@@ -363,6 +412,7 @@ export class GameScene extends Scene {
    */
   #applyPreferences(preferences: TPreferences): void {
     this.#feedback.usePreferences(preferences);
+    this.#showFps = preferences.showFps;
     this.#input.assist = preferences.aimAssist;
     savePreferences(preferences);
   }
@@ -382,8 +432,12 @@ export class GameScene extends Scene {
     // screen resolution: the engine's draw size already divides by the zoom, so using it would make
     // the zoom flip between two values on alternate frames.
     const screen = engine.screen.resolution;
+    const base = Math.min(screen.width / SETTINGS.resolution.width, screen.height / SETTINGS.resolution.height);
+    const { grid } = this.#level.data;
 
-    this.camera.zoom = Math.min(screen.width / SETTINGS.resolution.width, screen.height / SETTINGS.resolution.height) * this.#feedback.zoom;
+    // Zoomed out no farther than the map fills the screen, so its edge never shows.
+    this.#zoom.least = Math.max(SETTINGS.camera.zoom.least, screen.width / (base * grid.width * grid.tileSize), screen.height / (base * grid.height * grid.tileSize));
+    this.camera.zoom = base * this.#zoom.current * this.#feedback.zoom;
 
     const now = performance.now();
     const real = Math.min((now - this.#lastFrame) / 1000, MAX_FRAME_SECONDS);
@@ -394,6 +448,8 @@ export class GameScene extends Scene {
     // Aim is measured from the body, and aim assist pulls toward bodies, not feet.
     const input = this.#input.read(this.#player.bodyCenter, this.#horde.zombies.map(zombie => zombie.bodyCenter));
     const pressed = new Set([...input.pressed, ...this.#hudPressed]);
+
+    this.#zoomBy(input.zoom, real);
     const pick = this.#hudPick ?? input.pick;
 
     this.#hudPressed.clear();
@@ -438,8 +494,9 @@ export class GameScene extends Scene {
         break;
     }
 
-    this.#feedback.update(real, seconds, musicMood(this.#fighting), this.#horde.zombies.length, this.#player.pos);
+    this.#feedback.update(real, seconds, musicMood(this.#fighting), this.#horde.zombies.length, this.#player.pos, this.#player.health.current / this.#player.health.max);
     this.#seeThrough.update(this.#player, real);
+    this.#chroma.show(this.#player, this.#player.dashing.left, this.#player.dashing.direction);
     this.#updateTimescale(engine);
     this.#updateHud(input.device);
     this.#updateCrosshair(input, real);
@@ -484,7 +541,18 @@ export class GameScene extends Scene {
     const before = { x: this.#player.pos.x, y: this.#player.pos.y };
 
     this.#run.seconds += seconds;
-    this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds, [...this.#level.blockers, ...this.#stations.blockers, ...this.#perks.blockers, ...this.#box.blockers, ...this.#traps.blockers]);
+
+    // A dash goes the way the player moves, or, standing still, the way they aim.
+    if (pressed.has("dash") && !this.#player.dead && !this.#carrying.carrying) {
+      const way = length(input.move) > 0 ? input.move : this.#run.aim;
+
+      if (this.#player.dash(way)) {
+        this.#feedback.dash(this.#player.pos, Math.atan2(way.y, way.x));
+      }
+    }
+
+    this.#player.carry(this.#carrying.carrying);
+    this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds, [...this.#level.playerBlockers, ...this.#fixtures]);
 
     if (!this.#player.dead) {
       this.#feedback.walk(before, this.#player.pos);
@@ -501,25 +569,42 @@ export class GameScene extends Scene {
 
     const alive = !this.#player.dead;
 
-    // The dead don't fight.
+    // A fresh pull of the trigger throws what the player carries, and the gun then waits for its
+    // release; the dead let it fall.
+    if (this.#carrying.carrying && !alive) {
+      this.#carrying.drop(this.#player.pos);
+    }
+    else if (this.#carrying.carrying && input.fire && !this.#triggerSpent) {
+      this.#carrying.throw(this.#player.pos, this.#run.aim);
+      this.#feedback.sound("swing");
+      this.#triggerSpent = true;
+    }
+
+    this.#triggerSpent &&= input.fire;
+
+    // The dead don't fight, and full hands can't.
+    const armed = alive && !this.#carrying.carrying;
+
     this.#arsenal.update(this.#player, this.#run.aim, {
-      trigger: input.fire && alive,
+      trigger: input.fire && armed && !this.#triggerSpent,
       target: input.target,
       reload: pressed.has("reload") && alive,
       swap: pressed.has("swap") && alive,
-      melee: (pressed.has("melee") || input.meleeHeld) && alive,
+      melee: (pressed.has("melee") || input.meleeHeld) && armed,
     }, seconds);
+    this.#carrying.update(this.#player.pos, this.#player.hands, this.#player.z, seconds, this.#fixtures);
     this.#spawn(seconds);
     this.#horde.update(this.#player, seconds);
     this.#effects.update(this.#horde.zombies, this.#player, seconds);
-    this.#traps.update(this.#horde, this.#player, seconds);
+    this.#traps.update(this.#horde, this.#player, seconds, kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth));
     this.#box.update(seconds);
     this.#powerUps.update(this.#player.pos, seconds);
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
+    this.#horde.round = this.#roundNumber;
     this.#barrels.update();
     this.#bullets.update(this.#horde, seconds);
     this.#pickups.update(this.#player.pos, seconds);
-    this.#run.score = tickScore(this.#run.score, seconds, SETTINGS.scoring);
+    this.#run.score = tickScore(this.#run.score, seconds);
     this.#interact(engine, pressed.has("interact") && alive, input.using && alive, seconds);
     this.#barricades.update();
 
@@ -531,6 +616,16 @@ export class GameScene extends Scene {
         this.#setPhase(engine, "over");
       }
     }
+  }
+
+  /**
+   * The ground the stands, machines, the box and traps take up, which blocks the player and
+   * where nothing can be set down.
+   *
+   * @returns Their bases
+   */
+  get #fixtures(): TBox[] {
+    return [...this.#stations.blockers, ...this.#perks.blockers, ...this.#box.blockers, ...this.#traps.blockers];
   }
 
   /**
@@ -547,21 +642,37 @@ export class GameScene extends Scene {
     const feet = this.#player.pos;
     const range = SETTINGS.stations.range;
     const station = this.#stations.update(this.#arsenal.loadout, score, feet);
+
+    // Full hands can only set down what they carry.
+    if (this.#carrying.carrying) {
+      this.#inReach = null;
+      this.#run.rebuilding = 0;
+      this.#highlight.show(null, true, seconds);
+
+      if (pressed && !this.#carrying.setDown(feet, this.#run.aim, this.#fixtures)) {
+        this.#refuse();
+      }
+
+      return;
+    }
+
     const perk = this.#perks.nearest(feet, score, range);
     const box = this.#box.nearest(feet, score, range);
     const trap = this.#traps.nearest(feet, score, range);
+    const carry = this.#carrying.nearest(feet, range);
     const candidates: TInReach[] = [
       ...(station ? [{ kind: "station" as const, ...station }] : []),
       ...(perk ? [{ kind: "perk" as const, ...perk }] : []),
       ...(box ? [{ kind: "box" as const, ...box }] : []),
       ...(trap ? [{ kind: "trap" as const, ...trap }] : []),
+      ...(carry ? [{ kind: "carry" as const, ...carry }] : []),
       ...[this.#barricades.nearest(feet, score, range, window => this.#occupied(window))].filter(isDefined),
     ];
     // The closest thing in reach is the one the prompt offers.
     const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
 
     this.#inReach = inReach;
-    this.#highlight.show(inReach?.view ?? null, !isDefined(inReach?.offer.blocked));
+    this.#highlight.show(inReach?.view ?? null, !isDefined(inReach?.offer.blocked), seconds);
 
     if (inReach?.kind === "window" && held && !isDefined(inReach.offer.blocked)) {
       this.#run.rebuilding += seconds;
@@ -588,14 +699,23 @@ export class GameScene extends Scene {
       return;
     }
 
+    if (inReach.kind === "carry") {
+      this.#carrying.pickUp(inReach.item);
+      this.#feedback.sound("board");
+      // A trigger already held when it's lifted doesn't throw it.
+      this.#triggerSpent = true;
+
+      return;
+    }
+
     if (isDefined(inReach.offer.blocked)) {
-      this.#feedback.sound("denied");
+      this.#refuse();
 
       return;
     }
 
     this.#run.score = spend(this.#run.score, inReach.offer.price);
-    this.#feedback.sound("buy");
+    this.#paid();
 
     switch (inReach.kind) {
       case "door":
@@ -703,10 +823,63 @@ export class GameScene extends Scene {
       return;
     }
 
+    this.#detonate(barrel);
+  }
+
+  /**
+   * Sets off an explosive barrel where it stands.
+   *
+   * @param barrel The barrel's index
+   */
+  #detonate(barrel: number): void {
     const center = this.#barrels.center(barrel);
-    const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
 
     this.#level.explode(barrel);
+    this.#blowUp(center);
+  }
+
+  /**
+   * Sets off the explosive barrels a melee swing catches in its reach and arc.
+   *
+   * @param melee The weapon
+   * @param origin Where the swing starts
+   * @param angle The way it swings, in radians
+   */
+  #swingAtBarrels(melee: TMeleeId, origin: TVec, angle: number): void {
+    const { reach, arc } = MELEE[melee];
+    const aim = { x: Math.cos(angle), y: Math.sin(angle) };
+
+    for (const barrel of this.#level.barrelsWithin(origin, reach + BARREL_REACH)) {
+      if (this.#level.state.barrels.has(barrel) && inSwing(origin, aim, this.#barrels.center(barrel), reach + BARREL_REACH, arc)) {
+        this.#detonate(barrel);
+      }
+    }
+  }
+
+  /**
+   * Sets off every standing explosive barrel a blast reaches.
+   *
+   * @param center Where the blast is
+   * @param radius How far it reaches
+   */
+  #setOffBarrels(center: TVec, radius: number): void {
+    for (const barrel of this.#level.barrelsWithin(center, radius)) {
+      // A barrel an earlier one in the chain already set off is gone by now.
+      if (this.#level.state.barrels.has(barrel)) {
+        this.#detonate(barrel);
+      }
+    }
+  }
+
+  /**
+   * Blows up an explosive barrel: it hurts the player, throws back and hurts every zombie in
+   * reach, less the farther they stand, and sets off the barrels it reaches.
+   *
+   * @param center Where it blows up
+   */
+  #blowUp(center: TVec): void {
+    const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
+
     this.#feedback.explode("barrel", center, radius);
     this.#hurtByBlast(center, radius, playerDamage);
 
@@ -716,6 +889,9 @@ export class GameScene extends Scene {
 
       this.#horde.hit(zombie, blastDamage(reach, radius, zombieDamage), length(away) > 0 ? normalize(away) : null, blastDamage(reach, radius, SETTINGS.knockback.blast));
     }
+
+    // Barrels in reach go up with it.
+    this.#setOffBarrels(center, radius);
   }
 
   /**
@@ -753,6 +929,22 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Something was bought: the till rings and the prompt pops gold.
+   */
+  #paid(): void {
+    this.#feedback.sound("buy");
+    this.#hud.react("success");
+  }
+
+  /**
+   * Something couldn't be used: a buzz, and the prompt shakes red.
+   */
+  #refuse(): void {
+    this.#feedback.sound("denied");
+    this.#hud.react("fail");
+  }
+
+  /**
    * Uses a station: buys or refills a weapon, or pays the bench and opens the upgrade picker.
    *
    * @param engine The engine object
@@ -762,14 +954,14 @@ export class GameScene extends Scene {
     const used = useStation(station, this.#arsenal.loadout, this.#run.score);
 
     if (!isDefined(used)) {
-      this.#feedback.sound("denied");
+      this.#refuse();
 
       return;
     }
 
     this.#arsenal.loadout = used.loadout;
     this.#run.score = spend(this.#run.score, used.price);
-    this.#feedback.sound("buy");
+    this.#paid();
 
     if (used.pick) {
       this.#run.choices = this.#arsenal.rollUpgrades();
@@ -879,7 +1071,7 @@ export class GameScene extends Scene {
       this.#powerUps.drop(power, { x: position.x + 8, y: position.y });
     }
 
-    this.#pickups.drop(rollDrops(this.#roundNumber, SETTINGS.drops, isLow(this.#arsenal.gun.ammo), this.#random), position);
+    this.#pickups.drop(rollDrops(this.#roundNumber, ZOMBIES[zombie.kind].points, SETTINGS.drops, isLow(this.#arsenal.gun.ammo), this.#random), position);
 
     if (zombie.kind === "bloater") {
       const { blastRadius, blastDamage: damage } = SETTINGS.bloater;
@@ -887,6 +1079,7 @@ export class GameScene extends Scene {
       this.#feedback.explode("bloater", position, blastRadius);
       this.#effects.spill(position);
       this.#hurtByBlast(position, blastRadius, damage);
+      this.#setOffBarrels(position, blastRadius);
     }
   }
 
@@ -1007,6 +1200,24 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Zooms the camera by Ctrl and wheel scrolling, easing there.
+   *
+   * @param scrolled How far was scrolled toward zooming in, in pixels
+   * @param real The real time passed
+   */
+  #zoomBy(scrolled: number, real: number): void {
+    const { perPixel, most, smoothTime } = SETTINGS.camera.zoom;
+    const zoom = this.#zoom;
+
+    zoom.target = zoomBy(zoom.target, scrolled, perPixel, zoom.least, most);
+
+    const eased = smoothDamp(zoom.current, zoom.target, zoom.velocity, smoothTime, real);
+
+    zoom.current = eased.value;
+    zoom.velocity = eased.velocity;
+  }
+
+  /**
    * Shows the crosshair at the mouse while playing with one, its gap as wide as shots can stray
    * at the mouse's distance from the player.
    *
@@ -1062,7 +1273,7 @@ export class GameScene extends Scene {
         other: loadout.guns.find((_, index) => index !== loadout.active)?.id ?? null,
         melee: loadout.melee,
       },
-      prompt: playing ? (this.#inReach?.offer ?? null) : null,
+      prompt: playing ? (this.#carrying.heldOffer ?? this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       call: playing ? this.#feedback.call : null,
       boss: this.#bossBar(),
@@ -1071,7 +1282,9 @@ export class GameScene extends Scene {
         .filter(id => this.#powerUps.buffs[id] > 0)
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
       alive: this.#horde.zombies.length,
-      fps: this.#fps,
+      kills: this.#run.score.kills,
+      cooldowns: [this.#player.dashReadiness],
+      fps: this.#showFps ? this.#fps : null,
       device,
       hint: this.#run.seconds < HINT_SECONDS,
     });
@@ -1115,6 +1328,7 @@ export class GameScene extends Scene {
     const { grid, playerSpawn } = this.#level.data;
 
     this.#level.reset();
+    this.#carrying.reset();
     this.#barricades.update();
     this.#horde.reset();
     this.#bullets.reset();

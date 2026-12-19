@@ -6,10 +6,12 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { resolveCircle } from "../src/core/collision";
 import { isSolid } from "../src/core/grid";
 import { activeSpawns, backingMiddle, columnsAt, createLevelState, moverGrid, openDoor, regionOf, standMiddle } from "../src/core/level";
 import { parseTiledMap } from "../src/core/tiled";
 import { inBox } from "../src/core/vec";
+import { SETTINGS } from "../src/settings";
 
 
 
@@ -60,6 +62,53 @@ describe("the town map", () => {
     // The crossing and its four short roads, a few hundred tiles at most: nothing leaks out.
     expect(start.size).toBeGreaterThan(100);
     expect(start.size).toBeLessThan(250);
+  });
+
+  it("keeps a survivor-sized body out of the pockets and lots, though it walks right up to every prop's edge", () => {
+    // Every door open: the whole town is the player's, all but what the boarded windows shut off.
+    const state = level.doors.reduce(openDoor, createLevelState(level));
+    const grid = moverGrid(level, state, "player");
+    const boxes = [...level.blockers.map(blocker => blocker.box), ...level.bases];
+    const step = 4;
+    const radius = SETTINGS.player.radius;
+    const columns = (grid.width * grid.tileSize) / step;
+    const rows = (grid.height * grid.tileSize) / step;
+    // Where the body's middle can be: clear of every solid tile and every base.
+    const free = (column: number, row: number): boolean => {
+      const at = { x: column * step + step / 2, y: row * step + step / 2 };
+
+      return resolveCircle(grid, at, radius, boxes).x === at.x && resolveCircle(grid, at, radius, boxes).y === at.y;
+    };
+    const tiles = regionOf(moverGrid(level, state, "zombie"), level.playerSpawn);
+    const start = { column: Math.floor(((level.playerSpawn.x + 0.5) * grid.tileSize) / step), row: Math.floor(((level.playerSpawn.y + 0.5) * grid.tileSize) / step) };
+    const seen = new Set([start.row * columns + start.column]);
+    const queue = [start];
+    let escaped = 0;
+    let margins = 0;
+
+    while (queue.length > 0) {
+      const { column, row } = queue.pop()!;
+      const tile = Math.floor((row * step) / grid.tileSize) * grid.width + Math.floor((column * step) / grid.tileSize);
+
+      // Every spot the body reaches lies in the ground the walls' tiles close off, or the edges of
+      // props it walks right up to.
+      escaped += tiles.has(tile) || level.margins.has(tile) ? 0 : 1;
+      margins += level.margins.has(tile) ? 1 : 0;
+
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const next = { column: column + dx, row: row + dy };
+        const key = next.row * columns + next.column;
+
+        if (next.column >= 0 && next.row >= 0 && next.column < columns && next.row < rows && !seen.has(key) && free(next.column, next.row)) {
+          seen.add(key);
+          queue.push(next);
+        }
+      }
+    }
+
+    expect(seen.size).toBeGreaterThan(1000);
+    expect(margins).toBeGreaterThan(0);
+    expect(escaped).toBe(0);
   });
 
   it("starts the player on open ground", () => {
@@ -132,7 +181,8 @@ describe("the town map", () => {
   });
 
   it("stands everything usable against something solid, with open ground on both sides", () => {
-    const grid = moverGrid(level, createLevelState(level), "player");
+    // The walls' own tiles, including those a prop only partly covers.
+    const grid = moverGrid(level, createLevelState(level), "zombie");
     const passages = new Set([...level.doors, ...level.windows].flatMap(opening => opening.tiles).map(tile => `${tile.x},${tile.y}`));
     const explosive = new Set(level.barrels.map(tile => `${tile.x},${tile.y}`));
     const items = [

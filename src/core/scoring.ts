@@ -10,10 +10,8 @@ export interface TScoringRules {
   readonly comboStep: number;
   /** The highest multiplier a combo reaches */
   readonly maxMultiplier: number;
-  /** Points per round number for clearing a round */
+  /** Points per round number for clearing a round, so harder rounds pay more */
   readonly roundBonus: number;
-  /** Points for every second survived */
-  readonly pointsPerSecond: number;
 }
 
 /**
@@ -31,8 +29,6 @@ export interface TScore {
   /** Seconds left before the combo ends */
   readonly comboTimer: number;
   readonly bestCombo: number;
-  /** Survival time not yet turned into whole points */
-  readonly survivalCarry: number;
 }
 
 /**
@@ -41,7 +37,7 @@ export interface TScore {
  * @returns The score
  */
 export function createScore(): TScore {
-  return { score: 0, earned: 0, kills: 0, combo: 0, comboTimer: 0, bestCombo: 0, survivalCarry: 0 };
+  return { score: 0, earned: 0, kills: 0, combo: 0, comboTimer: 0, bestCombo: 0 };
 }
 
 /**
@@ -104,7 +100,7 @@ export function scoreKill(score: TScore, rules: TScoringRules, worth = 1): TScor
 }
 
 /**
- * Scores clearing a round.
+ * Scores clearing a round: the later the round, the bigger the bonus.
  *
  * @param score The score
  * @param round The round cleared
@@ -116,22 +112,14 @@ export function scoreRound(score: TScore, round: number, rules: TScoringRules): 
 }
 
 /**
- * Advances time: survival earns points, and a combo with no kill inside its window ends.
+ * Advances time: a combo with no kill inside its window ends. Time alone earns nothing.
  *
  * @param score The score
  * @param seconds The time passed
- * @param rules The scoring rules
  * @returns The new score
  */
-export function tickScore(score: TScore, seconds: number, rules: TScoringRules): TScore {
-  const earned = score.survivalCarry + seconds * rules.pointsPerSecond;
-  const whole = Math.floor(earned);
+export function tickScore(score: TScore, seconds: number): TScore {
   const comboTimer = Math.max(0, score.comboTimer - seconds);
 
-  return {
-    ...gain(score, whole),
-    survivalCarry: earned - whole,
-    comboTimer,
-    combo: comboTimer === 0 ? 0 : score.combo,
-  };
+  return { ...score, comboTimer, combo: comboTimer === 0 ? 0 : score.combo };
 }

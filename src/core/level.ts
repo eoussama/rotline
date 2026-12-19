@@ -9,7 +9,7 @@ import type { TBox, TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { isSolid } from "./grid";
-import { closest, inBox } from "./vec";
+import { boxMiddle, closest, distance, inBox } from "./vec";
 
 
 
@@ -33,6 +33,13 @@ export interface TDoor {
  */
 export const MAX_BOARDS = 5;
 
+/**
+ * How long each size of window running toward the camera is baked, in tiles: the game picks the
+ * one that fills its gap, never stretching it. The short one fills a gap a container just south of
+ * it half hides; the long one a whole gap, up to the wall above.
+ */
+export const ALONG_WINDOW_LENGTHS = { short: 2.7, long: 5.1 } as const;
+
 export interface TWindow {
   readonly id: number;
   /** How many boards it holds when whole */
@@ -44,6 +51,10 @@ export interface TWindow {
  * A prop that blocks with its own base rather than whole tiles.
  */
 export interface TBlocker {
+  /** The map object it is, or for an explosive barrel its index */
+  readonly id: number;
+  /** The prop's name, such as `cone` */
+  readonly prop: string;
   /** Its base, which walkers can't step into */
   readonly box: TBox;
   /** Its body as drawn, over its base, which bullets strike */
@@ -74,6 +85,13 @@ export interface TLevel extends TParsedMap {
    * a whole tile, in world units. Low ones let bullets over.
    */
   readonly blockers: readonly TBlocker[];
+  /** The bases of the bigger solid props, in world units, which the player walks right up to */
+  readonly bases: readonly TBox[];
+  /**
+   * Tiles those bases only partly cover, by index: solid for zombies and bullets, but open to the
+   * player, whom the bases stop instead, so nothing blocks where nothing is drawn.
+   */
+  readonly margins: ReadonlySet<number>;
   readonly stations: readonly TPlacedStation[];
   readonly doors: readonly TDoor[];
   readonly windows: readonly TWindow[];
@@ -139,6 +157,12 @@ export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGr
 
   if (mover === "bullet") {
     for (const index of level.low) {
+      solid[index] = false;
+    }
+  }
+
+  if (mover === "player") {
+    for (const index of level.margins) {
       solid[index] = false;
     }
   }
@@ -462,6 +486,31 @@ export function barrelAt(barrels: readonly Pick<TBlocker, "box" | "body">[], sta
   const index = barrels.findIndex((barrel, at) => state.barrels.has(at) && inBox(point, barrel.body));
 
   return index === -1 ? null : index;
+}
+
+/**
+ * Finds the standing barrels whose base's middle is within reach of a point, such as those a blast
+ * sets off or a charging brute runs into.
+ *
+ * @param barrels Each barrel's base and body, by its index in the level's list
+ * @param state The level state
+ * @param center The point
+ * @param reach How far from it still counts
+ * @returns Their indices
+ */
+export function barrelsWithin(barrels: readonly Pick<TBlocker, "box">[], state: TLevelState, center: TVec, reach: number): number[] {
+  return barrels.flatMap((barrel, at) => (state.barrels.has(at) && distance(boxMiddle(barrel.box), center) <= reach ? [at] : []));
+}
+
+/**
+ * Stands one barrel up, such as where the player set it down.
+ *
+ * @param state The level state
+ * @param barrel The barrel's index in the level's list
+ * @returns The new state
+ */
+export function standBarrel(state: TLevelState, barrel: number): TLevelState {
+  return { ...state, barrels: new Set([...state.barrels, barrel]) };
 }
 
 /**

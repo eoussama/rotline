@@ -7,6 +7,7 @@ import type { Level } from "./level";
 import { Actor, Color, vec } from "excalibur";
 
 import { placePiece, propPiece, showPiece } from "../art/tiled-map";
+import { boxMiddle } from "../core/vec";
 
 
 
@@ -44,22 +45,34 @@ export class Barrels {
   }
 
   /**
-   * Gets where a barrel's middle is.
+   * Gets where a barrel's middle is, wherever it stands now.
    *
    * @param index The barrel's index
    * @returns The position
    */
   center(index: number): TVec {
-    const tile = this.#level.data.barrels[index] ?? { x: 0, y: 0 };
-    const { tileSize } = this.#level.data.grid;
+    const base = this.#level.barrelBase(index);
 
-    return { x: (tile.x + 0.5) * tileSize, y: (tile.y + 0.5) * tileSize };
+    return base ? boxMiddle(base) : { x: 0, y: 0 };
   }
 
   /**
-   * Shows the barrels still standing.
+   * Each barrel as drawn, by its index, for carrying.
+   *
+   * @returns The barrels
+   */
+  get pieces(): readonly TPlacedPiece[] {
+    return this.#views;
+  }
+
+  /**
+   * Shows the barrels still standing, and those carried or thrown, which cast no shadow off the ground.
    */
   update(): void {
-    this.#views.forEach((view, index) => showPiece(view, this.#level.state.barrels.has(index)));
+    this.#views.forEach((view, index) => {
+      const standing = this.#level.state.barrels.has(index);
+
+      showPiece(view, standing || this.#level.lifted(index), standing);
+    });
   }
 }

@@ -57,7 +57,7 @@ class Warning extends Actor {
    */
   constructor(scene: Scene) {
     super({ z: GROUND_DEPTH });
-    this.#material = shaderMaterial(scene, "hazard", { u_progress: 0, u_ring: 0, u_tone: COLORS.warning });
+    this.#material = shaderMaterial(scene, "hazard", { u_progress: 0, u_ring: 0, u_area: vec(LANE_LENGTH, LANE_WIDTH), u_tone: COLORS.warning });
     this.graphics.material = this.#material;
   }
 
@@ -82,8 +82,10 @@ class Warning extends Actor {
     }
 
     if (ring) {
-      const size = (SETTINGS.powers.slamRadius * 2) / ZONE_SIZE;
+      const diameter = SETTINGS.powers.slamRadius * 2;
+      const size = diameter / ZONE_SIZE;
 
+      this.#area(diameter, diameter);
       this.scale.setTo(size, size);
       this.rotation = 0;
       this.anchor = vec(0.5, 0.5);
@@ -92,13 +94,28 @@ class Warning extends Actor {
       return;
     }
 
-    // As long as the dash will run: speed times its duration.
+    // As long as the dash will run (speed times its duration), and as wide as it hits: its body
+    // and the player's side by side, and the little extra a charge reaches.
     const reach = zombie.speed * SETTINGS.powers.chargeSpeed * (rules?.duration ?? 0);
+    const width = (ZOMBIES[zombie.kind].radius + SETTINGS.player.radius + SETTINGS.powers.chargeGrace) * 2;
 
-    this.scale.setTo(reach / LANE_LENGTH, (ZOMBIES[zombie.kind].radius * 2) / LANE_WIDTH);
+    this.#area(reach, width);
+    this.scale.setTo(reach / LANE_LENGTH, width / LANE_WIDTH);
     this.anchor = vec(0, 0.5);
     this.rotation = Math.atan2(direction.y, direction.x);
     this.graphics.use(this.#lane);
+  }
+
+  /**
+   * Tells the shader how big the warning is in the world, so its marks keep their size.
+   *
+   * @param length Its length, or a ring's diameter
+   * @param width Its width
+   */
+  #area(length: number, width: number): void {
+    if (this.#material) {
+      this.#material.uniforms.u_area = vec(length, width);
+    }
   }
 }
 

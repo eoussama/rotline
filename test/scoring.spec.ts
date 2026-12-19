@@ -4,7 +4,7 @@ import { createScore, multiplier, scoreKill, scorePickup, scoreRound, spend, tic
 
 
 
-const RULES = { killPoints: 10, comboWindow: 3, comboStep: 0.1, maxMultiplier: 2, roundBonus: 50, pointsPerSecond: 1 };
+const RULES = { killPoints: 10, comboWindow: 3, comboStep: 0.1, maxMultiplier: 2, roundBonus: 50 };
 
 describe("scoring", () => {
   it("scores a lone kill at its base points", () => {
@@ -38,7 +38,7 @@ describe("scoring", () => {
   });
 
   it("ends a combo when its window passes without a kill, keeping the best", () => {
-    const score = tickScore(scoreKill(scoreKill(createScore(), RULES), RULES), 3.5, RULES);
+    const score = tickScore(scoreKill(scoreKill(createScore(), RULES), RULES), 3.5);
 
     expect(score.combo).toBe(0);
     expect(multiplier(score, RULES)).toBe(1);
@@ -46,20 +46,13 @@ describe("scoring", () => {
   });
 
   it("keeps a combo alive while kills come inside the window", () => {
-    const score = tickScore(scoreKill(createScore(), RULES), 2, RULES);
+    const score = tickScore(scoreKill(createScore(), RULES), 2);
 
     expect(score.combo).toBe(1);
   });
 
-  it("earns whole points for survival, carrying fractions", () => {
-    let score = createScore();
-
-    for (let frame = 0; frame < 10; frame++) {
-      score = tickScore(score, 0.25, RULES);
-    }
-
-    expect(score.score).toBe(2);
-    expect(score.survivalCarry).toBeCloseTo(0.5);
+  it("earns nothing for time alone", () => {
+    expect(tickScore(createScore(), 10).score).toBe(0);
   });
 
   it("pays a bonus per round number for clearing a round", () => {
@@ -81,7 +74,7 @@ describe("the score as currency", () => {
   });
 
   it("counts every kind of gain as earned", () => {
-    const score = tickScore(scoreRound(scorePickup(scoreKill(createScore(), RULES), 15), 1, RULES), 2, RULES);
+    const score = tickScore(scoreRound(scorePickup(scoreKill(createScore(), RULES), 15), 1, RULES), 2);
 
     expect(score.earned).toBe(score.score);
   });
