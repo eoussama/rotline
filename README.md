@@ -135,7 +135,10 @@ pnpm dev
 | `pnpm test`      | Run the tests                                              |
 | `pnpm check`     | Run the audit, type check, lint, tests and build, in order |
 
-Sprites are drawn in [Aseprite](https://www.aseprite.org). Each `.ase` source sits next to the `.png` the game loads, under `assets/`.
+Two development pages run alongside the game while `pnpm dev` is up:
+
+- **Sprite baker**, at `/tools/sprite-baker/`, renders the 3D models into the game's sprites; see [assets/CREDITS.md](assets/CREDITS.md).
+- **Sound board**, at `/tools/sound-board/`, plays every sound the game uses beside candidate replacements, to pick by ear. Candidates are processed WAV files in `art-sources/sound-candidates/<pool>/`, listed in a `candidates.json` there (`{ sources, pools }`); the folder isn't committed.
 
 For contributing guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
