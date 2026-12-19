@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TPowerUpId } from "../content/power-ups";
 import type { TRandom } from "./random";
 
-import { POWER_UPS } from "../content/power-ups";
+import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
 import { pickOne } from "./random";
 
 
@@ -66,7 +66,5 @@ export function rollPowerUp(random: TRandom, dropped: number, rules: TPowerUpRul
     return null;
   }
 
-  const ids = Object.keys(POWER_UPS) as TPowerUpId[];
-
-  return pickOne(ids, random);
+  return pickOne(POWER_UP_IDS, random);
 }

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseMap } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
-import { spreadShot, stepTrigger, traceShot } from "../src/core/shot";
+import { aimFrom, kickRecoil, settleRecoil, spreadShot, stepTrigger, traceShot } from "../src/core/shot";
 import { distance } from "../src/core/vec";
 
 
@@ -41,6 +41,14 @@ describe("traceShot", () => {
     expect(result.position.x).toBeCloseTo(148);
     expect(result.hit).toBeUndefined();
     expect(result.blocked).toBe(false);
+  });
+
+  it("stops where something else blocks it, as at a wall, such as ground a tall prop hides", () => {
+    const result = traceShot(grid, start, right, 200, 6, () => null, position => position.x >= 120);
+
+    expect(result.blocked).toBe(true);
+    expect(result.position.x).toBeGreaterThanOrEqual(120);
+    expect(result.position.x).toBeLessThan(127);
   });
 
   it("stops at the first target on its path, even one thinner than a frame's travel", () => {
@@ -134,5 +142,34 @@ describe("stepTrigger", () => {
 
   it("stays ready when a shot can't go off", () => {
     expect(stepTrigger(0, true, 0.5, 0.1, () => false)).toBe(0);
+  });
+});
+
+describe("aiming", () => {
+  const right = { x: 1, y: 0 };
+
+  it("turns a shot from the muzzle toward the point aimed at", () => {
+    const direction = aimFrom({ x: 0, y: 10 }, right, { x: 100, y: 0 }, 24);
+
+    expect(direction.x).toBeCloseTo(100 / Math.hypot(100, 10));
+    expect(direction.y).toBeCloseTo(-10 / Math.hypot(100, 10));
+  });
+
+  it("keeps the aim's direction without a point, or with one too close or behind the muzzle", () => {
+    expect(aimFrom({ x: 0, y: 10 }, right, null, 24)).toEqual(right);
+    expect(aimFrom({ x: 0, y: 10 }, right, { x: 10, y: 0 }, 24)).toEqual(right);
+    expect(aimFrom({ x: 50, y: 0 }, right, { x: 0, y: 0 }, 24)).toEqual(right);
+  });
+});
+
+describe("recoil", () => {
+  it("widens with each shot up to its limit", () => {
+    expect(kickRecoil(0, 0.03, 0.09)).toBeCloseTo(0.03);
+    expect(kickRecoil(0.08, 0.03, 0.09)).toBeCloseTo(0.09);
+  });
+
+  it("settles back once firing stops", () => {
+    expect(settleRecoil(0.09, 1, 6)).toBeLessThan(0.001);
+    expect(settleRecoil(0.09, 0, 6)).toBe(0.09);
   });
 });

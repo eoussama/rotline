@@ -24,3 +24,8 @@ export const POWER_UPS: Readonly<Record<TPowerUpId, TPowerUpSpec>> = {
   maxAmmo: { id: "maxAmmo", name: "Max ammo", seconds: 0, color: "#4fb3ff" },
   nuke: { id: "nuke", name: "Nuke", seconds: 0, color: "#ff7a3d" },
 };
+
+/**
+ * Every power-up's id, in a fixed order.
+ */
+export const POWER_UP_IDS = Object.keys(POWER_UPS) as readonly TPowerUpId[];

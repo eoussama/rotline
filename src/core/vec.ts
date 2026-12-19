@@ -1,9 +1,34 @@
+import type { TNullable } from "@eoussama/core";
+
+
+
 /**
  * A 2D vector, kept as plain data so game logic stays independent of the engine.
  */
 export interface TVec {
   readonly x: number;
   readonly y: number;
+}
+
+/**
+ * A box on the map, in world units.
+ */
+export interface TBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * Checks whether a point lies inside a box, edges included.
+ *
+ * @param point The point
+ * @param box The box
+ * @returns Whether it's inside
+ */
+export function inBox(point: TVec, box: TBox): boolean {
+  return point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
 }
 
 /**
@@ -110,4 +135,39 @@ export function clampLength(a: TVec, max: number): TVec {
  */
 export function distance(a: TVec, b: TVec): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+/**
+ * Finds the item that measures closest, within range. On a tie, the later item wins.
+ *
+ * @param items The items
+ * @param measure How far an item is
+ * @param range The farthest an item can be
+ * @returns The closest item and how far it is, or `null` when none is in range
+ */
+export function closest<T>(items: Iterable<T>, measure: (item: T) => number, range: number): TNullable<{ item: T; distance: number }> {
+  let nearest: TNullable<{ item: T; distance: number }> = null;
+
+  for (const item of items) {
+    const gap = measure(item);
+
+    if (gap <= (nearest?.distance ?? range)) {
+      nearest = { item, distance: gap };
+    }
+  }
+
+  return nearest;
+}
+
+/**
+ * Finds the item closest to a point, within range, measured from where each item is.
+ *
+ * @param items The items
+ * @param pointOf Where an item is
+ * @param from The point, such as the player's feet
+ * @param range The farthest an item can be
+ * @returns The closest item and how far it is, or `null` when none is in range
+ */
+export function nearestTo<T>(items: Iterable<T>, pointOf: (item: T) => TVec, from: TVec, range: number): TNullable<{ item: T; distance: number }> {
+  return closest(items, item => distance(pointOf(item), from), range);
 }

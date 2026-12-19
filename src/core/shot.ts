@@ -5,6 +5,7 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { hitsWall } from "./collision";
+import { dot, length, normalize, sub } from "./vec";
 
 
 
@@ -30,6 +31,7 @@ export interface TShotResult<T> {
  * @param distance How far it travels this frame
  * @param maxStep The longest step between checks
  * @param findTarget Returns the target at a position, or `null`
+ * @param stops Whether something else stops it at a position, as a wall would
  * @returns Where the shot ended up and what stopped it
  */
 export function traceShot<T>(
@@ -39,6 +41,7 @@ export function traceShot<T>(
   distance: number,
   maxStep: number,
   findTarget: (position: TVec) => TNullable<T>,
+  stops: (position: TVec) => boolean = () => false,
 ): TShotResult<T> {
   const steps = Math.max(1, Math.ceil(distance / maxStep));
   const step = distance / steps;
@@ -47,7 +50,7 @@ export function traceShot<T>(
   for (let count = 1; count <= steps; count++) {
     position = { x: from.x + direction.x * step * count, y: from.y + direction.y * step * count };
 
-    if (hitsWall(grid, position)) {
+    if (hitsWall(grid, position) || stops(position)) {
       return { position, blocked: true };
     }
 
@@ -59,6 +62,52 @@ export function traceShot<T>(
   }
 
   return { position, blocked: false };
+}
+
+/**
+ * Turns a shot from the muzzle toward the exact point aimed at, so it lands there rather than
+ * flying parallel to the aim from a muzzle held off to one side. Without a point, or with one too
+ * close or behind the muzzle to aim at, it keeps the aim's direction.
+ *
+ * @param muzzle Where the barrel ends
+ * @param aim The aim direction, a unit vector
+ * @param target The point aimed at, if known, such as under the mouse
+ * @param closest The nearest a point can be to aim at, in world units
+ * @returns The shot's direction, a unit vector
+ */
+export function aimFrom(muzzle: TVec, aim: TVec, target: TNullable<TVec>, closest: number): TVec {
+  if (!isDefined(target)) {
+    return aim;
+  }
+
+  const toward = sub(target, muzzle);
+
+  // Too near, or so far off the aim that the muzzle is past it: aim as the body does.
+  return length(toward) < closest || dot(normalize(toward), aim) < 0.5 ? aim : normalize(toward);
+}
+
+/**
+ * Widens a gun's spread with a shot, as recoil throws the aim off, up to a limit.
+ *
+ * @param recoil How far the spread is thrown off now, in radians
+ * @param kick How far one shot throws it
+ * @param most The farthest it goes
+ * @returns The new recoil
+ */
+export function kickRecoil(recoil: number, kick: number, most: number): number {
+  return Math.min(most, recoil + kick);
+}
+
+/**
+ * Lets recoil settle back toward a steady aim.
+ *
+ * @param recoil How far the spread is thrown off now, in radians
+ * @param seconds The frame time
+ * @param rate How fast it settles: higher is quicker
+ * @returns The new recoil
+ */
+export function settleRecoil(recoil: number, seconds: number, rate: number): number {
+  return recoil * Math.exp(-rate * seconds);
 }
 
 /**

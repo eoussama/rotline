@@ -117,3 +117,17 @@ export function tileAt(grid: TGrid, position: TVec): TTile {
 export function tileCenter(grid: TGrid, tile: TTile): TVec {
   return { x: (tile.x + 0.5) * grid.tileSize, y: (tile.y + 0.5) * grid.tileSize };
 }
+
+/**
+ * Where something solid standing on a tile, such as a perk machine, is reached from: across,
+ * where it's drawn; down, its tile's middle, since its whole tile is solid and the player stops
+ * at its edge.
+ *
+ * @param grid The grid
+ * @param tile Its tile
+ * @param drawnX How far across it's drawn
+ * @returns The point reach is measured from
+ */
+export function reachPoint(grid: TGrid, tile: TTile, drawnX: number): TVec {
+  return { x: drawnX, y: tileCenter(grid, tile).y };
+}

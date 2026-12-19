@@ -59,7 +59,7 @@ const EFFECTS: Readonly<Record<TUpgradeId, (stats: TGunStats) => TGunStats>> = {
   }),
   reload: stats => ({ ...stats, reloadTime: stats.reloadTime * 0.7 }),
   pierce: stats => ({ ...stats, pierce: stats.pierce + 1 }),
-  accuracy: stats => ({ ...stats, spread: stats.spread * 0.6 }),
+  accuracy: stats => ({ ...stats, spread: stats.spread * 0.6, recoil: stats.recoil * 0.6, maxRecoil: stats.maxRecoil * 0.6 }),
   pellets: stats => ({ ...stats, pellets: stats.pellets + 2 }),
   knockback: stats => ({ ...stats, knockback: stats.knockback * 1.75 }),
 };

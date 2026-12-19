@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { COMBO_CALLS } from "../src/content/combos";
-import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, shownDamage } from "../src/core/feel";
+import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, shownDamage, smoothDamp, smoothDampVec } from "../src/core/feel";
 import { length } from "../src/core/vec";
 
 
@@ -72,5 +72,46 @@ describe("damage numbers", () => {
   it("scales damage into whole numbers of at least 1", () => {
     expect(shownDamage(0.8, 10)).toBe(8);
     expect(shownDamage(0.01, 10)).toBe(1);
+  });
+});
+
+describe("springs", () => {
+  /**
+   * Runs a spring from 0 toward 100 for a time, at a frame rate.
+   *
+   * @param seconds How long it runs
+   * @param fps The frame rate
+   * @returns Where it ends up
+   */
+  function run(seconds: number, fps: number): number {
+    let state = { value: 0, velocity: 0 };
+
+    for (let frame = 0; frame < Math.round(seconds * fps); frame++) {
+      state = smoothDamp(state.value, 100, state.velocity, 0.15, 1 / fps);
+    }
+
+    return state.value;
+  }
+
+  it("eases toward a still target without passing it", () => {
+    expect(run(0.05, 60)).toBeGreaterThan(0);
+    expect(run(0.05, 60)).toBeLessThan(run(0.2, 60));
+    expect(run(1, 60)).toBeLessThanOrEqual(100);
+    expect(run(1, 60)).toBeCloseTo(100, 0);
+  });
+
+  it("moves about the same at any frame rate", () => {
+    expect(Math.abs(run(0.15, 60) - run(0.15, 165))).toBeLessThan(3);
+  });
+
+  it("stays put for no time", () => {
+    expect(smoothDamp(5, 100, 2, 0.15, 0)).toEqual({ value: 5, velocity: 2 });
+  });
+
+  it("eases a point on both axes", () => {
+    const { value } = smoothDampVec({ x: 0, y: 0 }, { x: 10, y: -10 }, { x: 0, y: 0 }, 0.1, 1);
+
+    expect(value.x).toBeCloseTo(10, 0);
+    expect(value.y).toBeCloseTo(-10, 0);
   });
 });

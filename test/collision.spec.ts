@@ -26,6 +26,13 @@ describe("resolveCircle", () => {
     expect(resolved.x).toBeGreaterThanOrEqual(42 - 1e-9);
     expect(resolved.y).toBeGreaterThanOrEqual(42 - 1e-9);
   });
+
+  it("pushes a circle out of a blocking box as well, such as a stand's base", () => {
+    const base = { left: 70, top: 32, right: 90, bottom: 40 };
+
+    expect(resolveCircle(grid, { x: 80, y: 46 }, 10, [base])).toEqual({ x: 80, y: 50 });
+    expect(resolveCircle(grid, { x: 80, y: 46 }, 10, [])).toEqual({ x: 80, y: 46 });
+  });
 });
 
 describe("hitsWall", () => {

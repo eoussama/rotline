@@ -113,3 +113,45 @@ export function comboCall(calls: readonly TComboCall[], before: number, after: n
 export function shownDamage(amount: number, scale: number): number {
   return Math.max(1, Math.round(amount * scale));
 }
+
+/**
+ * Eases a value toward a target like a critically damped spring: quick to start, slowing as it
+ * arrives, never overshooting a target that holds still, and the same at any frame rate.
+ *
+ * @param current The value now
+ * @param target Where it's heading
+ * @param velocity How fast it's moving now
+ * @param smoothTime Roughly how many seconds it takes to arrive
+ * @param seconds The frame time
+ * @returns The new value and velocity
+ */
+export function smoothDamp(current: number, target: number, velocity: number, smoothTime: number, seconds: number): { readonly value: number; readonly velocity: number } {
+  if (seconds <= 0) {
+    return { value: current, velocity };
+  }
+
+  const omega = 2 / Math.max(smoothTime, 1e-4);
+  const x = omega * seconds;
+  const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = current - target;
+  const pull = (velocity + omega * change) * seconds;
+
+  return { value: target + (change + pull) * decay, velocity: (velocity - omega * pull) * decay };
+}
+
+/**
+ * Eases a point toward a target like {@link smoothDamp}, on both axes.
+ *
+ * @param current The point now
+ * @param target Where it's heading
+ * @param velocity How fast it's moving now
+ * @param smoothTime Roughly how many seconds it takes to arrive
+ * @param seconds The frame time
+ * @returns The new point and velocity
+ */
+export function smoothDampVec(current: TVec, target: TVec, velocity: TVec, smoothTime: number, seconds: number): { readonly value: TVec; readonly velocity: TVec } {
+  const x = smoothDamp(current.x, target.x, velocity.x, smoothTime, seconds);
+  const y = smoothDamp(current.y, target.y, velocity.y, smoothTime, seconds);
+
+  return { value: { x: x.value, y: y.value }, velocity: { x: x.velocity, y: y.velocity } };
+}

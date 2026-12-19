@@ -27,6 +27,9 @@ export interface TGunSpec {
   readonly pellets: number;
   /** How far shots stray from the aim either way, in radians */
   readonly spread: number;
+  /** How much each shot widens the spread while firing, and the widest it gets, in radians */
+  readonly recoil: number;
+  readonly maxRecoil: number;
   readonly bulletSpeed: number;
   /** Seconds a bullet flies before it's gone */
   readonly bulletLife: number;
@@ -88,6 +91,8 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     fireInterval: 0.22,
     pellets: 1,
     spread: 0.03,
+    recoil: 0.03,
+    maxRecoil: 0.09,
     bulletSpeed: 720,
     bulletLife: 0.9,
     pierce: 0,
@@ -108,6 +113,8 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     fireInterval: 0.08,
     pellets: 1,
     spread: 0.09,
+    recoil: 0.012,
+    maxRecoil: 0.13,
     bulletSpeed: 760,
     bulletLife: 0.7,
     pierce: 0,
@@ -128,6 +135,8 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     fireInterval: 0.7,
     pellets: 6,
     spread: 0.32,
+    recoil: 0,
+    maxRecoil: 0,
     bulletSpeed: 640,
     bulletLife: 0.45,
     pierce: 0,
@@ -148,6 +157,8 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     fireInterval: 0.12,
     pellets: 1,
     spread: 0.035,
+    recoil: 0.01,
+    maxRecoil: 0.08,
     bulletSpeed: 900,
     bulletLife: 0.9,
     pierce: 1,

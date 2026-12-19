@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isSolid, parseMap, tileAt, tileCenter } from "../src/core/grid";
+import { isSolid, parseMap, reachPoint, tileAt, tileCenter } from "../src/core/grid";
 import { TEST_ROOM } from "./fixtures/test-room";
 
 
@@ -48,5 +48,9 @@ describe("tile conversions", () => {
 
   it("finds a tile's center", () => {
     expect(tileCenter(grid, { x: 2, y: 1 })).toEqual({ x: 80, y: 48 });
+  });
+
+  it("reaches something from where it's drawn across and its tile's middle down", () => {
+    expect(reachPoint(grid, { x: 2, y: 1 }, 64)).toEqual({ x: 64, y: 48 });
   });
 });
