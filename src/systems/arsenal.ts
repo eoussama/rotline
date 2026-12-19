@@ -162,12 +162,11 @@ export class Arsenal {
     const stats = gunStats(gun.id, gun.upgrades);
     const tier = tierOf(gun);
     let ammo = tickAmmo(gun.ammo, seconds * this.reloadSpeed);
+    const wasReloading = ammo.reloading > 0;
 
     if (input.reload) {
       ammo = startReload(ammo);
     }
-
-    const wasReloading = ammo.reloading > 0;
 
     // No shooting mid-swing: the gun is put away while the melee weapon is out.
     this.#fireCooldown = stepTrigger(this.#fireCooldown, input.trigger && !player.swinging, stats.fireInterval, seconds, () => {
