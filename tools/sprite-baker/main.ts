@@ -25,7 +25,7 @@ import {
 } from "three";
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { DIRECTION_COUNT, directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
+import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { BAKE_JOBS, CAMERA_ELEVATION, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAIT } from "./jobs";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { outline } from "./outline";
@@ -261,7 +261,7 @@ async function bake(job: TBakeJob): Promise<void> {
   const feet = framePoint(camera, frameSize, 0);
   // The body point sits at chest height, where shots come from and land.
   const chest = framePoint(camera, frameSize, job.height * 0.55);
-  const { animations, frameCount } = layoutAnimations(job.animations);
+  const { animations, frameCount } = layoutAnimations(job.animations, job.directions);
   const crops: { pixels: ImageData; left: number; top: number }[] = [];
   const clipped: string[] = [];
   const frame = document.createElement("canvas");
@@ -290,8 +290,8 @@ async function bake(job: TBakeJob): Promise<void> {
     action.setLoop(spec.loop ? LoopRepeat : LoopOnce, Infinity);
     action.clampWhenFinished = true;
 
-    for (let direction = 0; direction < DIRECTION_COUNT; direction++) {
-      const angle = directionAngle(direction);
+    for (let direction = 0; direction < job.directions; direction++) {
+      const angle = directionAngle(direction, job.directions);
 
       // Screen angle → world heading (x right, z toward the camera), then the yaw that faces it.
       pivot.rotation.y = Math.atan2(Math.cos(angle), Math.sin(angle)) + (job.yawOffset ?? 0);
@@ -362,7 +362,7 @@ async function bake(job: TBakeJob): Promise<void> {
 
   await save(job.name, atlas, [
     { path: `${job.name}.webp`, content: atlas.toDataURL("image/webp", IMAGE_QUALITY) },
-    { path: `${job.name}.json`, content: sheetJson({ width: packed.width, height: packed.height, body: { x: chest.x - feet.x, y: chest.y - feet.y }, frames, animations }) },
+    { path: `${job.name}.json`, content: sheetJson({ width: packed.width, height: packed.height, body: { x: chest.x - feet.x, y: chest.y - feet.y }, directions: job.directions, frames, animations }) },
   ]);
 }
 

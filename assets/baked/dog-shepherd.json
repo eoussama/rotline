@@ -5,6 +5,7 @@
     "x": 0,
     "y": -21
   },
+  "directions": 8,
   "frames": [
     { "x": 2749, "y": 201, "width": 94, "height": 47, "left": -38, "top": -41 },
     { "x": 1052, "y": 201, "width": 96, "height": 48, "left": -39, "top": -42 },

@@ -4,7 +4,6 @@ import type { TSheetData } from "./sheet";
 import type { TCharacterSkin, TPose } from "./skin";
 
 import { FrameAnimation } from "./frame-animation";
-import { DIRECTION_COUNT, facingIndex } from "./sheet";
 import { SheetFrames } from "./sheet-frames";
 
 
@@ -63,7 +62,7 @@ export class BakedSkin implements TCharacterSkin {
    */
   attach(actor: Actor): void {
     for (const [pose, name] of Object.entries(this.#poses) as [TPose, string][]) {
-      for (let direction = 0; direction < DIRECTION_COUNT; direction++) {
+      for (let direction = 0; direction < this.#sprites.directions; direction++) {
         actor.graphics.add(graphicName(pose, direction), this.#sprites.animation(name, direction));
       }
     }
@@ -72,14 +71,14 @@ export class BakedSkin implements TCharacterSkin {
   }
 
   /**
-   * Shows the animation for the pose and the closest of the 8 directions.
+   * Shows the animation for the pose and the closest direction the sheet faces.
    *
    * @param actor The character's actor
    * @param pose The pose
    * @param facing The way it faces
    */
   show(actor: Actor, pose: TPose, facing: TVec): void {
-    const name = graphicName(pose, facingIndex(facing));
+    const name = graphicName(pose, this.#sprites.facing(facing));
     const graphic = actor.graphics.getGraphic(name);
 
     // A pose shown afresh starts from its first frame, so a flinch or a death plays whole.

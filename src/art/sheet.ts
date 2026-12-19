@@ -3,10 +3,11 @@ import type { TVec } from "../core/vec";
 
 
 /**
- * Baked characters are drawn facing 8 directions, clockwise from right in screen space
- * (where y grows downward): right, down-right, down, down-left, left, up-left, up, up-right.
+ * Baked characters are drawn facing a set number of directions, evenly spaced clockwise from
+ * right in screen space (where y grows downward). Sheets that don't say face 8: right,
+ * down-right, down, down-left, left, up-left, up, up-right.
  */
-export const DIRECTION_COUNT = 8;
+export const DEFAULT_DIRECTIONS = 8;
 
 /**
  * The widest and tallest a sheet may be, in pixels. 4096 is the largest texture many phones accept.
@@ -69,6 +70,8 @@ export interface TSheetData {
   readonly height: number;
   /** The middle of the character's body relative to its feet, where they aim from and are hit */
   readonly body: TFramePoint;
+  /** How many directions it faces; {@link DEFAULT_DIRECTIONS} when absent */
+  readonly directions?: number;
   readonly frames: readonly TSheetFrame[];
   readonly animations: Readonly<Record<string, TSheetAnimation>>;
 }
@@ -89,9 +92,10 @@ export interface TAnimationSpec {
  * direction, one animation after another.
  *
  * @param animations The animations to bake
+ * @param directions How many directions each is baked in
  * @returns Each animation's place in the list, and how many frames the list holds
  */
-export function layoutAnimations(animations: readonly TAnimationSpec[]): { animations: Record<string, TSheetAnimation>; frameCount: number } {
+export function layoutAnimations(animations: readonly TAnimationSpec[], directions: number): { animations: Record<string, TSheetAnimation>; frameCount: number } {
   const entries: Record<string, TSheetAnimation> = {};
   let start = 0;
 
@@ -102,7 +106,7 @@ export function layoutAnimations(animations: readonly TAnimationSpec[]): { anima
       frameDurationMs: Math.round(1000 / animation.fps),
       loop: animation.loop,
     };
-    start += animation.frames * DIRECTION_COUNT;
+    start += animation.frames * directions;
   }
 
   return { animations: entries, frameCount: start };
@@ -143,33 +147,35 @@ export function packFrames(sizes: readonly TFrameSize[], maxWidth: number, paddi
 }
 
 /**
- * Picks the closest of the 8 directions for a screen-space angle.
+ * Picks the closest direction for a screen-space angle.
  *
  * @param angle The angle in radians, 0 pointing right and growing clockwise (screen y down)
- * @returns The direction index, 0 to 7
+ * @param directions How many directions there are
+ * @returns The direction index, from 0
  */
-export function directionIndex(angle: number): number {
-  const step = (Math.PI * 2) / DIRECTION_COUNT;
-  const index = Math.round(angle / step) % DIRECTION_COUNT;
+export function directionIndex(angle: number, directions: number): number {
+  const step = (Math.PI * 2) / directions;
+  const index = Math.round(angle / step) % directions;
 
-  return (index + DIRECTION_COUNT) % DIRECTION_COUNT;
+  return (index + directions) % directions;
 }
 
 /**
  * Gets the screen-space angle of a direction index.
  *
- * @param index The direction index, 0 to 7
+ * @param index The direction index, from 0
+ * @param directions How many directions there are
  * @returns The angle in radians, 0 pointing right and growing clockwise
  */
-export function directionAngle(index: number): number {
-  return (index * Math.PI * 2) / DIRECTION_COUNT;
+export function directionAngle(index: number, directions: number): number {
+  return (index * Math.PI * 2) / directions;
 }
 
 /**
  * Gets the index of one frame in a sheet's frame list.
  *
  * @param animation The animation
- * @param direction The direction index, 0 to 7
+ * @param direction The direction index, from 0
  * @param frame The frame within the animation
  * @returns The frame's index
  */
@@ -178,11 +184,12 @@ export function sheetFrame(animation: TSheetAnimation, direction: number, frame:
 }
 
 /**
- * Picks the closest of the 8 directions for a facing vector.
+ * Picks the closest direction for a facing vector.
  *
  * @param facing The way a character faces, in screen space
- * @returns The direction index, 0 to 7
+ * @param directions How many directions there are
+ * @returns The direction index, from 0
  */
-export function facingIndex(facing: TVec): number {
-  return directionIndex(Math.atan2(facing.y, facing.x));
+export function facingIndex(facing: TVec, directions: number): number {
+  return directionIndex(Math.atan2(facing.y, facing.x), directions);
 }

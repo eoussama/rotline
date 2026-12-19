@@ -10,13 +10,20 @@ describe("layoutAnimations", () => {
     { name: "idle", frames: 4, fps: 8, loop: true },
     { name: "walk", frames: 8, fps: 12, loop: true },
     { name: "death", frames: 6, fps: 10, loop: false },
-  ]);
+  ], 8);
 
   it("lists each animation's frames direction after direction, one animation after another", () => {
     expect(animations.idle?.start).toBe(0);
     expect(animations.walk?.start).toBe(4 * 8);
     expect(animations.death?.start).toBe((4 + 8) * 8);
     expect(frameCount).toBe((4 + 8 + 6) * 8);
+  });
+
+  it("lays out as many directions as a sheet faces", () => {
+    const sixteen = layoutAnimations([{ name: "idle", frames: 4, fps: 8, loop: true }, { name: "walk", frames: 8, fps: 12, loop: true }], 16);
+
+    expect(sixteen.animations.walk?.start).toBe(4 * 16);
+    expect(sixteen.frameCount).toBe((4 + 8) * 16);
   });
 
   it("turns frame rates into frame durations", () => {
@@ -91,18 +98,27 @@ describe("visibleBox", () => {
 
 describe("directionIndex", () => {
   it("maps screen angles to the closest of 8 directions, clockwise from right", () => {
-    expect(directionIndex(0)).toBe(0);
-    expect(directionIndex(Math.PI / 2)).toBe(2);
-    expect(directionIndex(Math.PI)).toBe(4);
-    expect(directionIndex(-Math.PI / 2)).toBe(6);
-    expect(directionIndex(-Math.PI / 4)).toBe(7);
-    expect(directionIndex(0.3)).toBe(0);
-    expect(directionIndex(0.5)).toBe(1);
+    expect(directionIndex(0, 8)).toBe(0);
+    expect(directionIndex(Math.PI / 2, 8)).toBe(2);
+    expect(directionIndex(Math.PI, 8)).toBe(4);
+    expect(directionIndex(-Math.PI / 2, 8)).toBe(6);
+    expect(directionIndex(-Math.PI / 4, 8)).toBe(7);
+    expect(directionIndex(0.3, 8)).toBe(0);
+    expect(directionIndex(0.5, 8)).toBe(1);
+  });
+
+  it("splits the circle finer with 16 directions", () => {
+    expect(directionIndex(Math.PI / 8, 16)).toBe(1);
+    expect(directionIndex(Math.PI / 2, 16)).toBe(4);
+    expect(directionIndex(-Math.PI / 8, 16)).toBe(15);
+    expect(directionIndex(0.3, 16)).toBe(1);
   });
 
   it("round-trips with directionAngle", () => {
-    for (let index = 0; index < 8; index++) {
-      expect(directionIndex(directionAngle(index))).toBe(index);
+    for (const count of [8, 16]) {
+      for (let index = 0; index < count; index++) {
+        expect(directionIndex(directionAngle(index, count), count)).toBe(index);
+      }
     }
   });
 });

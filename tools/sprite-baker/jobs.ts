@@ -35,6 +35,8 @@ export interface TBakeJob {
   readonly shadow?: boolean;
   /** Extra turn, in radians, for models that don't face +Z */
   readonly yawOffset?: number;
+  /** How many directions it faces: more for the survivor and weapons, so the gun follows the aim closely */
+  readonly directions: number;
 }
 
 /**
@@ -159,6 +161,14 @@ const DOG: readonly TClipSpec[] = [
 ];
 
 /**
+ * The survivor and every weapon face 16 ways, so the gun in hand points close to the aim. The
+ * zombies keep 8: they only ever walk at the player, and twice the frames wouldn't fit the
+ * brute's sheet.
+ */
+const SURVIVOR_DIRECTIONS = 16;
+const CREATURE_DIRECTIONS = 8;
+
+/**
  * How much of the world a weapon layer's frame shows while baking, wide enough for long guns and
  * wide swings. Frames are trimmed afterward, so a generous size costs nothing in the game.
  */
@@ -188,6 +198,7 @@ function weaponLayer(weapon: TGunId | TMeleeId, animations: readonly TClipSpec[]
     meshes: [WEAPON_MESHES[weapon]],
     occluders: [SURVIVOR_BODY],
     shadow: false,
+    directions: SURVIVOR_DIRECTIONS,
   };
 }
 
@@ -195,7 +206,7 @@ function weaponLayer(weapon: TGunId | TMeleeId, animations: readonly TClipSpec[]
  * Everything the baker bakes: the survivor's body and weapon layers, and the zombie roster.
  */
 export const BAKE_JOBS: readonly TBakeJob[] = [
-  { name: "survivor-body", model: SURVIVOR_MODEL, height: 1.8, viewSize: 5, animations: SURVIVOR_BODY_ANIMATIONS, measure: SURVIVOR_BODY, meshes: [SURVIVOR_BODY] },
+  { name: "survivor-body", model: SURVIVOR_MODEL, height: 1.8, viewSize: 5, animations: SURVIVOR_BODY_ANIMATIONS, measure: SURVIVOR_BODY, meshes: [SURVIVOR_BODY], directions: SURVIVOR_DIRECTIONS },
   weaponLayer("pistol", GUN_POSES),
   weaponLayer("smg", GUN_POSES),
   weaponLayer("shotgun", GUN_POSES),
@@ -206,11 +217,11 @@ export const BAKE_JOBS: readonly TBakeJob[] = [
   weaponLayer("axe", [SWINGS.slash]),
   weaponLayer("guitar", [SWINGS.slash]),
   weaponLayer("sawBat", [SWINGS.slash]),
-  { name: "zombie-basic", model: `${CHARACTERS}/Zombie_Basic.gltf`, height: 1.8, viewSize: 5.8, animations: ZOMBIE },
-  { name: "zombie-chubby", model: `${CHARACTERS}/Zombie_Chubby.gltf`, height: 2, viewSize: 5.6, animations: ZOMBIE },
-  { name: "zombie-ribcage", model: `${CHARACTERS}/Zombie_Ribcage.gltf`, height: 1.7, viewSize: 5, animations: RIBCAGE },
-  { name: "zombie-brute", model: `${CHARACTERS}/Zombie_Arm.gltf`, height: 2.8, viewSize: 8, animations: ZOMBIE },
-  { name: "dog-shepherd", model: `${CHARACTERS}/Characters_GermanShepherd.gltf`, height: 1, viewSize: 3.6, animations: DOG },
+  { name: "zombie-basic", model: `${CHARACTERS}/Zombie_Basic.gltf`, height: 1.8, viewSize: 5.8, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
+  { name: "zombie-chubby", model: `${CHARACTERS}/Zombie_Chubby.gltf`, height: 2, viewSize: 5.6, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
+  { name: "zombie-ribcage", model: `${CHARACTERS}/Zombie_Ribcage.gltf`, height: 1.7, viewSize: 5, animations: RIBCAGE, directions: CREATURE_DIRECTIONS },
+  { name: "zombie-brute", model: `${CHARACTERS}/Zombie_Arm.gltf`, height: 2.8, viewSize: 8, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
+  { name: "dog-shepherd", model: `${CHARACTERS}/Characters_GermanShepherd.gltf`, height: 1, viewSize: 3.6, animations: DOG, directions: CREATURE_DIRECTIONS },
 ];
 
 /**

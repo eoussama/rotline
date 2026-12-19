@@ -10,7 +10,7 @@ import { isDefined } from "@eoussama/core";
 
 import { MELEE } from "../content/weapons";
 import { FrameAnimation } from "./frame-animation";
-import { directionAngle, facingIndex } from "./sheet";
+import { directionAngle } from "./sheet";
 import { gunTint } from "./tiers";
 
 
@@ -102,12 +102,13 @@ export class SurvivorSkin implements TCharacterSkin {
    * @returns The barrel's tip, in world units from the feet
    */
   muzzle(gun: TGunId, facing: TVec): TVec {
-    const direction = facingIndex(facing);
+    const sheet = this.#weapons[gun];
+    const direction = sheet.facing(facing);
     const key = `${gun}|${direction}`;
     let muzzle = this.#muzzles.get(key);
 
     if (!isDefined(muzzle)) {
-      const tip = this.#weapons[gun].reach(GUN_POSE.idle, direction, directionAngle(direction)) ?? { x: this.bodyOffset.x / this.#scale, y: this.bodyOffset.y / this.#scale };
+      const tip = sheet.reach(GUN_POSE.idle, direction, directionAngle(direction, sheet.directions)) ?? { x: this.bodyOffset.x / this.#scale, y: this.bodyOffset.y / this.#scale };
 
       muzzle = { x: tip.x * this.#scale, y: tip.y * this.#scale };
       this.#muzzles.set(key, muzzle);
@@ -126,8 +127,8 @@ export class SurvivorSkin implements TCharacterSkin {
   }
 
   /**
-   * Shows the body and weapon layer for the pose, gear and closest of the 8 directions, starting
-   * both from their first frame whenever any of those change.
+   * Shows the body and weapon layer for the pose, gear and closest direction, starting both from
+   * their first frame whenever any of those change. Each sheet picks from the directions it faces.
    *
    * @param actor The survivor's actor
    * @param pose The pose
@@ -135,9 +136,9 @@ export class SurvivorSkin implements TCharacterSkin {
    */
   show(actor: Actor, pose: TPose, facing: TVec): void {
     const { gun, tier, melee, swinging } = this.#gear;
-    const direction = facingIndex(facing);
     const animation = swinging && !BODY_ONLY.has(GUN_POSE[pose]) ? MELEE[melee].swing : GUN_POSE[pose];
     const weapon = swinging ? melee : gun;
+    const direction = this.#body.facing(facing);
     const key = `${animation}|${weapon}|${swinging ? 0 : tier}|${direction}`;
 
     if (key === this.#shown) {
@@ -150,7 +151,7 @@ export class SurvivorSkin implements TCharacterSkin {
     actor.graphics.use(new FrameAnimation({
       layers: BODY_ONLY.has(animation)
         ? [this.#body.layer(animation, direction)]
-        : [this.#body.layer(animation, direction), this.#weapons[weapon].layer(animation, direction, swinging ? null : gunTint(tier))],
+        : [this.#body.layer(animation, direction), this.#weapons[weapon].layer(animation, this.#weapons[weapon].facing(facing), swinging ? null : gunTint(tier))],
       frameDurationMs,
       loop,
     }));

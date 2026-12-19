@@ -8,7 +8,7 @@ import { invariant, isDefined } from "@eoussama/core";
 import { vec } from "excalibur";
 
 import { FrameAnimation } from "./frame-animation";
-import { sheetFrame } from "./sheet";
+import { DEFAULT_DIRECTIONS, facingIndex, sheetFrame } from "./sheet";
 
 
 
@@ -28,6 +28,25 @@ export class SheetFrames {
   constructor(image: ImageSource, sheet: TSheetData) {
     this.#image = image;
     this.sheet = sheet;
+  }
+
+  /**
+   * How many directions the sheet faces.
+   *
+   * @returns The count
+   */
+  get directions(): number {
+    return this.sheet.directions ?? DEFAULT_DIRECTIONS;
+  }
+
+  /**
+   * Picks the sheet's closest direction for a facing.
+   *
+   * @param facing The way a character faces, in screen space
+   * @returns The direction index, from 0
+   */
+  facing(facing: TVec): number {
+    return facingIndex(facing, this.directions);
   }
 
   /**
@@ -70,7 +89,7 @@ export class SheetFrames {
    * Gets one animation's frames in one direction, as a layer to draw.
    *
    * @param name The animation
-   * @param direction The direction index, 0 to 7
+   * @param direction The direction index, from 0
    * @param tint A color multiplied into the frames, or `null` for none
    * @returns The layer
    */
@@ -134,7 +153,7 @@ export class SheetFrames {
    * Builds one animation for one direction, from this sheet alone.
    *
    * @param name The animation
-   * @param direction The direction index, 0 to 7
+   * @param direction The direction index, from 0
    * @returns A new animation, starting from its first frame
    */
   animation(name: string, direction: number): FrameAnimation {
