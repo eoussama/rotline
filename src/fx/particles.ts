@@ -10,7 +10,7 @@ import { fxTextures } from "./textures";
 /**
  * The kinds of particle bursts.
  */
-export type TParticleKind = "muzzleSmoke" | "sparks" | "dust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "splinters";
+export type TParticleKind = "muzzleSmoke" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "splinters";
 
 /**
  * How a kind of particle looks and moves. Sizes are in world units, lives in milliseconds.
@@ -37,7 +37,8 @@ function round(from: string, to: string, options: Omit<GpuParticleConfig, "begin
 }
 
 /**
- * Every kind of burst. Effects above the ground draw over characters; dust and smoke drift highest.
+ * Every kind of burst. Effects above the ground draw over characters, apart from dust kicked up by
+ * feet; dust and smoke drift highest.
  */
 const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
   muzzleSmoke: () => ({
@@ -48,6 +49,8 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
   }),
   sparks: () => ({ particle: round("#fff6c8", "#ff6a10", { life: 260, startSize: 2.4, endSize: 0.6, minSpeed: 140, maxSpeed: 340 }), max: 800, z: 8.7, radius: 1 }),
   dust: () => ({ particle: round("#9a9187", "#5e574f", { life: 520, startSize: 4, endSize: 11, minSpeed: 15, maxSpeed: 70, opacity: 0.55 }), max: 500, z: 8.5, radius: 2 }),
+  // Kicked up by feet: low and faint, on the ground under everyone.
+  footDust: () => ({ particle: round("#b3aa9e", "#857d72", { life: 450, startSize: 3, endSize: 10, minSpeed: 6, maxSpeed: 24, opacity: 0.35 }), max: 240, z: -0.3, radius: 3 }),
   blood: () => ({ particle: round("#c0181d", "#3d0508", { life: 360, startSize: 3.4, endSize: 1.4, minSpeed: 60, maxSpeed: 240 }), max: 1200, z: 8.55, radius: 3 }),
   fire: () => ({
     particle: { graphic: fxTextures().fireball.toSprite(), fade: true, transform: ParticleTransform.Global, life: 520, startSize: 30, endSize: 12, minSpeed: 30, maxSpeed: 190, randomRotation: true, angularVelocity: 2 },
@@ -56,7 +59,7 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
     radius: 10,
   }),
   smoke: () => ({
-    particle: { graphic: fxTextures().smoke.toSprite(), fade: true, transform: ParticleTransform.Global, life: 1700, startSize: 20, endSize: 64, minSpeed: 10, maxSpeed: 70, randomRotation: true, angularVelocity: 0.6 },
+    particle: { graphic: fxTextures().cloud.toSprite(), fade: true, transform: ParticleTransform.Global, life: 1700, startSize: 20, endSize: 64, minSpeed: 10, maxSpeed: 70, randomRotation: true, angularVelocity: 0.6 },
     max: 300,
     z: 8.9,
     radius: 14,

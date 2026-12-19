@@ -47,13 +47,18 @@ export interface TTracer {
 }
 
 /**
- * A muzzle flash.
+ * How long a muzzle flash reaches at size 1, in world units.
+ */
+const FLASH_LENGTH = 36;
+
+/**
+ * A muzzle flash, or a glint where a bullet strikes.
  */
 interface TFlash {
   readonly x: number;
   readonly y: number;
   readonly angle: number;
-  readonly image: HTMLCanvasElement;
+  readonly image: HTMLImageElement;
   readonly scale: number;
   life: number;
 }
@@ -96,6 +101,17 @@ export class Gunfire {
     if (image) {
       this.#flashes.push({ x: muzzle.x, y: muzzle.y, angle, image, scale: size, life: FLASH_SECONDS });
     }
+  }
+
+  /**
+   * Flashes a glint of light, such as where a bullet strikes metal or stone.
+   *
+   * @param position Where
+   * @param size How big
+   * @param turn Turns the glint, from 0 up to 1, so no two look alike
+   */
+  glint(position: TVec, size: number, turn: number): void {
+    this.#flashes.push({ x: position.x, y: position.y, angle: turn * Math.PI, image: fxTextures().flare, scale: size, life: FLASH_SECONDS });
   }
 
   /**
@@ -170,7 +186,7 @@ export class Gunfire {
       const share = flash.life / FLASH_SECONDS;
 
       stamp(context, glow, { x: flash.x, y: flash.y, rotation: 0, scale: flash.scale * 0.9, opacity: 0.45 * share, tint: FLASH_GLOW });
-      stamp(context, flash.image, { x: flash.x, y: flash.y, rotation: flash.angle, scale: flash.scale * 0.55, opacity: Math.min(1, share * 1.6) });
+      stamp(context, flash.image, { x: flash.x, y: flash.y, rotation: flash.angle, scale: (flash.scale * FLASH_LENGTH) / flash.image.width, opacity: Math.min(1, share * 1.6) });
     }
   }
 

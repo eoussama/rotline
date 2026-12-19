@@ -1,13 +1,17 @@
+import type { Loadable } from "excalibur";
 import type { TSheetData } from "./art/sheet";
-import type { TGunId, TMeleeId } from "./content/weapons";
 
+import type { TGunId, TMeleeId } from "./content/weapons";
 import { invariant } from "@eoussama/core";
+
 import { TiledResource } from "@excaliburjs/plugin-tiled";
 import { ImageSource, Loader } from "excalibur";
 
 import survivorBodySheet from "../assets/baked/survivor-body.json";
 import survivorBodyUrl from "../assets/baked/survivor-body.webp";
+import { DISPLAY_FAMILY } from "./art/plaque";
 import { GUNS, MELEE } from "./content/weapons";
+import { recordOf } from "./core/record";
 
 
 
@@ -30,6 +34,32 @@ const layerSheets = import.meta.glob<TSheetData>("../assets/baked/weapon-*.json"
 const creatureImages = import.meta.glob<string>(["../assets/baked/zombie-*.webp", "../assets/baked/dog-*.webp"], { eager: true, query: "?url", import: "default" });
 const creatureSheets = import.meta.glob<TSheetData>(["../assets/baked/zombie-*.json", "../assets/baked/dog-*.json"], { eager: true, import: "default" });
 const iconImages = import.meta.glob<string>(["../assets/baked/icon-*.png", "!../assets/baked/icon-portrait.png"], { eager: true, query: "?url", import: "default" });
+const fxFiles = import.meta.glob<string>("../assets/fx/*.png", { eager: true, query: "?url", import: "default" });
+
+/**
+ * Gets an effect image from Kenney's particle pack, scaled and colored for the game.
+ *
+ * @param name The file name, without its extension
+ * @returns The image
+ */
+function fxImage(name: string): ImageSource {
+  const url = fxFiles[`../assets/fx/${name}.png`];
+
+  invariant(url !== undefined, `The effect image ${name} is missing from assets/fx`);
+
+  return new ImageSource(url);
+}
+
+/**
+ * Loads a numbered set of effect images, such as `muzzle-1` to `muzzle-5`.
+ *
+ * @param name The name before the number
+ * @param count How many there are
+ * @returns The images
+ */
+function fxSet(name: string, count: number): readonly ImageSource[] {
+  return Array.from({ length: count }, (_, index) => fxImage(`${name}-${index + 1}`));
+}
 
 /**
  * Gets a baked file for a weapon.
@@ -53,7 +83,7 @@ function baked<T>(files: Readonly<Record<string, T>>, name: string): T {
  * @returns The record
  */
 export function perWeapon<T>(build: (id: TWeaponId) => T): Readonly<Record<TWeaponId, T>> {
-  return Object.fromEntries(WEAPON_IDS.map(id => [id, build(id)])) as Record<TWeaponId, T>;
+  return recordOf(WEAPON_IDS, build);
 }
 
 /**
@@ -73,7 +103,7 @@ const CREATURE_SHEETS: readonly TCreatureSheet[] = ["zombie-basic", "zombie-chub
  * @returns The record
  */
 function perCreature<T>(build: (name: TCreatureSheet) => T): Readonly<Record<TCreatureSheet, T>> {
-  return Object.fromEntries(CREATURE_SHEETS.map(name => [name, build(name)])) as Record<TCreatureSheet, T>;
+  return recordOf(CREATURE_SHEETS, build);
 }
 
 /**
@@ -91,6 +121,16 @@ export const Resources = {
   icons: perWeapon(id => new ImageSource(IconUrls[id])),
   /** Pools of blood, baked with the map's props, for the ground under fallen zombies */
   blood: [1, 2].map(index => new ImageSource(`${import.meta.env.BASE_URL}maps/art/props/blood-${index}.png`)),
+  /** Effects: melee swipes, muzzle flashes, smoke, blast marks and glints */
+  fx: {
+    slash: fxImage("slash"),
+    thrust: fxImage("thrust"),
+    flare: fxImage("flare"),
+    muzzles: fxSet("muzzle", 5),
+    smoke: fxImage("smoke"),
+    cloud: fxImage("cloud"),
+    scorches: fxSet("scorch", 3),
+  },
 } as const;
 
 /**
@@ -112,7 +152,26 @@ export const Maps = {
 } as const;
 
 /**
- * Creates the loader for every image and map. It goes straight to the title screen when done:
+ * Waits for the display font the stylesheet declares, so signs painted once on canvases never
+ * keep a fallback face. Missing the font only means falling back, so it never fails the load.
+ */
+class FontReady implements Loadable<boolean> {
+  data = false;
+
+  get isLoaded(): boolean {
+    return this.data;
+  }
+
+  async load(): Promise<boolean> {
+    await document.fonts.load(`16px "${DISPLAY_FAMILY}"`).catch(() => []);
+    this.data = true;
+
+    return true;
+  }
+}
+
+/**
+ * Creates the loader for every image, map and the display font. It goes straight to the title screen when done:
  * the title's Play button is the gesture browsers want before sound starts.
  *
  * @returns The loader
@@ -124,7 +183,15 @@ export function createLoader(): Loader {
     ...Object.values(Resources.weaponLayers),
     ...Object.values(Resources.icons),
     ...Resources.blood,
+    Resources.fx.slash,
+    Resources.fx.thrust,
+    Resources.fx.flare,
+    ...Resources.fx.muzzles,
+    Resources.fx.smoke,
+    Resources.fx.cloud,
+    ...Resources.fx.scorches,
     ...Object.values(Maps),
+    new FontReady(),
   ]);
 
   loader.suppressPlayButton = true;

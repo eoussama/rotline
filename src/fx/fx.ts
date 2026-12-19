@@ -1,12 +1,13 @@
 import type { Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
-import type { TGunId } from "../content/weapons";
+import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
 import type { TTracer } from "./gunfire";
 
 import { Color } from "excalibur";
 
+import { MELEE } from "../content/weapons";
 import { ZOMBIES } from "../content/zombies";
 import { pickOne } from "../core/random";
 import { Resources } from "../resources";
@@ -19,6 +20,7 @@ import { Decals } from "./decals";
 import { DrawLayer } from "./draw-layer";
 import { Gunfire } from "./gunfire";
 import { Particles } from "./particles";
+import { Swipes } from "./swipes";
 import { fxTextures } from "./textures";
 
 
@@ -77,6 +79,7 @@ export class Fx {
   readonly #decals = new Decals(SETTINGS.fx.most.high.decals);
   readonly #gunfire = new Gunfire();
   readonly #blasts: Blasts;
+  readonly #swipes = new Swipes();
   readonly #corpses: Corpses;
   readonly #numbers = new DamageNumbers();
 
@@ -93,7 +96,7 @@ export class Fx {
     this.#random = random;
     this.#onCasing = onCasing;
     this.#particles = new Particles(engine, scene);
-    this.#blasts = new Blasts(engine, scene);
+    this.#blasts = new Blasts(scene);
     this.#corpses = new Corpses(scene, SETTINGS.fx.most.high.corpses);
 
     scene.add(new DrawLayer(GROUND_DEPTH, (context) => {
@@ -103,6 +106,7 @@ export class Fx {
     }));
     scene.add(new DrawLayer(AIR_DEPTH, (context) => {
       this.#gunfire.draw(context, tracers());
+      this.#swipes.draw(context);
       this.#debris.drawAir(context);
     }));
     scene.add(new DrawLayer(NUMBERS_DEPTH, context => this.#numbers.draw(context)));
@@ -144,6 +148,30 @@ export class Fx {
   }
 
   /**
+   * A melee weapon swung: a swipe sweeps over exactly what it reaches, or a thrust shoots out
+   * for a stab.
+   *
+   * @param melee The melee weapon
+   * @param origin Where the swing comes from
+   * @param angle The way it swung, in radians
+   */
+  swing(melee: TMeleeId, origin: TVec, angle: number): void {
+    const { reach, arc, swing } = MELEE[melee];
+
+    this.#swipes.add(origin, angle, reach, arc, swing === "stab");
+  }
+
+  /**
+   * A foot came down: a small puff of dust kicks up behind it.
+   *
+   * @param feet Where the walker stands
+   * @param angle The way they walk, in radians
+   */
+  footstep(feet: TVec, angle: number): void {
+    this.#particles.burst("footDust", feet, 3, angle + Math.PI, 1.8);
+  }
+
+  /**
    * A bullet stopped: its smoke trail lingers.
    *
    * @param from Where it was fired
@@ -164,6 +192,7 @@ export class Fx {
 
     this.#particles.burst("sparks", position, 6, back, 1.8);
     this.#particles.burst("dust", position, 3, back, 1.4);
+    this.#gunfire.glint(position, 0.7, this.#random());
   }
 
   /**
@@ -314,6 +343,7 @@ export class Fx {
     this.#decals.update(seconds);
     this.#gunfire.update(seconds);
     this.#blasts.update(seconds);
+    this.#swipes.update(seconds);
     this.#corpses.update(seconds);
     this.#numbers.update(seconds);
   }
@@ -327,6 +357,7 @@ export class Fx {
     this.#decals.reset();
     this.#gunfire.reset();
     this.#blasts.reset();
+    this.#swipes.reset();
     this.#corpses.reset();
     this.#numbers.reset();
   }
@@ -396,8 +427,11 @@ export class Fx {
    * @param radius How wide
    */
   #scorch(position: TVec, radius: number): void {
-    const scorch = fxTextures().scorch;
+    const scorch = pickOne(fxTextures().scorches, this.#random);
 
-    this.#decals.add(scorch, { x: position.x, y: position.y, rotation: this.#random() * Math.PI * 2, scale: (radius * 2) / scorch.width, opacity: 0.85, life: SETTINGS.feel.decalLife * 1.5 });
+    // The marks fade out well inside their images, so they're drawn larger than the blast.
+    if (scorch) {
+      this.#decals.add(scorch, { x: position.x, y: position.y, rotation: this.#random() * Math.PI * 2, scale: (radius * 2.6) / scorch.width, opacity: 0.9, life: SETTINGS.feel.decalLife * 1.5 });
+    }
   }
 }
