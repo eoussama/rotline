@@ -14,6 +14,8 @@ export interface TPreferences {
   readonly aimAssist: number;
   readonly screenShake: boolean;
   readonly damageNumbers: boolean;
+  /** Whether to draw the full load of particles, debris and corpses, rather than a lighter one */
+  readonly highEffects: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ export type TLevelPreference = "musicVolume" | "effectsVolume" | "aimAssist";
 /**
  * The preferences that are on or off.
  */
-export type TTogglePreference = "screenShake" | "damageNumbers";
+export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects";
 
 /**
  * The steps a level has from 0 to 1: one press of left or right moves it one step.
@@ -35,15 +37,17 @@ export const LEVEL_STEPS = 10;
  * The preferences of a first visit.
  *
  * @param reducedMotion Whether the device asks for less motion, which turns screen shake off
+ * @param touch Whether it is a phone or tablet, which starts with lighter effects
  * @returns The preferences
  */
-export function defaultPreferences(reducedMotion: boolean): TPreferences {
+export function defaultPreferences(reducedMotion: boolean, touch = false): TPreferences {
   return {
     musicVolume: 0.6,
     effectsVolume: 0.8,
     aimAssist: 0.5,
     screenShake: !reducedMotion,
     damageNumbers: true,
+    highEffects: !touch,
   };
 }
 
@@ -88,6 +92,7 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
     aimAssist: level("aimAssist"),
     screenShake: flag("screenShake"),
     damageNumbers: flag("damageNumbers"),
+    highEffects: flag("highEffects"),
   };
 }
 

@@ -11,7 +11,7 @@ export type TMeleeId = "knife" | "bat" | "axe" | "spear" | "guitar" | "sawBat";
 /**
  * Upgrades the bench can roll for a gun. The same upgrade can be picked again later; it stacks.
  */
-export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce" | "accuracy" | "pellets";
+export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce" | "accuracy" | "pellets" | "knockback";
 
 /**
  * A gun's base stats, before upgrades.
@@ -32,6 +32,8 @@ export interface TGunSpec {
   readonly bulletLife: number;
   /** Extra zombies a bullet passes through */
   readonly pierce: number;
+  /** How hard each bullet shoves a zombie of mass 1, in world units per second */
+  readonly knockback: number;
   readonly magazine: number;
   /** Rounds carried when bought */
   readonly reserve: number;
@@ -62,6 +64,8 @@ export interface TMeleeSpec {
   readonly cooldown: number;
   /** The body animation played for a swing */
   readonly swing: "slash" | "stab";
+  /** How hard a swing shoves a zombie of mass 1, in world units per second */
+  readonly knockback: number;
   readonly price: number;
   readonly scoreGate: number;
   /** Whether only the mystery box hands it out; no wall sells it */
@@ -71,7 +75,7 @@ export interface TMeleeSpec {
 /**
  * Upgrades every gun can roll; some guns add their own.
  */
-const COMMON_UPGRADES: readonly TUpgradeId[] = ["damage", "fireRate", "magazine", "reload", "pierce", "accuracy"];
+const COMMON_UPGRADES: readonly TUpgradeId[] = ["damage", "fireRate", "magazine", "reload", "pierce", "accuracy", "knockback"];
 
 /**
  * Every gun.
@@ -87,6 +91,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     bulletSpeed: 720,
     bulletLife: 0.9,
     pierce: 0,
+    knockback: 150,
     magazine: 12,
     reserve: 72,
     maxReserve: 120,
@@ -106,6 +111,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     bulletSpeed: 760,
     bulletLife: 0.7,
     pierce: 0,
+    knockback: 90,
     magazine: 30,
     reserve: 150,
     maxReserve: 240,
@@ -125,6 +131,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     bulletSpeed: 640,
     bulletLife: 0.45,
     pierce: 0,
+    knockback: 85,
     magazine: 6,
     reserve: 36,
     maxReserve: 60,
@@ -144,6 +151,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     bulletSpeed: 900,
     bulletLife: 0.9,
     pierce: 1,
+    knockback: 240,
     magazine: 30,
     reserve: 120,
     maxReserve: 210,
@@ -159,12 +167,12 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
  * Every melee weapon.
  */
 export const MELEE: Readonly<Record<TMeleeId, TMeleeSpec>> = {
-  knife: { id: "knife", name: "Knife", damage: 2, reach: 30, arc: Math.PI / 2, cooldown: 0.45, swing: "stab", price: 0, scoreGate: 0, boxOnly: false },
-  bat: { id: "bat", name: "Barbed bat", damage: 4, reach: 38, arc: Math.PI * 0.8, cooldown: 0.6, swing: "slash", price: 400, scoreGate: 700, boxOnly: false },
-  spear: { id: "spear", name: "Spear", damage: 5, reach: 52, arc: Math.PI / 4, cooldown: 0.55, swing: "stab", price: 600, scoreGate: 1200, boxOnly: false },
-  axe: { id: "axe", name: "Axe", damage: 7, reach: 36, arc: Math.PI * 0.7, cooldown: 0.75, swing: "slash", price: 800, scoreGate: 1600, boxOnly: false },
-  guitar: { id: "guitar", name: "Spiked guitar", damage: 10, reach: 42, arc: Math.PI * 0.9, cooldown: 0.7, swing: "slash", price: 0, scoreGate: 0, boxOnly: true },
-  sawBat: { id: "sawBat", name: "Saw bat", damage: 12, reach: 40, arc: Math.PI * 0.75, cooldown: 0.65, swing: "slash", price: 0, scoreGate: 0, boxOnly: true },
+  knife: { id: "knife", name: "Knife", damage: 2, reach: 30, arc: Math.PI / 2, cooldown: 0.45, swing: "stab", knockback: 90, price: 0, scoreGate: 0, boxOnly: false },
+  bat: { id: "bat", name: "Barbed bat", damage: 4, reach: 38, arc: Math.PI * 0.8, cooldown: 0.6, swing: "slash", knockback: 220, price: 400, scoreGate: 700, boxOnly: false },
+  spear: { id: "spear", name: "Spear", damage: 5, reach: 52, arc: Math.PI / 4, cooldown: 0.55, swing: "stab", knockback: 170, price: 600, scoreGate: 1200, boxOnly: false },
+  axe: { id: "axe", name: "Axe", damage: 7, reach: 36, arc: Math.PI * 0.7, cooldown: 0.75, swing: "slash", knockback: 240, price: 800, scoreGate: 1600, boxOnly: false },
+  guitar: { id: "guitar", name: "Spiked guitar", damage: 10, reach: 42, arc: Math.PI * 0.9, cooldown: 0.7, swing: "slash", knockback: 300, price: 0, scoreGate: 0, boxOnly: true },
+  sawBat: { id: "sawBat", name: "Saw bat", damage: 12, reach: 40, arc: Math.PI * 0.75, cooldown: 0.65, swing: "slash", knockback: 280, price: 0, scoreGate: 0, boxOnly: true },
 };
 
 /**
@@ -178,6 +186,7 @@ export const UPGRADES: Readonly<Record<TUpgradeId, { readonly name: string; read
   pierce: { name: "Penetrator rounds", description: "Bullets pass through one more zombie" },
   accuracy: { name: "Rifled barrel", description: "40% tighter spread" },
   pellets: { name: "Wide choke", description: "+2 pellets per shot" },
+  knockback: { name: "Stopping power", description: "+75% knockback" },
 };
 
 /**

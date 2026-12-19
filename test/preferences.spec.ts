@@ -12,6 +12,11 @@ describe("preferences", () => {
     expect(DEFAULTS.screenShake).toBe(true);
   });
 
+  it("starts phones and tablets on lighter effects", () => {
+    expect(defaultPreferences(false, true).highEffects).toBe(false);
+    expect(DEFAULTS.highEffects).toBe(true);
+  });
+
   it("falls back to the defaults when nothing readable was saved", () => {
     expect(readPreferences(null, DEFAULTS)).toEqual(DEFAULTS);
     expect(readPreferences("loud", DEFAULTS)).toEqual(DEFAULTS);

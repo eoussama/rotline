@@ -1,7 +1,7 @@
 /**
  * Every perk a machine sells. Each lasts the rest of the run.
  */
-export type TPerkId = "quickHands" | "toughSkin" | "fleetFoot" | "packMule";
+export type TPerkId = "quickHands" | "toughSkin" | "fleetFoot" | "packMule" | "heavyHitter";
 
 /**
  * A perk and what it costs.
@@ -24,6 +24,7 @@ export const PERKS: Readonly<Record<TPerkId, TPerkSpec>> = {
   toughSkin: { id: "toughSkin", name: "Tough Skin", description: "75% more health", price: 2500, color: "#e0443a" },
   fleetFoot: { id: "fleetFoot", name: "Fleet Foot", description: "Move 20% faster", price: 2000, color: "#8dff6a" },
   packMule: { id: "packMule", name: "Pack Mule", description: "Carry a third gun", price: 4000, color: "#ffd84a" },
+  heavyHitter: { id: "heavyHitter", name: "Heavy Hitter", description: "Double knockback", price: 2000, color: "#ff8a3d" },
 };
 
 /**
@@ -36,4 +37,5 @@ export const PERK_EFFECTS = {
   health: 1.75,
   /** Multiplies the player's speed with Fleet Foot */
   speed: 1.2,
+  knockback: 2,
 } as const;

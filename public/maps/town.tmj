@@ -10,7 +10,7 @@
  "tilewidth": 64,
  "tileheight": 64,
  "nextlayerid": 4,
- "nextobjectid": 150,
+ "nextobjectid": 151,
  "backgroundcolor": "#413f3f",
  "tilesets": [
   {
@@ -1817,6 +1817,25 @@
        "name": "perk",
        "type": "string",
        "value": "packMule"
+      }
+     ]
+    },
+    {
+     "id": 150,
+     "name": "",
+     "type": "perk",
+     "x": 992,
+     "y": 1440,
+     "point": true,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "properties": [
+      {
+       "name": "perk",
+       "type": "string",
+       "value": "heavyHitter"
       }
      ]
     },

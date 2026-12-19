@@ -120,7 +120,7 @@ describe("the town map", () => {
     const area = regionOf(moverGrid(level, open, "player"), level.playerSpawn);
     const reachable = (tile: TTile): boolean => [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => area.has((tile.y + dy) * level.grid.width + tile.x + dx));
 
-    expect(level.perks).toHaveLength(4);
+    expect(level.perks).toHaveLength(5);
     expect(level.boxes).toHaveLength(3);
     expect(level.traps).toHaveLength(2);
     expect(level.barrels).toHaveLength(6);

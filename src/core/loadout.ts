@@ -61,6 +61,7 @@ const EFFECTS: Readonly<Record<TUpgradeId, (stats: TGunStats) => TGunStats>> = {
   pierce: stats => ({ ...stats, pierce: stats.pierce + 1 }),
   accuracy: stats => ({ ...stats, spread: stats.spread * 0.6 }),
   pellets: stats => ({ ...stats, pellets: stats.pellets + 2 }),
+  knockback: stats => ({ ...stats, knockback: stats.knockback * 1.75 }),
 };
 
 /**

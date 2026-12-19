@@ -19,9 +19,10 @@ const STORAGE_KEY = "rotline.preferences";
  */
 export function loadPreferences(): TPreferences {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const touch = window.matchMedia("(pointer: coarse)").matches;
   const [, saved] = tryCatchSync(() => JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null") as unknown);
 
-  return readPreferences(saved, defaultPreferences(reducedMotion));
+  return readPreferences(saved, defaultPreferences(reducedMotion, touch));
 }
 
 /**
