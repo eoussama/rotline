@@ -4,6 +4,7 @@ import type { TVec } from "../core/vec";
 
 import { Actor, Color, Polygon, vec } from "excalibur";
 
+import { pickOne } from "../core/random";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -108,7 +109,7 @@ export class Gore {
   splash(position: TVec, size: number, dark = false): void {
     const decal = this.#decals.acquireWithin(SETTINGS.feel.maxDecals);
     const shapes = dark ? this.#shapes.dark : this.#shapes.fresh;
-    const shape = shapes[Math.floor(this.#random() * shapes.length)];
+    const shape = pickOne(shapes, this.#random);
     const scale = size / SPLAT_RADIUS;
 
     if (shape) {

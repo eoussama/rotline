@@ -18,6 +18,7 @@ import { tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
 import { boardedWindowAhead } from "../core/level";
 import { endCharge, stepPowers } from "../core/powers";
+import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
 import { traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
@@ -240,7 +241,7 @@ export class Horde {
    */
   spawn(kind: TZombieKind, health: number, speedFactor: number): void {
     const spawns = this.#level.spawns;
-    const tile = spawns[Math.floor(Math.random() * spawns.length)];
+    const tile = pickOne(spawns, Math.random);
 
     if (!tile) {
       return;

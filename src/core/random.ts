@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import { isDefined } from "@eoussama/core";
 
 
@@ -27,6 +28,17 @@ export function seededRandom(seed: number): TRandom {
 
     return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Picks one item at random.
+ *
+ * @param items The items to pick from
+ * @param random The random generator
+ * @returns The item, or `null` when there are none
+ */
+export function pickOne<T>(items: readonly T[], random: TRandom): TNullable<T> {
+  return items[Math.floor(random() * items.length)] ?? null;
 }
 
 /**

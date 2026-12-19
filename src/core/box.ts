@@ -6,7 +6,7 @@ import type { TOffer } from "./stations";
 
 import { GUNS, MELEE } from "../content/weapons";
 import { activeGun, takeGun, upgradeActiveGun } from "./loadout";
-import { pickDistinct } from "./random";
+import { pickDistinct, pickOne } from "./random";
 
 
 
@@ -46,14 +46,14 @@ export function rollPrize(loadout: TLoadout, random: TRandom): TBoxPrize {
   const guns = Object.values(GUNS).filter(spec => spec.id !== activeGun(loadout).id);
 
   if (melee.length > 0 && random() < MELEE_CHANCE) {
-    const pick = melee[Math.floor(random() * melee.length)] ?? melee[0];
+    const pick = pickOne(melee, random) ?? melee[0];
 
     if (pick) {
       return { kind: "melee", melee: pick.id };
     }
   }
 
-  const gun = guns[Math.floor(random() * guns.length)] ?? guns[0] ?? GUNS.pistol;
+  const gun = pickOne(guns, random) ?? GUNS.pistol;
 
   return { kind: "gun", gun: gun.id, upgrades: pickDistinct(gun.upgrades, 1 + Math.floor(random() * 2), random) };
 }
