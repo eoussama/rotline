@@ -51,6 +51,21 @@ export class ActorPool<T> {
   }
 
   /**
+   * Makes items ahead of time, idle, until the pool owns at least a number of them: for items slow
+   * to make, such as those that compile a shader, so none is made in the middle of a fight.
+   *
+   * @param count How many items the pool should own
+   * @returns The pool
+   */
+  stock(count: number): this {
+    for (let owned = this.#active.length + this.#idle.length; owned < count; owned++) {
+      this.#idle.push(this.#create());
+    }
+
+    return this;
+  }
+
+  /**
    * Takes an idle item, or creates one, and puts it in the host.
    *
    * @returns The item, ready to be set up by the caller

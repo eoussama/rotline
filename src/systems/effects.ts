@@ -41,6 +41,12 @@ const LANE_WIDTH = 16;
 const ZONE_SIZE = 128;
 
 /**
+ * How many warnings are made before play, each compiling its shader then, rather than when a
+ * crowd of big zombies warms up at once.
+ */
+const WARNINGS_STOCKED = 8;
+
+/**
  * The warning a big zombie gives before a move: a striped lane along its charge, or a striped
  * ring around its slam, filling as the move comes. One per zombie warming up, reused.
  */
@@ -195,7 +201,7 @@ export class Effects {
   constructor(scene: Scene) {
     const acid = shaderMaterial(scene, "acid");
 
-    this.#warnings = new ActorPool<Warning>(scene, () => new Warning(scene));
+    this.#warnings = new ActorPool<Warning>(scene, () => new Warning(scene)).stock(WARNINGS_STOCKED);
     this.#poolViews = new ActorPool<Pool>(scene, () => new Pool(acid));
   }
 

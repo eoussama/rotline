@@ -91,4 +91,17 @@ describe("actorPool", () => {
     expect(items.size).toBe(2);
     expect(created()).toBe(2);
   });
+
+  it("stocks idle items ahead of time, out of the host, and uses them before making more", () => {
+    const { actors, items, created } = pool();
+
+    actors.stock(3);
+    expect(created()).toBe(3);
+    expect(items.size).toBe(0);
+
+    actors.acquire();
+    actors.stock(2);
+    expect(created()).toBe(3);
+    expect(actors.all).toHaveLength(3);
+  });
 });

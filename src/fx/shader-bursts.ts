@@ -16,6 +16,11 @@ import { shaderMaterial, useShader } from "./materials";
 const SIZE = 128;
 
 /**
+ * How many bursts are made before play, each compiling its shader then, rather than mid-fight.
+ */
+const BURSTS_STOCKED = 4;
+
+/**
  * One burst, with its own material so each runs at its own pace.
  */
 class Burst extends Actor {
@@ -58,7 +63,7 @@ export class ShaderBursts {
    */
   constructor(scene: Scene, shader: TShader, depth: number) {
     this.#pool = scene.engine.graphicsContext instanceof ExcaliburGraphicsContextWebGL
-      ? new ActorPool<Burst>(scene, () => new Burst(scene, shader, depth))
+      ? new ActorPool<Burst>(scene, () => new Burst(scene, shader, depth)).stock(BURSTS_STOCKED)
       : null;
   }
 
