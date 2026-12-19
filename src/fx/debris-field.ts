@@ -13,6 +13,8 @@ import { stamp } from "./draw-layer";
 export interface TPieceLook {
   readonly image: HTMLCanvasElement;
   readonly scale: number;
+  /** How much longer than wide it is drawn, such as a plank */
+  readonly stretch?: number;
   readonly tint?: TNullable<Color>;
   /** Seconds it lies on the ground before fading */
   readonly linger: number;
@@ -165,6 +167,7 @@ export class DebrisField {
       y: body.y - body.height,
       rotation: body.rotation,
       scale: look.scale,
+      stretch: look.stretch ?? 1,
       opacity: piece.linger >= 0 ? 1 : Math.max(0, 1 + piece.linger / FADE),
       tint: look.tint ?? null,
     });

@@ -10,7 +10,16 @@ import type { TGunId } from "./weapons";
 export type TSoundId
   = | TGunId
     | "dryFire"
-    | "reload"
+    | "reloadPistol"
+    | "reloadSmg"
+    | "reloadShotgun"
+    | "reloadRifle"
+    | "meleeHit"
+    | "casing"
+    | "step"
+    | "zombieStep"
+    | "boardTear"
+    | "doorOpen"
     | "swing"
     | "zombieHit"
     | "zombieDeath"
@@ -38,6 +47,8 @@ export interface TSound extends TVoiceRules {
   readonly volume: number;
   /** How far each play's pitch strays, as a fraction, so repeats don't sound mechanical */
   readonly pitchSpread: number;
+  /** How fast it plays, as a share of normal: lower sounds deeper */
+  readonly rate?: number;
 }
 
 /**
@@ -63,21 +74,30 @@ function numbered(name: string, count: number): readonly string[] {
 }
 
 /**
- * Every sound effect. A sound without files stays silent, as the melee swing does for now.
+ * Every sound effect. A sound without files stays silent.
  */
 export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
-  pistol: sound({ volume: 0.55, maxVoices: 4, minGap: 0.03, pitchSpread: 0.05 }, numbered("guns/pistol", 2)),
-  smg: sound({ volume: 0.45, maxVoices: 6, minGap: 0.02, pitchSpread: 0.06 }, numbered("guns/smg", 2)),
-  shotgun: sound({ volume: 0.75, maxVoices: 3, minGap: 0.05, pitchSpread: 0.04 }, numbered("guns/shotgun", 2)),
-  rifle: sound({ volume: 0.65, maxVoices: 4, minGap: 0.03, pitchSpread: 0.04 }, numbered("guns/rifle", 1)),
-  dryFire: sound({ volume: 0.5, maxVoices: 1, minGap: 0.15, pitchSpread: 0 }, numbered("weapons/dry", 1)),
-  reload: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload", 2)),
-  swing: sound({ volume: 0.5, maxVoices: 2, minGap: 0.08, pitchSpread: 0.08 }),
+  pistol: sound({ volume: 0.55, maxVoices: 4, minGap: 0.03, pitchSpread: 0.05 }, numbered("guns/pistol", 4)),
+  smg: sound({ volume: 0.45, maxVoices: 6, minGap: 0.02, pitchSpread: 0.06 }, numbered("guns/smg", 3)),
+  shotgun: sound({ volume: 0.75, maxVoices: 3, minGap: 0.05, pitchSpread: 0.04 }, numbered("guns/shotgun", 4)),
+  rifle: sound({ volume: 0.65, maxVoices: 4, minGap: 0.03, pitchSpread: 0.04 }, numbered("guns/rifle", 7)),
+  dryFire: sound({ volume: 0.5, maxVoices: 1, minGap: 0.15, pitchSpread: 0 }, numbered("weapons/dry", 6)),
+  reloadPistol: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-pistol", 1)),
+  reloadSmg: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-smg", 2)),
+  reloadShotgun: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-shotgun", 2)),
+  reloadRifle: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-rifle", 2)),
+  meleeHit: sound({ volume: 0.6, maxVoices: 3, minGap: 0.05, pitchSpread: 0.1 }, numbered("weapons/melee-hit", 6)),
+  casing: sound({ volume: 0.25, maxVoices: 3, minGap: 0.05, pitchSpread: 0.15 }, numbered("weapons/casing", 5)),
+  step: sound({ volume: 0.3, maxVoices: 1, minGap: 0.12, pitchSpread: 0.08 }, numbered("player/step", 5)),
+  zombieStep: sound({ volume: 0.22, maxVoices: 3, minGap: 0.07, pitchSpread: 0.12, rate: 0.8 }, numbered("zombies/step", 4)),
+  boardTear: sound({ volume: 0.55, maxVoices: 2, minGap: 0.15, pitchSpread: 0.1 }, numbered("world/board-tear", 7)),
+  doorOpen: sound({ volume: 0.8, maxVoices: 1, minGap: 0.5, pitchSpread: 0 }, numbered("world/door", 2)),
+  swing: sound({ volume: 0.5, maxVoices: 2, minGap: 0.08, pitchSpread: 0.08 }, numbered("weapons/swing", 4)),
   zombieHit: sound({ volume: 0.35, maxVoices: 4, minGap: 0.06, pitchSpread: 0.12 }, numbered("zombies/hit", 5)),
   zombieDeath: sound({ volume: 0.55, maxVoices: 4, minGap: 0.08, pitchSpread: 0.1 }, numbered("zombies/death", 4)),
   zombieGroan: sound({ volume: 0.3, maxVoices: 3, minGap: 0.6, pitchSpread: 0.15 }, numbered("zombies/groan", 6)),
   playerHurt: sound({ volume: 0.7, maxVoices: 1, minGap: 0.25, pitchSpread: 0.05 }, numbered("player/hurt", 3)),
-  explosion: sound({ volume: 0.9, maxVoices: 3, minGap: 0.05, pitchSpread: 0.05 }, numbered("world/explosion", 2)),
+  explosion: sound({ volume: 0.9, maxVoices: 3, minGap: 0.05, pitchSpread: 0.05 }, numbered("world/explosion", 3)),
   coin: sound({ volume: 0.4, maxVoices: 3, minGap: 0.04, pitchSpread: 0.1 }, numbered("pickups/coin", 2)),
   ammo: sound({ volume: 0.5, maxVoices: 2, minGap: 0.05, pitchSpread: 0 }, numbered("pickups/ammo", 2)),
   powerUp: sound({ volume: 0.8, maxVoices: 1, minGap: 0.2, pitchSpread: 0 }, numbered("pickups/power-up", 1)),

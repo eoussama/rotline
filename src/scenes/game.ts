@@ -5,6 +5,7 @@ import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
 import type { TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
+import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TPreferences } from "../core/preferences";
 import type { TRoundState } from "../core/rounds";
@@ -34,6 +35,7 @@ import { ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
 import { rollDrops } from "../core/drops";
+import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
 import { refillAll, tierOf } from "../core/loadout";
@@ -259,6 +261,8 @@ export class GameScene extends Scene {
       hit: (zombie, dealt, killed, travel) => this.#feedback.hit(zombie, dealt, killed, travel),
       kill: zombie => this.#onKill(zombie),
       slam: position => this.#onSlam(position),
+      tear: (window, zombie) => this.#feedback.tearBoard(this.#middle(window.tiles), Math.atan2(zombie.facingTo.y, zombie.facingTo.x)),
+      step: zombie => this.#feedback.zombieStep(zombie),
     });
     this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level, {
@@ -273,8 +277,9 @@ export class GameScene extends Scene {
     this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
       shot: (gun, muzzle, angle, damage, pellets) => this.#feedback.shot(gun, muzzle, angle, damage, pellets),
       dry: () => this.#feedback.sound("dryFire"),
-      reload: () => this.#feedback.sound("reload"),
+      reload: gun => this.#feedback.reload(gun),
       swing: () => this.#feedback.sound("swing"),
+      strike: () => this.#feedback.strike(),
     });
     this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
     this.#hud = new Hud(
@@ -411,7 +416,7 @@ export class GameScene extends Scene {
         break;
     }
 
-    this.#feedback.update(real, seconds, musicMood(this.#fighting), this.#horde.zombies.length);
+    this.#feedback.update(real, seconds, musicMood(this.#fighting), this.#horde.zombies.length, this.#player.pos);
     this.#updateTimescale(engine);
     this.#updateHud(input.device);
   }
@@ -448,8 +453,14 @@ export class GameScene extends Scene {
    * @param seconds The frame time
    */
   #simulate(engine: Engine, input: TFrameInput, pressed: ReadonlySet<TAction>, seconds: number): void {
+    const before = { x: this.#player.pos.x, y: this.#player.pos.y };
+
     this.#run.seconds += seconds;
     this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds);
+
+    if (!this.#player.dead) {
+      this.#feedback.walk(distance(before, this.#player.pos));
+    }
 
     if (length(input.aim) > 0) {
       this.#run.aim = input.aim;
@@ -527,7 +538,7 @@ export class GameScene extends Scene {
         this.#run.rebuilding = 0;
         this.#level.changeBoards(inReach.window, 1);
         this.#run.score = scoreBoard(this.#run.score, SETTINGS.scoring);
-        this.#feedback.sound("board");
+        this.#feedback.nailBoard(this.#middle(inReach.window.tiles));
       }
 
       return;
@@ -557,6 +568,7 @@ export class GameScene extends Scene {
     switch (inReach.kind) {
       case "door":
         this.#level.open(inReach.door);
+        this.#feedback.openDoor(inReach.door.tiles.map(tile => tileCenter(this.#level.data.grid, tile)));
         break;
 
       case "perk":
@@ -681,6 +693,21 @@ export class GameScene extends Scene {
    */
   get #pointsFactor(): number {
     return this.#powerUps.buffs.doublePoints > 0 ? 2 : 1;
+  }
+
+  /**
+   * Finds the middle of some tiles, such as a window's or a door's.
+   *
+   * @param tiles The tiles
+   * @returns Their middle, in the world
+   */
+  #middle(tiles: readonly TTile[]): TVec {
+    const centers = tiles.map(tile => tileCenter(this.#level.data.grid, tile));
+
+    return {
+      x: centers.reduce((sum, center) => sum + center.x, 0) / Math.max(1, centers.length),
+      y: centers.reduce((sum, center) => sum + center.y, 0) / Math.max(1, centers.length),
+    };
   }
 
   /**

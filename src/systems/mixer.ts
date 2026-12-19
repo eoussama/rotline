@@ -105,12 +105,13 @@ export class Mixer {
    * Plays a sound effect, unless it is playing too often already or has no file.
    *
    * @param id The sound
+   * @param volume Scales its loudness, such as for far-off sounds
    */
-  play(id: TSoundId): void {
+  play(id: TSoundId, volume = 1): void {
     const graph = this.#graph;
     const output = graph?.sounds.get(id);
 
-    if (!isDefined(graph) || !isDefined(output) || this.#effectsVolume === 0) {
+    if (!isDefined(graph) || !isDefined(output) || this.#effectsVolume === 0 || volume <= 0) {
       return;
     }
 
@@ -127,9 +128,23 @@ export class Mixer {
     const source = graph.context.createBufferSource();
 
     source.buffer = buffer;
-    source.playbackRate.value = 1 + (this.#random() * 2 - 1) * sound.pitchSpread;
-    source.connect(output);
-    source.addEventListener("ended", () => voices.playing--);
+    source.playbackRate.value = (sound.rate ?? 1) * (1 + (this.#random() * 2 - 1) * sound.pitchSpread);
+
+    // A quieter play goes through a gain of its own; a full one straight to the sound's.
+    const gain = volume < 1 ? graph.context.createGain() : null;
+
+    if (gain) {
+      gain.gain.value = volume;
+      source.connect(gain).connect(output);
+    }
+    else {
+      source.connect(output);
+    }
+
+    source.addEventListener("ended", () => {
+      voices.playing--;
+      gain?.disconnect();
+    });
     voices.playing++;
     voices.lastStarted = now;
     this.#voices.set(id, voices);

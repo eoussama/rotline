@@ -64,10 +64,12 @@ export class Barricades {
     for (const view of this.#doors) {
       const open = this.#level.state.open.has(view.door.id);
 
-      if (open && view.scene) {
-        this.#scene.remove(view);
+      // An opened door clears itself away, then leaves the scene; a fresh run stands it again.
+      if (open && view.scene && !view.opening) {
+        view.open();
       }
       else if (!open && !view.scene) {
+        view.close();
         this.#scene.add(view);
       }
     }

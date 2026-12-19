@@ -29,6 +29,8 @@ export class Zombie extends Character {
   readonly push: TPush = { x: 0, y: 0 };
   /** Seconds left reeling from a hit */
   flinch = 0;
+  /** How far into its next stride it is, for footsteps */
+  stride = 0;
 
   /**
    * Creates a zombie.

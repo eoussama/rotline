@@ -193,6 +193,11 @@ export const SETTINGS = {
     fadeSeconds: 2.5,
     /** Seconds between groans from the horde, at random up to twice this */
     groanEvery: 4,
+    /** How far apart footsteps fall, for the player and for zombies */
+    playerStride: 34,
+    zombieStride: 30,
+    /** How far away the player hears zombies' footsteps and landing casings */
+    hearing: 240,
   },
   aimAssist: {
     /** The widest correction, in radians, for touch aiming at full strength */

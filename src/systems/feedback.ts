@@ -15,6 +15,8 @@ import { vec } from "excalibur";
 
 import { COMBO_CALLS } from "../content/combos";
 import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma } from "../core/feel";
+import { falloff, strides } from "../core/mix";
+import { distance } from "../core/vec";
 import { Fx } from "../fx/fx";
 import { SETTINGS } from "../settings";
 import { Mixer } from "./mixer";
@@ -25,6 +27,16 @@ import { Mixer } from "./mixer";
  * The big moments that shake the screen and hold the world still for an instant.
  */
 export type TImpact = "blast" | "slam" | "bigKill" | "bossKill";
+
+/**
+ * Each gun's reload sound.
+ */
+const RELOADS: Readonly<Record<TGunId, TSoundId>> = {
+  pistol: "reloadPistol",
+  smg: "reloadSmg",
+  shotgun: "reloadShotgun",
+  rifle: "reloadRifle",
+};
 
 /**
  * The shake and hit-stop each explosion brings, and whether it booms.
@@ -50,6 +62,10 @@ export class Feedback {
   #hold = 0;
   #call: TNullable<{ readonly name: string; seconds: number }> = null;
   #groan: number = SETTINGS.audio.groanEvery;
+  /** Where the player stands, who hears everything from there */
+  #listener: TVec = { x: 0, y: 0 };
+  /** How far into the player's next stride they are */
+  #stride = 0;
 
   /**
    * Creates the feedback.
@@ -63,7 +79,7 @@ export class Feedback {
   constructor(engine: Engine, scene: Scene, random: TRandom, preferences: TPreferences, tracers: () => Iterable<TTracer>) {
     this.#random = random;
     this.#mixer = new Mixer(random);
-    this.#fx = new Fx(engine, scene, random, tracers);
+    this.#fx = new Fx(engine, scene, random, tracers, position => this.#playAt("casing", position));
     this.#preferences = preferences;
     this.usePreferences(preferences);
   }
@@ -160,6 +176,77 @@ export class Feedback {
     if (!killed) {
       this.#mixer.play("zombieHit");
     }
+  }
+
+  /**
+   * A reload started.
+   *
+   * @param gun The gun reloading
+   */
+  reload(gun: TGunId): void {
+    this.#mixer.play(RELOADS[gun]);
+  }
+
+  /**
+   * A melee swing landed.
+   */
+  strike(): void {
+    this.#mixer.play("meleeHit");
+  }
+
+  /**
+   * The player walked: a faint footstep every stride.
+   *
+   * @param moved How far they walked this frame
+   */
+  walk(moved: number): void {
+    const walked = strides(this.#stride, moved, SETTINGS.audio.playerStride);
+
+    this.#stride = walked.carry;
+
+    if (walked.steps > 0) {
+      this.#mixer.play("step");
+    }
+  }
+
+  /**
+   * A zombie took a step: heard only nearby, fainter the farther it is.
+   *
+   * @param zombie The zombie
+   */
+  zombieStep(zombie: Zombie): void {
+    this.#playAt("zombieStep", zombie.pos);
+  }
+
+  /**
+   * A zombie tore a board off a window.
+   *
+   * @param position The window's middle
+   * @param angle The way the board is pulled, in radians
+   */
+  tearBoard(position: TVec, angle: number): void {
+    this.#fx.tearBoard(position, angle);
+    this.#playAt("boardTear", position);
+  }
+
+  /**
+   * The player nailed a board back onto a window.
+   *
+   * @param position The window's middle
+   */
+  nailBoard(position: TVec): void {
+    this.#fx.nailBoard(position);
+    this.#mixer.play("board");
+  }
+
+  /**
+   * A door was bought open.
+   *
+   * @param tiles The middle of each of its tiles
+   */
+  openDoor(tiles: readonly TVec[]): void {
+    this.#fx.openDoor(tiles);
+    this.#mixer.play("doorOpen");
   }
 
   /**
@@ -263,8 +350,10 @@ export class Feedback {
    * @param game The game time passed
    * @param mood The music's mood
    * @param alive How many zombies are alive, who groan now and then
+   * @param listener Where the player stands, who hears everything from there
    */
-  update(real: number, game: number, mood: TMood, alive: number): void {
+  update(real: number, game: number, mood: TMood, alive: number, listener: TVec): void {
+    this.#listener = { x: listener.x, y: listener.y };
     this.#clock += real;
     this.#hold = Math.max(0, this.#hold - real);
     this.#trauma = decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay);
@@ -287,6 +376,21 @@ export class Feedback {
       if (alive > 0) {
         this.#mixer.play("zombieGroan");
       }
+    }
+  }
+
+  /**
+   * Plays a sound somewhere in the world, fainter the farther it is from the player, and not at
+   * all out of hearing.
+   *
+   * @param id The sound
+   * @param position Where it happens
+   */
+  #playAt(id: TSoundId, position: TVec): void {
+    const volume = falloff(distance(this.#listener, position), SETTINGS.audio.hearing);
+
+    if (volume > 0.02) {
+      this.#mixer.play(id, volume);
     }
   }
 

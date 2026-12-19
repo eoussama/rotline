@@ -1,4 +1,4 @@
-import type { Sprite } from "excalibur";
+import type { Engine, Sprite } from "excalibur";
 import type { TGrid } from "../core/grid";
 import type { TDoor } from "../core/level";
 
@@ -20,10 +20,23 @@ export interface TDoorSprites {
 }
 
 /**
- * A closed door: a row of barricades across its tiles, which disappears once it's bought open.
+ * Seconds a door takes to clear out of the way once bought open.
+ */
+const OPEN_SECONDS = 0.55;
+
+/**
+ * How high its barriers jump as they're thrown aside, in world units.
+ */
+const OPEN_JUMP = 12;
+
+/**
+ * A closed door: a row of barricades across its tiles, which are thrown aside once it's bought
+ * open.
  */
 export class DoorView extends Actor {
   readonly door: TDoor;
+  /** Seconds into clearing away once opened, or `null` while it stands */
+  #opening: number | null = null;
 
   /**
    * Builds the barricade.
@@ -57,5 +70,55 @@ export class DoorView extends Actor {
         };
       }),
     }));
+  }
+
+  /**
+   * Whether it is clearing away.
+   *
+   * @returns Whether it is opening
+   */
+  get opening(): boolean {
+    return this.#opening !== null;
+  }
+
+  /**
+   * Starts clearing the door away; it leaves the scene when done.
+   */
+  open(): void {
+    this.#opening = 0;
+  }
+
+  /**
+   * Stands the door again, for a fresh run.
+   */
+  close(): void {
+    this.#opening = null;
+    this.graphics.opacity = 1;
+    this.graphics.offset.setTo(0, 0);
+    this.rotation = 0;
+  }
+
+  /**
+   * Plays the door clearing away: its barriers jump, tip and fade.
+   *
+   * @param _engine The engine object
+   * @param elapsed The frame time in milliseconds
+   */
+  override onPreUpdate(_engine: Engine, elapsed: number): void {
+    if (this.#opening === null) {
+      return;
+    }
+
+    this.#opening += elapsed / 1000;
+
+    const progress = Math.min(1, this.#opening / OPEN_SECONDS);
+
+    this.graphics.opacity = 1 - progress * progress;
+    this.graphics.offset.setTo(0, -Math.sin(progress * Math.PI) * OPEN_JUMP);
+    this.rotation = progress * 0.08;
+
+    if (progress >= 1) {
+      this.scene?.remove(this);
+    }
   }
 }

@@ -33,10 +33,12 @@ export interface TArsenalListeners {
   readonly shot: (gun: TGunId, muzzle: TVec, angle: number, damage: number, pellets: number) => void;
   /** The trigger was pulled on a gun with no ammo left at all */
   readonly dry: () => void;
-  /** A reload started */
-  readonly reload: () => void;
+  /** A reload started on a gun */
+  readonly reload: (gun: TGunId) => void;
   /** The melee weapon swung */
   readonly swing: () => void;
+  /** A swing landed on at least one zombie */
+  readonly strike: () => void;
 }
 
 /**
@@ -190,7 +192,7 @@ export class Arsenal {
 
     // A reload started this frame, by hand or by emptying the magazine.
     if (!wasReloading && ammo.reloading > 0) {
-      this.#on.reload();
+      this.#on.reload(gun.id);
     }
 
     this.#loadout = updateActiveGun(this.#loadout, held => ({ ...held, ammo }));
@@ -211,10 +213,14 @@ export class Arsenal {
     this.#meleeCooldown = melee.cooldown;
     this.#on.swing();
 
-    for (const zombie of this.#horde.bodiesWithin(origin, melee.reach)) {
-      if (inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc)) {
-        this.#horde.hit(zombie, melee.damage, aim, melee.knockback * this.knockbackBoost);
-      }
+    const struck = this.#horde.bodiesWithin(origin, melee.reach).filter(zombie => inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc));
+
+    for (const zombie of struck) {
+      this.#horde.hit(zombie, melee.damage, aim, melee.knockback * this.knockbackBoost);
+    }
+
+    if (struck.length > 0) {
+      this.#on.strike();
     }
   }
 }

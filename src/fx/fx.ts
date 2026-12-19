@@ -59,6 +59,8 @@ const TINTS = {
   rubble: Color.fromHex("#8d877e"),
   gore: Color.fromHex("#5a2a14"),
   bloodDark: Color.fromHex("#6a5850"),
+  wood: Color.fromHex("#9a6b40"),
+  hazard: Color.fromHex("#e8b923"),
 } as const;
 
 /**
@@ -68,6 +70,8 @@ const TINTS = {
  */
 export class Fx {
   readonly #random: TRandom;
+  /** Called where a spent casing lands, for its clink */
+  readonly #onCasing: (position: TVec) => void;
   readonly #particles: Particles;
   readonly #debris = new DebrisField(SETTINGS.fx.debris, SETTINGS.fx.most.high.debris);
   readonly #decals = new Decals(SETTINGS.fx.most.high.decals);
@@ -83,9 +87,11 @@ export class Fx {
    * @param scene The scene they're drawn in
    * @param random The random generator for looks
    * @param tracers The bullets in flight, for their streaks
+   * @param onCasing Called where a spent casing lands, for its clink
    */
-  constructor(engine: Engine, scene: Scene, random: TRandom, tracers: () => Iterable<TTracer>) {
+  constructor(engine: Engine, scene: Scene, random: TRandom, tracers: () => Iterable<TTracer>, onCasing: (position: TVec) => void) {
     this.#random = random;
+    this.#onCasing = onCasing;
     this.#particles = new Particles(engine, scene);
     this.#blasts = new Blasts(engine, scene);
     this.#corpses = new Corpses(scene, SETTINGS.fx.most.high.corpses);
@@ -133,7 +139,7 @@ export class Fx {
     this.#blasts.light(muzzle, 26 * look.flash, TINTS.fire, 0.06);
     this.#debris.throw(
       { x: muzzle.x, y: muzzle.y + 8, angle: eject, speed: 50 + this.#random() * 60, lift: 90 + this.#random() * 70, spin: (this.#random() - 0.5) * 40, height: 8 },
-      { image: fxTextures().casing, scale: look.casing.scale, tint: look.casing.tint, linger: 1.6 },
+      { image: fxTextures().casing, scale: look.casing.scale, tint: look.casing.tint, linger: 1.6, landed: (x, y) => this.#onCasing({ x, y }) },
     );
   }
 
@@ -261,6 +267,44 @@ export class Fx {
   }
 
   /**
+   * A board was torn off a window: it flies off the way the zombie pulled, in a spray of
+   * splinters and dust.
+   *
+   * @param position The window's middle
+   * @param angle The way the board is pulled, in radians
+   */
+  tearBoard(position: TVec, angle: number): void {
+    this.#particles.burst("splinters", position, 14, angle, 1.8);
+    this.#particles.burst("dust", position, 6, angle, 2.4);
+    this.#plank(position, angle + (this.#random() - 0.5) * 0.8, TINTS.wood);
+  }
+
+  /**
+   * A board was nailed back onto a window: a puff of dust and a few splinters.
+   *
+   * @param position The window's middle
+   */
+  nailBoard(position: TVec): void {
+    this.#particles.burst("dust", position, 4);
+    this.#particles.burst("splinters", position, 4);
+  }
+
+  /**
+   * A door was bought open: its barriers burst apart in dust and broken pieces.
+   *
+   * @param tiles The middle of each of its tiles
+   */
+  openDoor(tiles: readonly TVec[]): void {
+    for (const tile of tiles) {
+      this.#particles.burst("dust", tile, 14);
+      this.#particles.burst("splinters", tile, 8);
+
+      this.#plank(tile, this.#random() * Math.PI * 2, TINTS.hazard);
+      this.#plank(tile, this.#random() * Math.PI * 2, TINTS.wood);
+    }
+  }
+
+  /**
    * Ages everything.
    *
    * @param seconds The game time passed
@@ -329,6 +373,20 @@ export class Fx {
         { image: fxTextures().chunk, scale: size * (0.5 + this.#random() * 0.6), tint, linger: 4 },
       );
     }
+  }
+
+  /**
+   * Throws a broken plank.
+   *
+   * @param from Where it starts
+   * @param angle The way it flies
+   * @param tint Its color
+   */
+  #plank(from: TVec, angle: number, tint: Color): void {
+    this.#debris.throw(
+      { x: from.x, y: from.y, angle, speed: 60 + this.#random() * 90, lift: 150 + this.#random() * 90, spin: (this.#random() - 0.5) * 16, height: 12 },
+      { image: fxTextures().chunk, scale: 0.7, stretch: 2.6, tint, linger: 2 },
+    );
   }
 
   /**

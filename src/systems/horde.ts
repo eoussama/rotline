@@ -3,6 +3,7 @@ import type { Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { TZombieKind } from "../content/zombies";
 import type { TFlowField } from "../core/flow-field";
+import type { TWindow } from "../core/level";
 import type { TPowerTarget } from "../core/powers";
 import type { TVec } from "../core/vec";
 import type { Level } from "./level";
@@ -17,7 +18,8 @@ import { computeFlowField, flowDirection, flowDistance } from "../core/flow-fiel
 import { tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
 import { addPush, shove, stepPush } from "../core/knockback";
-import { boardedWindowAhead } from "../core/level";
+import { boardedWindowAhead, inWindow } from "../core/level";
+import { strides } from "../core/mix";
 import { endCharge, stepPowers } from "../core/powers";
 import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
@@ -55,6 +57,11 @@ const LARGEST_RADIUS = Math.max(...Object.values(ZOMBIES).map(spec => spec.radiu
  * to a wall for the charge to stop.
  */
 const SIGHT_STEP = 8;
+
+/**
+ * How close a zombie's body must come to a window, past touching it, to tear at its boards.
+ */
+const TEAR_REACH = 4;
 const STALLED = 0.5;
 
 /**
@@ -67,6 +74,10 @@ export interface THordeListeners {
   readonly kill: (zombie: Zombie) => void;
   /** A boss slammed the ground */
   readonly slam: (position: TVec) => void;
+  /** A zombie tore a board off a window, pulling it the way it faces */
+  readonly tear: (window: TWindow, zombie: Zombie) => void;
+  /** A zombie took a step */
+  readonly step: (zombie: Zombie) => void;
 }
 
 /**
@@ -455,14 +466,17 @@ export class Horde {
     const tile = tileAt(path, position);
     const route = flowDirection(path, field, tile);
     const window = boardedWindowAhead(this.#level.data, this.#level.state, tile, route);
+    const radius = ZOMBIES[zombie.kind].radius;
 
-    if (window) {
+    // A zombie walks right up to a boarded window before it tears at the boards, swinging.
+    if (window && inWindow(this.#level.data.grid, window, position, radius + TEAR_REACH)) {
       zombie.tearing += seconds;
-      zombie.brace(route);
+      zombie.strike(route);
 
       if (zombie.tearing >= SETTINGS.windows.tearSeconds) {
         zombie.tearing = 0;
         this.#level.changeBoards(window, -1);
+        this.#on.tear(window, zombie);
       }
 
       return;
@@ -473,7 +487,6 @@ export class Horde {
     const heading = flowDistance(path, field, tile) <= DIRECT_CHASE_TILES
       ? normalize({ x: target.x - position.x, y: target.y - position.y })
       : route;
-    const radius = ZOMBIES[zombie.kind].radius;
     let pushX = 0;
     let pushY = 0;
 
@@ -509,6 +522,14 @@ export class Horde {
       y: position.y + heading.y * step + pushY,
     };
     const next = resolveCircle(this.#level.grid("zombie"), keepAway(moved, target, radius + SETTINGS.player.radius), radius);
+
+    const walked = strides(zombie.stride, distance(position, next), SETTINGS.audio.zombieStride);
+
+    zombie.stride = walked.carry;
+
+    if (walked.steps > 0) {
+      this.#on.step(zombie);
+    }
 
     zombie.pos.setTo(next.x, next.y);
     zombie.walk(heading);
