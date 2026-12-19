@@ -99,3 +99,10 @@
   accent-color: #ff7a3d;
   cursor: pointer;
 }
+
+.menu__version {
+  margin: 16px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.45;
+}

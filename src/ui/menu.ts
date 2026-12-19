@@ -3,6 +3,7 @@ import type { TLevelPreference, TPreferences, TTogglePreference } from "../core/
 
 import { isDefined } from "@eoussama/core";
 
+import { version } from "../../package.json";
 import { adjustLevel, clampLevel, LEVEL_STEPS, toggle } from "../core/preferences";
 import { button, element, setText } from "./dom";
 
@@ -116,7 +117,10 @@ export class Menu {
     this.#title = element("h1", "overlay__title menu__title");
     this.#tagline = element("p", "menu__tagline");
     this.#list = element("div", "menu__list");
-    panel.append(this.#title, this.#tagline, this.#list);
+    const build = element("p", "menu__version");
+
+    build.textContent = `v${version}`;
+    panel.append(this.#title, this.#tagline, this.#list, build);
     this.#root.append(panel);
     container.append(this.#root);
 
