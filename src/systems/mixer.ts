@@ -7,6 +7,7 @@ import { isDefined, tryCatch } from "@eoussama/core";
 
 import { MUSIC, SOUNDS } from "../content/sounds";
 import { crossfade, loudness, SILENT, voiceAllowed } from "../core/mix";
+import { pickOne } from "../core/random";
 import { SETTINGS } from "../settings";
 
 
@@ -30,13 +31,23 @@ interface TVoices {
 }
 
 /**
+ * A mood's music: its loudness in the crossfade, and the stream, once it is set up.
+ */
+interface TTrack {
+  readonly gain: GainNode;
+  readonly stream: TNullable<HTMLAudioElement>;
+}
+
+/**
  * The audio graph, built on the first gesture.
  */
 interface TGraph {
   readonly context: AudioContext;
   readonly effects: GainNode;
   readonly music: GainNode;
-  readonly tracks: Readonly<Record<TMood, GainNode>>;
+  /** Each sound's own loudness, feeding the effects */
+  readonly sounds: ReadonlyMap<TSoundId, GainNode>;
+  readonly tracks: Readonly<Record<TMood, TTrack>>;
 }
 
 /**
@@ -94,36 +105,31 @@ export class Mixer {
    * Plays a sound effect, unless it is playing too often already or has no file.
    *
    * @param id The sound
-   * @param volume Scales its loudness, such as for distant sounds
    */
-  play(id: TSoundId, volume = 1): void {
+  play(id: TSoundId): void {
     const graph = this.#graph;
-    const sound = SOUNDS[id];
-    const file = sound.files[Math.floor(this.#random() * sound.files.length)];
-    const buffer = isDefined(file) ? this.#buffers.get(file) : undefined;
+    const output = graph?.sounds.get(id);
 
-    if (!isDefined(graph) || !isDefined(buffer) || this.#effectsVolume === 0) {
+    if (!isDefined(graph) || !isDefined(output) || this.#effectsVolume === 0) {
       return;
     }
 
+    const sound = SOUNDS[id];
     const now = graph.context.currentTime;
     const voices = this.#voices.get(id) ?? { playing: 0, lastStarted: -Infinity };
+    const file = voiceAllowed(voices.playing, voices.lastStarted, now, sound) ? pickOne(sound.files, this.#random) : null;
+    const buffer = isDefined(file) ? this.#buffers.get(file) : undefined;
 
-    if (!voiceAllowed(voices.playing, voices.lastStarted, now, sound)) {
+    if (!isDefined(buffer)) {
       return;
     }
 
     const source = graph.context.createBufferSource();
-    const gain = graph.context.createGain();
 
     source.buffer = buffer;
     source.playbackRate.value = 1 + (this.#random() * 2 - 1) * sound.pitchSpread;
-    gain.gain.value = sound.volume * volume;
-    source.connect(gain).connect(graph.effects);
-    source.addEventListener("ended", () => {
-      voices.playing--;
-      gain.disconnect();
-    });
+    source.connect(output);
+    source.addEventListener("ended", () => voices.playing--);
     voices.playing++;
     voices.lastStarted = now;
     this.#voices.set(id, voices);
@@ -131,21 +137,33 @@ export class Mixer {
   }
 
   /**
-   * Crossfades the music toward a mood. Runs on real time, so it keeps going while paused.
+   * Crossfades the music toward a mood, streaming only the tracks that can be heard. Runs on real
+   * time, so it keeps going while paused.
    *
    * @param mood The mood to play
    * @param seconds The real time passed
    */
   update(mood: TMood, seconds: number): void {
     const graph = this.#graph;
+    const levels = crossfade(this.#levels, mood, seconds, SETTINGS.audio.fadeSeconds);
 
-    if (!isDefined(graph)) {
+    if (!isDefined(graph) || (levels.calm === this.#levels.calm && levels.tense === this.#levels.tense)) {
       return;
     }
 
-    this.#levels = crossfade(this.#levels, mood, seconds, SETTINGS.audio.fadeSeconds);
-    graph.tracks.calm.gain.value = this.#levels.calm;
-    graph.tracks.tense.gain.value = this.#levels.tense;
+    this.#levels = levels;
+
+    for (const [name, track] of Object.entries(graph.tracks) as [TMood, TTrack][]) {
+      track.gain.gain.value = levels[name];
+
+      // A silent track stops streaming until its mood comes back.
+      if (levels[name] === 0) {
+        track.stream?.pause();
+      }
+      else if (track.stream?.paused) {
+        this.#resume(track.stream);
+      }
+    }
   }
 
   /**
@@ -157,24 +175,40 @@ export class Mixer {
     }
 
     const context = new AudioContext();
-    const bus = (): GainNode => {
-      const gain = context.createGain();
+    const gain = (into: AudioNode, value: number): GainNode => {
+      const node = context.createGain();
 
-      gain.connect(context.destination);
+      node.gain.value = value;
+      node.connect(into);
 
-      return gain;
+      return node;
     };
-    const music = bus();
-    const track = (): GainNode => {
-      const gain = context.createGain();
+    const effects = gain(context.destination, 1);
+    const music = gain(context.destination, 1);
+    const track = (mood: TMood): TTrack => {
+      const file = MUSIC[mood];
+      const node = gain(music, 0);
 
-      gain.gain.value = 0;
-      gain.connect(music);
+      if (!isDefined(file)) {
+        return { gain: node, stream: null };
+      }
 
-      return gain;
+      // Tracks are long, so they stream rather than decode whole into memory as effects do.
+      const stream = new Audio(`${AUDIO_FOLDER}${file}`);
+
+      stream.loop = true;
+      context.createMediaElementSource(stream).connect(node);
+
+      return { gain: node, stream };
     };
 
-    this.#graph = { context, effects: bus(), music, tracks: { calm: track(), tense: track() } };
+    this.#graph = {
+      context,
+      effects,
+      music,
+      sounds: new Map((Object.keys(SOUNDS) as TSoundId[]).map(id => [id, gain(effects, SOUNDS[id].volume)])),
+      tracks: { calm: track("calm"), tense: track("tense") },
+    };
     this.setVolumes(this.#musicVolume, this.#effectsVolume);
     void context.resume();
     // Fall silent while the game can't be seen, such as in another tab.
@@ -183,12 +217,19 @@ export class Mixer {
     for (const file of new Set(Object.values(SOUNDS).flatMap(sound => sound.files))) {
       void this.#load(context, file);
     }
+  }
 
-    for (const [mood, file] of Object.entries(MUSIC) as [TMood, TNullable<string>][]) {
-      if (isDefined(file)) {
-        this.#startTrack(context, this.#graph, mood, file);
+  /**
+   * Streams a track again, warning if the browser can't play it, such as an OGG on an older iPhone.
+   *
+   * @param stream The track
+   */
+  #resume(stream: HTMLAudioElement): void {
+    void tryCatch(stream.play()).then(([error]) => {
+      if (error) {
+        console.warn(`The music ${stream.src} could not be played.`, error);
       }
-    }
+    });
   }
 
   /**
@@ -216,22 +257,5 @@ export class Mixer {
     }
 
     this.#buffers.set(file, buffer);
-  }
-
-  /**
-   * Streams a mood's music on a loop, silent until its mood fades it in. Tracks are long, so they
-   * stream rather than decode whole into memory as effects do.
-   *
-   * @param context The audio context
-   * @param graph The audio graph
-   * @param mood The mood
-   * @param file The track, under the audio folder
-   */
-  #startTrack(context: AudioContext, graph: TGraph, mood: TMood, file: string): void {
-    const track = new Audio(`${AUDIO_FOLDER}${file}`);
-
-    track.loop = true;
-    context.createMediaElementSource(track).connect(graph.tracks[mood]);
-    void track.play().catch((error: unknown) => console.warn(`The music ${file} could not be played.`, error));
   }
 }
