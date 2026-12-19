@@ -4,7 +4,7 @@ import type { TVec } from "../core/vec";
 import type { TFrameLayer } from "./frame-animation";
 import type { TSheetAnimation, TSheetData } from "./sheet";
 
-import { invariant } from "@eoussama/core";
+import { invariant, isDefined } from "@eoussama/core";
 import { vec } from "excalibur";
 
 import { FrameAnimation } from "./frame-animation";
@@ -85,6 +85,49 @@ export class SheetFrames {
     });
 
     return { image: this.#image.image, frames, tint };
+  }
+
+  /**
+   * Finds the point of an animation's first frame that reaches farthest one way, such as the tip
+   * of a gun's barrel. Reads the frame's pixels, so it is meant to be called once and kept.
+   *
+   * @param name The animation
+   * @param direction The direction index
+   * @param angle The way to reach, in radians, in screen space
+   * @returns The point, in frame pixels from the feet, or `null` if the frame shows nothing
+   */
+  reach(name: string, direction: number, angle: number): TNullable<TVec> {
+    const [frame] = this.layer(name, direction).frames;
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+
+    if (!isDefined(frame) || !isDefined(context) || frame.width === 0 || frame.height === 0) {
+      return null;
+    }
+
+    canvas.width = frame.width;
+    canvas.height = frame.height;
+    context.drawImage(this.#image.image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
+
+    const pixels = context.getImageData(0, 0, frame.width, frame.height).data;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    let best = -Infinity;
+    let found: TNullable<TVec> = null;
+
+    for (let y = 0; y < frame.height; y++) {
+      for (let x = 0; x < frame.width; x++) {
+        const reach = (frame.left + x) * dx + (frame.top + y) * dy;
+
+        // Only solid pixels count, so the outline's soft edge doesn't.
+        if ((pixels[(y * frame.width + x) * 4 + 3] ?? 0) > 160 && reach > best) {
+          best = reach;
+          found = { x: frame.left + x, y: frame.top + y };
+        }
+      }
+    }
+
+    return found;
   }
 
   /**

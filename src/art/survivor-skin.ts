@@ -6,9 +6,11 @@ import type { TCharacterSkin, TPose } from "./skin";
 
 
 
+import { isDefined } from "@eoussama/core";
+
 import { MELEE } from "../content/weapons";
 import { FrameAnimation } from "./frame-animation";
-import { facingIndex } from "./sheet";
+import { directionAngle, facingIndex } from "./sheet";
 import { gunTint } from "./tiers";
 
 
@@ -32,7 +34,15 @@ const GUN_POSE: Readonly<Record<TPose, string>> = {
   rush: "run",
   idle: "idle",
   move: "walk",
+  attack: "idle",
+  hit: "hit",
+  death: "death",
 };
+
+/**
+ * Poses the body plays alone, its weapon dropped out of sight.
+ */
+const BODY_ONLY: ReadonlySet<string> = new Set(["hit", "death"]);
 
 /**
  * The survivor's skin: the baked body with a baked weapon layer over it, drawn together and
@@ -46,6 +56,8 @@ export class SurvivorSkin implements TCharacterSkin {
   readonly #scale: number;
   #gear: TGear = { gun: "pistol", tier: 0, melee: "knife", swinging: false };
   #shown = "";
+  /** Each gun's barrel tip in each direction, from the feet, found once */
+  readonly #muzzles = new Map<string, TVec>();
 
   /**
    * Creates the skin.
@@ -83,6 +95,28 @@ export class SurvivorSkin implements TCharacterSkin {
   }
 
   /**
+   * Finds where a gun's barrel ends when held facing a way, from the baked gun itself.
+   *
+   * @param gun The gun
+   * @param facing The way the survivor faces
+   * @returns The barrel's tip, in world units from the feet
+   */
+  muzzle(gun: TGunId, facing: TVec): TVec {
+    const direction = facingIndex(facing);
+    const key = `${gun}|${direction}`;
+    let muzzle = this.#muzzles.get(key);
+
+    if (!isDefined(muzzle)) {
+      const tip = this.#weapons[gun].reach(GUN_POSE.idle, direction, directionAngle(direction)) ?? { x: this.bodyOffset.x / this.#scale, y: this.bodyOffset.y / this.#scale };
+
+      muzzle = { x: tip.x * this.#scale, y: tip.y * this.#scale };
+      this.#muzzles.set(key, muzzle);
+    }
+
+    return muzzle;
+  }
+
+  /**
    * Places the survivor's frames on the actor.
    *
    * @param actor The survivor's actor
@@ -102,7 +136,7 @@ export class SurvivorSkin implements TCharacterSkin {
   show(actor: Actor, pose: TPose, facing: TVec): void {
     const { gun, tier, melee, swinging } = this.#gear;
     const direction = facingIndex(facing);
-    const animation = swinging ? MELEE[melee].swing : GUN_POSE[pose];
+    const animation = swinging && !BODY_ONLY.has(GUN_POSE[pose]) ? MELEE[melee].swing : GUN_POSE[pose];
     const weapon = swinging ? melee : gun;
     const key = `${animation}|${weapon}|${swinging ? 0 : tier}|${direction}`;
 
@@ -114,10 +148,9 @@ export class SurvivorSkin implements TCharacterSkin {
 
     this.#shown = key;
     actor.graphics.use(new FrameAnimation({
-      layers: [
-        this.#body.layer(animation, direction),
-        this.#weapons[weapon].layer(animation, direction, swinging ? null : gunTint(tier)),
-      ],
+      layers: BODY_ONLY.has(animation)
+        ? [this.#body.layer(animation, direction)]
+        : [this.#body.layer(animation, direction), this.#weapons[weapon].layer(animation, direction, swinging ? null : gunTint(tier))],
       frameDurationMs,
       loop,
     }));

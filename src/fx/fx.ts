@@ -1,0 +1,345 @@
+import type { Engine, Scene } from "excalibur";
+import type { Zombie } from "../actors/characters/zombie";
+import type { TGunId } from "../content/weapons";
+import type { TRandom } from "../core/random";
+import type { TVec } from "../core/vec";
+import type { TTracer } from "./gunfire";
+
+import { Color } from "excalibur";
+
+import { ZOMBIES } from "../content/zombies";
+import { pickOne } from "../core/random";
+import { Resources } from "../resources";
+import { SETTINGS } from "../settings";
+import { Blasts } from "./blasts";
+import { Corpses } from "./corpses";
+import { DamageNumbers } from "./damage-numbers";
+import { DebrisField } from "./debris-field";
+import { Decals } from "./decals";
+import { DrawLayer } from "./draw-layer";
+import { Gunfire } from "./gunfire";
+import { Particles } from "./particles";
+import { fxTextures } from "./textures";
+
+
+
+/**
+ * What blows up: a barrel, a bursting bloater, a nuke, or a boss slamming the ground.
+ */
+export type TExplosion = "barrel" | "bloater" | "nuke" | "slam";
+
+/**
+ * The layers effects draw on: the ground, just under everyone; the air, over everyone; and the
+ * numbers, over the air.
+ */
+const GROUND_DEPTH = -0.46;
+const AIR_DEPTH = 8.45;
+const NUMBERS_DEPTH = 9.6;
+
+/**
+ * How big each gun's muzzle flash is, and what its spent casings look like.
+ */
+const GUN_LOOKS: Readonly<Record<TGunId, { readonly flash: number; readonly smoke: number; readonly casing: { readonly scale: number; readonly tint: Color | null } }>> = {
+  pistol: { flash: 0.8, smoke: 2, casing: { scale: 0.8, tint: null } },
+  smg: { flash: 0.75, smoke: 1, casing: { scale: 0.75, tint: null } },
+  shotgun: { flash: 1.25, smoke: 5, casing: { scale: 1.1, tint: Color.fromHex("#9c2b22") } },
+  rifle: { flash: 1, smoke: 2, casing: { scale: 0.95, tint: null } },
+};
+
+/**
+ * Colors effects are tinted with.
+ */
+const TINTS = {
+  fire: Color.fromHex("#ffb347"),
+  acid: Color.fromHex("#9dff5a"),
+  white: Color.fromHex("#fff6e0"),
+  dust: Color.fromHex("#cfc6b8"),
+  barrel: Color.fromHex("#6e2219"),
+  char: Color.fromHex("#2b2622"),
+  rubble: Color.fromHex("#8d877e"),
+  gore: Color.fromHex("#5a2a14"),
+  bloodDark: Color.fromHex("#6a5850"),
+} as const;
+
+/**
+ * Everything the fight leaves on screen besides the fighters: muzzle flashes and bullet trails,
+ * sparks and dust where bullets strike, blood sprays, pools and drops, casings, corpses, damage
+ * numbers, and explosions with their fire, smoke, shockwaves, debris and scorch marks.
+ */
+export class Fx {
+  readonly #random: TRandom;
+  readonly #particles: Particles;
+  readonly #debris = new DebrisField(SETTINGS.fx.debris, SETTINGS.fx.most.high.debris);
+  readonly #decals = new Decals(SETTINGS.fx.most.high.decals);
+  readonly #gunfire = new Gunfire();
+  readonly #blasts: Blasts;
+  readonly #corpses: Corpses;
+  readonly #numbers = new DamageNumbers();
+
+  /**
+   * Creates the effects and their layers.
+   *
+   * @param engine The engine, for WebGL effects
+   * @param scene The scene they're drawn in
+   * @param random The random generator for looks
+   * @param tracers The bullets in flight, for their streaks
+   */
+  constructor(engine: Engine, scene: Scene, random: TRandom, tracers: () => Iterable<TTracer>) {
+    this.#random = random;
+    this.#particles = new Particles(engine, scene);
+    this.#blasts = new Blasts(engine, scene);
+    this.#corpses = new Corpses(scene, SETTINGS.fx.most.high.corpses);
+
+    scene.add(new DrawLayer(GROUND_DEPTH, (context) => {
+      this.#decals.draw(context);
+      this.#blasts.drawLights(context);
+      this.#debris.drawGround(context);
+    }));
+    scene.add(new DrawLayer(AIR_DEPTH, (context) => {
+      this.#gunfire.draw(context, tracers());
+      this.#debris.drawAir(context);
+    }));
+    scene.add(new DrawLayer(NUMBERS_DEPTH, context => this.#numbers.draw(context)));
+  }
+
+  /**
+   * Sets how many effects to draw: the full load, or a lighter one for weaker devices.
+   *
+   * @param high Whether to draw the full load
+   */
+  useQuality(high: boolean): void {
+    const most = high ? SETTINGS.fx.most.high : SETTINGS.fx.most.low;
+
+    this.#particles.quality = high ? 1 : SETTINGS.fx.lowParticles;
+    this.#debris.most = most.debris;
+    this.#decals.most = most.decals;
+    this.#corpses.most = most.corpses;
+  }
+
+  /**
+   * A gun fired: a flash at the muzzle, a puff of smoke, and a casing thrown out to the side.
+   *
+   * @param gun The gun
+   * @param muzzle Where its barrel ends
+   * @param angle The way it fired, in radians
+   */
+  muzzle(gun: TGunId, muzzle: TVec, angle: number): void {
+    const look = GUN_LOOKS[gun];
+    // Casings fly out of the right side of the gun, a little backward.
+    const eject = angle + Math.PI / 2 + (this.#random() - 0.3) * 0.6;
+
+    this.#gunfire.flash(muzzle, angle, look.flash, this.#random());
+    this.#particles.burst("muzzleSmoke", muzzle, look.smoke, angle, 0.8);
+    this.#blasts.light(muzzle, 26 * look.flash, TINTS.fire, 0.06);
+    this.#debris.throw(
+      { x: muzzle.x, y: muzzle.y + 8, angle: eject, speed: 50 + this.#random() * 60, lift: 90 + this.#random() * 70, spin: (this.#random() - 0.5) * 40, height: 8 },
+      { image: fxTextures().casing, scale: look.casing.scale, tint: look.casing.tint, linger: 1.6 },
+    );
+  }
+
+  /**
+   * A bullet stopped: its smoke trail lingers.
+   *
+   * @param from Where it was fired
+   * @param to Where it stopped
+   */
+  trail(from: TVec, to: TVec): void {
+    this.#gunfire.trail(from, to);
+  }
+
+  /**
+   * A bullet struck a wall: sparks and dust fly back.
+   *
+   * @param position Where
+   * @param direction The way the bullet flew
+   */
+  ricochet(position: TVec, direction: TVec): void {
+    const back = Math.atan2(-direction.y, -direction.x);
+
+    this.#particles.burst("sparks", position, 6, back, 1.8);
+    this.#particles.burst("dust", position, 3, back, 1.4);
+  }
+
+  /**
+   * A zombie was hit: blood sprays out the way the hit went, a few drops fall and stain the
+   * ground, and the damage floats up.
+   *
+   * @param zombie The zombie
+   * @param dealt The damage
+   * @param killed Whether the hit killed it
+   * @param travel The way the hit went, or `null`
+   * @param numbers Whether to show the damage
+   */
+  bleed(zombie: Zombie, dealt: number, killed: boolean, travel: TVec | null, numbers: boolean): void {
+    const body = zombie.bodyCenter;
+    const angle = travel ? Math.atan2(travel.y, travel.x) : this.#random() * Math.PI * 2;
+    const radius = ZOMBIES[zombie.kind].radius;
+
+    if (numbers && dealt > 0) {
+      this.#numbers.show(zombie, { x: body.x, y: body.y - radius }, dealt, killed);
+    }
+
+    this.#particles.burst("blood", body, killed ? 14 : 7, angle, 1.1);
+
+    for (let drop = 0; drop < (killed ? 4 : 2); drop++) {
+      this.#drip(body, zombie.pos.y, angle + (this.#random() - 0.5) * 1.2);
+    }
+  }
+
+  /**
+   * A zombie fell: its corpse plays its death and a pool of blood spreads under it. A bloater
+   * bursts instead, leaving nothing but gore.
+   *
+   * @param zombie The zombie, its state intact
+   */
+  fall(zombie: Zombie): void {
+    const radius = ZOMBIES[zombie.kind].radius;
+    const pool = pickOne(Resources.blood, this.#random);
+
+    if (zombie.kind !== "bloater") {
+      this.#corpses.lay(zombie);
+    }
+
+    if (pool) {
+      this.#decals.add(pool.image, {
+        x: zombie.pos.x,
+        y: zombie.pos.y,
+        rotation: (this.#random() - 0.5) * 0.6,
+        scale: 0.5 * (radius / 9) * (0.8 + this.#random() * 0.4),
+        opacity: 0.9,
+        life: SETTINGS.feel.decalLife,
+        tint: zombie.kind === "brute" || zombie.kind === "boss" ? TINTS.bloodDark : null,
+      });
+    }
+  }
+
+  /**
+   * Something blew up.
+   *
+   * @param kind What
+   * @param position Its center
+   * @param radius How far it reaches
+   */
+  explode(kind: TExplosion, position: TVec, radius: number): void {
+    switch (kind) {
+      case "barrel":
+        this.#particles.burst("fire", position, 46);
+        this.#particles.burst("smoke", position, 16);
+        this.#particles.burst("embers", position, 30);
+        this.#particles.burst("sparks", position, 24);
+        this.#blasts.ring(position, radius * 1.15, TINTS.fire);
+        this.#blasts.light(position, radius * 1.7, TINTS.fire, 0.45);
+        this.#scatter(position, 7, TINTS.barrel, 0.75);
+        this.#scatter(position, 6, TINTS.char, 0.6);
+        this.#scorch(position, radius * 0.9);
+        break;
+
+      case "bloater":
+        this.#particles.burst("acid", position, 40);
+        this.#particles.burst("blood", position, 30);
+        this.#blasts.ring(position, radius, TINTS.acid, 0.35);
+        this.#blasts.light(position, radius * 1.3, TINTS.acid, 0.3);
+        this.#scatter(position, 10, TINTS.gore, 0.65);
+
+        for (let drop = 0; drop < 8; drop++) {
+          this.#drip(position, position.y, this.#random() * Math.PI * 2);
+        }
+        break;
+
+      case "nuke":
+        this.#blasts.ring(position, radius, TINTS.white, 0.8);
+        this.#blasts.light(position, radius, TINTS.white, 0.6);
+        this.#particles.burst("embers", position, 60);
+        break;
+
+      case "slam":
+        this.#particles.burst("dust", position, 40);
+        this.#blasts.ring(position, radius * 1.1, TINTS.dust, 0.4);
+        this.#scatter(position, 10, TINTS.rubble, 0.7);
+        break;
+    }
+  }
+
+  /**
+   * Ages everything.
+   *
+   * @param seconds The game time passed
+   */
+  update(seconds: number): void {
+    this.#debris.update(seconds);
+    this.#decals.update(seconds);
+    this.#gunfire.update(seconds);
+    this.#blasts.update(seconds);
+    this.#corpses.update(seconds);
+    this.#numbers.update(seconds);
+  }
+
+  /**
+   * Clears everything, for a fresh run.
+   */
+  reset(): void {
+    this.#particles.reset();
+    this.#debris.reset();
+    this.#decals.reset();
+    this.#gunfire.reset();
+    this.#blasts.reset();
+    this.#corpses.reset();
+    this.#numbers.reset();
+  }
+
+  /**
+   * Throws a drop of blood that leaves a small stain where it lands.
+   *
+   * @param from Where it starts, in the air
+   * @param ground Where the ground is under it, down the screen
+   * @param angle The way it flies
+   */
+  #drip(from: TVec, ground: number, angle: number): void {
+    const height = Math.max(0, ground - from.y);
+
+    this.#debris.throw(
+      { x: from.x, y: ground, angle, speed: 40 + this.#random() * 110, lift: 40 + this.#random() * 80, spin: 0, height },
+      {
+        image: fxTextures().droplet,
+        scale: 0.7,
+        linger: 0,
+        landed: (x, y) => {
+          const spatter = pickOne(fxTextures().spatters, this.#random);
+
+          if (spatter) {
+            this.#decals.add(spatter, { x, y, rotation: this.#random() * Math.PI * 2, scale: 0.3 + this.#random() * 0.25, opacity: 0.85, life: SETTINGS.feel.decalLife });
+          }
+        },
+      },
+    );
+  }
+
+  /**
+   * Throws chunks of debris out from a point.
+   *
+   * @param position Where
+   * @param count How many
+   * @param tint Their color
+   * @param size How big they are
+   */
+  #scatter(position: TVec, count: number, tint: Color, size: number): void {
+    for (let chunk = 0; chunk < count; chunk++) {
+      this.#debris.throw(
+        { x: position.x, y: position.y, angle: this.#random() * Math.PI * 2, speed: 80 + this.#random() * 200, lift: 160 + this.#random() * 220, spin: (this.#random() - 0.5) * 30, height: 6 },
+        { image: fxTextures().chunk, scale: size * (0.5 + this.#random() * 0.6), tint, linger: 4 },
+      );
+    }
+  }
+
+  /**
+   * Blackens the ground where something blew up.
+   *
+   * @param position Where
+   * @param radius How wide
+   */
+  #scorch(position: TVec, radius: number): void {
+    const scorch = fxTextures().scorch;
+
+    this.#decals.add(scorch, { x: position.x, y: position.y, rotation: this.#random() * Math.PI * 2, scale: (radius * 2) / scorch.width, opacity: 0.85, life: SETTINGS.feel.decalLife * 1.5 });
+  }
+}

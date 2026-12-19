@@ -80,6 +80,13 @@ export class FrameAnimation extends Graphic {
   }
 
   /**
+   * Plays the animation from its first frame again.
+   */
+  reset(): void {
+    this.#elapsedMs = 0;
+  }
+
+  /**
    * Advances the animation. Called by the engine once per frame for the graphic in use.
    *
    * @param elapsed Milliseconds since the last frame

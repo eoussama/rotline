@@ -11,6 +11,12 @@ export const SETTINGS = {
     health: 100,
     regenDelay: 3,
     regenRate: 25,
+    /** A hit at least this hard makes the player reel, for this many seconds */
+    reelDamage: 8,
+    reelSeconds: 0.22,
+    /** Seconds the player's death plays, in slow motion, before the run ends */
+    deathSeconds: 1.4,
+    deathSlow: 0.4,
   },
   zombie: {
     /** Body radius for crowding and walls */
@@ -24,6 +30,18 @@ export const SETTINGS = {
     /** Seconds of contact before a zombie's first hit */
     windUp: 0.5,
     attackCooldown: 1,
+    /** Seconds a zombie reels after a hit, and how fast it moves meanwhile */
+    flinch: 0.18,
+    flinchSpeed: 0.35,
+  },
+  /** How hits shove zombies */
+  knockback: {
+    /** A shove keeps `e^-1` of its speed after this many seconds */
+    fade: 0.12,
+    /** The fastest a zombie is shoved, however many hits stack up */
+    most: 420,
+    /** Shove of a blast at its center, against a zombie of mass 1 */
+    blast: 520,
   },
   rounds: {
     /** Seconds before round 1 */
@@ -151,11 +169,25 @@ export const SETTINGS = {
     /** Seconds after a hit that the next adds to its number */
     stackWindow: 0.3,
     maxNumbers: 48,
-    /** Blood decals on the ground, oldest replaced first, and the seconds each lasts */
     maxDecals: 160,
+    /** Seconds a mark on the ground lasts before fading */
     decalLife: 30,
     /** Seconds a combo call stays on screen */
     callSeconds: 1.6,
+  },
+  /** Particles, debris, marks and corpses */
+  fx: {
+    /** How thrown pieces fall, bounce and slide, in world units and seconds */
+    debris: { gravity: 950, bounce: 0.42, friction: 0.6, drag: 7, rest: 14 },
+    /** How pickups hop out of a kill */
+    pickupHop: { gravity: 1100, bounce: 0.38, friction: 0.55, drag: 7, rest: 14 },
+    /** The most of each kind of effect at once, on full and lighter effects */
+    most: {
+      high: { debris: 260, decals: 220, corpses: 40 },
+      low: { debris: 80, decals: 90, corpses: 10 },
+    },
+    /** How many particles lighter effects draw, as a share of full */
+    lowParticles: 0.45,
   },
   audio: {
     /** Seconds the music takes to crossfade between moods */

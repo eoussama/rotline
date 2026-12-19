@@ -3,6 +3,7 @@ import type { TVec } from "../core/vec";
 import type { TSheetData } from "./sheet";
 import type { TCharacterSkin, TPose } from "./skin";
 
+import { FrameAnimation } from "./frame-animation";
 import { DIRECTION_COUNT, facingIndex } from "./sheet";
 import { SheetFrames } from "./sheet-frames";
 
@@ -14,9 +15,10 @@ import { SheetFrames } from "./sheet-frames";
 export type TPoseAnimations = Readonly<Record<TPose, string>>;
 
 /**
- * The animations most creatures use: walking to move, running to rush.
+ * The animations most creatures use: walking to move, running to rush, and their own attack, flinch
+ * and death.
  */
-export const WALKING: TPoseAnimations = { idle: "idle", move: "walk", rush: "run" };
+export const WALKING: TPoseAnimations = { idle: "idle", move: "walk", rush: "run", attack: "attack", hit: "hit", death: "death" };
 
 /**
  * Gets the name a baked graphic is registered under.
@@ -78,8 +80,14 @@ export class BakedSkin implements TCharacterSkin {
    */
   show(actor: Actor, pose: TPose, facing: TVec): void {
     const name = graphicName(pose, facingIndex(facing));
+    const graphic = actor.graphics.getGraphic(name);
 
-    if (actor.graphics.current !== actor.graphics.getGraphic(name)) {
+    // A pose shown afresh starts from its first frame, so a flinch or a death plays whole.
+    if (actor.graphics.current !== graphic) {
+      if (graphic instanceof FrameAnimation) {
+        graphic.reset();
+      }
+
       actor.graphics.use(name);
     }
   }

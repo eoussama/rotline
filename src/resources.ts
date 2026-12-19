@@ -89,6 +89,8 @@ export const Resources = {
   creatures: perCreature(name => new ImageSource(baked(creatureImages, `${name}.webp`))),
   weaponLayers: perWeapon(id => new ImageSource(baked(layerImages, `weapon-${id}.webp`))),
   icons: perWeapon(id => new ImageSource(IconUrls[id])),
+  /** Pools of blood, baked with the map's props, for the ground under fallen zombies */
+  blood: [1, 2].map(index => new ImageSource(`${import.meta.env.BASE_URL}maps/art/props/blood-${index}.png`)),
 } as const;
 
 /**
@@ -121,6 +123,7 @@ export function createLoader(): Loader {
     ...Object.values(Resources.creatures),
     ...Object.values(Resources.weaponLayers),
     ...Object.values(Resources.icons),
+    ...Resources.blood,
     ...Object.values(Maps),
   ]);
 

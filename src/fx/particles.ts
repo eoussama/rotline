@@ -1,0 +1,155 @@
+import type { Engine, GpuParticleConfig, Scene } from "excalibur";
+import type { TVec } from "../core/vec";
+
+import { Color, EmitterType, ExcaliburGraphicsContextWebGL, GpuParticleEmitter, ParticleTransform, vec } from "excalibur";
+
+import { fxTextures } from "./textures";
+
+
+
+/**
+ * The kinds of particle bursts.
+ */
+export type TParticleKind = "muzzleSmoke" | "sparks" | "dust" | "blood" | "fire" | "smoke" | "embers" | "acid";
+
+/**
+ * How a kind of particle looks and moves. Sizes are in world units, lives in milliseconds.
+ */
+interface TPreset {
+  readonly particle: GpuParticleConfig;
+  /** The most of these alive at once */
+  readonly max: number;
+  readonly z: number;
+  /** How far from the burst's center particles appear */
+  readonly radius: number;
+}
+
+/**
+ * Builds a round particle that fades from one color to another.
+ *
+ * @param from Its color when born
+ * @param to Its color when it dies
+ * @param options Its size, speed and life
+ * @returns The particle
+ */
+function round(from: string, to: string, options: Omit<GpuParticleConfig, "beginColor" | "endColor">): GpuParticleConfig {
+  return { beginColor: Color.fromHex(from), endColor: Color.fromHex(to), fade: true, transform: ParticleTransform.Global, ...options };
+}
+
+/**
+ * Every kind of burst. Effects above the ground draw over characters; dust and smoke drift highest.
+ */
+const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
+  muzzleSmoke: () => ({
+    particle: { graphic: fxTextures().smoke.toSprite(), fade: true, transform: ParticleTransform.Global, life: 650, startSize: 5, endSize: 22, minSpeed: 15, maxSpeed: 55, randomRotation: true, angularVelocity: 1.5 },
+    max: 500,
+    z: 8.6,
+    radius: 2,
+  }),
+  sparks: () => ({ particle: round("#fff6c8", "#ff6a10", { life: 260, startSize: 2.4, endSize: 0.6, minSpeed: 140, maxSpeed: 340 }), max: 800, z: 8.7, radius: 1 }),
+  dust: () => ({ particle: round("#9a9187", "#5e574f", { life: 520, startSize: 4, endSize: 11, minSpeed: 15, maxSpeed: 70, opacity: 0.55 }), max: 500, z: 8.5, radius: 2 }),
+  blood: () => ({ particle: round("#c0181d", "#3d0508", { life: 360, startSize: 3.4, endSize: 1.4, minSpeed: 60, maxSpeed: 240 }), max: 1200, z: 8.55, radius: 3 }),
+  fire: () => ({
+    particle: { graphic: fxTextures().fireball.toSprite(), fade: true, transform: ParticleTransform.Global, life: 520, startSize: 30, endSize: 12, minSpeed: 30, maxSpeed: 190, randomRotation: true, angularVelocity: 2 },
+    max: 700,
+    z: 8.8,
+    radius: 10,
+  }),
+  smoke: () => ({
+    particle: { graphic: fxTextures().smoke.toSprite(), fade: true, transform: ParticleTransform.Global, life: 1700, startSize: 20, endSize: 64, minSpeed: 10, maxSpeed: 70, randomRotation: true, angularVelocity: 0.6 },
+    max: 300,
+    z: 8.9,
+    radius: 14,
+  }),
+  embers: () => ({ particle: round("#ffe08a", "#ff3a08", { life: 950, startSize: 2.2, endSize: 0.4, minSpeed: 90, maxSpeed: 300 }), max: 500, z: 8.85, radius: 6 }),
+  acid: () => ({ particle: round("#d8ff8a", "#2f7a12", { life: 640, startSize: 9, endSize: 2.5, minSpeed: 40, maxSpeed: 190, opacity: 0.9 }), max: 500, z: 8.8, radius: 8 }),
+};
+
+/**
+ * Bursts of GPU particles: sparks, smoke, blood, fire. One emitter per kind is moved to each
+ * burst and fires a batch, so thousands of particles cost a draw call per kind. Without WebGL,
+ * bursts do nothing.
+ */
+export class Particles {
+  readonly #emitters = new Map<TParticleKind, GpuParticleEmitter>();
+  readonly #scene: Scene;
+  readonly #enabled: boolean;
+  /** Scales every burst's count, lower on weaker devices */
+  quality = 1;
+
+  /**
+   * Creates the particles. Emitters are made on first use.
+   *
+   * @param engine The engine, to check for WebGL
+   * @param scene The scene they're drawn in
+   */
+  constructor(engine: Engine, scene: Scene) {
+    this.#scene = scene;
+    this.#enabled = engine.graphicsContext instanceof ExcaliburGraphicsContextWebGL;
+  }
+
+  /**
+   * Fires a burst.
+   *
+   * @param kind What kind
+   * @param position Where
+   * @param count How many particles, before the quality scales it
+   * @param angle The way they fly, in radians, or `null` for every way
+   * @param spread How wide a fan they fly in around that way, in radians
+   */
+  burst(kind: TParticleKind, position: TVec, count: number, angle: number | null = null, spread = Math.PI * 2): void {
+    const emitted = Math.round(count * this.quality);
+
+    if (!this.#enabled || emitted <= 0) {
+      return;
+    }
+
+    const emitter = this.#emitter(kind);
+    const half = angle === null ? Math.PI : spread / 2;
+
+    emitter.pos = vec(position.x, position.y);
+    emitter.rotation = angle ?? 0;
+    emitter.particle.minAngle = -half;
+    emitter.particle.maxAngle = half;
+    emitter.emitParticles(emitted);
+  }
+
+  /**
+   * Clears every particle in flight.
+   */
+  reset(): void {
+    for (const emitter of this.#emitters.values()) {
+      emitter.clearParticles();
+    }
+  }
+
+  /**
+   * Gets a kind's emitter, creating it the first time.
+   *
+   * @param kind The kind
+   * @returns The emitter
+   */
+  #emitter(kind: TParticleKind): GpuParticleEmitter {
+    let emitter = this.#emitters.get(kind);
+
+    if (!emitter) {
+      const preset = PRESETS[kind]();
+
+      emitter = new GpuParticleEmitter({
+        z: preset.z,
+        isEmitting: false,
+        emitRate: 0,
+        emitterType: EmitterType.Circle,
+        radius: preset.radius,
+        maxParticles: preset.max,
+        particle: preset.particle,
+      });
+      // Its particles fly far from where it last burst, so it must never be culled.
+      emitter.graphics.forceOnScreen = true;
+      this.#scene.add(emitter);
+      this.#emitters.set(kind, emitter);
+    }
+
+    return emitter;
+  }
+}

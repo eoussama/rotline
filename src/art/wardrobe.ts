@@ -22,8 +22,9 @@ const SCALE = 0.45;
  */
 const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number; poses: TPoseAnimations }>> = {
   walker: { sheet: "zombie-basic", size: 1, poses: WALKING },
-  runner: { sheet: "zombie-ribcage", size: 1, poses: { ...WALKING, move: "run" } },
-  crawler: { sheet: "zombie-ribcage", size: 1, poses: { ...WALKING, move: "crawl", rush: "crawl" } },
+  // The skeleton has no attack of its own: it lunges at full run, or claws along the ground.
+  runner: { sheet: "zombie-ribcage", size: 1, poses: { ...WALKING, move: "run", attack: "run" } },
+  crawler: { sheet: "zombie-ribcage", size: 1, poses: { ...WALKING, move: "crawl", rush: "crawl", attack: "crawl" } },
   bloater: { sheet: "zombie-chubby", size: 1.1, poses: WALKING },
   brute: { sheet: "zombie-brute", size: 1, poses: WALKING },
   hound: { sheet: "dog-shepherd", size: 1, poses: { ...WALKING, move: "run" } },
