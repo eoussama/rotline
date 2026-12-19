@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import { GUNS, MAX_TIER, MELEE, upgradePrice } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
-import { isSolid, parseMap, tileCenter } from "../src/core/grid";
+import { isSolid, parseMap } from "../src/core/grid";
 import { activeGun, createLoadout, refillGun, takeGun, tierOf, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { inSwing } from "../src/core/melee";
 import { createScore } from "../src/core/scoring";
-import { nearestStation, stationOffer, useStation } from "../src/core/stations";
+import { standSpot, stationOffer, useStation } from "../src/core/stations";
 import { SETTINGS } from "../src/settings";
 import { TEST_ROOM } from "./fixtures/test-room";
 
@@ -112,16 +112,8 @@ describe("useStation", () => {
   });
 });
 
-describe("nearestStation", () => {
+describe("the test room's stations", () => {
   const room = parseMap(TEST_ROOM.rows, SETTINGS.tileSize);
-
-  it("finds the closest station in range, and none out of range", () => {
-    const [first] = TEST_ROOM.stations;
-    const below = tileCenter(room.grid, { x: first!.tile.x, y: first!.tile.y + 1 });
-
-    expect(nearestStation(TEST_ROOM.stations, room.grid, below, SETTINGS.stations.range)).toBe(first);
-    expect(nearestStation(TEST_ROOM.stations, room.grid, tileCenter(room.grid, room.playerSpawn), SETTINGS.stations.range)).toBeNull();
-  });
 
   it("hangs every test room station on a wall the player can walk up to", () => {
     for (const { tile } of TEST_ROOM.stations) {
@@ -145,5 +137,24 @@ describe("inSwing", () => {
     expect(inSwing(origin, right, { x: 40, y: 0 }, 30, Math.PI / 2)).toBe(false);
     expect(inSwing(origin, right, { x: 0, y: 20 }, 30, Math.PI / 2)).toBe(false);
     expect(inSwing(origin, right, { x: -20, y: 0 }, 30, Math.PI / 2)).toBe(false);
+  });
+});
+
+describe("standSpot", () => {
+  // Two walls: one with open floor below it, and a side wall with floor only to its right.
+  const { grid } = parseMap([
+    "#PS##",
+    "#PS##",
+    "#..#.",
+    "#PS##",
+  ], 32);
+
+  it("stands a station against the front of its wall when the floor is below", () => {
+    expect(standSpot(grid, { x: 1, y: 0 }, 32)).toEqual({ x: 48, y: 32 });
+  });
+
+  it("stands a station beside a side wall, in the open tile next to it", () => {
+    expect(standSpot(grid, { x: 3, y: 2 }, 96)).toEqual({ x: 144, y: 64 });
+    expect(standSpot(grid, { x: 0, y: 2 }, 96)).toEqual({ x: 48, y: 64 });
   });
 });

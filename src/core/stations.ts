@@ -8,9 +8,8 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { GUNS, MAX_TIER, MELEE, upgradePrice } from "../content/weapons";
-import { tileCenter } from "./grid";
+import { isSolid, tileCenter } from "./grid";
 import { activeGun, gunStats, owns, refillGun, takeGun, tierOf } from "./loadout";
-import { distance } from "./vec";
 
 
 
@@ -27,9 +26,11 @@ export type TStation
  * A station fixed to a wall tile of a map.
  */
 export interface TPlacedStation {
-  /** The wall tile it hangs on */
+  /** The wall tile it stands against */
   readonly tile: TTile;
   readonly station: TStation;
+  /** Where the middle of its stand's base's back edge goes, in the world */
+  readonly stand: TVec;
 }
 
 /**
@@ -156,26 +157,31 @@ export function useStation(station: TStation, loadout: TLoadout, score: TScore):
 }
 
 /**
- * Finds the station closest to the player, if any is in range.
+ * Finds where a station's stand goes: against the front of its wall when the tile below is open,
+ * otherwise in the open tile beside it, so a wall to either side never hides it.
  *
- * @param stations The map's stations
  * @param grid The map grid
- * @param feet Where the player stands
- * @param range How far from a station's tile center the player can use it
- * @returns The station, or `null`
+ * @param tile The station's wall tile
+ * @param wallFront Where the front of that wall is, down the screen
+ * @param middle Where across to stand when in front of the wall, such as centered on it; the
+ * tile's middle by default
+ * @returns Where the middle of the stand's base's back edge goes, in the world: the wall's front,
+ * or the top of the open tile beside it
  */
-export function nearestStation(stations: readonly TPlacedStation[], grid: TGrid, feet: TVec, range: number): TNullable<TPlacedStation> {
-  let nearest: TNullable<TPlacedStation> = null;
-  let best = range;
+export function standSpot(grid: TGrid, tile: TTile, wallFront: number, middle = tileCenter(grid, tile).x): TVec {
+  const top = tile.y * grid.tileSize;
 
-  for (const placed of stations) {
-    const gap = distance(tileCenter(grid, placed.tile), feet);
-
-    if (gap <= best) {
-      nearest = placed;
-      best = gap;
-    }
+  if (!isSolid(grid, tile.x, tile.y + 1)) {
+    return { x: middle, y: wallFront };
   }
 
-  return nearest;
+  if (!isSolid(grid, tile.x + 1, tile.y)) {
+    return { x: (tile.x + 1.5) * grid.tileSize, y: top };
+  }
+
+  if (!isSolid(grid, tile.x - 1, tile.y)) {
+    return { x: (tile.x - 0.5) * grid.tileSize, y: top };
+  }
+
+  return { x: tileCenter(grid, tile).x, y: wallFront };
 }

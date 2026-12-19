@@ -1,48 +1,77 @@
 .hud {
+  /* How far up the weapon plate reaches, for the touch buttons stacked over it. */
+  --weapon-top: 196px;
   position: fixed;
   inset: 0;
   pointer-events: none;
-  color: #f3efe2;
-  font: 600 14px/1.3 system-ui, sans-serif;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
+  color: var(--ink);
+  font: 600 14px/1.3 var(--body);
+  text-shadow: var(--shadow);
   user-select: none;
   -webkit-user-select: none;
 }
 
+/* Top left: the survivor's portrait, and beside it, from its top edge down, health, the round and perks. */
 .hud__left {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
   display: grid;
-  gap: 6px;
+  grid-template-columns: auto auto;
+  align-content: start;
+  align-items: start;
+  gap: 4px 8px;
+}
+
+.hud__portrait {
+  grid-row: span 3;
+  width: 56px;
+  height: 56px;
+  background: radial-gradient(circle at 50% 35%, #5a534b, #1d1a17);
+  object-fit: cover;
 }
 
 .hud__health {
-  width: min(240px, 34vw);
-  height: 14px;
-  border: 2px solid rgb(0 0 0 / 60%);
-  border-radius: 8px;
-  background: rgb(0 0 0 / 45%);
+  position: relative;
+  width: min(230px, 32vw);
+  height: 22px;
   overflow: hidden;
 }
 
 .hud__health-fill {
   height: 100%;
-  background: #7bd64a;
+  background: linear-gradient(#9cf06a, #4fa82a 55%, #2f7317);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
   transition: width 0.12s linear;
 }
 
 .hud__health-fill--low {
-  background: #e0443a;
+  background: linear-gradient(#ff7b6b, #c42c22 55%, #7d140e);
+  animation: hud-pulse 0.8s ease-in-out infinite alternate;
 }
 
+/* Notches every tenth, like a gauge. */
+.hud__health::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgb(0 0 0 / 45%) calc(10% - 1px) 10%);
+}
+
+@keyframes hud-pulse {
+  to {
+    filter: brightness(1.5);
+  }
+}
+
+/* Top right, level with the pause button's top. */
 .hud__stats {
   position: absolute;
-  top: max(16px, env(safe-area-inset-top));
-  right: max(64px, env(safe-area-inset-right));
+  top: max(6px, env(safe-area-inset-top));
+  right: max(70px, env(safe-area-inset-right));
   font-size: 11px;
   text-align: right;
-  opacity: 0.6;
+  opacity: 0.8;
 }
 
 .hud__hint {
@@ -52,40 +81,45 @@
   translate: -50% 0;
   width: max-content;
   max-width: 90vw;
+  font-size: 12px;
   text-align: center;
-  opacity: 0.8;
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+
+/* The controls hint shows at the start of a run, then fades. */
+.hud__hint--shown {
+  opacity: 0.9;
 }
 
 .hud__pause {
   position: absolute;
   top: max(6px, env(safe-area-inset-top));
   right: max(10px, env(safe-area-inset-right));
-  width: 44px;
-  height: 44px;
-  border: 2px solid rgb(243 239 226 / 70%);
-  border-radius: 10px;
-  background: rgb(0 0 0 / 40%);
+  width: 50px;
+  height: 46px;
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-hand);
 }
 
 .hud__pause::before,
 .hud__pause::after {
   content: "";
   position: absolute;
-  top: 12px;
-  width: 5px;
-  height: 16px;
-  border-radius: 2px;
-  background: #f3efe2;
+  top: 4px;
+  width: 6px;
+  height: 18px;
+  border-radius: 1px;
+  background: var(--ink);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 70%);
 }
 
 .hud__pause::before {
-  left: 13px;
+  left: 7px;
 }
 
 .hud__pause::after {
-  right: 13px;
+  right: 7px;
 }
 
 .hud__sticks {
@@ -98,9 +132,9 @@
   width: 112px;
   height: 112px;
   margin: -56px 0 0 -56px;
-  border: 2px solid rgb(243 239 226 / 35%);
+  border: 3px solid rgb(243 239 226 / 35%);
   border-radius: 50%;
-  background: rgb(0 0 0 / 20%);
+  background: radial-gradient(rgb(0 0 0 / 10%), rgb(0 0 0 / 35%));
   opacity: 0;
   transition: opacity 0.1s;
 }
@@ -116,20 +150,22 @@
   width: 52px;
   height: 52px;
   margin: -26px 0 0 -26px;
+  border: 3px solid rgb(0 0 0 / 50%);
   border-radius: 50%;
-  background: rgb(243 239 226 / 55%);
+  background: radial-gradient(circle at 35% 30%, #d6d0c6, #6b645b);
 }
 
 .stick--aim .stick__knob {
-  background: rgb(255 122 61 / 70%);
+  background: radial-gradient(circle at 35% 30%, #ffb27a, #b9531d);
 }
 
+/* Full-screen panels, such as the upgrade picker. */
 .overlay {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgb(10 8 6 / 60%);
+  background: radial-gradient(rgb(10 8 6 / 45%), rgb(10 8 6 / 80%));
   pointer-events: auto;
 }
 
@@ -139,50 +175,45 @@
 
 .overlay__panel {
   min-width: min(320px, 80vw);
-  padding: 24px 28px;
-  border-radius: 16px;
-  background: #20140f;
+  padding: 10px 16px 14px;
   text-align: center;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 50%);
+  filter: drop-shadow(0 14px 30px rgb(0 0 0 / 60%));
 }
 
 .overlay__title {
-  margin: 0 0 8px;
-  font-size: 28px;
+  margin: 0 0 10px;
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
-.overlay__text {
-  margin: 0 0 20px;
-  opacity: 0.85;
-}
-
-.overlay__button {
-  min-width: 160px;
-  min-height: 44px;
-  padding: 10px 20px;
-  border: 0;
-  border-radius: 10px;
-  background: #ff7a3d;
-  color: #20140f;
-  font: inherit;
-  font-size: 16px;
-  cursor: pointer;
-}
-
+/* Top middle: the score with its coin, the boss and running power-ups. */
 .hud__center {
   position: absolute;
-  top: max(8px, env(safe-area-inset-top));
+  top: max(6px, env(safe-area-inset-top));
   left: 50%;
+  display: grid;
+  justify-items: center;
   translate: -50% 0;
-  text-align: center;
   line-height: 1.1;
 }
 
 .hud__round {
-  color: #ff7a3d;
-  font-size: 13px;
-  letter-spacing: 0.12em;
+  justify-self: start;
+  color: var(--rust);
+  font-size: 15px;
+  line-height: 1.1;
   text-transform: uppercase;
+}
+
+.hud__round::after {
+  content: "";
+  display: block;
+  height: 5px;
+  margin-top: 2px;
+  background: var(--tape) 0 0 / auto 100% repeat-x;
 }
 
 /* The score is the money: it carries the coin. */
@@ -190,52 +221,49 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: clamp(20px, 3.4vw, 28px);
+  margin-top: 2px;
+  padding: 0 4px;
+  font-family: var(--display);
+  font-size: clamp(20px, 3.2vw, 28px);
   font-variant-numeric: tabular-nums;
 }
 
 .hud__score::before {
   content: "";
-  width: 0.7em;
-  height: 0.7em;
-  border: 2px solid #b8860b;
-  border-radius: 50%;
-  background: radial-gradient(circle at 65% 35%, #fff4c2 0 18%, #ffd24a 22%);
+  width: 0.9em;
+  height: 0.9em;
+  background: var(--coin) center / contain no-repeat;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 70%));
 }
 
 .hud__multiplier {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: #ff7a3d;
-  color: #20140f;
-  font-size: 14px;
+  margin-top: 2px;
+  padding: 0 6px;
+  font-family: var(--display);
+  font-size: 15px;
   text-shadow: none;
-  vertical-align: 4px;
 }
 
 .hud__multiplier[hidden] {
   display: none;
 }
 
+/* Bottom right: the gun in hand on a plate, with the other gun and the melee weapon in slots above it. */
 .hud__weapon {
   position: absolute;
-  right: max(14px, env(safe-area-inset-right));
-  bottom: max(34px, calc(env(safe-area-inset-bottom) + 24px));
-  min-width: 120px;
-  text-align: right;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(30px, calc(env(safe-area-inset-bottom) + 20px));
+  display: grid;
+  justify-items: end;
+  gap: 4px;
 }
 
-.hud__arms {
+.hud__slots {
   display: flex;
-  justify-content: flex-end;
-  align-items: flex-end;
-  gap: 6px;
+  gap: 4px;
 }
 
 .hud__icon {
-  width: 34px;
-  height: 34px;
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 70%));
 }
 
@@ -243,13 +271,50 @@
   display: none;
 }
 
-.hud__icon--gun {
-  width: 56px;
-  height: 56px;
+.hud__slot {
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+  object-fit: contain;
 }
 
-.hud__icon--other {
-  opacity: 0.45;
+.hud__weapon-plate {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 0 4px;
+}
+
+.hud__icon--gun {
+  grid-row: span 2;
+  width: 64px;
+  height: 64px;
+}
+
+/* The magazine large, what's left in reserve small beside it. */
+.hud__ammo {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1;
+}
+
+.hud__magazine {
+  font-size: clamp(28px, 4vw, 38px);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud__magazine--empty {
+  color: var(--blood);
+}
+
+.hud__reserve {
+  color: var(--ink-dim);
+  font-family: var(--display);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud__gun {
@@ -257,7 +322,9 @@
   justify-content: flex-end;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .hud__gun-name[data-tier="1"] {
@@ -282,44 +349,55 @@
 }
 
 .hud__pip {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border: 1px solid rgb(243 239 226 / 60%);
-  border-radius: 50%;
+  rotate: 45deg;
 }
 
 .hud__pip--on {
-  border-color: #ffd84a;
-  background: #ffd84a;
+  border-color: var(--gold);
+  background: var(--gold);
 }
 
-.hud__ammo-count {
-  font-size: clamp(22px, 3.6vw, 30px);
-  font-variant-numeric: tabular-nums;
+/* Under the gun: why it won't fire, and the reload filling up. */
+.hud__reload-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 1px;
 }
 
-.hud__ammo-count--empty {
-  color: #e0443a;
+.hud__reload-row[hidden] {
+  display: none;
+}
+
+.hud__ammo-status {
+  color: #ffb08a;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .hud__reload {
-  height: 4px;
-  margin-top: 4px;
-  border-radius: 2px;
-  background: rgb(0 0 0 / 40%);
+  flex: 1;
+  height: 6px;
+  border: 1px solid rgb(0 0 0 / 60%);
+  background: rgb(0 0 0 / 45%);
   overflow: hidden;
+  visibility: hidden;
+}
+
+.hud__reload-row--reloading .hud__reload {
+  visibility: visible;
 }
 
 .hud__reload-fill {
   width: 0;
   height: 100%;
-  background: #f3efe2;
-}
-
-.hud__ammo-status {
-  min-height: 1.3em;
-  color: #ffb08a;
-  font-size: 12px;
+  background: linear-gradient(90deg, var(--hazard), #fff2b8);
 }
 
 /* Touch-only buttons, stacked above the weapon panel. */
@@ -327,71 +405,56 @@
   display: none;
   position: absolute;
   right: max(14px, env(safe-area-inset-right));
-  bottom: max(150px, calc(env(safe-area-inset-bottom) + 140px));
-  width: 56px;
-  height: 56px;
-  border: 2px solid rgb(243 239 226 / 60%);
+  bottom: calc(var(--weapon-top) + env(safe-area-inset-bottom));
+  width: 58px;
+  height: 58px;
+  border: 3px solid rgb(0 0 0 / 60%);
   border-radius: 50%;
-  background: rgb(0 0 0 / 40%);
-  color: #f3efe2;
-  font: 700 24px/1 system-ui, sans-serif;
+  background: radial-gradient(circle at 35% 30%, #6c665e, #2e2a26);
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 20%), 0 3px 8px rgb(0 0 0 / 50%);
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-hand);
 }
 
 .hud[data-device="touch"] .hud__touch {
   display: block;
 }
 
-/* A circular arrow, drawn with borders. */
-.hud__touch--reload::before {
+/* Each button's icon, centered on the knob. */
+.hud__touch::before {
   content: "";
   position: absolute;
-  inset: 14px;
-  border: 4px solid #f3efe2;
-  border-right-color: transparent;
-  border-radius: 50%;
+  inset: 0;
+  background: var(--icon) center / 28px no-repeat;
+  filter: drop-shadow(0 1px 0 rgb(0 0 0 / 70%));
+}
+
+.hud__touch--reload {
+  --icon: url("../../assets/ui/icon-reload.svg");
 }
 
 .hud__touch--swap {
-  bottom: max(216px, calc(env(safe-area-inset-bottom) + 206px));
-}
-
-.hud__touch--swap::before {
-  content: "⇄";
+  --icon: url("../../assets/ui/icon-swap.svg");
+  bottom: calc(var(--weapon-top) + 66px + env(safe-area-inset-bottom));
 }
 
 .hud__touch--melee {
-  right: max(80px, calc(env(safe-area-inset-right) + 66px));
+  --icon: url("../../assets/ui/icon-melee.svg");
+  right: max(82px, calc(env(safe-area-inset-right) + 68px));
 }
 
-/* A blade, drawn as a slanted bar. */
-.hud__touch--melee::before {
-  content: "";
-  position: absolute;
-  top: 12px;
-  left: 24px;
-  width: 6px;
-  height: 28px;
-  border-radius: 3px 3px 1px 1px;
-  background: #f3efe2;
-  rotate: 40deg;
-}
-
+/* What the thing in reach offers, on a plate. */
 .hud__prompt {
   position: absolute;
   bottom: max(44px, calc(env(safe-area-inset-bottom) + 34px));
   left: 50%;
   translate: -50% 0;
   max-width: 90vw;
-  padding: 8px 14px;
-  border: 2px solid #ff7a3d;
-  border-radius: 10px;
-  background: rgb(32 20 15 / 85%);
-  color: #f3efe2;
+  padding: 0 8px;
+  color: var(--ink);
   font: inherit;
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-hand);
 }
 
 .hud__prompt[hidden] {
@@ -399,53 +462,60 @@
 }
 
 .hud__prompt--blocked {
-  border-color: #6d655d;
-  color: #b9b0a6;
-  cursor: default;
+  color: var(--ink-dim);
+  cursor: var(--cursor);
+  filter: grayscale(0.6) brightness(0.85);
 }
 
 .picker__choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 10px;
-  width: min(560px, 86vw);
+  width: min(580px, 86vw);
 }
 
 .picker__choice {
   display: grid;
   gap: 4px;
-  padding: 14px 12px;
-  border: 2px solid rgb(243 239 226 / 25%);
-  border-radius: 12px;
-  background: rgb(0 0 0 / 30%);
+  padding: 6px 6px 8px;
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: var(--cursor-hand);
 }
 
 .picker__choice:hover,
 .picker__choice--highlighted {
-  border-color: #ff7a3d;
-  background: rgb(255 122 61 / 15%);
+  border-image-source: var(--plate-rust);
+  color: #1a0d06;
+  text-shadow: none;
 }
 
 .picker__name {
-  font-size: 16px;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 400;
 }
 
 .picker__text {
   font-size: 13px;
-  font-weight: 400;
-  opacity: 0.85;
+  font-weight: 500;
+  opacity: 0.9;
 }
 
+/* A round starting or cleared: a stenciled title that slams in over a soft dark band. */
 .hud__banner {
   position: absolute;
-  top: 26%;
+  top: 24%;
   left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px min(120px, 14vw);
+  background: radial-gradient(closest-side, rgb(10 8 6 / 55%), transparent);
   translate: -50% 0;
   text-align: center;
+  animation: hud-slam 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
 }
 
 .hud__banner[hidden] {
@@ -453,19 +523,27 @@
 }
 
 .hud__banner-title {
-  color: #ff7a3d;
-  font-size: clamp(28px, 6vw, 52px);
-  letter-spacing: 0.06em;
+  color: var(--rust);
+  font-size: clamp(30px, 6.4vw, 58px);
   text-transform: uppercase;
 }
 
 .hud__banner-subtitle {
   font-size: clamp(14px, 2.2vw, 18px);
-  opacity: 0.85;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
+@keyframes hud-slam {
+  from {
+    opacity: 0;
+    scale: 1.8;
+  }
+}
+
+/* The boss's health: a name plate over a taped bar. */
 .hud__boss {
-  width: min(320px, 50vw);
+  width: min(340px, 52vw);
   margin: 6px auto 0;
 }
 
@@ -474,24 +552,26 @@
 }
 
 .hud__boss-name {
-  color: #e0443a;
-  font-size: 12px;
+  color: var(--blood);
+  font-family: var(--display);
+  font-size: 15px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
 .hud__boss-bar {
-  height: 10px;
+  height: 14px;
   margin-top: 3px;
-  border: 2px solid rgb(0 0 0 / 60%);
-  border-radius: 6px;
-  background: rgb(0 0 0 / 45%);
-  overflow: hidden;
+  padding: 2px;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-image: var(--tape) 0 0 / auto repeat;
+  background: rgb(0 0 0 / 70%);
 }
 
 .hud__boss-fill {
   height: 100%;
-  background: #e0443a;
+  background: linear-gradient(#ff7b6b, #c42c22 55%, #7d140e);
   transition: width 0.12s linear;
 }
 
@@ -502,30 +582,40 @@
   gap: 4px;
 }
 
+.hud__perks {
+  grid-column: 2;
+  margin-top: 2px;
+}
+
 .hud__buffs {
   justify-content: center;
   margin-top: 6px;
 }
 
+/* A perk or running power-up: a dark tag edged in its color. */
 .hud__chip {
-  padding: 1px 6px;
-  border: 1.5px solid;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 45%);
+  padding: 1px 7px 1px 5px;
+  border-left: 4px solid;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgb(0 0 0 / 70%), rgb(0 0 0 / 45%));
+  font-family: var(--display);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
+/* A combo called out: big, outlined, punched in. */
 .hud__call {
   position: absolute;
-  top: 26%;
+  top: 36%;
   left: 50%;
   translate: -50% 0;
-  color: #ffd84a;
-  font-size: clamp(22px, 4.4vw, 36px);
-  letter-spacing: 0.08em;
+  color: var(--hazard);
+  font-size: clamp(26px, 5vw, 44px);
   text-transform: uppercase;
-  animation: hud-call 0.35s ease-out;
+  rotate: -4deg;
+  animation: hud-call 0.35s cubic-bezier(0.2, 1.8, 0.4, 1);
 }
 
 .hud__call[hidden] {
@@ -535,12 +625,123 @@
 @keyframes hud-call {
   from {
     opacity: 0;
-    scale: 1.6;
+    scale: 2.2;
+    rotate: 6deg;
+  }
+}
+
+/* Short screens, such as a phone on its side: a slimmer weapon plate. */
+@media (max-height: 500px) {
+  .hud {
+    --weapon-top: 152px;
+  }
+
+  .hud__slot {
+    width: 32px;
+    height: 32px;
+  }
+
+  .hud__icon--gun {
+    width: 46px;
+    height: 46px;
+  }
+
+  .hud__magazine {
+    font-size: 26px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hud__call {
+  .hud__call,
+  .hud__banner,
+  .hud__health-fill--low {
     animation: none;
   }
+}
+
+/* The crosshair that follows the mouse while playing: four ticks around a dot, apart by how far
+   shots can stray there, and four slanted ticks that flash on a hit, red on a kill. */
+.crosshair {
+  --gap: 8px;
+  --hit: 0;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  pointer-events: none;
+  color: var(--ink);
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 90%)) drop-shadow(0 1px 0 rgb(0 0 0 / 70%));
+}
+
+.crosshair__tick,
+.crosshair__dot,
+.crosshair__hit {
+  position: absolute;
+  background: currentcolor;
+}
+
+.crosshair__dot {
+  top: -1px;
+  left: -1px;
+  width: 2px;
+  height: 2px;
+}
+
+.crosshair__tick--up,
+.crosshair__tick--down {
+  left: -1px;
+  width: 2px;
+  height: 9px;
+}
+
+.crosshair__tick--left,
+.crosshair__tick--right {
+  top: -1px;
+  width: 9px;
+  height: 2px;
+}
+
+.crosshair__tick--up {
+  top: calc(-1 * var(--gap) - 9px);
+}
+
+.crosshair__tick--down {
+  top: var(--gap);
+}
+
+.crosshair__tick--left {
+  left: calc(-1 * var(--gap) - 9px);
+}
+
+.crosshair__tick--right {
+  left: var(--gap);
+}
+
+.crosshair__hit {
+  top: -1px;
+  left: -1px;
+  width: 8px;
+  height: 2px;
+  opacity: var(--hit);
+  transform-origin: 1px 1px;
+}
+
+.crosshair__hit--a {
+  transform: rotate(45deg) translateX(7px);
+}
+
+.crosshair__hit--b {
+  transform: rotate(135deg) translateX(7px);
+}
+
+.crosshair__hit--c {
+  transform: rotate(225deg) translateX(7px);
+}
+
+.crosshair__hit--d {
+  transform: rotate(315deg) translateX(7px);
+}
+
+.crosshair--kill .crosshair__hit {
+  background: var(--blood);
 }

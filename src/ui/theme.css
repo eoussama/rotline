@@ -1,0 +1,99 @@
+/* The look every screen shares: the stencil display font, the palette, and the metal plates the
+   interface is built from, cut from the UI kit with nine-slice borders. */
+
+@font-face {
+  font-family: "Black Ops One";
+  font-display: swap;
+  src: url("../../assets/fonts/BlackOpsOne-Regular.ttf") format("truetype");
+}
+
+:root {
+  --display: "Black Ops One", "Impact", system-ui, sans-serif;
+  --body: system-ui, sans-serif;
+  --ink: #f3efe2;
+  --ink-dim: #b9b0a6;
+  --rust: #ff7a3d;
+  --hazard: #e8b923;
+  --blood: #e0443a;
+  --gold: #ffd24a;
+  --shadow: 0 2px 0 rgb(0 0 0 / 80%), 0 0 6px rgb(0 0 0 / 60%);
+  --tape: url("../../assets/ui/hazard.svg");
+  --plate-steel: url("../../assets/ui/plate-steel.svg");
+  --plate-rust: url("../../assets/ui/plate-rust.svg");
+  --coin: url("../../assets/ui/coin.svg");
+  --cursor: url("../../assets/ui/cursor.svg") 3 2, auto;
+  --cursor-hand: url("../../assets/ui/cursor-hand.svg") 3 2, pointer;
+}
+
+/* The interface's own arrow everywhere, rust over anything that can be pressed. While playing with
+   a mouse, the crosshair stands in for it over the game. */
+html {
+  cursor: var(--cursor);
+}
+
+.is-aiming canvas {
+  cursor: none;
+}
+
+/* Plates paint their own face, so buttons drop the browser's gray behind their rounded corners. */
+.plate,
+.plate--steel,
+.plate--rust {
+  box-sizing: border-box;
+  background-color: transparent;
+}
+
+/* A riveted steel plate, for panels and frames. */
+.plate {
+  border: 16px solid transparent;
+  border-image: url("../../assets/ui/panel.svg") 24 fill / 16px stretch;
+}
+
+/* A smaller steel plate, for chips and quiet buttons. */
+.plate--steel {
+  border: 10px solid transparent;
+  border-image: var(--plate-steel) 14 fill / 10px stretch;
+}
+
+/* A rusted orange plate, for the button that matters. */
+.plate--rust {
+  border: 10px solid transparent;
+  border-image: var(--plate-rust) 14 fill / 10px stretch;
+  color: #1a0d06;
+  text-shadow: 0 1px 0 rgb(255 200 160 / 40%);
+}
+
+/* A thin gauge frame: a dark rim inside a steel ring, for bars and the portrait. */
+.frame {
+  border: 3px solid #0d0b0a;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 55%);
+  box-shadow: 0 0 0 1px #6b645b, 0 3px 8px rgb(0 0 0 / 50%);
+}
+
+/* Loose text over the world: a dark band behind it, so it reads over light ground too. */
+.legible {
+  padding: 2px 10px;
+  border-radius: 3px;
+  background: rgb(10 8 6 / 72%);
+  text-shadow: 0 1px 0 #000;
+}
+
+.legible:empty {
+  display: none;
+}
+
+/* Hazard tape: a strip of yellow and black stripes. */
+.tape {
+  height: 10px;
+  background: var(--tape) 0 0 / auto 100% repeat-x;
+}
+
+/* Stenciled display text, outlined so it reads over anything. */
+.stencil {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 4px rgb(10 8 6 / 85%);
+}

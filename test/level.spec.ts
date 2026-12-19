@@ -3,7 +3,7 @@ import type { TTiledMap, TTiledObject } from "../src/core/tiled";
 import { describe, expect, it } from "vitest";
 
 import { isSolid } from "../src/core/grid";
-import { activeSpawns, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, moverGrid, nearestCovering, openDoor, restoreBarrels, windowOffer } from "../src/core/level";
+import { activeSpawns, barrelAt, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, restoreBarrels, standingBases, windowOffer } from "../src/core/level";
 import { createScore } from "../src/core/scoring";
 import { footprintTiles, parseTiledMap, TILED } from "../src/core/tiled";
 
@@ -96,7 +96,8 @@ describe("parseTiledMap", () => {
   it("reads the player spawn, zombie spawns and stations", () => {
     expect(level.playerSpawn).toEqual({ x: 2, y: 2 });
     expect(level.enemySpawns).toEqual([{ x: 8, y: 2 }, { x: 7, y: 5 }]);
-    expect(level.stations).toEqual([{ tile: { x: 0, y: 4 }, station: { kind: "gun", gun: "smg" } }]);
+    // Against a side wall, its stand goes in the open tile beside it.
+    expect(level.stations).toEqual([{ tile: { x: 0, y: 4 }, station: { kind: "gun", gun: "smg" }, stand: { x: 48, y: 128 } }]);
   });
 
   it("reads doors and windows with the tiles they cover", () => {
@@ -154,6 +155,35 @@ describe("props", () => {
     expect(isSolid(moverGrid(level, state, "bullet"), 7, 2)).toBe(false);
     // A tall prop over the same tile still stops bullets.
     expect(isSolid(moverGrid(level, state, "bullet"), 8, 2)).toBe(true);
+  });
+
+  it("lets a prop smaller than a tile block with its own base instead of the whole tile", () => {
+    // A cone whose base is a third of a tile, in the middle of tile (7, 2).
+    const small = [{ firstgid: 100, tiles: [{ id: 0, properties: [{ name: "solid", value: true }, { name: "low", value: true }, { name: "footx", value: 1 / 3 }, { name: "footy", value: 1 / 3 }, { name: "footw", value: 1 / 3 }, { name: "footh", value: 1 / 3 }] }] }];
+    const level = parseTiledMap(withProps([{ id: 95, gid: 100, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: TILED_TILE, height: TILED_TILE }]), 32, small);
+    const [cone] = level.blockers;
+
+    expect(isSolid(level.grid, 7, 2)).toBe(false);
+    expect(level.blockers).toHaveLength(1);
+    expect(cone?.low).toBe(true);
+    expect(cone?.box.left).toBeCloseTo(7 * 32 + 32 / 3);
+    expect(cone?.box.bottom).toBeCloseTo(2 * 32 + (2 * 32) / 3);
+    // Bullets strike it where it's drawn: from its image's top down to its base's front.
+    expect(cone?.body.top).toBeCloseTo(2 * 32);
+    expect(cone?.body.bottom).toBeCloseTo(cone?.box.bottom ?? 0);
+    expect(level.covers).toEqual([]);
+  });
+
+  it("hides the ground a tall prop's image is drawn over, above its base, from shots", () => {
+    // The barrel two tiles wide and tall, its base the lower half: its image's upper half hides row 1.
+    const level = parseTiledMap(withProps([{ id: 96, gid: 100, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: 2 * TILED_TILE, height: 2 * TILED_TILE }]), 32, tilesets);
+    const [cover] = level.covers;
+
+    expect(level.covers).toHaveLength(1);
+    expect(cover?.left).toBeCloseTo(7 * 32);
+    expect(cover?.right).toBeCloseTo(9 * 32);
+    expect(cover?.top).toBeCloseTo(32);
+    expect(cover?.bottom).toBeCloseTo(2 * 32);
   });
 
   it("lets the player walk through loose props", () => {
@@ -273,17 +303,25 @@ describe("door and window offers", () => {
     expect(doorOffer(level.doors[0]!, { ...createScore(), score: 100 }).blocked).toBe("points");
   });
 
-  it("offers to rebuild a window only while boards are missing, by holding", () => {
+  it("offers to rebuild a window only while boards are missing, by holding, a price per board", () => {
+    const window = level.windows[0]!;
+    const rich = { ...createScore(), score: 100 };
+
+    expect(isDamaged(state, window)).toBe(false);
+    expect(windowOffer(state, window, rich, 10)).toBeNull();
+    expect(windowOffer(changeBoards(state, window, -1), window, rich, 10)).toMatchObject({ action: "rebuild", hold: true, price: 10, blocked: null });
+  });
+
+  it("needs the points for a board", () => {
     const window = level.windows[0]!;
 
-    expect(windowOffer(state, window)).toBeNull();
-    expect(windowOffer(changeBoards(state, window, -1), window)).toMatchObject({ action: "rebuild", hold: true, blocked: null });
+    expect(windowOffer(changeBoards(state, window, -1), window, { ...createScore(), score: 9 }, 10)?.blocked).toBe("points");
   });
 
   it("holds off rebuilding while a zombie climbs through the gap", () => {
     const window = level.windows[0]!;
 
-    expect(windowOffer(changeBoards(state, window, -1), window, true)?.blocked).toBe("occupied");
+    expect(windowOffer(changeBoards(state, window, -1), window, createScore(), 10, true)?.blocked).toBe("occupied");
   });
 
   it("tells when a circle stands in a window's gap", () => {
@@ -304,13 +342,14 @@ describe("parsing extras", () => {
     { id: 201, class: TILED.classes.box, x: 8.5 * TILED_TILE, y: 3.5 * TILED_TILE },
     { id: 202, class: TILED.classes.trap, x: 7 * TILED_TILE, y: 1 * TILED_TILE, width: 2 * TILED_TILE, height: TILED_TILE, properties: [{ name: "cost", value: 1000 }] },
     { id: 203, class: TILED.classes.barrel, x: 2.5 * TILED_TILE, y: 6.5 * TILED_TILE },
+    { id: 204, class: TILED.classes.terminal, x: 6.5 * TILED_TILE, y: 1.5 * TILED_TILE },
   ];
   const level = parseTiledMap({ ...map, layers: map.layers.map(layer => (layer === logic ? { ...layer, objects: [...(layer.objects ?? []), ...extras] } : layer)) }, 32);
 
   it("reads perk machines, box spots, traps and barrels", () => {
     expect(level.perks).toEqual([{ tile: { x: 3, y: 1 }, perk: "quickHands" }]);
     expect(level.boxes).toEqual([{ x: 8, y: 3 }]);
-    expect(level.traps).toEqual([{ id: 202, cost: 1000, tiles: [{ x: 7, y: 1 }, { x: 8, y: 1 }] }]);
+    expect(level.traps).toEqual([{ id: 202, cost: 1000, tiles: [{ x: 7, y: 1 }, { x: 8, y: 1 }], terminal: { x: 6, y: 1 } }]);
     expect(level.barrels).toEqual([{ x: 2, y: 6 }]);
   });
 
@@ -327,13 +366,30 @@ describe("explosive barrels", () => {
   const barrel: TTiledObject = { id: 300, class: TILED.classes.barrel, x: 3.5 * TILED_TILE, y: 3.5 * TILED_TILE };
   const level = parseTiledMap({ ...map, layers: map.layers.map(layer => (layer === logic ? { ...layer, objects: [...(layer.objects ?? []), barrel] } : layer)) }, 32);
 
-  it("block everyone while standing, and nothing once blown up, until restored", () => {
-    const state = createLevelState(level);
-    const blown = explodeBarrel(state, 0);
+  // Its base, a little smaller than its tile, and its body drawn up over it, as the game draws it.
+  const base = { left: 104, top: 106, right: 120, bottom: 116 };
+  const barrels = [{ box: base, body: { ...base, top: 90 } }];
 
-    expect(isSolid(moverGrid(level, state, "player"), 3, 3)).toBe(true);
-    expect(isSolid(moverGrid(level, state, "bullet"), 3, 3)).toBe(true);
-    expect(isSolid(moverGrid(level, blown, "zombie"), 3, 3)).toBe(false);
-    expect(isSolid(moverGrid(level, restoreBarrels(level, blown), "path"), 3, 3)).toBe(true);
+  it("block walkers with their base rather than their whole tile", () => {
+    const state = createLevelState(level);
+
+    expect(isSolid(moverGrid(level, state, "player"), 3, 3)).toBe(false);
+    expect(standingBases(barrels, state)).toEqual([base]);
+  });
+
+  it("are struck anywhere on their body as drawn, not just their base", () => {
+    const state = createLevelState(level);
+
+    expect(barrelAt(barrels, state, { x: 112, y: 110 })).toBe(0);
+    expect(barrelAt(barrels, state, { x: 112, y: 95 })).toBe(0);
+    expect(barrelAt(barrels, state, { x: 100, y: 110 })).toBeNull();
+  });
+
+  it("block nothing once blown up, until restored", () => {
+    const blown = explodeBarrel(createLevelState(level), 0);
+
+    expect(standingBases(barrels, blown)).toEqual([]);
+    expect(barrelAt(barrels, blown, { x: 112, y: 110 })).toBeNull();
+    expect(standingBases(barrels, restoreBarrels(level, blown))).toEqual([base]);
   });
 });

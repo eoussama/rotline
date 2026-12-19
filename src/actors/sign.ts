@@ -1,6 +1,12 @@
+import type { TPlacedPiece } from "../art/tiled-map";
 import type { TVec } from "../core/vec";
 
 import { Actor, Canvas, vec } from "excalibur";
+
+import { paintPlaque, PLAQUE_INK, plaqueText } from "../art/plaque";
+import { revealOpacity } from "../core/reveal";
+import { distance } from "../core/vec";
+import { SETTINGS } from "../settings";
 
 
 
@@ -12,13 +18,18 @@ const QUALITY = 4;
 /**
  * A sign's size, in world units.
  */
-const WIDTH = 64;
-const HEIGHT = 22;
+const WIDTH = 66;
+const HEIGHT = 24;
 
 /**
  * Signs draw above the world, below bullets and the HUD.
  */
 const DEPTH = 7;
+
+/**
+ * The gap between a sign and the top of what it hangs over, in world units.
+ */
+const GAP = 2;
 
 /**
  * What a sign shows: a title, a line under it, and its accent color.
@@ -32,21 +43,75 @@ export interface TSignText {
 }
 
 /**
+ * A label in the world that shows only while the player is near.
+ */
+export interface TLabel {
+  /**
+   * Shows or hides the label by how near the player is.
+   *
+   * @param feet Where the player stands
+   */
+  reveal: (feet: TVec) => void;
+}
+
+/**
+ * Fades a label's graphic by how far the player stands from what it labels.
+ *
+ * @param label The label's actor
+ * @param position Where the labeled thing is
+ * @param feet Where the player stands
+ */
+export function revealLabel(label: Actor, position: TVec, feet: TVec): void {
+  label.graphics.opacity = revealOpacity(distance(position, feet), SETTINGS.labels.near, SETTINGS.labels.far);
+}
+
+/**
  * A small sign floating over something the player can use, such as a perk machine.
  */
-export class Sign extends Actor {
+export class Sign extends Actor implements TLabel {
   readonly #canvas: Canvas;
   #text: TSignText = { title: "", detail: "", color: "#ffffff", dim: false };
+  /** Where the thing it labels stands, which the player's nearness is measured from */
+  #subject: TVec = vec(0, 0);
 
   /**
-   * Creates a sign.
+   * How far down the screen the sign's top is.
    *
-   * @param position Where its bottom middle sits
+   * @returns Its top
    */
-  constructor(position: TVec) {
-    super({ pos: vec(position.x, position.y), anchor: vec(0.5, 1), z: DEPTH });
+  get top(): number {
+    return this.pos.y - HEIGHT;
+  }
+
+  /**
+   * Creates a sign, hung over nothing yet.
+   */
+  constructor() {
+    super({ anchor: vec(0.5, 1), z: DEPTH });
     this.#canvas = new Canvas({ width: WIDTH, height: HEIGHT, quality: QUALITY, cache: true, draw: context => this.#paint(context) });
     this.graphics.use(this.#canvas);
+  }
+
+  /**
+   * Hangs the sign just over a placed piece.
+   *
+   * @param placed The piece
+   * @returns The sign
+   */
+  over(placed: TPlacedPiece): this {
+    this.pos.setTo(placed.body.pos.x, placed.top - GAP);
+    this.#subject = placed.body.pos;
+
+    return this;
+  }
+
+  /**
+   * Shows the sign only while the player is near what it labels.
+   *
+   * @param feet Where the player stands
+   */
+  reveal(feet: TVec): void {
+    revealLabel(this, this.#subject, feet);
   }
 
   /**
@@ -64,28 +129,16 @@ export class Sign extends Actor {
   }
 
   /**
-   * Paints the sign: a dark panel with an accent border, the title, and the line under it.
+   * Paints the sign: a steel plaque striped in its color, the title, and the line under it.
    *
    * @param context The canvas context
    */
   #paint(context: CanvasRenderingContext2D): void {
     const { title, detail, color, dim } = this.#text;
 
-    context.clearRect(0, 0, WIDTH, HEIGHT);
-    context.globalAlpha = dim ? 0.5 : 1;
-    context.fillStyle = "rgb(32 20 15 / 88%)";
-    context.strokeStyle = color;
-    context.lineWidth = 1.5;
-    context.beginPath();
-    context.roundRect(1, 1, WIDTH - 2, HEIGHT - 2, 4);
-    context.fill();
-    context.stroke();
-    context.textAlign = "center";
-    context.fillStyle = color;
-    context.font = "bold 7px system-ui, sans-serif";
-    context.fillText(title, WIDTH / 2, 9);
-    context.fillStyle = "#f3efe2";
-    context.font = "6px system-ui, sans-serif";
-    context.fillText(detail, WIDTH / 2, 17);
+    context.globalAlpha = dim ? 0.55 : 1;
+    paintPlaque(context, WIDTH, HEIGHT, color);
+    plaqueText(context, title.toUpperCase(), { x: WIDTH / 2, y: 9.5 }, 7, color, WIDTH - 12);
+    plaqueText(context, detail, { x: WIDTH / 2, y: 17.5 }, 6, PLAQUE_INK.light, WIDTH - 12);
   }
 }

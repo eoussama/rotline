@@ -1,16 +1,20 @@
 import type { TNullable } from "@eoussama/core";
-import type { Scene } from "excalibur";
-import type { TGrid } from "../core/grid";
+import type { TiledResource } from "@excaliburjs/plugin-tiled";
+import type { Actor, Scene } from "excalibur";
+import type { TLabel } from "../actors/sign";
 import type { TLevel } from "../core/level";
 import type { TLoadout } from "../core/loadout";
 import type { TScore } from "../core/scoring";
 import type { TOffer, TPlacedStation } from "../core/stations";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
+
+import { isDefined } from "@eoussama/core";
+import { vec } from "excalibur";
 
 import { StationView } from "../actors/station-view";
-import { tileCenter } from "../core/grid";
-import { nearestStation, stationOffer } from "../core/stations";
-import { distance } from "../core/vec";
+import { frontAgainst, pieceTop, placePiece, propPiece } from "../art/tiled-map";
+import { stationOffer } from "../core/stations";
+import { nearestTo } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
@@ -23,6 +27,8 @@ export interface TStationInReach {
   readonly offer: TOffer;
   /** How far the player stands from it */
   readonly distance: number;
+  /** Its stand, to highlight */
+  readonly view: Actor;
 }
 
 /**
@@ -30,28 +36,47 @@ export interface TStationInReach {
  * player can use.
  */
 export class Stations {
-  readonly #grid: TGrid;
-  readonly #placed: readonly TPlacedStation[];
   readonly #views = new Map<TPlacedStation, StationView>();
+  readonly #bases: TBox[] = [];
+
+  /**
+   * The stations' price plaques, shown only near the player.
+   *
+   * @returns The plaques
+   */
+  get labels(): readonly TLabel[] {
+    return [...this.#views.values()];
+  }
+
+  /**
+   * The ground the stands' bases cover, which the player can't walk through.
+   *
+   * @returns The bases
+   */
+  get blockers(): readonly TBox[] {
+    return this.#bases;
+  }
 
   /**
    * Hangs a plaque for each station.
    *
    * @param scene The scene the plaques are added to
    * @param level The level: its grid, stations, and the walls they hang on
+   * @param map The loaded map, whose props tileset holds the baked stands and bench
    */
-  constructor(scene: Scene, level: TLevel) {
-    const { grid, stations, wallFront } = level;
-
-    this.#grid = grid;
-    this.#placed = stations;
+  constructor(scene: Scene, level: TLevel, map: TiledResource) {
+    const { grid, stations } = level;
+    const scale = grid.tileSize / map.map.tilewidth;
 
     for (const station of stations) {
-      const front = (wallFront[station.tile.y * grid.width + station.tile.x] || station.tile.y + 1) * grid.tileSize;
-      const view = new StationView(station.station, tileCenter(grid, station.tile), front);
+      const { kind } = station.station;
+      const piece = propPiece(map, kind === "bench" ? "bench" : `rack-${kind === "gun" ? station.station.gun : station.station.melee}`);
+      // Its base's back edge rests against the wall's front.
+      const stand = vec(station.stand.x, frontAgainst(piece, station.stand.y, scale));
+      const { body, base } = placePiece(scene, new StationView(station.station, stand, pieceTop(piece, stand, scale)), piece, scale);
 
-      this.#views.set(station, view);
-      scene.add(view);
+      this.#views.set(station, body);
+      this.#bases.push(base);
     }
   }
 
@@ -68,8 +93,15 @@ export class Stations {
       view.show(stationOffer(placed.station, loadout, score));
     }
 
-    const placed = nearestStation(this.#placed, this.#grid, feet, SETTINGS.stations.range);
+    // Reach is measured from the stand, where it's drawn.
+    const found = nearestTo(this.#views, ([, view]) => view.pos, feet, SETTINGS.stations.range);
 
-    return placed ? { placed, offer: stationOffer(placed.station, loadout, score), distance: distance(tileCenter(this.#grid, placed.tile), feet) } : null;
+    if (!isDefined(found)) {
+      return null;
+    }
+
+    const [placed, view] = found.item;
+
+    return { placed, offer: stationOffer(placed.station, loadout, score), distance: found.distance, view };
   }
 }

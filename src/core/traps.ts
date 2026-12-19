@@ -2,15 +2,53 @@ import type { TTile } from "./grid";
 import type { TScore } from "./scoring";
 import type { TOffer } from "./stations";
 
+import { invariant } from "@eoussama/core";
+
+import { distance } from "./vec";
+
 
 
 /**
- * A paid electric floor: switched on, it kills zombies that cross it and hurts the player.
+ * Paid live cables across a road: switched on at their terminal, they kill zombies that cross them
+ * and hurt the player.
  */
 export interface TTrap {
   readonly id: number;
   readonly cost: number;
   readonly tiles: readonly TTile[];
+  /** Where its terminal stands, the box it's switched on at */
+  readonly terminal: TTile;
+}
+
+/**
+ * Pairs each trap with its own terminal, closest pairs first, so no two traps share one.
+ *
+ * @param traps The traps, without terminals
+ * @param terminals Where the terminals stand
+ * @returns The traps with their terminals
+ */
+export function withTerminals(traps: readonly Omit<TTrap, "terminal">[], terminals: readonly TTile[]): TTrap[] {
+  invariant(terminals.length >= traps.length, `The map has ${traps.length} traps but ${terminals.length} terminals; each trap needs its own`);
+
+  const gap = (trap: Omit<TTrap, "terminal">, terminal: TTile): number => Math.min(...trap.tiles.map(tile => distance(tile, terminal)));
+  const pairs = traps.flatMap((trap, index) => terminals.map(terminal => ({ index, terminal, gap: gap(trap, terminal) }))).sort((a, b) => a.gap - b.gap);
+  const paired = new Map<number, TTile>();
+  const taken = new Set<TTile>();
+
+  for (const { index, terminal } of pairs) {
+    if (!paired.has(index) && !taken.has(terminal)) {
+      paired.set(index, terminal);
+      taken.add(terminal);
+    }
+  }
+
+  return traps.map((trap, index) => {
+    const terminal = paired.get(index);
+
+    invariant(terminal, `Trap ${trap.id} has no terminal`);
+
+    return { ...trap, terminal };
+  });
 }
 
 /**
@@ -82,5 +120,5 @@ export function stepTrap(state: TTrapState, rules: TTrapRules, seconds: number):
 export function trapOffer(trap: TTrap, state: TTrapState, score: TScore): TOffer {
   const blocked = state.phase === "on" ? "busy" : state.phase === "cooling" ? "cooling" : score.score < trap.cost ? "points" : null;
 
-  return { action: "trap", label: "Switch on the electric floor", price: trap.cost, scoreGate: 0, blocked };
+  return { action: "trap", label: "Switch on the live wires", price: trap.cost, scoreGate: 0, blocked };
 }

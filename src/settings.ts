@@ -33,6 +33,8 @@ export const SETTINGS = {
     /** Seconds a zombie reels after a hit, and how fast it moves meanwhile */
     flinch: 0.18,
     flinchSpeed: 0.35,
+    /** Seconds a zombie flashes white when hit */
+    hitFlash: 0.06,
   },
   /** How hits shove zombies */
   knockback: {
@@ -116,10 +118,18 @@ export const SETTINGS = {
     tearSeconds: 1.2,
     /** Seconds the player takes to nail one board back on */
     rebuildSeconds: 0.6,
+    /** Points each board nailed back on costs */
+    boardPrice: 10,
   },
   stations: {
     /** How close the player's feet must be to a station's tile center to use it */
     range: 40,
+  },
+  labels: {
+    /** Labels over stations, machines and the box show fully this close to the player */
+    near: 64,
+    /** …and hide beyond this, fading between */
+    far: 128,
   },
   scoring: {
     killPoints: 10,
@@ -128,8 +138,6 @@ export const SETTINGS = {
     maxMultiplier: 5,
     roundBonus: 50,
     pointsPerSecond: 1,
-    boardPoints: 10,
-    boardPointsPerRound: 100,
   },
   drops: {
     coinValue: 10,
@@ -143,8 +151,30 @@ export const SETTINGS = {
     magnetSpeed: 420,
     collectRadius: 14,
   },
+  /** How guns aim and kick */
+  aim: {
+    /** The nearest point the mouse can aim a shot at, from the muzzle, in world units */
+    closest: 24,
+    /** How fast recoil settles once firing stops: higher is quicker */
+    recoilSettle: 6,
+  },
+  /** How the camera follows the player */
+  camera: {
+    /** Roughly how many seconds the camera takes to catch up with the player */
+    smoothTime: 0.16,
+    /** How far ahead the camera looks the way the player aims, in world units */
+    aimLead: 40,
+  },
   /** Screen shake, hit-stop, damage numbers and blood */
   feel: {
+    /** How far each shot kicks the camera back against the aim, in world units */
+    kick: { pistol: 2.5, smg: 1.6, shotgun: 6, rifle: 2.8 },
+    /** Roughly how many seconds a kick takes to spring back */
+    kickReturn: 0.07,
+    /** How much big moments punch the camera in, as a share of its zoom */
+    punch: { shotgun: 0.012, blast: 0.035 },
+    /** Roughly how many seconds a punch takes to settle */
+    punchReturn: 0.12,
     /** The camera's farthest shake at full trauma, in world units */
     maxShake: 12,
     /** How fast shake wanders */

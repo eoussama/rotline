@@ -29,6 +29,8 @@ export class Zombie extends Character {
   readonly push: TPush = { x: 0, y: 0 };
   /** Seconds left reeling from a hit */
   flinch = 0;
+  /** Seconds left flashing white from a hit */
+  blink = 0;
   /** How far into its next stride it is, for footsteps */
   stride = 0;
 
@@ -61,6 +63,8 @@ export class Zombie extends Character {
     this.push.x = 0;
     this.push.y = 0;
     this.flinch = 0;
+    this.blink = 0;
+    this.graphics.material = null;
     this.pose = "move";
   }
 

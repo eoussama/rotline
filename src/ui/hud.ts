@@ -6,10 +6,13 @@ import type { TAction, TDevice } from "../input/player-input";
 
 import { isDefined } from "@eoussama/core";
 
+import portraitUrl from "../../assets/baked/portrait-survivor.png";
 import { MAX_TIER } from "../content/weapons";
+import { points } from "../core/format";
 import { IconUrls } from "../resources";
 import { button, element, setText } from "./dom";
 
+import "./theme.css";
 import "./hud.css";
 
 
@@ -125,28 +128,8 @@ export interface THudState {
   readonly alive: number;
   readonly fps: number;
   readonly device: TDevice;
-}
-
-/**
- * Formats seconds as minutes and seconds.
- *
- * @param seconds The time
- * @returns The time as `m:ss`
- */
-export function clock(seconds: number): string {
-  const whole = Math.floor(seconds);
-
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
-
-/**
- * Formats a whole number with thousands separators.
- *
- * @param value The number
- * @returns The formatted number, such as `12,480`
- */
-export function points(value: number): string {
-  return Math.floor(value).toLocaleString("en-US");
+  /** Whether the controls hint shows, at the start of a run */
+  readonly hint: boolean;
 }
 
 /**
@@ -208,7 +191,7 @@ function setIcon(target: HTMLImageElement, weapon: TNullable<TGunId | TMeleeId>)
 /**
  * The heads-up display, drawn in HTML over the game canvas: health, round and score (the points to spend),
  * the weapons and their ammo, station prompts, round banners, the controls for the active device,
- * touch buttons, the upgrade picker, and the game-over screen.
+ * touch buttons and the upgrade picker.
  */
 export class Hud {
   readonly root: HTMLElement;
@@ -227,7 +210,9 @@ export class Hud {
   readonly #meleeIcon: HTMLImageElement;
   readonly #gunName: HTMLElement;
   readonly #pips: HTMLElement[];
-  readonly #ammoCount: HTMLElement;
+  readonly #magazine: HTMLElement;
+  readonly #reserve: HTMLElement;
+  readonly #reloadRow: HTMLElement;
   readonly #ammoStatus: HTMLElement;
   readonly #reloadFill: HTMLElement;
   readonly #prompt: HTMLButtonElement;
@@ -241,8 +226,6 @@ export class Hud {
   readonly #pickerTitle: HTMLElement;
   readonly #pickerChoices: HTMLElement;
   readonly #onPick: (index: number) => void;
-  readonly #overlay: HTMLElement;
-  readonly #overlayText: HTMLElement;
   #device: TNullable<TDevice> = null;
   #pickerKey = "";
   #promptHeld = false;
@@ -260,20 +243,25 @@ export class Hud {
     this.#onPick = onPick;
 
     const left = element("div", "hud__left");
-    const health = element("div", "hud__health");
+    const portrait = element("img", "hud__portrait frame");
+    const health = element("div", "hud__health frame");
+
+    portrait.src = portraitUrl;
+    portrait.alt = "";
+    portrait.draggable = false;
 
     this.#healthFill = element("div", "hud__health-fill");
     health.append(this.#healthFill);
     this.#perks = element("div", "hud__perks");
-    left.append(health, this.#perks);
+    this.#round = element("div", "hud__round stencil");
+    left.append(portrait, health, this.#round, this.#perks);
 
     const center = element("div", "hud__center");
 
-    this.#round = element("div", "hud__round");
-    this.#score = element("div", "hud__score");
-    this.#multiplier = element("span", "hud__multiplier");
+    this.#score = element("div", "hud__score plate--steel");
+    this.#multiplier = element("span", "hud__multiplier plate--rust");
     this.#boss = element("div", "hud__boss");
-    this.#bossName = element("div", "hud__boss-name");
+    this.#bossName = element("div", "hud__boss-name stencil");
     this.#bossFill = element("div", "hud__boss-fill");
 
     const bossBar = element("div", "hud__boss-bar");
@@ -281,29 +269,38 @@ export class Hud {
     bossBar.append(this.#bossFill);
     this.#boss.append(this.#bossName, bossBar);
     this.#buffs = element("div", "hud__buffs");
-    center.append(this.#round, this.#score, this.#multiplier, this.#boss, this.#buffs);
+    center.append(this.#score, this.#multiplier, this.#boss, this.#buffs);
 
+    // The gun in hand on a plate: its icon, ammo, name and tier, and the reload under them; the
+    // other gun and the melee weapon wait in slots above.
     const weapon = element("div", "hud__weapon");
-    const arms = element("div", "hud__arms");
+    const slots = element("div", "hud__slots");
+    const plate = element("div", "hud__weapon-plate plate--steel");
+    const ammo = element("div", "hud__ammo");
     const name = element("div", "hud__gun");
     const pips = element("span", "hud__pips");
     const reload = element("div", "hud__reload");
 
     this.#gunIcon = icon("hud__icon hud__icon--gun");
-    this.#otherIcon = icon("hud__icon hud__icon--other");
-    this.#meleeIcon = icon("hud__icon hud__icon--melee");
-    arms.append(this.#otherIcon, this.#meleeIcon, this.#gunIcon);
+    this.#otherIcon = icon("hud__icon hud__slot frame");
+    this.#meleeIcon = icon("hud__icon hud__slot frame");
+    slots.append(this.#otherIcon, this.#meleeIcon);
     this.#gunName = element("span", "hud__gun-name");
     this.#pips = Array.from({ length: MAX_TIER }, () => element("span", "hud__pip"));
     pips.append(...this.#pips);
     name.append(this.#gunName, pips);
-    this.#ammoCount = element("div", "hud__ammo-count");
-    this.#ammoStatus = element("div", "hud__ammo-status");
+    this.#magazine = element("span", "hud__magazine stencil");
+    this.#reserve = element("span", "hud__reserve");
+    ammo.append(this.#magazine, this.#reserve);
+    this.#reloadRow = element("div", "hud__reload-row");
+    this.#ammoStatus = element("span", "hud__ammo-status");
     this.#reloadFill = element("div", "hud__reload-fill");
     reload.append(this.#reloadFill);
-    weapon.append(arms, name, this.#ammoCount, reload, this.#ammoStatus);
+    this.#reloadRow.append(this.#ammoStatus, reload);
+    plate.append(this.#gunIcon, ammo, name, this.#reloadRow);
+    weapon.append(slots, plate);
 
-    this.#prompt = button("hud__prompt", "Use", () => onAction("interact"));
+    this.#prompt = button("hud__prompt plate--steel", "Use", () => onAction("interact"));
     // Some prompts are used by holding, such as rebuilding a window.
     this.#prompt.addEventListener("pointerdown", () => {
       this.#promptHeld = true;
@@ -316,45 +313,31 @@ export class Hud {
     }
 
     this.#banner = element("div", "hud__banner");
-    this.#bannerTitle = element("div", "hud__banner-title");
-    this.#bannerSubtitle = element("div", "hud__banner-subtitle");
+    this.#bannerTitle = element("div", "hud__banner-title stencil");
+    this.#bannerSubtitle = element("div", "hud__banner-subtitle legible");
     this.#banner.append(this.#bannerTitle, this.#bannerSubtitle);
-    this.#call = element("div", "hud__call");
+    this.#call = element("div", "hud__call stencil");
     this.#call.hidden = true;
 
-    this.#stats = element("div", "hud__stats");
-    this.#hint = element("div", "hud__hint");
+    this.#stats = element("div", "hud__stats legible");
+    this.#hint = element("div", "hud__hint legible");
 
     this.#picker = element("div", "overlay picker");
     this.#picker.hidden = true;
 
-    const pickerPanel = element("div", "overlay__panel");
+    const pickerPanel = element("div", "overlay__panel plate");
 
     this.#pickerTitle = element("h2", "overlay__title");
     this.#pickerChoices = element("div", "picker__choices");
     pickerPanel.append(this.#pickerTitle, this.#pickerChoices);
     this.#picker.append(pickerPanel);
 
-    this.#overlay = element("div", "overlay");
-    this.#overlay.hidden = true;
-
-    const panel = element("div", "overlay__panel");
-
-    const title = element("h2", "overlay__title");
-    const retry = button("overlay__button", "Try again", () => onAction("confirm"));
-
-    title.textContent = "You died";
-    retry.textContent = "Try again";
-    this.#overlayText = element("p", "overlay__text");
-    panel.append(title, this.#overlayText, retry);
-    this.#overlay.append(panel);
-
     this.root.append(
       this.sticks,
       left,
       center,
       this.#stats,
-      button("hud__pause", "Pause", () => onAction("pause")),
+      button("hud__pause plate--steel", "Pause", () => onAction("pause")),
       weapon,
       button("hud__touch hud__touch--reload", "Reload", () => onAction("reload")),
       button("hud__touch hud__touch--swap", "Swap guns", () => onAction("swap")),
@@ -364,7 +347,6 @@ export class Hud {
       this.#call,
       this.#hint,
       this.#picker,
-      this.#overlay,
     );
     container.append(this.root);
   }
@@ -406,9 +388,20 @@ export class Hud {
 
     const { magazine, reserve, reload } = state.ammo;
 
-    setText(this.#ammoCount, `${magazine} / ${reserve}`);
-    setText(this.#ammoStatus, isDefined(reload) ? "Reloading" : magazine === 0 ? (reserve === 0 ? "No ammo" : "Reload!") : "");
-    this.#ammoCount.classList.toggle("hud__ammo-count--empty", magazine === 0);
+    const status = isDefined(reload) ? "Reloading" : magazine === 0 ? (reserve === 0 ? "No ammo" : "Reload!") : "";
+
+    setText(this.#magazine, String(magazine));
+    setText(this.#reserve, `/ ${reserve}`);
+    setText(this.#ammoStatus, status);
+    this.#magazine.classList.toggle("hud__magazine--empty", magazine === 0);
+    // The reload row only shows while reloading or out of ammo; its bar only while reloading.
+    const idle = status === "";
+
+    if (this.#reloadRow.hidden !== idle) {
+      this.#reloadRow.hidden = idle;
+    }
+
+    this.#reloadRow.classList.toggle("hud__reload-row--reloading", isDefined(reload));
     this.#reloadFill.style.width = `${(reload ?? 0) * 100}%`;
 
     this.#showPrompt(state.prompt, state.device);
@@ -425,7 +418,9 @@ export class Hud {
     setText(this.#bannerSubtitle, state.banner?.subtitle ?? "");
 
     this.#showCall(state.call);
-    setText(this.#stats, `${state.alive} alive · ${Math.round(state.fps)} fps`);
+    setText(this.#stats, `${state.alive} alive · ${Math.round(state.fps)} FPS`);
+
+    this.#hint.classList.toggle("hud__hint--shown", state.hint);
 
     if (state.device !== this.#device) {
       this.#device = state.device;
@@ -454,7 +449,7 @@ export class Hud {
       this.#pickerKey = key;
       this.#pickerTitle.textContent = picker.title;
       this.#pickerChoices.replaceChildren(...picker.choices.map((choice, index) => {
-        const card = button("picker__choice", choice.name, () => this.#onPick(index));
+        const card = button("picker__choice plate--steel", choice.name, () => this.#onPick(index));
         const title = element("span", "picker__name");
         const text = element("span", "picker__text");
 
@@ -467,16 +462,6 @@ export class Hud {
     }
 
     [...this.#pickerChoices.children].forEach((card, index) => card.classList.toggle("picker__choice--highlighted", index === picker.highlighted));
-  }
-
-  /**
-   * Shows the game-over screen with how the run went, or hides it.
-   *
-   * @param summary The run's summary, or `null` to hide the screen
-   */
-  showGameOver(summary: TNullable<string>): void {
-    this.#overlay.hidden = !isDefined(summary);
-    setText(this.#overlayText, summary ?? "");
   }
 
   /**

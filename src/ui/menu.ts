@@ -4,9 +4,11 @@ import type { TLevelPreference, TPreferences, TTogglePreference } from "../core/
 import { isDefined } from "@eoussama/core";
 
 import { version } from "../../package.json";
+import { clock, points } from "../core/format";
 import { adjustLevel, clampLevel, LEVEL_STEPS, toggle } from "../core/preferences";
 import { button, element, setText } from "./dom";
 
+import "./theme.css";
 import "./menu.css";
 
 
@@ -14,7 +16,7 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "paused" | "settings";
+export type TMenuScreen = "title" | "paused" | "settings" | "over";
 
 /**
  * What the menu asks the game to do.
@@ -22,6 +24,8 @@ export type TMenuScreen = "title" | "paused" | "settings";
 export interface TMenuActions {
   readonly play: () => void;
   readonly resume: () => void;
+  /** Starts a fresh run after dying */
+  readonly retry: () => void;
   /** Ends the run and goes back to the title screen */
   readonly quit: () => void;
   /** The preferences changed */
@@ -44,6 +48,19 @@ export interface TMenuControls {
 }
 
 /**
+ * How a run went, for the game-over screen.
+ */
+export interface TRunSummary {
+  /** The round reached, or `null` in endless mode */
+  readonly round: TNullable<number>;
+  /** Every point earned, spent or not */
+  readonly score: number;
+  readonly kills: number;
+  readonly bestCombo: number;
+  readonly seconds: number;
+}
+
+/**
  * A line in a menu: a button, a level from 0 to 1, or a toggle.
  */
 type TItem
@@ -56,6 +73,15 @@ type TItem
  * such as Enter clicking a focused button the game also confirms.
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", paused: "Paused", settings: "Settings", over: "You died" };
+
+const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
+  title: "Hold the line. The dead keep coming.",
+  paused: "The horde waits for you.",
+  settings: "",
+  over: "The line broke.",
+};
 
 /**
  * Shows a level as a percentage.
@@ -82,7 +108,23 @@ function label(text: string): HTMLElement {
 }
 
 /**
- * The title, pause and settings screens, drawn in HTML over the game. Mouse and touch use them
+ * Lists how a run went, as label and value pairs.
+ *
+ * @param summary The run
+ * @returns The rows, top to bottom
+ */
+function summaryRows(summary: TRunSummary): readonly (readonly [string, string])[] {
+  return [
+    ...(isDefined(summary.round) ? [["Round", String(summary.round)] as const] : []),
+    ["Score", points(summary.score)],
+    ["Kills", points(summary.kills)],
+    ["Best combo", `×${summary.bestCombo}`],
+    ["Survived", clock(summary.seconds)],
+  ];
+}
+
+/**
+ * The title, pause, settings and game-over screens, drawn in HTML over the game. Mouse and touch use them
  * directly; a keyboard or gamepad moves a highlight and uses or adjusts what it is on.
  */
 export class Menu {
@@ -90,6 +132,7 @@ export class Menu {
   readonly #root: HTMLElement;
   readonly #title: HTMLElement;
   readonly #tagline: HTMLElement;
+  readonly #summary: HTMLElement;
   readonly #list: HTMLElement;
   #preferences: TPreferences;
   #screen: TNullable<TMenuScreen> = null;
@@ -112,15 +155,16 @@ export class Menu {
     this.#root = element("div", "overlay menu");
     this.#root.hidden = true;
 
-    const panel = element("div", "overlay__panel menu__panel");
+    const panel = element("div", "overlay__panel menu__panel plate");
 
-    this.#title = element("h1", "overlay__title menu__title");
+    this.#title = element("h1", "overlay__title menu__title stencil");
     this.#tagline = element("p", "menu__tagline");
+    this.#summary = element("dl", "menu__summary");
     this.#list = element("div", "menu__list");
     const build = element("p", "menu__version");
 
     build.textContent = `v${version}`;
-    panel.append(this.#title, this.#tagline, this.#list, build);
+    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#summary, this.#list, build);
     this.#root.append(panel);
     container.append(this.#root);
 
@@ -150,17 +194,33 @@ export class Menu {
       this.#returnTo = screen;
     }
 
-    const titles = { title: "Rotline", paused: "Paused", settings: "Settings" } as const;
-    const taglines = { title: "Hold the line. The dead keep coming.", paused: "The horde waits for you.", settings: "" } as const;
-
-    setText(this.#title, titles[screen]);
-    setText(this.#tagline, taglines[screen]);
-    this.#tagline.hidden = taglines[screen] === "";
+    setText(this.#title, TITLES[screen]);
+    setText(this.#tagline, TAGLINES[screen]);
+    this.#tagline.hidden = TAGLINES[screen] === "";
+    this.#summary.hidden = screen !== "over";
     this.#items = this.#itemsOf(screen);
     this.#rows = this.#items.map((item, index) => this.#row(item, index));
     this.#list.replaceChildren(...this.#rows);
     this.#highlighted = 0;
     this.#refresh();
+  }
+
+  /**
+   * Shows the game-over screen with how the run went.
+   *
+   * @param summary The run
+   */
+  showSummary(summary: TRunSummary): void {
+    this.#summary.replaceChildren(...summaryRows(summary).flatMap(([name, value]) => {
+      const term = element("dt", "menu__summary-name");
+      const detail = element("dd", `menu__summary-value stencil${name === "Score" ? " menu__summary-value--score" : ""}`);
+
+      term.textContent = name;
+      detail.textContent = value;
+
+      return [term, detail];
+    }));
+    this.show("over");
   }
 
   /**
@@ -217,6 +277,12 @@ export class Menu {
           { kind: "button", label: "Quit to title", use: this.#actions.quit },
         ];
 
+      case "over":
+        return [
+          { kind: "button", label: "Try again", use: this.#actions.retry },
+          { kind: "button", label: "Quit to title", use: this.#actions.quit },
+        ];
+
       case "settings":
         return [
           { kind: "level", label: "Music volume", key: "musicVolume" },
@@ -240,7 +306,7 @@ export class Menu {
   #row(item: TItem, index: number): HTMLElement {
     const row = item.kind === "level"
       ? this.#slider(item.label, item.key)
-      : button(`menu__item menu__item--${item.kind}`, item.label, () => this.#use(item));
+      : button(`menu__item menu__item--${item.kind} plate--steel`, item.label, () => this.#use(item));
 
     if (item.kind === "toggle") {
       row.append(label(item.label), element("span", "menu__value"));
@@ -269,7 +335,7 @@ export class Menu {
    * @returns The row
    */
   #slider(name: string, key: TLevelPreference): HTMLElement {
-    const row = element("label", "menu__item menu__item--level");
+    const row = element("label", "menu__item menu__item--level plate--steel");
     const slider = element("input", "menu__slider");
 
     slider.type = "range";
@@ -354,6 +420,7 @@ export class Menu {
 
         if (slider) {
           slider.value = String(Math.round(level * LEVEL_STEPS));
+          slider.style.setProperty("--level", `${level * 100}%`);
         }
 
         if (value) {

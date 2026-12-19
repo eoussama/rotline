@@ -31,7 +31,11 @@ export interface TFrameInput {
   readonly move: TVec;
   /** Aim direction as a unit vector, or zero to face the way the player moves */
   readonly aim: TVec;
+  /** The exact point aimed at, when there is one, such as under the mouse */
+  readonly target: TNullable<TVec>;
   readonly fire: boolean;
+  /** Whether the melee button is held, which keeps swinging like a held trigger keeps firing */
+  readonly meleeHeld: boolean;
   /** Whether use (interact) is held, for things used by holding, such as rebuilding a window */
   readonly using: boolean;
   /** The buttons pressed this frame */
@@ -222,6 +226,7 @@ export class PlayerInput {
 
     const shared = {
       pressed,
+      meleeHeld: this.#rightDown || keyboard.isHeld(Keys.V) || (pad.isConnected && pad.isButtonHeld(Buttons.RightBumper)),
       using: keyboard.isHeld(Keys.E) || (pad.isConnected && pad.isButtonHeld(Buttons.Face1)),
       pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
       navigate: (keyPressed(Keys.Down, Keys.S) || padDown ? 1 : 0) - (keyPressed(Keys.Up, Keys.W) || padUp ? 1 : 0),
@@ -233,7 +238,7 @@ export class PlayerInput {
 
     switch (this.#device) {
       case "gamepad":
-        return { ...shared, move: padMove, aim: normalize(padAim), fire: padFire };
+        return { ...shared, move: padMove, aim: normalize(padAim), target: null, fire: padFire };
 
       case "touch": {
         const aim = this.#touch.aim;
@@ -242,6 +247,7 @@ export class PlayerInput {
           ...shared,
           move: this.#touch.move,
           aim: length(aim) > 0 ? assistAim(origin, aim, targets, SETTINGS.aimAssist.angle * this.assist, SETTINGS.aimAssist.range) : ZERO,
+          target: null,
           fire: this.#touch.firing,
         };
       }
@@ -257,7 +263,7 @@ export class PlayerInput {
         const mouse = this.#engine.screen.screenToWorldCoordinates(this.#engine.input.pointers.primary.lastScreenPos);
         const aim = this.#mouseAim ? normalize({ x: mouse.x - origin.x, y: mouse.y - origin.y }) : ZERO;
 
-        return { ...shared, move, aim, fire: this.#mouseDown || keyboard.isHeld(Keys.Space) };
+        return { ...shared, move, aim, target: this.#mouseAim ? { x: mouse.x, y: mouse.y } : null, fire: this.#mouseDown || keyboard.isHeld(Keys.Space) };
       }
     }
   }

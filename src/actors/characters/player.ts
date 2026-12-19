@@ -2,7 +2,7 @@ import type { SurvivorSkin, TGear } from "../../art/survivor-skin";
 import type { TGunId } from "../../content/weapons";
 import type { TGrid, TTile } from "../../core/grid";
 import type { THealth } from "../../core/health";
-import type { TVec } from "../../core/vec";
+import type { TBox, TVec } from "../../core/vec";
 
 import { resolveCircle } from "../../core/collision";
 import { tileCenter } from "../../core/grid";
@@ -159,8 +159,9 @@ export class Player extends Character {
    * @param move The movement input, at most length 1
    * @param aim The aim direction, or zero to face the way the player moves
    * @param seconds The frame time
+   * @param blockers Other ground that blocks, such as the bases of stands
    */
-  step(grid: TGrid, move: TVec, aim: TVec, seconds: number): void {
+  step(grid: TGrid, move: TVec, aim: TVec, seconds: number, blockers: readonly TBox[] = []): void {
     if (this.dead) {
       this.pose = "death";
       this.graphics.opacity = 1;
@@ -169,7 +170,7 @@ export class Player extends Character {
     }
 
     const next = add(this.pos, scale(move, SETTINGS.player.speed * this.#speedFactor * seconds));
-    const resolved = resolveCircle(grid, next, SETTINGS.player.radius);
+    const resolved = resolveCircle(grid, next, SETTINGS.player.radius, blockers);
 
     this.#reel = Math.max(0, this.#reel - seconds);
     this.pos.setTo(resolved.x, resolved.y);

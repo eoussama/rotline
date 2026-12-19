@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { CameraStrategy, Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TSoundId } from "../content/sounds";
-import type { TGunId } from "../content/weapons";
+import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TMood } from "../core/mix";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
@@ -14,9 +14,9 @@ import { isDefined } from "@eoussama/core";
 import { vec } from "excalibur";
 
 import { COMBO_CALLS } from "../content/combos";
-import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma } from "../core/feel";
+import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, smoothDamp, smoothDampVec } from "../core/feel";
 import { falloff, strides } from "../core/mix";
-import { distance } from "../core/vec";
+import { add, distance, ZERO } from "../core/vec";
 import { Fx } from "../fx/fx";
 import { SETTINGS } from "../settings";
 import { Mixer } from "./mixer";
@@ -58,6 +58,12 @@ export class Feedback {
   readonly #fx: Fx;
   #preferences: TPreferences;
   #trauma = 0;
+  /** How far shots have knocked the camera back, springing home */
+  #kick: TVec = ZERO;
+  #kickVelocity: TVec = ZERO;
+  /** How far big moments have punched the camera in, as a share of its zoom, settling back */
+  #punch = 0;
+  #punchVelocity = 0;
   #clock = 0;
   #hold = 0;
   #call: TNullable<{ readonly name: string; seconds: number }> = null;
@@ -114,7 +120,17 @@ export class Feedback {
   }
 
   /**
-   * A camera strategy that shakes the camera by the trauma, if the player wants shake. It goes
+   * How much to zoom the camera in for big moments, as a factor of its zoom.
+   *
+   * @returns The factor, 1 when still
+   */
+  get zoom(): number {
+    return 1 + this.#punch;
+  }
+
+  /**
+   * A camera strategy that shakes the camera by the trauma and kicks it back with each shot, if
+   * the player wants shake. It goes
    * after the strategy that follows the player and before the one that keeps the camera on the
    * map, so shake never shows past the map's edge.
    *
@@ -124,12 +140,12 @@ export class Feedback {
     return {
       target: this,
       action: (feedback, camera) => {
-        if (feedback.#trauma === 0 || !feedback.#preferences.screenShake) {
+        if (!feedback.#preferences.screenShake) {
           return camera.pos;
         }
 
         const { maxShake, shakeFrequency } = SETTINGS.feel;
-        const offset = shakeOffset(feedback.#trauma, feedback.#clock, maxShake, shakeFrequency);
+        const offset = add(shakeOffset(feedback.#trauma, feedback.#clock, maxShake, shakeFrequency), feedback.#kick);
 
         return camera.pos.add(vec(offset.x, offset.y));
       },
@@ -160,6 +176,11 @@ export class Feedback {
     this.#mixer.play(gun);
     this.#fx.muzzle(gun, muzzle, angle);
     this.#trauma = kickTrauma(this.#trauma, shotTrauma(damage, pellets, perDamage, maxShotTrauma));
+    this.#kickBack(angle, SETTINGS.feel.kick[gun]);
+
+    if (gun === "shotgun") {
+      this.#punchIn(SETTINGS.feel.punch.shotgun);
+    }
   }
 
   /**
@@ -188,6 +209,28 @@ export class Feedback {
   }
 
   /**
+   * A reload finished or was cut short: its sound stops with it, rather than running on over
+   * the next shots, such as when a perk makes reloads quicker than their sounds.
+   */
+  reloadEnd(): void {
+    for (const id of Object.values(RELOADS)) {
+      this.#mixer.stop(id);
+    }
+  }
+
+  /**
+   * A melee weapon swung.
+   *
+   * @param melee The melee weapon
+   * @param origin Where the swing comes from
+   * @param angle The way it swung, in radians
+   */
+  swing(melee: TMeleeId, origin: TVec, angle: number): void {
+    this.#mixer.play("swing");
+    this.#fx.swing(melee, origin, angle);
+  }
+
+  /**
    * A melee swing landed.
    */
   strike(): void {
@@ -195,17 +238,19 @@ export class Feedback {
   }
 
   /**
-   * The player walked: a faint footstep every stride.
+   * The player walked: a faint footstep and a puff of dust every stride.
    *
-   * @param moved How far they walked this frame
+   * @param from Where they stood
+   * @param to Where they stand now
    */
-  walk(moved: number): void {
-    const walked = strides(this.#stride, moved, SETTINGS.audio.playerStride);
+  walk(from: TVec, to: TVec): void {
+    const walked = strides(this.#stride, distance(from, to), SETTINGS.audio.playerStride);
 
     this.#stride = walked.carry;
 
     if (walked.steps > 0) {
       this.#mixer.play("step");
+      this.#fx.footstep(to, Math.atan2(to.y - from.y, to.x - from.x));
     }
   }
 
@@ -327,6 +372,7 @@ export class Feedback {
    */
   hurt(amount: number): void {
     this.#mixer.play("playerHurt");
+    this.#mixer.play("playerVoice");
     this.#trauma = addTrauma(this.#trauma, amount * SETTINGS.feel.hurtTrauma);
   }
 
@@ -340,6 +386,29 @@ export class Feedback {
 
     this.#trauma = addTrauma(this.#trauma, trauma[impact]);
     this.#hold = holdFor(this.#hold, hold[impact]);
+
+    if (impact === "blast" || impact === "slam") {
+      this.#punchIn(SETTINGS.feel.punch.blast);
+    }
+  }
+
+  /**
+   * Knocks the camera back against a shot.
+   *
+   * @param angle The way the shot went, in radians
+   * @param distance How far
+   */
+  #kickBack(angle: number, distance: number): void {
+    this.#kick = { x: this.#kick.x - Math.cos(angle) * distance, y: this.#kick.y - Math.sin(angle) * distance };
+  }
+
+  /**
+   * Punches the camera in, on top of any punch still settling.
+   *
+   * @param amount How far, as a share of the zoom
+   */
+  #punchIn(amount: number): void {
+    this.#punch = Math.min(this.#punch + amount, SETTINGS.feel.punch.blast * 1.5);
   }
 
   /**
@@ -357,6 +426,14 @@ export class Feedback {
     this.#clock += real;
     this.#hold = Math.max(0, this.#hold - real);
     this.#trauma = decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay);
+
+    const kick = smoothDampVec(this.#kick, ZERO, this.#kickVelocity, SETTINGS.feel.kickReturn, real);
+    const punch = smoothDamp(this.#punch, 0, this.#punchVelocity, SETTINGS.feel.punchReturn, real);
+
+    this.#kick = kick.value;
+    this.#kickVelocity = kick.velocity;
+    this.#punch = this.#preferences.screenShake ? punch.value : 0;
+    this.#punchVelocity = punch.velocity;
     this.#mixer.update(mood, real);
     this.#fx.update(game);
 
@@ -399,6 +476,8 @@ export class Feedback {
    */
   settle(): void {
     this.#trauma = 0;
+    this.#kick = ZERO;
+    this.#punch = 0;
   }
 
   /**
@@ -406,7 +485,7 @@ export class Feedback {
    */
   reset(): void {
     this.#fx.reset();
-    this.#trauma = 0;
+    this.settle();
     this.#hold = 0;
     this.#call = null;
   }

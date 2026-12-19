@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { Scene } from "excalibur";
+import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { TZombieKind } from "../content/zombies";
 import type { TFlowField } from "../core/flow-field";
@@ -26,6 +26,7 @@ import { armoredDamage } from "../core/roster";
 import { traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
 import { add, distance, length, normalize, scale, sub } from "../core/vec";
+import { shaderMaterial } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -89,6 +90,8 @@ export class Horde {
   /** Whether hits kill outright, from the instakill power-up */
   instakill = false;
   readonly #scene: Scene;
+  /** One white-out shared by every zombie flashing from a hit, or nothing without WebGL */
+  readonly #flash: TNullable<Material>;
   readonly #level: Level;
   readonly #pools = new Map<TZombieKind, ActorPool<Zombie>>();
   readonly #hash = new SpatialHash<Zombie>(SETTINGS.tileSize);
@@ -107,6 +110,7 @@ export class Horde {
    */
   constructor(scene: Scene, level: Level, on: THordeListeners) {
     this.#scene = scene;
+    this.#flash = shaderMaterial(scene, "hitFlash");
     this.#level = level;
     this.#on = on;
   }
@@ -235,6 +239,8 @@ export class Horde {
     this.#on.hit(zombie, before - zombie.health, killed, travel);
 
     if (!killed) {
+      zombie.blink = SETTINGS.zombie.hitFlash;
+      zombie.graphics.material = this.#flash;
       this.#reel(zombie, travel, knockback);
 
       return false;
@@ -314,6 +320,7 @@ export class Horde {
 
     for (const zombie of this.#zombies) {
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
+      this.#fadeFlash(zombie, seconds);
       this.#shove(zombie, seconds);
 
       if (this.#usePowers(zombie, player, seconds)) {
@@ -322,6 +329,24 @@ export class Horde {
 
       this.#move(zombie, player.pos, this.#field, seconds);
       this.#attack(zombie, player, seconds);
+    }
+  }
+
+  /**
+   * Ends a zombie's hit flash once its time is up.
+   *
+   * @param zombie The zombie
+   * @param seconds The frame time
+   */
+  #fadeFlash(zombie: Zombie, seconds: number): void {
+    if (zombie.blink <= 0) {
+      return;
+    }
+
+    zombie.blink -= seconds;
+
+    if (zombie.blink <= 0) {
+      zombie.graphics.material = null;
     }
   }
 
@@ -359,7 +384,7 @@ export class Horde {
     }
 
     const moved = stepPush(zombie.push, seconds, SETTINGS.knockback.fade);
-    const next = resolveCircle(this.#level.grid("zombie"), { x: zombie.pos.x + moved.x, y: zombie.pos.y + moved.y }, ZOMBIES[zombie.kind].radius);
+    const next = resolveCircle(this.#level.grid("zombie"), { x: zombie.pos.x + moved.x, y: zombie.pos.y + moved.y }, ZOMBIES[zombie.kind].radius, this.#level.blockers);
 
     zombie.pos.setTo(next.x, next.y);
   }
@@ -434,7 +459,7 @@ export class Horde {
 
     // Charging: a straight dash, stopped by walls or by running into the player.
     const dash = zombie.speed * SETTINGS.powers.chargeSpeed * seconds;
-    const next = resolveCircle(this.#level.grid("zombie"), add(zombie.pos, scale(direction, dash)), radius);
+    const next = resolveCircle(this.#level.grid("zombie"), add(zombie.pos, scale(direction, dash)), radius, this.#level.blockers);
     const moved = distance(next, zombie.pos);
 
     zombie.pos.setTo(next.x, next.y);
@@ -521,7 +546,7 @@ export class Horde {
       x: position.x + heading.x * step + pushX,
       y: position.y + heading.y * step + pushY,
     };
-    const next = resolveCircle(this.#level.grid("zombie"), keepAway(moved, target, radius + SETTINGS.player.radius), radius);
+    const next = resolveCircle(this.#level.grid("zombie"), keepAway(moved, target, radius + SETTINGS.player.radius), radius, this.#level.blockers);
 
     const walked = strides(zombie.stride, distance(position, next), SETTINGS.audio.zombieStride);
 

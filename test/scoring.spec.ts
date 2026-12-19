@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { createScore, multiplier, scoreBoard, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../src/core/scoring";
+import { createScore, multiplier, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../src/core/scoring";
 
 
 
-const RULES = { killPoints: 10, comboWindow: 3, comboStep: 0.1, maxMultiplier: 2, roundBonus: 50, pointsPerSecond: 1, boardPoints: 10, boardPointsPerRound: 25 };
+const RULES = { killPoints: 10, comboWindow: 3, comboStep: 0.1, maxMultiplier: 2, roundBonus: 50, pointsPerSecond: 1 };
 
 describe("scoring", () => {
   it("scores a lone kill at its base points", () => {
@@ -67,25 +67,6 @@ describe("scoring", () => {
   });
 });
 
-describe("scoreBoard", () => {
-  it("pays for boards up to the cap for the round", () => {
-    let score = createScore();
-
-    for (let board = 0; board < 4; board++) {
-      score = scoreBoard(score, RULES);
-    }
-
-    expect(score.score).toBe(25);
-  });
-
-  it("pays again after a round is cleared", () => {
-    const capped = scoreBoard(scoreBoard(scoreBoard(createScore(), RULES), RULES), RULES);
-    const cleared = scoreRound(capped, 1, RULES);
-
-    expect(scoreBoard(cleared, RULES).score).toBe(cleared.score + 10);
-  });
-});
-
 describe("the score as currency", () => {
   it("adds pickups to the score", () => {
     expect(scorePickup(createScore(), 15)).toMatchObject({ score: 15, earned: 15 });
@@ -100,7 +81,7 @@ describe("the score as currency", () => {
   });
 
   it("counts every kind of gain as earned", () => {
-    const score = tickScore(scoreRound(scoreBoard(scoreKill(createScore(), RULES), RULES), 1, RULES), 2, RULES);
+    const score = tickScore(scoreRound(scorePickup(scoreKill(createScore(), RULES), 15), 1, RULES), 2, RULES);
 
     expect(score.earned).toBe(score.score);
   });

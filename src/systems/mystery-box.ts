@@ -1,26 +1,29 @@
 import type { TNullable } from "@eoussama/core";
 import type { TiledResource } from "@excaliburjs/plugin-tiled";
 import type { Scene, Sprite } from "excalibur";
+import type { TLabel } from "../actors/sign";
+import type { TLitPiece } from "../art/lit-piece";
 import type { TBoxPrize } from "../core/box";
 import type { TLevel } from "../core/level";
 import type { TLoadout } from "../core/loadout";
 import type { TRandom } from "../core/random";
 import type { TScore } from "../core/scoring";
 import type { TOffer } from "../core/stations";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
+
 import type { TWeaponId } from "../resources";
-
 import { isDefined } from "@eoussama/core";
-import { Actor, vec } from "excalibur";
 
+import { Actor, vec } from "excalibur";
 import { Sign } from "../actors/sign";
-import { propSprite } from "../art/tiled-map";
+import { placeLit } from "../art/lit-piece";
+import { propPiece, propSprite, showPiece } from "../art/tiled-map";
 import { BOX_PRICE, boxOffer, nextSpot, prizeName, rollPrize, usesBeforeMoving } from "../core/box";
-import { tileCenter } from "../core/grid";
+import { points } from "../core/format";
+import { reachPoint } from "../core/grid";
 import { distance } from "../core/vec";
 import { Resources, WEAPON_IDS } from "../resources";
 import { SETTINGS } from "../settings";
-import { placeChest } from "./perk-machines";
 
 
 
@@ -28,6 +31,7 @@ import { placeChest } from "./perk-machines";
  * The box's glow and sign color.
  */
 const BOX_COLOR = "#b48cff";
+
 
 /**
  * How often the spinning box changes the icon it shows, in seconds.
@@ -40,6 +44,11 @@ const SPIN_STEP = 0.1;
 const ICON_DEPTH = 8.5;
 
 /**
+ * How far over the sign's top the prize icon's middle floats.
+ */
+const ICON_GAP = 8;
+
+/**
  * Where the box is in a roll: waiting, spinning, offering its prize, or gone while it moves.
  */
 type TBoxPhase = "idle" | "spinning" | "offering" | "away";
@@ -50,6 +59,8 @@ type TBoxPhase = "idle" | "spinning" | "offering" | "away";
 export interface TBoxInReach {
   readonly offer: TOffer;
   readonly distance: number;
+  /** The box, to highlight */
+  readonly view: Actor;
 }
 
 /**
@@ -61,8 +72,18 @@ export class MysteryBox {
   readonly #level: TLevel;
   readonly #random: TRandom;
   /** Each spot's chest and glow, shown while the box stands there, and the pallet shown otherwise */
-  readonly #spots: readonly { readonly chest: Actor; readonly glow: Actor; readonly pallet: Actor }[];
+  readonly #spots: readonly (TLitPiece & { readonly pallet: Actor; readonly reach: TVec })[];
   readonly #sign: Sign;
+
+  /**
+   * The box's sign, shown only near the player.
+   *
+   * @returns The sign
+   */
+  get labels(): readonly TLabel[] {
+    return [this.#sign];
+  }
+
   readonly #icon: Actor;
   readonly #icons = new Map<TWeaponId, Sprite>();
   #spot = 0;
@@ -80,29 +101,40 @@ export class MysteryBox {
    * @param random The random generator
    */
   constructor(scene: Scene, level: TLevel, map: TiledResource, random: TRandom) {
-    const { tileSize } = level.grid;
-    const mapScale = tileSize / map.map.tilewidth;
-    const chest = propSprite(map, "chest-special");
+    const mapScale = level.grid.tileSize / map.map.tilewidth;
     const pallet = propSprite(map, "pallet-broken");
 
     this.#level = level;
     this.#random = random;
     this.#spots = level.boxes.map((tile) => {
-      const placed = placeChest(scene, tile, tileSize, chest.clone(), mapScale, BOX_COLOR);
-      const empty = new Actor({ pos: placed.chest.pos.clone(), anchor: vec(0.5, 1), z: placed.chest.z });
+      // As large as its tile allows.
+      const placed = placeLit(scene, level, tile, propPiece(map, "chest-special"), BOX_COLOR);
+      const empty = new Actor({ pos: placed.body.pos.clone(), anchor: vec(0.5, 1), z: placed.body.z });
 
       empty.graphics.use(pallet.clone());
       empty.scale = vec(mapScale * 1.5, mapScale * 1.5);
       scene.add(empty);
 
-      return { ...placed, pallet: empty };
+      return { ...placed, pallet: empty, reach: reachPoint(level.grid, tile, placed.body.pos.x) };
     });
 
-    this.#sign = new Sign(vec(0, 0));
+    this.#sign = new Sign();
     this.#icon = new Actor({ z: ICON_DEPTH, scale: vec(0.4, 0.4) });
     scene.add(this.#sign);
     scene.add(this.#icon);
     this.reset();
+  }
+
+  /**
+   * The ground the box's base covers where it stands, which the player can't walk through. The
+   * pallet left on an empty spot doesn't block.
+   *
+   * @returns The base, if the box is anywhere
+   */
+  get blockers(): readonly TBox[] {
+    const spot = this.#phase === "away" ? undefined : this.#spots[this.#spot];
+
+    return spot ? [spot.base] : [];
   }
 
   /**
@@ -125,13 +157,13 @@ export class MysteryBox {
    * @returns The offer, or `null`
    */
   nearest(feet: TVec, score: TScore, range: number): TNullable<TBoxInReach> {
-    const tile = this.#level.boxes[this.#spot];
+    const spot = this.#spots[this.#spot];
 
-    if (!isDefined(tile) || this.#phase === "away") {
+    if (!isDefined(spot) || this.#phase === "away") {
       return null;
     }
 
-    const gap = distance(tileCenter(this.#level.grid, tile), feet);
+    const gap = distance(spot.reach, feet);
 
     if (gap > range) {
       return null;
@@ -139,13 +171,13 @@ export class MysteryBox {
 
     switch (this.#phase) {
       case "spinning":
-        return { offer: { ...boxOffer(score), blocked: "busy" }, distance: gap };
+        return { offer: { ...boxOffer(score), blocked: "busy" }, distance: gap, view: spot.body };
 
       case "offering":
-        return { offer: { action: "takePrize", label: `Take the ${this.#prize ? prizeName(this.#prize) : "prize"}`, price: 0, scoreGate: 0, blocked: null }, distance: gap };
+        return { offer: { action: "takePrize", label: `Take the ${this.#prize ? prizeName(this.#prize) : "prize"}`, price: 0, scoreGate: 0, blocked: null }, distance: gap, view: spot.body };
 
       default:
-        return { offer: boxOffer(score), distance: gap };
+        return { offer: boxOffer(score), distance: gap, view: spot.body };
     }
   }
 
@@ -240,27 +272,24 @@ export class MysteryBox {
   #show(): void {
     const here = this.#phase === "away" ? -1 : this.#spot;
 
-    this.#spots.forEach(({ chest, glow, pallet }, index) => {
-      chest.graphics.isVisible = index === here;
-      glow.graphics.isVisible = index === here;
-      pallet.graphics.isVisible = index !== here;
+    this.#spots.forEach((spot, index) => {
+      showPiece(spot, index === here);
+      spot.glow.graphics.isVisible = index === here;
+      spot.pallet.graphics.isVisible = index !== here;
     });
 
-    const chest = this.#spots[here]?.chest;
+    const spot = this.#spots[here];
 
-    this.#sign.graphics.isVisible = isDefined(chest);
-    this.#icon.graphics.isVisible = isDefined(chest) && (this.#phase === "spinning" || this.#phase === "offering");
+    this.#sign.graphics.isVisible = isDefined(spot);
+    this.#icon.graphics.isVisible = isDefined(spot) && (this.#phase === "spinning" || this.#phase === "offering");
 
-    if (!isDefined(chest)) {
+    if (!isDefined(spot)) {
       return;
     }
 
-    // The chest's top: its drawn height above where it stands.
-    const top = chest.pos.y - (chest.graphics.current?.height ?? 0) * chest.scale.y;
-
-    this.#sign.pos.setTo(chest.pos.x, top - 2);
-    this.#icon.pos.setTo(chest.pos.x, top - 34);
-    this.#sign.show({ title: "Mystery box", detail: this.#phase === "offering" ? "Take it!" : `${BOX_PRICE} points`, color: BOX_COLOR, dim: false });
+    this.#sign.over(spot);
+    this.#icon.pos.setTo(spot.body.pos.x, this.#sign.top - ICON_GAP);
+    this.#sign.show({ title: "Mystery box", detail: this.#phase === "offering" ? "Take it!" : `${points(BOX_PRICE)} points`, color: BOX_COLOR, dim: false });
 
     if (this.#phase === "spinning") {
       // A different weapon every step, until it lands on the prize.

@@ -1,5 +1,6 @@
+import type { TNullable } from "@eoussama/core";
 import type { Player } from "../actors/characters/player";
-import type { TGunId, TUpgradeId } from "../content/weapons";
+import type { TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TLoadout, TOwnedGun } from "../core/loadout";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
@@ -11,7 +12,8 @@ import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
 import { activeGun, collectAmmo, createLoadout, gunStats, rollUpgrades, swapGun, tierOf, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
-import { spreadShot, stepTrigger } from "../core/shot";
+import { aimFrom, kickRecoil, settleRecoil, spreadShot, stepTrigger } from "../core/shot";
+import { SETTINGS } from "../settings";
 
 
 
@@ -20,6 +22,8 @@ import { spreadShot, stepTrigger } from "../core/shot";
  */
 export interface TArsenalInput {
   readonly trigger: boolean;
+  /** The exact point aimed at, if known, which shots fly to */
+  readonly target: TNullable<TVec>;
   readonly reload: boolean;
   readonly swap: boolean;
   readonly melee: boolean;
@@ -35,8 +39,10 @@ export interface TArsenalListeners {
   readonly dry: () => void;
   /** A reload started on a gun */
   readonly reload: (gun: TGunId) => void;
-  /** The melee weapon swung */
-  readonly swing: () => void;
+  /** A reload finished, or stopped when the gun was put away */
+  readonly reloadEnd: () => void;
+  /** A melee weapon swung: which, from where and which way (in radians) */
+  readonly swing: (melee: TMeleeId, origin: TVec, angle: number) => void;
   /** A swing landed on at least one zombie */
   readonly strike: () => void;
 }
@@ -57,6 +63,8 @@ export class Arsenal {
   #loadout: TLoadout = createLoadout();
   #fireCooldown = 0;
   #meleeCooldown = 0;
+  /** How far recoil has thrown the aim off, in radians, settling between shots */
+  #recoil = 0;
 
   /**
    * Creates the arsenal.
@@ -71,6 +79,18 @@ export class Arsenal {
     this.#horde = horde;
     this.#random = random;
     this.#on = on;
+  }
+
+  /**
+   * How far shots from the gun in hand can stray either way now, in radians: its spread and the
+   * recoil still settling.
+   *
+   * @returns The spread
+   */
+  get spread(): number {
+    const gun = this.gun;
+
+    return gunStats(gun.id, gun.upgrades).spread + this.#recoil;
   }
 
   /**
@@ -109,6 +129,7 @@ export class Arsenal {
     this.#loadout = createLoadout();
     this.#fireCooldown = 0;
     this.#meleeCooldown = 0;
+    this.#recoil = 0;
   }
 
   /**
@@ -148,10 +169,17 @@ export class Arsenal {
    */
   update(player: Player, aim: TVec, input: TArsenalInput, seconds: number): void {
     if (input.swap) {
+      // Putting a gun away mid-reload stops its reload sound.
+      if (this.gun.ammo.reloading > 0) {
+        this.#on.reloadEnd();
+      }
+
       this.#loadout = swapGun(this.#loadout);
+      this.#recoil = 0;
     }
 
     this.#meleeCooldown = Math.max(0, this.#meleeCooldown - seconds);
+    this.#recoil = settleRecoil(this.#recoil, seconds, SETTINGS.aim.recoilSettle);
 
     if (input.melee && this.#meleeCooldown === 0 && !player.swinging) {
       this.#swing(player, aim);
@@ -161,6 +189,11 @@ export class Arsenal {
     const stats = gunStats(gun.id, gun.upgrades);
     const tier = tierOf(gun);
     let ammo = tickAmmo(gun.ammo, seconds * this.reloadSpeed);
+
+    if (gun.ammo.reloading > 0 && ammo.reloading === 0) {
+      this.#on.reloadEnd();
+    }
+
     const wasReloading = ammo.reloading > 0;
 
     if (input.reload) {
@@ -177,11 +210,14 @@ export class Arsenal {
         const muzzle = player.muzzle(gun.id);
         const bullet = { damage: stats.damage, speed: stats.bulletSpeed, life: stats.bulletLife, pierce: stats.pierce, knockback: stats.knockback * this.knockbackBoost, color: bulletColor(tier) };
 
-        for (const direction of spreadShot(aim, stats.pellets, stats.spread, this.#random)) {
+        const toward = aimFrom(muzzle, aim, input.target, SETTINGS.aim.closest);
+
+        for (const direction of spreadShot(toward, stats.pellets, stats.spread + this.#recoil, this.#random)) {
           this.#bullets.fire(muzzle, direction, bullet);
         }
 
-        this.#on.shot(gun.id, muzzle, Math.atan2(aim.y, aim.x), stats.damage, stats.pellets);
+        this.#recoil = kickRecoil(this.#recoil, stats.recoil, stats.maxRecoil);
+        this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), stats.damage, stats.pellets);
       }
       else if (isDry(ammo)) {
         this.#on.dry();
@@ -211,7 +247,7 @@ export class Arsenal {
 
     player.swing(melee.id);
     this.#meleeCooldown = melee.cooldown;
-    this.#on.swing();
+    this.#on.swing(melee.id, origin, Math.atan2(aim.y, aim.x));
 
     const struck = this.#horde.bodiesWithin(origin, melee.reach).filter(zombie => inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc));
 

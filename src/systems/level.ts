@@ -1,7 +1,10 @@
+import type { TNullable } from "@eoussama/core";
 import type { TGrid, TTile } from "../core/grid";
-import type { TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
+import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
+import type { TBox, TVec } from "../core/vec";
 
-import { activeSpawns, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, restoreBarrels } from "../core/level";
+import { activeSpawns, barrelAt, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, restoreBarrels, standingBases } from "../core/level";
+import { recordOf } from "../core/record";
 
 
 
@@ -17,6 +20,10 @@ const MOVERS: readonly TMover[] = ["player", "zombie", "path", "bullet"];
  */
 export class Level {
   readonly data: TLevel;
+  /** Each explosive barrel's base and body, by its index in the level's list, once they're stood up */
+  #barrels: readonly Pick<TBlocker, "box" | "body">[] = [];
+  /** The bases of props smaller than a tile and of standing barrels, which block walkers on their own */
+  #blockers: readonly TBox[] = [];
   #state: TLevelState;
   #grids!: Readonly<Record<TMover, TGrid>>;
   #spawns: readonly TTile[] = [];
@@ -49,6 +56,36 @@ export class Level {
    */
   get version(): number {
     return this.#version;
+  }
+
+  /**
+   * The ground small props and standing barrels block, on top of the grid's walls.
+   *
+   * @returns Their bases
+   */
+  get blockers(): readonly TBox[] {
+    return this.#blockers;
+  }
+
+  /**
+   * Sets where each explosive barrel stands, once they're drawn: its base, which blocks walkers,
+   * and its body, which bullets strike.
+   *
+   * @param barrels Each barrel's base and body, by its index in the level's list
+   */
+  standBarrels(barrels: readonly Pick<TBlocker, "box" | "body">[]): void {
+    this.#barrels = barrels;
+    this.#rebuild();
+  }
+
+  /**
+   * Finds the standing barrel a point strikes.
+   *
+   * @param point The point, such as where a bullet flies
+   * @returns The barrel's index, or `null`
+   */
+  barrelAt(point: TVec): TNullable<number> {
+    return barrelAt(this.#barrels, this.#state, point);
   }
 
   /**
@@ -124,10 +161,11 @@ export class Level {
   }
 
   /**
-   * Rebuilds the grids and active spawns from the state.
+   * Rebuilds the grids, blockers and active spawns from the state.
    */
   #rebuild(): void {
-    this.#grids = Object.fromEntries(MOVERS.map(mover => [mover, moverGrid(this.data, this.#state, mover)])) as Record<TMover, TGrid>;
+    this.#grids = recordOf(MOVERS, mover => moverGrid(this.data, this.#state, mover));
+    this.#blockers = [...this.data.blockers.map(blocker => blocker.box), ...standingBases(this.#barrels, this.#state)];
     this.#spawns = activeSpawns(this.data, this.#state, this.data.playerSpawn);
     this.#version++;
   }

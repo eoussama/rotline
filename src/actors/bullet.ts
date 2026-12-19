@@ -33,6 +33,8 @@ export class Bullet extends Actor {
   readonly hits = new Set<unknown>();
   /** Where it was fired from, for its trail */
   readonly origin = { x: 0, y: 0 };
+  /** The tall props it was fired from behind, which it flies past rather than into */
+  readonly behind = new Set<number>();
   knockback = 0;
   /** Its streak's color, by the gun's tier */
   streak: Color = Color.White;
@@ -50,8 +52,9 @@ export class Bullet extends Actor {
    * @param position Where it starts
    * @param direction Its unit direction
    * @param shot What it carries
+   * @param behind The tall props it's fired from behind
    */
-  launch(position: TVec, direction: TVec, shot: TShot): void {
+  launch(position: TVec, direction: TVec, shot: TShot, behind: Iterable<number> = []): void {
     this.pos.setTo(position.x, position.y);
     this.direction = direction;
     this.damage = shot.damage;
@@ -63,5 +66,10 @@ export class Bullet extends Actor {
     this.origin.x = position.x;
     this.origin.y = position.y;
     this.hits.clear();
+    this.behind.clear();
+
+    for (const id of behind) {
+      this.behind.add(id);
+    }
   }
 }

@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
-import type { Engine } from "excalibur";
+import type { Engine, Vector } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
+import type { TLabel } from "../actors/sign";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
 import type { TUpgradeId } from "../content/weapons";
@@ -22,7 +23,7 @@ import type { TTrapInReach } from "../systems/traps";
 import type { TBanner, TBossBar, TPicker } from "../ui/hud";
 
 import { invariant, isDefined } from "@eoussama/core";
-import { BoundingBox, Scene } from "excalibur";
+import { BoundingBox, Scene, vec } from "excalibur";
 
 import { Player } from "../actors/characters/player";
 import { tierName } from "../art/tiers";
@@ -45,11 +46,14 @@ import { rollPowerUp } from "../core/power-ups";
 import { seededRandom } from "../core/random";
 import { kindHealth, pickKind, specialRound } from "../core/roster";
 import { createRounds, roundPlan, stepRounds } from "../core/rounds";
-import { createScore, multiplier, scoreBoard, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
+import { createScore, multiplier, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { useStation } from "../core/stations";
 import { parseTiledMap } from "../core/tiled";
-import { distance, length, normalize, sub } from "../core/vec";
+import { distance, length, normalize, sub, ZERO } from "../core/vec";
 import { DEBUG } from "../debug";
+import { CameraRig } from "../fx/camera-rig";
+import { Highlight } from "../fx/highlight";
+import { SeeThrough } from "../fx/see-through";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
 import { Maps } from "../resources";
@@ -69,7 +73,8 @@ import { PowerUps } from "../systems/power-ups";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
 import { Stations } from "../systems/stations";
 import { Traps } from "../systems/traps";
-import { clock, Hud, points } from "../ui/hud";
+import { Crosshair } from "../ui/crosshair";
+import { Hud } from "../ui/hud";
 import { Menu } from "../ui/menu";
 
 
@@ -94,6 +99,11 @@ const PORTRAIT_TOUCH = "(orientation: portrait) and (pointer: coarse)";
  * Seconds a new round's banner stays up.
  */
 const ROUND_BANNER_SECONDS = 2.5;
+
+/**
+ * Seconds the controls hint shows at the start of a run.
+ */
+const HINT_SECONDS = 5;
 
 /**
  * How much the + and - testing keys change the endless zombie count.
@@ -199,6 +209,12 @@ export class GameScene extends Scene {
   #effects!: Effects;
   #feedback!: Feedback;
   #stations!: Stations;
+  /** Every label in the world, shown only near the player */
+  #labels: readonly TLabel[] = [];
+  #highlight!: Highlight;
+  #seeThrough!: SeeThrough;
+  #crosshair!: Crosshair;
+  readonly #rig = new CameraRig();
   #input!: PlayerInput;
   #hud!: Hud;
   #menu!: Menu;
@@ -246,9 +262,9 @@ export class GameScene extends Scene {
 
     const { grid, playerSpawn } = this.#level.data;
 
-    showTiledMap(this, Maps.town, SETTINGS.tileSize);
+    this.#seeThrough = new SeeThrough(showTiledMap(this, Maps.town, SETTINGS.tileSize));
     this.#barricades = new Barricades(this, this.#level, Maps.town);
-    this.#stations = new Stations(this, this.#level.data);
+    this.#stations = new Stations(this, this.#level.data, Maps.town);
     const preferences = loadPreferences();
 
     // Feedback rolls its own dice, so sounds and blood don't shift the run's rolls.
@@ -267,21 +283,29 @@ export class GameScene extends Scene {
     this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level, {
       wall: (position, direction) => this.#onBulletWall(position, direction),
+      struck: killed => this.#crosshair.hit(killed),
       ended: (origin, end) => this.#feedback.trail(origin, end),
     });
     this.#perks = new PerkMachines(this, this.#level.data, Maps.town);
     this.#box = new MysteryBox(this, this.#level.data, Maps.town, this.#random);
-    this.#traps = new Traps(this, this.#level.data);
+    this.#traps = new Traps(this, this.#level.data, Maps.town);
     this.#barrels = new Barrels(this, this.#level, Maps.town);
-    this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
+    this.#powerUps = new PowerUps(this, Maps.town, id => this.#onPowerUp(id));
     this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
-      shot: (gun, muzzle, angle, damage, pellets) => this.#feedback.shot(gun, muzzle, angle, damage, pellets),
+      shot: (gun, muzzle, angle, damage, pellets) => {
+        this.#feedback.shot(gun, muzzle, angle, damage, pellets);
+        this.#crosshair.shot();
+      },
       dry: () => this.#feedback.sound("dryFire"),
       reload: gun => this.#feedback.reload(gun),
-      swing: () => this.#feedback.sound("swing"),
+      reloadEnd: () => this.#feedback.reloadEnd(),
+      swing: (melee, origin, angle) => this.#feedback.swing(melee, origin, angle),
       strike: () => this.#feedback.strike(),
     });
-    this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
+    this.#pickups = new Pickups(this, Maps.town, (kind, amount) => this.#onCollect(kind, amount));
+    this.#labels = [...this.#stations.labels, ...this.#perks.labels, ...this.#box.labels, ...this.#traps.labels];
+    this.#highlight = new Highlight(this);
+    this.#crosshair = new Crosshair(container);
     this.#hud = new Hud(
       container,
       action => this.#hudPressed.add(action),
@@ -294,6 +318,7 @@ export class GameScene extends Scene {
     this.#menu = new Menu(container, preferences, {
       play: () => this.#setPhase(engine, "playing"),
       resume: () => this.#setPhase(engine, "playing"),
+      retry: () => this.#restart(engine),
       quit: () => this.#restart(engine, "title"),
       change: preferences => this.#applyPreferences(preferences),
       moved: () => this.#feedback.sound("menuMove"),
@@ -301,7 +326,8 @@ export class GameScene extends Scene {
     });
 
     // Follow the player, shake, then keep the camera on the map.
-    this.camera.strategy.lockToActor(this.#player);
+    this.#rig.track(this.#player.pos, ZERO);
+    this.camera.addStrategy(this.#rig.follow);
     this.camera.addStrategy(this.#feedback.shake);
     this.camera.strategy.limitCameraBounds(new BoundingBox(0, 0, grid.width * grid.tileSize, grid.height * grid.tileSize));
 
@@ -357,7 +383,7 @@ export class GameScene extends Scene {
     // the zoom flip between two values on alternate frames.
     const screen = engine.screen.resolution;
 
-    this.camera.zoom = Math.min(screen.width / SETTINGS.resolution.width, screen.height / SETTINGS.resolution.height);
+    this.camera.zoom = Math.min(screen.width / SETTINGS.resolution.width, screen.height / SETTINGS.resolution.height) * this.#feedback.zoom;
 
     const now = performance.now();
     const real = Math.min((now - this.#lastFrame) / 1000, MAX_FRAME_SECONDS);
@@ -401,6 +427,8 @@ export class GameScene extends Scene {
       case "title":
 
       case "paused":
+
+      case "over":
         this.#menu.control({
           navigate: input.navigate,
           adjust: input.adjust,
@@ -408,17 +436,17 @@ export class GameScene extends Scene {
           back: pressed.has("pause") || pressed.has("back"),
         });
         break;
-
-      case "over":
-        if (pressed.has("pause") || pressed.has("confirm")) {
-          this.#restart(engine);
-        }
-        break;
     }
 
     this.#feedback.update(real, seconds, musicMood(this.#fighting), this.#horde.zombies.length, this.#player.pos);
+    this.#seeThrough.update(this.#player, real);
     this.#updateTimescale(engine);
     this.#updateHud(input.device);
+    this.#updateCrosshair(input, real);
+
+    for (const label of this.#labels) {
+      label.reveal(this.#player.pos);
+    }
   }
 
   /**
@@ -456,10 +484,10 @@ export class GameScene extends Scene {
     const before = { x: this.#player.pos.x, y: this.#player.pos.y };
 
     this.#run.seconds += seconds;
-    this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds);
+    this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds, [...this.#level.blockers, ...this.#stations.blockers, ...this.#perks.blockers, ...this.#box.blockers, ...this.#traps.blockers]);
 
     if (!this.#player.dead) {
-      this.#feedback.walk(distance(before, this.#player.pos));
+      this.#feedback.walk(before, this.#player.pos);
     }
 
     if (length(input.aim) > 0) {
@@ -469,14 +497,17 @@ export class GameScene extends Scene {
       this.#run.aim = input.move;
     }
 
+    this.#rig.track(this.#player.pos, this.#run.aim);
+
     const alive = !this.#player.dead;
 
     // The dead don't fight.
     this.#arsenal.update(this.#player, this.#run.aim, {
       trigger: input.fire && alive,
+      target: input.target,
       reload: pressed.has("reload") && alive,
       swap: pressed.has("swap") && alive,
-      melee: pressed.has("melee") && alive,
+      melee: (pressed.has("melee") || input.meleeHeld) && alive,
     }, seconds);
     this.#spawn(seconds);
     this.#horde.update(this.#player, seconds);
@@ -530,6 +561,7 @@ export class GameScene extends Scene {
     const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
 
     this.#inReach = inReach;
+    this.#highlight.show(inReach?.view ?? null, !isDefined(inReach?.offer.blocked));
 
     if (inReach?.kind === "window" && held && !isDefined(inReach.offer.blocked)) {
       this.#run.rebuilding += seconds;
@@ -537,7 +569,7 @@ export class GameScene extends Scene {
       if (this.#run.rebuilding >= SETTINGS.windows.rebuildSeconds) {
         this.#run.rebuilding = 0;
         this.#level.changeBoards(inReach.window, 1);
-        this.#run.score = scoreBoard(this.#run.score, SETTINGS.scoring);
+        this.#run.score = spend(this.#run.score, inReach.offer.price);
         this.#feedback.nailBoard(this.#middle(inReach.window.tiles));
       }
 
@@ -663,7 +695,7 @@ export class GameScene extends Scene {
    * @param direction The way it flew
    */
   #onBulletWall(position: TVec, direction: TVec): void {
-    const barrel = this.#barrels.standingAt(position);
+    const barrel = this.#level.barrelAt(position);
 
     if (!isDefined(barrel)) {
       this.#feedback.ricochet(position, direction);
@@ -807,8 +839,7 @@ export class GameScene extends Scene {
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
       this.#feedback.sound("roundStart");
-      // Every round sets the barrels up again and opens a fresh allowance of power-ups.
-      this.#level.restoreBarrels();
+      // Every round opens a fresh allowance of power-ups.
       this.#powerUps.newRound();
 
       // A boss round opens with the boss itself, ahead of its smaller wave.
@@ -820,6 +851,8 @@ export class GameScene extends Scene {
     if (isDefined(step.cleared)) {
       this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring);
       this.#feedback.sound("roundCleared");
+      // Clearing a round sets the barrels up again, so one blown up in a break stays down a round.
+      this.#level.restoreBarrels();
 
       // Surviving the hounds refills every gun.
       if (specialRound(step.cleared) === "hounds") {
@@ -974,6 +1007,33 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Shows the crosshair at the mouse while playing with one, its gap as wide as shots can stray
+   * at the mouse's distance from the player.
+   *
+   * @param input The frame's input
+   * @param real The real time passed
+   */
+  #updateCrosshair(input: TFrameInput, real: number): void {
+    const visible = this.#phase === "playing" && input.device === "keyboard" && !this.#player.dead && isDefined(input.target);
+    const spread = visible && isDefined(input.target) ? this.#pageDistance(this.#player.bodyCenter, input.target) * Math.tan(this.#arsenal.spread) : 0;
+
+    this.#crosshair.update(real, visible, spread);
+  }
+
+  /**
+   * Measures how far apart two points in the world are on the page, in pixels.
+   *
+   * @param from One point
+   * @param to The other
+   * @returns The distance
+   */
+  #pageDistance(from: TVec, to: TVec): number {
+    const page = (point: TVec): Vector => this.engine.screen.worldToPageCoordinates(vec(point.x, point.y));
+
+    return page(from).distance(page(to));
+  }
+
+  /**
    * Shows this frame's numbers on the HUD.
    *
    * @param device The device used last
@@ -1013,6 +1073,7 @@ export class GameScene extends Scene {
       alive: this.#horde.zombies.length,
       fps: this.#fps,
       device,
+      hint: this.#run.seconds < HINT_SECONDS,
     });
     this.#hud.showPicker(this.#picker());
   }
@@ -1032,13 +1093,16 @@ export class GameScene extends Scene {
     }
 
     this.#hud.show(phase !== "title");
-    this.#menu.show(phase === "title" || phase === "paused" ? phase : null);
 
-    const { earned, kills, bestCombo } = this.#run.score;
-    const reached = this.#endless ? "" : `Round ${this.#roundNumber} · `;
+    if (phase === "over") {
+      const { earned, kills, bestCombo } = this.#run.score;
 
-    // The run is ranked by everything earned, not what was left unspent.
-    this.#hud.showGameOver(phase === "over" ? `${reached}Score ${points(earned)} · Kills ${kills} · Best combo ${bestCombo} · Survived ${clock(this.#run.seconds)}` : null);
+      // The run is ranked by everything earned, not what was left unspent.
+      this.#menu.showSummary({ round: this.#endless ? null : this.#roundNumber, score: earned, kills, bestCombo, seconds: this.#run.seconds });
+    }
+    else {
+      this.#menu.show(phase === "title" || phase === "paused" ? phase : null);
+    }
   }
 
   /**
@@ -1057,12 +1121,15 @@ export class GameScene extends Scene {
     this.#pickups.reset();
     this.#effects.reset();
     this.#feedback.reset();
+    this.#seeThrough.reset();
     this.#perks.reset();
     this.#box.reset();
     this.#traps.reset();
     this.#powerUps.reset();
     this.#arsenal.reset();
     this.#player.reset(grid, playerSpawn);
+    this.#rig.track(this.#player.pos, ZERO);
+    this.#rig.snap();
     this.#run = createRun();
     this.#inReach = null;
     this.#setPhase(engine, phase);

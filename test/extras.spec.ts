@@ -10,7 +10,7 @@ import { perkLoadout, perkOffer } from "../src/core/perks";
 import { createBuffs, grant, rollPowerUp, tickBuffs } from "../src/core/power-ups";
 import { seededRandom } from "../src/core/random";
 import { createScore } from "../src/core/scoring";
-import { createTrap, stepTrap, switchOn, trapOffer } from "../src/core/traps";
+import { createTrap, stepTrap, switchOn, trapOffer, withTerminals } from "../src/core/traps";
 
 
 
@@ -108,7 +108,7 @@ describe("power-ups", () => {
 
 describe("traps", () => {
   const rules = { seconds: 10, cooldown: 20 };
-  const trap = { id: 1, cost: 1000, tiles: [{ x: 0, y: 0 }] };
+  const trap = { id: 1, cost: 1000, tiles: [{ x: 0, y: 0 }], terminal: { x: 0, y: 1 } };
 
   it("runs, then cools down, then can run again", () => {
     let state = switchOn(rules);
@@ -125,5 +125,24 @@ describe("traps", () => {
     expect(trapOffer(trap, switchOn(rules), points(5000)).blocked).toBe("busy");
     expect(trapOffer(trap, stepTrap(switchOn(rules), rules, 10), points(5000)).blocked).toBe("cooling");
     expect(trapOffer(trap, createTrap(), points(10)).blocked).toBe("points");
+  });
+
+  it("pairs each trap with its own terminal, nearest first", () => {
+    const west = { id: 1, cost: 1000, tiles: [{ x: 2, y: 5 }, { x: 2, y: 6 }] };
+    const east = { id: 2, cost: 1000, tiles: [{ x: 20, y: 5 }] };
+    const [paired, alone] = withTerminals([west, east], [{ x: 3, y: 4 }, { x: 19, y: 7 }]);
+    // Both terminals sit nearer the west trap; the east one still gets its own.
+    const [near, far] = withTerminals([west, east], [{ x: 3, y: 5 }, { x: 4, y: 5 }]);
+
+    expect(paired?.terminal).toEqual({ x: 3, y: 4 });
+    expect(alone?.terminal).toEqual({ x: 19, y: 7 });
+    expect(near?.terminal).toEqual({ x: 3, y: 5 });
+    expect(far?.terminal).toEqual({ x: 4, y: 5 });
+  });
+
+  it("refuses a trap without a terminal of its own", () => {
+    const trap = { id: 1, cost: 1000, tiles: [{ x: 2, y: 5 }] };
+
+    expect(() => withTerminals([trap], [])).toThrow();
   });
 });

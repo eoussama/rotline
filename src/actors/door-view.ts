@@ -2,6 +2,7 @@ import type { Engine, Sprite } from "excalibur";
 import type { TGrid } from "../core/grid";
 import type { TDoor } from "../core/level";
 
+import { invariant } from "@eoussama/core";
 import { Actor, GraphicsGroup, vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
@@ -10,13 +11,14 @@ import { tileCenter } from "../core/grid";
 
 
 /**
- * The sprites a door is drawn with: one barrier per tile, turned to run along the door.
+ * The sprites a door is drawn with: one barrier per tile, taken in turn from the list for its
+ * direction.
  */
 export interface TDoorSprites {
   /** For a door running left to right */
-  readonly across: Sprite;
-  /** For a door running top to bottom */
-  readonly along: Sprite;
+  readonly across: readonly Sprite[];
+  /** For a door running top to bottom: barriers at a slant, since one seen edge-on is a thin rail */
+  readonly along: readonly Sprite[];
 }
 
 /**
@@ -35,6 +37,16 @@ const OPEN_JUMP = 12;
  */
 export class DoorView extends Actor {
   readonly door: TDoor;
+
+  /**
+   * The tiles the door covers, which the player reaches it from.
+   *
+   * @returns The tiles
+   */
+  get tiles(): TDoor["tiles"] {
+    return this.door.tiles;
+  }
+
   /** Seconds into clearing away once opened, or `null` while it stands */
   #opening: number | null = null;
 
@@ -50,7 +62,7 @@ export class DoorView extends Actor {
     const bottom = Math.max(...door.tiles.map(tile => tile.y)) + 1;
     const left = Math.min(...door.tiles.map(tile => tile.x));
     const horizontal = new Set(door.tiles.map(tile => tile.y)).size === 1;
-    const sprite = horizontal ? sprites.across : sprites.along;
+    const choices = horizontal ? sprites.across : sprites.along;
 
     super({ pos: vec(left * grid.tileSize, bottom * grid.tileSize), anchor: vec(0, 0), z: depthAt(bottom * grid.tileSize) });
     this.door = door;
@@ -58,8 +70,12 @@ export class DoorView extends Actor {
     // Each barrier sits centered on its tile, standing on the tile's bottom edge.
     this.graphics.use(new GraphicsGroup({
       useAnchor: false,
-      members: door.tiles.map((tile) => {
+      members: door.tiles.map((tile, index) => {
         const center = tileCenter(grid, tile);
+        const sprite = choices[index % choices.length];
+
+        invariant(sprite, "A door needs barrier sprites");
+
         const drawn = sprite.clone();
 
         drawn.scale = vec(scale, scale);

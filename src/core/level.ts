@@ -4,11 +4,12 @@ import type { TGrid, TParsedMap, TTile } from "./grid";
 import type { TScore } from "./scoring";
 import type { TOffer, TPlacedStation } from "./stations";
 import type { TTrap } from "./traps";
-import type { TVec } from "./vec";
+import type { TBox, TVec } from "./vec";
 
 import { isDefined } from "@eoussama/core";
 
 import { isSolid } from "./grid";
+import { closest, inBox } from "./vec";
 
 
 
@@ -27,11 +28,28 @@ export interface TDoor {
  * A boarded gap in a wall, over a low sill: zombies tear the boards off and climb over the sill,
  * and the player rebuilds the boards. The player can never get past it.
  */
+/**
+ * The most boards a window holds, and so the counts its baked looks cover, from none up.
+ */
+export const MAX_BOARDS = 5;
+
 export interface TWindow {
   readonly id: number;
   /** How many boards it holds when whole */
   readonly boards: number;
   readonly tiles: readonly TTile[];
+}
+
+/**
+ * A prop that blocks with its own base rather than whole tiles.
+ */
+export interface TBlocker {
+  /** Its base, which walkers can't step into */
+  readonly box: TBox;
+  /** Its body as drawn, over its base, which bullets strike */
+  readonly body: TBox;
+  /** Whether bullets fly over it */
+  readonly low: boolean;
 }
 
 /**
@@ -46,6 +64,16 @@ export interface TLevel extends TParsedMap {
   readonly wallFront: readonly number[];
   /** Tiles walled only by low props, such as traffic cones, by index: bullets fly over them */
   readonly low: ReadonlySet<number>;
+  /**
+   * The ground each tall prop's image is drawn over above its base, in world units: what a
+   * container hides behind it. Shots can't cross it, unless fired from behind that same prop.
+   */
+  readonly covers: readonly TBox[];
+  /**
+   * Props smaller than a tile, such as traffic cones, which block with their own base rather than
+   * a whole tile, in world units. Low ones let bullets over.
+   */
+  readonly blockers: readonly TBlocker[];
   readonly stations: readonly TPlacedStation[];
   readonly doors: readonly TDoor[];
   readonly windows: readonly TWindow[];
@@ -132,9 +160,6 @@ export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGr
       block(window.tiles);
     }
   }
-
-  // Standing barrels are in everyone's way, until they're shot.
-  block(level.barrels.filter((_, index) => state.barrels.has(index)));
 
   return { ...level.grid, solid };
 }
@@ -264,21 +289,7 @@ export function activeSpawns(level: TLevel, state: TLevelState, player: TTile): 
  * @returns The closest one and its distance, or `null`
  */
 export function nearestCovering<T extends { readonly tiles: readonly TTile[] }>(items: readonly T[], distanceTo: (tile: TTile) => number, range: number): TNullable<{ item: T; distance: number }> {
-  let nearest: TNullable<T> = null;
-  let best = range;
-
-  for (const item of items) {
-    for (const tile of item.tiles) {
-      const distance = distanceTo(tile);
-
-      if (distance <= best) {
-        nearest = item;
-        best = distance;
-      }
-    }
-  }
-
-  return isDefined(nearest) ? { item: nearest, distance: best } : null;
+  return closest(items, item => Math.min(...item.tiles.map(distanceTo)), range);
 }
 
 /**
@@ -318,18 +329,93 @@ export function doorOffer(door: TDoor, score: TScore): TOffer {
 }
 
 /**
- * Gets what a window offers: nailing boards back on while held, if any are missing. Not while a
- * zombie is climbing through, since a board would shut it inside the gap.
+ * Checks whether a window is missing boards.
  *
  * @param state The level state
  * @param window The window
+ * @returns Whether any board is torn off
+ */
+export function isDamaged(state: TLevelState, window: TWindow): boolean {
+  return boardsLeft(state, window) < window.boards;
+}
+
+/**
+ * Gets what a window offers: nailing boards back on while held, each for a price, if any are
+ * missing. Not while a zombie is climbing through, since a board would shut it inside the gap.
+ *
+ * @param state The level state
+ * @param window The window
+ * @param score The run's score, which pays for each board
+ * @param price What one board costs
  * @param occupied Whether a zombie stands in the gap
  * @returns The offer, or `null` when the window is whole
  */
-export function windowOffer(state: TLevelState, window: TWindow, occupied = false): TNullable<TOffer> {
-  return boardsLeft(state, window) < window.boards
-    ? { action: "rebuild", label: "Rebuild the window", price: 0, scoreGate: 0, blocked: occupied ? "occupied" : null, hold: true }
-    : null;
+export function windowOffer(state: TLevelState, window: TWindow, score: TScore, price: number, occupied = false): TNullable<TOffer> {
+  if (!isDamaged(state, window)) {
+    return null;
+  }
+
+  const blocked = occupied ? "occupied" : score.score < price ? "points" : null;
+
+  return { action: "rebuild", label: "Nail a board back on", price, scoreGate: 0, blocked, hold: true };
+}
+
+/**
+ * Finds where across something standing on a tile goes: centered on the wall behind it, or on its
+ * own tile, such as a trap terminal kept right beside its wires.
+ *
+ * @param level The level
+ * @param tile The tile it stands on
+ * @param centered Whether it centers on the wall behind
+ * @returns The middle, across, in tiles
+ */
+export function standMiddle(level: Pick<TLevel, "grid" | "low">, tile: TTile, centered: boolean): number {
+  return centered ? backingMiddle(level, { x: tile.x, y: tile.y - 1 }) : tile.x + 0.5;
+}
+
+/**
+ * Finds where across something standing against a wall goes, so it sits centered on the wall: the
+ * middle of the run of solid tiles along the wall's row, leaving out low props. It moves at most
+ * half a tile from the spot's own middle, so against a long wall it's only nudged toward the middle.
+ *
+ * @param level The level
+ * @param wall The wall tile directly behind the spot
+ * @returns The middle, across, in tiles: a tile's own middle is its x plus a half
+ */
+export function backingMiddle(level: Pick<TLevel, "grid" | "low">, wall: TTile): number {
+  const { grid, low } = level;
+  const own = wall.x + 0.5;
+  const solid = (x: number): boolean => x >= 0 && x < grid.width && isSolid(grid, x, wall.y) && !low.has(wall.y * grid.width + x);
+
+  if (!solid(wall.x)) {
+    return own;
+  }
+
+  let left = wall.x;
+  let right = wall.x;
+
+  while (solid(left - 1)) {
+    left--;
+  }
+
+  while (solid(right + 1)) {
+    right++;
+  }
+
+  const middle = (left + right + 1) / 2;
+
+  return own + Math.min(Math.max(middle - own, -0.5), 0.5);
+}
+
+/**
+ * Lists the columns a one-tile-wide thing covers when centered at a point across: its own column,
+ * or the two either side of a tile edge it's centered on.
+ *
+ * @param middle Its middle, across, in tiles
+ * @returns The columns it covers
+ */
+export function columnsAt(middle: number): number[] {
+  return Number.isInteger(middle) ? [middle - 1, middle] : [Math.floor(middle)];
 }
 
 /**
@@ -350,6 +436,32 @@ export function inWindow(grid: TGrid, window: TWindow, position: TVec, radius: n
 
     return Math.hypot(position.x - nearestX, position.y - nearestY) < radius;
   });
+}
+
+/**
+ * Gets the bases of the barrels still standing, which are in everyone's way until they're shot.
+ *
+ * @param barrels Each barrel's base and body, by its index in the level's list
+ * @param state The level state
+ * @returns The standing barrels' bases
+ */
+export function standingBases(barrels: readonly Pick<TBlocker, "box" | "body">[], state: TLevelState): TBox[] {
+  return barrels.filter((_, index) => state.barrels.has(index)).map(barrel => barrel.box);
+}
+
+/**
+ * Finds the standing barrel a point strikes, over the barrel's body as drawn, such as where a
+ * bullet flies.
+ *
+ * @param barrels Each barrel's base and body, by its index in the level's list
+ * @param state The level state
+ * @param point The point
+ * @returns The barrel's index, or `null`
+ */
+export function barrelAt(barrels: readonly Pick<TBlocker, "box" | "body">[], state: TLevelState, point: TVec): TNullable<number> {
+  const index = barrels.findIndex((barrel, at) => state.barrels.has(at) && inBox(point, barrel.body));
+
+  return index === -1 ? null : index;
 }
 
 /**

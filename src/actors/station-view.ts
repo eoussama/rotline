@@ -1,20 +1,22 @@
 import type { TNullable } from "@eoussama/core";
 import type { TOffer, TStation } from "../core/stations";
 import type { TVec } from "../core/vec";
+import type { TLabel } from "./sign";
 
 import { isDefined } from "@eoussama/core";
 import { Actor, Canvas, vec } from "excalibur";
 
-import { depthAt } from "../art/depth";
-import { Resources } from "../resources";
+import { paintPlaque, PLAQUE_INK, plaqueText } from "../art/plaque";
+import { points } from "../core/format";
+import { revealLabel } from "./sign";
 
 
 
 /**
  * The plaque's size, in world units.
  */
-const WIDTH = 30;
-const HEIGHT = 34;
+const WIDTH = 36;
+const HEIGHT = 14;
 
 /**
  * How sharp the plaque is drawn, so its text stays readable when the camera zooms in.
@@ -22,45 +24,16 @@ const HEIGHT = 34;
 const QUALITY = 4;
 
 /**
- * Plaques draw just in front of the wall they hang on, so it never covers them.
+ * The plaque's stripe colors.
  */
-const IN_FRONT = 0.0001;
-
-/**
- * The plaque's colors.
- */
-const COLORS = {
-  panel: "rgb(32 20 15 / 88%)",
-  border: "#ff7a3d",
+const ACCENTS = {
+  stand: "#ff7a3d",
   bench: "#ffd84a",
   locked: "#6d655d",
-  price: "#ffd24a",
-  muted: "#b9b0a6",
 } as const;
 
 /**
- * Draws an upgrade mark: two stacked chevrons.
- *
- * @param context The canvas context
- * @param color The mark's color
- */
-function drawBenchMark(context: CanvasRenderingContext2D, color: string): void {
-  context.strokeStyle = color;
-  context.lineWidth = 3;
-  context.lineCap = "round";
-  context.lineJoin = "round";
-
-  for (const top of [6, 13]) {
-    context.beginPath();
-    context.moveTo(WIDTH / 2 - 7, top + 7);
-    context.lineTo(WIDTH / 2, top);
-    context.lineTo(WIDTH / 2 + 7, top + 7);
-    context.stroke();
-  }
-}
-
-/**
- * Gets the line under a plaque's icon: the score a locked station needs, or its price.
+ * Gets what a station's plaque says: the score a locked station needs, or its price.
  *
  * @param offer What the station offers
  * @returns The text and its color
@@ -68,40 +41,54 @@ function drawBenchMark(context: CanvasRenderingContext2D, color: string): void {
 function caption(offer: TOffer): { text: string; color: string } {
   switch (offer.blocked) {
     case "locked":
-      return { text: `${offer.scoreGate} pts`, color: COLORS.muted };
+      return { text: `${points(offer.scoreGate)} pts`, color: PLAQUE_INK.dim };
 
     case "maxed":
-      return { text: "MAX", color: COLORS.bench };
+      return { text: "MAX", color: PLAQUE_INK.gold };
 
     case "owned":
-      return { text: "Owned", color: COLORS.muted };
+      return { text: "OWNED", color: PLAQUE_INK.dim };
 
     default:
-      return { text: String(offer.price), color: COLORS.price };
+      return { text: points(offer.price), color: PLAQUE_INK.gold };
   }
 }
 
 /**
- * A station's plaque on its wall: the weapon's icon (or the bench's mark) and its price. A
- * station still locked by score is grayed out and shows the score it needs.
+ * A wall station: a weapon stand showing its weapon, or the upgrade bench, baked from 3D and set
+ * against the wall, with a plaque over it showing what it costs.
  */
-export class StationView extends Actor {
+export class StationView extends Actor implements TLabel {
   readonly #station: TStation;
   readonly #canvas: Canvas;
+  readonly #plaque: Actor;
   #offer: TNullable<TOffer> = null;
 
   /**
-   * Creates a plaque.
+   * Builds the station with its plaque; its stand or bench is stood as a placed piece.
    *
    * @param station The station
-   * @param position Where it hangs: its wall tile's center
-   * @param wallFront How far down the map the front of its wall reaches, in world units
+   * @param front Where the middle of its base's front edge stands
+   * @param top How far down the screen its stand's top is
    */
-  constructor(station: TStation, position: TVec, wallFront: number) {
-    super({ pos: vec(position.x, position.y), z: depthAt(wallFront) + IN_FRONT });
+  constructor(station: TStation, front: TVec, top: number) {
+    super({ pos: vec(front.x, front.y) });
     this.#station = station;
+
+    // The plaque hangs just over the stand's top.
+    this.#plaque = new Actor({ pos: vec(0, top - front.y - 2), anchor: vec(0.5, 1) });
     this.#canvas = new Canvas({ width: WIDTH, height: HEIGHT, quality: QUALITY, cache: true, draw: context => this.#paint(context) });
-    this.graphics.use(this.#canvas);
+    this.#plaque.graphics.use(this.#canvas);
+    this.addChild(this.#plaque);
+  }
+
+  /**
+   * Shows the price plaque only while the player is near.
+   *
+   * @param feet Where the player stands
+   */
+  reveal(feet: TVec): void {
+    revealLabel(this.#plaque, this.pos, feet);
   }
 
   /**
@@ -121,7 +108,7 @@ export class StationView extends Actor {
   }
 
   /**
-   * Paints the plaque.
+   * Paints the plaque: the price on steel, striped in the station's color, or gray while locked.
    *
    * @param context The canvas context
    */
@@ -132,36 +119,10 @@ export class StationView extends Actor {
       return;
     }
 
-    const locked = offer.blocked === "locked";
-    const accent = locked ? COLORS.locked : this.#station.kind === "bench" ? COLORS.bench : COLORS.border;
-
-    context.clearRect(0, 0, WIDTH, HEIGHT);
-    context.fillStyle = COLORS.panel;
-    context.strokeStyle = accent;
-    context.lineWidth = 1.5;
-    context.beginPath();
-    context.roundRect(1, 1, WIDTH - 2, HEIGHT - 2, 4);
-    context.fill();
-    context.stroke();
-
-    context.globalAlpha = locked ? 0.35 : 1;
-
-    if (this.#station.kind === "bench") {
-      drawBenchMark(context, accent);
-    }
-    else {
-      const icon = Resources.icons[this.#station.kind === "gun" ? this.#station.gun : this.#station.melee].image;
-
-      context.drawImage(icon, 3, 2, WIDTH - 6, WIDTH - 6);
-    }
-
+    const accent = offer.blocked === "locked" ? ACCENTS.locked : ACCENTS[this.#station.kind === "bench" ? "bench" : "stand"];
     const { text, color } = caption(offer);
 
-    context.globalAlpha = 1;
-    context.fillStyle = color;
-    context.font = "bold 8px system-ui, sans-serif";
-    context.textAlign = "center";
-    context.textBaseline = "alphabetic";
-    context.fillText(text, WIDTH / 2, HEIGHT - 4);
+    paintPlaque(context, WIDTH, HEIGHT, accent);
+    plaqueText(context, text, { x: WIDTH / 2, y: HEIGHT / 2 + 1 }, 7, color, WIDTH - 10);
   }
 }

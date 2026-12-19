@@ -7,8 +7,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { isSolid } from "../src/core/grid";
-import { activeSpawns, createLevelState, moverGrid, openDoor, regionOf } from "../src/core/level";
+import { activeSpawns, backingMiddle, columnsAt, createLevelState, moverGrid, openDoor, regionOf, standMiddle } from "../src/core/level";
 import { parseTiledMap } from "../src/core/tiled";
+import { inBox } from "../src/core/vec";
 
 
 
@@ -125,8 +126,73 @@ describe("the town map", () => {
     expect(level.traps).toHaveLength(2);
     expect(level.barrels).toHaveLength(6);
 
-    for (const tile of [...level.perks.map(perk => perk.tile), ...level.boxes, ...level.traps.flatMap(trap => trap.tiles), ...level.barrels]) {
+    for (const tile of [...level.perks.map(perk => perk.tile), ...level.boxes, ...level.traps.flatMap(trap => [...trap.tiles, trap.terminal]), ...level.barrels]) {
       expect(reachable(tile)).toBe(true);
+    }
+  });
+
+  it("stands everything usable against something solid, with open ground on both sides", () => {
+    const grid = moverGrid(level, createLevelState(level), "player");
+    const passages = new Set([...level.doors, ...level.windows].flatMap(opening => opening.tiles).map(tile => `${tile.x},${tile.y}`));
+    const explosive = new Set(level.barrels.map(tile => `${tile.x},${tile.y}`));
+    const items = [
+      ...level.perks.map(perk => ({ name: perk.perk, tile: perk.tile, centered: true })),
+      ...level.boxes.map((tile, index) => ({ name: `box spot ${index}`, tile, centered: true })),
+      ...level.traps.map(trap => ({ name: `trap ${trap.id} terminal`, tile: trap.terminal, centered: false })),
+    ];
+    // The map's edge isn't something to stand against.
+    const backing = (x: number, y: number): boolean => y >= 0 && isSolid(grid, x, y) && !passages.has(`${x},${y}`) && !explosive.has(`${x},${y}`);
+    const clear = (x: number, y: number): boolean => !isSolid(grid, x, y) && !passages.has(`${x},${y}`);
+    const spots = [
+      // Items are drawn over these columns: centered on the wall behind them, or terminals on their own.
+      ...items.map(({ name, tile, centered }) => ({ name, row: tile.y, columns: columnsAt(standMiddle(level, tile, centered)) })),
+      ...level.stations.map(placed => ({ name: `${placed.station.kind} station`, row: placed.tile.y + 1, columns: [placed.tile.x] })),
+    ];
+
+    for (const { name, row, columns } of spots) {
+      const first = Math.min(...columns);
+      const last = Math.max(...columns);
+
+      expect({
+        name,
+        behind: columns.every(x => backing(x, row - 1)),
+        // Nothing takes a tile of its own: the ground it's drawn over stays walkable.
+        open: columns.every(x => clear(x, row)),
+        sides: clear(first - 1, row) && clear(last + 1, row),
+        front: columns.every(x => clear(x, row + 1)),
+      }).toEqual({ name, behind: true, open: true, sides: true, front: true });
+    }
+  });
+
+  it("centers what stands against a short wall on it, and nudges it half a tile toward the middle of a long one", () => {
+    const quickHands = level.perks.find(({ perk }) => perk === "quickHands")!.tile;
+    const pistol = level.stations.find(({ station }) => station.kind === "gun" && station.gun === "pistol")!.tile;
+    const smg = level.stations.find(({ station }) => station.kind === "gun" && station.gun === "smg")!.tile;
+
+    // Two-tile wall ends: half a tile over, onto the line between their tiles.
+    expect(backingMiddle(level, { x: quickHands.x, y: quickHands.y - 1 }) % 1).toBe(0);
+    expect(backingMiddle(level, pistol) % 1).toBe(0);
+    // A four-tile container, the SMG at its right end: half a tile toward its middle.
+    expect(backingMiddle(level, smg)).toBe(smg.x);
+  });
+
+  it("hides the ground behind every tall prop from shots", () => {
+    expect(level.covers.length).toBeGreaterThan(20);
+    expect(level.covers.every(cover => cover.bottom > cover.top && cover.right > cover.left)).toBe(true);
+  });
+
+  it("keeps every explosive barrel in sight, clear of what tall props hide", () => {
+    for (const barrel of level.barrels) {
+      const middle = { x: (barrel.x + 0.5) * 32, y: (barrel.y + 0.5) * 32 };
+
+      expect(level.covers.some(cover => inBox(middle, cover))).toBe(false);
+    }
+  });
+
+  it("keeps each trap terminal on its own tile, right beside its wires", () => {
+    for (const { terminal, tiles } of level.traps) {
+      expect(standMiddle(level, terminal, false)).toBe(terminal.x + 0.5);
+      expect(tiles.some(tile => Math.abs(tile.x - terminal.x) + Math.abs(tile.y - terminal.y) === 1)).toBe(true);
     }
   });
 });

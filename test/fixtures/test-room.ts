@@ -7,7 +7,7 @@ import type { TPlacedStation } from "../../src/core/stations";
  */
 interface TMapLayout {
   readonly rows: readonly string[];
-  readonly stations: readonly TPlacedStation[];
+  readonly stations: readonly Omit<TPlacedStation, "stand">[];
 }
 
 /**

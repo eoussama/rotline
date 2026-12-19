@@ -8,6 +8,7 @@ import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
 import { traceShot } from "../core/shot";
+import { inBox } from "../core/vec";
 import { ActorPool } from "./actor-pool";
 
 
@@ -22,8 +23,10 @@ const MAX_STEP = 6;
  * What the bullet system reports as bullets fly.
  */
 export interface TBulletListeners {
-  /** A bullet struck a wall: where, a little inside it, and the way it flew */
+  /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
+  /** A bullet struck a zombie, and whether that killed it */
+  readonly struck: (killed: boolean) => void;
   /** A bullet stopped, for any reason: where it was fired from and where it ended */
   readonly ended: (origin: TVec, end: TVec) => void;
 }
@@ -57,7 +60,11 @@ export class Bullets {
    * @param shot What it carries
    */
   fire(position: TVec, direction: TVec, shot: TShot): void {
-    this.#bullets.acquire().launch(position, direction, shot);
+    const { tileSize } = this.#level.data.grid;
+    // A shooter standing behind a tall prop shoots past it, from the muzzle or from the feet below.
+    const behind = [...this.#coversAt(position), ...this.#coversAt({ x: position.x, y: position.y + tileSize / 2 })];
+
+    this.#bullets.acquire().launch(position, direction, shot, behind);
   }
 
   /**
@@ -96,6 +103,16 @@ export class Bullets {
   }
 
   /**
+   * Finds the tall props hiding the ground at a point.
+   *
+   * @param position The point
+   * @returns Their indices in the level's list of covers
+   */
+  #coversAt(position: TVec): number[] {
+    return this.#level.data.covers.flatMap((cover, index) => (inBox(position, cover) ? [index] : []));
+  }
+
+  /**
    * Moves one bullet in small steps, checking for hits along the way.
    *
    * @param bullet The bullet
@@ -117,13 +134,18 @@ export class Bullets {
       bullet.speed * seconds,
       MAX_STEP,
       position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)),
+      // Ground a tall prop hides is out of sight, so out of reach, unless fired from behind that prop.
+      // Small props stop bullets too, unless they're low.
+      position => this.#level.data.covers.some((cover, index) => !bullet.behind.has(index) && inBox(position, cover))
+        || this.#level.data.blockers.some(({ body, low }) => !low && inBox(position, body))
+        || isDefined(this.#level.barrelAt(position)),
     );
 
     bullet.pos.setTo(result.position.x, result.position.y);
 
     if (result.blocked) {
-      // Where it struck, a little past where it stopped, inside the solid tile.
-      this.#on.wall({ x: result.position.x + bullet.direction.x * MAX_STEP, y: result.position.y + bullet.direction.y * MAX_STEP }, bullet.direction);
+      // Where it struck: the first point along its path inside what stopped it.
+      this.#on.wall(result.position, bullet.direction);
 
       return false;
     }
@@ -132,7 +154,7 @@ export class Bullets {
       return true;
     }
 
-    horde.hit(result.hit, bullet.damage, bullet.direction, bullet.knockback);
+    this.#on.struck(horde.hit(result.hit, bullet.damage, bullet.direction, bullet.knockback));
     bullet.hits.add(result.hit);
 
     return bullet.pierce-- > 0;

@@ -14,10 +14,6 @@ export interface TScoringRules {
   readonly roundBonus: number;
   /** Points for every second survived */
   readonly pointsPerSecond: number;
-  /** Points for each board nailed back onto a window */
-  readonly boardPoints: number;
-  /** The most points boards earn between round clears, so rebuilding can't be farmed */
-  readonly boardPointsPerRound: number;
 }
 
 /**
@@ -37,8 +33,6 @@ export interface TScore {
   readonly bestCombo: number;
   /** Survival time not yet turned into whole points */
   readonly survivalCarry: number;
-  /** Points earned from boards since the last round clear */
-  readonly boardPoints: number;
 }
 
 /**
@@ -47,7 +41,7 @@ export interface TScore {
  * @returns The score
  */
 export function createScore(): TScore {
-  return { score: 0, earned: 0, kills: 0, combo: 0, comboTimer: 0, bestCombo: 0, survivalCarry: 0, boardPoints: 0 };
+  return { score: 0, earned: 0, kills: 0, combo: 0, comboTimer: 0, bestCombo: 0, survivalCarry: 0 };
 }
 
 /**
@@ -110,7 +104,7 @@ export function scoreKill(score: TScore, rules: TScoringRules, worth = 1): TScor
 }
 
 /**
- * Scores clearing a round, and opens a fresh allowance of board points.
+ * Scores clearing a round.
  *
  * @param score The score
  * @param round The round cleared
@@ -118,20 +112,7 @@ export function scoreKill(score: TScore, rules: TScoringRules, worth = 1): TScor
  * @returns The new score
  */
 export function scoreRound(score: TScore, round: number, rules: TScoringRules): TScore {
-  return { ...gain(score, round * rules.roundBonus), boardPoints: 0 };
-}
-
-/**
- * Scores a board nailed back onto a window, up to the cap for the round.
- *
- * @param score The score
- * @param rules The scoring rules
- * @returns The new score
- */
-export function scoreBoard(score: TScore, rules: TScoringRules): TScore {
-  const earned = Math.min(rules.boardPoints, Math.max(rules.boardPointsPerRound - score.boardPoints, 0));
-
-  return { ...gain(score, earned), boardPoints: score.boardPoints + earned };
+  return gain(score, round * rules.roundBonus);
 }
 
 /**

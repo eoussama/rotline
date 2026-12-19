@@ -2,13 +2,17 @@ import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TTile } from "./grid";
-import type { TDoor, TLevel, TWindow } from "./level";
+import type { TBlocker, TDoor, TLevel, TWindow } from "./level";
 import type { TPlacedStation, TStation } from "./stations";
+import type { TBox } from "./vec";
 
 import { invariant, isDefined } from "@eoussama/core";
 
 import { PERKS } from "../content/perks";
 import { GUNS, MELEE } from "../content/weapons";
+import { backingMiddle, MAX_BOARDS } from "./level";
+import { standSpot } from "./stations";
+import { withTerminals } from "./traps";
 
 
 
@@ -97,13 +101,8 @@ export const TILED = {
   props: "props",
   /** Object layer: the player spawn, zombie spawns, stations, doors and windows */
   logic: "logic",
-  classes: { player: "player", spawn: "spawn", station: "station", door: "door", window: "window", perk: "perk", box: "box", trap: "trap", barrel: "barrel" },
+  classes: { player: "player", spawn: "spawn", station: "station", door: "door", window: "window", perk: "perk", box: "box", trap: "trap", terminal: "terminal", barrel: "barrel" },
 } as const;
-
-/**
- * Boards on a window unless the map says otherwise.
- */
-const DEFAULT_BOARDS = 5;
 
 /**
  * Tiled keeps flip flags in a tile id's top bits; these bits are the id itself.
@@ -114,6 +113,17 @@ const GID_MASK = 0x1FFFFFFF;
  * How much of a tile, across and down, a prop's base must cover to make the tile solid.
  */
 const SOLID_COVER = 0.3;
+
+/**
+ * Checks whether a prop's base is smaller than a tile both ways, such as a traffic cone's, so it
+ * blocks with its own base instead of a whole tile.
+ *
+ * @param base The base, in tiles
+ * @returns Whether it's small
+ */
+function isSmall(base: TTileRect): boolean {
+  return base.right - base.left < 1 && base.bottom - base.top < 1;
+}
 
 /**
  * Lists the tiles a prop's base covers enough to be solid: those it covers at least
@@ -181,6 +191,31 @@ export function propBase(object: TTiledObject, properties: ReadonlyMap<string, u
     right: (left + (width as number) * objectWidth) / tilePixels,
     bottom: (top + (height as number) * objectHeight) / tilePixels,
   };
+}
+
+/**
+ * Gets where a prop's image is drawn, in tiles.
+ *
+ * @param map The map
+ * @param object The prop
+ * @returns Its image's box
+ */
+function imageOf(map: TTiledMap, object: TTiledObject): TTileRect {
+  const left = object.x / map.tilewidth;
+  const bottom = object.y / map.tilewidth;
+
+  return { left, top: bottom - (object.height ?? 0) / map.tilewidth, right: left + (object.width ?? 0) / map.tilewidth, bottom };
+}
+
+/**
+ * Scales a box in tiles to world units.
+ *
+ * @param box The box, in tiles
+ * @param tileSize The game's tile size
+ * @returns The box, in world units
+ */
+function inWorld(box: TTileRect, tileSize: number): TBox {
+  return { left: box.left * tileSize, top: box.top * tileSize, right: box.right * tileSize, bottom: box.bottom * tileSize };
 }
 
 /**
@@ -275,11 +310,27 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
   const wallFront: number[] = solid.map((wall, index) => (wall ? Math.floor(index / map.width) + 1 : 0));
   // Tiles walled only by low props, such as traffic cones, which bullets fly over.
   const low = new Set<number>();
+  // The ground tall props hide behind them, and props smaller than a tile, which block with their own base.
+  const covers: TBox[] = [];
+  const blockers: TBlocker[] = [];
 
-  // Solid props are walls wherever their base stands.
+  // Solid props are walls wherever their base stands; small ones block just their base.
   for (const object of map.layers.find(candidate => candidate.name === TILED.props)?.objects ?? []) {
     const properties = isDefined(object.gid) ? tileProperties(tilesets, object.gid) : new Map<string, unknown>();
     const base = properties.get("solid") === true ? propBase(object, properties, map.tilewidth) : null;
+
+    if (base && isSmall(base)) {
+      // Struck where it's drawn, over the base's width.
+      const body = { ...base, top: imageOf(map, object).top };
+
+      blockers.push({ box: inWorld(base, tileSize), body: inWorld(body, tileSize), low: properties.get("low") === true });
+
+      continue;
+    }
+
+    if (base && properties.get("low") !== true) {
+      covers.push(inWorld({ ...imageOf(map, object), bottom: base.top }, tileSize));
+    }
 
     for (const tile of base ? footprintTiles(base) : []) {
       if (tile.x >= 0 && tile.y >= 0 && tile.x < map.width && tile.y < map.height) {
@@ -328,18 +379,16 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
 
   invariant(enemySpawns.length > 0, `The map has no "${TILED.classes.spawn}" points`);
 
-  // Perk machines and every spot the mystery box can stand on are solid, like props.
-  for (const object of [...ofClass(TILED.classes.perk), ...ofClass(TILED.classes.box)]) {
+  // Stands, perk machines, box spots and trap terminals take no tiles of their own: their bases sit
+  // within the row of the wall they lean on, so the ground in front of them stays open.
+  const walls = { grid: { width: map.width, height: map.height, tileSize, solid }, low };
+  const stations: TPlacedStation[] = ofClass(TILED.classes.station).map((object) => {
     const tile = toTile(object.x, object.y);
+    const back = (wallFront[tile.y * map.width + tile.x] || tile.y + 1) * tileSize;
 
-    if (tile.x >= 0 && tile.y >= 0 && tile.x < map.width && tile.y < map.height) {
-      solid[tile.y * map.width + tile.x] = true;
-      wallFront[tile.y * map.width + tile.x] = tile.y + 1;
-      low.delete(tile.y * map.width + tile.x);
-    }
-  }
+    return { tile, station: readStation(object), stand: standSpot(walls.grid, tile, back, backingMiddle(walls, tile) * tileSize) };
+  });
 
-  const stations: TPlacedStation[] = ofClass(TILED.classes.station).map(object => ({ tile: toTile(object.x, object.y), station: readStation(object) }));
   const doors: TDoor[] = ofClass(TILED.classes.door).map(object => ({
     id: object.id,
     name: object.name ?? "",
@@ -348,7 +397,7 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
   }));
   const windows: TWindow[] = ofClass(TILED.classes.window).map(object => ({
     id: object.id,
-    boards: Number(property(object, "boards") ?? DEFAULT_BOARDS),
+    boards: Number(property(object, "boards") ?? MAX_BOARDS),
     tiles: covered(object),
   }));
 
@@ -356,6 +405,8 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
     grid: { width: map.width, height: map.height, tileSize, solid },
     wallFront,
     low,
+    covers,
+    blockers,
     playerSpawn,
     enemySpawns,
     stations,
@@ -363,7 +414,10 @@ export function parseTiledMap(map: TTiledMap, tileSize: number, tilesets: readon
     windows,
     perks: ofClass(TILED.classes.perk).map(object => ({ tile: toTile(object.x, object.y), perk: readPerk(object) })),
     boxes: ofClass(TILED.classes.box).map(object => toTile(object.x, object.y)),
-    traps: ofClass(TILED.classes.trap).map(object => ({ id: object.id, cost: Number(property(object, "cost") ?? 0), tiles: covered(object) })),
+    traps: withTerminals(
+      ofClass(TILED.classes.trap).map(object => ({ id: object.id, cost: Number(property(object, "cost") ?? 0), tiles: covered(object) })),
+      ofClass(TILED.classes.terminal).map(object => toTile(object.x, object.y)),
+    ),
     barrels: ofClass(TILED.classes.barrel).map(object => toTile(object.x, object.y)),
   };
 }

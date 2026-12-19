@@ -1,8 +1,12 @@
-import type { Scene } from "excalibur";
+import type { TiledResource } from "@excaliburjs/plugin-tiled";
+import type { Scene, Sprite } from "excalibur";
 import type { TDrop, TDropKind } from "../core/drops";
 import type { TVec } from "../core/vec";
 
+import { vec } from "excalibur";
+
 import { Pickup } from "../actors/pickup";
+import { propSprite, spinAnimation } from "../art/tiled-map";
 import { launch, stepDebris } from "../core/debris";
 import { magnetStep } from "../core/drops";
 import { distance } from "../core/vec";
@@ -10,6 +14,25 @@ import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
 
+
+/**
+ * A coin's spin: how long each frame shows, and how much bigger than baked it's drawn.
+ */
+const COIN_FRAME_MS = 70;
+const COIN_SCALE = 1.2;
+
+/**
+ * Scales a sprite to the size map art is drawn at.
+ *
+ * @param sprite The sprite
+ * @param scale How large it's drawn
+ * @returns The sprite
+ */
+function scaled(sprite: Sprite, scale: number): Sprite {
+  sprite.scale = vec(scale, scale);
+
+  return sprite;
+}
 
 /**
  * Called when the player collects a pickup.
@@ -32,11 +55,15 @@ export class Pickups {
    * Creates the pickup system.
    *
    * @param scene The scene pickups are added to
+   * @param map The loaded map, whose props tileset holds the baked coin and ammo crate
    * @param onCollect Called when the player collects a pickup
    */
-  constructor(scene: Scene, onCollect: TCollectListener) {
+  constructor(scene: Scene, map: TiledResource, onCollect: TCollectListener) {
+    const scale = SETTINGS.tileSize / map.map.tilewidth;
+
     this.#onCollect = onCollect;
-    this.#pickups = new ActorPool<Pickup>(scene, () => new Pickup());
+    // Each pickup spins on its own, so each gets its own coin animation.
+    this.#pickups = new ActorPool<Pickup>(scene, () => new Pickup({ coin: spinAnimation(map, "coin", scale * COIN_SCALE, COIN_FRAME_MS), ammo: scaled(propSprite(map, "ammo-box"), scale) }));
   }
 
   /**

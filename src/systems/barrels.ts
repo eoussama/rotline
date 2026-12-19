@@ -1,21 +1,14 @@
-import type { TNullable } from "@eoussama/core";
 import type { TiledResource } from "@excaliburjs/plugin-tiled";
 import type { Scene } from "excalibur";
+import type { TPlacedPiece } from "../art/tiled-map";
 import type { TVec } from "../core/vec";
 import type { Level } from "./level";
 
 import { Actor, Color, vec } from "excalibur";
 
-import { depthAt } from "../art/depth";
-import { propSprite } from "../art/tiled-map";
-import { tileAt } from "../core/grid";
+import { placePiece, propPiece, showPiece } from "../art/tiled-map";
 
 
-
-/**
- * How much bigger than the kit's barrel an explosive one is drawn.
- */
-const BARREL_SCALE = 1.4;
 
 /**
  * Explosive barrels are tinted red, so they read as dangerous.
@@ -27,7 +20,7 @@ const TINT = Color.fromHex("#ff8a7a");
  */
 export class Barrels {
   readonly #level: Level;
-  readonly #views: Actor[];
+  readonly #views: readonly TPlacedPiece[];
 
   /**
    * Stands every barrel up.
@@ -38,34 +31,16 @@ export class Barrels {
    */
   constructor(scene: Scene, level: Level, map: TiledResource) {
     const { tileSize } = level.data.grid;
-    const mapScale = tileSize / map.map.tilewidth;
-    const sprite = propSprite(map, "barrel");
+    const scale = tileSize / map.map.tilewidth;
 
-    sprite.tint = TINT;
+    const piece = propPiece(map, "barrel");
+
+    piece.sprite.tint = TINT;
     this.#level = level;
-    this.#views = level.data.barrels.map((tile) => {
-      const bottom = (tile.y + 1) * tileSize - 4;
-      const view = new Actor({ pos: vec((tile.x + 0.5) * tileSize, bottom), anchor: vec(0.5, 1), z: depthAt(bottom) });
-
-      view.graphics.use(sprite.clone());
-      view.scale = vec(mapScale * BARREL_SCALE, mapScale * BARREL_SCALE);
-      scene.add(view);
-
-      return view;
-    });
-  }
-
-  /**
-   * Finds the standing barrel on the tile a position lies in.
-   *
-   * @param position The position, such as where a bullet struck
-   * @returns The barrel's index, or `null`
-   */
-  standingAt(position: TVec): TNullable<number> {
-    const tile = tileAt(this.#level.data.grid, position);
-    const index = this.#level.data.barrels.findIndex(barrel => barrel.x === tile.x && barrel.y === tile.y);
-
-    return index !== -1 && this.#level.state.barrels.has(index) ? index : null;
+    // Each base centered on its tile, like the barrels the map places; each blocks with its base,
+    // the same as theirs.
+    this.#views = level.data.barrels.map(tile => placePiece(scene, new Actor({ pos: vec((tile.x + 0.5) * tileSize, (tile.y + 0.5) * tileSize + (piece.depth * scale) / 2) }), piece, scale));
+    level.standBarrels(this.#views.map(({ base, top }) => ({ box: base, body: { ...base, top } })));
   }
 
   /**
@@ -85,8 +60,6 @@ export class Barrels {
    * Shows the barrels still standing.
    */
   update(): void {
-    this.#views.forEach((view, index) => {
-      view.graphics.isVisible = this.#level.state.barrels.has(index);
-    });
+    this.#views.forEach((view, index) => showPiece(view, this.#level.state.barrels.has(index)));
   }
 }

@@ -1,4 +1,5 @@
-import type { Scene } from "excalibur";
+import type { TNullable } from "@eoussama/core";
+import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TAcidPool } from "../core/hazards";
@@ -8,6 +9,7 @@ import { Actor, Circle, Color, Rectangle, vec } from "excalibur";
 
 import { ZOMBIES } from "../content/zombies";
 import { agePools, inAcid } from "../core/hazards";
+import { shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -32,18 +34,31 @@ const COLORS = {
 } as const;
 
 /**
- * The warning a big zombie gives before a move: a lane along its charge, or a circle around its
- * slam. One per zombie warming up, reused.
+ * The sizes the warning and pool quads are drawn at, before scaling: shaders fill them.
+ */
+const LANE_LENGTH = 64;
+const LANE_WIDTH = 16;
+const ZONE_SIZE = 128;
+
+/**
+ * The warning a big zombie gives before a move: a striped lane along its charge, or a striped
+ * ring around its slam, filling as the move comes. One per zombie warming up, reused.
  */
 class Warning extends Actor {
-  readonly #lane = new Rectangle({ width: 1, height: 1, color: COLORS.warning });
-  readonly #ring = new Circle({ radius: 1, color: COLORS.warning });
+  readonly #lane = new Rectangle({ width: LANE_LENGTH, height: LANE_WIDTH, color: COLORS.warning });
+  readonly #ring = new Rectangle({ width: ZONE_SIZE, height: ZONE_SIZE, color: COLORS.warning });
+  /** Its own shader, since each warning fills at its own pace; `null` without WebGL */
+  readonly #material: TNullable<Material>;
 
   /**
    * Creates a warning.
+   *
+   * @param scene The scene, whose engine draws its shader
    */
-  constructor() {
+  constructor(scene: Scene) {
     super({ z: GROUND_DEPTH });
+    this.#material = shaderMaterial(scene, "hazard", { u_progress: 0, u_ring: 0, u_tone: COLORS.warning });
+    this.graphics.material = this.#material;
   }
 
   /**
@@ -55,13 +70,21 @@ class Warning extends Actor {
     const { move, direction, timer } = zombie.powers;
     const rules = ZOMBIES[zombie.kind].moves[move];
     const progress = rules ? 1 - timer / rules.windup : 1;
+    const ring = move === "slam";
 
     this.pos.setTo(zombie.pos.x, zombie.pos.y);
     // Brighter as the move gets closer.
-    this.graphics.opacity = 0.2 + 0.35 * progress;
+    this.graphics.opacity = this.#material ? 0.6 + 0.4 * progress : 0.2 + 0.35 * progress;
 
-    if (move === "slam") {
-      this.#ring.radius = SETTINGS.powers.slamRadius;
+    if (this.#material) {
+      this.#material.uniforms.u_progress = progress;
+      this.#material.uniforms.u_ring = ring ? 1 : 0;
+    }
+
+    if (ring) {
+      const size = (SETTINGS.powers.slamRadius * 2) / ZONE_SIZE;
+
+      this.scale.setTo(size, size);
       this.rotation = 0;
       this.anchor = vec(0.5, 0.5);
       this.graphics.use(this.#ring);
@@ -72,8 +95,7 @@ class Warning extends Actor {
     // As long as the dash will run: speed times its duration.
     const reach = zombie.speed * SETTINGS.powers.chargeSpeed * (rules?.duration ?? 0);
 
-    this.#lane.width = reach;
-    this.#lane.height = ZOMBIES[zombie.kind].radius * 2;
+    this.scale.setTo(reach / LANE_LENGTH, (ZOMBIES[zombie.kind].radius * 2) / LANE_WIDTH);
     this.anchor = vec(0, 0.5);
     this.rotation = Math.atan2(direction.y, direction.x);
     this.graphics.use(this.#lane);
@@ -81,17 +103,22 @@ class Warning extends Actor {
 }
 
 /**
- * A pool of acid on the ground.
+ * A pool of acid on the ground, bubbling.
  */
 class Pool extends Actor {
-  readonly #circle = new Circle({ radius: 1, color: COLORS.acid });
-
   /**
    * Creates a pool.
+   *
+   * @param material The bubbling acid shader all pools share, or `null` without WebGL
    */
-  constructor() {
+  constructor(material: TNullable<Material>) {
     super({ z: GROUND_DEPTH });
-    this.graphics.use(this.#circle);
+    if (material) {
+      useShader(this, material, ZONE_SIZE, ZONE_SIZE);
+    }
+    else {
+      this.graphics.use(new Circle({ radius: ZONE_SIZE / 2, color: COLORS.acid }));
+    }
   }
 
   /**
@@ -100,9 +127,11 @@ class Pool extends Actor {
    * @param pool The pool
    */
   show(pool: TAcidPool): void {
+    const size = (pool.radius * 2) / ZONE_SIZE;
+
     this.pos.setTo(pool.position.x, pool.position.y);
-    this.#circle.radius = pool.radius;
-    this.graphics.opacity = 0.45 * Math.min(1, pool.life / POOL_FADE);
+    this.scale.setTo(size, size);
+    this.graphics.opacity = (this.graphics.material ? 0.9 : 0.45) * Math.min(1, pool.life / POOL_FADE);
   }
 }
 
@@ -147,8 +176,10 @@ export class Effects {
    * @param scene The scene they're drawn in
    */
   constructor(scene: Scene) {
-    this.#warnings = new ActorPool<Warning>(scene, () => new Warning());
-    this.#poolViews = new ActorPool<Pool>(scene, () => new Pool());
+    const acid = shaderMaterial(scene, "acid");
+
+    this.#warnings = new ActorPool<Warning>(scene, () => new Warning(scene));
+    this.#poolViews = new ActorPool<Pool>(scene, () => new Pool(acid));
   }
 
   /**

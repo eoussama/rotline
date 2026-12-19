@@ -1,13 +1,19 @@
-import type { Scene } from "excalibur";
+import type { TNullable } from "@eoussama/core";
+import type { TiledResource } from "@excaliburjs/plugin-tiled";
+import type { Animation, Material, Scene } from "excalibur";
 import type { TPowerUpId } from "../content/power-ups";
 import type { TBuffs } from "../core/power-ups";
 import type { TVec } from "../core/vec";
 
-import { Actor, Circle, Color, Font, GraphicsGroup, Text, TextAlign, vec } from "excalibur";
+import { Actor, Color, vec } from "excalibur";
 
-import { POWER_UPS } from "../content/power-ups";
+import { spinAnimation } from "../art/tiled-map";
+import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
 import { createBuffs, grant, tickBuffs } from "../core/power-ups";
+import { recordOf } from "../core/record";
 import { distance } from "../core/vec";
+import { setTone, shaderMaterial, useShader } from "../fx/materials";
+import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
 
@@ -29,55 +35,75 @@ const PICKUP_DEPTH = 7.5;
 const REACH = 18;
 
 /**
- * The letter on each power-up.
+ * A power-up token's spin: how long each frame shows, and how much bigger than baked it's drawn.
  */
-const LETTERS: Readonly<Record<TPowerUpId, string>> = { doublePoints: "2x", instakill: "K", maxAmmo: "A", nuke: "N" };
+const TOKEN_FRAME_MS = 80;
+const TOKEN_SCALE = 1.3;
 
 /**
- * A power-up waiting on the ground: a glowing disc with its letter.
+ * How far and how fast a token bobs over the ground.
+ */
+const BOB_HEIGHT = 3;
+const BOB_SPEED = 3.2;
+
+/**
+ * How wide the glow under a token is, in world units.
+ */
+const GLOW_SIZE = 46;
+
+/**
+ * A power-up lying on the ground: its token spinning and bobbing over a glow in its color.
  */
 class PowerUpPickup extends Actor {
   power: TPowerUpId = "maxAmmo";
   life = 0;
-  readonly #looks = new Map<TPowerUpId, GraphicsGroup>();
+  readonly #looks: Readonly<Record<TPowerUpId, Animation>>;
+  readonly #glow: TNullable<Material>;
 
   /**
-   * Drops the power-up.
+   * Creates a pickup.
    *
-   * @param id Which one
+   * @param scene The scene, whose engine draws its glow
+   * @param map The loaded map, whose props tileset holds the baked tokens
+   */
+  constructor(scene: Scene, map: TiledResource) {
+    const scale = (SETTINGS.tileSize / map.map.tilewidth) * TOKEN_SCALE;
+
+    super({ z: PICKUP_DEPTH, anchor: vec(0.5, 0.9) });
+    this.#looks = recordOf(POWER_UP_IDS, id => spinAnimation(map, `token-${id}`, scale, TOKEN_FRAME_MS));
+    this.#glow = shaderMaterial(scene, "glow", { u_tone: Color.White });
+
+    // The glow lies on the ground under the token, its light pooled at the token's feet.
+    if (this.#glow) {
+      const glow = new Actor({ anchor: vec(0.5, 0.78), z: -PICKUP_DEPTH - 0.4 });
+
+      useShader(glow, this.#glow, GLOW_SIZE, GLOW_SIZE * 1.1);
+      this.addChild(glow);
+    }
+  }
+
+  /**
+   * Lays the pickup on the ground, as new or reused from the pool.
+   *
+   * @param id Which power-up
    * @param position Where
    */
   drop(id: TPowerUpId, position: TVec): void {
     this.power = id;
     this.life = LIFE;
     this.pos.setTo(position.x, position.y);
-    this.z = PICKUP_DEPTH;
-    this.graphics.use(this.#look(id));
+    this.graphics.use(this.#looks[id]);
     this.graphics.opacity = 1;
+    setTone(this.#glow, Color.fromHex(POWER_UPS[id].color));
   }
 
   /**
-   * Gets a power-up's look, made once.
+   * Bobs the token over the ground.
    *
-   * @param id The power-up
-   * @returns The graphic
+   * @param time Seconds into its life, for the bob
    */
-  #look(id: TPowerUpId): GraphicsGroup {
-    let look = this.#looks.get(id);
-
-    if (!look) {
-      const color = Color.fromHex(POWER_UPS[id].color);
-
-      look = new GraphicsGroup({
-        members: [
-          { graphic: new Circle({ radius: 11, color: color.clone().lighten(0.2), strokeColor: Color.fromHex("#1a1410"), lineWidth: 2 }), offset: vec(0, 0) },
-          { graphic: new Text({ text: LETTERS[id], color: Color.fromHex("#1a1410"), font: new Font({ size: 10, bold: true, textAlign: TextAlign.Center, quality: 4 }) }), offset: vec(11, 15) },
-        ],
-      });
-      this.#looks.set(id, look);
-    }
-
-    return look;
+  bob(time: number): void {
+    this.graphics.offset.y = -Math.abs(Math.sin(time * BOB_SPEED)) * BOB_HEIGHT;
   }
 }
 
@@ -95,10 +121,11 @@ export class PowerUps {
    * Creates the power-up system.
    *
    * @param scene The scene drops are added to
+   * @param map The loaded map, whose props tileset holds the baked tokens
    * @param onCollect Called with each power-up picked up
    */
-  constructor(scene: Scene, onCollect: (id: TPowerUpId) => void) {
-    this.#pickups = new ActorPool<PowerUpPickup>(scene, () => new PowerUpPickup());
+  constructor(scene: Scene, map: TiledResource, onCollect: (id: TPowerUpId) => void) {
+    this.#pickups = new ActorPool<PowerUpPickup>(scene, () => new PowerUpPickup(scene, map));
     this.#onCollect = onCollect;
   }
 
@@ -166,6 +193,7 @@ export class PowerUps {
     this.#buffs = tickBuffs(this.#buffs, seconds);
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
+      pickup.bob(LIFE - pickup.life);
 
       if (distance(pickup.pos, player) <= REACH) {
         this.#onCollect(pickup.power);
