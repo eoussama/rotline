@@ -5,10 +5,19 @@ The game's art is baked from a public-domain (CC0 1.0) 3D pack. Credit isn't req
 | Files | Source | Author | License |
 | ----- | ------ | ------ | ------- |
 | `baked/*.webp`, `baked/*.json`, `baked/icon-*.png` | [Zombie Apocalypse Kit](https://quaternius.com/packs/zombieapocalypsekit.html): `Characters_Sam` with its weapons, `Zombie_Basic`, `Zombie_Chubby`, `Zombie_Ribcage`, `Zombie_Arm`, `Characters_GermanShepherd`, rendered into trimmed sprite sheets and weapon icons by `tools/sprite-baker` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `../public/maps/art/` | The same kit's street pieces, containers, barriers, vehicles and props, rendered into map tiles and props by `tools/sprite-baker` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/maps/art/` | The same kit's street pieces, containers, barriers, vehicles and props, rendered into map tiles and props by `tools/sprite-baker`. The weapon stands, upgrade bench, perk machines, windows, trap terminals, coins, power-up tokens and ammo crate are built in `tools/sprite-baker/set-pieces.ts` from simple shapes and the kit's weapon models, and the slanted barricades from its `TrafficBarrier_1` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `baked/icon-portrait.png`, and the app icons in `public/` made from it | The same kit's `Zombie_Basic` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `baked/portrait-survivor.png`, the HUD's portrait | The same kit's `Characters_Sam` | [Quaternius](https://quaternius.com) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `fx/*.png` | [Particle Pack](https://kenney.nl/assets/particle-pack) 1.1: `slash_02` (slashes), `trace_07` (stabs), `muzzle_01` to `05` (muzzle flashes), `smoke_01`, `smoke_04` (gunsmoke, blast clouds), `scorch_01` to `03` (blast marks), `flare_01` (glints), scaled, turned and colored for the game | [Kenney](https://kenney.nl) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 The Zombie Apocalypse Kit's `License.txt` is headed "Ultimate Platformer Pack", apparently copied from another Quaternius pack, but it states the CC0 1.0 dedication, as does the kit's [download page](https://quaternius.com/packs/zombieapocalypsekit.html).
+
+## Interface
+
+| Files | Source | Author | License |
+| ----- | ------ | ------ | ------- |
+| `fonts/BlackOpsOne-Regular.ttf` | [Black Ops One](https://fonts.google.com/specimen/Black+Ops+One), the display face for titles, numbers and signs | The Black-Ops Project Authors | [SIL Open Font License 1.1](fonts/BlackOpsOne-OFL.txt) |
+| `ui/*.svg` | The steel and rust plates, hazard tape, coin, touch-button icons and mouse cursors, drawn for this game | Rotline | MIT, with the rest of the project |
 
 ## Sound and music
 
@@ -25,10 +34,11 @@ Every sound and track is public domain (CC0 1.0), as stated on its download page
 | `../public/audio/weapons/reload-smg-*` | [2 Gun Reloads](https://opengameart.org/content/2-gun-reloads): `gun_reload.1`, `gun_reload.2` | StarNinjas | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/weapons/reload-rifle-*` | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds): `assaultriflereload1`, `gunreload1` | SpringySpringo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/world/explosion-*`, `world/door-*` | [150 Combat Sound Effects](https://opengameart.org/node/195932), compiled by untamedpixels: `BlastImpact_01` to `03` (explosions) and `Break_01`, `02` (doors), all from [Bleeps and Bloops](https://comigo.itch.io/bleeps-n-bloops) | Cosmo Myzrail Gorynych (CoMiGo) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `../public/audio/weapons/melee-hit-*`, `weapons/casing-*`, `player/`, `zombies/step-*`, `world/board-*`, `pickups/ammo-*` | [Impact Sounds](https://kenney.nl/assets/impact-sounds): `impactPunch_medium_000` to `002`, `004` and `impactSoft_medium_000`, `003` (melee hits), `impactPunch_heavy_000` to `002` (wounds), `footstep_concrete_000` to `004` (your steps), `footstep_snow_000` to `003` (zombie steps), `impactMetal_light_000`, `001` and `impactTin_medium_000` to `002` (casings), `impactWood_medium_001` to `003`, `impactWood_heavy_003` and `impactPlank_medium_000`, `001`, `004` (boards torn off), `impactPlank_medium_000` to `002` (boards nailed on), `impactMetal_light_003`, `004` (ammo) | [Kenney](https://kenney.nl) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/weapons/melee-hit-*`, `weapons/casing-*`, `player/step-*`, `player/hurt-*`, `zombies/step-*`, `world/board-*`, `pickups/ammo-*` | [Impact Sounds](https://kenney.nl/assets/impact-sounds): `impactPunch_medium_000` to `002`, `004` and `impactSoft_medium_000`, `003` (melee hits), `impactPunch_heavy_000` to `002` (wounds), `footstep_concrete_000` to `004` (your steps), `footstep_snow_000` to `003` (zombie steps), `impactMetal_light_000`, `001` and `impactTin_medium_000` to `002` (casings), `impactWood_medium_001` to `003`, `impactWood_heavy_003` and `impactPlank_medium_000`, `001`, `004` (boards torn off), `impactPlank_medium_000` to `002` (boards nailed on), `impactMetal_light_003`, `004` (ammo) | [Kenney](https://kenney.nl) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/ui/`, `pickups/` (coins, power-ups) | [Interface Sounds](https://kenney.nl/assets/interface-sounds): `glass_001`, `002` (coins), `confirmation_001`, `002`, `004` (buying, power-ups, round cleared), `error_006` (refused), `bong_001` (round start), `select_001`, `click_001` (menus) | [Kenney](https://kenney.nl) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/music/ambient-horror-track-01.ogg` | [Ambient Horror Track 01](https://opengameart.org/content/ambient-horror-track-01), unchanged | [Cleyton Kauffman](https://soundcloud.com/cleytonkauffman) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/music/insistent.ogg` | [Insistent: background loop](https://opengameart.org/content/insistent-background-loop), unchanged | yd | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/player/voice-*` | [Hurt Sound Effects](https://opengameart.org/content/hurt-sound-effects): `hurt_01` to `hurt_06` (your grunts when hurt) | EZduzziteh | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 ## Rebaking
 
@@ -36,6 +46,6 @@ The source pack isn't committed. To rebake:
 
 1. Download the Zombie Apocalypse Kit and unpack it so its folders sit in `art-sources/quaternius-zombie-kit/` (for example `art-sources/quaternius-zombie-kit/Characters/glTF/Zombie_Basic.gltf`).
 2. Run `pnpm dev` and open `/tools/sprite-baker/`.
-3. Press **Bake all** for the character sheets, weapon layers and icons, **Bake map art** for the street tiles, props and their Tiled tilesets, or **Bake icon portrait** for the icon's source image. Files are written to `assets/baked/` and `public/maps/`; reload the game afterwards.
+3. Press **Bake all** for the character sheets, weapon layers and icons, **Bake map art** for the street tiles, props and their Tiled tilesets, or **Bake portraits** for the app icon's source image and the HUD's survivor portrait. Files are written to `assets/baked/` and `public/maps/`; reload the game afterwards.
 
 What gets baked, and how, is set in `tools/sprite-baker/jobs.ts` and `tools/sprite-baker/map-jobs.ts`. Maps refer to tiles by position, so add new street pieces and props at the end of their lists; reordering them shifts what existing maps show.
