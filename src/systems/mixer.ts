@@ -6,7 +6,7 @@ import type { TRandom } from "../core/random";
 import { isDefined, tryCatch } from "@eoussama/core";
 
 import { MUSIC, SOUNDS } from "../content/sounds";
-import { crossfade, loudness, SILENT, voiceAllowed } from "../core/mix";
+import { crossfade, impulseResponse, loudness, SILENT, voiceStart } from "../core/mix";
 import { pickOne } from "../core/random";
 import { SETTINGS } from "../settings";
 
@@ -23,10 +23,40 @@ const UNLOCK_EVENTS = ["pointerdown", "keydown", "touchend"] as const;
 const AUDIO_FOLDER = `${import.meta.env.BASE_URL}audio/`;
 
 /**
- * A sound's copies playing now, and when the last one started.
+ * How long a copy cut short takes to fade out, in seconds, so it stops without a click.
+ */
+const CUT_FADE = 0.03;
+
+/**
+ * How the effects are squeezed before the speakers, so a pile of shots and blasts hits hard
+ * without clipping.
+ */
+const COMPRESSOR = { threshold: -14, knee: 10, ratio: 4, attack: 0.003, release: 0.15 } as const;
+
+/**
+ * One copy of a sound playing, with its own loudness so it can be faded out.
+ */
+interface TVoice {
+  readonly source: AudioBufferSourceNode;
+  readonly gain: GainNode;
+}
+
+/**
+ * Cuts a copy of a sound short, fading it out quickly so it stops without a click.
+ *
+ * @param voice The copy
+ * @param now The time now, in seconds
+ */
+function cut(voice: TVoice, now: number): void {
+  voice.gain.gain.setTargetAtTime(0, now, CUT_FADE / 3);
+  voice.source.stop(now + CUT_FADE);
+}
+
+/**
+ * A sound's copies playing now, oldest first, and when the last one started.
  */
 interface TVoices {
-  playing: number;
+  readonly playing: TVoice[];
   lastStarted: number;
 }
 
@@ -45,7 +75,7 @@ interface TGraph {
   readonly context: AudioContext;
   readonly effects: GainNode;
   readonly music: GainNode;
-  /** Each sound's own loudness, feeding the effects */
+  /** Each sound's own loudness, feeding the effects, and the street's echo for those that echo */
   readonly sounds: ReadonlyMap<TSoundId, GainNode>;
   readonly tracks: Readonly<Record<TMood, TTrack>>;
 }
@@ -102,7 +132,8 @@ export class Mixer {
   }
 
   /**
-   * Plays a sound effect, unless it is playing too often already or has no file.
+   * Plays a sound effect, unless it is playing too often already or has no file. A sound that
+   * must never drop cuts its oldest copy short instead.
    *
    * @param id The sound
    * @param volume Scales its loudness, such as for far-off sounds
@@ -117,38 +148,63 @@ export class Mixer {
 
     const sound = SOUNDS[id];
     const now = graph.context.currentTime;
-    const voices = this.#voices.get(id) ?? { playing: 0, lastStarted: -Infinity };
-    const file = voiceAllowed(voices.playing, voices.lastStarted, now, sound) ? pickOne(sound.files, this.#random) : null;
+    const voices = this.#voices.get(id) ?? { playing: [], lastStarted: -Infinity };
+    const start = voiceStart(voices.playing.length, voices.lastStarted, now, sound);
+    const file = start === "skip" ? null : pickOne(sound.files, this.#random);
     const buffer = isDefined(file) ? this.#buffers.get(file) : undefined;
 
     if (!isDefined(buffer)) {
       return;
     }
 
+    const oldest = start === "steal" ? voices.playing.shift() : undefined;
+
+    if (oldest) {
+      cut(oldest, now);
+    }
+
+    if (isDefined(sound.thump)) {
+      this.#thump(graph, sound.thump * sound.volume * volume, now);
+    }
+
     const source = graph.context.createBufferSource();
+    const gain = graph.context.createGain();
+    const voice: TVoice = { source, gain };
 
     source.buffer = buffer;
     source.playbackRate.value = (sound.rate ?? 1) * (1 + (this.#random() * 2 - 1) * sound.pitchSpread);
-
-    // A quieter play goes through a gain of its own; a full one straight to the sound's.
-    const gain = volume < 1 ? graph.context.createGain() : null;
-
-    if (gain) {
-      gain.gain.value = volume;
-      source.connect(gain).connect(output);
-    }
-    else {
-      source.connect(output);
-    }
-
+    gain.gain.value = volume;
+    source.connect(gain).connect(output);
     source.addEventListener("ended", () => {
-      voices.playing--;
-      gain?.disconnect();
+      const index = voices.playing.indexOf(voice);
+
+      if (index !== -1) {
+        voices.playing.splice(index, 1);
+      }
+
+      gain.disconnect();
     });
-    voices.playing++;
+    voices.playing.push(voice);
     voices.lastStarted = now;
     this.#voices.set(id, voices);
     source.start();
+  }
+
+  /**
+   * Stops every copy of a sound playing, fading each out quickly so it doesn't click.
+   *
+   * @param id The sound
+   */
+  stop(id: TSoundId): void {
+    const voices = this.#voices.get(id);
+
+    if (!isDefined(this.#graph) || !isDefined(voices)) {
+      return;
+    }
+
+    for (const voice of voices.playing.splice(0)) {
+      cut(voice, this.#graph.context.currentTime);
+    }
   }
 
   /**
@@ -198,8 +254,24 @@ export class Mixer {
 
       return node;
     };
-    const effects = gain(context.destination, 1);
+    const compressor = new DynamicsCompressorNode(context, COMPRESSOR);
+    const effects = gain(compressor, 1);
     const music = gain(context.destination, 1);
+    // The street's echo comes back into the effects, so their volume governs it too.
+    const echo = new ConvolverNode(context, { buffer: this.#echo(context) });
+    const sound = (id: TSoundId): GainNode => {
+      const { volume, echo: send = 0 } = SOUNDS[id];
+      const node = gain(effects, volume);
+
+      if (send > 0) {
+        node.connect(gain(echo, send));
+      }
+
+      return node;
+    };
+
+    compressor.connect(context.destination);
+    echo.connect(gain(effects, SETTINGS.audio.echoReturn));
     const track = (mood: TMood): TTrack => {
       const file = MUSIC[mood];
       const node = gain(music, 0);
@@ -221,7 +293,7 @@ export class Mixer {
       context,
       effects,
       music,
-      sounds: new Map((Object.keys(SOUNDS) as TSoundId[]).map(id => [id, gain(effects, SOUNDS[id].volume)])),
+      sounds: new Map((Object.keys(SOUNDS) as TSoundId[]).map(id => [id, sound(id)])),
       tracks: { calm: track("calm"), tense: track("tense") },
     };
     this.setVolumes(this.#musicVolume, this.#effectsVolume);
@@ -232,6 +304,47 @@ export class Mixer {
     for (const file of new Set(Object.values(SOUNDS).flatMap(sound => sound.files))) {
       void this.#load(context, file);
     }
+  }
+
+  /**
+   * Builds the street's echo, in stereo: each side's noise differs, so the tail feels wide.
+   *
+   * @param context The audio context
+   * @returns The impulse response
+   */
+  #echo(context: AudioContext): AudioBuffer {
+    const buffer = context.createBuffer(2, Math.round(SETTINGS.audio.echo.seconds * context.sampleRate), context.sampleRate);
+
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+      buffer.copyToChannel(impulseResponse(SETTINGS.audio.echo, context.sampleRate, this.#random), channel);
+    }
+
+    return buffer;
+  }
+
+  /**
+   * Hits a low thump under a heavy sound: a sine that drops in pitch and dies fast, felt more
+   * than heard.
+   *
+   * @param graph The audio graph
+   * @param strength How hard, from 0 to 1
+   * @param now The time now, in seconds
+   */
+  #thump(graph: TGraph, strength: number, now: number): void {
+    const { from, to, seconds } = SETTINGS.audio.thump;
+    const oscillator = new OscillatorNode(graph.context, { frequency: from });
+    const gain = new GainNode(graph.context, { gain: 0 });
+
+    // Ramps need a starting point to ramp from, or some browsers jump straight to the end.
+    oscillator.frequency.setValueAtTime(from, now);
+    oscillator.frequency.exponentialRampToValueAtTime(to, now + seconds);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(strength, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+    oscillator.connect(gain).connect(graph.effects);
+    oscillator.addEventListener("ended", () => gain.disconnect());
+    oscillator.start(now);
+    oscillator.stop(now + seconds);
   }
 
   /**

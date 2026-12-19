@@ -25,6 +25,7 @@ export type TSoundId
     | "zombieDeath"
     | "zombieGroan"
     | "playerHurt"
+    | "playerVoice"
     | "explosion"
     | "coin"
     | "ammo"
@@ -49,6 +50,10 @@ export interface TSound extends TVoiceRules {
   readonly pitchSpread: number;
   /** How fast it plays, as a share of normal: lower sounds deeper */
   readonly rate?: number;
+  /** How much of it echoes off the street, from 0 to 1 */
+  readonly echo?: number;
+  /** How hard a low thump hits under it, from 0 to 1, for weight */
+  readonly thump?: number;
 }
 
 /**
@@ -77,10 +82,11 @@ function numbered(name: string, count: number): readonly string[] {
  * Every sound effect. A sound without files stays silent.
  */
 export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
-  pistol: sound({ volume: 0.55, maxVoices: 4, minGap: 0.03, pitchSpread: 0.05 }, numbered("guns/pistol", 4)),
-  smg: sound({ volume: 0.45, maxVoices: 6, minGap: 0.02, pitchSpread: 0.06 }, numbered("guns/smg", 3)),
-  shotgun: sound({ volume: 0.75, maxVoices: 3, minGap: 0.05, pitchSpread: 0.04 }, numbered("guns/shotgun", 4)),
-  rifle: sound({ volume: 0.65, maxVoices: 4, minGap: 0.03, pitchSpread: 0.04 }, numbered("guns/rifle", 7)),
+  // Every shot sounds: past the most copies, a new one cuts the oldest's tail short.
+  pistol: sound({ volume: 0.65, maxVoices: 4, minGap: 0.03, steal: true, pitchSpread: 0.05, echo: 0.35, thump: 0.3 }, numbered("guns/pistol", 4)),
+  smg: sound({ volume: 0.6, maxVoices: 6, minGap: 0.02, steal: true, pitchSpread: 0.06, echo: 0.25, thump: 0.18 }, numbered("guns/smg", 3)),
+  shotgun: sound({ volume: 0.85, maxVoices: 3, minGap: 0.05, steal: true, pitchSpread: 0.04, echo: 0.45, thump: 0.6 }, numbered("guns/shotgun", 4)),
+  rifle: sound({ volume: 0.9, maxVoices: 4, minGap: 0.03, steal: true, pitchSpread: 0.04, echo: 0.35, thump: 0.35 }, numbered("guns/rifle", 7)),
   dryFire: sound({ volume: 0.5, maxVoices: 1, minGap: 0.15, pitchSpread: 0 }, numbered("weapons/dry", 6)),
   reloadPistol: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-pistol", 1)),
   reloadSmg: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-smg", 2)),
@@ -97,7 +103,9 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   zombieDeath: sound({ volume: 0.55, maxVoices: 4, minGap: 0.08, pitchSpread: 0.1 }, numbered("zombies/death", 4)),
   zombieGroan: sound({ volume: 0.3, maxVoices: 3, minGap: 0.6, pitchSpread: 0.15 }, numbered("zombies/groan", 6)),
   playerHurt: sound({ volume: 0.7, maxVoices: 1, minGap: 0.25, pitchSpread: 0.05 }, numbered("player/hurt", 3)),
-  explosion: sound({ volume: 0.9, maxVoices: 3, minGap: 0.05, pitchSpread: 0.05 }, numbered("world/explosion", 3)),
+  // A grunt as the blow lands, but not for every hit in a swarm.
+  playerVoice: sound({ volume: 0.6, maxVoices: 1, minGap: 0.45, pitchSpread: 0.04 }, numbered("player/voice", 6)),
+  explosion: sound({ volume: 0.9, maxVoices: 3, minGap: 0.05, pitchSpread: 0.05, echo: 0.6, thump: 0.9 }, numbered("world/explosion", 3)),
   coin: sound({ volume: 0.4, maxVoices: 3, minGap: 0.04, pitchSpread: 0.1 }, numbered("pickups/coin", 2)),
   ammo: sound({ volume: 0.5, maxVoices: 2, minGap: 0.05, pitchSpread: 0 }, numbered("pickups/ammo", 2)),
   powerUp: sound({ volume: 0.8, maxVoices: 1, minGap: 0.2, pitchSpread: 0 }, numbered("pickups/power-up", 1)),

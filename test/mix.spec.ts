@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { crossfade, falloff, loudness, musicMood, SILENT, strides, voiceAllowed } from "../src/core/mix";
+import { crossfade, falloff, impulseResponse, loudness, musicMood, SILENT, strides, voiceStart } from "../src/core/mix";
 
 
 
@@ -34,13 +34,19 @@ describe("voices", () => {
   const rules = { maxVoices: 2, minGap: 0.05 };
 
   it("lets a sound play while it has voices and enough time has passed", () => {
-    expect(voiceAllowed(0, -Infinity, 0, rules)).toBe(true);
-    expect(voiceAllowed(1, 1, 1.1, rules)).toBe(true);
+    expect(voiceStart(0, -Infinity, 0, rules)).toBe("play");
+    expect(voiceStart(1, 1, 1.1, rules)).toBe("play");
   });
 
   it("refuses too many copies or starts too close together", () => {
-    expect(voiceAllowed(2, 0, 5, rules)).toBe(false);
-    expect(voiceAllowed(0, 1, 1.01, rules)).toBe(false);
+    expect(voiceStart(2, 0, 5, rules)).toBe("skip");
+    expect(voiceStart(0, 1, 1.01, rules)).toBe("skip");
+  });
+
+  it("cuts the oldest copy short for a sound that must never drop, but still keeps starts apart", () => {
+    expect(voiceStart(2, 0, 5, { ...rules, steal: true })).toBe("steal");
+    expect(voiceStart(1, 0, 5, { ...rules, steal: true })).toBe("play");
+    expect(voiceStart(2, 1, 1.01, { ...rules, steal: true })).toBe("skip");
   });
 });
 
@@ -55,5 +61,25 @@ describe("footsteps", () => {
     expect(falloff(0, 200)).toBe(1);
     expect(falloff(100, 200)).toBe(0.25);
     expect(falloff(300, 200)).toBe(0);
+  });
+});
+
+describe("echo", () => {
+  const echo = { seconds: 1, decay: 4, reflections: [{ at: 0.05, gain: 0.5 }] };
+  const random = (): number => 0.9;
+  const samples = impulseResponse(echo, 1000, random);
+
+  it("lasts as long as the space echoes", () => {
+    expect(samples.length).toBe(1000);
+  });
+
+  it("brings the first echo back off a wall", () => {
+    expect(samples[50]).toBeGreaterThan(0.5);
+  });
+
+  it("fades its tail away", () => {
+    const loudness = (from: number, to: number): number => samples.slice(from, to).reduce((sum, sample) => sum + Math.abs(sample), 0);
+
+    expect(loudness(800, 1000)).toBeLessThan(loudness(100, 300));
   });
 });

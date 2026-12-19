@@ -198,6 +198,11 @@ export const SETTINGS = {
     zombieStride: 30,
     /** How far away the player hears zombies' footsteps and landing casings */
     hearing: 240,
+    /** The street's echo: a short tail with slaps off the walls around, and how loud it comes back */
+    echo: { seconds: 1.3, decay: 4.2, reflections: [{ at: 0.045, gain: 0.35 }, { at: 0.083, gain: 0.22 }, { at: 0.131, gain: 0.12 }] },
+    echoReturn: 0.5,
+    /** The low thump under heavy sounds: the pitch it drops from and to, in hertz, and its length */
+    thump: { from: 120, to: 42, seconds: 0.18 },
   },
   aimAssist: {
     /** The widest correction, in radians, for touch aiming at full strength */

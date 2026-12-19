@@ -61,19 +61,34 @@ export interface TVoiceRules {
   readonly maxVoices: number;
   /** The fewest seconds between two starts */
   readonly minGap: number;
+  /** Whether a copy past the most cuts the oldest one short instead of staying silent, for sounds that must never drop, such as gunshots */
+  readonly steal?: boolean;
 }
 
 /**
- * Checks whether a sound may start another copy.
+ * How a sound starts another copy: as well as those playing, in place of the oldest, or not at all.
+ */
+export type TVoiceStart = "play" | "steal" | "skip";
+
+/**
+ * Decides whether and how a sound starts another copy.
  *
  * @param playing How many copies are playing
  * @param lastStarted When the last copy started, in seconds
  * @param now The time now, in seconds
  * @param rules The sound's limits
- * @returns Whether it may play
+ * @returns How it starts
  */
-export function voiceAllowed(playing: number, lastStarted: number, now: number, rules: TVoiceRules): boolean {
-  return playing < rules.maxVoices && now - lastStarted >= rules.minGap;
+export function voiceStart(playing: number, lastStarted: number, now: number, rules: TVoiceRules): TVoiceStart {
+  if (now - lastStarted < rules.minGap) {
+    return "skip";
+  }
+
+  if (playing < rules.maxVoices) {
+    return "play";
+  }
+
+  return rules.steal === true ? "steal" : "skip";
 }
 
 /**
@@ -103,4 +118,49 @@ export function falloff(distance: number, range: number): number {
   const near = Math.max(0, 1 - distance / range);
 
   return near * near;
+}
+
+/**
+ * How a space echoes: its tail's length and fade, and the first echoes off nearby walls.
+ */
+export interface TEcho {
+  /** How long the tail lasts, in seconds */
+  readonly seconds: number;
+  /** How fast the tail fades: higher is a smaller, drier space */
+  readonly decay: number;
+  /** When the first echoes off walls come back, in seconds, and how loud */
+  readonly reflections: readonly { readonly at: number; readonly gain: number }[];
+}
+
+/**
+ * Builds one channel of a space's impulse response: a few early echoes off walls, then a tail of
+ * noise that fades and darkens as it goes, as high sounds die first.
+ *
+ * @param echo How the space echoes
+ * @param rate Samples per second
+ * @param random Noise from 0 up to 1
+ * @returns The samples
+ */
+export function impulseResponse(echo: TEcho, rate: number, random: () => number): Float32Array<ArrayBuffer> {
+  const samples = new Float32Array(Math.max(1, Math.round(echo.seconds * rate)));
+  let smoothed = 0;
+
+  for (let index = 0; index < samples.length; index++) {
+    const time = index / rate;
+    // Smoothing grows with time, so the tail loses its highs as it fades.
+    const smoothing = Math.min(0.92, time * 1.6);
+
+    smoothed = smoothed * smoothing + (random() * 2 - 1) * (1 - smoothing);
+    samples[index] = smoothed * Math.exp(-echo.decay * time);
+  }
+
+  for (const { at, gain } of echo.reflections) {
+    const index = Math.round(at * rate);
+
+    if (index < samples.length) {
+      samples[index] = (samples[index] ?? 0) + gain;
+    }
+  }
+
+  return samples;
 }

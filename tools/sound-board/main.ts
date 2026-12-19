@@ -77,6 +77,7 @@ const SLOTS: readonly TSlot[] = [
   { id: "casing", label: "Casing landing", purpose: "A spent casing hitting the street.", pool: "casings", volume: 0.4 },
   { id: "boardTear", label: "Board torn off", purpose: "A zombie ripping a board off a window.", pool: "wood" },
   { id: "doorOpen", label: "Door opening", purpose: "A barricade bought open and thrown aside.", pool: "wood" },
+  { id: "playerVoice", label: "Your hurt voice", purpose: "A grunt when a zombie hurts you, at most about twice a second. Pick several so repeats vary.", pool: "voices", current: "playerVoice" },
 ];
 
 /**
