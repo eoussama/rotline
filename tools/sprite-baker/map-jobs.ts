@@ -1,3 +1,18 @@
+import type { TPerkId } from "../../src/content/perks";
+import type { TPowerUpId } from "../../src/content/power-ups";
+import type { TEmblem, TPerkEmblem, TPieceBuilder } from "./set-pieces";
+
+import { SPIN_FRAMES } from "../../src/art/spin";
+import { PERKS } from "../../src/content/perks";
+import { POWER_UP_IDS, POWER_UPS } from "../../src/content/power-ups";
+import { MAX_BOARDS } from "../../src/core/level";
+
+import { WEAPON_MESHES } from "./jobs";
+
+import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, perkPiece, rackPiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
+
+
+
 /**
  * Where the kit's environment and vehicle models are served from in development.
  */
@@ -72,7 +87,10 @@ export const GROUND_PIECES: readonly TGroundPiece[] = [
 export interface TPropJob {
   /** The image's name, such as `container-green-1` */
   readonly name: string;
+  /** The kit model's URL, or empty for a set piece built from shapes */
   readonly model: string;
+  /** Builds a set piece instead of loading a model */
+  readonly build?: TPieceBuilder;
   readonly turns: number;
   /** Whether it blocks movement where it stands */
   readonly solid: boolean;
@@ -86,6 +104,50 @@ export interface TPropJob {
  * How a prop behaves on the map.
  */
 type TPropKind = "solid" | "low" | "loose" | "flat";
+
+/**
+ * Lists a set piece, built from shapes rather than loaded, and placed by the game itself.
+ *
+ * @param name Its name
+ * @param build Builds it
+ * @param flat Whether it has no shadow of its own, such as a pickup the game shadows itself
+ * @returns The prop job
+ */
+function setPiece(name: string, build: TPieceBuilder, flat = false): TPropJob {
+  return { name, model: "", build, turns: 0, solid: false, flat, low: false };
+}
+
+/**
+ * The angles spinning pickups are baked at: a half turn in 8 frames, since a disc looks the same
+ * from behind.
+ */
+const SPIN = Array.from({ length: SPIN_FRAMES }, (_, frame) => (frame * Math.PI) / SPIN_FRAMES);
+
+/**
+ * Each power-up token's emblem.
+ */
+const TOKEN_EMBLEMS: Readonly<Record<TPowerUpId, TEmblem>> = {
+  doublePoints: "double",
+  instakill: "skull",
+  maxAmmo: "ammo",
+  nuke: "nuke",
+};
+
+/**
+ * Every count of boards a window can hold, from none up.
+ */
+const BOARD_COUNTS = Array.from({ length: MAX_BOARDS + 1 }, (_, boards) => boards);
+
+/**
+ * Each perk machine's emblem.
+ */
+const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
+  quickHands: "stopwatch",
+  toughSkin: "heart",
+  fleetFoot: "chevrons",
+  packMule: "pack",
+  heavyHitter: "burst",
+};
 
 /**
  * Lists a prop in the given turns.
@@ -133,7 +195,23 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...prop("pallet-broken", `${ENVIRONMENT}/Pallet_Broken.gltf`, "flat"),
   ...prop("blood-1", `${ENVIRONMENT}/Blood_2.gltf`, "flat"),
   ...prop("blood-2", `${ENVIRONMENT}/Blood_3.gltf`, "flat"),
-  // Perk machines and the mystery box.
-  ...prop("chest", `${ENVIRONMENT}/Chest.gltf`, "solid"),
+  // The mystery box.
   ...prop("chest-special", `${ENVIRONMENT}/Chest_Special.gltf`, "solid"),
+  // Set pieces the game places itself: windows with every count of boards, both ways, weapon
+  // stands for each station, and the upgrade bench.
+  ...BOARD_COUNTS.map(boards => setPiece(`window-across-${boards}`, windowPiece(2, 1, boards))),
+  ...BOARD_COUNTS.map(boards => setPiece(`window-along-${boards}`, alongWindowPiece(3, 2, boards))),
+  // A stand for every weapon, so a map can put a station for any of them.
+  ...Object.entries(WEAPON_MESHES).map(([id, mesh]) => setPiece(`rack-${id}`, rackPiece(mesh, 1.15))),
+  setPiece("bench", benchPiece()),
+  // Pickups: a coin and power-up tokens spun through half a turn, and an ammo crate.
+  ...SPIN.map((angle, frame) => setPiece(`coin-${frame}`, coinPiece(angle), true)),
+  ...POWER_UP_IDS.flatMap(id => SPIN.map((angle, frame) => setPiece(`token-${id}-${frame}`, tokenPiece(POWER_UPS[id].color, TOKEN_EMBLEMS[id], angle), true))),
+  setPiece("ammo-box", ammoPiece(), true),
+  // Striped barriers at a slant, for doors running down the screen, where one seen edge-on is a thin rail.
+  setPiece("barrier-slant-0", turnedPiece(`${ENVIRONMENT}/TrafficBarrier_1.gltf`, Math.PI / 4)),
+  setPiece("barrier-slant-1", turnedPiece(`${ENVIRONMENT}/TrafficBarrier_1.gltf`, -Math.PI / 4)),
+  setPiece("terminal", terminalPiece()),
+  // A perk machine for each perk, in its color with its emblem.
+  ...Object.values(PERKS).map(({ id, color }) => setPiece(`perk-${id}`, perkPiece(color, PERK_EMBLEMS[id]))),
 ];

@@ -2,7 +2,8 @@ import type { TNullable } from "@eoussama/core";
 import type { Material, Object3D } from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
-import type { TBakeJob, TIconJob } from "./jobs";
+import type { TBakeJob, TIconJob, TPortraitJob } from "./jobs";
+import type { TPieceBuilder } from "./set-pieces";
 
 import type { TPixelBox } from "./trim";
 import { invariant, isDefined } from "@eoussama/core";
@@ -26,7 +27,7 @@ import {
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
-import { BAKE_JOBS, CAMERA_ELEVATION, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAIT } from "./jobs";
+import { BAKE_JOBS, CAMERA_ELEVATION, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { outline } from "./outline";
 import { SPRITE_BAKER_ROUTE } from "./route";
@@ -173,7 +174,7 @@ function namedAncestor(object: Object3D, names: readonly string[]): TNullable<st
  * @param root The model
  * @param job The job
  */
-function selectMeshes(root: Object3D, job: TBakeJob): void {
+function selectMeshes(root: Object3D, job: Pick<TBakeJob, "meshes" | "occluders">): void {
   if (!isDefined(job.meshes)) {
     return;
   }
@@ -418,52 +419,56 @@ async function bakeIcon(job: TIconJob): Promise<void> {
 }
 
 /**
- * Bakes the close-up still the app icon is made from.
+ * Bakes a close-up still of a character.
  *
+ * @param job The portrait
  * @returns When the portrait is saved
  */
-async function bakePortrait(): Promise<void> {
-  const gltf = await loader.loadAsync(PORTRAIT.model);
+async function bakePortrait(job: TPortraitJob): Promise<void> {
+  const gltf = await loader.loadAsync(job.model);
   const scene = createScene();
   const mixer = new AnimationMixer(gltf.scene);
-  const half = PORTRAIT.viewSize / 2;
+  const half = job.viewSize / 2;
   const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
-  const elevation = (PORTRAIT.elevation * Math.PI) / 180;
+  const elevation = (job.elevation * Math.PI) / 180;
   const pivot = new Group();
 
-  normalize(gltf, PORTRAIT.height);
+  normalize(gltf, job.height);
+  selectMeshes(gltf.scene, job);
   pivot.add(gltf.scene);
-  pivot.rotation.y = Math.atan2(Math.cos(PORTRAIT.angle), Math.sin(PORTRAIT.angle));
+  pivot.rotation.y = Math.atan2(Math.cos(job.angle), Math.sin(job.angle));
   scene.add(pivot);
-  camera.position.set(0, PORTRAIT.focusHeight + Math.sin(elevation) * 20, Math.cos(elevation) * 20);
-  camera.lookAt(0, PORTRAIT.focusHeight, 0);
+  const side = job.focusSide ?? 0;
+
+  camera.position.set(side, job.focusHeight + Math.sin(elevation) * 20, Math.cos(elevation) * 20);
+  camera.lookAt(side, job.focusHeight, 0);
   camera.updateMatrixWorld();
 
-  const clip = gltf.animations.find(candidate => PORTRAIT.clip.test(candidate.name));
+  const clip = gltf.animations.find(candidate => job.clip.test(candidate.name));
 
-  invariant(clip, `${PORTRAIT.name}: no clip matches ${PORTRAIT.clip}`);
+  invariant(clip, `${job.name}: no clip matches ${job.clip}`);
   mixer.clipAction(clip).play();
-  mixer.setTime(clip.duration * PORTRAIT.progress);
+  mixer.setTime(clip.duration * job.progress);
 
-  renderer.setSize(PORTRAIT.size, PORTRAIT.size);
+  renderer.setSize(job.size, job.size);
   renderer.render(scene, camera);
 
   const image = document.createElement("canvas");
 
-  image.width = PORTRAIT.size;
-  image.height = PORTRAIT.size;
+  image.width = job.size;
+  image.height = job.size;
 
   const context = image.getContext("2d", { willReadFrequently: true });
 
   invariant(context, "Could not create the portrait canvas");
   context.drawImage(renderer.domElement, 0, 0);
 
-  const pixels = context.getImageData(0, 0, PORTRAIT.size, PORTRAIT.size);
+  const pixels = context.getImageData(0, 0, job.size, job.size);
 
-  outline(pixels.data, PORTRAIT.size, PORTRAIT.size, PORTRAIT.outline.thickness, PORTRAIT.outline.color);
+  outline(pixels.data, job.size, job.size, job.outline.thickness, job.outline.color);
   context.putImageData(pixels, 0, 0);
 
-  await save(PORTRAIT.name, image, [{ path: `${PORTRAIT.name}.png`, content: image.toDataURL("image/png") }]);
+  await save(job.name, image, [{ path: `${job.name}.png`, content: image.toDataURL("image/png") }]);
 }
 
 /**
@@ -507,6 +512,26 @@ async function placeModel(url: string, turns: number): Promise<{ holder: Group; 
   });
   holder.add(gltf.scene);
   // Seen from above with screen y running toward the camera, a negative turn about y is clockwise.
+  holder.rotation.y = (-turns * Math.PI) / 2;
+
+  return { holder, size: box.getSize(new Vector3()) };
+}
+
+/**
+ * Builds a set piece and stands it on the ground at the origin, centered, turned by quarter turns.
+ *
+ * @param build Builds the piece
+ * @param turns Quarter turns about the vertical axis
+ * @returns The turned piece and its size before turning
+ */
+async function placeBuilt(build: TPieceBuilder, turns: number): Promise<{ holder: Group; size: Vector3 }> {
+  const piece = await build(async (url: string) => (await loader.loadAsync(url)).scene);
+  const box = new Box3().setFromObject(piece);
+  const center = box.getCenter(new Vector3());
+  const holder = new Group();
+
+  piece.position.set(-center.x, -box.min.y, -center.z);
+  holder.add(piece);
   holder.rotation.y = (-turns * Math.PI) / 2;
 
   return { holder, size: box.getSize(new Vector3()) };
@@ -722,7 +747,7 @@ async function bakeProps(): Promise<void> {
   for (const [id, job] of PROP_JOBS.entries()) {
     const scene = createScene(true, extent);
     const ground = scene.getObjectByName(SHADOW_GROUND);
-    const { holder, size } = await placeModel(job.model, job.turns);
+    const { holder, size } = job.build ? await placeBuilt(job.build, job.turns) : await placeModel(job.model, job.turns);
     const half = Math.max(size.x, size.y, size.z) * 0.75 + 0.5;
     const pixels = Math.ceil(half * 2 * MAP_PIXELS_PER_UNIT);
     const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
@@ -850,7 +875,10 @@ function run(action: () => Promise<void>): () => void {
 
 document.getElementById("inspect")?.addEventListener("click", run(inspect));
 document.getElementById("portrait")?.addEventListener("click", run(async () => {
-  await bakePortrait();
+  for (const job of PORTRAITS) {
+    await bakePortrait(job);
+  }
+
   write("Done.");
 }));
 document.getElementById("map-art")?.addEventListener("click", run(async () => {

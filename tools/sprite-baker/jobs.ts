@@ -1,5 +1,6 @@
 import type { TAnimationSpec } from "../../src/art/sheet";
 import type { TGunId, TMeleeId } from "../../src/content/weapons";
+import type { TRgba } from "./outline";
 
 
 
@@ -69,7 +70,8 @@ export const OUTLINE = { thickness: 1.6, color: { r: 26, g: 20, b: 16, a: 235 } 
  * Where the Quaternius kit is served from in development.
  */
 const CHARACTERS = "/art-sources/quaternius-zombie-kit/Characters/glTF";
-const WEAPONS = "/art-sources/quaternius-zombie-kit/Weapons/glTF";
+
+export const WEAPONS = "/art-sources/quaternius-zombie-kit/Weapons/glTF";
 
 /**
  * The survivor model that carries every kit weapon on its hand; the baker shows one at a time.
@@ -231,24 +233,64 @@ export const ICON_JOBS: readonly TIconJob[] = (Object.entries(WEAPON_MESHES) as 
   .map(([weapon, mesh]) => ({ name: `icon-${weapon}`, model: `${WEAPONS}/${mesh}.gltf`, size: 96 }));
 
 /**
- * A close-up still for the app icon: the basic zombie, head and shoulders, turned slightly toward
- * the viewer. Saved as `assets/baked/icon-portrait.png`, the source the icon files are made from.
+ * A close-up still of a character's head and shoulders, turned slightly toward the viewer.
  */
-export const PORTRAIT = {
-  name: "icon-portrait",
-  model: `${CHARACTERS}/Zombie_Basic.gltf`,
-  height: 1.8,
+export interface TPortraitJob {
+  /** The file name, saved in `assets/baked` */
+  readonly name: string;
+  readonly model: string;
+  /** How tall the character stands, in world units */
+  readonly height: number;
+  /** The meshes to show, when the model carries more than the character */
+  readonly meshes?: readonly string[];
   /** How much of the world the image shows, top to bottom */
-  viewSize: 1.25,
+  readonly viewSize: number;
   /** The height the camera centers on: the head */
-  focusHeight: 1.38,
-  /** A lower angle than the game camera, to see the face */
-  elevation: 18,
-  size: 512,
-  clip: /^Idle$/,
+  readonly focusHeight: number;
+  /** How far right of the model's middle the camera centers, so a turned head sits in the middle */
+  readonly focusSide?: number;
+  /** A lower angle than the game camera, to see the face, in degrees */
+  readonly elevation: number;
+  readonly size: number;
+  readonly clip: RegExp;
   /** The point in the clip to freeze, from 0 to 1 */
-  progress: 0.35,
-  /** Screen-space facing, in radians: slightly to the right of facing the viewer */
-  angle: Math.PI * 0.38,
-  outline: { thickness: 7, color: { r: 26, g: 20, b: 16, a: 255 } },
-} as const;
+  readonly progress: number;
+  /** Screen-space facing, in radians */
+  readonly angle: number;
+  readonly outline: { readonly thickness: number; readonly color: TRgba };
+}
+
+/**
+ * The close-ups: the basic zombie for the app icon (`icon-portrait.png`, the source the icon files
+ * are made from), and the survivor for the HUD.
+ */
+export const PORTRAITS: readonly TPortraitJob[] = [
+  {
+    name: "icon-portrait",
+    model: `${CHARACTERS}/Zombie_Basic.gltf`,
+    height: 1.8,
+    viewSize: 1.25,
+    focusHeight: 1.38,
+    elevation: 18,
+    size: 512,
+    clip: /^Idle$/,
+    progress: 0.35,
+    angle: Math.PI * 0.38,
+    outline: { thickness: 7, color: { r: 26, g: 20, b: 16, a: 255 } },
+  },
+  {
+    name: "portrait-survivor",
+    model: SURVIVOR_MODEL,
+    height: 1.8,
+    meshes: [SURVIVOR_BODY],
+    viewSize: 0.85,
+    focusHeight: 1.42,
+    focusSide: -0.15,
+    elevation: 14,
+    size: 128,
+    clip: /^Idle$/,
+    progress: 0.35,
+    angle: Math.PI * 0.4,
+    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
+  },
+];

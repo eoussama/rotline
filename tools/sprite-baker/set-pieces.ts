@@ -1,0 +1,777 @@
+import type { Object3D } from "three";
+
+import { Box3, BoxGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, Vector3 } from "three";
+
+import { paintCanvas } from "../../src/art/canvas";
+
+import { WEAPONS } from "./jobs";
+import { STREET_TILES } from "./map-jobs";
+
+
+
+/**
+ * Builds a set piece: a prop made of simple shapes in the kit's flat-shaded style, sometimes with
+ * a kit model on it.
+ */
+export type TPieceBuilder = (load: (url: string) => Promise<Object3D>) => Promise<Group>;
+
+/**
+ * Kit units per map tile: a street piece is 8 units across and covers 6 tiles. Read when a piece
+ * is built, since the job list that imports these builders defines the tile count.
+ *
+ * @returns The units per tile
+ */
+function tile(): number {
+  return 8 / STREET_TILES;
+}
+
+
+/**
+ * The set pieces' colors.
+ */
+const COLORS = {
+  concrete: "#76716a",
+  concreteDark: "#55514b",
+  post: "#4c4842",
+  plank: "#8d6640",
+  plankLight: "#a47a4d",
+  nail: "#cfc8bf",
+  board: "#3c4738",
+  frame: "#6b6f63",
+  leg: "#3a3a3a",
+  lamp: "#ffd25a",
+  wood: "#8a6340",
+  woodDark: "#6a4a2c",
+  steel: "#8f969c",
+  toolbox: "#b8322a",
+  plywood: "#a98b62",
+  plywoodDark: "#8c7150",
+  awning: "#7d8387",
+  sandbag: "#a8996e",
+  cabinet: "#6b7378",
+  cabinetDark: "#50575c",
+  cabinetDoor: "#7b8489",
+} as const;
+
+/**
+ * A box, placed by its center.
+ *
+ * @param size Its width, height and depth
+ * @param color Its color, or a texture for its faces
+ * @param at Its center
+ * @param turn Its tilt about the view axis, in radians
+ * @returns The box
+ */
+function box(size: readonly [number, number, number], color: string | CanvasTexture, at: readonly [number, number, number], turn = 0): Mesh {
+  const material = typeof color === "string"
+    ? new MeshStandardMaterial({ color, roughness: 0.85, flatShading: true })
+    : new MeshStandardMaterial({ map: color, roughness: 0.85 });
+  const mesh = new Mesh(new BoxGeometry(...size), material);
+
+  mesh.position.set(...at);
+  mesh.rotation.z = turn;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  return mesh;
+}
+
+/**
+ * Paints a texture on a canvas, in the kit's color space.
+ *
+ * @param width Its width, in pixels
+ * @param height Its height, in pixels
+ * @param paint Paints it
+ * @returns The texture
+ */
+function paintedTexture(width: number, height: number, paint: (context: CanvasRenderingContext2D) => void): CanvasTexture {
+  const texture = new CanvasTexture(paintCanvas(width, height, paint));
+
+  texture.colorSpace = SRGBColorSpace;
+
+  return texture;
+}
+
+/**
+ * Paints hazard stripes, for a sill's or a stand's front.
+ *
+ * @returns The texture
+ */
+function hazard(): CanvasTexture {
+  return paintedTexture(128, 16, (context) => {
+    context.fillStyle = "#1e1c1a";
+    context.fillRect(0, 0, 128, 16);
+    context.fillStyle = "#e8b923";
+
+    for (let stripe = -16; stripe < 128; stripe += 16) {
+      context.beginPath();
+      context.moveTo(stripe, 16);
+      context.lineTo(stripe + 8, 16);
+      context.lineTo(stripe + 16, 0);
+      context.lineTo(stripe + 8, 0);
+      context.fill();
+    }
+  });
+}
+
+/**
+ * Loads a kit weapon, sized so its longest side spans a length, lying along x and facing the
+ * camera, with its middle at the origin.
+ *
+ * @param load Loads a model
+ * @param mesh The weapon's model name
+ * @param length The length to fit
+ * @returns The weapon
+ */
+async function weapon(load: (url: string) => Promise<Object3D>, mesh: string, length: number): Promise<Object3D> {
+  const model = await load(`${WEAPONS}/${mesh}.gltf`);
+  const holder = new Group();
+  let size = new Box3().setFromObject(model).getSize(new Vector3());
+
+  // Turn it so its length runs left to right.
+  if (size.z > size.x) {
+    model.rotation.y = Math.PI / 2;
+  }
+
+  holder.add(model);
+  size = new Box3().setFromObject(holder).getSize(new Vector3());
+  holder.scale.setScalar(length / Math.max(size.x, size.y, size.z));
+
+  const center = new Box3().setFromObject(holder).getCenter(new Vector3());
+
+  model.position.sub(center.divideScalar(holder.scale.x));
+  holder.traverse((part) => {
+    part.castShadow = true;
+  });
+
+  return holder;
+}
+
+/**
+ * A kit model turned by any angle, for props that read better at a slant than at quarter turns.
+ *
+ * @param url The model's URL
+ * @param angle The turn about the vertical axis, in radians
+ * @returns The builder
+ */
+export function turnedPiece(url: string, angle: number): TPieceBuilder {
+  return async (load) => {
+    const piece = new Group();
+    const model = await load(url);
+
+    model.rotation.y = angle;
+    model.traverse((part) => {
+      part.castShadow = true;
+    });
+    piece.add(model);
+
+    return piece;
+  };
+}
+
+/**
+ * A boarded window: a low concrete sill with hazard stripes along the gap, a post at each end,
+ * and planks nailed across, each at its own slant.
+ *
+ * @param lengthTiles How long the gap is, in tiles, running left to right
+ * @param depthTiles How thick the wall is, in tiles
+ * @param boards How many planks are nailed on
+ * @returns The builder
+ */
+export function windowPiece(lengthTiles: number, depthTiles: number, boards: number): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const length = lengthTiles * tile();
+    const depth = depthTiles * tile();
+    const front = depth * 0.26;
+    const tilts = [0.06, -0.08, 0.035, -0.055, 0.09];
+
+    group.add(box([length, 0.3, depth * 0.52], COLORS.concrete, [0, 0.15, 0]));
+    group.add(box([length * 0.98, 0.16, 0.02], hazard(), [0, 0.15, front + 0.011]));
+    group.add(box([0.2, 1.3, depth * 0.56], COLORS.post, [-length / 2 + 0.1, 0.65, 0]));
+    group.add(box([0.2, 1.3, depth * 0.56], COLORS.post, [length / 2 - 0.1, 0.65, 0]));
+
+    for (let board = 0; board < boards; board++) {
+      const y = 0.48 + board * 0.17;
+      const z = front + 0.06 + (board % 2) * 0.03;
+      const tilt = tilts[board % tilts.length] ?? 0;
+
+      group.add(box([length * 0.97, 0.15, 0.08], board % 2 === 0 ? COLORS.plank : COLORS.plankLight, [0, y, z], tilt));
+
+      for (const side of [-1, 1]) {
+        group.add(box([0.05, 0.05, 0.02], COLORS.nail, [side * (length / 2 - 0.12), y + side * tilt * (length / 2 - 0.12), z + 0.05]));
+      }
+    }
+
+    return group;
+  };
+}
+
+/**
+ * A boarded window in a wall running toward the camera. Seen from above, boards nailed across such
+ * a gap would show only their edges, so they're laid over it side by side, each a little askew,
+ * between a short post at each end and over a low curb.
+ *
+ * @param lengthTiles How long the gap is, in tiles, running toward the camera
+ * @param depthTiles How thick the wall is, in tiles
+ * @param boards How many planks are nailed on
+ * @returns The builder
+ */
+export function alongWindowPiece(lengthTiles: number, depthTiles: number, boards: number): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const length = lengthTiles * tile();
+    const depth = depthTiles * tile();
+    const yaws = [0.07, -0.05, 0.1, -0.08, 0.04];
+
+    group.add(box([depth * 0.4, 0.2, length], COLORS.concrete, [0, 0.1, 0]));
+    group.add(box([depth * 0.4, 0.2, 0.02], hazard(), [0, 0.1, length / 2 + 0.011]));
+
+    for (const side of [-1, 1]) {
+      group.add(box([depth * 0.45, 0.75, 0.22], COLORS.post, [0, 0.375, side * (length / 2 - 0.11)]));
+    }
+
+    for (let board = 0; board < boards; board++) {
+      const plank = box([0.26, 0.08, length * 0.92], board % 2 === 0 ? COLORS.plank : COLORS.plankLight, [(board - (boards - 1) / 2) * 0.22, 0.6 + board * 0.04, 0]);
+
+      plank.rotation.y = yaws[board % yaws.length] ?? 0;
+      group.add(plank);
+
+      for (const side of [-1, 1]) {
+        group.add(box([0.05, 0.02, 0.05], COLORS.nail, [plank.position.x + side * Math.sin(plank.rotation.y) * length * 0.42, plank.position.y + 0.05, side * length * 0.42]));
+      }
+    }
+
+    return group;
+  };
+}
+
+/**
+ * A weapon stand: a framed board on two legs with the weapon mounted on it, hazard stripes under
+ * it and a lamp on top, set in a little booth: a plywood backboard between two posts, a sloped
+ * sheet-metal awning over it and sandbags at its feet, so it reads as a station wherever it stands.
+ *
+ * @param mesh The weapon's model name
+ * @param length How long the weapon is shown
+ * @returns The builder
+ */
+export function rackPiece(mesh: string, length: number): TPieceBuilder {
+  return async (load) => {
+    const group = new Group();
+
+    // The booth: a backboard of plywood sheets between two posts, under a sloped awning.
+    group.add(box([0.86, 1.9, 0.06], COLORS.plywood, [-0.43, 0.95, -0.22]));
+    group.add(box([0.86, 1.9, 0.06], COLORS.plywoodDark, [0.43, 0.95, -0.22]));
+
+    for (const side of [-1, 1]) {
+      group.add(box([0.12, 2.05, 0.12], COLORS.post, [side * 0.9, 1.025, -0.2]));
+    }
+
+    const awning = box([2.05, 0.05, 0.6], COLORS.awning, [0, 2.02, 0.02]);
+
+    awning.rotation.x = 0.28;
+    group.add(awning);
+    group.add(box([2.05, 0.08, 0.06], COLORS.post, [0, 1.95, -0.22]));
+
+    // Sandbags heaped at its feet.
+    for (const [x, y, z] of [[-0.82, 0.09, 0.25], [-0.52, 0.09, 0.3], [0.55, 0.09, 0.3], [0.85, 0.09, 0.25], [-0.67, 0.25, 0.28], [0.7, 0.25, 0.28]] as const) {
+      group.add(box([0.32, 0.17, 0.22], COLORS.sandbag, [x, y, z], (x > 0 ? 1 : -1) * 0.05));
+    }
+
+    for (const side of [-1, 1]) {
+      group.add(box([0.1, 1.25, 0.1], COLORS.leg, [side * 0.56, 0.625, 0]));
+      group.add(box([0.32, 0.06, 0.42], COLORS.leg, [side * 0.56, 0.03, 0]));
+    }
+
+    group.add(box([1.32, 0.82, 0.1], COLORS.board, [0, 1.05, 0.06]));
+
+    for (const [size, at] of [
+      [[1.42, 0.07, 0.14], [0, 1.47, 0.07]],
+      [[1.42, 0.07, 0.14], [0, 0.63, 0.07]],
+      [[0.07, 0.9, 0.14], [-0.69, 1.05, 0.07]],
+      [[0.07, 0.9, 0.14], [0.69, 1.05, 0.07]],
+    ] as const) {
+      group.add(box(size, COLORS.frame, at));
+    }
+
+    group.add(box([1.3, 0.12, 0.02], hazard(), [0, 0.5, 0.06]));
+    group.add(box([0.04, 0.14, 0.04], COLORS.leg, [0, 1.56, 0.07]));
+    group.add(box([0.26, 0.09, 0.14], COLORS.lamp, [0, 1.65, 0.09]));
+
+    const shown = await weapon(load, mesh, length);
+
+    shown.position.set(0, 1.05, 0.2);
+    group.add(shown);
+
+    return group;
+  };
+}
+
+/**
+ * The upgrade bench: a workbench with a vise, a toolbox and a pegboard of tools behind it, and a
+ * pistol lying on it waiting for work.
+ *
+ * @returns The builder
+ */
+export function benchPiece(): TPieceBuilder {
+  return async (load) => {
+    const group = new Group();
+
+    group.add(box([2, 0.1, 0.85], COLORS.wood, [0, 0.78, 0]));
+    group.add(box([1.85, 0.06, 0.65], COLORS.woodDark, [0, 0.25, 0]));
+
+    for (const [x, z] of [[-0.9, -0.36], [0.9, -0.36], [-0.9, 0.36], [0.9, 0.36]] as const) {
+      group.add(box([0.1, 0.78, 0.1], COLORS.leg, [x, 0.39, z]));
+    }
+
+    // The pegboard behind, with a few tools hung on it.
+    group.add(box([2, 0.95, 0.06], COLORS.board, [0, 1.3, -0.42]));
+    group.add(box([0.08, 0.5, 0.04], COLORS.steel, [-0.6, 1.35, -0.37], 0.3));
+    group.add(box([0.4, 0.08, 0.04], COLORS.steel, [-0.2, 1.5, -0.37]));
+    group.add(box([0.08, 0.42, 0.04], COLORS.woodDark, [0.25, 1.3, -0.37], -0.2));
+    group.add(box([0.3, 0.3, 0.04], COLORS.steel, [0.65, 1.32, -0.37]));
+
+    // A vise on the left, a toolbox on the right.
+    group.add(box([0.3, 0.12, 0.26], COLORS.steel, [-0.68, 0.89, 0.15]));
+    group.add(box([0.08, 0.16, 0.26], COLORS.steel, [-0.78, 1.0, 0.15]));
+    group.add(box([0.08, 0.16, 0.26], COLORS.steel, [-0.58, 1.0, 0.15]));
+    group.add(box([0.48, 0.24, 0.28], COLORS.toolbox, [0.62, 0.95, 0.08]));
+    group.add(box([0.3, 0.04, 0.04], COLORS.leg, [0.62, 1.1, 0.08]));
+
+    const pistol = await weapon(load, "Pistol", 0.5);
+
+    // Lying flat on the bench.
+    pistol.rotation.x = -Math.PI / 2;
+    pistol.position.set(0.05, 0.87, 0.12);
+    group.add(pistol);
+
+    return group;
+  };
+}
+
+/**
+ * Paints a high-voltage warning: a yellow triangle with a black bolt, on the cabinet's gray.
+ *
+ * @returns The texture
+ */
+function voltage(): CanvasTexture {
+  return paintedTexture(64, 64, (context) => {
+    context.fillStyle = COLORS.cabinetDoor;
+    context.fillRect(0, 0, 64, 64);
+    context.fillStyle = "#1a1a1a";
+    context.beginPath();
+    context.moveTo(32, 4);
+    context.lineTo(61, 58);
+    context.lineTo(3, 58);
+    context.fill();
+    context.fillStyle = "#f2c230";
+    context.beginPath();
+    context.moveTo(32, 12);
+    context.lineTo(54, 53);
+    context.lineTo(10, 53);
+    context.fill();
+    context.fillStyle = "#1a1a1a";
+    context.beginPath();
+    context.moveTo(35, 22);
+    context.lineTo(24, 40);
+    context.lineTo(31, 40);
+    context.lineTo(28, 50);
+    context.lineTo(40, 33);
+    context.lineTo(33, 33);
+    context.fill();
+  });
+}
+
+/**
+ * A trap's terminal: a steel utility cabinet on a concrete pad, with a high-voltage sign, a handle,
+ * a lever on its side and a conduit running into the ground. Its lamp is drawn by the game, lit
+ * by the trap's state.
+ *
+ * @returns The builder
+ */
+export function terminalPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+
+    group.add(box([1.1, 0.08, 0.72], COLORS.concrete, [0, 0.04, 0]));
+    group.add(box([0.86, 1.2, 0.48], COLORS.cabinet, [0, 0.68, -0.06]));
+    group.add(box([0.94, 0.07, 0.56], COLORS.cabinetDark, [0, 1.31, -0.06]));
+    group.add(box([0.74, 1.02, 0.02], COLORS.cabinetDoor, [0, 0.68, 0.19]));
+    group.add(box([0.34, 0.31, 0.01], voltage(), [-0.06, 0.92, 0.205]));
+    group.add(box([0.04, 0.2, 0.04], COLORS.steel, [0.27, 0.62, 0.21]));
+    // The lever on its right side, pulled down, with a red knob.
+    group.add(box([0.05, 0.34, 0.05], COLORS.leg, [0.47, 0.74, 0.02], 0.5));
+    group.add(box([0.1, 0.1, 0.1], COLORS.toolbox, [0.55, 0.88, 0.02]));
+    // A conduit down into the pad, where the cables leave.
+    group.add(box([0.12, 0.4, 0.12], COLORS.leg, [-0.32, 0.2, 0.24]));
+
+    return group;
+  };
+}
+
+/**
+ * The emblems power-up tokens carry.
+ */
+export type TEmblem = "double" | "skull" | "ammo" | "nuke";
+
+/**
+ * Paints a round face: a colored disc with a dark rim and an emblem.
+ *
+ * @param color The face's color
+ * @param emblem What's on it, or `null` for a coin's star
+ * @returns The texture
+ */
+function face(color: string, emblem: TEmblem | null): CanvasTexture {
+  return paintedTexture(128, 128, (context) => {
+    const ink = "#1a1410";
+
+    context.fillStyle = color;
+    context.fillRect(0, 0, 128, 128);
+    context.strokeStyle = "rgba(0,0,0,0.35)";
+    context.lineWidth = 8;
+    context.beginPath();
+    context.arc(64, 64, 54, 0, Math.PI * 2);
+    context.stroke();
+    context.fillStyle = ink;
+    context.strokeStyle = ink;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    // A cylinder's cap maps the painting a quarter turn clockwise once the disc stands on its
+    // edge, so the emblem is painted a quarter turn the other way to read upright.
+    context.translate(64, 64);
+    context.rotate(-Math.PI / 2);
+    context.translate(-64, -64);
+
+    switch (emblem) {
+      case "double":
+        context.font = "900 58px system-ui, sans-serif";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText("×2", 64, 68);
+        break;
+
+      case "skull":
+        context.beginPath();
+        context.arc(64, 54, 30, 0, Math.PI * 2);
+        context.fill();
+        context.fillRect(46, 66, 36, 26);
+        context.fillStyle = color;
+
+        for (const x of [51, 77]) {
+          context.beginPath();
+          context.arc(x, 54, 9, 0, Math.PI * 2);
+          context.fill();
+        }
+
+        for (const x of [53, 62, 71]) {
+          context.fillRect(x, 82, 4, 10);
+        }
+        break;
+
+      case "ammo":
+        for (const x of [40, 64, 88]) {
+          context.beginPath();
+          context.moveTo(x - 8, 96);
+          context.lineTo(x - 8, 54);
+          context.quadraticCurveTo(x, 30, x + 8, 54);
+          context.lineTo(x + 8, 96);
+          context.closePath();
+          context.fill();
+        }
+        break;
+
+      case "nuke":
+        context.beginPath();
+        context.arc(64, 64, 9, 0, Math.PI * 2);
+        context.fill();
+
+        for (let blade = 0; blade < 3; blade++) {
+          const start = (blade * Math.PI * 2) / 3 - Math.PI / 2 - Math.PI / 6;
+
+          context.beginPath();
+          context.arc(64, 64, 42, start, start + Math.PI / 3);
+          context.arc(64, 64, 15, start + Math.PI / 3, start, true);
+          context.closePath();
+          context.fill();
+        }
+        break;
+
+      default: {
+        // A coin's star.
+        context.fillStyle = "rgba(120, 80, 0, 0.55)";
+        context.beginPath();
+
+        for (let point = 0; point < 10; point++) {
+          const angle = (point * Math.PI) / 5 - Math.PI / 2;
+          const reach = point % 2 === 0 ? 34 : 15;
+
+          context.lineTo(64 + Math.cos(angle) * reach, 64 + Math.sin(angle) * reach);
+        }
+
+        context.closePath();
+        context.fill();
+      }
+    }
+  });
+}
+
+/**
+ * A disc standing on its edge, turned about the vertical axis: a coin or a power-up token.
+ *
+ * @param radius Its radius
+ * @param thickness Its thickness
+ * @param rim Its edge's color
+ * @param faceTexture Its faces
+ * @param angle How far it has spun, in radians
+ * @returns The disc, standing on the ground
+ */
+function disc(radius: number, thickness: number, rim: string, faceTexture: CanvasTexture, angle: number): Group {
+  const group = new Group();
+  const faceMaterial = new MeshStandardMaterial({ map: faceTexture, roughness: 0.45, metalness: 0.3 });
+  const coin = new Mesh(new CylinderGeometry(radius, radius, thickness, 32), [new MeshStandardMaterial({ color: rim, roughness: 0.4, metalness: 0.5, flatShading: true }), faceMaterial, faceMaterial]);
+
+  // Standing on its edge, faces toward the camera, then spun.
+  coin.rotation.x = Math.PI / 2;
+  coin.castShadow = true;
+  group.add(coin);
+  group.rotation.y = angle;
+  group.position.y = radius;
+
+  const holder = new Group();
+
+  holder.add(group);
+
+  return holder;
+}
+
+/**
+ * A gold coin, spun to an angle.
+ *
+ * @param angle How far it has spun, in radians
+ * @returns The builder
+ */
+export function coinPiece(angle: number): TPieceBuilder {
+  return async () => disc(0.26, 0.07, "#c8901c", face("#ffcf3a", null), angle);
+}
+
+/**
+ * A power-up token: a chunky disc in its color with its emblem, spun to an angle.
+ *
+ * @param color Its color
+ * @param emblem Its emblem
+ * @param angle How far it has spun, in radians
+ * @returns The builder
+ */
+export function tokenPiece(color: string, emblem: TEmblem, angle: number): TPieceBuilder {
+  return async () => disc(0.36, 0.14, "#2a2420", face(color, emblem), angle);
+}
+
+/**
+ * An ammo crate: olive green with a brass band, a few rounds standing on its lid.
+ *
+ * @returns The builder
+ */
+export function ammoPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+
+    group.add(box([0.56, 0.3, 0.34], "#4b5a32", [0, 0.15, 0]));
+    group.add(box([0.58, 0.05, 0.36], "#3a4626", [0, 0.31, 0]));
+    group.add(box([0.57, 0.07, 0.35], "#d9a933", [0, 0.16, 0]));
+
+    for (const x of [-0.12, 0, 0.12]) {
+      const shell = new Mesh(new CylinderGeometry(0.035, 0.035, 0.14, 10), new MeshStandardMaterial({ color: "#d9a933", roughness: 0.35, metalness: 0.6, flatShading: true }));
+      const tip = new Mesh(new ConeGeometry(0.035, 0.07, 10), new MeshStandardMaterial({ color: "#b8642a", roughness: 0.4, metalness: 0.5, flatShading: true }));
+
+      shell.position.set(x, 0.41, 0);
+      tip.position.set(x, 0.515, 0);
+      shell.castShadow = true;
+      group.add(shell, tip);
+    }
+
+    return group;
+  };
+}
+
+/**
+ * The emblems perk machines show on their screens.
+ */
+export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst";
+
+/**
+ * Paints a perk machine's screen: dark glass with a soft wash of the perk's color, scan lines,
+ * and its emblem.
+ *
+ * @param color The perk's color
+ * @param emblem What's on it
+ * @returns The texture
+ */
+function perkScreen(color: string, emblem: TPerkEmblem): CanvasTexture {
+  return paintedTexture(128, 128, (context) => {
+    const glass = "#0d1114";
+    const wash = context.createRadialGradient(64, 64, 4, 64, 64, 74);
+
+    wash.addColorStop(0, `${color}66`);
+    wash.addColorStop(1, `${color}00`);
+    context.fillStyle = glass;
+    context.fillRect(0, 0, 128, 128);
+    context.fillStyle = wash;
+    context.fillRect(0, 0, 128, 128);
+    context.fillStyle = color;
+    context.strokeStyle = color;
+    context.lineWidth = 11;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+
+    switch (emblem) {
+      case "stopwatch":
+        context.fillRect(55, 18, 18, 12);
+        context.beginPath();
+        context.arc(64, 70, 34, 0, Math.PI * 2);
+        context.moveTo(64, 70);
+        context.lineTo(64, 48);
+        context.moveTo(64, 70);
+        context.lineTo(80, 80);
+        context.stroke();
+        break;
+
+      case "heart":
+        context.beginPath();
+        context.moveTo(64, 104);
+        context.bezierCurveTo(14, 74, 20, 24, 64, 46);
+        context.bezierCurveTo(108, 24, 114, 74, 64, 104);
+        context.fill();
+        break;
+
+      case "chevrons":
+        context.lineWidth = 15;
+        context.beginPath();
+
+        for (const x of [34, 66]) {
+          context.moveTo(x, 34);
+          context.lineTo(x + 26, 64);
+          context.lineTo(x, 94);
+        }
+
+        context.stroke();
+        break;
+
+      case "pack":
+        // A backpack: a strap loop over a rounded bag with a dark pocket.
+        context.beginPath();
+        context.arc(64, 42, 14, Math.PI, 0);
+        context.stroke();
+        context.beginPath();
+        context.roundRect(34, 40, 60, 66, 12);
+        context.fill();
+        context.fillStyle = glass;
+        context.fillRect(46, 72, 36, 20);
+        break;
+
+      case "burst": {
+        // An impact: a jagged star.
+        context.beginPath();
+
+        for (let point = 0; point < 16; point++) {
+          const angle = (point * Math.PI) / 8 - Math.PI / 2;
+          const reach = point % 2 === 0 ? 50 : 22;
+
+          context.lineTo(64 + Math.cos(angle) * reach, 64 + Math.sin(angle) * reach);
+        }
+
+        context.closePath();
+        context.fill();
+        break;
+      }
+    }
+
+    // Scan lines over everything.
+    context.fillStyle = "rgba(0, 0, 0, 0.22)";
+
+    for (let line = 0; line < 128; line += 4) {
+      context.fillRect(0, line, 128, 2);
+    }
+  });
+}
+
+/**
+ * A box that gives off its own light, such as a lamp or a lit sign.
+ *
+ * @param size Its width, height and depth
+ * @param color Its color
+ * @param at Its center
+ * @returns The box
+ */
+function lit(size: readonly [number, number, number], color: string, at: readonly [number, number, number]): Mesh {
+  const mesh = box(size, color, at);
+
+  mesh.material = new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.4, flatShading: true });
+
+  return mesh;
+}
+
+/**
+ * A perk machine: a riveted dispenser cabinet on a concrete pad, painted in its perk's color,
+ * with a lit header and beacon, a glass screen showing the perk's emblem, a coin slot and button,
+ * vents, and a dispensing tray at the bottom.
+ *
+ * @param color The perk's color
+ * @param emblem The perk's emblem
+ * @returns The builder
+ */
+export function perkPiece(color: string, emblem: TPerkEmblem): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const paint = `#${new Color(color).lerp(new Color(COLORS.cabinetDark), 0.55).getHexString()}`;
+    const front = 0.26;
+    const screen = perkScreen(color, emblem);
+    const glass = box([0.66, 0.62, 0.02], COLORS.leg, [0, 1.1, front + 0.01]);
+
+    group.add(box([1.12, 0.06, 0.76], COLORS.concrete, [0, 0.03, 0]));
+    group.add(box([0.96, 1.6, 0.6], paint, [0, 0.86, -0.04]));
+    group.add(box([1.04, 0.08, 0.66], COLORS.cabinetDark, [0, 1.7, -0.04]));
+    group.add(box([0.96, 0.1, 0.01], hazard(), [0, 0.13, front + 0.005]));
+
+    // The lit header and a beacon on top.
+    group.add(lit([0.9, 0.18, 0.04], color, [0, 1.55, front + 0.02]));
+
+    const beacon = new Mesh(new CylinderGeometry(0.1, 0.12, 0.14, 12), new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1, roughness: 0.3, flatShading: true }));
+
+    beacon.position.set(0, 1.81, -0.04);
+    beacon.castShadow = true;
+    group.add(beacon);
+
+    // The screen, framed.
+    glass.material = new MeshStandardMaterial({ map: screen, emissive: "#ffffff", emissiveMap: screen, emissiveIntensity: 0.85, roughness: 0.2 });
+    group.add(glass);
+
+    for (const [size, at] of [
+      [[0.76, 0.05, 0.05], [0, 1.43, front + 0.01]],
+      [[0.76, 0.05, 0.05], [0, 0.77, front + 0.01]],
+      [[0.05, 0.7, 0.05], [-0.36, 1.1, front + 0.01]],
+      [[0.05, 0.7, 0.05], [0.36, 1.1, front + 0.01]],
+    ] as const) {
+      group.add(box(size, COLORS.cabinetDark, at));
+    }
+
+    // Rivets in the body's corners.
+    for (const [x, y] of [[-0.42, 1.6], [0.42, 1.6], [-0.42, 0.24], [0.42, 0.24]] as const) {
+      group.add(box([0.04, 0.04, 0.02], COLORS.nail, [x, y, front + 0.01]));
+    }
+
+    // Vents on the left, a coin slot and a button on the right.
+    for (const y of [0.52, 0.6, 0.68]) {
+      group.add(box([0.32, 0.03, 0.01], COLORS.leg, [-0.2, y, front + 0.005]));
+    }
+
+    group.add(box([0.12, 0.18, 0.02], COLORS.steel, [0.3, 0.65, front + 0.01]));
+    group.add(box([0.02, 0.1, 0.01], COLORS.leg, [0.3, 0.67, front + 0.025]));
+    group.add(lit([0.08, 0.06, 0.04], color, [0.3, 0.5, front + 0.02]));
+
+    // The dispensing tray: a dark opening over a steel lip.
+    group.add(box([0.5, 0.18, 0.02], "#141414", [0, 0.34, front + 0.005]));
+    group.add(box([0.56, 0.04, 0.1], COLORS.steel, [0, 0.24, front + 0.04]));
+
+    return group;
+  };
+}
