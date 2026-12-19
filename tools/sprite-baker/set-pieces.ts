@@ -1,6 +1,6 @@
 import type { Object3D } from "three";
 
-import { Box3, BoxGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, Vector3 } from "three";
+import { Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, TubeGeometry, Vector3 } from "three";
 
 import { paintCanvas } from "../../src/art/canvas";
 
@@ -170,8 +170,100 @@ export function turnedPiece(url: string, angle: number): TPieceBuilder {
 }
 
 /**
- * A boarded window: a low concrete sill with hazard stripes along the gap, a post at each end,
- * and planks nailed across, each at its own slant.
+ * A coil of barbed wire lying on the ground along a line toward the camera, barbs sticking out
+ * along its loops: it shows that ground is shut, wherever something blocks it that's otherwise
+ * hard to see.
+ *
+ * @param length How long it runs
+ * @param x Where across it lies
+ * @param radius How thick its loops are
+ * @param lean How far each loop leans along the coil, every other one the other way, like
+ * concertina wire; a coil seen from its side needs it, or its loops show only their edges
+ * @returns The coil
+ */
+function barbedCoil(length: number, x: number, radius = tile() * 0.3, lean = 0): Group {
+  const group = new Group();
+  // Loops overlap by about half, however thick the coil, so it reads as wire.
+  const pitch = radius * 0.53;
+  const turns = Math.max(1, Math.round(length / pitch));
+  const points: Vector3[] = [];
+
+  // A loose helix, each loop a little askew, so it reads as wire rather than a spring. A leaning
+  // loop swaps sides at its top, where it has no lean, so the wire runs on unbroken.
+  for (let step = 0; step <= turns * 12; step++) {
+    const angle = (step / 12) * Math.PI * 2;
+    const wobble = 1 + 0.12 * Math.sin(step * 0.7);
+    const tilt = Math.floor(step / 12) % 2 === 0 ? lean : -lean;
+    const side = Math.sin(angle) * radius * wobble;
+
+    points.push(new Vector3(x + side * Math.cos(tilt), radius + Math.cos(angle) * radius * wobble, -length / 2 + (step / (turns * 12)) * length + side * Math.sin(tilt)));
+  }
+
+  const wire = new MeshStandardMaterial({ color: "#7d8287", roughness: 0.45, metalness: 0.55, flatShading: true });
+  const coil = new Mesh(new TubeGeometry(new CatmullRomCurve3(points), turns * 24, tile() * 0.018, 4, false), wire);
+
+  coil.castShadow = true;
+  group.add(coil);
+
+  // Barbs: a short crossed spike every so often along the loops.
+  for (let index = 6; index < points.length; index += 9) {
+    const at = points[index];
+
+    if (at) {
+      for (const turn of [0.6, -0.6]) {
+        const barb = new Mesh(new BoxGeometry(tile() * 0.11, tile() * 0.018, tile() * 0.018), wire);
+
+        barb.position.copy(at);
+        barb.rotation.set(0, turn, turn);
+        barb.castShadow = true;
+        group.add(barb);
+      }
+    }
+  }
+
+  return group;
+}
+
+/**
+ * A boarded panel: a low concrete sill with hazard stripes along its front, a post at each end,
+ * and planks nailed across, each at its own slant. It runs left to right, its planks facing the
+ * camera.
+ *
+ * @param length How long it is
+ * @param depth How thick its sill is
+ * @param boards How many planks are nailed on
+ * @returns The panel
+ */
+function boardedPanel(length: number, depth: number, boards: number): Group {
+  const group = new Group();
+  const front = depth * 0.26;
+  const tilts = [0.06, -0.08, 0.035, -0.055, 0.09];
+
+  group.add(box([length, 0.3, depth * 0.52], COLORS.concrete, [0, 0.15, 0]));
+  group.add(box([length * 0.98, 0.16, 0.02], hazard(), [0, 0.15, front + 0.011]));
+  group.add(box([0.2, 1.3, depth * 0.56], COLORS.post, [-length / 2 + 0.1, 0.65, 0]));
+  group.add(box([0.2, 1.3, depth * 0.56], COLORS.post, [length / 2 - 0.1, 0.65, 0]));
+
+  for (let board = 0; board < boards; board++) {
+    const y = 0.48 + board * 0.17;
+    const z = front + 0.06 + (board % 2) * 0.03;
+    const tilt = tilts[board % tilts.length] ?? 0;
+
+    group.add(box([length * 0.97, 0.15, 0.08], board % 2 === 0 ? COLORS.plank : COLORS.plankLight, [0, y, z], tilt));
+
+    for (const side of [-1, 1]) {
+      group.add(box([0.05, 0.05, 0.02], COLORS.nail, [side * (length / 2 - 0.12), y + side * tilt * (length / 2 - 0.12), z + 0.05]));
+    }
+  }
+
+  return group;
+}
+
+/**
+ * A boarded window in a wall running left to right: one boarded panel across the gap, with
+ * barbed wire coiled along the foot of its sill, like the windows running toward the camera. The
+ * coil is slimmer, to stay close to the wall, and its loops lean so they show from the front; one
+ * behind would only peek over the planks.
  *
  * @param lengthTiles How long the gap is, in tiles, running left to right
  * @param depthTiles How thick the wall is, in tiles
@@ -180,66 +272,57 @@ export function turnedPiece(url: string, angle: number): TPieceBuilder {
  */
 export function windowPiece(lengthTiles: number, depthTiles: number, boards: number): TPieceBuilder {
   return async () => {
-    const group = new Group();
     const length = lengthTiles * tile();
     const depth = depthTiles * tile();
-    const front = depth * 0.26;
-    const tilts = [0.06, -0.08, 0.035, -0.055, 0.09];
+    const group = boardedPanel(length, depth, boards);
+    const radius = tile() * 0.2;
+    // A coil runs toward the camera, so it's turned to run left to right.
+    const coil = barbedCoil(length * 0.86, 0, radius, 0.75);
 
-    group.add(box([length, 0.3, depth * 0.52], COLORS.concrete, [0, 0.15, 0]));
-    group.add(box([length * 0.98, 0.16, 0.02], hazard(), [0, 0.15, front + 0.011]));
-    group.add(box([0.2, 1.3, depth * 0.56], COLORS.post, [-length / 2 + 0.1, 0.65, 0]));
-    group.add(box([0.2, 1.3, depth * 0.56], COLORS.post, [length / 2 - 0.1, 0.65, 0]));
-
-    for (let board = 0; board < boards; board++) {
-      const y = 0.48 + board * 0.17;
-      const z = front + 0.06 + (board % 2) * 0.03;
-      const tilt = tilts[board % tilts.length] ?? 0;
-
-      group.add(box([length * 0.97, 0.15, 0.08], board % 2 === 0 ? COLORS.plank : COLORS.plankLight, [0, y, z], tilt));
-
-      for (const side of [-1, 1]) {
-        group.add(box([0.05, 0.05, 0.02], COLORS.nail, [side * (length / 2 - 0.12), y + side * tilt * (length / 2 - 0.12), z + 0.05]));
-      }
-    }
+    coil.rotation.y = Math.PI / 2;
+    coil.position.z = depth * 0.26 + radius + 0.03;
+    group.add(coil);
 
     return group;
   };
 }
 
 /**
- * A boarded window in a wall running toward the camera. Seen from above, boards nailed across such
- * a gap would show only their edges, so they're laid over it side by side, each a little askew,
- * between a short post at each end and over a low curb.
+ * A boarded window in a wall running toward the camera. A panel along such a gap would show the
+ * camera only its edge, so two boarded panels zigzag across it instead, like the slanted road
+ * barricades, each turned so its planks face the camera; a low curb runs under them, the sill
+ * zombies climb over, with barbed wire coiled along it.
  *
  * @param lengthTiles How long the gap is, in tiles, running toward the camera
  * @param depthTiles How thick the wall is, in tiles
- * @param boards How many planks are nailed on
+ * @param boards How many planks are nailed on each panel
  * @returns The builder
  */
 export function alongWindowPiece(lengthTiles: number, depthTiles: number, boards: number): TPieceBuilder {
   return async () => {
     const group = new Group();
     const length = lengthTiles * tile();
-    const depth = depthTiles * tile();
-    const yaws = [0.07, -0.05, 0.1, -0.08, 0.04];
+    // How far across the wall the zigzag swings, from one side to the other.
+    const swing = depthTiles * tile() * 0.8;
+    const half = length / 2;
+    const angle = Math.atan2(half, swing);
 
-    group.add(box([depth * 0.4, 0.2, length], COLORS.concrete, [0, 0.1, 0]));
-    group.add(box([depth * 0.4, 0.2, 0.02], hazard(), [0, 0.1, length / 2 + 0.011]));
+    group.add(box([swing, 0.2, length], COLORS.concrete, [0, 0.1, 0]));
+    group.add(box([swing, 0.2, 0.02], hazard(), [0, 0.1, half + 0.011]));
 
+    // Barbed wire along both sides fills what the zigzag leaves open, boards or no boards: the gap
+    // stays shut to the player either way.
     for (const side of [-1, 1]) {
-      group.add(box([depth * 0.45, 0.75, 0.22], COLORS.post, [0, 0.375, side * (length / 2 - 0.11)]));
+      group.add(barbedCoil(length * 0.94, side * swing * 0.3));
     }
 
-    for (let board = 0; board < boards; board++) {
-      const plank = box([0.26, 0.08, length * 0.92], board % 2 === 0 ? COLORS.plank : COLORS.plankLight, [(board - (boards - 1) / 2) * 0.22, 0.6 + board * 0.04, 0]);
+    // From the far left corner to the near right of the middle, then back to the near left corner.
+    for (const [turn, z] of [[-angle, -half / 2], [angle, half / 2]] as const) {
+      const panel = boardedPanel(Math.hypot(swing, half), tile() * 0.6, boards);
 
-      plank.rotation.y = yaws[board % yaws.length] ?? 0;
-      group.add(plank);
-
-      for (const side of [-1, 1]) {
-        group.add(box([0.05, 0.02, 0.05], COLORS.nail, [plank.position.x + side * Math.sin(plank.rotation.y) * length * 0.42, plank.position.y + 0.05, side * length * 0.42]));
-      }
+      panel.rotation.y = turn;
+      panel.position.z = z;
+      group.add(panel);
     }
 
     return group;
@@ -545,13 +628,13 @@ function disc(radius: number, thickness: number, rim: string, faceTexture: Canva
 }
 
 /**
- * A gold coin, spun to an angle.
+ * A plain metal coin, spun to an angle: the game tints it by its tier, from bronze to rot.
  *
  * @param angle How far it has spun, in radians
  * @returns The builder
  */
 export function coinPiece(angle: number): TPieceBuilder {
-  return async () => disc(0.26, 0.07, "#c8901c", face("#ffcf3a", null), angle);
+  return async () => disc(0.26, 0.07, "#9a968f", face("#f1eee8", null), angle);
 }
 
 /**

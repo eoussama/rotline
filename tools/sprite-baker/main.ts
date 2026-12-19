@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Material, Object3D } from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
-import type { TBakeJob, TIconJob, TPortraitJob } from "./jobs";
+import type { TBakeJob, TClipSpec, TIconJob, TPortraitJob } from "./jobs";
 import type { TPieceBuilder } from "./set-pieces";
 
 import type { TPixelBox } from "./trim";
@@ -19,15 +19,19 @@ import {
   OrthographicCamera,
   PCFShadowMap,
   PlaneGeometry,
+  PropertyBinding,
+  Quaternion,
   Scene,
   ShadowMaterial,
+  Sphere,
   Vector3,
   WebGLRenderer,
 } from "three";
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
-import { BAKE_JOBS, CAMERA_ELEVATION, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
+import { GORE_POSES, goreNames } from "../../src/content/gore";
+import { BAKE_JOBS, CAMERA_ELEVATION, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { outline } from "./outline";
 import { SPRITE_BAKER_ROUTE } from "./route";
@@ -234,6 +238,34 @@ function framePoint(camera: OrthographicCamera, frameSize: number, height: numbe
 }
 
 /**
+ * Turns bones to point set ways, over whatever the clip posed: each bone's length runs along its
+ * own y axis, which is swung onto the way it should point.
+ *
+ * @param model The model
+ * @param reach Each bone's name and the way it points, in the model's space, parents first
+ */
+function reachBones(model: Object3D, reach: NonNullable<TClipSpec["reach"]>): void {
+  const modelTurn = model.getWorldQuaternion(new Quaternion());
+
+  for (const [name, [x, y, z]] of Object.entries(reach)) {
+    // The loader strips dots and such from node names.
+    const bone = model.getObjectByName(PropertyBinding.sanitizeNodeName(name));
+
+    invariant(bone?.parent, `No bone named ${name}`);
+    model.updateMatrixWorld(true);
+
+    const turned = bone.getWorldQuaternion(new Quaternion());
+    const along = new Vector3(0, 1, 0).applyQuaternion(turned);
+    const wanted = new Vector3(x, y, z).normalize().applyQuaternion(modelTurn);
+    const world = new Quaternion().setFromUnitVectors(along, wanted).multiply(turned);
+
+    bone.quaternion.copy(bone.parent.getWorldQuaternion(new Quaternion()).invert().multiply(world));
+  }
+
+  model.updateMatrixWorld(true);
+}
+
+/**
  * Bakes one job into a sheet image and its layout, and saves both.
  *
  * @param job The job
@@ -304,6 +336,11 @@ async function bake(job: TBakeJob): Promise<void> {
         // which would freeze every later direction on its last pose.
         action.reset().play();
         mixer.setTime(clip.duration * progress);
+
+        if (spec.reach) {
+          reachBones(gltf.scene, spec.reach);
+        }
+
         renderer.render(scene, camera);
 
         frameContext.clearRect(0, 0, frameSize, frameSize);
@@ -469,6 +506,82 @@ async function bakePortrait(job: TPortraitJob): Promise<void> {
   context.putImageData(pixels, 0, 0);
 
   await save(job.name, image, [{ path: `${job.name}.png`, content: image.toDataURL("image/png") }]);
+}
+
+/**
+ * Bakes every gore piece the gore cutter made, each in a few tumbled poses, outlined like the
+ * characters, into one sheet: `gore.png`, with `gore.json` listing each piece's poses in it.
+ *
+ * @returns When the sheet is saved
+ */
+async function bakeGore(): Promise<void> {
+  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
+  const names = goreNames();
+  const crops: ImageData[] = [];
+  const frame = document.createElement("canvas");
+  const frameContext = frame.getContext("2d", { willReadFrequently: true });
+
+  invariant(frameContext, "Could not create the gore canvas");
+
+  for (const name of names) {
+    const gltf = await loader.loadAsync(`${GORE_MODELS}/${name}.glb`);
+
+    for (const [x, y, z] of GORE_TURNS.slice(0, GORE_POSES)) {
+      const scene = createScene(false);
+      const holder = new Group();
+
+      holder.add(gltf.scene);
+      holder.rotation.set(x, y, z);
+      scene.add(holder);
+
+      const { center, radius } = new Box3().setFromObject(holder).getBoundingSphere(new Sphere());
+      const half = radius * 1.1 + 0.02;
+      const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
+      const size = Math.ceil(half * 2 * GORE_PIXELS_PER_UNIT);
+
+      camera.position.set(center.x, center.y + Math.sin(elevation) * 20, center.z + Math.cos(elevation) * 20);
+      camera.lookAt(center);
+      camera.updateMatrixWorld();
+      renderer.setSize(size, size);
+      renderer.render(scene, camera);
+      frame.width = size;
+      frame.height = size;
+      frameContext.drawImage(renderer.domElement, 0, 0);
+
+      const pixels = frameContext.getImageData(0, 0, size, size);
+
+      outline(pixels.data, size, size, OUTLINE.thickness * 1.5, OUTLINE.color);
+      frameContext.putImageData(pixels, 0, 0);
+
+      const box = visibleBox(pixels.data, size, size) ?? { x: 0, y: 0, width: 1, height: 1 };
+
+      crops.push(frameContext.getImageData(box.x, box.y, box.width, box.height));
+    }
+  }
+
+  const packed = packFrames(crops, MAX_SHEET_SIZE, FRAME_PADDING);
+  const atlas = document.createElement("canvas");
+
+  atlas.width = packed.width;
+  atlas.height = packed.height;
+
+  const atlasContext = atlas.getContext("2d");
+
+  invariant(atlasContext, "Could not create the gore sheet");
+
+  const rects = crops.map((crop, index) => {
+    const { x, y } = packed.positions[index] ?? { x: 0, y: 0 };
+
+    atlasContext.putImageData(crop, x, y);
+
+    return { x, y, width: crop.width, height: crop.height };
+  });
+  const pieces = Object.fromEntries(names.map((name, index) => [name, rects.slice(index * GORE_POSES, (index + 1) * GORE_POSES)]));
+
+  await save("gore", atlas, [
+    { path: "gore.png", content: atlas.toDataURL("image/png") },
+    { path: "gore.json", content: `${JSON.stringify({ detail: GORE_PIXELS_PER_UNIT / PIXELS_PER_UNIT, pieces }, null, 2)}\n` },
+  ]);
 }
 
 /**
@@ -881,6 +994,10 @@ document.getElementById("portrait")?.addEventListener("click", run(async () => {
 
   write("Done.");
 }));
+document.getElementById("gore")?.addEventListener("click", run(async () => {
+  await bakeGore();
+  write("Done.");
+}));
 document.getElementById("map-art")?.addEventListener("click", run(async () => {
   await bakeGround();
   await bakeProps();
@@ -888,12 +1005,16 @@ document.getElementById("map-art")?.addEventListener("click", run(async () => {
   write("Done.");
 }));
 document.getElementById("bake")?.addEventListener("click", run(async () => {
-  for (const job of BAKE_JOBS) {
+  // `?only=survivor-body` bakes just the sheets whose names match, such as after changing one.
+  const only = new URLSearchParams(location.search).get("only");
+  const picked = (name: string): boolean => !isDefined(only) || new RegExp(only).test(name);
+
+  for (const job of BAKE_JOBS.filter(job => picked(job.name))) {
     write(`${job.name}: baking…`);
     await bake(job);
   }
 
-  for (const job of ICON_JOBS) {
+  for (const job of ICON_JOBS.filter(job => picked(job.name))) {
     await bakeIcon(job);
   }
 

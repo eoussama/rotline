@@ -10,6 +10,12 @@ import type { TRgba } from "./outline";
 export interface TClipSpec extends TAnimationSpec {
   /** Matches the model's animation clip name */
   readonly clip: RegExp;
+  /**
+   * Bones turned to point a set way once the clip has posed the rest, for poses the model has no
+   * clip for: each bone's name and the way it points, in the model's own space (x to its left, y
+   * up, z ahead). Listed parents first, since turning a parent moves its children.
+   */
+  readonly reach?: Readonly<Record<string, readonly [number, number, number]>>;
 }
 
 /**
@@ -67,6 +73,26 @@ export const CAMERA_ELEVATION = 38;
 export const OUTLINE = { thickness: 1.6, color: { r: 26, g: 20, b: 16, a: 235 } } as const;
 
 /**
+ * Where the gore cutter (`tools/gore-cutter`, run with Blender) saves the pieces it cuts.
+ */
+export const GORE_MODELS = "/art-sources/gore";
+
+/**
+ * Gore is baked at twice the characters' detail, since its pieces are small, and drawn at half.
+ */
+export const GORE_PIXELS_PER_UNIT = PIXELS_PER_UNIT * 2;
+
+/**
+ * How each of a gore piece's poses is turned, in radians about x, y and z: tumbled every which
+ * way, as it might land.
+ */
+export const GORE_TURNS: readonly (readonly [number, number, number])[] = [
+  [0.4, 0.3, 1.2],
+  [1.3, 2.1, 0.2],
+  [-0.6, 4, -1],
+];
+
+/**
  * Where the Quaternius kit is served from in development.
  */
 const CHARACTERS = "/art-sources/quaternius-zombie-kit/Characters/glTF";
@@ -117,7 +143,19 @@ const SWINGS: Readonly<Record<"slash" | "stab", TClipSpec>> = {
 };
 
 /**
- * The survivor's body: every pose a weapon layer sits over, plus hits and death.
+ * Both arms raised straight over the head, hands close together, to carry something up there:
+ * upper arms up and a little out, forearms a little in. The model has no such clip.
+ */
+const ARMS_UP: NonNullable<TClipSpec["reach"]> = {
+  "UpperArm.L": [0.22, 1, 0.12],
+  "LowerArm.L": [-0.12, 1, 0.05],
+  "UpperArm.R": [-0.22, 1, 0.12],
+  "LowerArm.R": [0.12, 1, 0.05],
+};
+
+/**
+ * The survivor's body: every pose a weapon layer sits over, hits and death, and carrying
+ * something overhead, standing and walking.
  */
 const SURVIVOR_BODY_ANIMATIONS: readonly TClipSpec[] = [
   ...GUN_POSES,
@@ -125,6 +163,8 @@ const SURVIVOR_BODY_ANIMATIONS: readonly TClipSpec[] = [
   SWINGS.stab,
   { name: "hit", clip: /^HitReact$/, frames: 4, fps: 12, loop: false },
   { name: "death", clip: /^Death$/, frames: 8, fps: 12, loop: false },
+  { name: "carryIdle", clip: /^Idle$/, frames: 6, fps: 8, loop: true, reach: ARMS_UP },
+  { name: "carryWalk", clip: /^Walk$/, frames: 8, fps: 10, loop: true, reach: ARMS_UP },
 ];
 
 /**
