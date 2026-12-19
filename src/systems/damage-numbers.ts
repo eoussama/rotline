@@ -1,11 +1,11 @@
 import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
-import type { TDamageNumber } from "../core/feel";
 import type { TVec } from "../core/vec";
 
+import { isDefined } from "@eoussama/core";
 import { Actor, Color, Font, FontUnit, Text, TextAlign, vec } from "excalibur";
 
-import { shownDamage, stackDamage } from "../core/feel";
+import { shownDamage } from "../core/feel";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -36,7 +36,8 @@ const FONT = new Font({
   unit: FontUnit.Px,
   bold: true,
   textAlign: TextAlign.Center,
-  shadow: { blur: 2, offset: vec(0, 1), color: Color.Black },
+  // A hard shadow: blurring it would cost a soft draw for every new number shown.
+  shadow: { blur: 0, offset: vec(1, 1), color: Color.Black },
 });
 
 /**
@@ -44,8 +45,11 @@ const FONT = new Font({
  */
 class FloatingNumber extends Actor {
   readonly text = new Text({ text: "", font: FONT, color: HIT_COLOR });
-  number: TDamageNumber = { amount: 0, age: 0 };
-  /** The zombie it counts hits on, which keeps adding to it while hits come quickly */
+  /** The damage it shows, in game units */
+  amount = 0;
+  /** Seconds since the last hit it counts */
+  age = 0;
+  /** The zombie it counts hits on */
   owner: TNullable<object> = null;
 
   /**
@@ -63,6 +67,8 @@ class FloatingNumber extends Actor {
  */
 export class DamageNumbers {
   readonly #numbers: ActorPool<FloatingNumber>;
+  /** The number each zombie is adding hits into */
+  readonly #byOwner = new Map<object, FloatingNumber>();
 
   /**
    * Creates the damage numbers.
@@ -74,22 +80,30 @@ export class DamageNumbers {
   }
 
   /**
-   * Shows a hit.
+   * Shows a hit. Hits soon after the last one on the same zombie add into its number.
    *
-   * @param owner What was hit, so quick hits on it add up
+   * @param owner What was hit
    * @param position Where to show it
    * @param amount The damage
    * @param killed Whether the hit killed
    */
   show(owner: object, position: TVec, amount: number, killed: boolean): void {
     const { stackWindow, damageScale, maxNumbers } = SETTINGS.feel;
-    const current = this.#numbers.active.find(found => found.owner === owner && found.number.age < stackWindow);
-    const floating = current ?? this.#numbers.acquireWithin(maxNumbers);
+    const current = this.#byOwner.get(owner);
+    const stacking = isDefined(current) && current.age < stackWindow;
+    const floating = stacking ? current : this.#numbers.acquireWithin(maxNumbers);
 
-    floating.number = stackDamage(current?.number ?? null, amount, stackWindow);
+    // A reused number may still be counting for another zombie.
+    if (isDefined(floating.owner) && floating.owner !== owner) {
+      this.#byOwner.delete(floating.owner);
+    }
+
+    floating.amount = stacking ? floating.amount + amount : amount;
+    floating.age = 0;
     floating.owner = owner;
+    this.#byOwner.set(owner, floating);
     floating.pos.setTo(position.x, position.y);
-    floating.text.text = String(shownDamage(floating.number.amount, damageScale));
+    floating.text.text = String(shownDamage(floating.amount, damageScale));
     floating.text.color = killed ? KILL_COLOR : HIT_COLOR;
     floating.graphics.opacity = 1;
   }
@@ -103,11 +117,17 @@ export class DamageNumbers {
     const life = SETTINGS.feel.numberSeconds;
 
     this.#numbers.sweep((floating) => {
-      floating.number = { ...floating.number, age: floating.number.age + seconds };
+      floating.age += seconds;
       floating.pos.y -= RISE_SPEED * seconds;
-      floating.graphics.opacity = Math.max(0, 1 - floating.number.age / life);
+      floating.graphics.opacity = Math.max(0, 1 - floating.age / life);
 
-      return floating.number.age < life;
+      if (floating.age < life) {
+        return true;
+      }
+
+      this.#forget(floating);
+
+      return false;
     });
   }
 
@@ -116,5 +136,23 @@ export class DamageNumbers {
    */
   reset(): void {
     this.#numbers.reset();
+    this.#byOwner.clear();
+
+    for (const floating of this.#numbers.all) {
+      floating.owner = null;
+    }
+  }
+
+  /**
+   * Stops a number counting hits for its zombie.
+   *
+   * @param floating The number
+   */
+  #forget(floating: FloatingNumber): void {
+    if (isDefined(floating.owner) && this.#byOwner.get(floating.owner) === floating) {
+      this.#byOwner.delete(floating.owner);
+    }
+
+    floating.owner = null;
   }
 }

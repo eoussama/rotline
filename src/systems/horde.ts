@@ -233,6 +233,26 @@ export class Horde {
   }
 
   /**
+   * Fells every zombie a test picks, at once and without a fight: no hits or kills are reported,
+   * so nothing bursts, bleeds or drops.
+   *
+   * @param pick Returns whether to fell a zombie
+   * @returns The zombies felled, their state intact
+   */
+  cull(pick: (zombie: Zombie) => boolean): readonly Zombie[] {
+    const felled = this.#zombies.filter(pick);
+
+    for (const zombie of felled) {
+      zombie.health = 0;
+      this.#pool(zombie.kind).release(zombie);
+    }
+
+    this.#gather();
+
+    return felled;
+  }
+
+  /**
    * Spawns a zombie of a kind at a random active spawn tile.
    *
    * @param kind The kind

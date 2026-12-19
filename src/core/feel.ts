@@ -83,18 +83,6 @@ export function holdFor(hold: number, seconds: number): number {
 }
 
 /**
- * How much game time passes in a frame, slowed while a hit-stop holds.
- *
- * @param seconds The frame time
- * @param hold Seconds of hit-stop left
- * @param slow How fast the world runs during a hit-stop, such as 0.05
- * @returns The game time
- */
-export function heldSeconds(seconds: number, hold: number, slow: number): number {
-  return hold > 0 ? seconds * slow : seconds;
-}
-
-/**
  * A combo length worth calling out, and what to call it.
  */
 export interface TComboCall {
@@ -112,29 +100,6 @@ export interface TComboCall {
  */
 export function comboCall(calls: readonly TComboCall[], before: number, after: number): TNullable<TComboCall> {
   return calls.findLast(call => call.kills > before && call.kills <= after) ?? null;
-}
-
-/**
- * A damage number floating over a zombie.
- */
-export interface TDamageNumber {
-  /** The damage it shows, in game units */
-  readonly amount: number;
-  /** Seconds since the last hit it counts */
-  readonly age: number;
-}
-
-/**
- * Counts a hit into a zombie's damage number. Hits in quick succession, such as a shotgun's
- * pellets or a fast gun's stream, add up into one number instead of a pile.
- *
- * @param number The zombie's number, or `null`
- * @param amount The hit's damage
- * @param window Seconds after a hit that the next one still adds to its number
- * @returns The number to show
- */
-export function stackDamage(number: TNullable<TDamageNumber>, amount: number, window: number): TDamageNumber {
-  return number && number.age < window ? { amount: number.amount + amount, age: 0 } : { amount, age: 0 };
 }
 
 /**

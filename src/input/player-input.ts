@@ -193,16 +193,18 @@ export class PlayerInput {
     const presses: Readonly<Record<TAction, [boolean, boolean]>> = {
       // Each action's keyboard and gamepad presses.
       pause: [keyPressed(Keys.Escape, Keys.P), padPressed(Buttons.Start)],
-      confirm: [keyPressed(Keys.Enter), padPressed(Buttons.Face1)],
+      confirm: [keyPressed(Keys.Enter, Keys.Space), padPressed(Buttons.Face1)],
       back: [keyPressed(Keys.Backspace), padPressed(Buttons.Face2)],
       reload: [keyPressed(Keys.R), padPressed(Buttons.Face3)],
       swap: [keyPressed(Keys.Q), padPressed(Buttons.Face4)],
       melee: [keyPressed(Keys.V), padPressed(Buttons.RightBumper)],
       interact: [keyPressed(Keys.E), padPressed(Buttons.Face1)],
     };
-    const padArrows = [Buttons.DpadUp, Buttons.DpadDown, Buttons.DpadLeft, Buttons.DpadRight].map(padPressed);
-    const [padUp, padDown, padLeft, padRight] = padArrows;
-    let padUsed = length(padMove) > 0 || length(padAim) > 0 || padFire || padArrows.includes(true);
+    const padUp = padPressed(Buttons.DpadUp);
+    const padDown = padPressed(Buttons.DpadDown);
+    const padLeft = padPressed(Buttons.DpadLeft);
+    const padRight = padPressed(Buttons.DpadRight);
+    let padUsed = length(padMove) > 0 || length(padAim) > 0 || padFire || padUp || padDown || padLeft || padRight;
 
     this.#mousePressed.clear();
 

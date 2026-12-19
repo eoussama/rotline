@@ -516,11 +516,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The HUD steps aside on the title screen. */
-.hud--hidden {
-  display: none;
-}
-
 .hud__call {
   position: absolute;
   top: 26%;

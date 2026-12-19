@@ -32,7 +32,7 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 | Rebuild      | Hold E                       | Hold A      | Hold the prompt          |
 | Pick upgrade | 1, 2, 3, or arrows and Enter | D-pad and A | Tap a card               |
 | Pause        | Esc or P                     | Start       | Pause button             |
-| Menus        | Arrows or WASD, then Enter   | D-pad and A | Tap                      |
+| Menus        | Arrows or WASD, Enter, Space | D-pad and A | Tap                      |
 | Menu back    | Esc or Backspace             | B or Start  | Back button              |
 | Retry        | Enter                        | A           | Try again button         |
 

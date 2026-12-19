@@ -3,7 +3,6 @@ import type { Engine } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TSoundId } from "../content/sounds";
 import type { TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TWindow } from "../core/level";
@@ -35,7 +34,6 @@ import { ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
 import { rollDrops } from "../core/drops";
-import { heldSeconds } from "../core/feel";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
 import { refillAll, tierOf } from "../core/loadout";
@@ -193,15 +191,12 @@ export class GameScene extends Scene {
   #traps!: Traps;
   #barrels!: Barrels;
   #powerUps!: PowerUps;
-  /** Whether a nuke is felling the horde, so its kills don't burst or drop */
-  #nuking = false;
   #effects!: Effects;
   #feedback!: Feedback;
   #stations!: Stations;
   #input!: PlayerInput;
   #hud!: Hud;
   #menu!: Menu;
-  #preferences: TPreferences = loadPreferences();
   #phase: TPhase = "title";
   /** When the last frame ran, in real milliseconds, for what runs while the world is slowed or stopped */
   #lastFrame = performance.now();
@@ -249,18 +244,16 @@ export class GameScene extends Scene {
     showTiledMap(this, Maps.town, SETTINGS.tileSize);
     this.#barricades = new Barricades(this, this.#level, Maps.town);
     this.#stations = new Stations(this, this.#level.data);
-    this.#feedback = new Feedback(this, this.#random, this.#preferences);
+    const preferences = loadPreferences();
+
+    // Feedback rolls its own dice, so sounds and blood don't shift the run's rolls.
+    this.#feedback = new Feedback(this, Math.random, preferences);
     this.#player = new Player(createSurvivorSkin(), amount => this.#feedback.hurt(amount));
     this.add(this.#player);
     this.#player.reset(grid, playerSpawn);
 
     this.#horde = new Horde(this, this.#level, {
-      hit: (zombie, dealt, killed) => {
-        // A nuke's kills fall silently.
-        if (!this.#nuking) {
-          this.#feedback.hit(zombie, dealt, killed);
-        }
-      },
+      hit: (zombie, dealt, killed) => this.#feedback.hit(zombie, dealt, killed),
       kill: zombie => this.#onKill(zombie),
       slam: position => this.#onSlam(position),
     });
@@ -286,14 +279,11 @@ export class GameScene extends Scene {
       },
     );
     this.#input = new PlayerInput(engine, new TouchSticks(engine.canvas, this.#hud.sticks));
-    this.#input.assist = this.#preferences.aimAssist;
-    this.#menu = new Menu(container, this.#preferences, {
+    this.#input.assist = preferences.aimAssist;
+    this.#menu = new Menu(container, preferences, {
       play: () => this.#setPhase(engine, "playing"),
       resume: () => this.#setPhase(engine, "playing"),
-      quit: () => {
-        this.#restart(engine);
-        this.#setPhase(engine, "title");
-      },
+      quit: () => this.#restart(engine, "title"),
       change: preferences => this.#applyPreferences(preferences),
       moved: () => this.#feedback.sound("menuMove"),
       used: () => this.#feedback.sound("menuConfirm"),
@@ -335,7 +325,6 @@ export class GameScene extends Scene {
    * @param preferences The preferences
    */
   #applyPreferences(preferences: TPreferences): void {
-    this.#preferences = preferences;
     this.#feedback.usePreferences(preferences);
     this.#input.assist = preferences.aimAssist;
     savePreferences(preferences);
@@ -361,8 +350,8 @@ export class GameScene extends Scene {
 
     const now = performance.now();
     const real = Math.min((now - this.#lastFrame) / 1000, MAX_FRAME_SECONDS);
-    // A hit-stop slows the world for an instant; it runs out on real time.
-    const seconds = heldSeconds(Math.min(elapsed / 1000, MAX_FRAME_SECONDS), this.#feedback.hold, SETTINGS.feel.holdSlow);
+    // The engine's timescale already slows this for a hit-stop, or stops it in menus.
+    const seconds = Math.min(elapsed / 1000, MAX_FRAME_SECONDS);
 
     this.#lastFrame = now;
     // Aim is measured from the body, and aim assist pulls toward bodies, not feet.
@@ -417,7 +406,20 @@ export class GameScene extends Scene {
     }
 
     this.#feedback.update(real, seconds, musicMood(this.#fighting), this.#horde.zombies.length);
+    this.#updateTimescale(engine);
     this.#updateHud(input.device);
+  }
+
+  /**
+   * Sets how fast the world runs: stopped unless playing, and nearly still during a hit-stop.
+   * The only place the timescale is set.
+   *
+   * @param engine The engine object
+   */
+  #updateTimescale(engine: Engine): void {
+    const playing = this.#phase === "playing" ? 1 : 0;
+
+    engine.timescale = playing * (this.#feedback.hold > 0 ? SETTINGS.feel.holdSlow : 1);
   }
 
   /**
@@ -606,14 +608,11 @@ export class GameScene extends Scene {
         break;
 
       case "nuke":
-        // Every zombie but the boss falls at once, without bursting or dropping anything.
-        this.#nuking = true;
-
-        for (const zombie of this.#horde.zombies.filter(found => found.kind !== "boss")) {
-          this.#horde.hit(zombie, zombie.health);
+        // Every zombie but the boss falls at once, scored but without bursting or dropping anything.
+        for (const zombie of this.#horde.cull(found => found.kind !== "boss")) {
+          this.#scoreKill(zombie);
         }
 
-        this.#nuking = false;
         this.#run.score = scorePickup(this.#run.score, SETTINGS.powerUps.nukePoints);
         this.#effects.burst(this.#player.pos, SETTINGS.resolution.width / 2, "slam");
         this.#feedback.impact("blast");
@@ -785,16 +784,8 @@ export class GameScene extends Scene {
    */
   #onKill(zombie: Zombie): void {
     const position = zombie.pos.clone();
-    const combo = this.#run.score.combo;
 
-    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * this.#pointsFactor);
-    this.#feedback.combo(combo, this.#run.score.combo);
-
-    // A nuke's kills drop nothing and don't burst.
-    if (this.#nuking) {
-      return;
-    }
-
+    this.#scoreKill(zombie);
     this.#feedback.kill(zombie);
 
     const power = rollPowerUp(this.#random, this.#powerUps.dropped, SETTINGS.powerUps);
@@ -813,6 +804,18 @@ export class GameScene extends Scene {
       this.#effects.spill(position);
       this.#hurtByBlast(position, blastRadius, damage);
     }
+  }
+
+  /**
+   * Scores a kill by the zombie's kind, calling out the combo when it reaches a call.
+   *
+   * @param zombie The zombie that died
+   */
+  #scoreKill(zombie: Zombie): void {
+    const combo = this.#run.score.combo;
+
+    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * this.#pointsFactor);
+    this.#feedback.combo(combo, this.#run.score.combo);
   }
 
   /**
@@ -850,9 +853,7 @@ export class GameScene extends Scene {
    * @param amount Coins, or magazines for the gun in hand
    */
   #onCollect(kind: TDropKind, amount: number): void {
-    const sounds: Readonly<Record<TDropKind, TSoundId>> = { coin: "coin", ammo: "ammo" };
-
-    this.#feedback.sound(sounds[kind]);
+    this.#feedback.sound(kind);
 
     if (kind === "coin") {
       this.#run.score = scorePickup(this.#run.score, amount * this.#pointsFactor);
@@ -974,32 +975,29 @@ export class GameScene extends Scene {
    */
   #setPhase(engine: Engine, phase: TPhase): void {
     this.#phase = phase;
-    engine.timescale = phase === "playing" ? 1 : 0;
+    this.#updateTimescale(engine);
+
+    if (phase !== "playing") {
+      this.#feedback.settle();
+    }
 
     this.#hud.show(phase !== "title");
     this.#menu.show(phase === "title" || phase === "paused" ? phase : null);
 
-    switch (phase) {
-      case "over": {
-        const { earned, kills, bestCombo } = this.#run.score;
-        const reached = this.#endless ? "" : `Round ${this.#roundNumber} · `;
+    const { earned, kills, bestCombo } = this.#run.score;
+    const reached = this.#endless ? "" : `Round ${this.#roundNumber} · `;
 
-        // The run is ranked by everything earned, not what was left unspent.
-        this.#hud.showOverlay("over", `${reached}Score ${points(earned)} · Kills ${kills} · Best combo ${bestCombo} · Survived ${clock(this.#run.seconds)}`);
-        break;
-      }
-
-      default:
-        this.#hud.showOverlay(null);
-    }
+    // The run is ranked by everything earned, not what was left unspent.
+    this.#hud.showGameOver(phase === "over" ? `${reached}Score ${points(earned)} · Kills ${kills} · Best combo ${bestCombo} · Survived ${clock(this.#run.seconds)}` : null);
   }
 
   /**
    * Starts a fresh run.
    *
    * @param engine The engine object
+   * @param phase Where the fresh run starts: playing, or on the title screen
    */
-  #restart(engine: Engine): void {
+  #restart(engine: Engine, phase: TPhase = "playing"): void {
     const { grid, playerSpawn } = this.#level.data;
 
     this.#level.reset();
@@ -1017,6 +1015,6 @@ export class GameScene extends Scene {
     this.#player.reset(grid, playerSpawn);
     this.#run = createRun();
     this.#inReach = null;
-    this.#setPhase(engine, "playing");
+    this.#setPhase(engine, phase);
   }
 }

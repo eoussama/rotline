@@ -76,7 +76,7 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
 
     return typeof value === "number" && Number.isFinite(value) ? clampLevel(value) : defaults[key];
   };
-  const toggle = (key: TTogglePreference): boolean => {
+  const flag = (key: TTogglePreference): boolean => {
     const value = saved[key];
 
     return typeof value === "boolean" ? value : defaults[key];
@@ -86,8 +86,8 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
     musicVolume: level("musicVolume"),
     effectsVolume: level("effectsVolume"),
     aimAssist: level("aimAssist"),
-    screenShake: toggle("screenShake"),
-    damageNumbers: toggle("damageNumbers"),
+    screenShake: flag("screenShake"),
+    damageNumbers: flag("damageNumbers"),
   };
 }
 

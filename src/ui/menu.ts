@@ -108,12 +108,12 @@ export class Menu {
   constructor(container: HTMLElement, preferences: TPreferences, actions: TMenuActions) {
     this.#actions = actions;
     this.#preferences = preferences;
-    this.#root = element("div", "menu");
+    this.#root = element("div", "overlay menu");
     this.#root.hidden = true;
 
-    const panel = element("div", "menu__panel");
+    const panel = element("div", "overlay__panel menu__panel");
 
-    this.#title = element("h1", "menu__title");
+    this.#title = element("h1", "overlay__title menu__title");
     this.#tagline = element("p", "menu__tagline");
     this.#list = element("div", "menu__list");
     panel.append(this.#title, this.#tagline, this.#list);
@@ -122,28 +122,10 @@ export class Menu {
 
     // One cursor: the highlight. Tabbing moves it, and keys act through the game's controls only.
     this.#root.addEventListener("keydown", (event) => {
-      if (!HANDLED_KEYS.has(event.key)) {
-        return;
-      }
-
-      event.preventDefault();
-
-      // Space isn't a menu key in the game, which fires with it, so the menu takes it here.
-      const item = this.#items[this.#highlighted];
-
-      if (event.key === " " && isDefined(item)) {
-        this.#use(item);
+      if (HANDLED_KEYS.has(event.key)) {
+        event.preventDefault();
       }
     });
-  }
-
-  /**
-   * The screen showing, or `null` when the menu is closed.
-   *
-   * @returns The screen
-   */
-  get screen(): TNullable<TMenuScreen> {
-    return this.#screen;
   }
 
   /**
@@ -292,8 +274,6 @@ export class Menu {
     slider.addEventListener("input", () => {
       this.#setPreferences({ ...this.#preferences, [key]: clampLevel(Number(slider.value) / LEVEL_STEPS) });
     });
-    // Drop focus once let go, so the arrow keys don't move it a second time.
-    slider.addEventListener("change", () => slider.blur());
     row.append(label(name), slider, element("span", "menu__value"));
 
     return row;

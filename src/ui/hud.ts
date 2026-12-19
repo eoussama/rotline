@@ -56,13 +56,6 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
 };
 
 /**
- * What the overlay says for each screen it covers.
- */
-const OVERLAYS = {
-  over: { title: "You died", action: "Try again" },
-} as const;
-
-/**
  * A short message in the middle of the screen, such as a round starting.
  */
 export interface TBanner {
@@ -215,7 +208,7 @@ function setIcon(target: HTMLImageElement, weapon: TNullable<TGunId | TMeleeId>)
 /**
  * The heads-up display, drawn in HTML over the game canvas: health, round and score (the points to spend),
  * the weapons and their ammo, station prompts, round banners, the controls for the active device,
- * touch buttons, the upgrade picker, and the pause and game-over overlays.
+ * touch buttons, the upgrade picker, and the game-over screen.
  */
 export class Hud {
   readonly root: HTMLElement;
@@ -249,9 +242,7 @@ export class Hud {
   readonly #pickerChoices: HTMLElement;
   readonly #onPick: (index: number) => void;
   readonly #overlay: HTMLElement;
-  readonly #overlayTitle: HTMLElement;
   readonly #overlayText: HTMLElement;
-  readonly #overlayButton: HTMLButtonElement;
   #device: TNullable<TDevice> = null;
   #pickerKey = "";
   #promptHeld = false;
@@ -349,10 +340,13 @@ export class Hud {
 
     const panel = element("div", "overlay__panel");
 
-    this.#overlayTitle = element("h2", "overlay__title");
+    const title = element("h2", "overlay__title");
+    const retry = button("overlay__button", "Try again", () => onAction("confirm"));
+
+    title.textContent = "You died";
+    retry.textContent = "Try again";
     this.#overlayText = element("p", "overlay__text");
-    this.#overlayButton = button("overlay__button", "Continue", () => onAction("confirm"));
-    panel.append(this.#overlayTitle, this.#overlayText, this.#overlayButton);
+    panel.append(title, this.#overlayText, retry);
     this.#overlay.append(panel);
 
     this.root.append(
@@ -381,7 +375,7 @@ export class Hud {
    * @param visible Whether it shows
    */
   show(visible: boolean): void {
-    this.root.classList.toggle("hud--hidden", !visible);
+    this.root.hidden = !visible;
   }
 
   /**
@@ -476,19 +470,13 @@ export class Hud {
   }
 
   /**
-   * Shows an overlay, or hides it.
+   * Shows the game-over screen with how the run went, or hides it.
    *
-   * @param screen Which overlay to show, or `null` to hide it
-   * @param text The overlay's message
+   * @param summary The run's summary, or `null` to hide the screen
    */
-  showOverlay(screen: TNullable<keyof typeof OVERLAYS>, text = ""): void {
-    this.#overlay.hidden = !isDefined(screen);
-
-    if (isDefined(screen)) {
-      this.#overlayTitle.textContent = OVERLAYS[screen].title;
-      this.#overlayText.textContent = text;
-      this.#overlayButton.textContent = OVERLAYS[screen].action;
-    }
+  showGameOver(summary: TNullable<string>): void {
+    this.#overlay.hidden = !isDefined(summary);
+    setText(this.#overlayText, summary ?? "");
   }
 
   /**
@@ -511,18 +499,22 @@ export class Hud {
    * @param call The call, or `null` to hide it
    */
   #showCall(call: TNullable<string>): void {
-    this.#call.hidden = !isDefined(call);
+    const text = call ?? "";
 
-    if (isDefined(call) && this.#call.textContent !== call) {
-      this.#call.textContent = call;
-      // Restart the animation by taking the element out of the flow for a frame.
+    if (this.#call.textContent === text) {
+      return;
+    }
+
+    // Showing it again replays its entrance; one call replacing another restarts it by hand.
+    const replacing = !this.#call.hidden && isDefined(call);
+
+    this.#call.hidden = !isDefined(call);
+    this.#call.textContent = text;
+
+    if (replacing) {
       this.#call.style.animation = "none";
       void this.#call.offsetWidth;
       this.#call.style.animation = "";
-    }
-
-    if (!isDefined(call)) {
-      this.#call.textContent = "";
     }
   }
 

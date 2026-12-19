@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { COMBO_CALLS } from "../src/content/combos";
-import { addTrauma, comboCall, decayTrauma, heldSeconds, holdFor, kickTrauma, shakeOffset, shotTrauma, shownDamage, stackDamage } from "../src/core/feel";
+import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, shownDamage } from "../src/core/feel";
 import { length } from "../src/core/vec";
 
 
@@ -54,11 +54,6 @@ describe("hit-stop", () => {
     expect(holdFor(0.3, 0.05)).toBe(0.3);
     expect(holdFor(0, 0.05)).toBe(0.05);
   });
-
-  it("slows the world only while holding", () => {
-    expect(heldSeconds(0.02, 0.1, 0.05)).toBeCloseTo(0.001);
-    expect(heldSeconds(0.02, 0, 0.05)).toBe(0.02);
-  });
 });
 
 describe("combo calls", () => {
@@ -74,14 +69,6 @@ describe("combo calls", () => {
 });
 
 describe("damage numbers", () => {
-  it("adds quick hits into one number and starts a new one after a pause", () => {
-    const first = stackDamage(null, 1, 0.3);
-    const stacked = stackDamage({ ...first, age: 0.1 }, 2, 0.3);
-
-    expect(stacked).toEqual({ amount: 3, age: 0 });
-    expect(stackDamage({ amount: 3, age: 0.5 }, 2, 0.3)).toEqual({ amount: 2, age: 0 });
-  });
-
   it("scales damage into whole numbers of at least 1", () => {
     expect(shownDamage(0.8, 10)).toBe(8);
     expect(shownDamage(0.01, 10)).toBe(1);

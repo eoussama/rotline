@@ -33,6 +33,13 @@ const HIT_SPLASH = 0.5;
 const KILL_SPLASH = 1.4;
 
 /**
+ * The sound each big moment makes, if any.
+ */
+const IMPACT_SOUNDS: Readonly<Partial<Record<TImpact, TSoundId>>> = {
+  blast: "explosion",
+};
+
+/**
  * Turns what happens in a fight into what the player hears and feels: sounds, screen shake,
  * hit-stop, damage numbers, blood and combo calls. Each honors the player's preferences.
  */
@@ -61,7 +68,7 @@ export class Feedback {
     this.#gore = new Gore(scene, random);
     this.#numbers = new DamageNumbers(scene);
     this.#preferences = preferences;
-    this.#mixer.setVolumes(preferences.musicVolume, preferences.effectsVolume);
+    this.usePreferences(preferences);
   }
 
   /**
@@ -72,10 +79,6 @@ export class Feedback {
   usePreferences(preferences: TPreferences): void {
     this.#preferences = preferences;
     this.#mixer.setVolumes(preferences.musicVolume, preferences.effectsVolume);
-
-    if (!preferences.screenShake) {
-      this.#trauma = 0;
-    }
   }
 
   /**
@@ -97,9 +100,9 @@ export class Feedback {
   }
 
   /**
-   * A camera strategy that shakes the camera by the trauma. It goes after the strategy that
-   * follows the player and before the one that keeps the camera on the map, so shake never shows
-   * past the map's edge.
+   * A camera strategy that shakes the camera by the trauma, if the player wants shake. It goes
+   * after the strategy that follows the player and before the one that keeps the camera on the
+   * map, so shake never shows past the map's edge.
    *
    * @returns The strategy
    */
@@ -107,6 +110,10 @@ export class Feedback {
     return {
       target: this,
       action: (feedback, camera) => {
+        if (feedback.#trauma === 0 || !feedback.#preferences.screenShake) {
+          return camera.pos;
+        }
+
         const { maxShake, shakeFrequency } = SETTINGS.feel;
         const offset = shakeOffset(feedback.#trauma, feedback.#clock, maxShake, shakeFrequency);
 
@@ -135,10 +142,7 @@ export class Feedback {
     const { shotTrauma: perDamage, maxShotTrauma } = SETTINGS.feel;
 
     this.#mixer.play(gun);
-
-    if (this.#preferences.screenShake) {
-      this.#trauma = kickTrauma(this.#trauma, shotTrauma(damage, pellets, perDamage, maxShotTrauma));
-    }
+    this.#trauma = kickTrauma(this.#trauma, shotTrauma(damage, pellets, perDamage, maxShotTrauma));
   }
 
   /**
@@ -152,7 +156,9 @@ export class Feedback {
     const radius = ZOMBIES[zombie.kind].radius;
 
     if (this.#preferences.damageNumbers && dealt > 0) {
-      this.#numbers.show(zombie, { x: zombie.bodyCenter.x, y: zombie.bodyCenter.y - radius }, dealt, killed);
+      const body = zombie.bodyCenter;
+
+      this.#numbers.show(zombie, { x: body.x, y: body.y - radius }, dealt, killed);
     }
 
     if (!killed) {
@@ -201,7 +207,7 @@ export class Feedback {
    */
   hurt(amount: number): void {
     this.#mixer.play("playerHurt");
-    this.#shake(amount * SETTINGS.feel.hurtTrauma);
+    this.#trauma = addTrauma(this.#trauma, amount * SETTINGS.feel.hurtTrauma);
   }
 
   /**
@@ -211,15 +217,13 @@ export class Feedback {
    */
   impact(impact: TImpact): void {
     const { trauma, hold } = SETTINGS.feel;
+    const sound = IMPACT_SOUNDS[impact];
 
-    this.#shake(trauma[impact]);
+    this.#trauma = addTrauma(this.#trauma, trauma[impact]);
+    this.#hold = holdFor(this.#hold, hold[impact]);
 
-    if (impact !== "slam") {
-      this.#hold = holdFor(this.#hold, hold[impact]);
-    }
-
-    if (impact === "blast") {
-      this.#mixer.play("explosion");
+    if (isDefined(sound)) {
+      this.#mixer.play(sound);
     }
   }
 
@@ -235,8 +239,7 @@ export class Feedback {
   update(real: number, game: number, mood: TMood, alive: number): void {
     this.#clock += real;
     this.#hold = Math.max(0, this.#hold - real);
-    // Menus and pauses stop the world, and the camera with it.
-    this.#trauma = game > 0 ? decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay) : 0;
+    this.#trauma = decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay);
     this.#mixer.update(mood, real);
     this.#gore.update(game);
     this.#numbers.update(game);
@@ -261,6 +264,13 @@ export class Feedback {
   }
 
   /**
+   * Stills the camera, such as when the world stops for a menu.
+   */
+  settle(): void {
+    this.#trauma = 0;
+  }
+
+  /**
    * Clears blood, numbers, shake and calls for a fresh run.
    */
   reset(): void {
@@ -269,17 +279,6 @@ export class Feedback {
     this.#trauma = 0;
     this.#hold = 0;
     this.#call = null;
-  }
-
-  /**
-   * Adds screen shake, if the player wants it.
-   *
-   * @param amount The trauma
-   */
-  #shake(amount: number): void {
-    if (this.#preferences.screenShake) {
-      this.#trauma = addTrauma(this.#trauma, amount);
-    }
   }
 
   /**

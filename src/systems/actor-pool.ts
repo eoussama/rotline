@@ -72,9 +72,7 @@ export class ActorPool<T> {
    * @returns The item, ready to be set up by the caller
    */
   acquireWithin(limit: number): T {
-    const oldest = this.#active[0];
-
-    if (this.#active.length >= limit && isDefined(oldest)) {
+    if (this.#active.length >= limit) {
       this.#release(0);
     }
 
