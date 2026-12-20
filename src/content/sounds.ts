@@ -47,6 +47,7 @@ export type TSoundId
     | "scream"
     | "roar"
     | "cache"
+    | "pop"
     | "farCrow"
     | "farMoan"
     | "farThunder"
@@ -164,6 +165,9 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   roar: sound({ volume: 0.9, maxVoices: 1, minGap: 1, pitchSpread: 0.05, rate: 0.7, echo: 0.5, thump: 0.6 }, numbered("zombies/roar", 3)),
   // The power-up chime, deeper and with weight under it, as a cache is opened.
   cache: sound({ volume: 0.9, maxVoices: 1, minGap: 0.3, pitchSpread: 0, rate: 0.75, thump: 0.5 }, numbered("pickups/power-up", 1)),
+  // Small bursts, such as explosive tips', on the explosion's files but with their own voices, so
+  // a fast gun's pops never crowd out a real blast, and without its thump or echo.
+  pop: sound({ volume: 0.35, maxVoices: 4, minGap: 0.04, steal: true, pitchSpread: 0.1 }, numbered("world/explosion", 3)),
   // The town around, far off: crows, the dead moaning, thunder, sirens, a blast, creaking and a
   // helicopter that never lands.
   farCrow: sound({ volume: 0.4, maxVoices: 1, minGap: 2, pitchSpread: 0.1, distant: true }, numbered("ambience/crow", 3)),

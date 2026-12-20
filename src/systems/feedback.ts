@@ -427,7 +427,7 @@ export class Feedback {
       this.#mixer.play("explosion");
     }
     else if (kind === "pop") {
-      this.#mixer.play("explosion", 0.3, 2);
+      this.#mixer.play("pop", 1, 2);
     }
   }
 
@@ -473,7 +473,7 @@ export class Feedback {
     }
 
     this.#fx.explode("slam", at, radius);
-    this.#playAt("explosion", at, 0.6);
+    this.#playAt("pop", at, 0.6);
     this.impact("pulse");
   }
 
@@ -653,7 +653,7 @@ export class Feedback {
    */
   kickback(at: TVec, radius: number): void {
     this.#fx.pulse(at, radius, Color.fromHex(PERKS.kickback.color));
-    this.#mixer.play("explosion", 0.35, 1.8);
+    this.#mixer.play("pop", 1, 1.6);
     this.impact("pulse");
   }
 
