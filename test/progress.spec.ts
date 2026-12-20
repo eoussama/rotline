@@ -1,0 +1,131 @@
+import type { TRecord } from "../src/core/progress";
+
+import { describe, expect, it } from "vitest";
+
+import { MILESTONES } from "../src/content/milestones";
+import { addRecord, newMilestones, NO_PROGRESS, reach, readProgress, RECORDS_KEPT, recordsFor, unlockedBoons, unlockedModifiers } from "../src/core/progress";
+import { accuracy, countEvent, createStats, favoriteGun, statRows } from "../src/core/run-stats";
+
+
+
+/**
+ * Builds a run's record.
+ *
+ * @param score Its score
+ * @param at When it was played
+ * @returns The record
+ */
+function run(score: number, at = 0): TRecord {
+  return { score, round: 5, kills: 40, seconds: 300, survivor: "sam", mode: "survival", seed: "ROT", at };
+}
+
+describe("run stats", () => {
+  it("count what happens in a run", () => {
+    const events = [
+      { kind: "round", round: 3 },
+      { kind: "shot", gun: "shotgun", pellets: 6 },
+      { kind: "shot", gun: "pistol", pellets: 1 },
+      { kind: "hit" },
+      { kind: "hit" },
+      { kind: "kill", zombie: "butcher", elite: false, boss: true },
+      { kind: "kill", zombie: "walker", elite: true, boss: false },
+      { kind: "hurt", amount: 20 },
+      { kind: "heal", amount: 15 },
+      { kind: "upgrade", level: 3 },
+      { kind: "combo", combo: 12 },
+      { kind: "combo", combo: 4 },
+    ] as const;
+    const stats = events.reduce(countEvent, createStats());
+
+    expect(stats).toMatchObject({ round: 3, shots: 7, hits: 2, kills: 2, elites: 1, bosses: ["butcher"], damageTaken: 20, healed: 15, upgrades: 1, bestLevel: 3, bestCombo: 12 });
+    expect(favoriteGun(stats)).toBe("shotgun");
+    expect(accuracy(stats)).toBeCloseTo(2 / 7);
+  });
+
+  it("never count accuracy past all shots, nor before any", () => {
+    expect(accuracy(createStats())).toBe(0);
+    expect(accuracy({ ...createStats(), shots: 2, hits: 5 })).toBe(1);
+    expect(favoriteGun(createStats())).toBeNull();
+  });
+
+  it("list the details the game-over screen shows", () => {
+    const stats = { ...createStats(), shots: 1200, hits: 300, shotsByGun: { shotgun: 1200 }, damageTaken: 87.6, explosives: { grenade: 3, mine: 1 } };
+    const rows = new Map(statRows(stats));
+
+    expect(rows.get("Accuracy")).toBe("25%");
+    expect(rows.get("Bullets fired")).toBe("1,200");
+    expect(rows.get("Favorite gun")).toBe("Shotgun");
+    expect(rows.get("Damage taken")).toBe("87");
+    expect(rows.get("Grenades thrown")).toBe("3");
+    expect(new Map(statRows(createStats())).get("Favorite gun")).toBe("None");
+  });
+});
+
+describe("milestones", () => {
+  it("are reached once, by what a run did", () => {
+    const stats = { ...createStats(), round: 10, bosses: ["butcher" as const] };
+
+    expect(newMilestones(NO_PROGRESS, stats)).toEqual(["round5", "butcher", "round10"]);
+    expect(newMilestones(reach(NO_PROGRESS, ["round5"]), stats)).toEqual(["butcher", "round10"]);
+  });
+
+  it("unlock the modifiers and boons they name", () => {
+    const progress = reach(NO_PROGRESS, ["round5", "round10"]);
+
+    expect([...unlockedBoons(progress)]).toEqual(["deepPockets"]);
+    expect([...unlockedModifiers(progress)]).toEqual(["volatile"]);
+  });
+
+  it("each unlock something different", () => {
+    const unlocks = MILESTONES.map(({ unlock }) => (unlock.kind === "boon" ? unlock.boon : unlock.modifier));
+
+    expect(new Set(unlocks).size).toBe(MILESTONES.length);
+  });
+});
+
+describe("records", () => {
+  it("keep each mode's best runs, best first, and tell where a run placed", () => {
+    let progress = NO_PROGRESS;
+
+    for (const score of [300, 900, 100]) {
+      progress = addRecord(progress, run(score)).progress;
+    }
+
+    const added = addRecord(progress, run(500, 1));
+
+    expect(added.place).toBe(2);
+    expect(recordsFor(added.progress, "survival").map(record => record.score)).toEqual([900, 500, 300, 100]);
+  });
+
+  it("keep only so many, and say when a run didn't make the board", () => {
+    let progress = NO_PROGRESS;
+
+    for (let score = 1; score <= RECORDS_KEPT; score++) {
+      progress = addRecord(progress, run(score * 100)).progress;
+    }
+
+    expect(addRecord(progress, run(50)).place).toBeNull();
+    expect(addRecord(progress, run(5000)).place).toBe(1);
+    expect(recordsFor(addRecord(progress, run(5000)).progress, "survival")).toHaveLength(RECORDS_KEPT);
+  });
+
+  it("keep other modes' boards apart", () => {
+    const progress = addRecord(addRecord(NO_PROGRESS, run(100)).progress, { ...run(50), mode: "clock" }).progress;
+
+    expect(recordsFor(progress, "clock")).toHaveLength(1);
+    expect(recordsFor(progress, "survival")).toHaveLength(1);
+  });
+});
+
+describe("saved progress", () => {
+  it("reads back what was saved", () => {
+    const progress = addRecord(reach(NO_PROGRESS, ["round5"]), run(400)).progress;
+
+    expect(readProgress(JSON.parse(JSON.stringify(progress)))).toEqual(progress);
+  });
+
+  it("leaves out whatever is unreadable or unknown", () => {
+    expect(readProgress(null)).toEqual(NO_PROGRESS);
+    expect(readProgress({ milestones: ["round5", "nonsense", 3], records: [run(100), { score: "lots" }, { ...run(5), mode: "chaos" }] })).toEqual({ milestones: ["round5"], records: [run(100)] });
+  });
+});

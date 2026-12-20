@@ -9,10 +9,12 @@ import type { TBlast } from "./weapons";
 export type TExplosive = "grenade" | "mine";
 
 /**
- * An explosive's burst, and how many the player starts with and carries at most.
+ * An explosive: its name, one and many; its burst; and how many the player starts with and carries
+ * at most.
  */
 export interface TExplosiveSpec {
   readonly name: string;
+  readonly plural: string;
   readonly blast: TBlast;
   readonly start: number;
   readonly most: number;
@@ -22,8 +24,8 @@ export interface TExplosiveSpec {
  * Every explosive the player carries.
  */
 export const EXPLOSIVES: Readonly<Record<TExplosive, TExplosiveSpec>> = {
-  grenade: { name: "Grenade", blast: { radius: 85, damage: 14, playerDamage: 30 }, start: 2, most: 4 },
-  mine: { name: "Sensor bomb", blast: { radius: 78, damage: 18, playerDamage: 30 }, start: 1, most: 3 },
+  grenade: { name: "Grenade", plural: "Grenades", blast: { radius: 85, damage: 14, playerDamage: 30 }, start: 2, most: 4 },
+  mine: { name: "Sensor bomb", plural: "Sensor bombs", blast: { radius: 78, damage: 18, playerDamage: 30 }, start: 1, most: 3 },
 };
 
 /**
