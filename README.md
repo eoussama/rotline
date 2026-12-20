@@ -100,7 +100,7 @@ Add these to the page address to test the game, such as `?zombies=200&invincible
 | ------------ | -------------------------------------------------------------------------- |
 | `zombies=N`  | Endless mode: no rounds, `N` zombies of every regular kind kept alive      |
 | `invincible` | The player takes no damage                                                 |
-| `rich`       | Start with 50,000 points: enough to open every station and buy everything  |
+| `rich`       | Start with 1,000,000 points: enough to open every station and buy everything |
 | `round=N`    | Start at round `N`, such as 5 for the first hound round or 10 for the boss |
 | `gun=ID`     | Start every run with a gun in hand, such as `gun=railGun` or `gun=launcher` |
 | `mods=IDS`   | Fit mods to that gun, such as `mods=explosive,chain`                        |
