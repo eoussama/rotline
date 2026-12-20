@@ -519,6 +519,19 @@ export class Fx {
   }
 
   /**
+   * A flame vent burst: a ring of fire and embers, and its light.
+   *
+   * @param at Where
+   * @param radius How far its flames reach
+   */
+  vent(at: TVec, radius: number): void {
+    this.#particles.burst("fire", at, 14);
+    this.#particles.burst("embers", at, 10);
+    this.#blasts.ring(at, radius, TINTS.fire, 0.3);
+    this.#blasts.light(at, radius * 1.4, TINTS.fire, 0.35);
+  }
+
+  /**
    * A prop broke apart: chunks of it fly off in a puff of dust.
    *
    * @param position Its middle

@@ -64,8 +64,8 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
     }
   });
 
-  it("finds every kind out there: perk machines, benches, box spots and stands", () => {
-    expect(new Set(finds.map(({ landmark }) => landmark.kind))).toEqual(new Set(["perk", "bench", "box", "stand"]));
+  it("finds every kind out there: perk machines, benches, box spots, stands and supply crates", () => {
+    expect(new Set(finds.map(({ landmark }) => landmark.kind))).toEqual(new Set(["perk", "bench", "box", "stand", "defense"]));
   });
 
   it("builds each find where it stands, a bench on a wall", () => {
@@ -80,7 +80,13 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
     // The lot is built with the crossing at its bottom right corner, its find inside.
     const [first] = plan.layoutOf(block).cells;
     const lot = new TownPlan(seed, catalog).build({ x: block.x + 1, y: block.y + 1 }).find(fragment => fragment.ground.some(({ cell }) => keyOf(cell) === keyOf(first!)))!;
-    const placed = { perk: lot.perks.length, box: lot.boxes.length, bench: lot.stations.filter(({ station }) => station.kind === "bench").length, stand: lot.stations.filter(({ station }) => station.kind !== "bench").length };
+    const placed = {
+      perk: lot.perks.length,
+      box: lot.boxes.length,
+      bench: lot.stations.filter(({ station }) => station.kind === "bench").length,
+      defense: lot.stations.filter(({ station }) => station.kind === "defense").length,
+      stand: lot.stations.filter(({ station }) => station.kind === "gun" || station.kind === "melee").length,
+    };
 
     expect(placed[inLot.landmark.kind]).toBeGreaterThan(0);
   });

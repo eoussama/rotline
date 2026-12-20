@@ -22,7 +22,7 @@ import { SETTINGS } from "../settings";
 /**
  * The color of the light under each kind of station.
  */
-const GLOWS: Readonly<Record<TStation["kind"], string>> = { gun: "#ffc75a", melee: "#ff7a4d", bench: "#62c8ff" };
+const GLOWS: Readonly<Record<TStation["kind"], string>> = { gun: "#ffc75a", melee: "#ff7a4d", bench: "#62c8ff", defense: "#9fd46a" };
 
 /**
  * The station the player stands at, and what it offers.
@@ -34,6 +34,28 @@ export interface TStationInReach {
   readonly distance: number;
   /** Its stand, to highlight */
   readonly view: Actor;
+}
+
+/**
+ * Names the baked piece a station stands as: the bench, a supply crate, or a rack holding its weapon.
+ *
+ * @param station The station
+ * @returns The piece's name
+ */
+function pieceOf(station: TStation): string {
+  switch (station.kind) {
+    case "bench":
+      return "bench";
+
+    case "defense":
+      return `supply-${station.defense}`;
+
+    case "gun":
+      return `rack-${station.gun}`;
+
+    case "melee":
+      return `rack-${station.melee}`;
+  }
 }
 
 /**
@@ -86,7 +108,7 @@ export class Stations {
 
     for (const station of stations) {
       const { kind } = station.station;
-      const piece = propPiece(kind === "bench" ? "bench" : `rack-${kind === "gun" ? station.station.gun : station.station.melee}`);
+      const piece = propPiece(pieceOf(station.station));
       // Its base's back edge rests against the wall's front.
       const stand = vec(station.stand.x, frontAgainst(piece, station.stand.y, scale));
       const { body, base } = placePiece(this.#stage, new StationView(station.station, stand, pieceTop(piece, stand, scale)), piece, scale);

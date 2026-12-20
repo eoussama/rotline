@@ -1,3 +1,4 @@
+import type { TDefenseId } from "../content/defenses";
 import type { TPerkId } from "../content/perks";
 import type { TTile } from "../core/grid";
 import type { TRandom } from "../core/random";
@@ -9,17 +10,18 @@ import { hangStand } from "./stands";
 
 /**
  * Something a seed puts at a chosen crossing or inside a lot: a perk machine, a spot the mystery
- * box stands on, an upgrade bench, or a weapon stand.
+ * box stands on, an upgrade bench, a weapon stand, or a supply crate selling a defense.
  */
 export type TLandmark
   = | { readonly kind: "perk"; readonly perk: TPerkId }
     | { readonly kind: "box" }
     | { readonly kind: "bench" }
-    | { readonly kind: "stand" };
+    | { readonly kind: "stand" }
+    | { readonly kind: "defense"; readonly defense: TDefenseId };
 
 /**
  * Puts a landmark on its spot before a lot's wall: a perk machine or the box's spot on the ground,
- * a bench or a stand on the wall behind.
+ * a bench, a stand or a supply crate on the wall behind.
  *
  * @param builder The fragment
  * @param landmark The landmark
@@ -45,6 +47,10 @@ export function placeLandmark(builder: FragmentBuilder, landmark: TLandmark, slo
 
     case "stand":
       hangStand(builder, wall, ring, random);
+      break;
+
+    case "defense":
+      builder.station({ kind: "defense", defense: landmark.defense }, wall);
       break;
   }
 }

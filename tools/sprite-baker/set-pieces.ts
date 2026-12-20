@@ -940,7 +940,7 @@ export function ammoPiece(): TPieceBuilder {
 /**
  * The emblems perk machines show on their screens.
  */
-export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise";
+export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "turret" | "spikes" | "vent" | "blades";
 
 /**
  * Paints a perk machine's screen: dark glass with a soft wash of the perk's color, scan lines,
@@ -1086,6 +1086,72 @@ function perkScreen(color: string, emblem: TPerkEmblem): CanvasTexture {
         context.stroke();
         context.fillRect(30, 96, 68, 12);
         break;
+
+      case "turret":
+        // A sentry gun on three legs.
+        context.lineWidth = 9;
+        context.beginPath();
+        context.moveTo(64, 70);
+        context.lineTo(34, 108);
+        context.moveTo(64, 70);
+        context.lineTo(94, 108);
+        context.moveTo(64, 70);
+        context.lineTo(64, 110);
+        context.stroke();
+        context.fillRect(36, 44, 44, 30);
+        context.fillRect(76, 52, 36, 12);
+        break;
+
+      case "spikes":
+        // A row of spikes on a strip.
+        context.fillRect(18, 84, 92, 14);
+        context.beginPath();
+
+        for (let x = 22; x <= 92; x += 17) {
+          context.moveTo(x, 86);
+          context.lineTo(x + 8, 40);
+          context.lineTo(x + 16, 86);
+        }
+
+        context.fill();
+        break;
+
+      case "vent":
+        // Flames through a grate.
+        context.beginPath();
+        context.moveTo(64, 20);
+        context.bezierCurveTo(84, 44, 92, 60, 82, 76);
+        context.lineTo(46, 76);
+        context.bezierCurveTo(36, 60, 46, 44, 64, 20);
+        context.fill();
+        context.fillRect(24, 82, 80, 26);
+        context.fillStyle = glass;
+
+        for (let x = 32; x <= 92; x += 15) {
+          context.fillRect(x, 86, 6, 18);
+        }
+
+        break;
+
+      case "blades": {
+        // A saw blade: a toothed disc around a dark hub.
+        context.beginPath();
+
+        for (let point = 0; point < 24; point++) {
+          const angle = (point * Math.PI) / 12;
+          const reach = point % 2 === 0 ? 48 : 38;
+
+          context.lineTo(64 + Math.cos(angle) * reach, 64 + Math.sin(angle) * reach);
+        }
+
+        context.closePath();
+        context.fill();
+        context.fillStyle = glass;
+        context.beginPath();
+        context.arc(64, 64, 12, 0, Math.PI * 2);
+        context.fill();
+        break;
+      }
     }
 
     // Scan lines over everything.
@@ -1111,6 +1177,50 @@ function lit(size: readonly [number, number, number], color: string, at: readonl
   mesh.material = new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.4, flatShading: true });
 
   return mesh;
+}
+
+/**
+ * A supply crate: two olive drab crates stacked on a pallet, banded, the top one with a lit panel
+ * showing the defense's emblem in its color, and a lamp on top.
+ *
+ * @param color The defense's color
+ * @param emblem The defense's emblem
+ * @returns The builder
+ */
+export function supplyPiece(color: string, emblem: TPerkEmblem): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const olive = "#4f5b38";
+    const oliveLight = "#5f6c45";
+    const oliveDark = "#3a4329";
+    const screen = perkScreen(color, emblem);
+    const panel = box([0.5, 0.34, 0.02], COLORS.leg, [0, 0.86, 0.25]);
+
+    // The pallet, then the crates stacked on it.
+    group.add(box([1.12, 0.1, 0.72], COLORS.wood, [0, 0.05, 0]));
+    group.add(box([1.02, 0.5, 0.62], olive, [0, 0.35, -0.02]));
+    group.add(box([0.86, 0.48, 0.56], oliveLight, [0, 0.84, -0.04]));
+
+    // Bands round both crates, and their stenciled corners.
+    for (const [size, at] of [
+      [[1.04, 0.05, 0.64], [0, 0.48, -0.02]],
+      [[1.04, 0.05, 0.64], [0, 0.22, -0.02]],
+      [[0.88, 0.05, 0.58], [0, 1.04, -0.04]],
+    ] as const) {
+      group.add(box(size, oliveDark, at));
+    }
+
+    group.add(box([1.02, 0.08, 0.01], hazard(), [0, 0.15, 0.295]));
+
+    // The lit panel, framed, and a lamp on top in the defense's color.
+    panel.material = new MeshStandardMaterial({ map: screen, emissive: "#ffffff", emissiveMap: screen, emissiveIntensity: 0.8, roughness: 0.25 });
+    group.add(panel);
+    group.add(box([0.56, 0.04, 0.04], oliveDark, [0, 1.05, 0.25]));
+    group.add(box([0.56, 0.04, 0.04], oliveDark, [0, 0.67, 0.25]));
+    group.add(lit([0.14, 0.08, 0.14], color, [0.3, 1.12, -0.04]));
+
+    return group;
+  };
 }
 
 /**

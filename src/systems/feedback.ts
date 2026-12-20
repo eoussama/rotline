@@ -42,6 +42,11 @@ export type TImpact = "blast" | "slam" | "bigKill" | "bossKill" | "pulse";
 const STING_STEPS = { level: 1, reveal: 2, multiKill: 3, secondWind: 4, tierUp: 5, boss: 7, fall: -2 } as const;
 
 /**
+ * The color of a worn-out defense's bits: dark steel.
+ */
+const WORN_STEEL = Color.fromHex("#4a4f55");
+
+/**
  * How far a scream's ring races out, and its color.
  */
 const SCREAM_RING = 220;
@@ -487,6 +492,37 @@ export class Feedback {
   roar(): void {
     this.#mixer.play("roar");
     this.impact("pulse");
+  }
+
+  /**
+   * A flame vent burst into flame under a zombie.
+   *
+   * @param at Where
+   * @param radius How far its flames reach
+   */
+  vent(at: TVec, radius: number): void {
+    this.#fx.vent(at, radius);
+    this.#playAt("flamethrower", at);
+  }
+
+  /**
+   * A spike strip or blade trap bit into the zombies in reach: sparks off the steel.
+   *
+   * @param at Where
+   */
+  shred(at: TVec): void {
+    this.#fx.ricochet(at, { x: 0, y: -1 });
+    this.#playAt("meleeHit", at, 1.3);
+  }
+
+  /**
+   * A defense wore out and fell apart in a scatter of steel.
+   *
+   * @param at Where it stood
+   */
+  worn(at: TVec): void {
+    this.#fx.shatter(at, WORN_STEEL);
+    this.#playAt("boardTear", at, 0.8);
   }
 
   /**

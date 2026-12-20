@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 393,
+  "tilecount": 401,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -14552,6 +14552,290 @@
           "name": "shadowof",
           "type": "string",
           "value": "perk-secondWind"
+        }
+      ]
+    },
+    {
+      "id": 464,
+      "image": "art/props/supply-turret.png",
+      "imagewidth": 55,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "supply-turret"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.648
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.338
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 465,
+      "image": "art/props/supply-spikes.png",
+      "imagewidth": 55,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "supply-spikes"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.648
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.338
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 466,
+      "image": "art/props/supply-vent.png",
+      "imagewidth": 55,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "supply-vent"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.648
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.338
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 467,
+      "image": "art/props/supply-blades.png",
+      "imagewidth": 55,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "supply-blades"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.648
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.338
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 468,
+      "image": "art/props/supply-turret-shadow.png",
+      "imagewidth": 72,
+      "imageheight": 60,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "supply-turret"
+        }
+      ]
+    },
+    {
+      "id": 469,
+      "image": "art/props/supply-spikes-shadow.png",
+      "imagewidth": 72,
+      "imageheight": 60,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "supply-spikes"
+        }
+      ]
+    },
+    {
+      "id": 470,
+      "image": "art/props/supply-vent-shadow.png",
+      "imagewidth": 72,
+      "imageheight": 60,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "supply-vent"
+        }
+      ]
+    },
+    {
+      "id": 471,
+      "image": "art/props/supply-blades-shadow.png",
+      "imagewidth": 72,
+      "imageheight": 60,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "supply-blades"
         }
       ]
     }

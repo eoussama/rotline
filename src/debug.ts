@@ -1,8 +1,10 @@
 import type { TNullable } from "@eoussama/core";
+import type { TDefenseId } from "./content/defenses";
 import type { TModId } from "./content/mods";
 import type { TPerkId } from "./content/perks";
 import type { TGunId } from "./content/weapons";
 
+import { DEFENSES } from "./content/defenses";
 import { MODS } from "./content/mods";
 import { PERKS } from "./content/perks";
 import { GUNS } from "./content/weapons";
@@ -13,7 +15,8 @@ import { SETTINGS } from "./settings";
 /**
  * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`,
  * the town's seed, such as `?seed=rot`, a gun to start with, such as `?gun=launcher`, mods on it,
- * such as `?mods=explosive,chain`, and perks to start with, such as `?perks=kickback,secondWind`.
+ * such as `?mods=explosive,chain`, perks to start with, such as `?perks=kickback,secondWind`, and
+ * defenses set down around the start, such as `?defenses=turret,spikes`.
  */
 export interface TDebugSwitches {
   /**
@@ -34,6 +37,8 @@ export interface TDebugSwitches {
   readonly mods: readonly TModId[];
   /** Perks every run starts with, such as `?perks=kickback,secondWind` */
   readonly perks: readonly TPerkId[];
+  /** Defenses set down around the player as every run starts, such as `?defenses=turret,spikes` */
+  readonly defenses: readonly TDefenseId[];
 }
 
 /**
@@ -68,6 +73,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     gun: Object.keys(GUNS).find(id => id === params.get("gun")) as TGunId | undefined ?? null,
     mods: listed(params.get("mods"), Object.keys(MODS) as TModId[]),
     perks: listed(params.get("perks"), Object.keys(PERKS) as TPerkId[]),
+    defenses: listed(params.get("defenses"), Object.keys(DEFENSES) as TDefenseId[]),
   };
 }
 

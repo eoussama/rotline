@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TDefenseId } from "../content/defenses";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TGrid, TTile } from "./grid";
 import type { TLoadout } from "./loadout";
@@ -7,6 +8,7 @@ import type { TVec } from "./vec";
 
 import { isDefined } from "@eoussama/core";
 
+import { DEFENSES } from "../content/defenses";
 import { GUNS, MELEE, upgradePrice } from "../content/weapons";
 import { isSolid, tileCenter } from "./grid";
 import { activeGun, gunName, levelOf, owns, refillGun, statsOf, takeGun } from "./loadout";
@@ -14,13 +16,14 @@ import { activeGun, gunName, levelOf, owns, refillGun, statsOf, takeGun } from "
 
 
 /**
- * Something the player can use on a wall: a gun for sale, a melee weapon for sale, or the
- * upgrade bench.
+ * Something the player can use on a wall: a gun for sale, a melee weapon for sale, the upgrade
+ * bench, or a supply crate selling a defense.
  */
 export type TStation
   = | { readonly kind: "gun"; readonly gun: TGunId }
     | { readonly kind: "melee"; readonly melee: TMeleeId }
-    | { readonly kind: "bench" };
+    | { readonly kind: "bench" }
+    | { readonly kind: "defense"; readonly defense: TDefenseId };
 
 /**
  * A station fixed to a wall tile of a map.
@@ -36,7 +39,7 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "buyDefense" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
 
 /**
  * Why a station can't be used right now.
@@ -117,6 +120,12 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
 
       return offer({ action: "upgrade", label: `Upgrade ${gunName(gun)} · Lv ${level + 1}`, price: upgradePrice(level), scoreGate: 0 }, score, null);
     }
+
+    case "defense": {
+      const { name, price, scoreGate } = DEFENSES[station.defense];
+
+      return offer({ action: "buyDefense", label: `Set down a ${name}`, price, scoreGate }, score);
+    }
   }
 }
 
@@ -129,6 +138,8 @@ export interface TStationUse {
   readonly price: number;
   /** Whether the upgrade picker opens: the bench is paid for up front, then one upgrade is picked */
   readonly pick: boolean;
+  /** The defense bought, to set down where the player stands, if one was */
+  readonly deploy?: TDefenseId;
 }
 
 /**
@@ -155,6 +166,9 @@ export function useStation(station: TStation, loadout: TLoadout, score: TScore):
 
     case "bench":
       return { loadout, price, pick: true };
+
+    case "defense":
+      return { loadout, price, pick: false, deploy: station.defense };
   }
 }
 

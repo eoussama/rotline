@@ -1,17 +1,19 @@
 import type { TNullable } from "@eoussama/core";
+import type { TDefenseId } from "../../src/content/defenses";
 import type { TPerkId } from "../../src/content/perks";
 import type { TPowerUpId } from "../../src/content/power-ups";
 import type { TEmblem, TPerkEmblem, TPieceBuilder } from "./set-pieces";
 
 import { isDefined } from "@eoussama/core";
 import { SPIN_FRAMES } from "../../src/art/spin";
+import { DEFENSES } from "../../src/content/defenses";
 import { PERKS } from "../../src/content/perks";
 import { POWER_UP_IDS, POWER_UPS } from "../../src/content/power-ups";
 import { ALONG_WINDOW_LENGTHS, MAX_BOARDS } from "../../src/core/level";
 
 import { WEAPON_ART } from "./jobs";
 
-import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, fountainPiece, hedgePiece, lowWallPiece, parkBenchPiece, perkPiece, rackPiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
+import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, fountainPiece, hedgePiece, lowWallPiece, parkBenchPiece, perkPiece, rackPiece, supplyPiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
 
 
 
@@ -186,6 +188,16 @@ const TOKEN_EMBLEMS: Readonly<Record<TPowerUpId, TEmblem>> = {
 const BOARD_COUNTS = Array.from({ length: MAX_BOARDS + 1 }, (_, boards) => boards);
 
 /**
+ * Each supply crate's emblem.
+ */
+const SUPPLY_EMBLEMS: Readonly<Record<TDefenseId, TPerkEmblem>> = {
+  turret: "turret",
+  spikes: "spikes",
+  vent: "vent",
+  blades: "blades",
+};
+
+/**
  * Each perk machine's emblem.
  */
 const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
@@ -324,6 +336,8 @@ export const PROP_JOBS: readonly TPropJob[] = [
   setPiece("terminal", terminalPiece()),
   // A perk machine for each perk, in its color with its emblem.
   ...Object.values(PERKS).map(({ id, color }) => setPiece(`perk-${id}`, perkPiece(color, PERK_EMBLEMS[id]))),
+  // A supply crate for each defense, in its color with its emblem.
+  ...Object.values(DEFENSES).map(({ id, color }) => setPiece(`supply-${id}`, supplyPiece(color, SUPPLY_EMBLEMS[id]))),
   // Street furniture and landmarks: lamp posts and traffic lights solid only at their posts.
   ...prop("street-light", `${ENVIRONMENT}/StreetLights.gltf`, "solid", [0, 1, 2, 3], POST_FOOT),
   ...prop("traffic-light", `${ENVIRONMENT}/TrafficLight_1.gltf`, "solid", [0], POST_FOOT),

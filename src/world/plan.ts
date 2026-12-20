@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TDefenseId } from "../content/defenses";
 import type { TPerkId } from "../content/perks";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
@@ -8,6 +9,7 @@ import type { TLandmark } from "./landmarks";
 import type { TBlock, TNode, TStreets } from "./lattice";
 import type { TBlockLayout, TLotLayout } from "./lots";
 
+import { DEFENSES } from "../content/defenses";
 import { PERKS } from "../content/perks";
 import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
@@ -44,9 +46,9 @@ const SECTOR = 3;
 
 /**
  * How likely a sector's find is each kind: a perk machine, an upgrade bench, a spot for the box,
- * or a weapon stand.
+ * a weapon stand, or a supply crate.
  */
-const SECTOR_FINDS: Readonly<Record<TLandmark["kind"], number>> = { perk: 0.35, bench: 0.25, box: 0.25, stand: 0.15 };
+const SECTOR_FINDS: Readonly<Record<TLandmark["kind"], number>> = { perk: 0.3, bench: 0.22, box: 0.2, stand: 0.13, defense: 0.15 };
 
 /**
  * The perk machines the seed places around the start; the start keeps the last one.
@@ -97,8 +99,9 @@ function ringNodes(ring: number): TNode[] {
 /**
  * Places a seed's landmarks, each at a crossing with a lot's wall to stand against, two at most
  * to a crossing: the box's first spot and two perk machines one barricade from the start, a perk
- * machine at a corner of the first ring, and the last perk machine and two more box spots in the
- * second ring. Where a ring runs out of walls, the rest go a ring farther out.
+ * machine and a supply crate of spike strips at the corners of the first ring, and the last perk
+ * machine, two more box spots and a crate of sentry turrets in the second ring. Where a ring runs
+ * out of walls, the rest go a ring farther out.
  *
  * @param seed The run's seed
  * @param room How many things a crossing has room for against walls
@@ -131,6 +134,9 @@ export function landmarksOf(seed: number, room: (node: TNode) => number): Readon
   place({ kind: "perk", perk: OUTER_PERKS[3] ?? "packMule" }, far, farther);
   place({ kind: "box" }, far, farther);
   place({ kind: "box" }, far, farther);
+  // A cheap defense near the start, and a turret a ring farther out.
+  place({ kind: "defense", defense: "spikes" }, corners, far);
+  place({ kind: "defense", defense: "turret" }, far, farther);
 
   return byNode;
 }
@@ -184,7 +190,8 @@ export function sectorFind(seed: number, sector: TTile, room: TFindRoom): TNulla
   const random = diceFor(seed, SECTOR_SALT, sector.x, sector.y);
   const kind = byWeight(SECTOR_FINDS, random());
   const perk = pickOne(Object.keys(PERKS) as TPerkId[], random) ?? "quickHands";
-  const landmark: TLandmark = kind === "perk" ? { kind, perk } : { kind };
+  const defense = pickOne(Object.keys(DEFENSES) as TDefenseId[], random) ?? "spikes";
+  const landmark: TLandmark = kind === "perk" ? { kind, perk } : kind === "defense" ? { kind, defense } : { kind };
   const middle = { x: sector.x * SECTOR, y: sector.y * SECTOR };
   const sideways = (sector.x + sector.y) % 2 === 0;
   const line = shuffled([-1, 0, 1], random)

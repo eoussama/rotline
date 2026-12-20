@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TDefenseId } from "../content/defenses";
 import type { TPerkId } from "../content/perks";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TFragment, TPropPlacement } from "./fragment";
@@ -9,6 +10,7 @@ import type { TStation } from "./stations";
 
 import { invariant, isDefined } from "@eoussama/core";
 
+import { DEFENSES } from "../content/defenses";
 import { PERKS } from "../content/perks";
 import { GUNS, MELEE } from "../content/weapons";
 import { levelOf } from "./fragment";
@@ -173,6 +175,11 @@ function readStation(object: TTiledObject): TStation {
 
     case "bench":
       return { kind: "bench" };
+
+    case "defense":
+      invariant(item in DEFENSES, `Station ${object.id} sells an unknown defense "${item}"`);
+
+      return { kind: "defense", defense: item as TDefenseId };
 
     default:
       throw new Error(`Station ${object.id} has an unknown kind "${String(kind)}"`);

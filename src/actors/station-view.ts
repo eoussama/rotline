@@ -29,6 +29,7 @@ const QUALITY = 4;
 const ACCENTS = {
   stand: "#ff7a3d",
   bench: "#ffd84a",
+  defense: "#9fd46a",
   locked: "#6d655d",
 } as const;
 
@@ -116,7 +117,8 @@ export class StationView extends Actor implements TLabel {
       return;
     }
 
-    const accent = offer.blocked === "locked" ? ACCENTS.locked : ACCENTS[this.#station.kind === "bench" ? "bench" : "stand"];
+    const { kind } = this.#station;
+    const accent = offer.blocked === "locked" ? ACCENTS.locked : ACCENTS[kind === "bench" || kind === "defense" ? kind : "stand"];
     const { text, color } = caption(offer);
 
     paintPlaque(context, WIDTH, HEIGHT, accent);

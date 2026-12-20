@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Engine, Vector } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
+import type { TDefenseId } from "../content/defenses";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
 import type { TBlast, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
@@ -24,11 +25,11 @@ import type { TBoxInReach } from "../systems/mystery-box";
 import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
 import type { TTrapInReach } from "../systems/traps";
+
 import type { TBanner, TBossBar, TPicker, TPickerChoice } from "../ui/hud";
-
 import { invariant, isDefined } from "@eoussama/core";
-import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 
+import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 import { Player } from "../actors/characters/player";
 import { tierGlow } from "../art/tiers";
 import { createSurvivorSkin } from "../art/wardrobe";
@@ -43,6 +44,7 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
+import { setDownSpots } from "../core/carry";
 import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { createLevel } from "../core/fragment";
@@ -71,6 +73,7 @@ import { TouchSticks } from "../input/touch-sticks";
 import { SETTINGS } from "../settings";
 import { Arsenal } from "../systems/arsenal";
 import { Bullets } from "../systems/bullets";
+import { Defenses } from "../systems/defenses";
 import { Effects } from "../systems/effects";
 import { Explosives } from "../systems/explosives";
 import { Feedback } from "../systems/feedback";
@@ -111,6 +114,11 @@ const PORTRAIT_TOUCH = "(orientation: portrait) and (pointer: coarse)";
  * Seconds a new round's banner stays up.
  */
 const ROUND_BANNER_SECONDS = 2.5;
+
+/**
+ * How far in front of the player a defense is set down.
+ */
+const DEPLOY_REACH = 30;
 
 /**
  * How far from a boss the zombies it calls appear.
@@ -263,6 +271,7 @@ export class GameScene extends Scene {
   #horde!: Horde;
   #bullets!: Bullets;
   #explosives!: Explosives;
+  #defenses!: Defenses;
   #arsenal!: Arsenal;
   #pickups!: Pickups;
   #powerUps!: PowerUps;
@@ -370,6 +379,12 @@ export class GameScene extends Scene {
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
       landed: at => this.#feedback.clink(at),
       armed: at => this.#feedback.armed(at),
+    });
+    this.#defenses = new Defenses(this, this.#level, {
+      fire: (from, direction, shot) => this.#bullets.fire(from, direction, shot),
+      vent: (at, radius) => this.#feedback.vent(at, radius),
+      bite: at => this.#feedback.shred(at),
+      worn: at => this.#feedback.worn(at),
     });
     this.#world = this.#buildWorld();
     this.#player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
@@ -685,6 +700,7 @@ export class GameScene extends Scene {
     this.#world.barrels.update();
     this.#bullets.update(this.#horde, seconds);
     this.#explosives.update(this.#horde, seconds);
+    this.#defenses.update(this.#horde, seconds);
     this.#pickups.update(this.#player.pos, seconds);
     this.#run.score = tickScore(this.#run.score, seconds);
     this.#interact(engine, pressed.has("interact") && alive, input.using && alive, seconds);
@@ -1153,8 +1169,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Arms the player for a fresh run: the testing switches can put a gun in their hand, mods on it
-   * and perks on them from the start.
+   * Arms the player for a fresh run: the testing switches can put a gun in their hand, mods on it,
+   * perks on them and defenses around them from the start.
    */
   #arm(): void {
     if (DEBUG.gun) {
@@ -1169,6 +1185,12 @@ export class GameScene extends Scene {
       this.#world.perks.buy(perk);
       this.#applyPerk(perk);
     }
+
+    // Each defense goes down a quarter turn further round the player.
+    DEBUG.defenses.forEach((id, index) => {
+      this.#run.aim = { x: Math.cos((index * Math.PI) / 2), y: Math.sin((index * Math.PI) / 2) };
+      this.#deploy(id);
+    });
   }
 
   /**
@@ -1285,6 +1307,24 @@ export class GameScene extends Scene {
       this.#run.highlighted = 0;
       this.#setPhase(engine, "picking");
     }
+
+    if (isDefined(used.deploy)) {
+      this.#deploy(used.deploy);
+    }
+  }
+
+  /**
+   * Sets a defense down in the nearest clear spot in front of the player, as strong as the round's
+   * zombies are tough.
+   *
+   * @param id The defense
+   */
+  #deploy(id: TDefenseId): void {
+    const feet = { x: this.#player.pos.x, y: this.#player.pos.y };
+    const spot = setDownSpots(feet, this.#run.aim, DEPLOY_REACH).find(found => this.#defenses.clear(found)) ?? feet;
+
+    this.#defenses.deploy(id, spot, roundPlan(this.#roundNumber).zombieHealth / roundPlan(1).zombieHealth);
+    this.#feedback.clink(spot);
   }
 
   /**
@@ -1839,6 +1879,7 @@ export class GameScene extends Scene {
     this.#horde.reset();
     this.#bullets.reset();
     this.#explosives.reset();
+    this.#defenses.reset();
     this.#pickups.reset();
     this.#effects.reset();
     this.#feedback.reset();
