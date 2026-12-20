@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { PERKS } from "../src/content/perks";
 import { GUNS, MELEE } from "../src/content/weapons";
-import { BOX_PRICE, boxOffer, nextSpot, prizeName, rollPrize, takePrize, usesBeforeMoving } from "../src/core/box";
+import { BOX_PRICE, boxOffer, nextSpot, prizeName, reelStep, rollPrize, takePrize, usesBeforeMoving } from "../src/core/box";
 import { activeGun, createLoadout, levelOf, takeGun } from "../src/core/loadout";
 import { perkLoadout, perkOffer } from "../src/core/perks";
 import { createBuffs, grant, rollPowerUp, tickBuffs } from "../src/core/power-ups";
@@ -144,5 +144,14 @@ describe("traps", () => {
     const trap = { id: 1, cost: 1000, tiles: [{ x: 2, y: 5 }] };
 
     expect(() => withTerminals([trap], [])).toThrow();
+  });
+});
+
+describe("the mystery box's reel", () => {
+  it("runs through its first weapons fast and crawls through its last, landing on the last step", () => {
+    expect(reelStep(0, 26)).toBe(0);
+    expect(reelStep(0.2, 26)).toBeGreaterThan(10);
+    expect(reelStep(0.9, 26) - reelStep(0.8, 26)).toBeLessThan(reelStep(0.2, 26) - reelStep(0.1, 26));
+    expect(reelStep(1, 26)).toBe(25);
   });
 });

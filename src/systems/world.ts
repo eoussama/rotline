@@ -8,6 +8,7 @@ import type { TNode } from "../world/lattice";
 import type { TCarryListeners } from "./carrying";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
+import type { TBoxListeners } from "./mystery-box";
 
 import { showFragment } from "../art/map-art";
 import { Stage } from "../art/stage";
@@ -43,6 +44,8 @@ export interface TWorldNeeds {
   readonly random: TRandom;
   /** Called when a thrown barrel blows up and when a carried thing lands */
   readonly carry: TCarryListeners;
+  /** Called as the mystery box's reel ticks and lands */
+  readonly box: TBoxListeners;
 }
 
 /**
@@ -103,7 +106,7 @@ export class World {
     this.#stage = new Stage(scene, CELL_TILES * SETTINGS.tileSize);
     this.stations = new Stations(this.#stage, SETTINGS.tileSize);
     this.perks = new PerkMachines(this.#stage, level.data);
-    this.box = new MysteryBox(this.#stage, level.data, random);
+    this.box = new MysteryBox(this.#stage, level.data, random, needs.box);
     this.traps = new Traps(this.#stage, level.data);
     this.barricades = new Barricades(this.#stage, level);
     this.barrels = new Barrels(this.#stage, level);

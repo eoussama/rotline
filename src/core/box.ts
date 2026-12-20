@@ -123,3 +123,17 @@ export function nextSpot(spots: number, current: number, random: TRandom): numbe
 export function boxOffer(score: TScore): TOffer {
   return { action: "rollBox", label: "Roll the mystery box", price: BOX_PRICE, scoreGate: 0, blocked: score.score < BOX_PRICE ? "points" : null };
 }
+
+/**
+ * Finds which step a spinning reel is on, easing out: it runs through its first weapons fast and
+ * crawls through its last.
+ *
+ * @param progress How far through the spin, from 0 to 1
+ * @param steps How many weapons it passes in all
+ * @returns The step, from 0 to the last
+ */
+export function reelStep(progress: number, steps: number): number {
+  const eased = 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
+
+  return Math.min(steps - 1, Math.floor(eased * steps));
+}

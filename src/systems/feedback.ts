@@ -3,6 +3,7 @@ import type { CameraStrategy, Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TSoundId } from "../content/sounds";
 import type { TGunId, TMeleeId } from "../content/weapons";
+import type { TDropKind } from "../core/drops";
 import type { TMood } from "../core/mix";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
@@ -28,6 +29,29 @@ import { Mixer } from "./mixer";
  * The big moments that shake the screen and hold the world still for an instant.
  */
 export type TImpact = "blast" | "slam" | "bigKill" | "bossKill";
+
+/**
+ * How big each moment's stinger is, in steps up from the lowest: a gun's level, a multi-kill, a new
+ * tier and a boss felled, and the fall when the run is lost. Combo calls step up by their place in
+ * the list.
+ */
+const STING_STEPS = { level: 1, reveal: 2, multiKill: 3, tierUp: 5, boss: 7, fall: -2 } as const;
+
+/**
+ * How many kills in how few seconds make a multi-kill.
+ */
+const MULTI_KILL = { count: 4, seconds: 0.35 } as const;
+
+/**
+ * How coins picked up close together climb: semitones a rung, the highest rung, and the most
+ * seconds between two coins on the same climb.
+ */
+const COIN_LADDER = { step: 1, most: 12, gap: 0.45 } as const;
+
+/**
+ * How kill sounds climb with the combo: a share of pitch per kill, and the most.
+ */
+const KILL_CLIMB = { perKill: 0.006, most: 0.3 } as const;
 
 /**
  * Each gun's reload sound.
@@ -77,6 +101,13 @@ export class Feedback {
   #clock = 0;
   #hold = 0;
   #call: TNullable<{ readonly name: string; seconds: number }> = null;
+  /** When the latest kills happened, on the real clock, for multi-kills */
+  #kills: readonly number[] = [];
+  /** The combo now, which kill sounds climb with */
+  #combo = 0;
+  /** The rung the coin ladder is on, and when the last coin came */
+  #coinRung = 0;
+  #lastCoin = -Infinity;
   #groan: number = SETTINGS.audio.groanEvery;
   /** Where the player stands, who hears everything from there */
   #listener: TVec = { x: 0, y: 0 };
@@ -209,7 +240,7 @@ export class Feedback {
     this.#fx.bleed(zombie, dealt, killed, travel, this.#preferences.damageNumbers);
 
     if (!killed) {
-      this.#mixer.play("zombieHit");
+      this.#mixer.play(zombie.kind === "hound" ? "houndHit" : "zombieHit");
     }
   }
 
@@ -382,13 +413,33 @@ export class Feedback {
     const big = zombie.kind === "brute" || zombie.kind === "boss";
 
     this.#fx.fall(zombie);
-    this.#mixer.play("zombieDeath");
+    this.#mixer.play(zombie.kind === "hound" ? "houndDeath" : "zombieDeath", 1, 1 + Math.min(this.#combo * KILL_CLIMB.perKill, KILL_CLIMB.most));
 
     if (zombie.kind === "boss") {
       this.impact("bossKill");
+      this.#mixer.sting(STING_STEPS.boss);
     }
     else if (big) {
       this.impact("bigKill");
+    }
+
+    this.#countKill();
+  }
+
+  /**
+   * Counts a kill toward a multi-kill: enough of them close together are called out, with a sting,
+   * a beat of hit-stop and a punch in.
+   */
+  #countKill(): void {
+    const { count, seconds } = MULTI_KILL;
+
+    this.#kills = [...this.#kills.filter(at => this.#clock - at <= seconds), this.#clock];
+
+    if (this.#kills.length === count) {
+      this.#announce("Multi kill");
+      this.#mixer.sting(STING_STEPS.multiKill);
+      this.impact("bigKill");
+      this.#punchIn(SETTINGS.feel.punch.blast * 0.6);
     }
   }
 
@@ -401,8 +452,56 @@ export class Feedback {
   combo(before: number, after: number): void {
     const call = comboCall(COMBO_CALLS, before, after);
 
+    this.#combo = after;
+
     if (isDefined(call)) {
       this.#announce(call.name);
+      this.#mixer.sting(COMBO_CALLS.indexOf(call));
+    }
+  }
+
+  /**
+   * A round was cleared: its sting, and a beat of slow motion on the last kill.
+   */
+  roundCleared(): void {
+    this.#mixer.play("roundCleared");
+    this.impact("bigKill");
+  }
+
+  /**
+   * Something was collected. Coins picked up close together climb a scale, so a haul rings out.
+   *
+   * @param kind What
+   */
+  collect(kind: TDropKind): void {
+    if (kind !== "coin") {
+      this.#mixer.play(kind);
+
+      return;
+    }
+
+    const { step, most, gap } = COIN_LADDER;
+
+    this.#coinRung = this.#clock - this.#lastCoin <= gap ? Math.min(this.#coinRung + 1, most) : 0;
+    this.#lastCoin = this.#clock;
+    this.#mixer.play("coin", 1, 2 ** ((this.#coinRung * step) / 12));
+  }
+
+  /**
+   * The player fell: a falling sting as the world slows.
+   */
+  fall(): void {
+    this.#mixer.sting(STING_STEPS.fall, true);
+  }
+
+  /**
+   * A zombie's blow landed on the player: a hound snarls as it bites.
+   *
+   * @param zombie The zombie
+   */
+  bite(zombie: Zombie): void {
+    if (zombie.kind === "hound") {
+      this.#playAt("houndBite", zombie.pos);
     }
   }
 
@@ -434,6 +533,28 @@ export class Feedback {
    */
   charging(muzzle: TVec, share: number): void {
     this.#fx.charge(muzzle, share);
+  }
+
+  /**
+   * The mystery box's reel moved on: a tick, rising in pitch as it slows toward the prize.
+   *
+   * @param at Where the reel shows
+   * @param step How far along the reel is
+   */
+  reelTick(at: TVec, step: number): void {
+    this.#playAt("menuMove", at, 1 + step * 0.03);
+  }
+
+  /**
+   * The mystery box's reel landed on its prize: a flash and a burst of sparks in the box's color,
+   * and a sting.
+   *
+   * @param at Where the prize shows
+   * @param color The box's color
+   */
+  reveal(at: TVec, color: string): void {
+    this.#fx.reveal(at, Color.fromHex(color));
+    this.#mixer.sting(STING_STEPS.reveal);
   }
 
   /**
@@ -489,9 +610,11 @@ export class Feedback {
    * @param position The player's middle
    * @param tone The tier's color
    * @param call What to call out, such as the new level or tier
+   * @param tierUp Whether it reached a new tier, which rings out bigger
    */
-  upgrade(position: TVec, tone: Color, call: string): void {
+  upgrade(position: TVec, tone: Color, call: string, tierUp: boolean): void {
     this.#mixer.play("upgrade");
+    this.#mixer.sting(tierUp ? STING_STEPS.tierUp : STING_STEPS.level);
     this.#fx.upgrade(position, tone);
     this.#announce(call);
   }
@@ -559,11 +682,14 @@ export class Feedback {
    * @param real The real time passed
    * @param game The game time passed
    * @param mood The music's mood
-   * @param alive How many zombies are alive, who groan now and then
+   * @param alive How many zombies are alive, who groan now and then, and how many of them are
+   * hounds, who bark instead
+   * @param alive.zombies Every one alive
+   * @param alive.hounds The hounds among them
    * @param listener Where the player stands, who hears everything from there
    * @param health The share of health the player has left, which the screen shows when low
    */
-  update(real: number, game: number, mood: TMood, alive: number, listener: TVec, health: number): void {
+  update(real: number, game: number, mood: TMood, alive: { readonly zombies: number; readonly hounds: number }, listener: TVec, health: number): void {
     this.#listener = { x: listener.x, y: listener.y };
     this.#post.update(real, health);
     this.#clock += real;
@@ -593,8 +719,8 @@ export class Feedback {
     if (this.#groan <= 0) {
       this.#groan = SETTINGS.audio.groanEvery * (1 + this.#random());
 
-      if (alive > 0) {
-        this.#mixer.play("zombieGroan");
+      if (alive.zombies > 0) {
+        this.#mixer.play(this.#random() * alive.zombies < alive.hounds ? "houndBark" : "zombieGroan");
       }
     }
   }
@@ -605,12 +731,13 @@ export class Feedback {
    *
    * @param id The sound
    * @param position Where it happens
+   * @param rate How fast it plays: higher sounds higher
    */
-  #playAt(id: TSoundId, position: TVec): void {
+  #playAt(id: TSoundId, position: TVec, rate = 1): void {
     const volume = falloff(distance(this.#listener, position), SETTINGS.audio.hearing);
 
     if (volume > 0.02) {
-      this.#mixer.play(id, volume);
+      this.#mixer.play(id, volume, rate);
     }
   }
 
@@ -632,5 +759,8 @@ export class Feedback {
     this.settle();
     this.#hold = 0;
     this.#call = null;
+    this.#kills = [];
+    this.#combo = 0;
+    this.#coinRung = 0;
   }
 }

@@ -188,6 +188,8 @@ interface TRun {
   endlessTimer: number;
   /** Seconds the player's death has left to play before the run ends */
   dying: number;
+  /** Whether the player's fall has been marked, so it sounds once */
+  fallen: boolean;
 }
 
 /**
@@ -209,6 +211,7 @@ function createRun(): TRun {
     endlessTarget: DEBUG.zombies,
     endlessTimer: 0,
     dying: SETTINGS.player.deathSeconds,
+    fallen: false,
   };
 }
 
@@ -325,6 +328,7 @@ export class GameScene extends Scene {
       broke: (zombie, into) => this.#feedback.burst(zombie, into === "crawler"),
       rammed: barrel => this.#detonate(barrel),
       burning: zombie => this.#feedback.burning(zombie),
+      struck: zombie => this.#feedback.bite(zombie),
     });
     this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level, {
@@ -513,7 +517,9 @@ export class GameScene extends Scene {
         break;
     }
 
-    this.#feedback.update(real, seconds, musicMood(this.#fighting), this.#horde.zombies.length, this.#player.pos, this.#player.health.current / this.#player.health.max);
+    const { zombies } = this.#horde;
+
+    this.#feedback.update(real, seconds, musicMood(this.#fighting), { zombies: zombies.length, hounds: zombies.filter(zombie => zombie.kind === "hound").length }, this.#player.pos, this.#player.health.current / this.#player.health.max);
     this.#world.seeThrough.update(this.#player, real);
 
     // The town grows a piece a frame past the screen's edges and after a door opens, and the
@@ -647,6 +653,11 @@ export class GameScene extends Scene {
     this.#world.barricades.update();
 
     // The player's death plays out in slow motion before the run ends.
+    if (this.#player.dead && !this.#run.fallen) {
+      this.#run.fallen = true;
+      this.#feedback.fall();
+    }
+
     if (this.#player.dead) {
       this.#run.dying -= seconds / SETTINGS.player.deathSlow;
 
@@ -1095,7 +1106,7 @@ export class GameScene extends Scene {
   #celebrate(was: number, level: number): void {
     const call = tierAt(level) > tierAt(was) ? `${tierFor(level).name} ${GUNS[this.#arsenal.gun.id].name}` : `Lv ${level}`;
 
-    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level), call);
+    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level), call, tierAt(level) > tierAt(was));
   }
 
   /**
@@ -1149,7 +1160,8 @@ export class GameScene extends Scene {
 
     if (isDefined(step.cleared)) {
       this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring);
-      this.#feedback.sound("roundCleared");
+      this.#feedback.roundCleared();
+      this.#pickups.gather();
 
       // Surviving the hounds refills every gun.
       if (specialRound(step.cleared) === "hounds") {
@@ -1236,7 +1248,7 @@ export class GameScene extends Scene {
    * @param amount Coins, or magazines for the gun in hand
    */
   #onCollect(kind: TDropKind, amount: number): void {
-    this.#feedback.sound(kind);
+    this.#feedback.collect(kind);
 
     if (kind === "coin") {
       this.#run.score = scorePickup(this.#run.score, amount * this.#pointsFactor);
@@ -1461,6 +1473,10 @@ export class GameScene extends Scene {
         land: () => this.#feedback.sound("board"),
         struck: at => this.#feedback.knock(at),
         broke: (at, chips) => this.#feedback.shatter(at, chips),
+      },
+      box: {
+        tick: (at, step) => this.#feedback.reelTick(at, step),
+        reveal: (at, color) => this.#feedback.reveal(at, color),
       },
     });
 

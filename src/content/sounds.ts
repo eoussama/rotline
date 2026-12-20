@@ -37,7 +37,11 @@ export type TSoundId
     | "roundStart"
     | "roundCleared"
     | "menuMove"
-    | "menuConfirm";
+    | "menuConfirm"
+    | "houndBark"
+    | "houndHit"
+    | "houndBite"
+    | "houndDeath";
 
 /**
  * How a sound effect plays.
@@ -131,6 +135,11 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   roundCleared: sound({ volume: 0.8, maxVoices: 1, minGap: 1, pitchSpread: 0 }, numbered("ui/round-cleared", 1)),
   menuMove: sound({ volume: 0.4, maxVoices: 2, minGap: 0.04, pitchSpread: 0 }, numbered("ui/menu-move", 1)),
   menuConfirm: sound({ volume: 0.6, maxVoices: 1, minGap: 0.08, pitchSpread: 0 }, numbered("ui/menu-confirm", 1)),
+  // Hounds bark as they come, growl when hit, snarl as they bite and whine as they die.
+  houndBark: sound({ volume: 0.45, maxVoices: 2, minGap: 0.35, pitchSpread: 0.12 }, numbered("hounds/bark", 4)),
+  houndHit: sound({ volume: 0.4, maxVoices: 3, minGap: 0.08, pitchSpread: 0.1 }, numbered("hounds/hit", 3)),
+  houndBite: sound({ volume: 0.55, maxVoices: 2, minGap: 0.3, pitchSpread: 0.08 }, numbered("hounds/bite", 1)),
+  houndDeath: sound({ volume: 0.55, maxVoices: 3, minGap: 0.1, pitchSpread: 0.1 }, numbered("hounds/death", 2)),
 };
 
 /**

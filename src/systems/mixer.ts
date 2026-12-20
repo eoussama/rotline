@@ -61,6 +61,25 @@ interface TVoices {
 }
 
 /**
+ * How a stinger sounds: the root of its chord, how hard its boom lands, how loud its grit is, how
+ * bright it starts and how dull it rings out, and the chord itself: each note's ratio to the root,
+ * its waveform and its loudness.
+ */
+const STING = {
+  root: 110,
+  boom: 0.8,
+  grit: 0.3,
+  bright: 3400,
+  dull: 420,
+  chord: [
+    { ratio: 1, type: "sawtooth", level: 0.16 },
+    { ratio: 1.5, type: "triangle", level: 0.22 },
+    { ratio: 2, type: "square", level: 0.07 },
+    { ratio: 3.01, type: "triangle", level: 0.1 },
+  ],
+} as const satisfies { readonly chord: readonly { readonly ratio: number; readonly type: OscillatorType; readonly level: number }[]; readonly [key: string]: unknown };
+
+/**
  * A mood's music: its loudness in the crossfade, and the stream, once it is set up.
  */
 interface TTrack {
@@ -87,6 +106,8 @@ interface TGraph {
  */
 export class Mixer {
   readonly #random: TRandom;
+  /** White noise for stingers' grit, made once */
+  #noise: AudioBuffer | undefined;
   readonly #buffers = new Map<string, AudioBuffer>();
   readonly #voices = new Map<TSoundId, TVoices>();
   #graph: TNullable<TGraph> = null;
@@ -137,8 +158,9 @@ export class Mixer {
    *
    * @param id The sound
    * @param volume Scales its loudness, such as for far-off sounds
+   * @param rate How fast it plays, as a share of its own rate: higher sounds higher
    */
-  play(id: TSoundId, volume = 1): void {
+  play(id: TSoundId, volume = 1, rate = 1): void {
     const graph = this.#graph;
     const output = graph?.sounds.get(id);
 
@@ -172,7 +194,7 @@ export class Mixer {
     const voice: TVoice = { source, gain };
 
     source.buffer = buffer;
-    source.playbackRate.value = (sound.rate ?? 1) * (1 + (this.#random() * 2 - 1) * sound.pitchSpread);
+    source.playbackRate.value = (sound.rate ?? 1) * rate * (1 + (this.#random() * 2 - 1) * sound.pitchSpread);
     gain.gain.value = volume;
     source.connect(gain).connect(output);
     source.addEventListener("ended", () => {
@@ -345,6 +367,82 @@ export class Mixer {
     oscillator.addEventListener("ended", () => gain.disconnect());
     oscillator.start(now);
     oscillator.stop(now + seconds);
+  }
+
+  /**
+   * Plays a stinger for a big moment: a sub boom, a burst of grit, and a struck metal chord that
+   * rings out as its brightness fades, pitched up a step for each step of the moment, or bending
+   * down for a fall.
+   *
+   * @param step How big the moment is: each step pitches it up a minor third
+   * @param fall Whether the chord bends down instead, such as when the run is lost
+   */
+  sting(step: number, fall = false): void {
+    const graph = this.#graph;
+
+    if (!isDefined(graph) || this.#effectsVolume === 0) {
+      return;
+    }
+
+    const { context } = graph;
+    const now = context.currentTime;
+    const ring = fall ? 1.8 : 1.1;
+    const root = STING.root * 2 ** ((step * 3) / 12);
+
+    this.#thump(graph, STING.boom, now);
+
+    for (const { ratio, type, level } of STING.chord) {
+      const oscillator = new OscillatorNode(context, { type, frequency: root * ratio });
+      const filter = new BiquadFilterNode(context, { type: "lowpass", frequency: STING.bright, Q: 2 });
+      const gain = new GainNode(context, { gain: 0 });
+
+      if (fall) {
+        oscillator.frequency.setValueAtTime(root * ratio, now);
+        oscillator.frequency.exponentialRampToValueAtTime(root * ratio * 0.5, now + ring);
+      }
+
+      filter.frequency.setValueAtTime(STING.bright, now);
+      filter.frequency.exponentialRampToValueAtTime(STING.dull, now + ring);
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(level, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + ring);
+      oscillator.connect(filter).connect(gain).connect(graph.effects);
+      oscillator.addEventListener("ended", () => gain.disconnect());
+      oscillator.start(now);
+      oscillator.stop(now + ring + 0.05);
+    }
+
+    const grit = new AudioBufferSourceNode(context, { buffer: this.#grit(context) });
+    const band = new BiquadFilterNode(context, { type: "highpass", frequency: 1400 });
+    const fade = new GainNode(context, { gain: STING.grit });
+
+    fade.gain.setValueAtTime(STING.grit, now);
+    fade.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    grit.connect(band).connect(fade).connect(graph.effects);
+    grit.addEventListener("ended", () => fade.disconnect());
+    grit.start(now);
+    grit.stop(now + 0.25);
+  }
+
+  /**
+   * Gets a quarter second of white noise, made the first time it's needed.
+   *
+   * @param context The audio context
+   * @returns The noise
+   */
+  #grit(context: BaseAudioContext): AudioBuffer {
+    if (!this.#noise) {
+      const noise = context.createBuffer(1, Math.round(context.sampleRate * 0.25), context.sampleRate);
+      const samples = noise.getChannelData(0);
+
+      for (let index = 0; index < samples.length; index++) {
+        samples[index] = this.#random() * 2 - 1;
+      }
+
+      this.#noise = noise;
+    }
+
+    return this.#noise;
   }
 
   /**

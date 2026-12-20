@@ -424,6 +424,18 @@ export class Fx {
   }
 
   /**
+   * A prize revealed: a burst of light and sparks in its color.
+   *
+   * @param at Where it shows
+   * @param color Its color
+   */
+  reveal(at: TVec, color: Color): void {
+    this.#blasts.ring(at, 40, color, 0.4);
+    this.#blasts.light(at, 80, color, 0.5);
+    this.#particles.burst("sparks", at, 24);
+  }
+
+  /**
    * A burning zombie flares up: flames and embers lick off its body.
    *
    * @param zombie The zombie

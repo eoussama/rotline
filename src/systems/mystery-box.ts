@@ -19,7 +19,7 @@ import { Actor, vec } from "excalibur";
 import { Sign } from "../actors/sign";
 import { placeLit, prepareGlows } from "../art/lit-piece";
 import { propPiece, showPiece } from "../art/map-art";
-import { BOX_PRICE, boxOffer, nextSpot, prizeName, rollPrize, usesBeforeMoving } from "../core/box";
+import { BOX_PRICE, boxOffer, nextSpot, prizeName, reelStep, rollPrize, usesBeforeMoving } from "../core/box";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
 import { distance } from "../core/vec";
@@ -35,9 +35,35 @@ const BOX_COLOR = "#b48cff";
 
 
 /**
- * How often the spinning box changes the icon it shows, in seconds.
+ * How many weapons the reel passes before it lands on the prize: it starts fast and slows, so the
+ * last few each hang a beat.
  */
-const SPIN_STEP = 0.1;
+const REEL_STEPS = 26;
+
+/**
+ * How much bigger an icon pops as it lands on the reel, easing back, and how fast.
+ */
+const POP = { scale: 0.14, seconds: 0.12 } as const;
+
+/**
+ * How far the box trembles either way while it spins, in world units.
+ */
+const SHAKE = 1.2;
+
+/**
+ * What the box tells the scene, for sound and light.
+ */
+export interface TBoxListeners {
+  /** The reel moved on to another weapon */
+  readonly tick: (at: TVec, step: number) => void;
+  /** The reel landed on the prize */
+  readonly reveal: (at: TVec, color: string) => void;
+}
+
+/**
+ * How large weapon icons are drawn over the box.
+ */
+const ICON_SCALE = 0.4;
 
 /**
  * Icons float above everything.
@@ -88,6 +114,11 @@ export class MysteryBox {
 
   readonly #icon: Actor;
   readonly #icons = new Map<TWeaponId, Sprite>();
+  readonly #on: TBoxListeners;
+  /** The reel's step shown last, to tick as it moves on */
+  #shownStep = -1;
+  /** Seconds left of the icon's pop */
+  #pop = 0;
   #spot = 0;
   #phase: TBoxPhase = "idle";
   #timer = 0;
@@ -100,15 +131,17 @@ export class MysteryBox {
    * @param stage The town's stage
    * @param level The level, whose walls the box stands against
    * @param random The random generator
+   * @param on What to call as the reel ticks and lands
    */
-  constructor(stage: Stage, level: TLevel, random: TRandom) {
+  constructor(stage: Stage, level: TLevel, random: TRandom, on: TBoxListeners) {
     this.#stage = stage;
     this.#level = level;
     this.#random = random;
+    this.#on = on;
     prepareGlows(stage.scene, [BOX_COLOR]);
     // The sign and the weapon over it move with the box, so they stay in the scene wherever it is.
     this.#sign = stage.add(new Sign(), true);
-    this.#icon = stage.add(new Actor({ z: ICON_DEPTH, scale: vec(0.4, 0.4) }), true);
+    this.#icon = stage.add(new Actor({ z: ICON_DEPTH, scale: vec(ICON_SCALE, ICON_SCALE) }), true);
     this.#reset();
   }
 
@@ -219,9 +252,18 @@ export class MysteryBox {
   update(seconds: number): void {
     this.#timer -= seconds;
 
+    this.#pop = Math.max(0, this.#pop - seconds);
+
     if (this.#phase === "spinning" && this.#timer <= 0) {
       this.#phase = "offering";
       this.#timer = SETTINGS.box.offerSeconds;
+      this.#pop = POP.seconds * 2;
+
+      const spot = this.#spots[this.#spot];
+
+      if (spot) {
+        this.#on.reveal({ x: spot.body.pos.x, y: this.#sign.top - ICON_GAP }, BOX_COLOR);
+      }
     }
     else if (this.#phase === "offering" && this.#timer <= 0) {
       // An unclaimed prize is lost.
@@ -290,17 +332,47 @@ export class MysteryBox {
     }
 
     this.#sign.over(spot);
-    this.#icon.pos.setTo(spot.body.pos.x, this.#sign.top - ICON_GAP);
-    this.#sign.show({ title: "Mystery box", detail: this.#phase === "offering" ? "Take it!" : `${points(BOX_PRICE)} points`, color: BOX_COLOR, dim: false });
+
+    const at = { x: spot.body.pos.x, y: this.#sign.top - ICON_GAP };
+    const offering = this.#phase === "offering";
+
+    this.#icon.pos.setTo(at.x, at.y);
+    this.#sign.show({ title: "Mystery box", detail: offering ? `Take it! ${Math.ceil(this.#timer)}` : `${points(BOX_PRICE)} points`, color: BOX_COLOR, dim: false });
+
+    // The chest trembles while it spins: a look only, so it never draws on the run's dice.
+    spot.body.graphics.offset = vec(this.#phase === "spinning" ? (Math.random() * 2 - 1) * SHAKE : 0, 0);
 
     if (this.#phase === "spinning") {
-      // A different weapon every step, until it lands on the prize.
-      const step = Math.floor(this.#timer / SPIN_STEP);
+      // The reel starts fast and slows into the prize, a weapon each step.
+      const step = reelStep(1 - this.#timer / SETTINGS.box.spinSeconds, REEL_STEPS);
 
-      this.#icon.graphics.use(this.#iconFor(WEAPON_IDS[step % WEAPON_IDS.length] ?? "pistol"));
+      if (step !== this.#shownStep) {
+        this.#shownStep = step;
+        this.#pop = POP.seconds;
+        this.#on.tick(at, step);
+      }
+
+      this.#icon.graphics.use(this.#iconFor(step >= REEL_STEPS - 1 && this.#prize ? prizeWeapon(this.#prize) : WEAPON_IDS[step % WEAPON_IDS.length] ?? "pistol"));
     }
-    else if (this.#phase === "offering" && this.#prize) {
-      this.#icon.graphics.use(this.#iconFor(this.#prize.kind === "gun" ? this.#prize.gun : this.#prize.melee));
+    else if (offering && this.#prize) {
+      this.#shownStep = -1;
+      this.#icon.graphics.use(this.#iconFor(prizeWeapon(this.#prize)));
     }
+
+    // Each step pops the icon a little bigger; the prize, on offer, breathes.
+    const pop = 1 + (POP.scale * this.#pop) / POP.seconds;
+    const breathe = offering ? 1 + Math.sin(this.#timer * 6) * 0.05 : 1;
+
+    this.#icon.scale = vec(ICON_SCALE * pop * breathe, ICON_SCALE * pop * breathe);
   }
+}
+
+/**
+ * Gets the weapon a prize is.
+ *
+ * @param prize The prize
+ * @returns The weapon
+ */
+function prizeWeapon(prize: TBoxPrize): TWeaponId {
+  return prize.kind === "gun" ? prize.gun : prize.melee;
 }

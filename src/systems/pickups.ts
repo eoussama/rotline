@@ -55,6 +55,8 @@ const SCATTER = 10;
 export class Pickups {
   readonly #onCollect: TCollectListener;
   readonly #pickups: ActorPool<Pickup>;
+  /** Whether everything lying about is flying to the player, after a round is cleared */
+  #gathering = false;
 
   /**
    * Creates the pickup system.
@@ -99,9 +101,18 @@ export class Pickups {
   }
 
   /**
+   * Pulls everything lying about to the player, such as when a round is cleared, until it's all
+   * collected.
+   */
+  gather(): void {
+    this.#gathering = true;
+  }
+
+  /**
    * Removes every pickup.
    */
   reset(): void {
+    this.#gathering = false;
     this.#pickups.reset();
   }
 
@@ -112,7 +123,9 @@ export class Pickups {
    * @param seconds The frame time
    */
   update(player: TVec, seconds: number): void {
-    const { blink, collectRadius, magnetRadius, magnetSpeed } = SETTINGS.drops;
+    const { blink, collectRadius, magnetSpeed } = SETTINGS.drops;
+    // Once a round is cleared, everything left flies to the player wherever it lies.
+    const magnetRadius = this.#gathering ? Infinity : SETTINGS.drops.magnetRadius;
 
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
@@ -142,5 +155,9 @@ export class Pickups {
 
       return pickup.life > 0;
     });
+
+    if (this.#pickups.active.length === 0) {
+      this.#gathering = false;
+    }
   }
 }

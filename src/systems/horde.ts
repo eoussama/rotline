@@ -101,6 +101,8 @@ export interface THordeListeners {
   readonly rammed: (barrel: number) => void;
   /** A burning zombie took its fire's damage, for flames */
   readonly burning: (zombie: Zombie) => void;
+  /** A zombie's blow landed on the player */
+  readonly struck: (zombie: Zombie) => void;
 }
 
 /**
@@ -894,6 +896,7 @@ export class Horde {
     }
 
     player.hurt(SETTINGS.zombie.damage * damage);
+    this.#on.struck(zombie);
     zombie.attackCooldown = SETTINGS.zombie.attackCooldown;
   }
 }
