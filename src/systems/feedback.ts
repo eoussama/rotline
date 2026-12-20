@@ -242,9 +242,10 @@ export class Feedback {
    * @param dealt The damage it took
    * @param killed Whether the hit killed it
    * @param travel The way the hit went, or `null`
+   * @param force How hard the hit was against the health it had left
    */
-  hit(zombie: Zombie, dealt: number, killed: boolean, travel: TVec | null): void {
-    this.#fx.bleed(zombie, dealt, killed, travel, this.#preferences.damageNumbers);
+  hit(zombie: Zombie, dealt: number, killed: boolean, travel: TVec | null, force: number): void {
+    this.#fx.bleed(zombie, dealt, killed, travel, this.#preferences.damageNumbers, force);
 
     if (!killed) {
       this.#mixer.play(zombie.kind === "hound" ? "houndHit" : "zombieHit");
@@ -729,6 +730,11 @@ export class Feedback {
 
     if (impact === "blast" || impact === "slam") {
       this.#punchIn(SETTINGS.feel.punch.blast);
+    }
+
+    // A blast lights up the screen for an instant, but not for those who'd rather it held still.
+    if (impact === "blast" && this.#preferences.screenShake) {
+      this.#post.flash(SETTINGS.post.flash.blast);
     }
   }
 

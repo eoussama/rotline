@@ -233,6 +233,8 @@ export const SETTINGS = {
   gore: {
     /** Chunks thrown by a kill, at least and at most: heavier hits throw more */
     gibs: { least: 3, most: 9 },
+    /** How many times harder than it needed a killing hit must be to burst the body, leaving no corpse */
+    overkill: 3,
     /** The chance a kill knocks the head off, and else a limb */
     headChance: 0.22,
     limbChance: 0.2,
@@ -256,6 +258,8 @@ export const SETTINGS = {
     hurt: { base: 0.35, perPoint: 0.02, fade: 2.2 },
     /** The share of health where the screen starts draining of color and pulsing red, and where it does fully */
     wounded: { from: 0.45, to: 0.15 },
+    /** The white flash over the screen on a blast: how bright, and how fast it fades per second */
+    flash: { blast: 0.45, fade: 5 },
   },
   /** How the camera follows the player */
   camera: {

@@ -97,6 +97,8 @@ export class Fx {
   readonly #blasts: Blasts;
   readonly #swipes = new Swipes();
   readonly #corpses: Corpses;
+  /** Bodies a kill just burst, which leave no corpse as they fall */
+  readonly #burstBodies = new Set<Zombie>();
   readonly #numbers = new DamageNumbers();
 
   /**
@@ -237,8 +239,9 @@ export class Fx {
    * @param killed Whether the hit killed it
    * @param travel The way the hit went, or `null`
    * @param numbers Whether to show the damage
+   * @param force How hard the hit was against the health left: a kill far past it bursts the body
    */
-  bleed(zombie: Zombie, dealt: number, killed: boolean, travel: TVec | null, numbers: boolean): void {
+  bleed(zombie: Zombie, dealt: number, killed: boolean, travel: TVec | null, numbers: boolean, force = 1): void {
     const body = zombie.bodyCenter;
     const angle = travel ? Math.atan2(travel.y, travel.x) : this.#random() * Math.PI * 2;
     const radius = ZOMBIES[zombie.kind].radius;
@@ -253,9 +256,30 @@ export class Fx {
       this.#drip(body, zombie.pos.y, angle + (this.#random() - 0.5) * 1.2);
     }
 
-    if (killed) {
+    if (killed && force >= SETTINGS.gore.overkill) {
+      this.#burst(zombie, angle);
+    }
+    else if (killed) {
       this.#gore(zombie, angle, dealt / Math.max(zombie.maxHealth, 1));
     }
+  }
+
+  /**
+   * A kill so far past the zombie's health that its body bursts: a cloud of blood, twice the gore,
+   * the head and a limb torn off, and no corpse left behind.
+   *
+   * @param zombie The zombie
+   * @param angle The way the killing hit went, in radians
+   */
+  #burst(zombie: Zombie, angle: number): void {
+    const body = zombie.bodyCenter;
+    const gore = goreOf(zombie.kind);
+
+    this.#burstBodies.add(zombie);
+    this.#particles.burst("blood", body, 40);
+    this.#gibs(gore, body, zombie.pos.y, SETTINGS.gore.gibs.most * 2, angle);
+    this.#tear(gore.part("head", this.#random), gore.scale, { x: body.x, y: body.y - ZOMBIES[zombie.kind].radius }, zombie.pos.y, angle + (this.#random() - 0.5) * 1.4);
+    this.#tear(gore.limb(this.#random), gore.scale, body, zombie.pos.y, angle + (this.#random() - 0.5) * 1.8);
   }
 
   /**
@@ -407,7 +431,8 @@ export class Fx {
     const radius = ZOMBIES[zombie.kind].radius;
     const pool = pickOne(Resources.blood, this.#random);
 
-    if (zombie.kind !== "bloater") {
+    // A bloater bursts, and so does a body hit far past its health: neither leaves a corpse.
+    if (zombie.kind !== "bloater" && !this.#burstBodies.delete(zombie)) {
       this.#corpses.lay(zombie);
     }
 

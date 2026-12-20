@@ -335,7 +335,7 @@ export class GameScene extends Scene {
     this.add(this.#player);
 
     this.#horde = new Horde(this, this.#level, {
-      hit: (zombie, dealt, killed, travel) => this.#feedback.hit(zombie, dealt, killed, travel),
+      hit: (zombie, dealt, killed, travel, force) => this.#feedback.hit(zombie, dealt, killed, travel, force),
       kill: zombie => this.#onKill(zombie),
       slam: position => this.#onSlam(position),
       tear: (window, zombie) => this.#feedback.tearBoard(this.#middle(window.tiles), Math.atan2(zombie.facingTo.y, zombie.facingTo.x)),

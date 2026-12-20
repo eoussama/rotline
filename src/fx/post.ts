@@ -10,14 +10,15 @@ import { SETTINGS } from "../settings";
 /**
  * The look over the whole game: a grade that ties the baked art and effects together (a little
  * less color, a little more contrast, cool shadows and warm highlights), a vignette that frames
- * the middle, and wounds: a red flash at the edges on each hit, and with low health the world
- * drains of color under a slow red heartbeat.
+ * the middle, wounds (a red flash at the edges on each hit, and with low health the world draining
+ * of color under a slow red heartbeat), and a white flash on a blast.
  */
 const GRADE = glsl`#pragma excalibur premultiply(off)
 in vec2 v_uv;
 uniform sampler2D u_image;
 uniform vec2 u_resolution;
 uniform float u_hurt;
+uniform float u_flash;
 uniform float u_wounded;
 uniform float u_clock;
 out vec4 fragColor;
@@ -42,6 +43,7 @@ void main() {
   float red = clamp(u_hurt + u_wounded * (0.25 + 0.35 * heart), 0.0, 1.0) * smoothstep(0.28, 0.95, distance);
 
   tone = mix(tone, vec3(0.5, 0.02, 0.02), red * 0.65);
+  tone = mix(tone, vec3(1.0, 0.96, 0.88), u_flash);
   fragColor = vec4(clamp(tone, 0.0, 1.0), color.a);
 }`;
 
@@ -64,6 +66,8 @@ export class PostFx {
   readonly #chain: TChain | null;
   #bloomOn = false;
   #hurt = 0;
+  /** How bright the white flash of a blast is, fading fast */
+  #flash = 0;
   #clock = 0;
 
   /**
@@ -80,7 +84,7 @@ export class PostFx {
       return;
     }
 
-    const gradePass = new ShaderPass({ graphicsContext: context, name: "grade", fragmentSource: GRADE, uniforms: { u_hurt: 0, u_wounded: 0, u_clock: 0 } });
+    const gradePass = new ShaderPass({ graphicsContext: context, name: "grade", fragmentSource: GRADE, uniforms: { u_hurt: 0, u_flash: 0, u_wounded: 0, u_clock: 0 } });
 
     this.#chain = {
       context,
@@ -115,6 +119,15 @@ export class PostFx {
   }
 
   /**
+   * A blast lit up the screen: a white flash, as bright as the brightest still fading.
+   *
+   * @param amount How bright, from 0 to 1
+   */
+  flash(amount: number): void {
+    this.#flash = Math.max(this.#flash, amount);
+  }
+
+  /**
    * Fades the flash and shows how badly the player is hurt.
    *
    * @param seconds The real time passed
@@ -124,6 +137,7 @@ export class PostFx {
     const { hurt, wounded } = SETTINGS.post;
 
     this.#hurt = decayTrauma(this.#hurt, seconds, hurt.fade);
+    this.#flash = decayTrauma(this.#flash, seconds, SETTINGS.post.flash.fade);
     // Kept small, so the shader's float stays precise.
     this.#clock = (this.#clock + seconds) % 1000;
 
@@ -131,6 +145,7 @@ export class PostFx {
 
     if (uniforms) {
       uniforms.u_hurt = this.#hurt;
+      uniforms.u_flash = this.#flash;
       uniforms.u_wounded = woundedness(health, wounded.from, wounded.to);
       uniforms.u_clock = this.#clock;
     }
@@ -141,6 +156,7 @@ export class PostFx {
    */
   reset(): void {
     this.#hurt = 0;
+    this.#flash = 0;
   }
 
   /**

@@ -86,8 +86,11 @@ const STALLED = 0.5;
  * What the horde reports as it fights.
  */
 export interface THordeListeners {
-  /** A zombie took damage: how much it lost, whether it died, and the way the hit went */
-  readonly hit: (zombie: Zombie, dealt: number, killed: boolean, travel: TNullable<TVec>) => void;
+  /**
+   * A zombie took damage: how much it lost, whether it died, the way the hit went, and how hard it
+   * was against the health it had left, past 1 for a hit harder than it needed
+   */
+  readonly hit: (zombie: Zombie, dealt: number, killed: boolean, travel: TNullable<TVec>, force: number) => void;
   /** A zombie died. It's already gone from the horde, but its state is intact */
   readonly kill: (zombie: Zombie) => void;
   /** A boss slammed the ground */
@@ -370,12 +373,13 @@ export class Horde {
     const dealt = this.instakill && zombie.kind !== "boss" ? zombie.health : amount;
 
     const before = zombie.health;
+    const landed = isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, dealt) : dealt;
 
-    zombie.health = afterHit(zombie.health, isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, dealt) : dealt);
+    zombie.health = afterHit(zombie.health, landed);
 
     const killed = zombie.health <= 0;
 
-    this.#on.hit(zombie, before - zombie.health, killed, travel);
+    this.#on.hit(zombie, before - zombie.health, killed, travel, landed / before);
 
     if (!killed) {
       const into = breakDown(zombie.kind, before, zombie.health, zombie.maxHealth, this.round, SETTINGS.zombie.breakdown, Math.random);
