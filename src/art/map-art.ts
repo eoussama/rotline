@@ -3,6 +3,7 @@ import type { Sprite, Vector } from "excalibur";
 import type { TAdded, TAddedProp } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TLevel } from "../core/level";
+import type { TPropSpec } from "../core/props";
 import type { TBox } from "../core/vec";
 import type { Stage } from "./stage";
 
@@ -69,6 +70,17 @@ export function artScale(tileSize: number): number {
  */
 export function propSprite(name: string): Sprite {
   return Art.sprite(name);
+}
+
+/**
+ * Gets how a baked prop is drawn: its spec, its sprite and its shadow, such as to turn a prop the
+ * player carries.
+ *
+ * @param name The prop's name, such as `barrier-plastic-1`
+ * @returns Its spec and sprites, its own
+ */
+export function propLook(name: string): { readonly spec: TPropSpec; readonly sprite: Sprite; readonly shadow: TNullable<Sprite> } {
+  return { spec: Art.spec(name), sprite: Art.sprite(name), shadow: Art.shadow(name) };
 }
 
 /**

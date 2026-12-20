@@ -145,6 +145,36 @@ export function explosiveSprite(look: TExplosiveLook): Sprite {
 const ICON_SHARPNESS = 4;
 
 /**
+ * Each explosive's icon as the mystery box shows it, painted the first time it's asked for.
+ */
+const prizes = new Map<TExplosive, Sprite>();
+
+/**
+ * Gets an explosive's icon as the mystery box shows it over its reel: painted as sharp as the HUD's,
+ * and sized like a weapon's icon, the size given.
+ *
+ * @param explosive Which
+ * @param size How wide a weapon's icon is, in its own pixels, to match
+ * @returns The sprite
+ */
+export function explosivePrize(explosive: TExplosive, size: number): Sprite {
+  let sprite = prizes.get(explosive);
+
+  if (!sprite) {
+    const pixels = SIZE * ICON_SHARPNESS;
+
+    sprite = ImageSource.fromHtmlCanvasElement(paintCanvas(pixels, pixels, (context) => {
+      context.scale(ICON_SHARPNESS, ICON_SHARPNESS);
+      PAINTERS[explosive](context);
+    })).toSprite();
+    sprite.scale.setTo(size / pixels, size / pixels);
+    prizes.set(explosive, sprite);
+  }
+
+  return sprite;
+}
+
+/**
  * Each explosive's HUD icon, painted the first time it's asked for.
  */
 const icons = new Map<TExplosive, string>();

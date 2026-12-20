@@ -9,10 +9,11 @@ import { paintWorn } from "./wear";
 
 
 /**
- * What's drawn for a defense set down in the town: a turret's legs and its gun, a spike strip, a
- * flame vent dark or burning, and a blade trap's base and its spinning blades.
+ * What's drawn for a defense set down in the town: a turret's legs and its gun, a spike strip
+ * across the ground or turned to run down it, a flame vent dark or burning, and a blade trap's base
+ * and its spinning blades.
  */
-export type TDefenseLook = "turretBase" | "turretGun" | "spikes" | "vent" | "ventLit" | "bladeBase" | "blades";
+export type TDefenseLook = "turretBase" | "turretGun" | "spikes" | "spikesTurned" | "vent" | "ventLit" | "bladeBase" | "blades";
 
 /**
  * Their colors, from the kit's palette: dark steel, olive drab, brass and the hazard yellow.
@@ -38,6 +39,7 @@ const SIZES: Readonly<Record<TDefenseLook, readonly [number, number]>> = {
   turretBase: [36, 28],
   turretGun: [40, 18],
   spikes: [108, 30],
+  spikesTurned: [30, 116],
   vent: [44, 32],
   ventLit: [44, 32],
   bladeBase: [40, 30],
@@ -115,6 +117,22 @@ const PAINTERS: Readonly<Record<TDefenseLook, (context: CanvasRenderingContext2D
       shape(context, COLORS.blade, [[x + 1, 17], [x + 4, 6], [x + 7, 17]]);
     }
   },
+  // The same strip turned to run down the ground: its spikes stand in two staggered rows, those
+  // nearer the front drawn over those behind.
+  spikesTurned: (context) => {
+    shape(context, COLORS.outline, [[7, 12], [23, 12], [23, 114], [7, 114]]);
+    shape(context, COLORS.steel, [[9, 14], [21, 14], [21, 112], [9, 112]]);
+    context.fillStyle = COLORS.hazard;
+    context.fillRect(9, 14, 12, 6);
+    context.fillRect(9, 106, 12, 6);
+
+    for (let y = 30, row = 0; y <= 100; y += 7, row++) {
+      const x = row % 2 === 0 ? 12 : 18;
+
+      shape(context, COLORS.outline, [[x - 4, y + 4], [x, y - 10], [x + 4, y + 4]]);
+      shape(context, COLORS.blade, [[x - 3, y + 3], [x, y - 7], [x + 3, y + 3]]);
+    }
+  },
   vent: context => vent(context, false),
   ventLit: context => vent(context, true),
   // A squat steel drum with hazard stripes, the blades' axle.
@@ -176,6 +194,21 @@ export function defenseSprite(look: TDefenseLook, stage = 0): Sprite {
   }
 
   return sprite;
+}
+
+/**
+ * Paints every look at every stage of wear ahead of time: a painted sprite takes a moment to load,
+ * so painted only when first needed, a defense would show blank for that moment as it's bought,
+ * turned or worn down.
+ *
+ * @param stages How many worn looks there are past new
+ */
+export function paintDefenses(stages: number): void {
+  for (const look of Object.keys(PAINTERS) as TDefenseLook[]) {
+    for (let stage = 0; stage <= stages; stage++) {
+      defenseSprite(look, stage);
+    }
+  }
 }
 
 /**
