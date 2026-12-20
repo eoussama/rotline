@@ -19,6 +19,7 @@ import type { TStation } from "../core/stations";
 import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
+import type { TInputSource } from "../input/sources";
 import type { TBarricadeInReach } from "../systems/barricades";
 import type { TCarryInReach } from "../systems/carrying";
 import type { TChargeKind } from "../systems/explosives";
@@ -232,6 +233,8 @@ interface TRun {
 interface TSeat {
   readonly player: Player;
   readonly arsenal: Arsenal;
+  /** Where their controls come from */
+  readonly input: TInputSource;
   /** Which way they aim, or last moved */
   aim: TVec;
   /** Whether the trigger went to throwing what they carried, until it's let go */
@@ -356,6 +359,54 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Seats a player: their character in the town at the start, and their weapons, whose sounds and
+   * blasts are theirs.
+   *
+   * @param input Where their controls come from
+   * @returns The seat
+   */
+  #seat(input: TInputSource): TSeat {
+    const seat = { input } as TSeat & { player: Player; arsenal: Arsenal };
+    const player = new Player(createSurvivorSkin(), { hurt: amount => this.#feedback.hurt(amount), spared: () => this.#onSpared(seat) });
+
+    this.add(player);
+    player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
+    const arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
+      shot: (gun, muzzle, angle, damage, pellets) => {
+        this.#feedback.shot(gun, muzzle, angle, damage, pellets);
+
+        if (seat === this.#lead) {
+          this.#crosshair.shot();
+        }
+      },
+      dry: () => this.#feedback.sound("dryFire"),
+      reload: gun => this.#onReload(seat, gun),
+      reloadEnd: () => this.#feedback.reloadEnd(),
+      swing: (melee, origin, angle, caught) => {
+        this.#feedback.swing(melee, origin, angle);
+        this.#swingAtBarrels(melee, origin, angle);
+
+        // A swing that catches a zombie spares the things around it, so fighting over a wall of
+        // them doesn't knock it down.
+        if (!caught) {
+          const { reach, arc, damage } = MELEE[melee];
+
+          this.#world.carrying.swingAt(origin, { x: Math.cos(angle), y: Math.sin(angle) }, reach, arc, damage);
+        }
+      },
+      strike: () => this.#feedback.strike(),
+      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast),
+      beam: (from, to, color) => this.#feedback.beam(from, to, color),
+      charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
+    });
+
+    Object.assign(seat, { player, arsenal });
+    freshen(seat);
+
+    return seat;
+  }
+
+  /**
    * Whether this run is the endless testing mode instead of rounds.
    *
    * @returns Whether it is endless
@@ -397,9 +448,6 @@ export class GameScene extends Scene {
 
     // Feedback rolls its own dice, so sounds and blood don't shift the run's rolls.
     this.#feedback = new Feedback(engine, this, Math.random, preferences, () => this.#bullets.flying);
-    const player = new Player(createSurvivorSkin(), { hurt: amount => this.#feedback.hurt(amount), spared: () => this.#onSpared() });
-
-    this.add(player);
 
     this.#horde = new Horde(this, this.#level, {
       hit: (zombie, dealt, killed, travel, force) => this.#feedback.hit(zombie, dealt, killed, travel, force),
@@ -438,38 +486,7 @@ export class GameScene extends Scene {
       worn: at => this.#feedback.worn(at),
     });
     this.#world = this.#buildWorld();
-    player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
     this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
-    const arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
-      shot: (gun, muzzle, angle, damage, pellets) => {
-        this.#feedback.shot(gun, muzzle, angle, damage, pellets);
-        this.#crosshair.shot();
-      },
-      dry: () => this.#feedback.sound("dryFire"),
-      reload: gun => this.#onReload(gun),
-      reloadEnd: () => this.#feedback.reloadEnd(),
-      swing: (melee, origin, angle, caught) => {
-        this.#feedback.swing(melee, origin, angle);
-        this.#swingAtBarrels(melee, origin, angle);
-
-        // A swing that catches a zombie spares the things around it, so fighting over a wall of
-        // them doesn't knock it down.
-        if (!caught) {
-          const { reach, arc, damage } = MELEE[melee];
-
-          this.#world.carrying.swingAt(origin, { x: Math.cos(angle), y: Math.sin(angle) }, reach, arc, damage);
-        }
-      },
-      strike: () => this.#feedback.strike(),
-      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast),
-      beam: (from, to, color) => this.#feedback.beam(from, to, color),
-      charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
-    });
-    const seat = { player, arsenal } as TSeat;
-
-    freshen(seat);
-    this.#seats = [seat];
-    this.#arm();
     this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
     this.#highlight = new Highlight(this);
     this.#chroma = new ChromaSplit(this);
@@ -483,6 +500,8 @@ export class GameScene extends Scene {
     );
     this.#input = new PlayerInput(engine, new TouchSticks(engine.canvas, this.#hud.sticks));
     this.#input.assist = preferences.aimAssist;
+    this.#seats = [this.#seat(this.#input)];
+    this.#arm();
     this.#menu = new Menu(container, preferences, {
       play: choice => this.#choose(engine, choice, null),
       playSeed: (text, choice) => this.#choose(engine, choice, seedOf(text)),
@@ -963,27 +982,30 @@ export class GameScene extends Scene {
   /**
    * A reload began: its sound, and with Kickback, a blast that throws the zombies around back.
    *
+   * @param seat Who's reloading
    * @param gun The gun reloading
    */
-  #onReload(gun: TGunId): void {
+  #onReload(seat: TSeat, gun: TGunId): void {
     this.#feedback.reload(gun);
 
     if (this.#owns("kickback")) {
       const { radius, damage, push } = PERK_EFFECTS.kickback;
 
-      this.#shockwave(this.#lead.player.pos, radius, damage, push);
-      this.#feedback.kickback(this.#lead.player.pos, radius);
+      this.#shockwave(seat.player.pos, radius, damage, push);
+      this.#feedback.kickback(seat.player.pos, radius);
     }
   }
 
   /**
    * A second wind spared a killing blow: it throws the zombies around back, to give room to run.
+   *
+   * @param seat Whose killing blow it spared
    */
-  #onSpared(): void {
+  #onSpared(seat: TSeat): void {
     const { radius, damage, push } = PERK_EFFECTS.secondWind;
 
-    this.#shockwave(this.#lead.player.pos, radius, damage, push);
-    this.#feedback.spared(this.#lead.player.pos, radius);
+    this.#shockwave(seat.player.pos, radius, damage, push);
+    this.#feedback.spared(seat.player.pos, radius);
   }
 
   /**
