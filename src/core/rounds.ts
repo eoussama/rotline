@@ -24,9 +24,31 @@ export interface TRoundPlan {
 }
 
 /**
+ * How rounds grow.
+ *
+ * - **Zombies:** a regular wave's size, a first round's and how it grows each round, straight and
+ *   on a curve, and a hound pack's.
+ * - **Health:** a walker's health in pistol hits in round 1, growing by `early` a round up to the
+ *   `knee` round and by `late` after, so late rounds stay fights rather than turning zombies into
+ *   sponges; the press comes from their numbers, elites and specials instead.
+ * - **Alive:** the most on the town at once, growing to a cap.
+ * - **Spawns:** seconds between arrivals, from round 1's, shrinking to the quickest.
+ * - **Speed:** how much faster zombies get each round, to a cap that keeps every regular kind slower
+ *   than the player, a runner included, so a dash or a sprint always gets them clear.
+ */
+const GROWTH = {
+  zombies: { first: 10, perRound: 3.5, curve: 0.38 },
+  hounds: { first: 5, perRound: 1 },
+  health: { first: 2, early: 1.15, late: 1.1, knee: 15 },
+  alive: { first: 24, perRound: 2, most: 70 },
+  spawns: { first: 0.7, perRound: 0.05, least: 0.25 },
+  speed: { perRound: 0.04, most: 1.45 },
+} as const;
+
+/**
  * Gets the plan for a round. Every value grows with the round; the first rounds come quickly, so
- * a run gets going without a wait. A hound round sends a smaller pack, a boss round half the
- * usual wave besides the boss, and the Butcher comes with a full one.
+ * a run gets going without a wait. A hound round sends a pack, a boss round half the usual wave
+ * besides the boss, and the Butcher comes with a full one.
  *
  * @param round The round number, from 1
  * @returns The plan
@@ -34,21 +56,24 @@ export interface TRoundPlan {
 export function roundPlan(round: number): TRoundPlan {
   const step = round - 1;
   const special = specialRound(round);
-  const regular = Math.round(7 + 2.5 * step + 0.4 * step * step);
+  const { zombies, hounds, health, alive, spawns, speed } = GROWTH;
+  const regular = Math.round(zombies.first + zombies.perRound * step + zombies.curve * step * step);
   const totals: Readonly<Record<TSpecialRound | "regular", number>> = {
     regular,
-    hounds: Math.round(4 + 0.8 * round),
+    hounds: Math.round(hounds.first + hounds.perRound * round),
     boss: Math.round(regular / 2),
     butcher: regular,
   };
+  const early = Math.min(step, health.knee - 1);
+  const late = Math.max(0, step - (health.knee - 1));
 
   return {
     special,
     total: totals[special ?? "regular"],
-    maxAlive: Math.min(24 + 2 * step, 60),
-    spawnInterval: Math.max(0.25, 0.85 - 0.06 * step),
-    zombieHealth: Math.round(2 * 1.15 ** step),
-    speedFactor: Math.min(1 + 0.04 * step, 1.6),
+    maxAlive: Math.min(alive.first + alive.perRound * step, alive.most),
+    spawnInterval: Math.max(spawns.least, spawns.first - spawns.perRound * step),
+    zombieHealth: Math.round(health.first * health.early ** early * health.late ** late),
+    speedFactor: Math.min(1 + speed.perRound * step, speed.most),
   };
 }
 
@@ -110,9 +135,10 @@ export function startEarly(state: TRoundState): TNullable<{ readonly state: TRou
  * @param seconds The time passed
  * @param alive How many zombies are alive
  * @param breakSeconds The length of the break after a cleared round
+ * @param plan Gets a round's plan, such as with its modifier; the round's own by default
  * @returns The new state and what happened
  */
-export function stepRounds(state: TRoundState, seconds: number, alive: number, breakSeconds: number): TRoundStep {
+export function stepRounds(state: TRoundState, seconds: number, alive: number, breakSeconds: number, plan: (round: number) => TRoundPlan = roundPlan): TRoundStep {
   if (state.phase === "break") {
     const timer = state.timer - seconds;
 
@@ -122,19 +148,19 @@ export function stepRounds(state: TRoundState, seconds: number, alive: number, b
 
     const round = state.round + 1;
 
-    return { state: { round, phase: "fighting", timer: 0, toSpawn: roundPlan(round).total }, spawn: 0, started: round };
+    return { state: { round, phase: "fighting", timer: 0, toSpawn: plan(round).total }, spawn: 0, started: round };
   }
 
   if (state.toSpawn === 0 && alive === 0) {
     return { state: { ...state, phase: "break", timer: breakSeconds }, spawn: 0, cleared: state.round };
   }
 
-  const plan = roundPlan(state.round);
+  const now = plan(state.round);
   const timer = state.timer - seconds;
 
-  if (timer > 0 || state.toSpawn === 0 || alive >= plan.maxAlive) {
+  if (timer > 0 || state.toSpawn === 0 || alive >= now.maxAlive) {
     return { state: { ...state, timer: Math.max(timer, 0) }, spawn: 0 };
   }
 
-  return { state: { ...state, timer: plan.spawnInterval, toSpawn: state.toSpawn - 1 }, spawn: 1 };
+  return { state: { ...state, timer: now.spawnInterval, toSpawn: state.toSpawn - 1 }, spawn: 1 };
 }

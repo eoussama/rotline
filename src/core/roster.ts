@@ -32,9 +32,10 @@ const BOSSES: readonly TZombieKind[] = ["boss", "matriarch"];
 
 /**
  * How often a regular zombie comes as an elite: none before this round, then more each round, up
- * to the most.
+ * to the most. Late rounds lean on elites, rather than ever tougher zombies, for their danger. A
+ * round that calls for more has at least some, and more, up to a higher most.
  */
-const ELITE_CHANCE = { from: 6, perRound: 0.012, most: 0.18 } as const;
+const ELITE_CHANCE = { from: 6, perRound: 0.014, most: 0.28, boosted: { least: 0.35, most: 0.6 } } as const;
 
 /**
  * The elites, in the order a roll picks among them.
@@ -79,11 +80,15 @@ export function bossFor(round: number): TZombieKind {
  *
  * @param round The round number
  * @param random The random generator
+ * @param boost Multiplies the chance, such as for a round that calls for more elites, which has
+ * some from its first round
  * @returns The elite, or `null` for a plain zombie
  */
-export function rollElite(round: number, random: TRandom): TNullable<TEliteKind> {
-  const { from, perRound, most } = ELITE_CHANCE;
-  const chance = Math.min(most, Math.max(0, (round - from + 1) * perRound));
+export function rollElite(round: number, random: TRandom, boost = 1): TNullable<TEliteKind> {
+  const { from, perRound, most, boosted } = ELITE_CHANCE;
+  const usual = Math.max(0, (round - from + 1) * perRound);
+  // A round that calls for more elites, such as under a blood moon, has them from its start.
+  const chance = boost > 1 ? Math.min(boosted.most, Math.max(boosted.least, usual * boost)) : Math.min(most, usual);
 
   if (random() >= chance) {
     return null;

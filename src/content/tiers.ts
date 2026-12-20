@@ -54,6 +54,22 @@ export function tierAt(level: number): number {
 }
 
 /**
+ * How much harder every hit lands for each tier a gun climbs past steel: bronze, silver, gold and
+ * on, each a leap on top of its upgrades, so a new tier is felt the moment it's reached.
+ */
+export const TIER_POWER = 1.18;
+
+/**
+ * Gets how much harder a gun hits for the tier its level puts it in.
+ *
+ * @param level The gun's level
+ * @returns The factor its damage is multiplied by, 1 for steel
+ */
+export function tierPower(level: number): number {
+  return TIER_POWER ** tierAt(level);
+}
+
+/**
  * Gets a tier, clamped to the known tiers.
  *
  * @param tier The tier

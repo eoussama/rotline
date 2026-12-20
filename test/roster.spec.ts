@@ -88,7 +88,15 @@ describe("rollElite", () => {
     const share = (round: number): number => Array.from({ length: 4000 }, () => rollElite(round, random)).filter(elite => elite !== null).length / 4000;
 
     expect(share(8)).toBeLessThan(share(16));
-    expect(share(60)).toBeLessThanOrEqual(0.2);
+    expect(share(60)).toBeLessThanOrEqual(0.3);
+  });
+
+  it("makes a round that calls for more elites full of them from its start, up to a limit", () => {
+    const random = seededRandom(7);
+    const share = (round: number): number => Array.from({ length: 4000 }, () => rollElite(round, random, 3)).filter(elite => elite !== null).length / 4000;
+
+    expect(share(4)).toBeGreaterThan(0.3);
+    expect(share(60)).toBeLessThanOrEqual(0.62);
   });
 
   it("picks every kind of elite", () => {

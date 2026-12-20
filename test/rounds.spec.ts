@@ -10,7 +10,7 @@ describe("roundPlan", () => {
   it("starts small", () => {
     const first = roundPlan(1);
 
-    expect(first.total).toBe(7);
+    expect(first.total).toBe(10);
     expect(first.zombieHealth).toBe(2);
     expect(first.speedFactor).toBe(1);
   });
@@ -34,16 +34,30 @@ describe("roundPlan", () => {
     expect([1, 4, 6, 10].map(round => roundPlan(round).zombieHealth)).toEqual([2, 3, 4, 7]);
   });
 
+  it("toughens zombies more slowly once the knee round is past, so late rounds stay fights", () => {
+    const growth = (round: number): number => roundPlan(round + 1).zombieHealth / roundPlan(round).zombieHealth;
+
+    expect(roundPlan(15).zombieHealth).toBe(14);
+    expect(growth(30)).toBeLessThan(1.12);
+    expect(growth(30)).toBeGreaterThan(1.05);
+    expect(roundPlan(30).zombieHealth).toBeLessThan(70);
+  });
+
+  it("opens with waves big enough to fight from the first round", () => {
+    expect([1, 2, 3, 4].map(round => roundPlan(round).total)).toEqual([10, 14, 19, 24]);
+    expect(roundPlan(1).spawnInterval).toBeLessThan(0.75);
+  });
+
   it("sends a smaller pack in hound rounds, and half a wave beside the boss", () => {
-    expect(roundPlan(5)).toMatchObject({ special: "hounds", total: 8 });
+    expect(roundPlan(5)).toMatchObject({ special: "hounds", total: 10 });
     expect(roundPlan(10).special).toBe("boss");
     expect(roundPlan(10).total).toBeLessThan(roundPlan(11).total / 2);
     expect(roundPlan(11).special).toBeNull();
   });
 
   it("keeps the live cap and speed within limits", () => {
-    expect(roundPlan(100).maxAlive).toBe(60);
-    expect(roundPlan(100).speedFactor).toBe(1.6);
+    expect(roundPlan(100).maxAlive).toBe(70);
+    expect(roundPlan(100).speedFactor).toBe(1.45);
     expect(roundPlan(100).spawnInterval).toBe(0.25);
   });
 });
@@ -79,14 +93,14 @@ describe("stepRounds", () => {
     const started = stepRounds(waiting.state, 1.5, 0, 5);
 
     expect(started.started).toBe(1);
-    expect(started.state).toMatchObject({ round: 1, phase: "fighting", toSpawn: 7 });
+    expect(started.state).toMatchObject({ round: 1, phase: "fighting", toSpawn: roundPlan(1).total });
   });
 
   it("spawns the whole round over time, one at a time", () => {
     const fighting = stepRounds(createRounds(0), 0, 0, 5).state;
     const { state, spawned } = run(fighting, 200, 1);
 
-    expect(spawned).toBe(7);
+    expect(spawned).toBe(roundPlan(1).total);
     expect(state.toSpawn).toBe(0);
   });
 

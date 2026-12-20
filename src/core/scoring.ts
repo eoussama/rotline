@@ -76,6 +76,18 @@ export function spend(score: TScore, points: number): TScore {
 }
 
 /**
+ * Gives back points spent, such as on an upgrade not taken after all. They were never earned
+ * again, so what was earned stays as it was.
+ *
+ * @param score The score
+ * @param points The points to give back
+ * @returns The new score
+ */
+export function refund(score: TScore, points: number): TScore {
+  return { ...score, score: score.score + Math.max(0, points) };
+}
+
+/**
  * Gets the multiplier a combo gives.
  *
  * @param score The score
@@ -102,15 +114,17 @@ export function scoreKill(score: TScore, rules: TScoringRules, worth = 1): TScor
 }
 
 /**
- * Scores clearing a round: the later the round, the bigger the bonus.
+ * Scores clearing a round: the later the round, the bigger the bonus, and a special round's, with
+ * fewer zombies to earn from, pays some times more.
  *
  * @param score The score
  * @param round The round cleared
  * @param rules The scoring rules
+ * @param times How many times the usual bonus it pays, such as for a special round
  * @returns The new score
  */
-export function scoreRound(score: TScore, round: number, rules: TScoringRules): TScore {
-  return gain(score, round * rules.roundBonus);
+export function scoreRound(score: TScore, round: number, rules: TScoringRules, times = 1): TScore {
+  return gain(score, round * rules.roundBonus * times);
 }
 
 /**

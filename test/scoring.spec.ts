@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createScore, earlyBonus, multiplier, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../src/core/scoring";
+import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../src/core/scoring";
 
 
 
@@ -57,6 +57,7 @@ describe("scoring", () => {
 
   it("pays a bonus per round number for clearing a round", () => {
     expect(scoreRound(createScore(), 4, RULES).score).toBe(200);
+    expect(scoreRound(createScore(), 5, RULES, 3).score).toBe(750);
   });
 });
 
@@ -71,6 +72,13 @@ describe("the score as currency", () => {
 
     expect(spent.score).toBe(rich.score - 300);
     expect(spent.earned).toBe(rich.earned);
+  });
+
+  it("gives back what was spent, without counting it as earned again", () => {
+    const rich = scorePickup(scoreKill(createScore(), RULES), 500);
+    const back = refund(spend(rich, 300), 300);
+
+    expect(back).toEqual(rich);
   });
 
   it("counts every kind of gain as earned", () => {
