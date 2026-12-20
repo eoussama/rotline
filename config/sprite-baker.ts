@@ -40,6 +40,12 @@ interface TBakedFile {
 }
 
 /**
+ * How long full page reloads are held back after a bake saves, in milliseconds: long enough for
+ * the file watcher to see the new files.
+ */
+const QUIET_MS = 3000;
+
+/**
  * Resolves a baked file's path, refusing anything outside its output folder.
  *
  * @param root The project root
@@ -90,6 +96,22 @@ export function spriteBaker(): Plugin {
       }
     },
     configureServer(server) {
+      // A new baked file also changes what the game's globs find, and the server reloads every open
+      // page for that, the baker included, mid-bake: full reloads are dropped for a moment after
+      // each save.
+      const hot = server.environments.client.hot;
+      const send = hot.send.bind(hot) as (...args: unknown[]) => void;
+      let quietUntil = 0;
+
+      hot.send = ((...args: unknown[]) => {
+        const [payload] = args;
+        const reload = typeof payload === "object" && payload !== null && (payload as { type?: unknown }).type === "full-reload";
+
+        if (!reload || Date.now() >= quietUntil) {
+          send(...args);
+        }
+      }) as typeof hot.send;
+
       server.middlewares.use(SPRITE_BAKER_ROUTE, (request, response) => {
         if (request.method !== "POST") {
           response.statusCode = 405;
@@ -105,6 +127,8 @@ export function spriteBaker(): Plugin {
           void (async () => {
             try {
               const files = JSON.parse(Buffer.concat(chunks).toString("utf8")) as TBakedFile[];
+
+              quietUntil = Date.now() + QUIET_MS;
               const saved: string[] = [];
 
               for (const file of files) {
