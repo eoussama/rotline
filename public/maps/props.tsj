@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 403,
+  "tilecount": 411,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -14907,6 +14907,315 @@
           "name": "shadowof",
           "type": "string",
           "value": "perk-footwork"
+        }
+      ]
+    },
+    {
+      "id": 474,
+      "image": "art/props/rack-grenade.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-grenade"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 475,
+      "image": "art/props/rack-mine.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-mine"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 476,
+      "image": "art/props/rack-grenade-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-grenade"
+        }
+      ]
+    },
+    {
+      "id": 477,
+      "image": "art/props/rack-mine-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-mine"
+        }
+      ]
+    },
+    {
+      "id": 478,
+      "image": "art/props/perk-lifeline.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-lifeline"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 479,
+      "image": "art/props/medkit.png",
+      "imagewidth": 27,
+      "imageheight": 22,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "medkit"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.018
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.453
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.964
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.52
+        }
+      ]
+    },
+    {
+      "id": 481,
+      "image": "art/props/perk-lifeline-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-lifeline"
+        }
+      ]
+    },
+    {
+      "id": 482,
+      "image": "art/props/syringe.png",
+      "imagewidth": 43,
+      "imageheight": 12,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "syringe"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.031
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.559
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.961
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.546
         }
       ]
     }

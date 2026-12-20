@@ -2,7 +2,7 @@ import type { Material, Object3D } from "three";
 
 import type { THeldArt } from "./kit";
 
-import { Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, TubeGeometry, Vector3 } from "three";
+import { Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3 } from "three";
 
 import { paintCanvas } from "../../src/art/canvas";
 
@@ -458,9 +458,84 @@ const GUN_COLORS = {
 } as const;
 
 /**
- * Guns the gun pack lacks, built in its style: barrel along x, top along y, grip at the origin.
+ * A flat-shaded part of a built explosive, standing as its geometry stands.
+ *
+ * @param geometry Its shape
+ * @param color Its color
+ * @param at Its center
+ * @param glow Whether it glows, such as a sensor bomb's light
+ * @returns The part
+ */
+function charge(geometry: CylinderGeometry | BoxGeometry | TorusGeometry, color: string, at: readonly [number, number, number], glow = false): Mesh {
+  const material = new MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.15, flatShading: true, ...(glow ? { emissive: color, emissiveIntensity: 0.9 } : {}) });
+  const mesh = new Mesh(geometry, material);
+
+  mesh.position.set(...at);
+
+  return mesh;
+}
+
+/**
+ * A grenade, standing: a faceted olive body, its fuse on top, the lever down its side and the pin's
+ * ring, as the game draws the one the player throws.
+ *
+ * @param x Where it stands along the rack
+ * @returns The grenade
+ */
+function grenade(x: number): Group {
+  const shown = new Group();
+  const lever = charge(new BoxGeometry(0.06, 0.3, 0.06), GUN_COLORS.light, [x + 0.16, 0.1, 0.05]);
+  const ring = charge(new TorusGeometry(0.07, 0.018, 6, 10), GUN_COLORS.brass, [x - 0.12, 0.3, 0.06]);
+
+  lever.rotation.z = -0.18;
+  ring.rotation.y = Math.PI / 2.6;
+  shown.add(charge(new CylinderGeometry(0.2, 0.18, 0.36, 8), GUN_COLORS.olive, [x, 0, 0]));
+  shown.add(charge(new CylinderGeometry(0.205, 0.205, 0.05, 8), "#6e7c4f", [x, 0.06, 0]));
+  shown.add(charge(new CylinderGeometry(0.09, 0.12, 0.12, 8), GUN_COLORS.dark, [x, 0.23, 0]));
+  shown.add(lever, ring);
+
+  return shown;
+}
+
+/**
+ * A sensor bomb, its face out: a dark steel disc rimmed in olive with its red light lit, as the
+ * game draws the one the player plants.
+ *
+ * @param x Where it hangs along the rack
+ * @returns The sensor bomb
+ */
+function sensorBomb(x: number): Group {
+  const shown = new Group();
+
+  shown.add(charge(new CylinderGeometry(0.32, 0.34, 0.12, 10), GUN_COLORS.olive, [x, 0, 0]));
+  shown.add(charge(new CylinderGeometry(0.26, 0.29, 0.16, 10), GUN_COLORS.metal, [x, 0, 0]));
+  shown.add(charge(new CylinderGeometry(0.17, 0.2, 0.19, 10), GUN_COLORS.light, [x, 0, 0]));
+  shown.add(charge(new CylinderGeometry(0.06, 0.07, 0.24, 8), "#ff5a40", [x, 0, 0], true));
+  // Facing out from the board, rather than lying flat as it does on the ground.
+  shown.rotation.x = Math.PI / 2;
+
+  return shown;
+}
+
+/**
+ * Guns the gun pack lacks, and the explosives a stand sells, built in its style: a gun's barrel
+ * along x, its top along y, its grip at the origin; explosives standing in a row along x.
  */
 const BUILT_GUNS: Readonly<Record<string, () => Group>> = {
+  grenades: () => {
+    const row = new Group();
+
+    row.add(grenade(-0.5), grenade(0), grenade(0.5));
+
+    return row;
+  },
+  mines: () => {
+    const row = new Group();
+
+    row.add(sensorBomb(-0.38), sensorBomb(0.38));
+
+    return row;
+  },
   crossbow: () => {
     const gun = new Group();
 
@@ -938,9 +1013,66 @@ export function ammoPiece(): TPieceBuilder {
 }
 
 /**
+ * A first-aid case lying on the ground: white, with a red cross on its lid and its front, and a
+ * dark handle, so it reads as healing at a glance.
+ *
+ * @returns The builder
+ */
+export function medkitPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const red = "#b8322a";
+
+    group.add(box([0.52, 0.26, 0.36], "#d8d2c4", [0, 0.13, 0]));
+    group.add(box([0.54, 0.04, 0.38], "#a59f93", [0, 0.2, 0]));
+    group.add(box([0.24, 0.02, 0.07], red, [0, 0.27, 0]));
+    group.add(box([0.07, 0.02, 0.24], red, [0, 0.27, 0]));
+    group.add(box([0.16, 0.05, 0.02], red, [0, 0.12, 0.185]));
+    group.add(box([0.05, 0.16, 0.02], red, [0, 0.12, 0.185]));
+    group.add(box([0.2, 0.05, 0.05], "#3a3d40", [0, 0.3, 0]));
+
+    return group;
+  };
+}
+
+/**
+ * A syringe lying on the ground: a clear barrel of green serum, its plunger behind and its needle
+ * ahead.
+ *
+ * @returns The builder
+ */
+export function syringePiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const lying = (radius: number, length: number, color: string, x: number, glow = false): Mesh => {
+      const mesh = new Mesh(
+        new CylinderGeometry(radius, radius, length, 10).rotateZ(Math.PI / 2),
+        new MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.2, flatShading: true, ...(glow ? { emissive: color, emissiveIntensity: 0.6 } : {}) }),
+      );
+
+      mesh.position.set(x, 0.08, 0);
+      mesh.castShadow = true;
+
+      return mesh;
+    };
+
+    // The serum fills most of the barrel, a band of green between its clear ends.
+    group.add(lying(0.075, 0.44, "#cfd8da", 0));
+    group.add(lying(0.079, 0.28, "#5fe07a", 0.05, true));
+    group.add(lying(0.11, 0.03, "#8d9598", -0.2));
+    group.add(lying(0.03, 0.16, "#3a3d40", -0.29));
+    group.add(lying(0.06, 0.03, "#3a3d40", -0.38));
+    group.add(lying(0.03, 0.05, "#8d9598", 0.245));
+    group.add(lying(0.008, 0.2, "#e6ecee", 0.36));
+
+    return group;
+  };
+}
+
+/**
  * The emblems perk machines show on their screens.
  */
-export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "streaks" | "turret" | "spikes" | "vent" | "blades";
+export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "streaks" | "turret" | "spikes" | "vent" | "blades" | "pulse";
 
 /**
  * Paints a perk machine's screen: dark glass with a soft wash of the perk's color, scan lines,
@@ -1085,6 +1217,20 @@ function perkScreen(color: string, emblem: TPerkEmblem): CanvasTexture {
         context.lineTo(64, 86);
         context.stroke();
         context.fillRect(30, 96, 68, 12);
+        break;
+
+      case "pulse":
+        // A heartbeat on a monitor: a flat line that leaps up, plunges and settles again.
+        context.lineWidth = 10;
+        context.beginPath();
+        context.moveTo(14, 70);
+        context.lineTo(40, 70);
+        context.lineTo(52, 36);
+        context.lineTo(66, 100);
+        context.lineTo(80, 26);
+        context.lineTo(90, 70);
+        context.lineTo(114, 70);
+        context.stroke();
         break;
 
       case "streaks":
