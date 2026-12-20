@@ -11,7 +11,7 @@ import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
 import { magnetStep } from "../core/drops";
 import { createBuffs, grant, tickBuffs } from "../core/power-ups";
 import { recordOf } from "../core/record";
-import { distance } from "../core/vec";
+import { distance, nearestTo } from "../core/vec";
 import { setTone, shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -188,19 +188,25 @@ export class PowerUps {
   }
 
   /**
-   * Ages drops, pulls them toward the player like coins once they come close, picks up those the
-   * player reaches, and runs the timers down.
+   * Ages drops, pulls them toward the nearest player like coins once they come close, picks up
+   * those a player reaches, and runs the timers down. What they give, every player shares.
    *
-   * @param player Where the player stands
+   * @param players Where each player stands, those who can pick them up
    * @param seconds The frame time
    */
-  update(player: TVec, seconds: number): void {
+  update(players: readonly TVec[], seconds: number): void {
     const { magnetRadius, magnetSpeed } = SETTINGS.drops;
 
     this.#buffs = tickBuffs(this.#buffs, seconds);
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
       pickup.bob(LIFE - pickup.life);
+
+      const player = nearestTo(players, found => found, pickup.pos, Infinity)?.item;
+
+      if (!player) {
+        return pickup.life > 0;
+      }
 
       const position = magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds);
 

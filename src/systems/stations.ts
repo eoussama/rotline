@@ -133,6 +133,19 @@ export class Stations {
       view.show(stationOffer(placed.station, loadout, score));
     }
 
+    return this.nearest(loadout, score, feet);
+  }
+
+  /**
+   * Finds the station in reach and what it offers a player, without changing what the stations
+   * show, such as for a second player.
+   *
+   * @param loadout What the player carries
+   * @param score The run's score
+   * @param feet Where the player stands
+   * @returns The station in reach and its offer, or `null`
+   */
+  nearest(loadout: TLoadout, score: TScore, feet: TVec): TNullable<TStationInReach> {
     // Reach is measured from the stand, where it's drawn.
     const found = nearestTo(this.#views, ([, view]) => view.pos, feet, SETTINGS.stations.range);
 

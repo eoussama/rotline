@@ -363,6 +363,18 @@ export class Player extends Character {
   }
 
   /**
+   * Picks the player back up after going down: a share of their most health, and a moment nothing
+   * can touch them.
+   *
+   * @param share The share of their most health they come back with
+   */
+  revive(share: number): void {
+    this.#health = spare(this.#health, share);
+    this.#guard = PERK_EFFECTS.secondWind.guard;
+    this.pose = "idle";
+  }
+
+  /**
    * Heals the player, such as for a kill with a perk.
    *
    * @param amount The health regained

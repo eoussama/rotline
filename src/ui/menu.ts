@@ -31,7 +31,16 @@ export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "
 export interface TRunChoice {
   readonly survivor: TSurvivorId;
   readonly mode: TModeId;
+  /** How many play: one, or two side by side, the second on a gamepad */
+  readonly players: number;
+  /** Who the second player plays as */
+  readonly partner: TSurvivorId;
 }
+
+/**
+ * The most players who can play together.
+ */
+const MOST_PLAYERS = 2;
 
 /**
  * What the menu asks the game to do.
@@ -199,7 +208,7 @@ export class Menu {
   #rows: HTMLElement[] = [];
   #highlighted = 0;
   /** Who the next run is played as, and how */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival" };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", players: 1, partner: "lis" };
   /** The seed typed before picking, which the run then grows its town from, or `null` for a random town */
   #pendingSeed: TNullable<string> = null;
 
@@ -404,6 +413,25 @@ export class Menu {
             name: index => SURVIVORS[SURVIVOR_IDS[index] ?? "sam"].name,
             describe: index => SURVIVORS[SURVIVOR_IDS[index] ?? "sam"].benefit,
             picture: index => PortraitUrls[SURVIVOR_IDS[index] ?? "sam"],
+          },
+          {
+            kind: "choice",
+            label: "Players",
+            count: MOST_PLAYERS,
+            picked: () => this.#choice.players - 1,
+            pick: index => (this.#choice = { ...this.#choice, players: index + 1 }),
+            name: index => (index === 0 ? "Alone" : "Together"),
+            describe: index => (index === 0 ? "Hold the line by yourself" : "A second player joins on a gamepad, sharing the points"),
+          },
+          {
+            kind: "choice",
+            label: "Player 2",
+            count: SURVIVOR_IDS.length,
+            picked: () => SURVIVOR_IDS.indexOf(this.#choice.partner),
+            pick: index => (this.#choice = { ...this.#choice, partner: SURVIVOR_IDS[index] ?? "lis" }),
+            name: index => SURVIVORS[SURVIVOR_IDS[index] ?? "lis"].name,
+            describe: index => SURVIVORS[SURVIVOR_IDS[index] ?? "lis"].benefit,
+            picture: index => PortraitUrls[SURVIVOR_IDS[index] ?? "lis"],
           },
           {
             kind: "choice",

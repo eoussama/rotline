@@ -48,6 +48,7 @@ In settings, left and right turn the highlighted volume or aim assist down or up
 Before a run, pick who to play and how:
 
 - **Survivors:** Sam starts with 500 points and an extra grenade; Lis moves 15% faster and starts with an SMG; Matt has 40% more health, swings 50% harder and starts with a bat; Shaun reloads 30% faster and starts with a shotgun. Perks build on what a survivor has.
+- **Players:** alone, or together with a second player on a gamepad, who picks a survivor of their own. Playing together, the first player keeps the keyboard, mouse and touch; the camera keeps both in view, zooming out as you spread, and won't let you stray too far apart. Points are shared, and so are perks: a perk bought works on both. A player who falls while the other still stands goes down instead, and bleeds out in 30 seconds unless their partner holds Use beside them for 3 seconds, which brings them back with half their health; the run ends once no one stands. Only the first player lifts props, and the second player's corner of the HUD shows their health, gun and what's in their reach.
 - **Modes:** Survival, holding the line as long as you can; Against the clock, scoring all you can in 12 minutes; and Target round, clearing round 15 to win. The round line shows the time left or the round to reach.
 
 Survive rounds of zombies in a walled-off town. Each round brings more of them, and tougher ones, with a short break in between. The first rounds come quickly, and you can cut any break short to start the next round now, for a bonus that grows with the time skipped and the round.
@@ -105,6 +106,7 @@ Add these to the page address to test the game, such as `?zombies=200&invincible
 | `mods=IDS`   | Fit mods to that gun, such as `mods=explosive,chain`                        |
 | `perks=IDS`  | Start every run with perks, such as `perks=kickback,secondWind`             |
 | `defenses=IDS` | Set defenses down around the start, such as `defenses=turret,spikes`      |
+| `partner=script` | Drive a second player from the page, through `window.rotline.partner`, for tests |
 | `seed=TEXT`  | Build the town from a seed, such as `seed=K3F9QZ`                          |
 
 In endless mode, the `+` and `-` keys add or remove 25 zombies.
