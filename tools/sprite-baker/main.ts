@@ -1175,7 +1175,9 @@ function run(action: () => Promise<void>): () => void {
 
 document.getElementById("inspect")?.addEventListener("click", run(inspect));
 document.getElementById("portrait")?.addEventListener("click", run(async () => {
-  for (const job of PORTRAITS) {
+  const picked = pickedByAddress();
+
+  for (const job of PORTRAITS.filter(job => picked(job.name))) {
     await bakePortrait(job);
   }
 

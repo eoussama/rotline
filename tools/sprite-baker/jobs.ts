@@ -110,6 +110,16 @@ const SURVIVOR_MODEL = `${CHARACTERS}/Characters_Sam.gltf`;
 const SURVIVOR_BODY = "Sam";
 
 /**
+ * The kit's other survivors, picked before a run: their models and body meshes. They share Sam's
+ * rig and clips, so the weapon layers baked on Sam sit in their hands too.
+ */
+const OTHER_SURVIVORS: readonly { readonly id: string; readonly model: string; readonly meshes: readonly string[] }[] = [
+  { id: "lis", model: `${CHARACTERS}/Characters_Lis.gltf`, meshes: ["Lis", "Shoulder"] },
+  { id: "matt", model: `${CHARACTERS}/Characters_Matt.gltf`, meshes: ["Matt"] },
+  { id: "shaun", model: `${CHARACTERS}/Characters_Shaun.gltf`, meshes: ["Shaun"] },
+];
+
+/**
  * Each weapon's art: the kit's mesh name for a weapon the kit's survivor holds, on the hand and
  * as its own model; or a model from outside the kit, held like one of them. Guns the gun pack
  * lacks are built in the kit's style (see `heldModel` in `set-pieces.ts`).
@@ -262,6 +272,7 @@ function weaponLayer(weapon: TGunId | TMeleeId, animations: readonly TClipSpec[]
  */
 export const BAKE_JOBS: readonly TBakeJob[] = [
   { name: "survivor-body", model: SURVIVOR_MODEL, height: 1.8, viewSize: 5, animations: SURVIVOR_BODY_ANIMATIONS, measure: SURVIVOR_BODY, meshes: [SURVIVOR_BODY], directions: SURVIVOR_DIRECTIONS },
+  ...OTHER_SURVIVORS.map(({ id, model, meshes }) => ({ name: `survivor-body-${id}`, model, height: 1.8, viewSize: 5, animations: SURVIVOR_BODY_ANIMATIONS, measure: meshes[0], meshes, directions: SURVIVOR_DIRECTIONS })),
   weaponLayer("pistol", GUN_POSES),
   weaponLayer("smg", GUN_POSES),
   weaponLayer("shotgun", GUN_POSES),
@@ -337,6 +348,51 @@ export const PORTRAITS: readonly TPortraitJob[] = [
     model: SURVIVOR_MODEL,
     height: 1.8,
     meshes: [SURVIVOR_BODY],
+    viewSize: 0.85,
+    focusHeight: 1.42,
+    focusSide: -0.15,
+    elevation: 14,
+    size: 128,
+    clip: /^Idle$/,
+    progress: 0.35,
+    angle: Math.PI * 0.4,
+    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
+  },
+  {
+    name: "portrait-lis",
+    model: `${CHARACTERS}/Characters_Lis.gltf`,
+    height: 1.8,
+    meshes: ["Lis", "Shoulder"],
+    viewSize: 0.85,
+    focusHeight: 1.42,
+    focusSide: -0.15,
+    elevation: 14,
+    size: 128,
+    clip: /^Idle$/,
+    progress: 0.35,
+    angle: Math.PI * 0.4,
+    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
+  },
+  {
+    name: "portrait-matt",
+    model: `${CHARACTERS}/Characters_Matt.gltf`,
+    height: 1.8,
+    meshes: ["Matt"],
+    viewSize: 0.85,
+    focusHeight: 1.42,
+    focusSide: -0.15,
+    elevation: 14,
+    size: 128,
+    clip: /^Idle$/,
+    progress: 0.35,
+    angle: Math.PI * 0.4,
+    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
+  },
+  {
+    name: "portrait-shaun",
+    model: `${CHARACTERS}/Characters_Shaun.gltf`,
+    height: 1.8,
+    meshes: ["Shaun"],
     viewSize: 0.85,
     focusHeight: 1.42,
     focusSide: -0.15,
