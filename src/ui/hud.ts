@@ -172,12 +172,14 @@ export interface TPicker {
   readonly highlighted: number;
   /** The names of the mods the gun has already */
   readonly mods: readonly string[];
+  /** What the gun can evolve into, and what that needs, or `null` once it has evolved */
+  readonly evolution: TNullable<{ readonly name: string; readonly needs: readonly { readonly name: string; readonly owned: boolean }[] }>;
 }
 
 /**
  * What the picker offers: a rank of a stat upgrade, or a mod, a rule the gun's shots follow.
  */
-export type TPickerChoice = TPickerUpgrade | TPickerMod;
+export type TPickerChoice = TPickerUpgrade | TPickerMod | TPickerEvolution;
 
 /**
  * A stat upgrade the picker offers.
@@ -202,6 +204,20 @@ export interface TPickerMod {
   readonly name: string;
   readonly description: string;
 }
+
+/**
+ * The gun's evolution, offered once it can evolve.
+ */
+export interface TPickerEvolution {
+  readonly kind: "evolution";
+  readonly name: string;
+  readonly description: string;
+}
+
+/**
+ * The badge on a card that isn't a stat upgrade, and the class it adds.
+ */
+const PICK_BADGES = { mod: { text: "Mod", modifier: "picker__choice--mod" }, evolution: { text: "Evolve", modifier: "picker__choice--evolution" } } as const;
 
 /**
  * Builds the rank an upgrade reaches: pips out of its top rank, or the rank's number when it has
@@ -234,6 +250,23 @@ function statOf(stat: TStatChange): HTMLElement {
   const line = element("span", "picker__stat");
 
   line.append(chip("picker__label", stat.label), chip("picker__before", stat.before), chip("picker__arrow", "→"), chip("picker__after", stat.after));
+
+  return line;
+}
+
+/**
+ * Builds the line showing what a gun can evolve into, and what that still needs, each ticked once
+ * it's had.
+ *
+ * @param evolution The evolution and its needs
+ * @param evolution.name What the gun becomes
+ * @param evolution.needs The mod and the perk it needs, and whether each is had
+ * @returns The line's element
+ */
+function evolutionOf(evolution: NonNullable<TPicker["evolution"]>): HTMLElement {
+  const line = element("span", "picker__evolution");
+
+  line.append(chip("picker__label", `Evolves into ${evolution.name}:`), ...evolution.needs.map(need => chip(need.owned ? "picker__need picker__need--owned" : "picker__need", need.name)));
 
   return line;
 }
@@ -628,7 +661,7 @@ export class Hud {
       return;
     }
 
-    const key = `${picker.gun}|${picker.level}|${picker.choices.map(choice => choice.name).join("|")}`;
+    const key = `${picker.gun}|${picker.level}|${picker.choices.map(choice => choice.name).join("|")}|${picker.evolution?.needs.map(need => need.owned).join() ?? ""}`;
 
     if (key !== this.#pickerKey) {
       this.#pickerKey = key;
@@ -638,14 +671,17 @@ export class Hud {
         chip("picker__levels", `Lv ${picker.level - 1} → ${picker.level}`),
         chip(picker.tier.up ? "picker__tier picker__tier--up" : "picker__tier", picker.tier.up ? `New tier: ${picker.tier.name}` : picker.tier.name),
         ...(picker.mods.length > 0 ? [chip("picker__mods", picker.mods.join(" · "))] : []),
+        ...(isDefined(picker.evolution) ? [evolutionOf(picker.evolution)] : []),
       );
       this.#pickerChoices.replaceChildren(...picker.choices.map((choice, index) => {
-        // A mod changes how the gun plays, so its card says what it does rather than a stat.
-        const card = button(choice.kind === "mod" ? "picker__choice picker__choice--mod plate--steel" : "picker__choice plate--steel", choice.name, () => this.#onPick(index));
+        // A mod or an evolution changes how the gun plays, so its card says what it does rather
+        // than a stat.
+        const badge = choice.kind === "upgrade" ? null : PICK_BADGES[choice.kind];
+        const card = button(`picker__choice plate--steel ${badge?.modifier ?? ""}`.trim(), choice.name, () => this.#onPick(index));
 
-        card.append(chip("picker__name", `${index + 1}. ${choice.name}`), ...(choice.kind === "mod"
-          ? [chip("picker__badge", "Mod")]
-          : [rankOf(choice), statOf(choice.stat)]), chip("picker__text", choice.description));
+        card.append(chip("picker__name", `${index + 1}. ${choice.name}`), ...(choice.kind === "upgrade"
+          ? [rankOf(choice), statOf(choice.stat)]
+          : [chip("picker__badge", badge?.text ?? "")]), chip("picker__text", choice.description));
 
         return card;
       }));

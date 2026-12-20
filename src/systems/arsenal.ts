@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TShot } from "../actors/bullet";
 import type { Player } from "../actors/characters/player";
+import type { TPerkId } from "../content/perks";
 import type { TBlast, TGunId, TMeleeId } from "../content/weapons";
 import type { TBenchPick, TGunStats, TLoadout, TOwnedGun } from "../core/loadout";
 import type { TRandom } from "../core/random";
@@ -15,7 +16,7 @@ import { bulletColor } from "../art/tiers";
 import { SHELL_PEAK } from "../content/explosives";
 import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
-import { activeGun, collectAmmo, createLoadout, hitDamage, levelOf, modActiveGun, refundRound, rollBench, statsOf, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
+import { activeGun, collectAmmo, createLoadout, evolveActiveGun, hitDamage, levelOf, modActiveGun, refundRound, rollBench, statsOf, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { aimFrom, kickRecoil, settleRecoil, shellFlight, spinInterval, spreadShot, stepSpin, stepTrigger } from "../core/shot";
 import { SETTINGS } from "../settings";
@@ -169,21 +170,35 @@ export class Arsenal {
   }
 
   /**
-   * Rolls what the bench offers for the gun in hand: stat upgrades, or mods when it has earned one.
+   * Rolls what the bench offers for the gun in hand: stat upgrades, or mods when it has earned one,
+   * and its evolution when it can evolve.
    *
+   * @param perks The perks the player owns, which an evolution needs
    * @returns The picks
    */
-  rollBench(): TBenchPick[] {
-    return rollBench(this.gun, this.#random);
+  rollBench(perks: ReadonlySet<TPerkId>): TBenchPick[] {
+    return rollBench(this.gun, this.#random, perks);
   }
 
   /**
    * Applies what was picked at the bench to the gun in hand.
    *
-   * @param pick A stat upgrade or a mod
+   * @param pick A stat upgrade, a mod or the gun's evolution
    */
   improve(pick: TBenchPick): void {
-    this.#loadout = pick.kind === "mod" ? modActiveGun(this.#loadout, pick.id) : upgradeActiveGun(this.#loadout, pick.id);
+    switch (pick.kind) {
+      case "upgrade":
+        this.#loadout = upgradeActiveGun(this.#loadout, pick.id);
+        break;
+
+      case "mod":
+        this.#loadout = modActiveGun(this.#loadout, pick.id);
+        break;
+
+      case "evolution":
+        this.#loadout = evolveActiveGun(this.#loadout);
+        break;
+    }
   }
 
   /**
@@ -268,7 +283,7 @@ export class Arsenal {
         const toward = aimFrom(muzzle, aim, input.target, SETTINGS.aim.closest);
 
         this.#charge = 0;
-        this.#shoot(gun.id, stats, level, muzzle, toward, input.target, ammo.magazine === 0);
+        this.#shoot(gun, stats, muzzle, toward, input.target, ammo.magazine === 0);
         this.#recoil = kickRecoil(this.#recoil, stats.recoil, stats.maxRecoil);
         this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), hitDamage(stats), stats.pellets);
       }
@@ -285,7 +300,7 @@ export class Arsenal {
     }
 
     this.#loadout = updateActiveGun(this.#loadout, held => ({ ...held, ammo }));
-    player.equip({ gun: gun.id, level, melee: this.#loadout.melee });
+    player.equip({ gun: gun.id, level, evolved: gun.evolved, melee: this.#loadout.melee });
   }
 
   /**
@@ -302,15 +317,14 @@ export class Arsenal {
    * Fires one shot the way the gun fires: bullets or flame spread around the aim, a shell lobbed
    * at the point aimed at, or a beam along the aim.
    *
-   * @param gun The gun
+   * @param gun The gun, whose level and evolution color its shots
    * @param stats The gun's stats
-   * @param level The gun's level, for its color
    * @param muzzle Where the shot leaves the barrel
    * @param toward The way it's fired, a unit vector
    * @param target The point aimed at, if known
    * @param last Whether it's the magazine's last round, which can hit harder
    */
-  #shoot(gun: TGunId, stats: TGunStats, level: number, muzzle: TVec, toward: TVec, target: TNullable<TVec>, last: boolean): void {
+  #shoot(gun: TOwnedGun, stats: TGunStats, muzzle: TVec, toward: TVec, target: TNullable<TVec>, last: boolean): void {
     const { fire: firing } = stats;
     const reach = stats.bulletSpeed * stats.bulletLife;
 
@@ -330,11 +344,11 @@ export class Arsenal {
       life: stats.bulletLife,
       pierce: stats.pierce,
       knockback: stats.knockback * this.knockbackBoost,
-      color: hammer > 1 ? HAMMER_COLOR : bulletColor(level),
+      color: hammer > 1 ? HAMMER_COLOR : bulletColor(levelOf(gun), gun.evolved),
       kind: firing.kind === "flame" ? "flame" : "bullet",
       bounces: firing.bounces ?? 0,
       burn: firing.burn ?? null,
-      gun,
+      gun: gun.id,
       blast: firing.blast ?? null,
       split: firing.split ?? 0,
       chain: firing.chain ?? null,

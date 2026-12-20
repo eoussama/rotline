@@ -130,6 +130,11 @@ export interface TGunSpec {
 }
 
 /**
+ * A gun's stats as it fires them: its spec without what the shop and the bench use.
+ */
+export type TGunBase = Omit<TGunSpec, "upgrades" | "price" | "ammoPrice" | "scoreGate">;
+
+/**
  * Plain bullets, flying straight.
  */
 const BULLET: TGunFire = { kind: "bullet" };

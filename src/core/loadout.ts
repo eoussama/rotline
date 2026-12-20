@@ -1,12 +1,14 @@
 import type { TNonEmptyArray, TNullable } from "@eoussama/core";
 import type { TExplosive } from "../content/explosives";
 import type { TModId } from "../content/mods";
-import type { TGunFire, TGunId, TGunSpec, TMeleeId, TUpgradeId } from "../content/weapons";
+import type { TPerkId } from "../content/perks";
+import type { TGunBase, TGunFire, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TAmmo } from "./ammo";
 import type { TRandom } from "./random";
 
 import { isDefined } from "@eoussama/core";
 
+import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVES } from "../content/explosives";
 import { MODS, modsFor } from "../content/mods";
 import { TIERS } from "../content/tiers";
@@ -17,9 +19,9 @@ import { pickDistinct } from "./random";
 
 
 /**
- * A gun's stats after its upgrades.
+ * A gun's stats after its mods, evolution and upgrades.
  */
-export type TGunStats = Omit<TGunSpec, "upgrades" | "price" | "ammoPrice" | "scoreGate">;
+export type TGunStats = TGunBase;
 
 /**
  * A gun the player carries.
@@ -29,6 +31,8 @@ export interface TOwnedGun {
   readonly upgrades: readonly TUpgradeId[];
   /** The rules its shots follow, in the order they were bought */
   readonly mods: readonly TModId[];
+  /** Whether it has evolved into its stronger form */
+  readonly evolved: boolean;
   readonly ammo: TAmmo;
 }
 
@@ -37,7 +41,8 @@ export interface TOwnedGun {
  */
 export type TBenchPick
   = | { readonly kind: "upgrade"; readonly id: TUpgradeId }
-    | { readonly kind: "mod"; readonly id: TModId };
+    | { readonly kind: "mod"; readonly id: TModId }
+    | { readonly kind: "evolution" };
 
 /**
  * What the player carries: one or two guns, one of them in hand, and a melee weapon.
@@ -89,11 +94,13 @@ export function ranksOf(upgrades: readonly TUpgradeId[]): Readonly<Record<TUpgra
  * @param id The gun
  * @param upgrades Its upgrades, in the order they were picked
  * @param mods Its mods
+ * @param evolved Whether it has evolved, which changes it after its mods
  * @returns The upgraded stats
  */
-export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[], mods: readonly TModId[] = []): TGunStats {
+export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[], mods: readonly TModId[] = [], evolved = false): TGunStats {
   const { upgrades: _pool, price: _price, ammoPrice: _ammoPrice, scoreGate: _gate, ...spec } = GUNS[id];
-  const base = mods.reduce<TGunStats>((stats, mod) => ({ ...stats, ...MODS[mod].apply(stats) }), spec);
+  const modded = mods.reduce<TGunStats>((stats, mod) => ({ ...stats, ...MODS[mod].apply(stats) }), spec);
+  const base = evolved ? EVOLUTIONS[id].apply(modded) : modded;
   const ranks = ranksOf(upgrades);
   const grown = (upgrade: TUpgradeId): number => 1 + UPGRADES[upgrade].step * ranks[upgrade];
 
@@ -122,7 +129,31 @@ export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[], mods: read
  * @returns The stats
  */
 export function statsOf(gun: TOwnedGun): TGunStats {
-  return gunStats(gun.id, gun.upgrades, gun.mods);
+  return gunStats(gun.id, gun.upgrades, gun.mods, gun.evolved);
+}
+
+/**
+ * Gets a carried gun's name: its evolved form's, once it has evolved.
+ *
+ * @param gun The gun
+ * @returns The name
+ */
+export function gunName(gun: TOwnedGun): string {
+  return gun.evolved ? EVOLUTIONS[gun.id].name : GUNS[gun.id].name;
+}
+
+/**
+ * Checks whether a gun can evolve: it hasn't yet, it has its evolution's mod, and the player owns
+ * its perk.
+ *
+ * @param gun The gun
+ * @param perks The perks the player owns
+ * @returns Whether it can evolve
+ */
+export function canEvolve(gun: TOwnedGun, perks: ReadonlySet<TPerkId>): boolean {
+  const { mod, perk } = EVOLUTIONS[gun.id];
+
+  return !gun.evolved && gun.mods.includes(mod) && perks.has(perk);
 }
 
 /**
@@ -156,7 +187,7 @@ function upgradedFire(fire: TGunFire, ranks: Readonly<Record<TUpgradeId, number>
 export function newGun(id: TGunId): TOwnedGun {
   const stats = gunStats(id, []);
 
-  return { id, upgrades: [], mods: [], ammo: createAmmo(stats.magazine, stats.reserve, stats.maxReserve, stats.reloadTime) };
+  return { id, upgrades: [], mods: [], evolved: false, ammo: createAmmo(stats.magazine, stats.reserve, stats.maxReserve, stats.reloadTime) };
 }
 
 /**
@@ -311,7 +342,7 @@ export function refundRound(loadout: TLoadout, id: TGunId): TLoadout {
  * @returns The level
  */
 export function levelOf(gun: TOwnedGun): number {
-  return gun.upgrades.length + gun.mods.length;
+  return gun.upgrades.length + gun.mods.length + (gun.evolved ? 1 : 0);
 }
 
 /**
@@ -332,20 +363,20 @@ export function modsEarned(level: number): number {
 /**
  * Rolls what the bench offers for a gun's next level: mods it hasn't taken, when that level earns
  * one it doesn't have yet, such as on reaching a new tier; otherwise, or once it has every mod that
- * fits, stat upgrades.
+ * fits, stat upgrades. A gun that can evolve is offered its evolution first.
  *
  * @param gun The gun
  * @param random The random generator
+ * @param perks The perks the player owns, which an evolution needs
  * @returns Up to {@link UPGRADE_CHOICES} distinct picks
  */
-export function rollBench(gun: TOwnedGun, random: TRandom): TBenchPick[] {
+export function rollBench(gun: TOwnedGun, random: TRandom, perks: ReadonlySet<TPerkId> = new Set()): TBenchPick[] {
   const open = modsFor(GUNS[gun.id]).filter(mod => !gun.mods.includes(mod));
+  const picks: TBenchPick[] = modsEarned(levelOf(gun) + 1) > gun.mods.length && open.length > 0
+    ? pickDistinct(open, UPGRADE_CHOICES, random).map(id => ({ kind: "mod", id }))
+    : rollUpgrades(gun, random).map(id => ({ kind: "upgrade", id }));
 
-  if (modsEarned(levelOf(gun) + 1) > gun.mods.length && open.length > 0) {
-    return pickDistinct(open, UPGRADE_CHOICES, random).map(id => ({ kind: "mod", id }));
-  }
-
-  return rollUpgrades(gun, random).map(id => ({ kind: "upgrade", id }));
+  return canEvolve(gun, perks) ? [{ kind: "evolution" }, ...picks.slice(0, UPGRADE_CHOICES - 1)] : picks;
 }
 
 /**
@@ -447,6 +478,16 @@ export function upgradeActiveGun(loadout: TLoadout, upgrade: TUpgradeId): TLoado
  */
 export function modActiveGun(loadout: TLoadout, mod: TModId): TLoadout {
   return improveActiveGun(loadout, gun => ({ ...gun, mods: [...gun.mods, mod] }));
+}
+
+/**
+ * Evolves the gun in hand into its stronger form.
+ *
+ * @param loadout The loadout
+ * @returns The new loadout
+ */
+export function evolveActiveGun(loadout: TLoadout): TLoadout {
+  return improveActiveGun(loadout, gun => ({ ...gun, evolved: true }));
 }
 
 /**

@@ -9,7 +9,7 @@ import { isDefined } from "@eoussama/core";
 
 import { GUNS, MELEE, upgradePrice } from "../content/weapons";
 import { isSolid, tileCenter } from "./grid";
-import { activeGun, levelOf, owns, refillGun, statsOf, takeGun } from "./loadout";
+import { activeGun, gunName, levelOf, owns, refillGun, statsOf, takeGun } from "./loadout";
 
 
 
@@ -94,7 +94,7 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
 
       if (!owns(loadout, station.gun)) {
         // With every slot taken, the new gun replaces the one in hand.
-        const label = loadout.guns.length >= loadout.slots ? `Swap ${GUNS[activeGun(loadout).id].name} for ${gun.name}` : `Buy ${gun.name}`;
+        const label = loadout.guns.length >= loadout.slots ? `Swap ${gunName(activeGun(loadout))} for ${gun.name}` : `Buy ${gun.name}`;
 
         return offer({ action: "buyGun", label, price: gun.price, scoreGate: gun.scoreGate }, score);
       }
@@ -115,7 +115,7 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
       const gun = activeGun(loadout);
       const level = levelOf(gun);
 
-      return offer({ action: "upgrade", label: `Upgrade ${GUNS[gun.id].name} · Lv ${level + 1}`, price: upgradePrice(level), scoreGate: 0 }, score, null);
+      return offer({ action: "upgrade", label: `Upgrade ${gunName(gun)} · Lv ${level + 1}`, price: upgradePrice(level), scoreGate: 0 }, score, null);
     }
   }
 }

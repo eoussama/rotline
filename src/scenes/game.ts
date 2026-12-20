@@ -3,11 +3,11 @@ import type { Engine, Vector } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TBlast, TGunId, TMeleeId } from "../content/weapons";
+import type { TBlast, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
-import type { TBenchPick } from "../core/loadout";
+import type { TBenchPick, TOwnedGun } from "../core/loadout";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
 import type { TRoundState } from "../core/rounds";
@@ -23,7 +23,7 @@ import type { TBoxInReach } from "../systems/mystery-box";
 import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
 import type { TTrapInReach } from "../systems/traps";
-import type { TBanner, TBossBar, TPicker } from "../ui/hud";
+import type { TBanner, TBossBar, TPicker, TPickerChoice } from "../ui/hud";
 
 import { invariant, isDefined } from "@eoussama/core";
 import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
@@ -31,12 +31,13 @@ import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 import { Player } from "../actors/characters/player";
 import { tierGlow } from "../art/tiers";
 import { createSurvivorSkin } from "../art/wardrobe";
+import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
 import { MODS } from "../content/mods";
 import { PERK_EFFECTS, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
-import { tierAt, tierColor, tierFor } from "../content/tiers";
-import { GUNS, MELEE, UPGRADES } from "../content/weapons";
+import { lookOf, tierAt, tierColor, tierFor } from "../content/tiers";
+import { MELEE, UPGRADES } from "../content/weapons";
 import { ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
@@ -46,7 +47,7 @@ import { createLevel } from "../core/fragment";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { levelOf, modActiveGun, previewUpgrade, ranksOf, refillAll, spendExplosive, takeGun } from "../core/loadout";
+import { gunName, levelOf, modActiveGun, previewUpgrade, ranksOf, refillAll, spendExplosive, takeGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
 import { perkLoadout } from "../core/perks";
@@ -1204,7 +1205,7 @@ export class GameScene extends Scene {
     this.#paid();
 
     if (used.pick) {
-      this.#run.choices = this.#arsenal.rollBench();
+      this.#run.choices = this.#arsenal.rollBench(this.#world.perks.owned);
       this.#run.highlighted = 0;
       this.#setPhase(engine, "picking");
     }
@@ -1243,10 +1244,20 @@ export class GameScene extends Scene {
    * @param pick What was picked
    */
   #celebrate(was: number, level: number, pick: TBenchPick): void {
+    const gun = this.#arsenal.gun;
     const tierUp = tierAt(level) > tierAt(was);
-    const call = pick.kind === "mod" ? MODS[pick.id].name : tierUp ? `${tierFor(level).name} ${GUNS[this.#arsenal.gun.id].name}` : `Lv ${level}`;
+    const calls: Readonly<Record<TBenchPick["kind"], string>> = {
+      upgrade: tierUp ? `${tierFor(level).name} ${gunName(gun)}` : `Lv ${level}`,
+      mod: pick.kind === "mod" ? MODS[pick.id].name : "",
+      evolution: gunName(gun),
+    };
 
-    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level), call, tierUp || pick.kind === "mod");
+    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level, gun.evolved), calls[pick.kind], tierUp || pick.kind !== "upgrade");
+
+    // An evolution is the biggest moment a gun has: it lands like a boss kill.
+    if (pick.kind === "evolution") {
+      this.#feedback.impact("bossKill");
+    }
   }
 
   /**
@@ -1474,19 +1485,44 @@ export class GameScene extends Scene {
 
     const gun = this.#arsenal.gun;
     const level = levelOf(gun) + 1;
-    const tier = tierFor(level);
+    const tier = lookOf(level, gun.evolved);
     const ranks = ranksOf(gun.upgrades);
+    const evolution = EVOLUTIONS[gun.id];
+    const owned = this.#world.perks.owned;
 
     return {
-      gun: GUNS[gun.id].name,
+      gun: gunName(gun),
       level,
-      tier: { name: tier.name, color: tierColor(tier), up: tierAt(level) > tierAt(level - 1) },
-      choices: this.#run.choices.map(choice => (choice.kind === "mod"
-        ? { kind: "mod" as const, name: MODS[choice.id].name, description: MODS[choice.id].description }
-        : { kind: "upgrade" as const, ...UPGRADES[choice.id], rank: ranks[choice.id] + 1, stat: previewUpgrade(gun, choice.id) })),
+      tier: { name: tier.name, color: tierColor(tier), up: !gun.evolved && tierAt(level) > tierAt(level - 1) },
+      choices: this.#run.choices.map(choice => this.#offered(choice, gun, ranks)),
       mods: gun.mods.map(mod => MODS[mod].name),
+      // What the gun can become, and what it still needs, until it has.
+      evolution: gun.evolved
+        ? null
+        : { name: evolution.name, needs: [{ name: MODS[evolution.mod].name, owned: gun.mods.includes(evolution.mod) }, { name: PERKS[evolution.perk].name, owned: owned.has(evolution.perk) }] },
       highlighted: this.#run.highlighted,
     };
+  }
+
+  /**
+   * Gets what a card in the picker shows for a pick: a mod's or evolution's name and what it does,
+   * or an upgrade's rank and the stat it changes.
+   *
+   * @param pick The pick
+   * @param gun The gun in hand
+   * @param ranks The ranks it has taken of each upgrade
+   * @returns The card's contents
+   */
+  #offered(pick: TBenchPick, gun: TOwnedGun, ranks: Readonly<Record<TUpgradeId, number>>): TPickerChoice {
+    if (pick.kind === "mod") {
+      return { kind: "mod", name: MODS[pick.id].name, description: MODS[pick.id].description };
+    }
+
+    if (pick.kind === "evolution") {
+      return { kind: "evolution", name: EVOLUTIONS[gun.id].name, description: EVOLUTIONS[gun.id].description };
+    }
+
+    return { kind: "upgrade", ...UPGRADES[pick.id], rank: ranks[pick.id] + 1, stat: previewUpgrade(gun, pick.id) };
   }
 
   /**
@@ -1543,7 +1579,7 @@ export class GameScene extends Scene {
     const { loadout, gun } = this.#arsenal;
     const { ammo } = gun;
     const level = levelOf(gun);
-    const tier = tierFor(level);
+    const tier = lookOf(level, gun.evolved);
     const playing = this.#phase === "playing";
 
     this.#hud.update({
@@ -1558,7 +1594,7 @@ export class GameScene extends Scene {
       },
       weapons: {
         gun: gun.id,
-        gunName: GUNS[gun.id].name,
+        gunName: gunName(gun),
         level,
         tierColor: tierColor(tier),
         other: loadout.guns.find((_, index) => index !== loadout.active)?.id ?? null,

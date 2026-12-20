@@ -26,9 +26,9 @@ const MAX_STEP = 6;
 
 /**
  * What a splinter keeps of the shot it split from: a share of its damage and of its flight, and
- * how far either side of its path the two fly.
+ * the angle between splinters, fanned out across its path.
  */
-const SPLINTER = { damage: 0.7, life: 0.5, angle: 0.35 } as const;
+const SPLINTER = { damage: 0.7, life: 0.5, gap: 0.7 } as const;
 
 /**
  * The breakable things bullets strike: props lying about and those the player set down.
@@ -306,7 +306,7 @@ export class Bullets {
   }
 
   /**
-   * Splits a bullet that killed into two splinters, flying on either side of its path, weaker and
+   * Splits a bullet that killed into splinters, fanned out across its path, weaker and
    * shorter-lived, which split no further.
    *
    * @param bullet The bullet
@@ -314,10 +314,11 @@ export class Bullets {
    * @param body The zombie it killed, which the splinters pass by
    */
   #splinter(bullet: Bullet, at: TVec, body: Zombie): void {
+    const { split } = bullet.shot;
     const shot = { ...bullet.shot, damage: bullet.damage * SPLINTER.damage, life: bullet.shot.life * SPLINTER.life, pierce: 0, split: 0 };
 
-    for (const side of [-1, 1]) {
-      this.fire(at, rotate(bullet.direction, side * SPLINTER.angle), shot, [body]);
+    for (let index = 0; index < split; index++) {
+      this.fire(at, rotate(bullet.direction, (index - (split - 1) / 2) * SPLINTER.gap), shot, [body]);
     }
   }
 }

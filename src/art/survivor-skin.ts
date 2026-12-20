@@ -23,6 +23,8 @@ export interface TGear {
   readonly gun: TGunId;
   /** The gun's level, whose tier tints it */
   readonly level: number;
+  /** Whether the gun has evolved, which tints it alike at any level */
+  readonly evolved: boolean;
   readonly melee: TMeleeId;
   /** Whether a melee swing is playing, which shows the melee weapon instead of the gun */
   readonly swinging: boolean;
@@ -69,7 +71,7 @@ export class SurvivorSkin implements TCharacterSkin {
   readonly #body: SheetFrames;
   readonly #weapons: Readonly<Record<TGunId | TMeleeId, SheetFrames>>;
   readonly #scale: number;
-  #gear: TGear = { gun: "pistol", level: 0, melee: "knife", swinging: false, carrying: false };
+  #gear: TGear = { gun: "pistol", level: 0, evolved: false, melee: "knife", swinging: false, carrying: false };
   #shown = "";
   /** Each gun's barrel tip in each direction, from the feet, found once */
   readonly #muzzles = new Map<string, TVec>();
@@ -172,12 +174,12 @@ export class SurvivorSkin implements TCharacterSkin {
    * @param facing The way it faces
    */
   show(actor: Actor, pose: TPose, facing: TVec): void {
-    const { gun, level, melee, swinging, carrying } = this.#gear;
+    const { gun, level, evolved, melee, swinging, carrying } = this.#gear;
     const posed = (carrying ? CARRY_POSE : GUN_POSE)[pose];
     const animation = swinging && !BODY_ONLY.has(posed) ? MELEE[melee].swing : posed;
     const weapon = swinging ? melee : gun;
     const direction = this.#body.facing(facing);
-    const key = `${animation}|${weapon}|${swinging ? 0 : tierAt(level)}|${direction}`;
+    const key = `${animation}|${weapon}|${swinging ? 0 : evolved ? -1 : tierAt(level)}|${direction}`;
 
     if (key === this.#shown) {
       return;
@@ -189,7 +191,7 @@ export class SurvivorSkin implements TCharacterSkin {
     actor.graphics.use(new FrameAnimation({
       layers: BODY_ONLY.has(animation)
         ? [this.#body.layer(animation, direction)]
-        : [this.#body.layer(animation, direction), this.#weapons[weapon].layer(animation, this.#weapons[weapon].facing(facing), swinging ? null : gunTint(level))],
+        : [this.#body.layer(animation, direction), this.#weapons[weapon].layer(animation, this.#weapons[weapon].facing(facing), swinging ? null : gunTint(level, evolved))],
       frameDurationMs,
       loop,
     }));

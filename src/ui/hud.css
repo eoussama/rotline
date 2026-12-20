@@ -795,6 +795,37 @@
   text-transform: uppercase;
 }
 
+/* An evolution: the brightest card, in the evolved cyan, pulsing. */
+.picker__choice--evolution {
+  --tier: #46f0ff;
+  box-shadow: 0 0 20px color-mix(in srgb, var(--tier) 60%, transparent);
+  animation: hud-pulse 0.8s ease-in-out infinite alternate;
+}
+
+/* What the gun can evolve into, and what that still needs: each need lights up once it's had. */
+.picker__evolution {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.picker__need {
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 8%);
+  opacity: 0.6;
+}
+
+.picker__need--owned {
+  background: color-mix(in srgb, #46f0ff 25%, transparent);
+  color: #c8fbff;
+  opacity: 1;
+}
+
 /* The mods the gun has already, under its level. */
 .picker__mods {
   flex-basis: 100%;
@@ -1035,7 +1066,9 @@
 @media (prefers-reduced-motion: reduce) {
   .hud__call,
   .hud__banner,
-  .hud__health-fill--low {
+  .hud__health-fill--low,
+  .picker__tier--up,
+  .picker__choice--evolution {
     animation: none;
   }
 }

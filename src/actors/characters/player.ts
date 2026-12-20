@@ -50,7 +50,7 @@ export class Player extends Character {
   #reel = 0;
   /** A shove under way, such as from a charge, fading fast */
   readonly #push: TPush = { x: 0, y: 0 };
-  #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", level: 0, melee: "knife" };
+  #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", level: 0, evolved: false, melee: "knife" };
   /** Multiplies walking speed, such as with a perk */
   #speedFactor = 1;
   /** Multiplies walking speed for now, such as while firing a heavy gun */

@@ -4,11 +4,12 @@ import type { TOwnedGun } from "../src/core/loadout";
 import { isDefined } from "@eoussama/core";
 import { describe, expect, it } from "vitest";
 
+import { EVOLUTIONS } from "../src/content/evolutions";
 import { EXPLOSIVES } from "../src/content/explosives";
 import { modsFor } from "../src/content/mods";
 import { GUNS, upgradePrice, UPGRADES } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
-import { activeGun, collectAmmo, createLoadout, gunStats, hitDamage, isMaxed, levelOf, modActiveGun, modsEarned, newGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, refundRound, rollBench, rollUpgrades, spendExplosive, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
+import { activeGun, canEvolve, collectAmmo, createLoadout, evolveActiveGun, gunName, gunStats, hitDamage, isMaxed, levelOf, modActiveGun, modsEarned, newGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, refundRound, rollBench, rollUpgrades, spendExplosive, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { seededRandom } from "../src/core/random";
 
 
@@ -297,5 +298,39 @@ describe("mods", () => {
   it("show a bullet's damage where it hits, even with explosive tips, and a shell's where it bursts", () => {
     expect(hitDamage(gunStats("pistol", [], ["explosive"]))).toBe(GUNS.pistol.damage);
     expect(hitDamage(gunStats("launcher", []))).toBe(GUNS.launcher.fire.blast?.damage);
+  });
+});
+
+describe("evolutions", () => {
+  const ready = (id: TGunId): TOwnedGun => ({ ...newGun(id), mods: [EVOLUTIONS[id].mod] });
+
+  it("need a mod that fits the gun, and change it", () => {
+    for (const id of Object.keys(GUNS) as TGunId[]) {
+      expect(modsFor(GUNS[id])).toContain(EVOLUTIONS[id].mod);
+      expect(gunStats(id, [], [EVOLUTIONS[id].mod], true)).not.toEqual(gunStats(id, [], [EVOLUTIONS[id].mod]));
+    }
+  });
+
+  it("need both the mod on the gun and the perk, and happen once", () => {
+    const perks = new Set([EVOLUTIONS.pistol.perk]);
+
+    expect(canEvolve(ready("pistol"), perks)).toBe(true);
+    expect(canEvolve(ready("pistol"), new Set())).toBe(false);
+    expect(canEvolve(newGun("pistol"), perks)).toBe(false);
+    expect(canEvolve({ ...ready("pistol"), evolved: true }, perks)).toBe(false);
+  });
+
+  it("are offered first at the bench once they can happen, keeping three picks", () => {
+    const picks = rollBench(ready("smg"), seededRandom(4), new Set([EVOLUTIONS.smg.perk]));
+
+    expect(picks[0]).toEqual({ kind: "evolution" });
+    expect(picks).toHaveLength(3);
+  });
+
+  it("rename the gun and count as a level", () => {
+    const evolved = activeGun(evolveActiveGun(modActiveGun(createLoadout(), "explosive")));
+
+    expect(gunName(evolved)).toBe(EVOLUTIONS.pistol.name);
+    expect(levelOf(evolved)).toBe(2);
   });
 });

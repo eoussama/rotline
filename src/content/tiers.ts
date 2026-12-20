@@ -28,6 +28,22 @@ export const TIERS: readonly TTier[] = [
 ];
 
 /**
+ * How an evolved gun looks, whatever its level: charged cyan, a color no tier wears.
+ */
+export const EVOLVED: TTier = { name: "Evolved", from: Infinity, gun: "#46f0ff", bullet: "#aefcff" };
+
+/**
+ * Gets how a gun looks: evolved, or its level's tier.
+ *
+ * @param level The gun's level
+ * @param evolved Whether it has evolved
+ * @returns The look
+ */
+export function lookOf(level: number, evolved: boolean): TTier {
+  return evolved ? EVOLVED : tierFor(level);
+}
+
+/**
  * Finds the tier a gun's level falls in: the last whose level it has reached.
  *
  * @param level The gun's level
