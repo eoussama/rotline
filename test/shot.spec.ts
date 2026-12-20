@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseMap } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
-import { aimFrom, kickRecoil, settleRecoil, spreadShot, stepTrigger, traceShot } from "../src/core/shot";
+import { aimFrom, bounceDirection, kickRecoil, settleRecoil, shellFlight, shellHeight, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
 import { distance } from "../src/core/vec";
 
 
@@ -171,5 +171,67 @@ describe("recoil", () => {
   it("settles back once firing stops", () => {
     expect(settleRecoil(0.09, 1, 6)).toBeLessThan(0.001);
     expect(settleRecoil(0.09, 0, 6)).toBe(0.09);
+  });
+});
+
+describe("bounceDirection", () => {
+  // A wall along x = 100, and a floor along y = 100.
+  const wallAt = (point: TVec): boolean => point.x >= 100;
+  const floorAt = (point: TVec): boolean => point.y >= 100;
+
+  it("turns back across the axis it ran into, keeping the other", () => {
+    expect(bounceDirection({ x: 0.6, y: 0.8 }, { x: 98, y: 50 }, { x: 102, y: 54 }, wallAt)).toEqual({ x: -0.6, y: 0.8 });
+    expect(bounceDirection({ x: 0.6, y: 0.8 }, { x: 50, y: 98 }, { x: 54, y: 102 }, floorAt)).toEqual({ x: 0.6, y: -0.8 });
+  });
+
+  it("comes straight back off a corner", () => {
+    const corner = (point: TVec): boolean => point.x >= 100 && point.y >= 100;
+
+    expect(bounceDirection({ x: 0.6, y: 0.8 }, { x: 98, y: 98 }, { x: 102, y: 102 }, corner)).toEqual({ x: -0.6, y: -0.8 });
+  });
+});
+
+describe("traceBeam", () => {
+  it("passes through everything along it, once each, in order, until something stops it", () => {
+    const targets = [{ id: "near", x: 40 }, { id: "far", x: 120 }, { id: "behind the wall", x: 220 }];
+    const result = traceBeam({ x: 0, y: 0 }, { x: 1, y: 0 }, 300, 6, position => targets.filter(target => Math.abs(target.x - position.x) < 10).map(target => target.id), position => position.x >= 200);
+
+    expect(result.hits).toEqual(["near", "far"]);
+    expect(result.end.x).toBeLessThan(200);
+  });
+
+  it("reaches its full length with nothing in the way", () => {
+    expect(traceBeam({ x: 0, y: 0 }, { x: 0, y: 1 }, 90, 6, () => [], () => false).end.y).toBeCloseTo(90);
+  });
+});
+
+describe("spinning up", () => {
+  it("spins up while held and down twice as fast when let go", () => {
+    expect(stepSpin(0, true, 0.5, 1)).toBeCloseTo(0.5);
+    expect(stepSpin(1, true, 0.5, 1)).toBe(1);
+    expect(stepSpin(1, false, 0.25, 1)).toBeCloseTo(0.5);
+    expect(stepSpin(0.1, false, 1, 1)).toBe(0);
+  });
+
+  it("fires slowly as it starts and at its full rate once spun up", () => {
+    expect(spinInterval(0.05, 1)).toBeCloseTo(0.05);
+    expect(spinInterval(0.05, 0)).toBeGreaterThan(0.15);
+  });
+});
+
+describe("lobbed shells", () => {
+  const range = { least: 40, most: 200 };
+
+  it("lands on the point aimed at, within its range", () => {
+    expect(shellFlight({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 120, y: 0 }, range, 240)).toEqual({ to: { x: 120, y: 0 }, seconds: 0.5 });
+    expect(shellFlight({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 900, y: 0 }, range, 200).to.x).toBe(200);
+    expect(shellFlight({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 5, y: 0 }, range, 200).to.x).toBe(40);
+    expect(shellFlight({ x: 0, y: 0 }, { x: 0, y: 1 }, null, range, 200).to.y).toBe(200);
+  });
+
+  it("arcs off the ground and back, highest halfway", () => {
+    expect(shellHeight(0, 30)).toBe(0);
+    expect(shellHeight(0.5, 30)).toBe(30);
+    expect(shellHeight(1, 30)).toBe(0);
   });
 });

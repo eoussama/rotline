@@ -161,3 +161,141 @@ export function stepTrigger(cooldown: number, held: boolean, interval: number, s
 
   return left;
 }
+
+/**
+ * Turns a shot off whatever stopped it, as a ricochet: across the axis it ran into, or straight
+ * back when it struck a corner head on.
+ *
+ * @param direction The way it flew, a unit vector
+ * @param from Its last open point
+ * @param into The point inside what stopped it
+ * @param solid Whether a point is inside something that stops shots
+ * @returns The way it flies on, a unit vector
+ */
+export function bounceDirection(direction: TVec, from: TVec, into: TVec, solid: (point: TVec) => boolean): TVec {
+  const acrossX = solid({ x: into.x, y: from.y });
+  const acrossY = solid({ x: from.x, y: into.y });
+
+  // Neither step alone is blocked, only both together: it struck a corner, and comes straight back.
+  if (acrossX === acrossY) {
+    return { x: -direction.x, y: -direction.y };
+  }
+
+  return acrossX ? { x: -direction.x, y: direction.y } : { x: direction.x, y: -direction.y };
+}
+
+/**
+ * Where a beam reached, and everything along it, in the order it passed them.
+ */
+export interface TBeamResult<T> {
+  /** Where it ended: at what stopped it, or its full length */
+  readonly end: TVec;
+  readonly hits: readonly T[];
+}
+
+/**
+ * Traces a beam: an instant line that passes through every target along it until something
+ * stops it, such as a rail gun's shot.
+ *
+ * @param from Where it starts
+ * @param direction Its unit direction
+ * @param reach How far it reaches
+ * @param maxStep The longest step between checks
+ * @param findTargets Lists the targets at a position
+ * @param stops Whether something stops it at a position
+ * @returns Where it ended and what it passed through
+ */
+export function traceBeam<T>(from: TVec, direction: TVec, reach: number, maxStep: number, findTargets: (position: TVec) => Iterable<T>, stops: (position: TVec) => boolean): TBeamResult<T> {
+  const steps = Math.max(1, Math.ceil(reach / maxStep));
+  const step = reach / steps;
+  const hits = new Set<T>();
+  let end = from;
+
+  for (let count = 1; count <= steps; count++) {
+    const position = { x: from.x + direction.x * step * count, y: from.y + direction.y * step * count };
+
+    if (stops(position)) {
+      break;
+    }
+
+    end = position;
+
+    for (const target of findTargets(position)) {
+      hits.add(target);
+    }
+  }
+
+  return { end, hits: [...hits] };
+}
+
+/**
+ * Spins a gun up while its trigger is held, and down when it's let go, twice as fast.
+ *
+ * @param spin How spun up it is, from 0 to 1
+ * @param held Whether the trigger is held
+ * @param seconds The frame time
+ * @param spinUp Seconds from still to full speed
+ * @returns How spun up it is now
+ */
+export function stepSpin(spin: number, held: boolean, seconds: number, spinUp: number): number {
+  const change = seconds / Math.max(spinUp, 0.001);
+
+  return Math.min(1, Math.max(0, held ? spin + change : spin - change * 2));
+}
+
+/**
+ * The slowest a spinning gun fires, as a share of its full rate, just as it starts to turn.
+ */
+const SPIN_FLOOR = 0.25;
+
+/**
+ * Gets the seconds between a spinning gun's shots: slow as it starts, its full rate once spun up.
+ *
+ * @param interval Its seconds between shots at full speed
+ * @param spin How spun up it is, from 0 to 1
+ * @returns The seconds between shots now
+ */
+export function spinInterval(interval: number, spin: number): number {
+  return interval / (SPIN_FLOOR + (1 - SPIN_FLOOR) * spin);
+}
+
+/**
+ * A lobbed shell's flight: where it lands and how long it takes, aimed at a point but never past
+ * its range or nearer than its least.
+ */
+export interface TShellFlight {
+  readonly to: TVec;
+  readonly seconds: number;
+}
+
+/**
+ * Plans a lobbed shell's flight along the ground toward the point aimed at.
+ *
+ * @param from Where it's fired from
+ * @param direction The way it's fired, a unit vector
+ * @param target The point aimed at, if known
+ * @param range How far it can reach, and the least it travels
+ * @param range.least The least
+ * @param range.most The most
+ * @param speed How fast it crosses the ground
+ * @returns Its flight
+ */
+export function shellFlight(from: TVec, direction: TVec, target: TNullable<TVec>, range: { readonly least: number; readonly most: number }, speed: number): TShellFlight {
+  const wanted = isDefined(target) ? length(sub(target, from)) : range.most;
+  const reach = Math.min(range.most, Math.max(range.least, wanted));
+
+  return { to: { x: from.x + direction.x * reach, y: from.y + direction.y * reach }, seconds: reach / speed };
+}
+
+/**
+ * Gets how high a lobbed shell is along its arc: off the ground at either end, highest halfway.
+ *
+ * @param progress How far along its flight it is, from 0 to 1
+ * @param peak Its highest point
+ * @returns Its height
+ */
+export function shellHeight(progress: number, peak: number): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+
+  return 4 * peak * clamped * (1 - clamped);
+}
