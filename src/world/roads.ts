@@ -38,7 +38,7 @@ const CROSSING_SALT = 1;
 /**
  * How likely each extra is at a crossing, past the landmarks.
  */
-const CHANCES = { stand: 0.3, trap: 0.3, extraBox: 0.08 } as const;
+const CHANCES = { stand: 0.4, trap: 0.3, extraBox: 0.08 } as const;
 
 /**
  * What's left on a crossing's roads by what they've been through: how many loose things, how

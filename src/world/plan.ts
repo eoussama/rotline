@@ -40,13 +40,13 @@ const NEAR_RINGS = 3;
 
 /**
  * How many crossings each way a sector of the town spans. Past the rings around the start, each
- * holds one find, so finds lie spread out however far the town grows.
+ * holds two finds, so finds lie spread out however far the town grows.
  */
 const SECTOR = 3;
 
 /**
- * How likely a sector's find is each kind: a perk machine, an upgrade bench, a spot for the box,
- * a weapon stand, or a supply crate.
+ * How likely each of a sector's finds is each kind: a perk machine, an upgrade bench, a spot for
+ * the box, a weapon stand, or a supply crate.
  */
 const SECTOR_FINDS: Readonly<Record<TLandmark["kind"], number>> = { perk: 0.3, bench: 0.22, box: 0.2, stand: 0.13, defense: 0.15 };
 
@@ -54,6 +54,17 @@ const SECTOR_FINDS: Readonly<Record<TLandmark["kind"], number>> = { perk: 0.3, b
  * The perk machines the seed places around the start; the start keeps the last one.
  */
 const OUTER_PERKS: readonly TPerkId[] = ["quickHands", "toughSkin", "fleetFoot", "packMule"];
+
+/**
+ * The perk the start's own machine sells.
+ */
+const START_PERK: TPerkId = "heavyHitter";
+
+/**
+ * The perks that change how the player fights, sold farther out than the start's: a few in the
+ * rings around it, and every perk machine in the sectors beyond.
+ */
+const FAR_PERKS: readonly TPerkId[] = (Object.keys(PERKS) as TPerkId[]).filter(perk => perk !== START_PERK && !OUTER_PERKS.includes(perk));
 
 /**
  * Shuffles a list with the given dice.
@@ -100,8 +111,10 @@ function ringNodes(ring: number): TNode[] {
  * Places a seed's landmarks, each at a crossing with a lot's wall to stand against, two at most
  * to a crossing: the box's first spot and two perk machines one barricade from the start, a perk
  * machine and a supply crate of spike strips at the corners of the first ring, and the last perk
- * machine, two more box spots and a crate of sentry turrets in the second ring. Where a ring runs
- * out of walls, the rest go a ring farther out.
+ * machine, two more box spots and a crate of sentry turrets in the second ring. Past those, the
+ * second ring has a machine of a perk that changes how the player fights, a crate of flame vents,
+ * a bench and a weapon stand, and the third two more such machines, a crate of blade traps, a
+ * bench and a stand. Where a ring runs out of walls, the rest go a ring farther out.
  *
  * @param seed The run's seed
  * @param room How many things a crossing has room for against walls
@@ -116,6 +129,7 @@ export function landmarksOf(seed: number, room: (node: TNode) => number): Readon
   const corners = shuffled(ringNodes(1).filter(node => node.x !== 0 && node.y !== 0), random);
   const far = shuffled(ringNodes(2), random);
   const farther = shuffled(ringNodes(3), random);
+  const farPerks = shuffled(FAR_PERKS, random);
   const place = (landmark: TLandmark, ...choices: readonly TNode[][]): void => {
     const roomAt = (node: TNode): number => left.get(keyOf(node)) ?? Math.min(2, room(node));
     const node = choices.flat().find(found => roomAt(found) > 0);
@@ -137,6 +151,17 @@ export function landmarksOf(seed: number, room: (node: TNode) => number): Readon
   // A cheap defense near the start, and a turret a ring farther out.
   place({ kind: "defense", defense: "spikes" }, corners, far);
   place({ kind: "defense", defense: "turret" }, far, farther);
+  // Then something to come on at every few crossings: perks that change how you fight first,
+  // then the other crates, benches and stands.
+  place({ kind: "perk", perk: farPerks[0] ?? "bloodthirst" }, far, farther);
+  place({ kind: "perk", perk: farPerks[1] ?? "afterburner" }, farther, far);
+  place({ kind: "perk", perk: farPerks[2] ?? "kickback" }, farther, far);
+  place({ kind: "defense", defense: "vent" }, far, farther);
+  place({ kind: "defense", defense: "blades" }, farther, far);
+  place({ kind: "bench" }, far, farther);
+  place({ kind: "bench" }, farther, far);
+  place({ kind: "stand" }, far, farther);
+  place({ kind: "stand" }, farther, far);
 
   return byNode;
 }
@@ -177,36 +202,55 @@ export interface TFindRoom {
 }
 
 /**
- * Picks a sector's find, and where it stands: a crossing with room for it past the rings around
- * the start, on the sector's middle row or column, by the sector's parity, so neighbors' finds lie
- * two crossings apart; or with no room there, a lot of the sector's beside one of those crossings.
+ * Rolls what a find is: its kind by {@link SECTOR_FINDS}, a perk machine selling a perk that
+ * changes how the player fights, and a crate of any defense.
+ *
+ * @param random The sector's dice
+ * @returns The find
+ */
+function rollFind(random: TRandom): TLandmark {
+  const kind = byWeight(SECTOR_FINDS, random());
+  const perk = pickOne(FAR_PERKS, random) ?? "bloodthirst";
+  const defense = pickOne(Object.keys(DEFENSES) as TDefenseId[], random) ?? "spikes";
+
+  return kind === "perk" ? { kind, perk } : kind === "defense" ? { kind, defense } : { kind };
+}
+
+/**
+ * Picks a sector's finds, and where they stand: one at each end of the sector's middle row or
+ * column, by the sector's parity, so the two lie two crossings apart and neighbors' finds as far;
+ * each at its crossing if there's room past the rings around the start, else in a lot of the
+ * sector's beside it or beside the middle.
  *
  * @param seed The run's seed
  * @param sector The sector
  * @param room What crossings and lots have room for
- * @returns The find, or `null` when the sector has no room for one
+ * @returns The finds, none when the sector has no room
  */
-export function sectorFind(seed: number, sector: TTile, room: TFindRoom): TNullable<TSectorFind> {
+export function sectorFinds(seed: number, sector: TTile, room: TFindRoom): TSectorFind[] {
   const random = diceFor(seed, SECTOR_SALT, sector.x, sector.y);
-  const kind = byWeight(SECTOR_FINDS, random());
-  const perk = pickOne(Object.keys(PERKS) as TPerkId[], random) ?? "quickHands";
-  const defense = pickOne(Object.keys(DEFENSES) as TDefenseId[], random) ?? "spikes";
-  const landmark: TLandmark = kind === "perk" ? { kind, perk } : kind === "defense" ? { kind, defense } : { kind };
   const middle = { x: sector.x * SECTOR, y: sector.y * SECTOR };
   const sideways = (sector.x + sector.y) % 2 === 0;
-  const line = shuffled([-1, 0, 1], random)
-    .map(offset => (sideways ? { x: middle.x + offset, y: middle.y } : { x: middle.x, y: middle.y + offset }))
-    .filter(found => ringOf(found) > NEAR_RINGS && insideWorld(found));
-  const node = line.find(found => room.crossing(found) > 0);
+  const open = (node: TNode): boolean => ringOf(node) > NEAR_RINGS && insideWorld(node);
+  const ends = [-1, 1].map(offset => (sideways ? { x: middle.x + offset, y: middle.y } : { x: middle.x, y: middle.y + offset })).filter(open);
+  // Only the blocks around crossings that are built are ever laid out.
+  const beside = (node: TNode): TBlock[] => (open(node) ? blocksAround(node) : []);
+  const rolled = ends.map(end => ({ end, landmark: rollFind(random) }));
+  const finds: TSectorFind[] = rolled.filter(({ end }) => room.crossing(end) > 0).map(({ end, landmark }) => ({ landmark, place: { kind: "crossing", node: end } }));
+  // A lot is free for a find while no other find stands in it or at one of its corners.
+  const free = (block: TBlock): boolean => !finds.some(({ place }) => (place.kind === "lot" ? keyOf(place.block) === keyOf(block) : blocksAround(place.node).some(found => keyOf(found) === keyOf(block))));
 
-  if (node) {
-    return { landmark, place: { kind: "crossing", node } };
+  for (const { end, landmark } of rolled.filter(({ end }) => room.crossing(end) === 0)) {
+    // A lot beside the crossing or beside the middle. A lot belongs to the sector its top left
+    // crossing lies in, so no two sectors share one.
+    const block = [...beside(end), ...beside(middle)].find(found => keyOf(sectorOf(found)) === keyOf(sector) && free(found) && room.lot(found));
+
+    if (block) {
+      finds.push({ landmark, place: { kind: "lot", block } });
+    }
   }
 
-  // A lot belongs to the sector its top left crossing lies in, so no two sectors share one.
-  const block = line.flatMap(blocksAround).find(found => keyOf(sectorOf(found)) === keyOf(sector) && room.lot(found));
-
-  return block ? { landmark, place: { kind: "lot", block } } : null;
+  return finds;
 }
 
 /**
@@ -219,8 +263,8 @@ export class TownPlan {
   readonly streets: Streets;
   readonly #catalog: TPropCatalog;
   readonly #landmarks: ReadonlyMap<string, readonly TLandmark[]>;
-  /** Each sector's find, worked out the first time one of its crossings or lots is built */
-  readonly #finds = new Map<string, TNullable<TSectorFind>>();
+  /** Each sector's finds, worked out the first time one of its crossings or lots is built */
+  readonly #finds = new Map<string, readonly TSectorFind[]>();
   readonly #built = new Set<string>();
   readonly #blocks = new Set<string>();
   readonly #reached = new Set<string>();
@@ -299,7 +343,7 @@ export class TownPlan {
 
   /**
    * Gets what the seed puts at a crossing: the landmarks around the start, or out past them, its
-   * sector's find if it stands there.
+   * sector's find if one stands there.
    *
    * @param node The crossing
    * @returns Its landmarks
@@ -311,9 +355,7 @@ export class TownPlan {
       return near ?? [];
     }
 
-    const { place, landmark } = this.find(sectorOf(node)) ?? {};
-
-    return place?.kind === "crossing" && keyOf(place.node) === keyOf(node) && landmark ? [landmark] : [];
+    return this.finds(sectorOf(node)).filter(({ place }) => place.kind === "crossing" && keyOf(place.node) === keyOf(node)).map(({ landmark }) => landmark);
   }
 
   /**
@@ -323,22 +365,20 @@ export class TownPlan {
    * @returns The find, or `null`
    */
   #lotFind(block: TBlock): TNullable<TLandmark> {
-    const found = this.find(sectorOf(block));
-
-    return found?.place.kind === "lot" && keyOf(found.place.block) === keyOf(block) ? found.landmark : null;
+    return this.finds(sectorOf(block)).find(({ place }) => place.kind === "lot" && keyOf(place.block) === keyOf(block))?.landmark ?? null;
   }
 
   /**
-   * Gets a sector's find, and where it stands.
+   * Gets a sector's finds, and where they stand.
    *
    * @param sector The sector
-   * @returns The find, or `null` when it has none
+   * @returns The finds, none when it has no room
    */
-  find(sector: TTile): TNullable<TSectorFind> {
+  finds(sector: TTile): readonly TSectorFind[] {
     let found = this.#finds.get(keyOf(sector));
 
     if (found === undefined) {
-      found = sectorFind(this.seed, sector, {
+      found = sectorFinds(this.seed, sector, {
         crossing: node => this.#roomAt(node),
         lot: (block) => {
           const layout = this.layoutOf(block);

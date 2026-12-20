@@ -136,7 +136,7 @@ const TILES_PER_THING = 8;
  * How likely a lot keeps a weapon stand on the inside of its top wall, and, far enough out, a spot
  * the box may stand on.
  */
-const FINDS = { stand: 0.3, box: 0.08, boxRing: 3 } as const;
+const FINDS = { stand: 0.4, box: 0.08, boxRing: 3 } as const;
 
 /**
  * Tells dice for lots apart from dice for anything else at the same coordinates.

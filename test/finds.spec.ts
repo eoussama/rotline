@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { propCatalog } from "../src/core/props";
 import { seedOf } from "../src/core/seed";
 import { insideWorld, keyOf, ringOf, WORLD_CELLS } from "../src/world/lattice";
-import { sectorFind, sectorOf, TownPlan } from "../src/world/plan";
+import { sectorFinds, sectorOf, TownPlan } from "../src/world/plan";
 
 
 
@@ -45,10 +45,10 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
   const plan = new TownPlan(seed, catalog);
   const nodes = everyNode();
   const sectors = [...new Map(nodes.map(node => [keyOf(sectorOf(node)), sectorOf(node)])).values()];
-  const finds = sectors.flatMap(sector => plan.find(sector) ?? []);
+  const finds = sectors.flatMap(sector => plan.finds(sector));
 
-  it("spreads finds over the whole town, not just around the start", () => {
-    expect(finds.length).toBeGreaterThan(sectors.length * 0.6);
+  it("spreads finds over the whole town, not just around the start, more than one to a sector", () => {
+    expect(finds.length).toBeGreaterThan(sectors.length);
     expect(Math.max(...finds.map(find => ringOf(positionOf(find))))).toBeGreaterThan(10);
     expect(finds.every(({ place }) => place.kind === "lot" || ringOf(place.node) > 3)).toBe(true);
   });
@@ -66,6 +66,12 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
 
   it("finds every kind out there: perk machines, benches, box spots, stands and supply crates", () => {
     expect(new Set(finds.map(({ landmark }) => landmark.kind))).toEqual(new Set(["perk", "bench", "box", "stand", "defense"]));
+  });
+
+  it("sells perks that change how you fight out there, the start's own perks being near it", () => {
+    const perks = new Set(finds.flatMap(({ landmark }) => (landmark.kind === "perk" ? [landmark.perk] : [])));
+
+    expect(perks).toEqual(new Set(["bloodthirst", "afterburner", "kickback", "secondWind", "footwork"]));
   });
 
   it("builds each find where it stands, a bench on a wall", () => {
@@ -93,22 +99,29 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
 
   it("finds the same, whatever order the town is built in", () => {
     const backward = new TownPlan(seed, catalog);
-    const reversed = [...sectors].reverse().flatMap(sector => backward.find(sector) ?? []);
+    const reversed = [...sectors].reverse().flatMap(sector => backward.finds(sector));
 
     expect(new Set(reversed.map(find => JSON.stringify(find)))).toEqual(new Set(finds.map(find => JSON.stringify(find))));
   });
 });
 
-describe("sectorFind", () => {
+describe("sectorFinds", () => {
   const room = (crossing: number, lot: boolean) => ({ crossing: () => crossing, lot: () => lot });
+  const kinds = (finds: readonly TSectorFind[]): string[] => finds.map(({ place }) => place.kind);
 
   it("finds nothing in the start's sector, which the start's own landmarks fill", () => {
-    expect(sectorFind(1, sectorOf({ x: 0, y: 0 }), room(2, true))).toBeNull();
+    expect(sectorFinds(1, sectorOf({ x: 0, y: 0 }), room(2, true))).toEqual([]);
   });
 
-  it("stands at a crossing where there's room, else in a lot, else nowhere", () => {
-    expect(sectorFind(1, { x: 3, y: 2 }, room(1, true))?.place.kind).toBe("crossing");
-    expect(sectorFind(1, { x: 3, y: 2 }, room(0, true))?.place.kind).toBe("lot");
-    expect(sectorFind(1, { x: 3, y: 2 }, room(0, false))).toBeNull();
+  it("stands two finds at crossings where there's room, else in lots, else nowhere", () => {
+    expect(kinds(sectorFinds(1, { x: 3, y: 2 }, room(1, true)))).toEqual(["crossing", "crossing"]);
+    expect(kinds(sectorFinds(1, { x: 3, y: 2 }, room(0, true)))).toEqual(["lot", "lot"]);
+    expect(sectorFinds(1, { x: 3, y: 2 }, room(0, false))).toEqual([]);
+  });
+
+  it("never puts two finds in one lot", () => {
+    const [first, second] = sectorFinds(1, { x: 3, y: 2 }, room(0, true));
+
+    expect(first?.place.kind === "lot" && second?.place.kind === "lot" && keyOf(first.place.block) !== keyOf(second.place.block)).toBe(true);
   });
 });
