@@ -214,6 +214,10 @@ export const SETTINGS = {
       "wheel": { name: "tire", damage: 0.8, knockback: 340, health: 3, chips: "#2b2622" },
       "wheels": { name: "tires", damage: 1.5, knockback: 400, health: 6, chips: "#2b2622" },
       "barrel": { name: "barrel", damage: 2, knockback: 420, health: 8, chips: "#3d5f86" },
+      // Building blocks: light plastic barriers, and cinder blocks that hold a wall a long while.
+      "barrier-plastic-0": { name: "barrier", damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
+      "barrier-plastic-1": { name: "barrier", damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
+      "cinder-block": { name: "cinder block", damage: 1.8, knockback: 300, health: 14, chips: "#8d877e" },
     },
     /** An explosive barrel, which blows up where it hits instead, or once it's broken */
     barrel: { name: "explosive barrel", damage: 0, knockback: 0, health: 2, chips: "#6e2219" },

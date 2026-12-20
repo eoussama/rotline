@@ -312,7 +312,7 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...prop("wheels", `${ENVIRONMENT}/Wheels_Stack.gltf`, "low"),
   ...prop("trash-bag", `${ENVIRONMENT}/TrashBag_1.gltf`, "loose"),
   ...prop("trash-bags", `${ENVIRONMENT}/TrashBag_2.gltf`, "loose"),
-  ...prop("cinder-block", `${ENVIRONMENT}/CinderBlock.gltf`, "loose"),
+  ...prop("cinder-block", `${ENVIRONMENT}/CinderBlock.gltf`, "low"),
   ...prop("pallet", `${ENVIRONMENT}/Pallet.gltf`, "flat"),
   ...prop("pallet-broken", `${ENVIRONMENT}/Pallet_Broken.gltf`, "flat"),
   ...prop("blood-1", `${ENVIRONMENT}/Blood_2.gltf`, "flat"),

@@ -1538,7 +1538,7 @@
         {
           "name": "solid",
           "type": "bool",
-          "value": false
+          "value": true
         },
         {
           "name": "flat",
@@ -1548,7 +1548,7 @@
         {
           "name": "low",
           "type": "bool",
-          "value": false
+          "value": true
         },
         {
           "name": "footx",
