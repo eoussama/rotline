@@ -18,7 +18,7 @@ import { seedOf } from "../src/core/seed";
 import { inBox } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { Level } from "../src/systems/level";
-import { ringOf, WORLD_CELLS } from "../src/world/lattice";
+import { insideWorld, ringOf, WORLD_CELLS } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
 
 
@@ -371,6 +371,71 @@ describe("growing the town", () => {
     expect(seen.size).toBeGreaterThan(1000);
     expect(escaped).toBe(0);
   });
+});
+
+describe("the world's edge", () => {
+  it.each(["rot", "K3F9QZ"])("walls off ground the town never builds, so a survivor-sized body never reaches it, for seed %s", (text) => {
+    const plan = new TownPlan(seedOf(text)!.value, catalog);
+    const growing = createLevel(size, size, 32);
+    const everywhere = crossingsWithin(20).filter(node => insideWorld(node));
+
+    for (const fragment of [...plan.start(), ...everywhere.flatMap(node => plan.build(node))]) {
+      addFragment(growing, fragment, catalog);
+    }
+
+    const { level } = growing;
+    const state = level.doors.reduce(openDoor, createLevelState(level));
+    const grid = moverGrid(level, state, "player");
+    const boxes = new BoxIndex<number>(64);
+
+    [...level.blockers.map(blocker => blocker.box), ...level.bases].forEach((box, index) => boxes.add(box, index));
+
+    const step = 4;
+    const radius = SETTINGS.player.radius;
+    const cellSize = grid.tileSize * CELL_TILES;
+    const columns = (grid.width * grid.tileSize) / step;
+    const cells = Math.ceil(grid.width / CELL_TILES);
+    const laid = (x: number, y: number): boolean => x >= 0 && y >= 0 && growing.laid.has(Math.floor(y / cellSize) * cells + Math.floor(x / cellSize));
+    const free = (column: number, row: number): boolean => {
+      const at = { x: column * step + step / 2, y: row * step + step / 2 };
+      const near = boxes.near({ left: at.x - radius, top: at.y - radius, right: at.x + radius, bottom: at.y + radius });
+      const resolved = resolveCircle(grid, at, radius, near);
+
+      return resolved.x === at.x && resolved.y === at.y;
+    };
+    const start = Math.floor(((level.playerSpawn.y + 0.5) * grid.tileSize) / step) * columns + Math.floor(((level.playerSpawn.x + 0.5) * grid.tileSize) / step);
+    const seen = new Uint8Array(columns * columns);
+    const queue = [start];
+    let reached = 0;
+    let touched = 0;
+
+    seen[start] = 1;
+
+    while (queue.length > 0) {
+      const spot = queue.pop()!;
+      const column = spot % columns;
+      const row = (spot - column) / columns;
+      const x = column * step + step / 2;
+      const y = row * step + step / 2;
+      const reach = radius + 2;
+
+      reached += 1;
+      // Nothing but built ground just past the body's edge, whichever way it looks.
+      touched += [[reach, 0], [-reach, 0], [0, reach], [0, -reach]].some(([dx = 0, dy = 0]) => !laid(x + dx, y + dy)) ? 1 : 0;
+
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const next = (row + dy) * columns + column + dx;
+
+        if (column + dx >= 0 && column + dx < columns && row + dy >= 0 && row + dy < columns && seen[next] === 0 && free(column + dx, row + dy)) {
+          seen[next] = 1;
+          queue.push(next);
+        }
+      }
+    }
+
+    expect(reached).toBeGreaterThan(100000);
+    expect(touched).toBe(0);
+  }, 60000);
 });
 
 describe("the start", () => {

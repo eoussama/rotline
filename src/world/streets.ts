@@ -6,7 +6,7 @@ import { isDefined } from "@eoussama/core";
 
 import { diceFor } from "../core/seed";
 import { districtOf, DISTRICTS } from "./districts";
-import { blockCells, holdsBarricade, keyOf, ringOf, START_CELL, WAYS } from "./lattice";
+import { blockCells, holdsBarricade, insideWorld, keyOf, ringOf, START_CELL, WAYS } from "./lattice";
 
 
 
@@ -315,6 +315,11 @@ export class Streets {
       ? (column === 2 ? { x: node.x + 1, y: node.y } : node)
       : (holdsBarricade(node, "south") ? node : { x: node.x, y: node.y + 1 });
 
+    // Road past the world's edge is never built: nothing opens onto it.
+    if (!insideWorld(owner)) {
+      return null;
+    }
+
     return { area: this.#areaOf(owner), ring: ringOf(owner) };
   }
 
@@ -381,6 +386,12 @@ export class Streets {
       return false;
     }
 
+    // A block on the world's top or bottom row keeps its street across: past it is never built,
+    // so without it the block would face nothing.
+    if (edge.across && (!insideWorld({ x: edge.from.x, y: edge.from.y - 1 }) || !insideWorld({ x: edge.from.x, y: edge.from.y + 1 }))) {
+      return false;
+    }
+
     return diceFor(this.#seed, CLOSE_SALT, edge.from.x, edge.from.y, edge.across ? 0 : 1)() < DISTRICTS[this.district(taker)].closed;
   }
 
@@ -418,13 +429,18 @@ export class Streets {
 
   /**
    * Checks whether a street inside a quarter rolled free, by the seed alone: never one of the
-   * start's, and never a closed one.
+   * start's, never a closed one, and never one leading out of the world.
    *
    * @param edge The street
    * @returns Whether it did
    */
   #rolledFree(edge: TEdge): boolean {
     if (isStart(edge.from) || isStart(endOf(edge)) || this.#closed(edge)) {
+      return false;
+    }
+
+    // A street out of the world is barricaded, and so walled off where the town ends.
+    if (!insideWorld(edge.from) || !insideWorld(endOf(edge))) {
       return false;
     }
 
