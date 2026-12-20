@@ -3,6 +3,7 @@ import type { Material, Object3D } from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
 import type { TBakeJob, TClipSpec, TIconJob, TPortraitJob } from "./jobs";
+import type { THeldArt } from "./kit";
 import type { TPieceBuilder } from "./set-pieces";
 
 import type { TPixelBox } from "./trim";
@@ -36,9 +37,11 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
 import { BAKE_JOBS, CAMERA_ELEVATION, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
+import { HELD, WEAPONS } from "./kit";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { outline } from "./outline";
 import { SPRITE_BAKER_ROUTE } from "./route";
+import { heldModel } from "./set-pieces";
 
 import { touchesEdge, visibleBox } from "./trim";
 
@@ -285,6 +288,11 @@ async function bake(job: TBakeJob): Promise<void> {
 
   renderer.setSize(frameSize, frameSize);
   normalize(gltf, job.height, job.measure);
+
+  if (job.holds) {
+    await hold(gltf.scene, job.holds);
+  }
+
   selectMeshes(gltf.scene, job);
 
   // Turn a pivot at the feet, not the model, whose own origin may sit anywhere.
@@ -410,6 +418,34 @@ async function bake(job: TBakeJob): Promise<void> {
 }
 
 /**
+ * Puts a weapon from outside the kit in the survivor's hand, where the kit weapon it's held like
+ * sits: on the same finger bone, at the same grip, turned so its top lies the way the kit's
+ * weapons' does, and scaled to the length it's held at.
+ *
+ * @param root The survivor's model
+ * @param art The weapon
+ * @returns When it's in hand
+ */
+async function hold(root: Object3D, art: THeldArt): Promise<void> {
+  const kit = root.getObjectByName(art.like);
+
+  invariant(kit?.parent, `The survivor holds no kit weapon named ${art.like}`);
+
+  const model = await heldModel(art, loadModel);
+  const held = new Group();
+
+  // The gun pack's guns stand with their top along y; the kit's lie with it along z.
+  model.rotation.x = Math.PI / 2;
+  model.scale.setScalar(art.length / new Box3().setFromObject(model).getSize(new Vector3()).x);
+  held.name = HELD;
+  held.position.copy(kit.position);
+  held.quaternion.copy(kit.quaternion);
+  held.scale.copy(kit.scale);
+  held.add(model);
+  kit.parent.add(held);
+}
+
+/**
  * Bakes a weapon icon: the model seen down its thinnest side, its length running across the
  * image, outlined like the characters.
  *
@@ -417,9 +453,9 @@ async function bake(job: TBakeJob): Promise<void> {
  * @returns When the icon is saved
  */
 async function bakeIcon(job: TIconJob): Promise<void> {
-  const gltf = await loader.loadAsync(job.model);
+  const model = typeof job.art === "string" ? (await loader.loadAsync(`${WEAPONS}/${job.art}.gltf`)).scene : await heldModel(job.art, loadModel);
   const scene = createScene(false);
-  const box = new Box3().setFromObject(gltf.scene);
+  const box = new Box3().setFromObject(model);
   const size = box.getSize(new Vector3());
   const center = box.getCenter(new Vector3());
   // Axes from thinnest to longest: look down the thinnest, with the middle one pointing up.
@@ -437,7 +473,7 @@ async function bakeIcon(job: TIconJob): Promise<void> {
   camera.up.copy(middle.axis);
   camera.lookAt(center);
   camera.updateMatrixWorld();
-  scene.add(gltf.scene);
+  scene.add(model);
 
   renderer.setSize(job.size, job.size);
   renderer.render(scene, camera);

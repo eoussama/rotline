@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 369,
+  "tilecount": 385,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -13700,6 +13700,574 @@
           "name": "shadowof",
           "type": "string",
           "value": "low-wall-1"
+        }
+      ]
+    },
+    {
+      "id": 440,
+      "image": "art/props/rack-revolver.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-revolver"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 441,
+      "image": "art/props/rack-sawedOff.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-sawedOff"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 442,
+      "image": "art/props/rack-nailGun.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-nailGun"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 443,
+      "image": "art/props/rack-crossbow.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-crossbow"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.795
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.23
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 444,
+      "image": "art/props/rack-machineGun.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-machineGun"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 445,
+      "image": "art/props/rack-launcher.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-launcher"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 446,
+      "image": "art/props/rack-flamethrower.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-flamethrower"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 447,
+      "image": "art/props/rack-railGun.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-railGun"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 448,
+      "image": "art/props/rack-revolver-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-revolver"
+        }
+      ]
+    },
+    {
+      "id": 449,
+      "image": "art/props/rack-sawedOff-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-sawedOff"
+        }
+      ]
+    },
+    {
+      "id": 450,
+      "image": "art/props/rack-nailGun-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-nailGun"
+        }
+      ]
+    },
+    {
+      "id": 451,
+      "image": "art/props/rack-crossbow-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 98,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-crossbow"
+        }
+      ]
+    },
+    {
+      "id": 452,
+      "image": "art/props/rack-machineGun-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-machineGun"
+        }
+      ]
+    },
+    {
+      "id": 453,
+      "image": "art/props/rack-launcher-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-launcher"
+        }
+      ]
+    },
+    {
+      "id": 454,
+      "image": "art/props/rack-flamethrower-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-flamethrower"
+        }
+      ]
+    },
+    {
+      "id": 455,
+      "image": "art/props/rack-railGun-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-railGun"
         }
       ]
     }

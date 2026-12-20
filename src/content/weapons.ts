@@ -1,7 +1,7 @@
 /**
- * The guns, each with a model in the kit.
+ * The guns: the kit's four, and those drawn from Quaternius' gun pack or built in the kit's style.
  */
-export type TGunId = "pistol" | "smg" | "shotgun" | "rifle";
+export type TGunId = "pistol" | "smg" | "shotgun" | "rifle" | "revolver" | "sawedOff" | "nailGun" | "crossbow" | "machineGun" | "launcher" | "flamethrower" | "railGun";
 
 /**
  * The melee weapons sold or carried.
@@ -12,7 +12,42 @@ export type TMeleeId = "knife" | "bat" | "axe" | "spear" | "guitar" | "sawBat";
  * Upgrades the bench can roll for a gun. The same upgrade can be picked again later: each pick is
  * one more rank of it.
  */
-export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce" | "accuracy" | "pellets" | "knockback";
+export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce" | "accuracy" | "pellets" | "knockback" | "blast" | "burn" | "bounce" | "spin" | "charge";
+
+/**
+ * How a gun's shots fly: plain bullets, lobbed shells that burst where they land, a short stream
+ * of flame, or a beam that strikes all along its line at once.
+ */
+export type TFireKind = "bullet" | "shell" | "flame" | "beam";
+
+/**
+ * A burst: how far it reaches, its damage to zombies at its middle, in pistol hits, and to the
+ * player, less the farther each stands.
+ */
+export interface TBlast {
+  readonly radius: number;
+  readonly damage: number;
+  readonly playerDamage: number;
+}
+
+/**
+ * How a gun fires, beyond its rate and spread: the kind of shot, and the extras that kind uses.
+ */
+export interface TGunFire {
+  readonly kind: TFireKind;
+  /** How many times a bullet glances off walls before it stops */
+  readonly bounces?: number;
+  /** A shell's burst where it lands: how far it reaches, its damage to zombies at the middle, and to the player */
+  readonly blast?: TBlast;
+  /** How long a hit sets a zombie burning, and how much it takes each second */
+  readonly burn?: { readonly seconds: number; readonly perSecond: number };
+  /** Seconds the held trigger takes to spin it up to its full rate */
+  readonly spinUp?: number;
+  /** Seconds the trigger is held before each shot goes */
+  readonly charge?: number;
+  /** The share of the player's speed kept while firing it */
+  readonly walkSlow?: number;
+}
 
 /**
  * A gun's base stats, before upgrades.
@@ -51,7 +86,14 @@ export interface TGunSpec {
   readonly scoreGate: number;
   /** What the upgrade bench can roll for it */
   readonly upgrades: readonly TUpgradeId[];
+  /** How its shots fly */
+  readonly fire: TGunFire;
 }
+
+/**
+ * Plain bullets, flying straight.
+ */
+const BULLET: TGunFire = { kind: "bullet" };
 
 /**
  * A melee weapon's stats.
@@ -82,6 +124,12 @@ export interface TMeleeSpec {
 const COMMON_UPGRADES: readonly TUpgradeId[] = ["damage", "fireRate", "magazine", "reload", "pierce", "accuracy", "knockback"];
 
 /**
+ * Upgrades for guns whose every shot hits hard and goes where it's aimed, with no rate or spread
+ * worth improving.
+ */
+const HEAVY_UPGRADES: readonly TUpgradeId[] = ["damage", "magazine", "reload", "knockback"];
+
+/**
  * Every gun.
  */
 export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
@@ -106,6 +154,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     ammoPrice: 100,
     scoreGate: 0,
     upgrades: COMMON_UPGRADES,
+    fire: BULLET,
   },
   smg: {
     id: "smg",
@@ -128,6 +177,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     ammoPrice: 150,
     scoreGate: 400,
     upgrades: COMMON_UPGRADES,
+    fire: BULLET,
   },
   shotgun: {
     id: "shotgun",
@@ -150,6 +200,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     ammoPrice: 250,
     scoreGate: 900,
     upgrades: [...COMMON_UPGRADES, "pellets"],
+    fire: BULLET,
   },
   rifle: {
     id: "rifle",
@@ -172,6 +223,191 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     ammoPrice: 400,
     scoreGate: 1800,
     upgrades: COMMON_UPGRADES,
+    fire: BULLET,
+  },
+  revolver: {
+    id: "revolver",
+    name: "Revolver",
+    damage: 3.5,
+    fireInterval: 0.45,
+    pellets: 1,
+    spread: 0.015,
+    recoil: 0.06,
+    maxRecoil: 0.12,
+    bulletSpeed: 950,
+    bulletLife: 0.9,
+    pierce: 1,
+    knockback: 320,
+    magazine: 6,
+    reserve: 36,
+    maxReserve: 60,
+    reloadTime: 1.9,
+    price: 600,
+    ammoPrice: 250,
+    scoreGate: 1000,
+    upgrades: COMMON_UPGRADES,
+    fire: BULLET,
+  },
+  sawedOff: {
+    id: "sawedOff",
+    name: "Sawed-off",
+    damage: 1.1,
+    fireInterval: 0.25,
+    pellets: 9,
+    spread: 0.42,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 600,
+    bulletLife: 0.3,
+    pierce: 0,
+    knockback: 160,
+    magazine: 2,
+    reserve: 30,
+    maxReserve: 48,
+    reloadTime: 1.6,
+    price: 700,
+    ammoPrice: 250,
+    scoreGate: 1100,
+    upgrades: [...COMMON_UPGRADES, "pellets"],
+    fire: BULLET,
+  },
+  nailGun: {
+    id: "nailGun",
+    name: "Nail gun",
+    damage: 0.6,
+    fireInterval: 0.07,
+    pellets: 1,
+    spread: 0.06,
+    recoil: 0.008,
+    maxRecoil: 0.1,
+    bulletSpeed: 680,
+    bulletLife: 1.1,
+    pierce: 0,
+    knockback: 60,
+    magazine: 40,
+    reserve: 200,
+    maxReserve: 320,
+    reloadTime: 2.2,
+    price: 1000,
+    ammoPrice: 350,
+    scoreGate: 1500,
+    upgrades: [...COMMON_UPGRADES, "bounce"],
+    fire: { kind: "bullet", bounces: 2 },
+  },
+  crossbow: {
+    id: "crossbow",
+    name: "Crossbow",
+    damage: 6,
+    fireInterval: 0.2,
+    pellets: 1,
+    spread: 0.005,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 820,
+    bulletLife: 1,
+    pierce: 6,
+    knockback: 260,
+    magazine: 1,
+    reserve: 30,
+    maxReserve: 50,
+    reloadTime: 0.95,
+    price: 1200,
+    ammoPrice: 350,
+    scoreGate: 1800,
+    upgrades: [...HEAVY_UPGRADES, "pierce"],
+    fire: BULLET,
+  },
+  machineGun: {
+    id: "machineGun",
+    name: "Machine gun",
+    damage: 1.2,
+    fireInterval: 0.055,
+    pellets: 1,
+    spread: 0.07,
+    recoil: 0.006,
+    maxRecoil: 0.12,
+    bulletSpeed: 880,
+    bulletLife: 0.9,
+    pierce: 0,
+    knockback: 140,
+    magazine: 100,
+    reserve: 200,
+    maxReserve: 400,
+    reloadTime: 3.4,
+    price: 2000,
+    ammoPrice: 600,
+    scoreGate: 3500,
+    upgrades: [...COMMON_UPGRADES, "spin"],
+    fire: { kind: "bullet", spinUp: 0.8, walkSlow: 0.6 },
+  },
+  launcher: {
+    id: "launcher",
+    name: "Grenade launcher",
+    damage: 0,
+    fireInterval: 0.6,
+    pellets: 1,
+    spread: 0,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 380,
+    bulletLife: 0.7,
+    pierce: 0,
+    knockback: 0,
+    magazine: 6,
+    reserve: 24,
+    maxReserve: 36,
+    reloadTime: 2.6,
+    price: 2500,
+    ammoPrice: 800,
+    scoreGate: 4500,
+    upgrades: ["damage", "fireRate", "magazine", "reload", "blast"],
+    fire: { kind: "shell", blast: { radius: 70, damage: 10, playerDamage: 20 } },
+  },
+  flamethrower: {
+    id: "flamethrower",
+    name: "Flamethrower",
+    damage: 0.25,
+    fireInterval: 0.04,
+    pellets: 1,
+    spread: 0.18,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 320,
+    bulletLife: 0.35,
+    pierce: 3,
+    knockback: 10,
+    magazine: 100,
+    reserve: 200,
+    maxReserve: 300,
+    reloadTime: 2.8,
+    price: 0,
+    ammoPrice: 600,
+    scoreGate: 0,
+    upgrades: ["damage", "magazine", "reload", "pierce", "burn"],
+    fire: { kind: "flame", burn: { seconds: 3, perSecond: 1.5 } },
+  },
+  railGun: {
+    id: "railGun",
+    name: "Rail gun",
+    damage: 14,
+    fireInterval: 1,
+    pellets: 1,
+    spread: 0,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 1200,
+    bulletLife: 0.5,
+    pierce: 0,
+    knockback: 500,
+    magazine: 4,
+    reserve: 16,
+    maxReserve: 24,
+    reloadTime: 2.8,
+    price: 0,
+    ammoPrice: 900,
+    scoreGate: 0,
+    upgrades: [...HEAVY_UPGRADES, "charge"],
+    fire: { kind: "beam", charge: 0.6 },
   },
 };
 
@@ -216,6 +452,11 @@ export const UPGRADES: Readonly<Record<TUpgradeId, TUpgradeSpec>> = {
   accuracy: { name: "Rifled barrel", description: "+15% accuracy", step: 0.15, cap: null },
   pellets: { name: "Wide choke", description: "+1 pellet per shot", step: 1, cap: 6 },
   knockback: { name: "Stopping power", description: "+35% knockback", step: 0.35, cap: null },
+  blast: { name: "Heavier charge", description: "+20% blast radius", step: 0.2, cap: null },
+  burn: { name: "Hotter fuel", description: "+30% burn", step: 0.3, cap: null },
+  bounce: { name: "Hardened tips", description: "Nails glance off walls once more", step: 1, cap: 4 },
+  spin: { name: "Greased bearings", description: "+25% spin-up speed", step: 0.25, cap: null },
+  charge: { name: "Capacitors", description: "+20% charge speed", step: 0.2, cap: null },
 };
 
 /**

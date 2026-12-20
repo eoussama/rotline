@@ -368,6 +368,35 @@
   object-fit: contain;
 }
 
+/* Grenades and sensor bombs carried: their icon, and how many on its corner. */
+.hud__explosive {
+  position: relative;
+  box-sizing: border-box;
+  background: center / 64% no-repeat var(--icon);
+}
+
+.hud__explosive--grenade {
+  --icon: url("../../assets/ui/icon-grenade.svg");
+}
+
+.hud__explosive--mine {
+  --icon: url("../../assets/ui/icon-mine.svg");
+}
+
+.hud__explosive--empty {
+  opacity: 0.4;
+}
+
+.hud__explosive-count {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-family: var(--display);
+  font-size: 13px;
+  line-height: 1;
+  text-shadow: var(--shadow);
+}
+
 .hud__weapon-plate {
   --tier: #c9ced3;
   display: grid;
@@ -531,6 +560,17 @@
 .hud__touch--melee {
   --icon: url("../../assets/ui/icon-melee.svg");
   right: max(82px, calc(env(safe-area-inset-right) + 68px));
+}
+
+.hud__touch--grenade {
+  --icon: url("../../assets/ui/icon-grenade.svg");
+  right: max(150px, calc(env(safe-area-inset-right) + 136px));
+}
+
+.hud__touch--plant {
+  --icon: url("../../assets/ui/icon-mine.svg");
+  right: max(150px, calc(env(safe-area-inset-right) + 136px));
+  bottom: calc(var(--weapon-top) + 66px + env(safe-area-inset-bottom));
 }
 
 .hud__touch--dash {

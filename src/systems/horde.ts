@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { TZombieKind } from "../content/zombies";
+import type { TBurn } from "../core/burn";
 import type { TFlowField } from "../core/flow-field";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
@@ -16,6 +17,7 @@ import { Zombie } from "../actors/characters/zombie";
 import { zombieSkin } from "../art/wardrobe";
 import { ZOMBIES } from "../content/zombies";
 import { breakDown } from "../core/breakdown";
+import { ignite, stepBurn } from "../core/burn";
 import { keepAway, resolveCircle } from "../core/collision";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
 import { nearestTiles, tileAt, tileCenter } from "../core/grid";
@@ -97,7 +99,15 @@ export interface THordeListeners {
   readonly broke: (zombie: Zombie, into: TZombieKind) => void;
   /** A charging zombie ran into a standing explosive barrel */
   readonly rammed: (barrel: number) => void;
+  /** A burning zombie took its fire's damage, for flames */
+  readonly burning: (zombie: Zombie) => void;
 }
+
+/**
+ * Seconds between a burning zombie's ticks of damage: often enough to read as steady, seldom
+ * enough not to flood the screen with numbers.
+ */
+const BURN_TICK = 0.25;
 
 /**
  * Spawns zombies of every kind at the level's active spawns, walks them to the player along a
@@ -222,6 +232,61 @@ export class Horde {
     });
 
     return found;
+  }
+
+  /**
+   * Finds every living zombie whose body covers a point, by each kind's own size, such as for a
+   * beam that strikes everything along it.
+   *
+   * @param position The point
+   * @returns The zombies
+   */
+  bodiesAt(position: TVec): Zombie[] {
+    const found: Zombie[] = [];
+
+    this.near(position, BODY_REACH, (zombie) => {
+      if (zombie.health > 0 && distance(zombie.bodyCenter, position) <= ZOMBIES[zombie.kind].hitRadius) {
+        found.push(zombie);
+      }
+    });
+
+    return found;
+  }
+
+  /**
+   * Sets a zombie burning, or feeds the fire it's already in.
+   *
+   * @param zombie The zombie
+   * @param burn How long and how hard the new flames burn
+   */
+  ignite(zombie: Zombie, burn: TBurn): void {
+    zombie.burn = ignite(zombie.burn, burn.seconds, burn.perSecond);
+  }
+
+  /**
+   * Burns every zombie on fire for a frame: the damage gathers and lands a tick at a time,
+   * without making them reel, so they keep coming as they burn.
+   *
+   * @param seconds The frame time
+   */
+  #burnAll(seconds: number): void {
+    // A copy, since a zombie burnt to death leaves the horde.
+    for (const zombie of this.#zombies.filter(found => found.burn.seconds > 0 || found.scorch > 0)) {
+      const step = stepBurn(zombie.burn, seconds);
+
+      zombie.burn = step.burn;
+      zombie.scorch += step.damage;
+      zombie.sinceScorch += seconds;
+
+      if (zombie.sinceScorch >= BURN_TICK || zombie.burn.seconds <= 0) {
+        const scorch = zombie.scorch;
+
+        zombie.scorch = 0;
+        zombie.sinceScorch = 0;
+        this.#on.burning(zombie);
+        this.hit(zombie, scorch, null, 0, true);
+      }
+    }
   }
 
   /**
@@ -484,6 +549,7 @@ export class Horde {
     }
 
     this.#regroup(player.pos, view, hidden, this.#field, seconds);
+    this.#burnAll(seconds);
     this.#rebuildHash();
 
     for (const zombie of this.#zombies) {

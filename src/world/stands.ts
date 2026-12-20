@@ -8,9 +8,20 @@ import { pickOne } from "../core/random";
 
 
 /**
- * Guns that may hang on a generated stand, from the ring each first shows in.
+ * Guns that may hang on a generated stand, from the ring each first shows in. The flamethrower and
+ * the rail gun hang on none: only the mystery box gives them.
  */
-const GUNS_BY_RING: readonly (readonly [number, TGunId])[] = [[2, "smg"], [2, "shotgun"], [3, "rifle"]];
+const GUNS_BY_RING: readonly (readonly [number, TGunId])[] = [
+  [2, "smg"],
+  [2, "shotgun"],
+  [2, "revolver"],
+  [2, "sawedOff"],
+  [3, "rifle"],
+  [3, "nailGun"],
+  [3, "crossbow"],
+  [4, "machineGun"],
+  [4, "launcher"],
+];
 
 /**
  * Blades that may hang on a generated stand, anywhere.

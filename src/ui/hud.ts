@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TExplosive } from "../content/explosives";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { THealth } from "../core/health";
 import type { TStatChange } from "../core/loadout";
@@ -21,8 +22,8 @@ import "./hud.css";
  * The controls shown at the bottom of the screen for each device.
  */
 const HINTS: Readonly<Record<TDevice, string>> = {
-  keyboard: "WASD moves · Mouse aims · Click shoots · Right click or V swings · Q or wheel swaps · R reloads · E uses · Esc pauses",
-  gamepad: "Left stick moves · Right stick aims · RT shoots · RB swings · Y swaps · X reloads · A uses · Start pauses",
+  keyboard: "WASD moves · Mouse aims · Click shoots · Right click or V swings · G throws a grenade · F plants a bomb · Q or wheel swaps · R reloads · E uses · Esc pauses",
+  gamepad: "Left stick moves · Right stick aims · RT shoots · RB swings · LB throws a grenade · LT plants a bomb · Y swaps · X reloads · A uses · Start pauses",
   touch: "Left thumb moves · Right thumb aims and shoots · Tap or hold a prompt to use it",
 };
 
@@ -109,6 +110,21 @@ export interface TBossBar {
 }
 
 /**
+ * Builds an explosive's slot: its icon, with how many are carried on its corner.
+ *
+ * @param kind The explosive
+ * @returns The slot and its count
+ */
+function explosiveSlot(kind: TExplosive): { readonly slot: HTMLElement; readonly count: HTMLElement } {
+  const slot = element("span", `hud__slot hud__explosive hud__explosive--${kind} frame`);
+  const count = element("span", "hud__explosive-count");
+
+  slot.append(count);
+
+  return { slot, count };
+}
+
+/**
  * The weapons the HUD shows.
  */
 export interface THudWeapons {
@@ -121,7 +137,14 @@ export interface THudWeapons {
   /** The other gun carried, or `null` */
   readonly other: TNullable<TGunId>;
   readonly melee: TMeleeId;
+  /** How many grenades and sensor bombs are carried */
+  readonly explosives: Readonly<Record<TExplosive, number>>;
 }
+
+/**
+ * The explosives shown in the slots, in order.
+ */
+const EXPLOSIVE_SLOTS: readonly TExplosive[] = ["grenade", "mine"];
 
 /**
  * The upgrade picker's contents.
@@ -306,6 +329,8 @@ export class Hud {
   readonly #gunIcon: HTMLImageElement;
   readonly #otherIcon: HTMLImageElement;
   readonly #meleeIcon: HTMLImageElement;
+  /** Each explosive's slot and the count on it */
+  readonly #explosives: Readonly<Record<TExplosive, { readonly slot: HTMLElement; readonly count: HTMLElement }>>;
   readonly #weaponPlate: HTMLElement;
   readonly #gunName: HTMLElement;
   readonly #gunLevel: HTMLElement;
@@ -401,7 +426,11 @@ export class Hud {
     this.#gunIcon = icon("hud__icon hud__icon--gun");
     this.#otherIcon = icon("hud__icon hud__slot frame");
     this.#meleeIcon = icon("hud__icon hud__slot frame");
-    slots.append(this.#otherIcon, this.#meleeIcon);
+    this.#explosives = {
+      grenade: explosiveSlot("grenade"),
+      mine: explosiveSlot("mine"),
+    };
+    slots.append(...EXPLOSIVE_SLOTS.map(kind => this.#explosives[kind].slot), this.#otherIcon, this.#meleeIcon);
     this.#gunName = element("span", "hud__gun-name");
     this.#gunLevel = element("span", "hud__gun-level");
     name.append(this.#gunName, this.#gunLevel);
@@ -460,6 +489,8 @@ export class Hud {
       button("hud__touch hud__touch--swap", "Swap guns", () => onAction("swap")),
       button("hud__touch hud__touch--melee", "Swing melee weapon", () => onAction("melee")),
       button("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
+      button("hud__touch hud__touch--grenade", "Throw a grenade", () => onAction("grenade")),
+      button("hud__touch hud__touch--plant", "Plant a sensor bomb", () => onAction("plant")),
       this.#prompt,
       this.#banner,
       this.#call,
@@ -594,6 +625,14 @@ export class Hud {
     setIcon(this.#gunIcon, weapons.gun);
     setIcon(this.#otherIcon, weapons.other);
     setIcon(this.#meleeIcon, weapons.melee);
+
+    for (const kind of EXPLOSIVE_SLOTS) {
+      const { slot, count } = this.#explosives[kind];
+      const carried = weapons.explosives[kind];
+
+      setText(count, String(carried));
+      slot.classList.toggle("hud__explosive--empty", carried === 0);
+    }
     setText(this.#gunName, weapons.gunName);
     setText(this.#gunLevel, weapons.level > 0 ? `Lv ${weapons.level}` : "");
     this.#gunLevel.hidden = weapons.level === 0;

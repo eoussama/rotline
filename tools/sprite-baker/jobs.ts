@@ -1,6 +1,9 @@
 import type { TAnimationSpec } from "../../src/art/sheet";
 import type { TGunId, TMeleeId } from "../../src/content/weapons";
+import type { THeldArt } from "./kit";
 import type { TRgba } from "./outline";
+
+import { CHARACTERS, GUN_PACK, HELD } from "./kit";
 
 
 
@@ -44,6 +47,8 @@ export interface TBakeJob {
   readonly yawOffset?: number;
   /** How many directions it faces: more for the survivor and weapons, so the gun follows the aim closely */
   readonly directions: number;
+  /** A weapon from outside the kit, put in the survivor's hand before baking */
+  readonly holds?: THeldArt;
 }
 
 /**
@@ -52,7 +57,8 @@ export interface TBakeJob {
 export interface TIconJob {
   /** The output name: `assets/baked/<name>.png` */
   readonly name: string;
-  readonly model: string;
+  /** The weapon's art: a kit weapon's mesh name, or a model from outside the kit */
+  readonly art: string | THeldArt;
   /** The icon's width and height, in pixels */
   readonly size: number;
 }
@@ -92,12 +98,6 @@ export const GORE_TURNS: readonly (readonly [number, number, number])[] = [
   [-0.6, 4, -1],
 ];
 
-/**
- * Where the Quaternius kit is served from in development.
- */
-const CHARACTERS = "/art-sources/quaternius-zombie-kit/Characters/glTF";
-
-export const WEAPONS = "/art-sources/quaternius-zombie-kit/Weapons/glTF";
 
 /**
  * The survivor model that carries every kit weapon on its hand; the baker shows one at a time.
@@ -110,13 +110,23 @@ const SURVIVOR_MODEL = `${CHARACTERS}/Characters_Sam.gltf`;
 const SURVIVOR_BODY = "Sam";
 
 /**
- * The kit's mesh name for each weapon, on the survivor's hand and as its own model.
+ * Each weapon's art: the kit's mesh name for a weapon the kit's survivor holds, on the hand and
+ * as its own model; or a model from outside the kit, held like one of them. Guns the gun pack
+ * lacks are built in the kit's style (see `heldModel` in `set-pieces.ts`).
  */
-export const WEAPON_MESHES: Readonly<Record<TGunId | TMeleeId, string>> = {
+export const WEAPON_ART: Readonly<Record<TGunId | TMeleeId, string | THeldArt>> = {
   pistol: "Pistol",
   smg: "SMG",
   shotgun: "Shotgun",
   rifle: "Rifle",
+  revolver: { model: `${GUN_PACK}/Revolver_2.obj`, like: "Pistol", length: 0.95 },
+  sawedOff: { model: `${GUN_PACK}/Shotgun_SawedOff.obj`, like: "Shotgun", length: 1.05 },
+  nailGun: { model: `${GUN_PACK}/SubmachineGun_1.obj`, like: "SMG", length: 0.92, paint: { Grey: "#d9a420" } },
+  crossbow: { model: "crossbow", like: "Rifle", length: 1.3 },
+  machineGun: { model: `${GUN_PACK}/Bullpup_3.obj`, like: "Rifle", length: 1.55 },
+  launcher: { model: "launcher", like: "Rifle", length: 1.25 },
+  flamethrower: { model: "flamethrower", like: "Rifle", length: 1.35 },
+  railGun: { model: `${GUN_PACK}/SniperRifle_2.obj`, like: "Rifle", length: 1.75, paint: { Glass: "#6fe8ff" } },
   knife: "Knife",
   bat: "WoodenBat_Barbed",
   spear: "Spear",
@@ -230,6 +240,8 @@ const SPEAR_VIEW_SIZE = 5.8;
  * @returns The job
  */
 function weaponLayer(weapon: TGunId | TMeleeId, animations: readonly TClipSpec[], viewSize = WEAPON_VIEW_SIZE): TBakeJob {
+  const art = WEAPON_ART[weapon];
+
   return {
     name: `weapon-${weapon}`,
     model: SURVIVOR_MODEL,
@@ -237,10 +249,11 @@ function weaponLayer(weapon: TGunId | TMeleeId, animations: readonly TClipSpec[]
     viewSize,
     animations,
     measure: SURVIVOR_BODY,
-    meshes: [WEAPON_MESHES[weapon]],
+    meshes: [typeof art === "string" ? art : HELD],
     occluders: [SURVIVOR_BODY],
     shadow: false,
     directions: SURVIVOR_DIRECTIONS,
+    ...(typeof art !== "string" && { holds: art }),
   };
 }
 
@@ -253,6 +266,7 @@ export const BAKE_JOBS: readonly TBakeJob[] = [
   weaponLayer("smg", GUN_POSES),
   weaponLayer("shotgun", GUN_POSES),
   weaponLayer("rifle", GUN_POSES),
+  ...(["revolver", "sawedOff", "nailGun", "crossbow", "machineGun", "launcher", "flamethrower", "railGun"] as const).map(gun => weaponLayer(gun, GUN_POSES)),
   weaponLayer("knife", [SWINGS.stab]),
   weaponLayer("bat", [SWINGS.slash]),
   weaponLayer("spear", [SWINGS.stab], SPEAR_VIEW_SIZE),
@@ -269,8 +283,8 @@ export const BAKE_JOBS: readonly TBakeJob[] = [
 /**
  * Icons for every weapon, for the HUD and the wall stations.
  */
-export const ICON_JOBS: readonly TIconJob[] = (Object.entries(WEAPON_MESHES) as [TGunId | TMeleeId, string][])
-  .map(([weapon, mesh]) => ({ name: `icon-${weapon}`, model: `${WEAPONS}/${mesh}.gltf`, size: 96 }));
+export const ICON_JOBS: readonly TIconJob[] = (Object.entries(WEAPON_ART) as [TGunId | TMeleeId, string | THeldArt][])
+  .map(([weapon, art]) => ({ name: `icon-${weapon}`, art, size: 96 }));
 
 /**
  * A close-up still of a character's head and shoulders, turned slightly toward the viewer.

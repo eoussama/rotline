@@ -8,7 +8,8 @@ import type { Level } from "./level";
 import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
-import { traceShot } from "../core/shot";
+import { hitsWall } from "../core/collision";
+import { bounceDirection, traceBeam, traceShot } from "../core/shot";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -80,6 +81,29 @@ export class Bullets {
   }
 
   /**
+   * Fires a beam: an instant line through every zombie along it, stopped only by walls.
+   *
+   * @param from Where it starts
+   * @param direction Its unit direction
+   * @param reach How far it reaches
+   * @param shot What it carries
+   * @param horde The horde it strikes
+   * @returns Where it ended
+   */
+  beam(from: TVec, direction: TVec, reach: number, shot: TShot, horde: Horde): TVec {
+    const grid = this.#level.grid("bullet");
+    const { end, hits } = traceBeam(from, direction, reach, MAX_STEP, position => horde.bodiesAt(position), position => hitsWall(grid, position));
+
+    for (const zombie of hits) {
+      this.#on.struck(horde.hit(zombie, shot.damage, direction, shot.knockback));
+    }
+
+    this.#on.ended(from, end);
+
+    return end;
+  }
+
+  /**
    * Removes every bullet.
    */
   reset(): void {
@@ -141,29 +165,42 @@ export class Bullets {
     }
 
     const things = this.#things();
-    const result = traceShot(
-      this.#level.grid("bullet"),
-      bullet.pos,
-      bullet.direction,
-      bullet.speed * seconds,
-      MAX_STEP,
-      position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)),
-      // Ground a tall prop hides is out of sight, so out of reach, unless fired from behind that prop.
-      // Small props stop bullets too, unless they're low.
-      position => this.#level.coversAt(position).some(index => !bullet.behind.has(index))
-        || this.#level.stopsShots(position)
-        || isDefined(this.#level.barrelAt(position))
-        || isDefined(things.bodyAt(position, bullet.over)),
-    );
+    const grid = this.#level.grid("bullet");
+    // Flames lick past breakable things rather than wearing them down.
+    const strikes = (position: TVec): boolean => bullet.kind === "bullet" && isDefined(things.bodyAt(position, bullet.over));
+    // Ground a tall prop hides is out of sight, so out of reach, unless fired from behind that prop.
+    // Small props stop bullets too, unless they're low.
+    const stops = (position: TVec): boolean => this.#level.coversAt(position).some(index => !bullet.behind.has(index))
+      || this.#level.stopsShots(position)
+      || isDefined(this.#level.barrelAt(position))
+      || strikes(position);
+    const result = traceShot(grid, bullet.pos, bullet.direction, bullet.speed * seconds, MAX_STEP, position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)), stops);
 
     bullet.pos.setTo(result.position.x, result.position.y);
 
-    const thing = result.blocked ? things.bodyAt(result.position, bullet.over) : null;
+    const thing = result.blocked && strikes(result.position) ? things.bodyAt(result.position, bullet.over) : null;
 
     if (thing) {
       things.hit(thing, bullet.damage);
 
       return false;
+    }
+
+    if (result.blocked && bullet.kind === "flame") {
+      return false;
+    }
+
+    // A bouncing bullet glances off a wall and flies on, able to strike the same zombies again.
+    if (result.blocked && bullet.bounces > 0 && !isDefined(this.#level.barrelAt(result.position))) {
+      const back = { x: result.position.x - bullet.direction.x * MAX_STEP, y: result.position.y - bullet.direction.y * MAX_STEP };
+
+      this.#on.wall(result.position, bullet.direction);
+      bullet.direction = bounceDirection(bullet.direction, back, result.position, point => hitsWall(grid, point) || stops(point));
+      bullet.pos.setTo(back.x, back.y);
+      bullet.bounces--;
+      bullet.hits.clear();
+
+      return true;
     }
 
     if (result.blocked) {
@@ -175,6 +212,10 @@ export class Bullets {
 
     if (!isDefined(result.hit)) {
       return true;
+    }
+
+    if (bullet.burn) {
+      horde.ignite(result.hit, bullet.burn);
     }
 
     this.#on.struck(horde.hit(result.hit, bullet.damage, bullet.direction, bullet.knockback));

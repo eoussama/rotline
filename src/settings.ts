@@ -269,12 +269,28 @@ export const SETTINGS = {
   },
   /** Screen shake, hit-stop, damage numbers and blood */
   feel: {
-    /** How far each shot kicks the camera back against the aim, in world units */
-    kick: { pistol: 2.5, smg: 1.6, shotgun: 6, rifle: 2.8 },
+    /**
+     * How each gun's shots move the camera: how far a shot kicks it back against the aim, in world
+     * units, and how much it punches in, as a share of the zoom, for the heavy hitters
+     */
+    guns: {
+      pistol: { kick: 2.5, punch: 0 },
+      smg: { kick: 1.6, punch: 0 },
+      shotgun: { kick: 6, punch: 0.012 },
+      rifle: { kick: 2.8, punch: 0 },
+      revolver: { kick: 5, punch: 0.008 },
+      sawedOff: { kick: 8, punch: 0.018 },
+      nailGun: { kick: 0.8, punch: 0 },
+      crossbow: { kick: 2, punch: 0.004 },
+      machineGun: { kick: 1.8, punch: 0 },
+      launcher: { kick: 4, punch: 0.008 },
+      flamethrower: { kick: 0.3, punch: 0 },
+      railGun: { kick: 12, punch: 0.03 },
+    },
     /** Roughly how many seconds a kick takes to spring back */
     kickReturn: 0.07,
-    /** How much big moments punch the camera in, as a share of its zoom */
-    punch: { shotgun: 0.012, blast: 0.035 },
+    /** How much explosions punch the camera in, as a share of its zoom */
+    punch: { blast: 0.035 },
     /** Roughly how many seconds a punch takes to settle */
     punchReturn: 0.12,
     /** The camera's farthest shake at full trauma, in world units */

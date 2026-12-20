@@ -9,7 +9,7 @@ import { PERKS } from "../../src/content/perks";
 import { POWER_UP_IDS, POWER_UPS } from "../../src/content/power-ups";
 import { ALONG_WINDOW_LENGTHS, MAX_BOARDS } from "../../src/core/level";
 
-import { WEAPON_MESHES } from "./jobs";
+import { WEAPON_ART } from "./jobs";
 
 import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, fountainPiece, hedgePiece, lowWallPiece, parkBenchPiece, perkPiece, rackPiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
 
@@ -308,7 +308,7 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...BOARD_COUNTS.map(boards => setPiece(`window-across-${boards}`, windowPiece(2, 1, boards))),
   ...Object.entries(ALONG_WINDOW_LENGTHS).flatMap(([size, length]) => BOARD_COUNTS.map(boards => setPiece(`window-along-${size}-${boards}`, alongWindowPiece(length, 2, boards)))),
   // A stand for every weapon, so a map can put a station for any of them.
-  ...Object.entries(WEAPON_MESHES).map(([id, mesh]) => setPiece(`rack-${id}`, rackPiece(mesh, 1.15))),
+  ...Object.entries(WEAPON_ART).map(([id, art]) => setPiece(`rack-${id}`, rackPiece(art, 1.15))),
   setPiece("bench", benchPiece()),
   // Pickups: a coin and power-up tokens spun through half a turn, and an ammo crate.
   ...SPIN.map((angle, frame) => setPiece(`coin-${frame}`, coinPiece(angle), true)),

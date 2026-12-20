@@ -1,3 +1,5 @@
+import type { TNullable } from "@eoussama/core";
+import type { TBurn } from "../core/burn";
 import type { TVec } from "../core/vec";
 
 import { Actor, Color } from "excalibur";
@@ -17,7 +19,18 @@ export interface TShot {
   /** How hard it shoves a zombie of mass 1 */
   readonly knockback: number;
   readonly color: Color;
+  /** A bullet, or a tongue of flame, which leaves no streak and sets what it touches burning */
+  readonly kind: TBulletKind;
+  /** How many times it glances off walls before it stops */
+  readonly bounces: number;
+  /** How long it sets a zombie burning, and how hard, if at all */
+  readonly burn: TNullable<TBurn>;
 }
+
+/**
+ * What flies from a gun's muzzle: a bullet, or a tongue of flame.
+ */
+export type TBulletKind = "bullet" | "flame";
 
 /**
  * A bullet in flight. The bullet system moves it and checks hits; the actor holds its state,
@@ -40,6 +53,11 @@ export class Bullet extends Actor {
   knockback = 0;
   /** Its streak's color, by the gun's level */
   streak: Color = Color.White;
+  kind: TBulletKind = "bullet";
+  bounces = 0;
+  burn: TNullable<TBurn> = null;
+  /** Seconds it flies in all, to tell how far through its flight it is */
+  span = 1;
 
   /**
    * Creates a bullet.
@@ -63,7 +81,11 @@ export class Bullet extends Actor {
     this.damage = shot.damage;
     this.speed = shot.speed;
     this.life = shot.life;
+    this.span = shot.life;
     this.pierce = shot.pierce;
+    this.kind = shot.kind;
+    this.bounces = shot.bounces;
+    this.burn = shot.burn;
     this.knockback = shot.knockback;
     this.streak = shot.color;
     this.origin.x = position.x;

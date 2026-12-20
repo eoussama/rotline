@@ -1,18 +1,23 @@
 import type { TNullable } from "@eoussama/core";
+import type { Color } from "excalibur";
+import type { TShot } from "../actors/bullet";
 import type { Player } from "../actors/characters/player";
-import type { TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
-import type { TLoadout, TOwnedGun } from "../core/loadout";
+import type { TBlast, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
+import type { TGunStats, TLoadout, TOwnedGun } from "../core/loadout";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
 import type { Bullets } from "./bullets";
 import type { Horde } from "./horde";
 
+import { isDefined } from "@eoussama/core";
+
 import { bulletColor } from "../art/tiers";
+import { SHELL_PEAK } from "../content/explosives";
 import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
 import { activeGun, collectAmmo, createLoadout, gunStats, levelOf, rollUpgrades, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
-import { aimFrom, kickRecoil, settleRecoil, spreadShot, stepTrigger } from "../core/shot";
+import { aimFrom, kickRecoil, settleRecoil, shellFlight, spinInterval, spreadShot, stepSpin, stepTrigger } from "../core/shot";
 import { SETTINGS } from "../settings";
 
 
@@ -30,6 +35,11 @@ export interface TArsenalInput {
 }
 
 /**
+ * The nearest a launcher's shell lands from the muzzle, so it never bursts in the player's face.
+ */
+const SHELL_LEAST = 50;
+
+/**
  * What the arsenal reports as the player fights, for sound and screen shake.
  */
 export interface TArsenalListeners {
@@ -41,6 +51,12 @@ export interface TArsenalListeners {
   readonly reload: (gun: TGunId) => void;
   /** A reload finished, or stopped when the gun was put away */
   readonly reloadEnd: () => void;
+  /** A launcher lobbed a shell: from where, to where it lands, how long it flies, how high it arcs, and its burst */
+  readonly lob: (from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast) => void;
+  /** A beam gun fired: from where, where its beam ended, and its color */
+  readonly beam: (from: TVec, to: TVec, color: Color) => void;
+  /** A charging gun is winding up: where its muzzle is, and how far charged, from 0 to 1 */
+  readonly charging: (muzzle: TVec, share: number) => void;
   /** A melee weapon swung: which, from where, which way (in radians), and whether it caught a zombie */
   readonly swing: (melee: TMeleeId, origin: TVec, angle: number, caught: boolean) => void;
   /** A swing landed on at least one zombie */
@@ -65,6 +81,12 @@ export class Arsenal {
   #meleeCooldown = 0;
   /** How far recoil has thrown the aim off, in radians, settling between shots */
   #recoil = 0;
+  /** How spun up a spinning gun is, from 0 to 1 */
+  #spin = 0;
+  /** Seconds a charging gun's trigger has been held toward its next shot */
+  #charge = 0;
+  /** Whether the gun in hand fired or wound up this frame, for what it weighs on the player */
+  #firing = false;
 
   /**
    * Creates the arsenal.
@@ -201,23 +223,40 @@ export class Arsenal {
     }
 
     // No shooting mid-swing: the gun is put away while the melee weapon is out.
-    this.#fireCooldown = stepTrigger(this.#fireCooldown, input.trigger && !player.swinging, stats.fireInterval, seconds, () => {
+    const { fire: firing } = stats;
+    const pulling = input.trigger && !player.swinging;
+    const loaded = ammo.magazine > 0 && ammo.reloading <= 0;
+    let held = pulling;
+
+    // A spinning gun winds up while its trigger is held, and fires slowly until it has.
+    this.#spin = isDefined(firing.spinUp) ? stepSpin(this.#spin, pulling && loaded, seconds, firing.spinUp) : 0;
+
+    // A charging gun fires once its trigger has been held long enough, and starts over if let go.
+    if (isDefined(firing.charge)) {
+      this.#charge = pulling && loaded ? this.#charge + seconds : 0;
+      held = this.#charge >= firing.charge;
+
+      if (this.#charge > 0) {
+        this.#on.charging(player.muzzle(gun.id), Math.min(1, this.#charge / firing.charge));
+      }
+    }
+
+    const interval = isDefined(firing.spinUp) ? spinInterval(stats.fireInterval, this.#spin) : stats.fireInterval;
+
+    this.#firing = pulling && loaded;
+    this.#fireCooldown = stepTrigger(this.#fireCooldown, held, interval, seconds, () => {
       const shot = fire(ammo);
 
       ammo = shot.ammo;
 
       if (shot.fired) {
         const muzzle = player.muzzle(gun.id);
-        const bullet = { damage: stats.damage, speed: stats.bulletSpeed, life: stats.bulletLife, pierce: stats.pierce, knockback: stats.knockback * this.knockbackBoost, color: bulletColor(level) };
-
         const toward = aimFrom(muzzle, aim, input.target, SETTINGS.aim.closest);
 
-        for (const direction of spreadShot(toward, stats.pellets, stats.spread + this.#recoil, this.#random)) {
-          this.#bullets.fire(muzzle, direction, bullet);
-        }
-
+        this.#charge = 0;
+        this.#shoot(stats, level, muzzle, toward, input.target);
         this.#recoil = kickRecoil(this.#recoil, stats.recoil, stats.maxRecoil);
-        this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), stats.damage, stats.pellets);
+        this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), stats.fire.blast?.damage ?? stats.damage, stats.pellets);
       }
       else if (isDry(ammo)) {
         this.#on.dry();
@@ -233,6 +272,61 @@ export class Arsenal {
 
     this.#loadout = updateActiveGun(this.#loadout, held => ({ ...held, ammo }));
     player.equip({ gun: gun.id, level, melee: this.#loadout.melee });
+  }
+
+  /**
+   * How much the gun in hand slows the player this frame: a heavy gun weighs them down while
+   * they fire it.
+   *
+   * @returns The share of their speed they keep
+   */
+  get burden(): number {
+    return this.#firing ? gunStats(this.gun.id, this.gun.upgrades).fire.walkSlow ?? 1 : 1;
+  }
+
+  /**
+   * Fires one shot the way the gun fires: bullets or flame spread around the aim, a shell lobbed
+   * at the point aimed at, or a beam along the aim.
+   *
+   * @param stats The gun's stats
+   * @param level The gun's level, for its color
+   * @param muzzle Where the shot leaves the barrel
+   * @param toward The way it's fired, a unit vector
+   * @param target The point aimed at, if known
+   */
+  #shoot(stats: TGunStats, level: number, muzzle: TVec, toward: TVec, target: TNullable<TVec>): void {
+    const { fire: firing } = stats;
+    const reach = stats.bulletSpeed * stats.bulletLife;
+
+    if (firing.kind === "shell" && firing.blast) {
+      const flight = shellFlight(muzzle, toward, target, { least: SHELL_LEAST, most: reach }, stats.bulletSpeed);
+
+      this.#on.lob(muzzle, flight.to, flight.seconds, SHELL_PEAK, firing.blast);
+
+      return;
+    }
+
+    const bullet: TShot = {
+      damage: stats.damage,
+      speed: stats.bulletSpeed,
+      life: stats.bulletLife,
+      pierce: stats.pierce,
+      knockback: stats.knockback * this.knockbackBoost,
+      color: bulletColor(level),
+      kind: firing.kind === "flame" ? "flame" : "bullet",
+      bounces: firing.bounces ?? 0,
+      burn: firing.burn ?? null,
+    };
+
+    if (firing.kind === "beam") {
+      this.#on.beam(muzzle, this.#bullets.beam(muzzle, toward, reach, bullet, this.#horde), bullet.color);
+
+      return;
+    }
+
+    for (const direction of spreadShot(toward, stats.pellets, stats.spread + this.#recoil, this.#random)) {
+      this.#bullets.fire(muzzle, direction, bullet);
+    }
   }
 
   /**

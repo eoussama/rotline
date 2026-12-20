@@ -37,6 +37,14 @@ const RELOADS: Readonly<Record<TGunId, TSoundId>> = {
   smg: "reloadSmg",
   shotgun: "reloadShotgun",
   rifle: "reloadRifle",
+  revolver: "reloadPistol",
+  sawedOff: "reloadShotgun",
+  nailGun: "reloadSmg",
+  crossbow: "reloadRifle",
+  machineGun: "reloadRifle",
+  launcher: "reloadShotgun",
+  flamethrower: "reloadSmg",
+  railGun: "reloadRifle",
 };
 
 /**
@@ -180,10 +188,12 @@ export class Feedback {
     this.#mixer.play(gun);
     this.#fx.muzzle(gun, muzzle, angle);
     this.#trauma = kickTrauma(this.#trauma, shotTrauma(damage, pellets, perDamage, maxShotTrauma));
-    this.#kickBack(angle, SETTINGS.feel.kick[gun]);
+    const { kick, punch } = SETTINGS.feel.guns[gun];
 
-    if (gun === "shotgun") {
-      this.#punchIn(SETTINGS.feel.punch.shotgun);
+    this.#kickBack(angle, kick);
+
+    if (punch > 0) {
+      this.#punchIn(punch);
     }
   }
 
@@ -394,6 +404,63 @@ export class Feedback {
     if (isDefined(call)) {
       this.#announce(call.name);
     }
+  }
+
+  /**
+   * A burning zombie took its fire's damage: flames lick off it.
+   *
+   * @param zombie The zombie
+   */
+  burning(zombie: Zombie): void {
+    this.#fx.burn(zombie);
+  }
+
+  /**
+   * A beam gun fired: its line burns across the screen.
+   *
+   * @param from Where it started
+   * @param to Where it ended
+   * @param color Its color
+   */
+  beam(from: TVec, to: TVec, color: Color): void {
+    this.#fx.beam(from, to, color);
+  }
+
+  /**
+   * A gun is gathering its charge.
+   *
+   * @param muzzle Where its barrel ends
+   * @param share How far charged, from 0 to 1
+   */
+  charging(muzzle: TVec, share: number): void {
+    this.#fx.charge(muzzle, share);
+  }
+
+  /**
+   * A grenade was thrown: the swish of the arm.
+   *
+   * @param from Where it left the hand
+   */
+  toss(from: TVec): void {
+    this.#playAt("swing", from);
+  }
+
+  /**
+   * A grenade or sensor bomb came down on the ground.
+   *
+   * @param at Where
+   */
+  clink(at: TVec): void {
+    this.#playAt("casing", at);
+  }
+
+  /**
+   * A sensor bomb armed: a short beep.
+   *
+   * @param at Where it lies
+   */
+  armed(at: TVec): void {
+    this.#playAt("menuMove", at);
   }
 
   /**

@@ -1,9 +1,11 @@
 import type { TCharacterSkin } from "../../art/skin";
 import type { TZombieKind } from "../../content/zombies";
+import type { TBurn } from "../../core/burn";
 import type { TPush } from "../../core/knockback";
 import type { TPowerState } from "../../core/powers";
 import type { TVec } from "../../core/vec";
 
+import { UNBURNT } from "../../core/burn";
 import { createPowers } from "../../core/powers";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
@@ -25,6 +27,11 @@ export class Zombie extends Character {
   striking = 0;
   /** Seconds it has barely moved, held up by something in its way */
   stalled = 0;
+  /** How it's burning, if at all */
+  burn: TBurn = UNBURNT;
+  /** The burn damage gathered since its last tick, and the seconds since that tick */
+  scorch = 0;
+  sinceScorch = 0;
   /** Its charge and slam, for the kinds that have them */
   powers: TPowerState = createPowers(0);
   /** How fast a hit is shoving it, fading */
@@ -66,6 +73,9 @@ export class Zombie extends Character {
     this.attackCooldown = SETTINGS.zombie.windUp;
     this.striking = 0;
     this.stalled = 0;
+    this.burn = UNBURNT;
+    this.scorch = 0;
+    this.sinceScorch = 0;
     this.powers = createPowers(SETTINGS.powers.firstCooldown);
     this.push.x = 0;
     this.push.y = 0;

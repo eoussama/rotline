@@ -88,6 +88,18 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   smg: sound({ volume: 0.6, maxVoices: 6, minGap: 0.02, steal: true, pitchSpread: 0.06, echo: 0.25, thump: 0.18 }, numbered("guns/smg", 3)),
   shotgun: sound({ volume: 0.85, maxVoices: 3, minGap: 0.05, steal: true, pitchSpread: 0.04, echo: 0.45, thump: 0.6 }, numbered("guns/shotgun", 4)),
   rifle: sound({ volume: 0.9, maxVoices: 4, minGap: 0.03, steal: true, pitchSpread: 0.04, echo: 0.35, thump: 0.35 }, numbered("guns/rifle", 7)),
+  // A real revolver, heavy and booming.
+  revolver: sound({ volume: 0.95, maxVoices: 3, minGap: 0.05, steal: true, pitchSpread: 0.04, echo: 0.5, thump: 0.55, rate: 0.92 }, numbered("guns/revolver", 4)),
+  sawedOff: sound({ volume: 0.95, maxVoices: 3, minGap: 0.05, steal: true, pitchSpread: 0.04, echo: 0.5, thump: 0.75, rate: 0.9 }, numbered("guns/sawed-off", 4)),
+  // A light pistol pitched up into a pneumatic snap.
+  nailGun: sound({ volume: 0.45, maxVoices: 5, minGap: 0.03, steal: true, pitchSpread: 0.08, rate: 1.55 }, numbered("guns/nail-gun", 2)),
+  // A bowstring's whip: the swing whoosh, deeper.
+  crossbow: sound({ volume: 0.75, maxVoices: 2, minGap: 0.1, steal: true, pitchSpread: 0.05, rate: 0.7, thump: 0.25 }, numbered("weapons/swing", 4)),
+  machineGun: sound({ volume: 0.75, maxVoices: 7, minGap: 0.02, steal: true, pitchSpread: 0.05, echo: 0.3, thump: 0.3, rate: 0.9 }, numbered("guns/machine-gun", 4)),
+  launcher: sound({ volume: 0.85, maxVoices: 3, minGap: 0.1, steal: true, pitchSpread: 0.05, echo: 0.3, thump: 0.6, rate: 1.25 }, numbered("guns/launcher", 2)),
+  // A burst's crackle, quick and light, so a held stream roars.
+  flamethrower: sound({ volume: 0.3, maxVoices: 3, minGap: 0.08, steal: true, pitchSpread: 0.15, rate: 1.6 }, numbered("guns/flamethrower", 3)),
+  railGun: sound({ volume: 1, maxVoices: 2, minGap: 0.2, steal: true, pitchSpread: 0.03, echo: 0.7, thump: 0.9, rate: 0.82 }, numbered("guns/rail-gun", 4)),
   dryFire: sound({ volume: 0.5, maxVoices: 1, minGap: 0.15, pitchSpread: 0 }, numbered("weapons/dry", 6)),
   reloadPistol: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-pistol", 1)),
   reloadSmg: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-smg", 2)),

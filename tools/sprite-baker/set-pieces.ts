@@ -1,10 +1,12 @@
-import type { Object3D } from "three";
+import type { Material, Object3D } from "three";
+
+import type { THeldArt } from "./kit";
 
 import { Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, TubeGeometry, Vector3 } from "three";
 
 import { paintCanvas } from "../../src/art/canvas";
 
-import { WEAPONS } from "./jobs";
+import { WEAPONS } from "./kit";
 import { STREET_TILES } from "./map-jobs";
 
 
@@ -140,16 +142,16 @@ function hazard(): CanvasTexture {
 }
 
 /**
- * Loads a kit weapon, sized so its longest side spans a length, lying along x and facing the
- * camera, with its middle at the origin.
+ * Loads a weapon, sized so its longest side spans a length, lying along x and facing the camera,
+ * with its middle at the origin.
  *
  * @param load Loads a model
- * @param mesh The weapon's model name
+ * @param art The weapon's art: a kit weapon's model name, or a model from outside the kit
  * @param length The length to fit
  * @returns The weapon
  */
-async function weapon(load: (url: string) => Promise<Object3D>, mesh: string, length: number): Promise<Object3D> {
-  const model = await load(`${WEAPONS}/${mesh}.gltf`);
+async function weapon(load: (url: string) => Promise<Object3D>, art: string | THeldArt, length: number): Promise<Object3D> {
+  const model = typeof art === "string" ? await load(`${WEAPONS}/${art}.gltf`) : await heldModel(art, load);
   const holder = new Group();
   let size = new Box3().setFromObject(model).getSize(new Vector3());
 
@@ -359,11 +361,11 @@ export function alongWindowPiece(lengthTiles: number, depthTiles: number, boards
  * it and a lamp on top, set in a little booth: a plywood backboard between two posts, a sloped
  * sheet-metal awning over it and sandbags at its feet, so it reads as a station wherever it stands.
  *
- * @param mesh The weapon's model name
+ * @param art The weapon's art: a kit weapon's model name, or a model from outside the kit
  * @param length How long the weapon is shown
  * @returns The builder
  */
-export function rackPiece(mesh: string, length: number): TPieceBuilder {
+export function rackPiece(art: string | THeldArt, length: number): TPieceBuilder {
   return async (load) => {
     const group = new Group();
 
@@ -406,13 +408,152 @@ export function rackPiece(mesh: string, length: number): TPieceBuilder {
     group.add(box([0.04, 0.14, 0.04], COLORS.leg, [0, 1.56, 0.07]));
     group.add(box([0.26, 0.09, 0.14], COLORS.lamp, [0, 1.65, 0.09]));
 
-    const shown = await weapon(load, mesh, length);
+    const shown = await weapon(load, art, length);
 
     shown.position.set(0, 1.05, 0.2);
     group.add(shown);
 
     return group;
   };
+}
+
+/**
+ * A part of a built gun: a box or a cylinder lying along x, flat-shaded like the kit.
+ *
+ * @param shape The part's shape: a box's size, or a cylinder's radius and length along x
+ * @param shape.box A box's width, height and depth
+ * @param shape.tube A cylinder's radius and length
+ * @param color Its color
+ * @param at Its center
+ * @param tilt Its tilt about z, in radians, such as a grip leaning back
+ * @returns The part
+ */
+function gunPart(shape: { readonly box?: readonly [number, number, number]; readonly tube?: readonly [number, number] }, color: string, at: readonly [number, number, number], tilt = 0): Mesh {
+  const material = new MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.1, flatShading: true });
+  const geometry = shape.tube
+    ? new CylinderGeometry(shape.tube[0], shape.tube[0], shape.tube[1], 8).rotateZ(Math.PI / 2)
+    : new BoxGeometry(...(shape.box ?? [1, 1, 1]));
+  const mesh = new Mesh(geometry, material);
+
+  mesh.position.set(...at);
+  mesh.rotation.z = tilt;
+
+  return mesh;
+}
+
+/**
+ * The guns' colors, from the gun pack's own palette.
+ */
+const GUN_COLORS = {
+  metal: "#3b3d40",
+  dark: "#26282a",
+  light: "#6d7176",
+  wood: "#7a5434",
+  woodDark: "#55391f",
+  olive: "#5b6142",
+  red: "#9c2b22",
+  brass: "#b08a3c",
+  string: "#d8d0bf",
+  flame: "#ff8a2a",
+} as const;
+
+/**
+ * Guns the gun pack lacks, built in its style: barrel along x, top along y, grip at the origin.
+ */
+const BUILT_GUNS: Readonly<Record<string, () => Group>> = {
+  crossbow: () => {
+    const gun = new Group();
+
+    // A wooden stock and body, a pistol grip, and a rail running out to the bow.
+    gun.add(gunPart({ box: [1.4, 0.3, 0.24] }, GUN_COLORS.wood, [-0.55, 0.12, 0]));
+    gun.add(gunPart({ box: [0.24, 0.6, 0.2] }, GUN_COLORS.woodDark, [0, -0.2, 0], 0.25));
+    gun.add(gunPart({ box: [1.5, 0.16, 0.16] }, GUN_COLORS.metal, [0.85, 0.2, 0]));
+
+    // The bow: two limbs swept back from the rail's end, and the string drawn back to the body.
+    for (const side of [-1, 1]) {
+      const limb = gunPart({ box: [0.12, 0.1, 0.9] }, GUN_COLORS.dark, [1.4, 0.22, side * 0.42]);
+
+      limb.rotation.y = side * 0.45;
+      gun.add(limb);
+
+      const string = gunPart({ box: [0.03, 0.03, 1.05] }, GUN_COLORS.string, [0.95, 0.24, side * 0.4]);
+
+      string.rotation.y = side * -1.05;
+      gun.add(string);
+    }
+
+    // A bolt laid in the rail, its head past the bow.
+    gun.add(gunPart({ tube: [0.035, 1.3] }, GUN_COLORS.woodDark, [1.05, 0.32, 0]));
+    gun.add(gunPart({ box: [0.16, 0.1, 0.1] }, GUN_COLORS.light, [1.75, 0.32, 0]));
+
+    return gun;
+  },
+  launcher: () => {
+    const gun = new Group();
+
+    // A fat drum of shells over the grip, a short wide tube in front, and a folding stock behind.
+    gun.add(gunPart({ tube: [0.36, 0.55] }, GUN_COLORS.olive, [0.15, 0.2, 0]));
+    gun.add(gunPart({ tube: [0.2, 1.1] }, GUN_COLORS.metal, [0.95, 0.28, 0]));
+    gun.add(gunPart({ tube: [0.24, 0.12] }, GUN_COLORS.dark, [1.5, 0.28, 0]));
+    gun.add(gunPart({ box: [0.24, 0.55, 0.2] }, GUN_COLORS.dark, [-0.05, -0.25, 0], 0.25));
+    gun.add(gunPart({ box: [0.2, 0.4, 0.18] }, GUN_COLORS.dark, [0.7, -0.08, 0]));
+    gun.add(gunPart({ box: [0.9, 0.1, 0.1] }, GUN_COLORS.metal, [-0.6, 0.3, 0]));
+    gun.add(gunPart({ box: [0.12, 0.45, 0.22] }, GUN_COLORS.dark, [-1.05, 0.15, 0]));
+
+    return gun;
+  },
+  flamethrower: () => {
+    const gun = new Group();
+
+    // A red fuel tank slung under a long nozzle, a pistol grip, and a pilot light at the tip.
+    gun.add(gunPart({ tube: [0.24, 1.1] }, GUN_COLORS.red, [0.05, -0.22, 0]));
+    gun.add(gunPart({ tube: [0.25, 0.08] }, GUN_COLORS.dark, [-0.52, -0.22, 0]));
+    gun.add(gunPart({ tube: [0.25, 0.08] }, GUN_COLORS.dark, [0.62, -0.22, 0]));
+    gun.add(gunPart({ tube: [0.09, 1.9] }, GUN_COLORS.metal, [0.75, 0.18, 0]));
+    gun.add(gunPart({ tube: [0.14, 0.3] }, GUN_COLORS.dark, [1.6, 0.18, 0]));
+    gun.add(gunPart({ box: [0.22, 0.5, 0.18] }, GUN_COLORS.dark, [-0.25, -0.05, 0], 0.25));
+    gun.add(gunPart({ box: [0.7, 0.14, 0.16] }, GUN_COLORS.metal, [-0.5, 0.18, 0]));
+    gun.add(gunPart({ box: [0.1, 0.1, 0.1] }, GUN_COLORS.brass, [1.62, 0.36, 0]));
+    gun.add(gunPart({ box: [0.08, 0.08, 0.08] }, GUN_COLORS.flame, [1.82, 0.18, 0]));
+
+    return gun;
+  },
+};
+
+/**
+ * Loads or builds a weapon from outside the kit: a gun pack model with any materials repainted,
+ * or one built in the kit's style. Either way its barrel runs along x, its top along y, and its
+ * grip sits at its origin.
+ *
+ * @param art The weapon's art
+ * @param load Loads a model
+ * @returns The weapon
+ */
+export async function heldModel(art: THeldArt, load: (url: string) => Promise<Object3D>): Promise<Object3D> {
+  const built = BUILT_GUNS[art.model];
+
+  if (built) {
+    return built();
+  }
+
+  const model = await load(art.model);
+
+  // Each load makes its own materials, so they're repainted where they are.
+  model.traverse((part) => {
+    if (!(part instanceof Mesh)) {
+      return;
+    }
+
+    for (const material of [part.material].flat() as (Material & { color?: Color })[]) {
+      const color = art.paint?.[material.name];
+
+      if (color && material.color) {
+        material.color.set(color);
+      }
+    }
+  });
+
+  return model;
 }
 
 /**

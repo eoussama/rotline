@@ -44,7 +44,22 @@ export interface TTracer {
   readonly origin: TVec;
   readonly pos: TVec;
   readonly streak: Color;
+  /** A bullet, drawn as a streak, or a tongue of flame, drawn as fire swelling as it flies */
+  readonly kind: "bullet" | "flame";
+  /** Seconds left in its flight, and in all */
+  readonly life: number;
+  readonly span: number;
 }
+
+/**
+ * Seconds a beam's line burns on screen.
+ */
+const BEAM_SECONDS = 0.22;
+
+/**
+ * Flame's colors, from its hot core out to its smoky edge.
+ */
+const FLAME = { core: Color.fromHex("#fff1b8"), body: Color.fromHex("#ff9a2e"), edge: Color.fromHex("#d2431b") } as const;
 
 /**
  * How long a muzzle flash reaches at size 1, in world units.
@@ -85,6 +100,18 @@ interface TTrail {
 export class Gunfire {
   readonly #flashes: TFlash[] = [];
   readonly #trails: TTrail[] = [];
+  readonly #beams: { readonly from: TVec; readonly to: TVec; readonly color: Color; life: number }[] = [];
+
+  /**
+   * Burns a beam's line across the screen, fading fast.
+   *
+   * @param from Where it starts
+   * @param to Where it ends
+   * @param color Its color
+   */
+  beam(from: TVec, to: TVec, color: Color): void {
+    this.#beams.push({ from, to, color, life: BEAM_SECONDS });
+  }
 
   /**
    * Flashes a muzzle.
@@ -134,7 +161,7 @@ export class Gunfire {
    * @param seconds The frame time
    */
   update(seconds: number): void {
-    for (const list of [this.#flashes, this.#trails]) {
+    for (const list of [this.#flashes, this.#trails, this.#beams]) {
       let kept = 0;
 
       for (const item of list) {
@@ -160,7 +187,19 @@ export class Gunfire {
       this.#tail(context, trail.x, trail.y, trail.dx, trail.dy, trail.length, trail.life / TRAIL_SECONDS);
     }
 
+    for (const beam of this.#beams) {
+      const share = beam.life / BEAM_SECONDS;
+
+      this.#line(context, beam.from, beam.to, beam.color, 0.55 * share, 9 * share + 2);
+      this.#line(context, beam.from, beam.to, CORE, share, 3 * share + 1);
+    }
+
     for (const tracer of tracers) {
+      if (tracer.kind === "flame") {
+        this.#flame(context, tracer);
+        continue;
+      }
+
       const dx = tracer.pos.x - tracer.origin.x;
       const dy = tracer.pos.y - tracer.origin.y;
       const span = Math.hypot(dx, dy);
@@ -228,6 +267,21 @@ export class Gunfire {
    * @param alpha Its opacity
    * @param thickness Its width
    */
+  /**
+   * Draws a tongue of flame: a hot core in a swelling, darkening glow, fading as it burns out.
+   *
+   * @param context The graphics context
+   * @param tracer The flame
+   */
+  #flame(context: ExcaliburGraphicsContext, tracer: TTracer): void {
+    const age = 1 - tracer.life / Math.max(tracer.span, 0.001);
+    const glow = fxTextures().glow;
+    const color = age < 0.4 ? FLAME.body : FLAME.edge;
+
+    stamp(context, glow, { x: tracer.pos.x, y: tracer.pos.y, rotation: 0, scale: 0.25 + age * 0.55, opacity: 0.85 * (1 - age * 0.7), tint: color });
+    stamp(context, glow, { x: tracer.pos.x, y: tracer.pos.y, rotation: 0, scale: 0.12 + age * 0.15, opacity: 0.9 * (1 - age), tint: FLAME.core });
+  }
+
   #line(context: ExcaliburGraphicsContext, from: TVec, to: TVec, color: Color, alpha: number, thickness: number): void {
     // The graphics context queues draws and runs them later, so each line needs its own points
     // and color rather than shared ones changed between lines.

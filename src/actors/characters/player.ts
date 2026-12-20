@@ -42,6 +42,8 @@ export class Player extends Character {
   #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", level: 0, melee: "knife" };
   /** Multiplies walking speed, such as with a perk */
   #speedFactor = 1;
+  /** Multiplies walking speed for now, such as while firing a heavy gun */
+  burden = 1;
   /** Whether something is held overhead, which slows the player and raises their arms */
   #carrying = false;
 
@@ -209,7 +211,7 @@ export class Player extends Character {
     // A dash carries the player its own way, faster than walking, whatever the stick says.
     const dashing = this.#dash.left > 0;
     const going = dashing ? scale(this.#dash.direction, SETTINGS.dash.speed) : move;
-    const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
+    const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * this.burden * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
     const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
     const resolved = resolveCircle(grid, next, SETTINGS.player.radius, blockers);
 

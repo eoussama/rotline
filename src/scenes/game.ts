@@ -3,7 +3,7 @@ import type { Engine, Vector } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TMeleeId, TUpgradeId } from "../content/weapons";
+import type { TBlast, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
@@ -29,6 +29,7 @@ import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 import { Player } from "../actors/characters/player";
 import { tierGlow } from "../art/tiers";
 import { createSurvivorSkin } from "../art/wardrobe";
+import { EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
 import { PERK_EFFECTS, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { tierAt, tierColor, tierFor } from "../content/tiers";
@@ -42,7 +43,7 @@ import { createLevel } from "../core/fragment";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { levelOf, previewUpgrade, ranksOf, refillAll } from "../core/loadout";
+import { levelOf, previewUpgrade, ranksOf, refillAll, spendExplosive, takeGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
 import { perkLoadout } from "../core/perks";
@@ -52,6 +53,7 @@ import { kindHealth, pickKind, specialRound } from "../core/roster";
 import { createRounds, roundPlan, stepRounds } from "../core/rounds";
 import { createScore, multiplier, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
+import { shellFlight } from "../core/shot";
 import { useStation } from "../core/stations";
 import { distance, length, normalize, sub, ZERO } from "../core/vec";
 import { DEBUG } from "../debug";
@@ -64,6 +66,7 @@ import { SETTINGS } from "../settings";
 import { Arsenal } from "../systems/arsenal";
 import { Bullets } from "../systems/bullets";
 import { Effects } from "../systems/effects";
+import { Explosives } from "../systems/explosives";
 import { Feedback } from "../systems/feedback";
 import { Horde } from "../systems/horde";
 import { Level } from "../systems/level";
@@ -234,6 +237,7 @@ export class GameScene extends Scene {
   #player!: Player;
   #horde!: Horde;
   #bullets!: Bullets;
+  #explosives!: Explosives;
   #arsenal!: Arsenal;
   #pickups!: Pickups;
   #powerUps!: PowerUps;
@@ -320,6 +324,7 @@ export class GameScene extends Scene {
       step: zombie => this.#feedback.zombieStep(zombie),
       broke: (zombie, into) => this.#feedback.burst(zombie, into === "crawler"),
       rammed: barrel => this.#detonate(barrel),
+      burning: zombie => this.#feedback.burning(zombie),
     });
     this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level, {
@@ -327,6 +332,11 @@ export class GameScene extends Scene {
       struck: killed => this.#crosshair.hit(killed),
       ended: (origin, end) => this.#feedback.trail(origin, end),
     }, () => this.#world.carrying);
+    this.#explosives = new Explosives(this, this.#level, {
+      burst: (at, blast) => this.#explode(at, blast),
+      landed: at => this.#feedback.clink(at),
+      armed: at => this.#feedback.armed(at),
+    });
     this.#world = this.#buildWorld();
     this.#player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
     this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
@@ -351,7 +361,11 @@ export class GameScene extends Scene {
         }
       },
       strike: () => this.#feedback.strike(),
+      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast),
+      beam: (from, to, color) => this.#feedback.beam(from, to, color),
+      charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
     });
+    this.#arm();
     this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
     this.#highlight = new Highlight(this);
     this.#chroma = new ChromaSplit(this);
@@ -563,7 +577,18 @@ export class GameScene extends Scene {
       }
     }
 
+    if (!this.#player.dead && !this.#world.carrying.carrying) {
+      if (pressed.has("grenade")) {
+        this.#throwGrenade(input);
+      }
+
+      if (pressed.has("plant")) {
+        this.#plantMine();
+      }
+    }
+
     this.#player.carry(this.#world.carrying.carrying);
+    this.#player.burden = this.#arsenal.burden;
     this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
 
     if (!this.#player.dead) {
@@ -615,6 +640,7 @@ export class GameScene extends Scene {
     this.#horde.round = this.#roundNumber;
     this.#world.barrels.update();
     this.#bullets.update(this.#horde, seconds);
+    this.#explosives.update(this.#horde, seconds);
     this.#pickups.update(this.#player.pos, seconds);
     this.#run.score = tickScore(this.#run.score, seconds);
     this.#interact(engine, pressed.has("interact") && alive, input.using && alive, seconds);
@@ -875,13 +901,25 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Blows up an explosive barrel: it hurts the player, throws back and hurts every zombie in
-   * reach, less the farther they stand, and sets off the barrels it reaches.
+   * Blows up an explosive barrel.
    *
    * @param center Where it blows up
    */
   #blowUp(center: TVec): void {
     const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
+
+    this.#explode(center, { radius, damage: zombieDamage, playerDamage });
+  }
+
+  /**
+   * Sets off a blast: it hurts the player, throws back and hurts every zombie in reach, less the
+   * farther they stand, and sets off the barrels, grenades and sensor bombs it reaches.
+   *
+   * @param center Where it blows up
+   * @param blast How far it reaches and how hard it hits
+   */
+  #explode(center: TVec, blast: TBlast): void {
+    const { radius, damage, playerDamage } = blast;
 
     this.#feedback.explode("barrel", center, radius);
     this.#blastAround(center, radius, playerDamage);
@@ -890,11 +928,61 @@ export class GameScene extends Scene {
       const away = sub(zombie.pos, center);
       const reach = distance(zombie.pos, center);
 
-      this.#horde.hit(zombie, blastDamage(reach, radius, zombieDamage), length(away) > 0 ? normalize(away) : null, blastDamage(reach, radius, SETTINGS.knockback.blast));
+      this.#horde.hit(zombie, blastDamage(reach, radius, damage), length(away) > 0 ? normalize(away) : null, blastDamage(reach, radius, SETTINGS.knockback.blast));
     }
 
-    // Barrels in reach go up with it.
+    // Explosives in reach go up with it.
     this.#setOffBarrels(center, radius);
+    this.#explosives.setOff(center, radius);
+  }
+
+  /**
+   * Arms the player for a fresh run: the testing switch can put a gun in their hand from the start.
+   */
+  #arm(): void {
+    if (DEBUG.gun) {
+      this.#arsenal.loadout = takeGun(this.#arsenal.loadout, DEBUG.gun);
+    }
+  }
+
+  /**
+   * Throws a grenade toward the point aimed at, if one's left: it arcs there, lands and goes off
+   * a moment later.
+   *
+   * @param input The frame's input, for the point aimed at
+   */
+  #throwGrenade(input: TFrameInput): void {
+    const spent = spendExplosive(this.#arsenal.loadout, "grenade");
+
+    if (!spent) {
+      this.#refuse();
+
+      return;
+    }
+
+    const from = this.#player.bodyCenter;
+    const { range, speed, peak } = GRENADE_THROW;
+    const flight = shellFlight(from, this.#run.aim, input.target, range, speed);
+
+    this.#arsenal.loadout = spent;
+    this.#explosives.lob("grenade", from, flight.to, flight.seconds, peak, EXPLOSIVES.grenade.blast);
+    this.#feedback.toss(from);
+  }
+
+  /**
+   * Plants a sensor bomb at the player's feet, if one's left.
+   */
+  #plantMine(): void {
+    const spent = spendExplosive(this.#arsenal.loadout, "mine");
+
+    if (!spent) {
+      this.#refuse();
+
+      return;
+    }
+
+    this.#arsenal.loadout = spent;
+    this.#explosives.plant({ x: this.#player.pos.x, y: this.#player.pos.y }, EXPLOSIVES.mine.blast);
   }
 
   /**
@@ -1297,6 +1385,7 @@ export class GameScene extends Scene {
         tierColor: tierColor(tier),
         other: loadout.guns.find((_, index) => index !== loadout.active)?.id ?? null,
         melee: loadout.melee,
+        explosives: loadout.explosives,
       },
       prompt: playing ? (this.#world.carrying.heldOffer ?? this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
@@ -1432,11 +1521,14 @@ export class GameScene extends Scene {
 
     this.#horde.reset();
     this.#bullets.reset();
+    this.#explosives.reset();
     this.#pickups.reset();
     this.#effects.reset();
     this.#feedback.reset();
     this.#powerUps.reset();
     this.#arsenal.reset();
+    this.#arm();
+
     this.#player.reset(grid, playerSpawn);
     this.#rig.track(this.#player.pos, ZERO);
     this.#rig.snap();

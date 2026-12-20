@@ -1,11 +1,14 @@
 import type { TNullable } from "@eoussama/core";
+import type { TGunId } from "./content/weapons";
+
+import { GUNS } from "./content/weapons";
 import { SETTINGS } from "./settings";
 
 
 
 /**
  * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`,
- * and the town's seed, such as `?seed=rot`.
+ * the town's seed, such as `?seed=rot`, and a gun to start with, such as `?gun=launcher`.
  */
 export interface TDebugSwitches {
   /**
@@ -20,6 +23,8 @@ export interface TDebugSwitches {
   readonly round: number;
   /** The seed every run's town grows from, such as `?seed=rot`, or `null` for the title's own */
   readonly seed: TNullable<string>;
+  /** A gun every run starts with in hand, such as `?gun=railGun`, or `null` for the pistol alone */
+  readonly gun: TNullable<TGunId>;
 }
 
 /**
@@ -38,6 +43,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     rich: params.has("rich"),
     round: Math.max(1, Number.parseInt(params.get("round") ?? "", 10) || 1),
     seed: params.get("seed")?.trim() || null,
+    gun: Object.keys(GUNS).find(id => id === params.get("gun")) as TGunId | undefined ?? null,
   };
 }
 

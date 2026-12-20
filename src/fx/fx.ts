@@ -43,13 +43,23 @@ const AIR_DEPTH = 8.45;
 const NUMBERS_DEPTH = 9.6;
 
 /**
- * How big each gun's muzzle flash is, and what its spent casings look like.
+ * How big each gun's muzzle flash is, how much smoke it puffs, and what its spent casings look
+ * like, for the guns that throw one: revolvers keep theirs, and bows, nails, shells, flame and
+ * rails leave none.
  */
-const GUN_LOOKS: Readonly<Record<TGunId, { readonly flash: number; readonly smoke: number; readonly casing: { readonly scale: number; readonly tint: Color | null } }>> = {
+const GUN_LOOKS: Readonly<Record<TGunId, { readonly flash: number; readonly smoke: number; readonly casing: TNullable<{ readonly scale: number; readonly tint: TNullable<Color> }> }>> = {
   pistol: { flash: 0.8, smoke: 2, casing: { scale: 0.8, tint: null } },
   smg: { flash: 0.75, smoke: 1, casing: { scale: 0.75, tint: null } },
   shotgun: { flash: 1.25, smoke: 5, casing: { scale: 1.1, tint: Color.fromHex("#9c2b22") } },
   rifle: { flash: 1, smoke: 2, casing: { scale: 0.95, tint: null } },
+  revolver: { flash: 1.15, smoke: 3, casing: null },
+  sawedOff: { flash: 1.6, smoke: 7, casing: { scale: 1.1, tint: Color.fromHex("#9c2b22") } },
+  nailGun: { flash: 0.25, smoke: 0, casing: null },
+  crossbow: { flash: 0, smoke: 0, casing: null },
+  machineGun: { flash: 0.95, smoke: 1, casing: { scale: 0.9, tint: null } },
+  launcher: { flash: 0.9, smoke: 6, casing: null },
+  flamethrower: { flash: 0, smoke: 0, casing: null },
+  railGun: { flash: 1.7, smoke: 3, casing: null },
 };
 
 /**
@@ -67,6 +77,7 @@ const TINTS = {
   bloodDark: Color.fromHex("#6a5850"),
   wood: Color.fromHex("#9a6b40"),
   hazard: Color.fromHex("#e8b923"),
+  charge: Color.fromHex("#6fe8ff"),
 } as const;
 
 /**
@@ -142,13 +153,19 @@ export class Fx {
     // Casings fly out of the right side of the gun, a little backward.
     const eject = angle + Math.PI / 2 + (this.#random() - 0.3) * 0.6;
 
-    this.#gunfire.flash(muzzle, angle, look.flash, this.#random());
+    if (look.flash > 0) {
+      this.#gunfire.flash(muzzle, angle, look.flash, this.#random());
+      this.#blasts.light(muzzle, 26 * look.flash, TINTS.fire, 0.06);
+    }
+
     this.#particles.burst("muzzleSmoke", muzzle, look.smoke, angle, 0.8);
-    this.#blasts.light(muzzle, 26 * look.flash, TINTS.fire, 0.06);
-    this.#debris.throw(
-      { x: muzzle.x, y: muzzle.y + 8, angle: eject, speed: 50 + this.#random() * 60, lift: 90 + this.#random() * 70, spin: (this.#random() - 0.5) * 40, height: 8 },
-      { image: fxTextures().casing, scale: look.casing.scale, tint: look.casing.tint, linger: 1.6, landed: (x, y) => this.#onCasing({ x, y }) },
-    );
+
+    if (look.casing) {
+      this.#debris.throw(
+        { x: muzzle.x, y: muzzle.y + 8, angle: eject, speed: 50 + this.#random() * 60, lift: 90 + this.#random() * 70, spin: (this.#random() - 0.5) * 40, height: 8 },
+        { image: fxTextures().casing, scale: look.casing.scale, tint: look.casing.tint, linger: 1.6, landed: (x, y) => this.#onCasing({ x, y }) },
+      );
+    }
   }
 
   /**
@@ -404,6 +421,40 @@ export class Fx {
         tint: zombie.kind === "brute" || zombie.kind === "boss" ? TINTS.bloodDark : null,
       });
     }
+  }
+
+  /**
+   * A burning zombie flares up: flames and embers lick off its body.
+   *
+   * @param zombie The zombie
+   */
+  burn(zombie: Zombie): void {
+    this.#particles.burst("fire", zombie.bodyCenter, 5);
+    this.#particles.burst("embers", zombie.bodyCenter, 3);
+  }
+
+  /**
+   * A beam burned through the air: a bright line, light at both ends and sparks where it stopped.
+   *
+   * @param from Where it started
+   * @param to Where it ended
+   * @param color Its color
+   */
+  beam(from: TVec, to: TVec, color: Color): void {
+    this.#gunfire.beam(from, to, color);
+    this.#blasts.light(from, 60, color, 0.18);
+    this.#blasts.light(to, 50, color, 0.22);
+    this.#particles.burst("sparks", to, 14);
+  }
+
+  /**
+   * A gun gathers its charge: a cold light swelling at the muzzle.
+   *
+   * @param muzzle Where its barrel ends
+   * @param share How far charged, from 0 to 1
+   */
+  charge(muzzle: TVec, share: number): void {
+    this.#blasts.light(muzzle, 10 + 34 * share, TINTS.charge, 0.05);
   }
 
   /**

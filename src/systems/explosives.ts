@@ -1,0 +1,296 @@
+import type { Scene } from "excalibur";
+import type { TBlast } from "../content/weapons";
+import type { TVec } from "../core/vec";
+import type { Horde } from "./horde";
+import type { Level } from "./level";
+
+import { Actor, vec } from "excalibur";
+
+import { depthAt } from "../art/depth";
+import { explosiveShadow, explosiveSprite } from "../art/explosives";
+import { GRENADE_THROW, MINE_SENSOR } from "../content/explosives";
+import { hitsWall } from "../core/collision";
+import { shellHeight, traceShot } from "../core/shot";
+import { distance } from "../core/vec";
+
+
+
+/**
+ * What's waiting to go off: a launcher's shell bursting where it lands, a grenade lying on its
+ * fuse, or a sensor bomb waiting for a zombie to step near.
+ */
+export type TChargeKind = "shell" | "grenade" | "mine";
+
+/**
+ * An explosive in the town, in the air or on the ground.
+ */
+interface TCharge {
+  readonly kind: TChargeKind;
+  readonly body: Actor;
+  readonly shadow: Actor;
+  readonly blast: TBlast;
+  /** Where it flies from and lands, how many seconds that takes, and how high it arcs */
+  readonly from: TVec;
+  to: TVec;
+  readonly flight: number;
+  readonly peak: number;
+  elapsed: number;
+  /** Seconds left: a grenade's fuse once it lands, or until a sensor bomb arms */
+  fuse: number;
+  /** Whether a sensor bomb is armed */
+  armed: boolean;
+  /** Whether another blast set it off, so it goes when its fuse runs out, whatever it is */
+  chained: boolean;
+}
+
+/**
+ * What explosives tell the scene, for blasts and sound.
+ */
+export interface TExplosivesListeners {
+  /** Something blew up */
+  readonly burst: (at: TVec, blast: TBlast) => void;
+  /** A grenade or sensor bomb came to rest on the ground */
+  readonly landed: (at: TVec) => void;
+  /** A sensor bomb armed */
+  readonly armed: (at: TVec) => void;
+}
+
+/**
+ * How far apart shots are checked against walls in flight, in world units.
+ */
+const MAX_STEP = 6;
+
+/**
+ * Seconds a charge waits when another blast sets it off, so a chain ripples rather than all at once.
+ */
+const CHAIN_DELAY = 0.12;
+
+/**
+ * How fast a sensor bomb's light blinks, armed, in blinks a second.
+ */
+const BLINK_RATE = 2.5;
+
+/**
+ * Launcher shells, grenades and sensor bombs: lobbed in an arc to where they're aimed and stopped
+ * by walls on the way, then bursting at once, after their fuse, or when a zombie steps near.
+ */
+export class Explosives {
+  readonly #scene: Scene;
+  readonly #level: Level;
+  readonly #on: TExplosivesListeners;
+  #charges: TCharge[] = [];
+  #clock = 0;
+
+  /**
+   * Starts with nothing waiting to go off.
+   *
+   * @param scene The scene explosives are drawn in
+   * @param level The level, whose walls stop them in flight
+   * @param on What to call as they land, arm and blow up
+   */
+  constructor(scene: Scene, level: Level, on: TExplosivesListeners) {
+    this.#scene = scene;
+    this.#level = level;
+    this.#on = on;
+  }
+
+  /**
+   * Lobs a shell or a grenade toward a point.
+   *
+   * @param kind A shell, which bursts where it lands, or a grenade, which lies on its fuse first
+   * @param from Where it's thrown from
+   * @param to Where it lands, if nothing stops it
+   * @param seconds How long it flies
+   * @param peak How high it arcs
+   * @param blast Its burst
+   */
+  lob(kind: "shell" | "grenade", from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast): void {
+    this.#add({ kind, blast, from, to, flight: seconds, peak, elapsed: 0, fuse: kind === "grenade" ? GRENADE_THROW.fuse : 0, armed: false, chained: false });
+  }
+
+  /**
+   * Plants a sensor bomb, which arms after a moment.
+   *
+   * @param at Where it lies
+   * @param blast Its burst
+   */
+  plant(at: TVec, blast: TBlast): void {
+    this.#add({ kind: "mine", blast, from: at, to: at, flight: 0, peak: 0, elapsed: 0, fuse: MINE_SENSOR.arm, armed: false, chained: false });
+    this.#on.landed(at);
+  }
+
+  /**
+   * Sets off everything on the ground a blast reaches, a beat after it, so chains ripple out.
+   *
+   * @param center Where the blast is
+   * @param radius How far it reaches
+   */
+  setOff(center: TVec, radius: number): void {
+    for (const charge of this.#charges) {
+      const landed = charge.elapsed >= charge.flight;
+
+      if (landed && !charge.chained && distance(charge.to, center) <= radius) {
+        charge.chained = true;
+        charge.fuse = CHAIN_DELAY;
+      }
+    }
+  }
+
+  /**
+   * Flies, counts down and senses for a frame.
+   *
+   * @param horde The horde sensor bombs feel for
+   * @param seconds The frame time
+   */
+  update(horde: Horde, seconds: number): void {
+    this.#clock += seconds;
+    this.#charges = this.#charges.filter(charge => this.#step(charge, horde, seconds));
+  }
+
+  /**
+   * Clears every explosive, for a fresh run.
+   */
+  reset(): void {
+    for (const charge of this.#charges) {
+      charge.body.kill();
+      charge.shadow.kill();
+    }
+
+    this.#charges = [];
+  }
+
+  /**
+   * Starts a charge, drawn where it begins.
+   *
+   * @param charge The charge
+   */
+  #add(charge: Omit<TCharge, "body" | "shadow">): void {
+    const body = new Actor({ pos: vec(charge.from.x, charge.from.y) });
+    const shadow = new Actor({ pos: vec(charge.from.x, charge.from.y), z: -0.4 });
+
+    body.graphics.use(explosiveSprite(charge.kind));
+    shadow.graphics.use(explosiveShadow());
+    this.#scene.add(shadow);
+    this.#scene.add(body);
+
+    const added = { ...charge, body, shadow };
+
+    this.#charges.push(added);
+    this.#show(added);
+  }
+
+  /**
+   * Moves a charge on for a frame.
+   *
+   * @param charge The charge
+   * @param horde The horde a sensor bomb feels for
+   * @param seconds The frame time
+   * @returns Whether it's still there
+   */
+  #step(charge: TCharge, horde: Horde, seconds: number): boolean {
+    if (charge.elapsed < charge.flight) {
+      this.#fly(charge, seconds);
+
+      return true;
+    }
+
+    charge.fuse -= seconds;
+
+    if (charge.chained) {
+      return charge.fuse > 0 || this.#burst(charge);
+    }
+
+    if (charge.kind === "mine") {
+      if (!charge.armed && charge.fuse <= 0) {
+        charge.armed = true;
+        this.#on.armed(charge.to);
+      }
+
+      const lit = charge.armed && Math.floor(this.#clock * BLINK_RATE * 2) % 2 === 0;
+
+      charge.body.graphics.use(explosiveSprite(lit ? "mineLit" : "mine"));
+
+      if (charge.armed && horde.bodiesWithin(charge.to, MINE_SENSOR.trigger).length > 0) {
+        return this.#burst(charge);
+      }
+
+      return true;
+    }
+
+    return charge.fuse > 0 || this.#burst(charge);
+  }
+
+  /**
+   * Flies a lobbed charge on along its arc, stopped where a wall is in the way.
+   *
+   * @param charge The charge
+   * @param seconds The frame time
+   */
+  #fly(charge: TCharge, seconds: number): void {
+    const before = this.#ground(charge);
+
+    charge.elapsed = Math.min(charge.flight, charge.elapsed + seconds);
+
+    const after = this.#ground(charge);
+    const span = distance(before, after);
+
+    if (span > 0) {
+      const grid = this.#level.grid("bullet");
+      const way = { x: (after.x - before.x) / span, y: (after.y - before.y) / span };
+      const path = traceShot(grid, before, way, span, MAX_STEP, () => null, position => hitsWall(grid, position));
+
+      // It strikes the wall and drops just short of it.
+      if (path.blocked) {
+        charge.to = { x: path.position.x - way.x * MAX_STEP, y: path.position.y - way.y * MAX_STEP };
+        charge.elapsed = charge.flight;
+      }
+    }
+
+    this.#show(charge);
+
+    if (charge.elapsed >= charge.flight && charge.kind === "grenade") {
+      this.#on.landed(charge.to);
+    }
+  }
+
+  /**
+   * Where a charge is over the ground along its flight.
+   *
+   * @param charge The charge
+   * @returns The point on the ground under it
+   */
+  #ground(charge: TCharge): TVec {
+    const progress = charge.flight > 0 ? charge.elapsed / charge.flight : 1;
+
+    return { x: charge.from.x + (charge.to.x - charge.from.x) * progress, y: charge.from.y + (charge.to.y - charge.from.y) * progress };
+  }
+
+  /**
+   * Draws a charge over the ground at its height, with its shadow under it.
+   *
+   * @param charge The charge
+   */
+  #show(charge: TCharge): void {
+    const ground = this.#ground(charge);
+    const height = shellHeight(charge.flight > 0 ? charge.elapsed / charge.flight : 1, charge.peak);
+
+    charge.body.pos = vec(ground.x, ground.y - height);
+    charge.body.z = depthAt(ground.y) + 0.002;
+    charge.shadow.pos = vec(ground.x, ground.y + 2);
+    charge.shadow.graphics.opacity = Math.max(0.3, 1 - height / 60);
+  }
+
+  /**
+   * Blows a charge up where it lies, and takes it away.
+   *
+   * @param charge The charge
+   * @returns `false`, as it's gone
+   */
+  #burst(charge: TCharge): false {
+    charge.body.kill();
+    charge.shadow.kill();
+    this.#on.burst(this.#ground(charge), charge.blast);
+
+    return false;
+  }
+}

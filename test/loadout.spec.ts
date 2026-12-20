@@ -1,11 +1,13 @@
 import type { TUpgradeId } from "../src/content/weapons";
 import type { TOwnedGun } from "../src/core/loadout";
 
+import { isDefined } from "@eoussama/core";
 import { describe, expect, it } from "vitest";
 
+import { EXPLOSIVES } from "../src/content/explosives";
 import { GUNS, upgradePrice, UPGRADES } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
-import { activeGun, collectAmmo, createLoadout, gunStats, isMaxed, levelOf, newGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, rollUpgrades, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
+import { activeGun, collectAmmo, createLoadout, gunStats, isMaxed, levelOf, newGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, rollUpgrades, spendExplosive, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { seededRandom } from "../src/core/random";
 
 
@@ -165,5 +167,61 @@ describe("upgradePrice", () => {
       expect(upgradePrice(level)).toBeGreaterThan(upgradePrice(level - 1));
       expect(upgradePrice(level) % 50).toBe(0);
     }
+  });
+});
+
+describe("how guns fire", () => {
+  it("gives every gun a way to fire that fits its kind", () => {
+    for (const gun of Object.values(GUNS)) {
+      const { fire } = gun;
+
+      expect(fire.kind !== "shell" || isDefined(fire.blast)).toBe(true);
+      expect(fire.kind !== "beam" || isDefined(fire.charge)).toBe(true);
+      expect(gun.upgrades.every(upgrade => upgrade in UPGRADES)).toBe(true);
+    }
+  });
+
+  it("grows a gun's blast, burn, bounces, spin-up and charge with their upgrades", () => {
+    expect(gunStats("launcher", ["blast"]).fire.blast?.radius).toBeCloseTo((GUNS.launcher.fire.blast?.radius ?? 0) * 1.2);
+    expect(gunStats("launcher", ["damage"]).fire.blast?.damage).toBeCloseTo((GUNS.launcher.fire.blast?.damage ?? 0) * 1.2);
+    expect(gunStats("flamethrower", ["burn"]).fire.burn?.seconds).toBeCloseTo((GUNS.flamethrower.fire.burn?.seconds ?? 0) * 1.3);
+    expect(gunStats("nailGun", ["bounce", "bounce"]).fire.bounces).toBe((GUNS.nailGun.fire.bounces ?? 0) + 2);
+    expect(gunStats("machineGun", ["spin"]).fire.spinUp).toBeLessThan(GUNS.machineGun.fire.spinUp ?? 0);
+    expect(gunStats("railGun", ["charge"]).fire.charge).toBeLessThan(GUNS.railGun.fire.charge ?? 0);
+  });
+
+  it("previews the new lines' stats, and a launcher's damage by its blast", () => {
+    expect(previewUpgrade(newGun("launcher"), "blast")).toEqual({ label: "Blast", before: "70", after: "84" });
+    expect(previewUpgrade(newGun("launcher"), "damage").before).toBe("10.00");
+    expect(previewUpgrade(newGun("nailGun"), "bounce")).toEqual({ label: "Bounces", before: "2", after: "3" });
+  });
+});
+
+describe("explosives", () => {
+  it("starts with grenades and no sensor bombs", () => {
+    expect(createLoadout().explosives).toEqual({ grenade: EXPLOSIVES.grenade.start, mine: EXPLOSIVES.mine.start });
+  });
+
+  it("spends one at a time, and refuses with none left", () => {
+    const spent = spendExplosive(createLoadout(), "grenade");
+
+    expect(spent?.explosives.grenade).toBe(EXPLOSIVES.grenade.start - 1);
+
+    let loadout = createLoadout();
+
+    for (let left = EXPLOSIVES.mine.start; left > 0; left--) {
+      const after = spendExplosive(loadout, "mine");
+
+      expect(after).not.toBeNull();
+      loadout = after ?? loadout;
+    }
+
+    expect(loadout.explosives.mine).toBe(0);
+    expect(spendExplosive(loadout, "mine")).toBeNull();
+  });
+
+  it("stocks up to the most carried, and tops both up on a full refill", () => {
+    expect(stockExplosive(createLoadout(), "mine", 99).explosives.mine).toBe(EXPLOSIVES.mine.most);
+    expect(refillAll(createLoadout()).explosives).toEqual({ grenade: EXPLOSIVES.grenade.most, mine: EXPLOSIVES.mine.most });
   });
 });

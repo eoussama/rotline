@@ -1,8 +1,12 @@
-import type { TNonEmptyArray } from "@eoussama/core";
-import type { TGunId, TGunSpec, TMeleeId, TUpgradeId } from "../content/weapons";
+import type { TNonEmptyArray, TNullable } from "@eoussama/core";
+import type { TExplosive } from "../content/explosives";
+import type { TGunFire, TGunId, TGunSpec, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TAmmo } from "./ammo";
 import type { TRandom } from "./random";
 
+import { isDefined } from "@eoussama/core";
+
+import { EXPLOSIVES } from "../content/explosives";
 import { GUNS, UPGRADES } from "../content/weapons";
 import { addAmmo, createAmmo } from "./ammo";
 import { pickDistinct } from "./random";
@@ -33,7 +37,10 @@ export interface TLoadout {
   readonly melee: TMeleeId;
   /** The most guns carried at once */
   readonly slots: number;
+  /** Explosives carried: grenades to throw, and sensor bombs to plant */
+  readonly explosives: Readonly<Record<TExplosive, number>>;
 }
+
 
 /**
  * The most guns carried at once, before any perk adds a slot.
@@ -52,7 +59,7 @@ export const UPGRADE_CHOICES = 3;
  * @returns The ranks
  */
 export function ranksOf(upgrades: readonly TUpgradeId[]): Readonly<Record<TUpgradeId, number>> {
-  const ranks: Record<TUpgradeId, number> = { damage: 0, fireRate: 0, magazine: 0, reload: 0, pierce: 0, accuracy: 0, pellets: 0, knockback: 0 };
+  const ranks = Object.fromEntries(Object.keys(UPGRADES).map(upgrade => [upgrade, 0])) as Record<TUpgradeId, number>;
 
   for (const upgrade of upgrades) {
     ranks[upgrade]++;
@@ -89,6 +96,29 @@ export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[]): TGunStats
     maxRecoil: base.maxRecoil / grown("accuracy"),
     pellets: base.pellets + ranks.pellets * UPGRADES.pellets.step,
     knockback: base.knockback * grown("knockback"),
+    fire: upgradedFire(base.fire, ranks, grown),
+  };
+}
+
+/**
+ * Applies a gun's upgrades to how it fires: a bigger, harder blast, longer and hotter burning,
+ * more bounces, and quicker spin-up and charge.
+ *
+ * @param fire How it fires, before upgrades
+ * @param ranks The ranks it has taken of each upgrade
+ * @param grown How far an upgrade's ranks grow its stat, as a factor
+ * @returns How it fires, upgraded
+ */
+function upgradedFire(fire: TGunFire, ranks: Readonly<Record<TUpgradeId, number>>, grown: (upgrade: TUpgradeId) => number): TGunFire {
+  const { blast, burn, bounces, spinUp, charge } = fire;
+
+  return {
+    ...fire,
+    ...(blast && { blast: { ...blast, radius: blast.radius * grown("blast"), damage: blast.damage * grown("damage") } }),
+    ...(burn && { burn: { seconds: burn.seconds * grown("burn"), perSecond: burn.perSecond * grown("damage") } }),
+    ...(isDefined(bounces) && { bounces: bounces + ranks.bounce * UPGRADES.bounce.step }),
+    ...(isDefined(spinUp) && { spinUp: spinUp / grown("spin") }),
+    ...(isDefined(charge) && { charge: charge / grown("charge") }),
   };
 }
 
@@ -110,7 +140,32 @@ export function newGun(id: TGunId): TOwnedGun {
  * @returns The loadout
  */
 export function createLoadout(): TLoadout {
-  return { guns: [newGun("pistol")], active: 0, melee: "knife", slots: GUN_SLOTS };
+  return { guns: [newGun("pistol")], active: 0, melee: "knife", slots: GUN_SLOTS, explosives: { grenade: EXPLOSIVES.grenade.start, mine: EXPLOSIVES.mine.start } };
+}
+
+/**
+ * Uses up one explosive, if any is left.
+ *
+ * @param loadout The loadout
+ * @param kind Which
+ * @returns The new loadout, or `null` with none left
+ */
+export function spendExplosive(loadout: TLoadout, kind: TExplosive): TNullable<TLoadout> {
+  const left = loadout.explosives[kind];
+
+  return left > 0 ? { ...loadout, explosives: { ...loadout.explosives, [kind]: left - 1 } } : null;
+}
+
+/**
+ * Adds explosives, never past the most carried.
+ *
+ * @param loadout The loadout
+ * @param kind Which
+ * @param count How many
+ * @returns The new loadout
+ */
+export function stockExplosive(loadout: TLoadout, kind: TExplosive, count: number): TLoadout {
+  return { ...loadout, explosives: { ...loadout.explosives, [kind]: Math.min(EXPLOSIVES[kind].most, loadout.explosives[kind] + count) } };
 }
 
 /**
@@ -261,7 +316,7 @@ export interface TStatChange {
  * The stat each upgrade changes, and how it's written.
  */
 const UPGRADE_STATS: Readonly<Record<TUpgradeId, { readonly label: string; readonly show: (stats: TGunStats) => string }>> = {
-  damage: { label: "Damage", show: stats => stats.damage.toFixed(2) },
+  damage: { label: "Damage", show: stats => (stats.fire.blast?.damage ?? stats.damage).toFixed(2) },
   fireRate: { label: "Fire rate", show: stats => `${(1 / stats.fireInterval).toFixed(1)}/s` },
   magazine: { label: "Magazine", show: stats => String(stats.magazine) },
   reload: { label: "Reload", show: stats => `${stats.reloadTime.toFixed(2)} s` },
@@ -269,6 +324,11 @@ const UPGRADE_STATS: Readonly<Record<TUpgradeId, { readonly label: string; reado
   accuracy: { label: "Spread", show: stats => `${((stats.spread * 180) / Math.PI).toFixed(1)}°` },
   pellets: { label: "Pellets", show: stats => String(stats.pellets) },
   knockback: { label: "Knockback", show: stats => String(Math.round(stats.knockback)) },
+  blast: { label: "Blast", show: stats => String(Math.round(stats.fire.blast?.radius ?? 0)) },
+  burn: { label: "Burns for", show: stats => `${(stats.fire.burn?.seconds ?? 0).toFixed(1)} s` },
+  bounce: { label: "Bounces", show: stats => String(stats.fire.bounces ?? 0) },
+  spin: { label: "Spin-up", show: stats => `${(stats.fire.spinUp ?? 0).toFixed(2)} s` },
+  charge: { label: "Charge", show: stats => `${(stats.fire.charge ?? 0).toFixed(2)} s` },
 };
 
 /**
@@ -320,5 +380,7 @@ export function upgradeActiveGun(loadout: TLoadout, upgrade: TUpgradeId): TLoado
  * @returns The new loadout
  */
 export function refillAll(loadout: TLoadout): TLoadout {
-  return loadout.guns.reduce((refilled, gun) => refillGun(refilled, gun.id), loadout);
+  const refilled = loadout.guns.reduce((filled, gun) => refillGun(filled, gun.id), loadout);
+
+  return { ...refilled, explosives: { grenade: Math.max(refilled.explosives.grenade, EXPLOSIVES.grenade.most), mine: Math.max(refilled.explosives.mine, EXPLOSIVES.mine.most) } };
 }
