@@ -54,6 +54,51 @@ export function launch(x: number, y: number, angle: number, speed: number, lift:
 }
 
 /**
+ * Moves a thrown thing for one frame, as {@link stepDebris} does, but stopped by what's in its
+ * way: it drops back off it, losing most of its speed.
+ *
+ * @param piece The thing, changed in place
+ * @param seconds The frame time
+ * @param rules How pieces move
+ * @param walled Whether a point is inside something that stops it
+ * @param bounce How much of its speed it keeps coming back off what stopped it
+ */
+export function flyStep(piece: TDebris, seconds: number, rules: TDebrisRules, walled: (point: { readonly x: number; readonly y: number }) => boolean, bounce: number): void {
+  const from = { x: piece.x, y: piece.y };
+
+  stepDebris(piece, seconds, rules);
+
+  if (walled(piece)) {
+    piece.x = from.x;
+    piece.y = from.y;
+    piece.vx *= -bounce;
+    piece.vy *= -bounce;
+  }
+}
+
+/**
+ * Flies a thrown thing ahead of time to where it would come to rest, if nothing caught it on the
+ * way, to show where a throw will land.
+ *
+ * @param piece The thing as it's thrown; left as it is
+ * @param rules How pieces move
+ * @param walled Whether a point is inside something that stops it
+ * @param bounce How much of its speed it keeps coming back off what stopped it
+ * @param step The time step to fly it in
+ * @param most The most seconds to fly it
+ * @returns Where it rests
+ */
+export function restingPoint(piece: TDebris, rules: TDebrisRules, walled: (point: { readonly x: number; readonly y: number }) => boolean, bounce: number, step = 1 / 60, most = 4): { readonly x: number; readonly y: number } {
+  const flying = { ...piece };
+
+  for (let time = 0; time < most && !flying.resting; time += step) {
+    flyStep(flying, step, rules, walled, bounce);
+  }
+
+  return { x: flying.x, y: flying.y };
+}
+
+/**
  * Moves a piece for one frame: it flies, falls, bounces off the ground losing speed each time,
  * slides, and stops.
  *

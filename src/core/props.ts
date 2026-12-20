@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TTile } from "./grid";
+import type { TBox, TVec } from "./vec";
 
 
 
@@ -185,4 +186,72 @@ export function imageForBase(spec: TPropSpec, left: number, top: number): TTileR
   const imageTop = top - (spec.foot?.y ?? 0) * height;
 
   return { left: imageLeft, top: imageTop, right: imageLeft + width, bottom: imageTop + height };
+}
+
+/**
+ * Where a prop stands with its base's middle on a point, in world units: its base, its body as
+ * drawn over the base, where its image's bottom-left corner goes, and where its shadow's top-left
+ * corner goes, for a prop that casts one.
+ */
+export interface TPropFrame {
+  readonly base: TBox;
+  readonly body: TBox;
+  readonly image: TVec;
+  readonly shadow: TNullable<TVec>;
+}
+
+/**
+ * Stands a prop with its base's middle on a point, as the town stands it: drawn at map scale, its
+ * shadow where it was baked beside it.
+ *
+ * @param spec The prop
+ * @param middle Where its base's middle goes, in world units
+ * @param tileSize The game's tile size, in world units
+ * @returns Where it stands, or `null` for a prop without a base
+ */
+export function propFrame(spec: TPropSpec, middle: TVec, tileSize: number): TNullable<TPropFrame> {
+  const size = baseSize(spec);
+  const image = imageForBase(spec, middle.x / tileSize - size.width / 2, middle.y / tileSize - size.depth / 2);
+  const base = propBase(spec, image);
+
+  if (!base) {
+    return null;
+  }
+
+  const scale = tileSize / ART_TILE_PIXELS;
+  const world = (box: TTileRect): TBox => ({ left: box.left * tileSize, top: box.top * tileSize, right: box.right * tileSize, bottom: box.bottom * tileSize });
+
+  return {
+    base: world(base),
+    body: world({ ...base, top: image.top }),
+    image: { x: image.left * tileSize, y: image.bottom * tileSize },
+    shadow: spec.shadowOffset ? { x: image.left * tileSize + spec.shadowOffset.x * scale, y: image.top * tileSize + spec.shadowOffset.y * scale } : null,
+  };
+}
+
+/**
+ * Finds the next way a prop was baked lying, a quarter turn on, for props baked more than one way
+ * and named by their turn, such as `barrier-plastic-0` and `barrier-plastic-1`: after the last
+ * turn comes the first again.
+ *
+ * @param name The prop's name
+ * @param has Whether a prop by a name exists
+ * @returns The turned prop's name, or `null` for a prop baked only one way
+ */
+export function turnedProp(name: string, has: (name: string) => boolean): TNullable<string> {
+  const match = /^(.+)-(\d+)$/.exec(name);
+
+  if (!match) {
+    return null;
+  }
+
+  const [, stem = "", turn = "0"] = match;
+  const next = `${stem}-${Number(turn) + 1}`;
+  const first = `${stem}-0`;
+
+  if (has(next)) {
+    return next;
+  }
+
+  return first !== name && has(first) ? first : null;
 }

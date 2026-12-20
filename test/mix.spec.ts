@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { crossfade, falloff, gustLevel, impulseResponse, loudness, musicMood, SILENT, strides, voiceStart } from "../src/core/mix";
+import { crossfade, falloff, gustLevel, impulseResponse, loudness, musicMood, SILENT, strides, sweep, voiceStart } from "../src/core/mix";
 
 
 
@@ -104,5 +104,18 @@ describe("wind", () => {
 
   it("holds steady with no gusts", () => {
     expect(gustLevel(3, { ...gusts, gust: 0 })).toBeCloseTo(0.6);
+  });
+});
+
+describe("filter sweeps", () => {
+  it("runs from one frequency to the other, halfway landing midway in octaves", () => {
+    expect(sweep(0, 400, 1600)).toBe(400);
+    expect(sweep(1, 400, 1600)).toBe(1600);
+    expect(sweep(0.5, 400, 1600)).toBeCloseTo(800);
+  });
+
+  it("stays within its ends", () => {
+    expect(sweep(-1, 400, 1600)).toBe(400);
+    expect(sweep(2, 400, 1600)).toBe(1600);
   });
 });

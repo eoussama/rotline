@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TTile } from "./grid";
 import type { TBox, TVec } from "./vec";
 
 import { add, closestInBox, dot, length, scale, sub } from "./vec";
@@ -36,6 +37,86 @@ export function setDownSpots(feet: TVec, facing: TVec, distance: number): TVec[]
   }
 
   return spots;
+}
+
+/**
+ * How strongly the spot a carried thing goes down on is drawn to line up: toward the things the
+ * player set down before, more when it carries their row on, and toward the town's walls.
+ */
+export interface TMagnet {
+  readonly placed: number;
+  readonly row: number;
+  readonly wall: number;
+}
+
+/**
+ * What the ground around a spot holds, for the magnet.
+ */
+export interface TMagnetGround {
+  /** Whether a tile is clear to set a thing down on */
+  readonly clear: (tile: TTile) => boolean;
+  /** Whether a thing the player set down takes a tile */
+  readonly placed: (tile: TTile) => boolean;
+  /** Whether a tile is a wall */
+  readonly wall: (tile: TTile) => boolean;
+}
+
+/**
+ * The four sides of a tile.
+ */
+const SIDES: readonly TTile[] = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+
+/**
+ * Picks the tile a carried thing goes down on: the tile ahead, or a clear one beside it that lines
+ * up with what the player already set down, or failing that with a wall, so walls go up in clean
+ * rows without lining every one up by hand. A tile beside the one ahead wins only when its pull
+ * outweighs how far it is from it.
+ *
+ * @param ahead The clear tile straight ahead
+ * @param ground What the ground around holds
+ * @param magnet How strongly each pulls
+ * @returns The tile, and whether the magnet moved it or held it in line
+ */
+export function snapTile(ahead: TTile, ground: TMagnetGround, magnet: TMagnet): { readonly tile: TTile; readonly snapped: boolean } {
+  const pull = (tile: TTile): number => {
+    let best = 0;
+
+    for (const side of SIDES) {
+      const next = { x: tile.x + side.x, y: tile.y + side.y };
+
+      if (ground.placed(next)) {
+        // Carrying a row on: the thing beside it has another beyond, in the same line.
+        const row = ground.placed({ x: next.x + side.x, y: next.y + side.y }) ? magnet.row : 0;
+
+        best = Math.max(best, magnet.placed + row);
+      }
+      else if (ground.wall(next)) {
+        best = Math.max(best, magnet.wall);
+      }
+    }
+
+    return best;
+  };
+
+  let tile = ahead;
+  let score = -pull(ahead);
+
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const near = { x: ahead.x + dx, y: ahead.y + dy };
+
+      if ((dx !== 0 || dy !== 0) && ground.clear(near)) {
+        const nearScore = Math.hypot(dx, dy) - pull(near);
+
+        if (nearScore < score) {
+          tile = near;
+          score = nearScore;
+        }
+      }
+    }
+  }
+
+  return { tile, snapped: score < 0 };
 }
 
 /**

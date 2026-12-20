@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { launch, stepDebris } from "../src/core/debris";
+import { flyStep, launch, restingPoint, stepDebris } from "../src/core/debris";
 import { addPush, shove, stepPush } from "../src/core/knockback";
 
 
@@ -76,6 +76,32 @@ describe("debris", () => {
 
     stepDebris(piece, 1, RULES);
     expect(piece.x).toBe(5);
+  });
+});
+
+describe("throws", () => {
+  const rules = { gravity: 950, bounce: 0.42, friction: 0.6, drag: 7, rest: 14 };
+  const open = (): boolean => false;
+
+  it("lands a throw where flying it frame by frame brings it to rest", () => {
+    const thrown = launch(0, 0, 0, 300, 170, 0, 20);
+    const landing = restingPoint(thrown, rules, open, 0.25);
+    const flying = { ...thrown };
+
+    for (let frame = 0; frame < 600 && !flying.resting; frame++) {
+      flyStep(flying, 1 / 60, rules, open, 0.25);
+    }
+
+    expect(landing.x).toBeCloseTo(flying.x);
+    expect(landing.x).toBeGreaterThan(60);
+    expect(thrown.x).toBe(0);
+  });
+
+  it("drops a throw back off a wall in its way", () => {
+    const wall = (point: { readonly x: number }): boolean => point.x >= 40;
+    const landing = restingPoint(launch(0, 0, 0, 300, 170, 0, 20), rules, wall, 0.25);
+
+    expect(landing.x).toBeLessThan(40);
   });
 });
 

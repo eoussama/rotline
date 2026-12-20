@@ -2,7 +2,7 @@ import type { TBox } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
 
-import { blockingAhead, setDownSpots, wearOf, wearStage } from "../src/core/carry";
+import { blockingAhead, setDownSpots, snapTile, wearOf, wearStage } from "../src/core/carry";
 import { tileAt, tilesBox } from "../src/core/grid";
 import { circleTouchesBox } from "../src/core/vec";
 
@@ -24,6 +24,45 @@ describe("setting a carried prop down", () => {
     expect(spots[3]?.y).toBeGreaterThan(0);
     expect(spots[6]?.y).toBeLessThan(0);
     expect(spots.at(-1)?.x).toBeLessThan(0);
+  });
+});
+
+describe("the set-down magnet", () => {
+  const magnet = { placed: 1.25, row: 0.35, wall: 0.9 };
+  const key = (tile: { readonly x: number; readonly y: number }): string => `${tile.x},${tile.y}`;
+  const ground = (placed: readonly string[], walls: readonly string[] = []): Parameters<typeof snapTile>[1] => ({
+    clear: tile => !placed.includes(key(tile)) && !walls.includes(key(tile)),
+    placed: tile => placed.includes(key(tile)),
+    wall: tile => walls.includes(key(tile)),
+  });
+
+  it("keeps the tile ahead on open ground", () => {
+    expect(snapTile({ x: 5, y: 5 }, ground([]), magnet)).toEqual({ tile: { x: 5, y: 5 }, snapped: false });
+  });
+
+  it("holds the tile ahead when it already lines up with the player's wall", () => {
+    expect(snapTile({ x: 5, y: 5 }, ground(["4,5"]), magnet)).toEqual({ tile: { x: 5, y: 5 }, snapped: true });
+  });
+
+  it("pulls onto the tile beside it that lines up with what the player set down", () => {
+    expect(snapTile({ x: 5, y: 5 }, ground(["3,5"]), magnet)).toEqual({ tile: { x: 4, y: 5 }, snapped: true });
+  });
+
+  it("carries a row on over joining a lone thing from the side", () => {
+    // A row running up from 5,3, and a lone thing at 7,5.
+    const { tile } = snapTile({ x: 5, y: 5 }, ground(["5,3", "5,2", "7,5"]), magnet);
+
+    expect(tile).toEqual({ x: 5, y: 4 });
+  });
+
+  it("holds the tile ahead against a wall, but doesn't pull sideways onto one", () => {
+    expect(snapTile({ x: 5, y: 5 }, ground([], ["4,5"]), magnet)).toEqual({ tile: { x: 5, y: 5 }, snapped: true });
+    expect(snapTile({ x: 5, y: 5 }, ground([], ["3,5"]), magnet)).toEqual({ tile: { x: 5, y: 5 }, snapped: false });
+    expect(snapTile({ x: 5, y: 5 }, ground(["7,5"], ["4,5"]), magnet).tile).toEqual({ x: 5, y: 5 });
+  });
+
+  it("doesn't reach past the tiles right around the one ahead", () => {
+    expect(snapTile({ x: 5, y: 5 }, ground(["2,5"]), magnet)).toEqual({ tile: { x: 5, y: 5 }, snapped: false });
   });
 });
 

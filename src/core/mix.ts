@@ -189,3 +189,18 @@ export function impulseResponse(echo: TEcho, rate: number, random: () => number)
 
   return samples;
 }
+
+/**
+ * Sweeps between two frequencies by a share, evenly to the ear: halfway lands on the pitch midway
+ * in octaves, not in hertz.
+ *
+ * @param share How far along, from 0 to 1
+ * @param from The frequency at 0, in hertz
+ * @param to The frequency at 1, in hertz
+ * @returns The frequency
+ */
+export function sweep(share: number, from: number, to: number): number {
+  const clamped = Math.min(Math.max(share, 0), 1);
+
+  return from * (to / from) ** clamped;
+}
