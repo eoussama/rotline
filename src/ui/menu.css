@@ -11,15 +11,16 @@
   -webkit-user-select: none;
 }
 
-/* The title screen hides the town behind a dark veil, edged with hazard tape, under a slow red glow. */
-.menu[data-screen="title"] {
+/* The title screen, and those before a run, hide the town behind a dark veil, edged with hazard
+   tape, under a slow red glow. */
+.menu[data-front] {
   background:
     var(--tape) 0 0 / auto 14px repeat-x,
     var(--tape) 0 100% / auto 14px repeat-x,
     radial-gradient(circle at 50% 42%, rgb(32 20 15 / 78%), rgb(10 8 6 / 95%));
 }
 
-.menu[data-screen="title"]::before {
+.menu[data-front]::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -42,16 +43,22 @@
 }
 
 /* The title screen's logo stands on its own, wider than the buttons, with no plate behind it. */
-.menu[data-screen="title"] .menu__panel {
+.menu[data-front] .menu__panel {
   width: min(640px, 100%);
   overflow: visible;
   border-image: none;
   filter: none;
 }
 
-.menu[data-screen="title"] .menu__list {
+.menu[data-front] .menu__list {
   width: min(420px, 100%);
   margin: 0 auto;
+}
+
+/* Settings opened from the title are a long list under the logo: they scroll where they must. */
+.menu[data-front][data-screen="settings"] .menu__panel {
+  padding-top: 16px;
+  overflow-y: auto;
 }
 
 .menu__title {
@@ -61,7 +68,7 @@
   text-transform: uppercase;
 }
 
-.menu[data-screen="title"] .menu__title {
+.menu[data-front] .menu__title {
   color: var(--rust);
   font-size: clamp(48px, 12vw, 96px);
   line-height: 1;
@@ -82,7 +89,7 @@
 }
 
 /* The logo's tape, with room under it before the buttons; less on short screens. */
-.menu[data-screen="title"] .menu__tape {
+.menu[data-front] .menu__tape {
   width: 100%;
   height: 14px;
   margin-bottom: clamp(20px, 7vh, 52px);
@@ -339,6 +346,11 @@
     font-size: 30px;
   }
 
+  /* The logo shrinks so the screens before a run fit, settings and all. */
+  .menu[data-front] .menu__title {
+    font-size: clamp(40px, 14vh, 72px);
+  }
+
   .menu__tape {
     margin-bottom: 6px;
   }
@@ -371,7 +383,7 @@
   }
 
   /* The version stays on the title screen, where there's room. */
-  .menu:not([data-screen="title"]) .menu__version {
+  .menu:not([data-front]) .menu__version {
     display: none;
   }
 
@@ -380,6 +392,7 @@
   }
 
   .menu[data-screen="settings"] .menu__list {
+    width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -411,8 +424,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .menu[data-screen="title"]::before,
-  .menu[data-screen="title"] .menu__title {
+  .menu[data-front]::before,
+  .menu[data-front] .menu__title {
     animation: none;
   }
 }

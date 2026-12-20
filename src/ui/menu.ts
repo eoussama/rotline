@@ -79,7 +79,7 @@ type TItem
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Load seed", paused: "Paused", settings: "Settings", over: "You died" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", paused: "Paused", settings: "Settings", over: "You died" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
@@ -204,7 +204,12 @@ export class Menu {
       this.#returnTo = screen;
     }
 
-    setText(this.#title, TITLES[screen]);
+    // The screens before a run keep the title's look, its logo over the dark veil, so moving
+    // between them only changes what's listed.
+    const front = screen === "title" || screen === "seed" || (screen === "settings" && this.#returnTo === "title");
+
+    this.#root.toggleAttribute("data-front", front);
+    setText(this.#title, front ? TITLES.title : TITLES[screen]);
     setText(this.#tagline, TAGLINES[screen]);
     this.#tagline.hidden = TAGLINES[screen] === "";
     this.#summary.hidden = screen !== "over";
@@ -349,7 +354,7 @@ export class Menu {
 
       case "settings":
         return [
-          { kind: "level", label: "Music volume", key: "musicVolume" },
+          { kind: "level", label: "Ambiance volume", key: "musicVolume" },
           { kind: "level", label: "Effects volume", key: "effectsVolume" },
           { kind: "level", label: "Touch aim assist", key: "aimAssist" },
           { kind: "toggle", label: "Screen shake", key: "screenShake" },

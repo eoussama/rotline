@@ -3,9 +3,10 @@ import type { TGoreSheet } from "./art/gore";
 import type { TSheetData } from "./art/sheet";
 
 import type { TGunId, TMeleeId } from "./content/weapons";
+import type { LoadingScreen } from "./ui/loading";
 import { invariant } from "@eoussama/core";
 
-import { ImageSource, Loader } from "excalibur";
+import { ImageSource } from "excalibur";
 
 import goreSheet from "../assets/baked/gore.json";
 import goreUrl from "../assets/baked/gore.png";
@@ -15,6 +16,7 @@ import { Atlas } from "./art/atlas";
 import { DISPLAY_FAMILY } from "./art/plaque";
 import { GUNS, MELEE } from "./content/weapons";
 import { recordOf } from "./core/record";
+import { ScreenLoader } from "./ui/loading";
 
 
 
@@ -174,13 +176,14 @@ class FontReady implements Loadable<boolean> {
 }
 
 /**
- * Creates the loader for every image, the map art and the display font. It goes straight to the title screen when done:
- * the title's Play button is the gesture browsers want before sound starts.
+ * Creates the loader for every image, the map art and the display font, shown on the loading
+ * screen. It goes straight to the title screen when done.
  *
+ * @param screen The loading screen
  * @returns The loader
  */
-export function createLoader(): Loader {
-  const loader = new Loader([
+export function createLoader(screen: LoadingScreen): ScreenLoader {
+  return new ScreenLoader([
     Resources.survivorBody,
     ...Object.values(Resources.creatures),
     ...Object.values(Resources.weaponLayers),
@@ -196,9 +199,5 @@ export function createLoader(): Loader {
     ...Resources.fx.scorches,
     Art,
     new FontReady(),
-  ]);
-
-  loader.suppressPlayButton = true;
-
-  return loader;
+  ], screen);
 }

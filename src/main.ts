@@ -3,6 +3,7 @@ import { Color, DisplayMode, Engine } from "excalibur";
 import { registerServiceWorker } from "./pwa";
 import { createLoader } from "./resources";
 import { GameScene } from "./scenes/game";
+import { LoadingScreen } from "./ui/loading";
 
 
 
@@ -21,4 +22,7 @@ const game = new Engine({
   },
 });
 
-void game.start("game", { loader: createLoader() });
+// The loading screen is the title's own look, so the title takes over from it without a change.
+const loading = new LoadingScreen(document.getElementById("ui") ?? document.body);
+
+void game.start("game", { loader: createLoader(loading) }).then(() => loading.leave());
