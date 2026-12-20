@@ -11,7 +11,7 @@ import { isDefined } from "@eoussama/core";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVES } from "../content/explosives";
 import { MODS, modsFor } from "../content/mods";
-import { TIERS } from "../content/tiers";
+import { tierPower, TIERS } from "../content/tiers";
 import { GUNS, UPGRADES } from "../content/weapons";
 import { addAmmo, createAmmo } from "./ammo";
 import { pickDistinct } from "./random";
@@ -102,7 +102,10 @@ export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[], mods: read
   const modded = mods.reduce<TGunStats>((stats, mod) => ({ ...stats, ...MODS[mod].apply(stats) }), spec);
   const base = evolved ? EVOLUTIONS[id].apply(modded) : modded;
   const ranks = ranksOf(upgrades);
-  const grown = (upgrade: TUpgradeId): number => 1 + UPGRADES[upgrade].step * ranks[upgrade];
+  // Every tier the gun climbs makes each hit land harder, on top of its damage upgrades: its blast
+  // and its burn too.
+  const power = tierPower(upgrades.length + mods.length + (evolved ? 1 : 0));
+  const grown = (upgrade: TUpgradeId): number => (1 + UPGRADES[upgrade].step * ranks[upgrade]) * (upgrade === "damage" ? power : 1);
 
   return {
     ...base,
@@ -413,26 +416,66 @@ export interface TStatChange {
   readonly label: string;
   readonly before: string;
   readonly after: string;
+  /** How much it changes, such as `+20%`, or `+1` for a small count, or `null` when it doesn't */
+  readonly gain: TNullable<string>;
+}
+
+/**
+ * How an upgrade's stat is read off a gun's stats, and written.
+ */
+interface TStatLook {
+  readonly label: string;
+  readonly read: (stats: TGunStats) => number;
+  readonly show: (value: number) => string;
 }
 
 /**
  * The stat each upgrade changes, and how it's written.
  */
-const UPGRADE_STATS: Readonly<Record<TUpgradeId, { readonly label: string; readonly show: (stats: TGunStats) => string }>> = {
-  damage: { label: "Damage", show: stats => hitDamage(stats).toFixed(2) },
-  fireRate: { label: "Fire rate", show: stats => `${(1 / stats.fireInterval).toFixed(1)}/s` },
-  magazine: { label: "Magazine", show: stats => String(stats.magazine) },
-  reload: { label: "Reload", show: stats => `${stats.reloadTime.toFixed(2)} s` },
-  pierce: { label: "Pierce", show: stats => String(stats.pierce) },
-  accuracy: { label: "Spread", show: stats => `${((stats.spread * 180) / Math.PI).toFixed(1)}°` },
-  pellets: { label: "Pellets", show: stats => String(stats.pellets) },
-  knockback: { label: "Knockback", show: stats => String(Math.round(stats.knockback)) },
-  blast: { label: "Blast", show: stats => String(Math.round(stats.fire.blast?.radius ?? 0)) },
-  burn: { label: "Burns for", show: stats => `${(stats.fire.burn?.seconds ?? 0).toFixed(1)} s` },
-  bounce: { label: "Bounces", show: stats => String(stats.fire.bounces ?? 0) },
-  spin: { label: "Spin-up", show: stats => `${(stats.fire.spinUp ?? 0).toFixed(2)} s` },
-  charge: { label: "Charge", show: stats => `${(stats.fire.charge ?? 0).toFixed(2)} s` },
+const UPGRADE_STATS: Readonly<Record<TUpgradeId, TStatLook>> = {
+  damage: { label: "Damage", read: hitDamage, show: value => value.toFixed(2) },
+  fireRate: { label: "Fire rate", read: stats => 1 / stats.fireInterval, show: value => `${value.toFixed(1)}/s` },
+  magazine: { label: "Magazine", read: stats => stats.magazine, show: String },
+  reload: { label: "Reload", read: stats => stats.reloadTime, show: value => `${value.toFixed(2)} s` },
+  pierce: { label: "Pierce", read: stats => stats.pierce, show: String },
+  accuracy: { label: "Spread", read: stats => (stats.spread * 180) / Math.PI, show: value => `${value.toFixed(1)}°` },
+  pellets: { label: "Pellets", read: stats => stats.pellets, show: String },
+  knockback: { label: "Knockback", read: stats => stats.knockback, show: value => String(Math.round(value)) },
+  blast: { label: "Blast", read: stats => stats.fire.blast?.radius ?? 0, show: value => String(Math.round(value)) },
+  burn: { label: "Burns for", read: stats => stats.fire.burn?.seconds ?? 0, show: value => `${value.toFixed(1)} s` },
+  bounce: { label: "Bounces", read: stats => stats.fire.bounces ?? 0, show: String },
+  spin: { label: "Spin-up", read: stats => stats.fire.spinUp ?? 0, show: value => `${value.toFixed(2)} s` },
+  charge: { label: "Charge", read: stats => stats.fire.charge ?? 0, show: value => `${value.toFixed(2)} s` },
 };
+
+/**
+ * Counts below this go up by the count, such as `+1`, rather than by a share.
+ */
+const SMALL_COUNT = 5;
+
+/**
+ * Says how much a stat changes: by the count for a small count, such as one more pierce, and
+ * otherwise by a share of what it was, such as `+20%` or `-12%`.
+ *
+ * @param before The stat before
+ * @param after The stat after
+ * @returns The change, or `null` when there's none
+ */
+export function statGain(before: number, after: number): TNullable<string> {
+  if (after === before) {
+    return null;
+  }
+
+  if ((Number.isInteger(before) && Number.isInteger(after) && before < SMALL_COUNT) || before === 0) {
+    const change = after - before;
+
+    return `${change > 0 ? "+" : "-"}${Math.abs(Number(change.toFixed(2)))}`;
+  }
+
+  const share = Math.round((after / before - 1) * 100);
+
+  return share === 0 ? null : `${share > 0 ? "+" : "-"}${Math.abs(share)}%`;
+}
 
 /**
  * Gets the damage a gun's shot deals where it lands: a shell's burst, or a bullet's hit.
@@ -452,9 +495,11 @@ export function hitDamage(stats: TGunStats): number {
  * @returns The stat, before and after
  */
 export function previewUpgrade(gun: TOwnedGun, upgrade: TUpgradeId): TStatChange {
-  const { label, show } = UPGRADE_STATS[upgrade];
+  const { label, read, show } = UPGRADE_STATS[upgrade];
+  const before = read(statsOf(gun));
+  const after = read(statsOf({ ...gun, upgrades: [...gun.upgrades, upgrade] }));
 
-  return { label, before: show(statsOf(gun)), after: show(gunStats(gun.id, [...gun.upgrades, upgrade], gun.mods)) };
+  return { label, before: show(before), after: show(after), gain: statGain(before, after) };
 }
 
 /**
