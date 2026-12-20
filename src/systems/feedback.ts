@@ -423,6 +423,12 @@ export class Feedback {
       this.impact(impact);
     }
 
+    // A fiery blast lights up the screen for an instant, but not for those who'd rather it held
+    // still; a bloater's acid doesn't.
+    if ((kind === "barrel" || kind === "nuke") && this.#preferences.screenShake) {
+      this.#post.flash(SETTINGS.post.flash.blast);
+    }
+
     if (boom) {
       this.#mixer.play("explosion");
     }
@@ -836,11 +842,6 @@ export class Feedback {
 
     if (impact === "blast" || impact === "slam") {
       this.#punchIn(SETTINGS.feel.punch.blast);
-    }
-
-    // A blast lights up the screen for an instant, but not for those who'd rather it held still.
-    if (impact === "blast" && this.#preferences.screenShake) {
-      this.#post.flash(SETTINGS.post.flash.blast);
     }
   }
 

@@ -29,7 +29,7 @@ import type { TTrapInReach } from "../systems/traps";
 
 import type { TBanner, TBossBar, TPicker, TPickerChoice } from "../ui/hud";
 import type { TRunChoice } from "../ui/menu";
-import { invariant, isDefined } from "@eoussama/core";
+import { invariant, isDefined, tryCatch } from "@eoussama/core";
 
 import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 import { Player } from "../actors/characters/player";
@@ -269,6 +269,8 @@ export class GameScene extends Scene {
   #loaded: TSeed | null = null;
   /** Who the run is played as, and how, as picked before it */
   #choice: TRunChoice = { survivor: "sam", mode: "survival" };
+  /** Whether a survivor's body is loading for a run about to start */
+  #choosing = false;
   /** The seed the player chose for the town standing, or `null` for a random one */
   #chosen: TSeed | null = null;
   /** This run's dice, rolled afresh from each run's seed */
@@ -1906,10 +1908,23 @@ export class GameScene extends Scene {
    * @param loaded The seed loaded, or `null` for a random town
    */
   #choose(engine: Engine, choice: TRunChoice, loaded: TSeed | null): void {
-    this.#choice = choice;
+    // Pressed again while a body loads, the first press goes on.
+    if (this.#choosing) {
+      return;
+    }
+
+    this.#choosing = true;
     this.#loaded = loaded;
 
-    void loadSurvivor(choice.survivor).then(() => {
+    void tryCatch(loadSurvivor(choice.survivor)).then(([error]) => {
+      // A body that won't load leaves the run to Sam, who loads with the game.
+      if (error) {
+        console.warn(`The survivor ${choice.survivor} could not be loaded.`, error);
+      }
+
+      this.#choice = error ? { ...choice, survivor: "sam" } : choice;
+      this.#choosing = false;
+
       if (this.#chosenSeed()?.value !== this.#chosen?.value) {
         this.#restart(engine);
       }
