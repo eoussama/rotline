@@ -18,6 +18,7 @@ import { Color, vec } from "excalibur";
 import { COMBO_CALLS } from "../content/combos";
 import { PERKS } from "../content/perks";
 import { DISTANT } from "../content/sounds";
+import { isBoss } from "../content/zombies";
 import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, smoothDamp, smoothDampVec } from "../core/feel";
 import { falloff, strides } from "../core/mix";
 import { pickWeighted } from "../core/random";
@@ -540,12 +541,13 @@ export class Feedback {
    * @param zombie The zombie
    */
   kill(zombie: Zombie): void {
-    const big = zombie.kind === "brute" || zombie.kind === "boss";
+    const boss = isBoss(zombie.kind);
+    const big = zombie.kind === "brute" || boss;
 
     this.#fx.fall(zombie);
     this.#mixer.play(zombie.kind === "hound" ? "houndDeath" : "zombieDeath", 1, 1 + Math.min(this.#combo * KILL_CLIMB.perKill, KILL_CLIMB.most));
 
-    if (zombie.kind === "boss") {
+    if (boss) {
       this.impact("bossKill");
       this.#mixer.sting(STING_STEPS.boss);
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ZOMBIES } from "../src/content/zombies";
+import { isBoss, ZOMBIES } from "../src/content/zombies";
 import { seededRandom } from "../src/core/random";
 import { armoredDamage, bossFor, kindHealth, kindsFor, pickKind, rollElite, specialRound } from "../src/core/roster";
 
@@ -96,5 +96,11 @@ describe("rollElite", () => {
     const kinds = new Set(Array.from({ length: 2000 }, () => rollElite(40, random)).filter(elite => elite !== null));
 
     expect(kinds.size).toBe(4);
+  });
+});
+
+describe("isBoss", () => {
+  it("counts the Butcher and both bosses, and no one else", () => {
+    expect((Object.keys(ZOMBIES) as (keyof typeof ZOMBIES)[]).filter(isBoss).sort()).toEqual(["boss", "butcher", "matriarch"]);
   });
 });

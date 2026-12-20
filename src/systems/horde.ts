@@ -19,7 +19,7 @@ import { Color } from "excalibur";
 import { Zombie } from "../actors/characters/zombie";
 import { zombieSkin } from "../art/wardrobe";
 import { ELITE_BLAST, ELITE_SPLIT, ELITES } from "../content/elites";
-import { ZOMBIES } from "../content/zombies";
+import { isBoss, ZOMBIES } from "../content/zombies";
 import { breakDown } from "../core/breakdown";
 import { ignite, stepBurn } from "../core/burn";
 import { keepAway, resolveCircle } from "../core/collision";
@@ -401,8 +401,8 @@ export class Horde {
       return false;
     }
 
-    // Instakill fells anything but the boss in one hit.
-    const dealt = this.instakill && zombie.kind !== "boss" ? zombie.health : amount;
+    // Instakill fells anything but a boss in one hit.
+    const dealt = this.instakill && !isBoss(zombie.kind) ? zombie.health : amount;
 
     const before = zombie.health;
     // An armored elite takes less from every hit.
@@ -852,7 +852,7 @@ export class Horde {
       addPush(zombie.push, normalize(travel), shove(knockback, 1, ZOMBIES[zombie.kind].mass), SETTINGS.knockback.most);
     }
 
-    if (zombie.kind !== "boss") {
+    if (!isBoss(zombie.kind)) {
       zombie.flinch = SETTINGS.zombie.flinch;
     }
   }

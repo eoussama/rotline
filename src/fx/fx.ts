@@ -12,7 +12,7 @@ import { Color } from "excalibur";
 import { goreOf } from "../art/gore";
 
 import { MELEE } from "../content/weapons";
-import { ZOMBIES } from "../content/zombies";
+import { isBoss, ZOMBIES } from "../content/zombies";
 import { pickOne } from "../core/random";
 import { Resources } from "../resources";
 import { SETTINGS } from "../settings";
@@ -444,7 +444,7 @@ export class Fx {
         scale: 0.7 * (radius / 9) * (0.8 + this.#random() * 0.4),
         opacity: 0.9,
         life: SETTINGS.feel.decalLife,
-        tint: zombie.kind === "brute" || zombie.kind === "boss" ? TINTS.bloodDark : null,
+        tint: zombie.kind === "brute" || isBoss(zombie.kind) ? TINTS.bloodDark : null,
       });
     }
   }

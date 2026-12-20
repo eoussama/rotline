@@ -174,3 +174,14 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
     boss: true,
   },
 };
+
+/**
+ * Checks whether a kind is a boss: the Butcher, the Hulk or the Matriarch. Bosses shrug off
+ * instakills, nukes and flinching, and fall with the biggest moment.
+ *
+ * @param kind The kind
+ * @returns Whether it's a boss
+ */
+export function isBoss(kind: TZombieKind): boolean {
+  return ZOMBIES[kind].boss === true;
+}

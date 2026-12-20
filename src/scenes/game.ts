@@ -45,7 +45,7 @@ import { POWER_UPS } from "../content/power-ups";
 import { SURVIVORS } from "../content/survivors";
 import { lookOf, tierAt, tierColor, tierFor } from "../content/tiers";
 import { MELEE, UPGRADES } from "../content/weapons";
-import { PROJECTILES, ZOMBIES } from "../content/zombies";
+import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
 import { setDownSpots } from "../core/carry";
@@ -973,8 +973,8 @@ export class GameScene extends Scene {
         break;
 
       case "nuke":
-        // Every zombie but the boss falls at once, scored but without bursting or dropping anything.
-        for (const zombie of this.#horde.cull(found => found.kind !== "boss")) {
+        // Every zombie but a boss falls at once, scored but without bursting or dropping anything.
+        for (const zombie of this.#horde.cull(found => !isBoss(found.kind))) {
           this.#scoreKill(zombie);
         }
 
