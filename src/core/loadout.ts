@@ -1,5 +1,6 @@
 import type { TNonEmptyArray, TNullable } from "@eoussama/core";
 import type { TExplosive } from "../content/explosives";
+import type { TModId } from "../content/mods";
 import type { TGunFire, TGunId, TGunSpec, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TAmmo } from "./ammo";
 import type { TRandom } from "./random";
@@ -7,6 +8,8 @@ import type { TRandom } from "./random";
 import { isDefined } from "@eoussama/core";
 
 import { EXPLOSIVES } from "../content/explosives";
+import { MODS, modsFor } from "../content/mods";
+import { TIERS } from "../content/tiers";
 import { GUNS, UPGRADES } from "../content/weapons";
 import { addAmmo, createAmmo } from "./ammo";
 import { pickDistinct } from "./random";
@@ -24,8 +27,17 @@ export type TGunStats = Omit<TGunSpec, "upgrades" | "price" | "ammoPrice" | "sco
 export interface TOwnedGun {
   readonly id: TGunId;
   readonly upgrades: readonly TUpgradeId[];
+  /** The rules its shots follow, in the order they were bought */
+  readonly mods: readonly TModId[];
   readonly ammo: TAmmo;
 }
+
+/**
+ * What the bench offers to pick from: a rank of a stat upgrade, or a mod.
+ */
+export type TBenchPick
+  = | { readonly kind: "upgrade"; readonly id: TUpgradeId }
+    | { readonly kind: "mod"; readonly id: TModId };
 
 /**
  * What the player carries: one or two guns, one of them in hand, and a melee weapon.
@@ -69,16 +81,19 @@ export function ranksOf(upgrades: readonly TUpgradeId[]): Readonly<Record<TUpgra
 }
 
 /**
- * Applies a gun's upgrades to its base stats, rank by rank: damage, the magazine and knockback
- * grow by a share of the base each, while fire rate, reload and accuracy speed up by a share of
- * the base rate, so times and spread shrink ever more slowly and never reach nothing.
+ * Applies a gun's mods, then its upgrades, to its base stats. Mods change the base, so upgrades
+ * grow what they add. Upgrades go rank by rank: damage, the magazine and knockback grow by a share
+ * of the base each, while fire rate, reload and accuracy speed up by a share of the base rate, so
+ * times and spread shrink ever more slowly and never reach nothing.
  *
  * @param id The gun
  * @param upgrades Its upgrades, in the order they were picked
+ * @param mods Its mods
  * @returns The upgraded stats
  */
-export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[]): TGunStats {
-  const { upgrades: _pool, price: _price, ammoPrice: _ammoPrice, scoreGate: _gate, ...base } = GUNS[id];
+export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[], mods: readonly TModId[] = []): TGunStats {
+  const { upgrades: _pool, price: _price, ammoPrice: _ammoPrice, scoreGate: _gate, ...spec } = GUNS[id];
+  const base = mods.reduce<TGunStats>((stats, mod) => ({ ...stats, ...MODS[mod].apply(stats) }), spec);
   const ranks = ranksOf(upgrades);
   const grown = (upgrade: TUpgradeId): number => 1 + UPGRADES[upgrade].step * ranks[upgrade];
 
@@ -101,6 +116,16 @@ export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[]): TGunStats
 }
 
 /**
+ * Gets a carried gun's stats, after its mods and upgrades.
+ *
+ * @param gun The gun
+ * @returns The stats
+ */
+export function statsOf(gun: TOwnedGun): TGunStats {
+  return gunStats(gun.id, gun.upgrades, gun.mods);
+}
+
+/**
  * Applies a gun's upgrades to how it fires: a bigger, harder blast, longer and hotter burning,
  * more bounces, and quicker spin-up and charge.
  *
@@ -115,7 +140,7 @@ function upgradedFire(fire: TGunFire, ranks: Readonly<Record<TUpgradeId, number>
   return {
     ...fire,
     ...(blast && { blast: { ...blast, radius: blast.radius * grown("blast"), damage: blast.damage * grown("damage") } }),
-    ...(burn && { burn: { seconds: burn.seconds * grown("burn"), perSecond: burn.perSecond * grown("damage") } }),
+    ...(burn && { burn: { ...burn, seconds: burn.seconds * grown("burn"), perSecond: burn.perSecond * grown("damage") } }),
     ...(isDefined(bounces) && { bounces: bounces + ranks.bounce * UPGRADES.bounce.step }),
     ...(isDefined(spinUp) && { spinUp: spinUp / grown("spin") }),
     ...(isDefined(charge) && { charge: charge / grown("charge") }),
@@ -131,7 +156,7 @@ function upgradedFire(fire: TGunFire, ranks: Readonly<Record<TUpgradeId, number>
 export function newGun(id: TGunId): TOwnedGun {
   const stats = gunStats(id, []);
 
-  return { id, upgrades: [], ammo: createAmmo(stats.magazine, stats.reserve, stats.maxReserve, stats.reloadTime) };
+  return { id, upgrades: [], mods: [], ammo: createAmmo(stats.magazine, stats.reserve, stats.maxReserve, stats.reloadTime) };
 }
 
 /**
@@ -258,7 +283,7 @@ export function refillGun(loadout: TLoadout, id: TGunId): TLoadout {
       return gun;
     }
 
-    const stats = gunStats(gun.id, gun.upgrades);
+    const stats = statsOf(gun);
 
     return { ...gun, ammo: { ...gun.ammo, magazine: stats.magazine, reserve: stats.maxReserve, reloading: 0 } };
   }) as TNonEmptyArray<TOwnedGun>;
@@ -267,13 +292,60 @@ export function refillGun(loadout: TLoadout, id: TGunId): TLoadout {
 }
 
 /**
- * Gets a gun's level: how many upgrades it has taken. It has no top.
+ * Puts a round back in a carried gun's magazine, up to its size, such as for a kill with a mod.
+ *
+ * @param loadout The loadout
+ * @param id The gun
+ * @returns The new loadout
+ */
+export function refundRound(loadout: TLoadout, id: TGunId): TLoadout {
+  const guns = loadout.guns.map(gun => (gun.id === id ? { ...gun, ammo: { ...gun.ammo, magazine: Math.min(gun.ammo.magazineSize, gun.ammo.magazine + 1) } } : gun)) as TNonEmptyArray<TOwnedGun>;
+
+  return { ...loadout, guns };
+}
+
+/**
+ * Gets a gun's level: how many upgrades and mods it has taken. It has no top.
  *
  * @param gun The gun
  * @returns The level
  */
 export function levelOf(gun: TOwnedGun): number {
-  return gun.upgrades.length;
+  return gun.upgrades.length + gun.mods.length;
+}
+
+/**
+ * The first tier whose levels each earn a mod: silver, then every tier after.
+ */
+const MOD_TIER = 2;
+
+/**
+ * Counts the mods a gun has earned by a level: one for each tier from silver it has reached.
+ *
+ * @param level The gun's level
+ * @returns How many mods
+ */
+export function modsEarned(level: number): number {
+  return TIERS.slice(MOD_TIER).filter(tier => level >= tier.from).length;
+}
+
+/**
+ * Rolls what the bench offers for a gun's next level: mods it hasn't taken, when that level earns
+ * one it doesn't have yet, such as on reaching a new tier; otherwise, or once it has every mod that
+ * fits, stat upgrades.
+ *
+ * @param gun The gun
+ * @param random The random generator
+ * @returns Up to {@link UPGRADE_CHOICES} distinct picks
+ */
+export function rollBench(gun: TOwnedGun, random: TRandom): TBenchPick[] {
+  const open = modsFor(GUNS[gun.id]).filter(mod => !gun.mods.includes(mod));
+
+  if (modsEarned(levelOf(gun) + 1) > gun.mods.length && open.length > 0) {
+    return pickDistinct(open, UPGRADE_CHOICES, random).map(id => ({ kind: "mod", id }));
+  }
+
+  return rollUpgrades(gun, random).map(id => ({ kind: "upgrade", id }));
 }
 
 /**
@@ -316,7 +388,7 @@ export interface TStatChange {
  * The stat each upgrade changes, and how it's written.
  */
 const UPGRADE_STATS: Readonly<Record<TUpgradeId, { readonly label: string; readonly show: (stats: TGunStats) => string }>> = {
-  damage: { label: "Damage", show: stats => (stats.fire.blast?.damage ?? stats.damage).toFixed(2) },
+  damage: { label: "Damage", show: stats => hitDamage(stats).toFixed(2) },
   fireRate: { label: "Fire rate", show: stats => `${(1 / stats.fireInterval).toFixed(1)}/s` },
   magazine: { label: "Magazine", show: stats => String(stats.magazine) },
   reload: { label: "Reload", show: stats => `${stats.reloadTime.toFixed(2)} s` },
@@ -332,6 +404,16 @@ const UPGRADE_STATS: Readonly<Record<TUpgradeId, { readonly label: string; reado
 };
 
 /**
+ * Gets the damage a gun's shot deals where it lands: a shell's burst, or a bullet's hit.
+ *
+ * @param stats The gun's stats
+ * @returns The damage
+ */
+export function hitDamage(stats: TGunStats): number {
+  return stats.fire.kind === "shell" && stats.fire.blast ? stats.fire.blast.damage : stats.damage;
+}
+
+/**
  * Shows what an upgrade would change on a gun: its stat now, and once the upgrade is taken.
  *
  * @param gun The gun
@@ -341,7 +423,7 @@ const UPGRADE_STATS: Readonly<Record<TUpgradeId, { readonly label: string; reado
 export function previewUpgrade(gun: TOwnedGun, upgrade: TUpgradeId): TStatChange {
   const { label, show } = UPGRADE_STATS[upgrade];
 
-  return { label, before: show(gunStats(gun.id, gun.upgrades)), after: show(gunStats(gun.id, [...gun.upgrades, upgrade])) };
+  return { label, before: show(statsOf(gun)), after: show(gunStats(gun.id, [...gun.upgrades, upgrade], gun.mods)) };
 }
 
 /**
@@ -353,14 +435,35 @@ export function previewUpgrade(gun: TOwnedGun, upgrade: TUpgradeId): TStatChange
  * @returns The new loadout
  */
 export function upgradeActiveGun(loadout: TLoadout, upgrade: TUpgradeId): TLoadout {
-  return updateActiveGun(loadout, (gun) => {
-    const upgrades = [...gun.upgrades, upgrade];
-    const stats = gunStats(gun.id, upgrades);
+  return improveActiveGun(loadout, gun => ({ ...gun, upgrades: [...gun.upgrades, upgrade] }));
+}
+
+/**
+ * Fits a mod to the gun in hand.
+ *
+ * @param loadout The loadout
+ * @param mod The mod
+ * @returns The new loadout
+ */
+export function modActiveGun(loadout: TLoadout, mod: TModId): TLoadout {
+  return improveActiveGun(loadout, gun => ({ ...gun, mods: [...gun.mods, mod] }));
+}
+
+/**
+ * Improves the gun in hand, its ammo following its new stats.
+ *
+ * @param loadout The loadout
+ * @param improve What changes on the gun
+ * @returns The new loadout
+ */
+function improveActiveGun(loadout: TLoadout, improve: (gun: TOwnedGun) => TOwnedGun): TLoadout {
+  return updateActiveGun(loadout, (before) => {
+    const gun = improve(before);
+    const stats = statsOf(gun);
     const grown = stats.magazine - gun.ammo.magazineSize;
 
     return {
       ...gun,
-      upgrades,
       ammo: {
         ...gun.ammo,
         magazineSize: stats.magazine,

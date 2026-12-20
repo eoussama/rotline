@@ -32,3 +32,11 @@ describe("burning", () => {
     expect(stepBurn(UNBURNT, 0.5)).toEqual({ burn: UNBURNT, damage: 0 });
   });
 });
+
+describe("wildfire", () => {
+  it("keeps spreading once any flames that spread have caught", () => {
+    expect(ignite(UNBURNT, 2, 1, true).spreads).toBe(true);
+    expect(ignite(ignite(UNBURNT, 2, 1, true), 1, 1).spreads).toBe(true);
+    expect(ignite(UNBURNT, 2, 1).spreads).toBeUndefined();
+  });
+});

@@ -1,5 +1,7 @@
 import type { Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
+import type { Zombie } from "../actors/characters/zombie";
+import type { TBlast, TGunId } from "../content/weapons";
 import type { TVec } from "../core/vec";
 import type { Carrying } from "./carrying";
 import type { Horde } from "./horde";
@@ -9,7 +11,8 @@ import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
 import { hitsWall } from "../core/collision";
-import { bounceDirection, traceBeam, traceShot } from "../core/shot";
+import { bounceDirection, chainTargets, traceBeam, traceShot } from "../core/shot";
+import { rotate } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -20,6 +23,12 @@ import { ActorPool } from "./actor-pool";
  * a zombie between frames.
  */
 const MAX_STEP = 6;
+
+/**
+ * What a splinter keeps of the shot it split from: a share of its damage and of its flight, and
+ * how far either side of its path the two fly.
+ */
+const SPLINTER = { damage: 0.7, life: 0.5, angle: 0.35 } as const;
 
 /**
  * The breakable things bullets strike: props lying about and those the player set down.
@@ -36,6 +45,14 @@ export interface TBulletListeners {
   readonly struck: (killed: boolean) => void;
   /** A bullet stopped, for any reason: where it was fired from and where it ended */
   readonly ended: (origin: TVec, end: TVec) => void;
+  /** A shot that bursts went off: where, and its blast */
+  readonly burst: (at: TVec, blast: TBlast) => void;
+  /** A hit arced on to another zombie: from where, to where */
+  readonly arc: (from: TVec, to: TVec) => void;
+  /** A shot slowed a zombie with cold, at its body */
+  readonly chilled: (at: TVec) => void;
+  /** A kill gave a round back to the gun that fired it */
+  readonly refund: (gun: TGunId) => void;
 }
 
 /**
@@ -68,8 +85,9 @@ export class Bullets {
    * @param position Where it starts
    * @param direction Its unit direction
    * @param shot What it carries
+   * @param skip Zombies it passes without striking
    */
-  fire(position: TVec, direction: TVec, shot: TShot): void {
+  fire(position: TVec, direction: TVec, shot: TShot, skip: Iterable<unknown> = []): void {
     const { tileSize } = this.#level.data.grid;
     // A shooter standing behind a tall prop shoots past it, from the muzzle or from the feet below,
     // and one standing right at breakable things, such as a wall of them, shoots over them.
@@ -77,7 +95,7 @@ export class Bullets {
     const behind = [...this.#coversAt(position), ...this.#coversAt(feet)];
     const over = [position, feet].flatMap(point => this.#things().near(point, SETTINGS.carry.shootOver));
 
-    this.#bullets.acquire().launch(position, direction, shot, behind, over);
+    this.#bullets.acquire().launch(position, direction, shot, behind, over, skip);
   }
 
   /**
@@ -95,7 +113,7 @@ export class Bullets {
     const { end, hits } = traceBeam(from, direction, reach, MAX_STEP, position => horde.bodiesAt(position), position => hitsWall(grid, position));
 
     for (const zombie of hits) {
-      this.#on.struck(horde.hit(zombie, shot.damage, direction, shot.knockback));
+      this.#strike(zombie, shot, direction, horde);
     }
 
     this.#on.ended(from, end);
@@ -182,6 +200,7 @@ export class Bullets {
 
     if (thing) {
       things.hit(thing, bullet.damage);
+      this.#burst(result.position, bullet.shot);
 
       return false;
     }
@@ -206,6 +225,7 @@ export class Bullets {
     if (result.blocked) {
       // Where it struck: the first point along its path inside what stopped it.
       this.#on.wall(result.position, bullet.direction);
+      this.#burst(result.position, bullet.shot);
 
       return false;
     }
@@ -214,13 +234,90 @@ export class Bullets {
       return true;
     }
 
-    if (bullet.burn) {
-      horde.ignite(result.hit, bullet.burn);
+    const struck = result.hit;
+    const killed = this.#strike(struck, { ...bullet.shot, damage: bullet.damage, burn: bullet.burn }, bullet.direction, horde);
+
+    bullet.hits.add(struck);
+
+    // A shot that kills splits in two, flying on either side of its path from the body.
+    if (killed && bullet.shot.split > 0) {
+      this.#splinter(bullet, result.position, struck);
     }
 
-    this.#on.struck(horde.hit(result.hit, bullet.damage, bullet.direction, bullet.knockback));
-    bullet.hits.add(result.hit);
-
     return bullet.pierce-- > 0;
+  }
+
+  /**
+   * Lands a shot on a zombie: sets it burning or chilled, hits it, arcs on to zombies nearby and
+   * bursts. A kill can give a round back to the gun.
+   *
+   * @param zombie The zombie
+   * @param shot What the shot carries
+   * @param direction The way it flew
+   * @param horde The horde
+   * @returns Whether it killed the zombie
+   */
+  #strike(zombie: Zombie, shot: TShot, direction: TVec, horde: Horde): boolean {
+    const body = { x: zombie.bodyCenter.x, y: zombie.bodyCenter.y };
+    const feet = { x: zombie.pos.x, y: zombie.pos.y };
+
+    if (shot.burn) {
+      horde.ignite(zombie, shot.burn);
+    }
+
+    if (shot.chill) {
+      horde.chill(zombie, shot.chill);
+      this.#on.chilled(body);
+    }
+
+    const killed = horde.hit(zombie, shot.damage, direction, shot.knockback);
+
+    this.#on.struck(killed);
+
+    if (shot.chain) {
+      const { count, reach, share } = shot.chain;
+      const near = horde.bodiesWithin(body, reach).filter(found => found !== zombie);
+
+      for (const next of chainTargets(body, near, count, reach)) {
+        this.#on.arc(body, next.bodyCenter);
+        this.#on.struck(horde.hit(next, shot.damage * share, null));
+      }
+    }
+
+    this.#burst(feet, shot);
+
+    if (killed && shot.refund) {
+      this.#on.refund(shot.gun);
+    }
+
+    return killed;
+  }
+
+  /**
+   * Sets off a shot's burst where it struck, if it bursts.
+   *
+   * @param at Where
+   * @param shot What the shot carries
+   */
+  #burst(at: TVec, shot: TShot): void {
+    if (shot.blast) {
+      this.#on.burst({ x: at.x, y: at.y }, shot.blast);
+    }
+  }
+
+  /**
+   * Splits a bullet that killed into two splinters, flying on either side of its path, weaker and
+   * shorter-lived, which split no further.
+   *
+   * @param bullet The bullet
+   * @param at Where it killed
+   * @param body The zombie it killed, which the splinters pass by
+   */
+  #splinter(bullet: Bullet, at: TVec, body: Zombie): void {
+    const shot = { ...bullet.shot, damage: bullet.damage * SPLINTER.damage, life: bullet.shot.life * SPLINTER.life, pierce: 0, split: 0 };
+
+    for (const side of [-1, 1]) {
+      this.fire(at, rotate(bullet.direction, side * SPLINTER.angle), shot, [body]);
+    }
   }
 }

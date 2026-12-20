@@ -147,6 +147,20 @@ export function scale(a: TVec, factor: number): TVec {
 }
 
 /**
+ * Turns a vector about its origin.
+ *
+ * @param a The vector
+ * @param angle How far, in radians: positive turns from x toward y
+ * @returns The turned vector
+ */
+export function rotate(a: TVec, angle: number): TVec {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+
+  return { x: a.x * cos - a.y * sin, y: a.x * sin + a.y * cos };
+}
+
+/**
  * Gets the length of a vector.
  *
  * @param a The vector

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseMap } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
-import { aimFrom, bounceDirection, kickRecoil, settleRecoil, shellFlight, shellHeight, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
+import { aimFrom, bounceDirection, chainTargets, kickRecoil, settleRecoil, shellFlight, shellHeight, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
 import { distance } from "../src/core/vec";
 
 
@@ -233,5 +233,21 @@ describe("lobbed shells", () => {
     expect(shellHeight(0, 30)).toBe(0);
     expect(shellHeight(0.5, 30)).toBe(30);
     expect(shellHeight(1, 30)).toBe(0);
+  });
+});
+
+describe("chainTargets", () => {
+  const at = (x: number, y: number): { bodyCenter: { x: number; y: number } } => ({ bodyCenter: { x, y } });
+
+  it("arcs to the nearest within reach, nearest first", () => {
+    const near = at(10, 0);
+    const nearer = at(0, 5);
+    const far = at(200, 0);
+
+    expect(chainTargets({ x: 0, y: 0 }, [near, far, nearer], 2, 50)).toEqual([nearer, near]);
+  });
+
+  it("arcs to fewer when fewer are in reach", () => {
+    expect(chainTargets({ x: 0, y: 0 }, [at(60, 0), at(5, 0)], 3, 50)).toHaveLength(1);
   });
 });

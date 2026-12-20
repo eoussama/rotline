@@ -717,6 +717,7 @@
 /* Under the title: the level the gun reaches, and its tier, in that tier's color. */
 .picker__level {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: baseline;
   gap: 12px;
@@ -776,6 +777,31 @@
   font-size: 13px;
   font-weight: 500;
   opacity: 0.9;
+}
+
+/* A mod changes how the gun plays: its card glows in the tier's color, with a badge for a rank. */
+.picker__choice--mod {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--tier) 45%, transparent);
+}
+
+.picker__badge {
+  justify-self: start;
+  padding: 1px 8px;
+  border-radius: 3px;
+  background: var(--tier);
+  color: #14100c;
+  font: 12px/1.4 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The mods the gun has already, under its level. */
+.picker__mods {
+  flex-basis: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  opacity: 0.85;
 }
 
 /* Its rank once picked: pips out of its top rank, or the rank's number when it has none. */

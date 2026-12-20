@@ -3,10 +3,11 @@ import type { Engine, Vector } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TBlast, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
+import type { TBlast, TGunId, TMeleeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
+import type { TBenchPick } from "../core/loadout";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
 import type { TRoundState } from "../core/rounds";
@@ -14,6 +15,7 @@ import type { TScore } from "../core/scoring";
 import type { TSeed } from "../core/seed";
 import type { TStation } from "../core/stations";
 import type { TVec } from "../core/vec";
+import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBarricadeInReach } from "../systems/barricades";
 import type { TCarryInReach } from "../systems/carrying";
@@ -30,6 +32,7 @@ import { Player } from "../actors/characters/player";
 import { tierGlow } from "../art/tiers";
 import { createSurvivorSkin } from "../art/wardrobe";
 import { EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
+import { MODS } from "../content/mods";
 import { PERK_EFFECTS, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { tierAt, tierColor, tierFor } from "../content/tiers";
@@ -43,7 +46,7 @@ import { createLevel } from "../core/fragment";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { levelOf, previewUpgrade, ranksOf, refillAll, spendExplosive, takeGun } from "../core/loadout";
+import { levelOf, modActiveGun, previewUpgrade, ranksOf, refillAll, spendExplosive, takeGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
 import { perkLoadout } from "../core/perks";
@@ -105,6 +108,17 @@ const PORTRAIT_TOUCH = "(orientation: portrait) and (pointer: coarse)";
  * Seconds a new round's banner stays up.
  */
 const ROUND_BANNER_SECONDS = 2.5;
+
+/**
+ * How much of a full blast's shove a small burst gives, such as an explosive tip's.
+ */
+const POP_PUSH = 0.35;
+
+/**
+ * A cluster shell's bomblets: the share of its burst each has, how far they're scattered, how long
+ * they fly and how high they arc.
+ */
+const BOMBLET = { share: 0.55, reach: 35, seconds: 0.45, peak: 18 } as const;
 
 /**
  * Seconds the controls hint shows at the start of a run.
@@ -177,8 +191,8 @@ interface TRun {
   roundStartedAt: number;
   /** The score, which is also what everything is bought with */
   score: TScore;
-  /** The upgrades the bench rolled, while picking one */
-  choices: TUpgradeId[];
+  /** What the bench rolled, while picking one */
+  choices: TBenchPick[];
   /** The choice a gamepad or the arrow keys would pick */
   highlighted: number;
   /** Seconds spent nailing the next board onto a window */
@@ -335,6 +349,10 @@ export class GameScene extends Scene {
       wall: (position, direction) => this.#onBulletWall(position, direction),
       struck: killed => this.#crosshair.hit(killed),
       ended: (origin, end) => this.#feedback.trail(origin, end),
+      burst: (at, blast) => this.#explode(at, blast, "pop"),
+      arc: (from, to) => this.#feedback.arc(from, to),
+      chilled: at => this.#feedback.chilled(at),
+      refund: gun => this.#arsenal.refund(gun),
     }, () => this.#world.carrying);
     this.#explosives = new Explosives(this, this.#level, {
       burst: (at, blast) => this.#explode(at, blast),
@@ -993,21 +1011,51 @@ export class GameScene extends Scene {
 
   /**
    * Sets off a blast: it hurts the player, throws back and hurts every zombie in reach, less the
-   * farther they stand, and sets off the barrels, grenades and sensor bombs it reaches.
+   * farther they stand, sets them burning or scatters bomblets if it does, and sets off the
+   * barrels, grenades and sensor bombs it reaches.
    *
    * @param center Where it blows up
    * @param blast How far it reaches and how hard it hits
+   * @param look How it looks: a barrel's fireball, or a small pop, such as an explosive tip's
    */
-  #explode(center: TVec, blast: TBlast): void {
-    const { radius, damage, playerDamage } = blast;
+  #explode(center: TVec, blast: TBlast, look: TExplosion = "barrel"): void {
+    const { radius, damage, playerDamage, burn } = blast;
 
-    this.#feedback.explode("barrel", center, radius);
+    this.#feedback.explode(look, center, radius);
     this.#blastAround(center, radius, playerDamage);
+    // A small burst shoves less, so a fast gun's bursts don't fling the crowd about.
+    this.#shockwave(center, radius, damage, SETTINGS.knockback.blast * (look === "pop" ? POP_PUSH : 1));
 
-    this.#shockwave(center, radius, damage, SETTINGS.knockback.blast);
+    if (burn) {
+      for (const zombie of this.#horde.bodiesWithin(center, radius)) {
+        this.#horde.ignite(zombie, burn);
+      }
+    }
+
+    this.#cluster(center, blast);
     // Explosives in reach go up with it.
     this.#setOffBarrels(center, radius);
     this.#explosives.setOff(center, radius);
+  }
+
+  /**
+   * Scatters a cluster shell's bomblets around its burst, each lobbed a short way to go off as a
+   * smaller burst of its own.
+   *
+   * @param center Where the shell burst
+   * @param blast Its burst
+   */
+  #cluster(center: TVec, blast: TBlast): void {
+    const { cluster = 0, radius, damage, playerDamage, burn } = blast;
+    const bomblet: TBlast = { radius: radius * BOMBLET.share, damage: damage * BOMBLET.share, playerDamage: playerDamage * BOMBLET.share, ...(burn && { burn }) };
+
+    for (let index = 0; index < cluster; index++) {
+      const angle = (index / cluster) * Math.PI * 2 + this.#random() * 0.6;
+      const reach = BOMBLET.reach * (1 + this.#random());
+      const to = { x: center.x + Math.cos(angle) * reach, y: center.y + Math.sin(angle) * reach };
+
+      this.#explosives.lob("shell", center, to, BOMBLET.seconds * (1 + this.#random() * 0.4), BOMBLET.peak, bomblet);
+    }
   }
 
   /**
@@ -1028,12 +1076,16 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Arms the player for a fresh run: the testing switches can put a gun in their hand and perks on
-   * them from the start.
+   * Arms the player for a fresh run: the testing switches can put a gun in their hand, mods on it
+   * and perks on them from the start.
    */
   #arm(): void {
     if (DEBUG.gun) {
       this.#arsenal.loadout = takeGun(this.#arsenal.loadout, DEBUG.gun);
+    }
+
+    for (const mod of DEBUG.mods) {
+      this.#arsenal.loadout = modActiveGun(this.#arsenal.loadout, mod);
     }
 
     for (const perk of DEBUG.perks) {
@@ -1152,7 +1204,7 @@ export class GameScene extends Scene {
     this.#paid();
 
     if (used.pick) {
-      this.#run.choices = this.#arsenal.rollUpgrades();
+      this.#run.choices = this.#arsenal.rollBench();
       this.#run.highlighted = 0;
       this.#setPhase(engine, "picking");
     }
@@ -1168,31 +1220,33 @@ export class GameScene extends Scene {
    */
   #pickUpgrade(engine: Engine, picked: TNullable<number>, navigate: number): void {
     const { choices } = this.#run;
-    const upgrade = isDefined(picked) ? choices[picked] : undefined;
+    const pick = isDefined(picked) ? choices[picked] : undefined;
 
     this.#run.highlighted = (this.#run.highlighted + navigate + choices.length) % choices.length;
 
-    if (isDefined(upgrade)) {
+    if (isDefined(pick)) {
       const was = levelOf(this.#arsenal.gun);
 
-      this.#arsenal.upgrade(upgrade);
+      this.#arsenal.improve(pick);
       this.#run.choices = [];
       this.#setPhase(engine, "playing");
-      this.#celebrate(was, levelOf(this.#arsenal.gun));
+      this.#celebrate(was, levelOf(this.#arsenal.gun), pick);
     }
   }
 
   /**
    * Celebrates the gun in hand leveling up: a chime and a ring of its tier's color, with the new
-   * level called out, or the new tier when it reaches one.
+   * level called out, the new tier when it reaches one, or the mod it took.
    *
    * @param was The gun's level before
    * @param level Its level now
+   * @param pick What was picked
    */
-  #celebrate(was: number, level: number): void {
-    const call = tierAt(level) > tierAt(was) ? `${tierFor(level).name} ${GUNS[this.#arsenal.gun.id].name}` : `Lv ${level}`;
+  #celebrate(was: number, level: number, pick: TBenchPick): void {
+    const tierUp = tierAt(level) > tierAt(was);
+    const call = pick.kind === "mod" ? MODS[pick.id].name : tierUp ? `${tierFor(level).name} ${GUNS[this.#arsenal.gun.id].name}` : `Lv ${level}`;
 
-    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level), call, tierAt(level) > tierAt(was));
+    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level), call, tierUp || pick.kind === "mod");
   }
 
   /**
@@ -1427,7 +1481,10 @@ export class GameScene extends Scene {
       gun: GUNS[gun.id].name,
       level,
       tier: { name: tier.name, color: tierColor(tier), up: tierAt(level) > tierAt(level - 1) },
-      choices: this.#run.choices.map(choice => ({ ...UPGRADES[choice], rank: ranks[choice] + 1, stat: previewUpgrade(gun, choice) })),
+      choices: this.#run.choices.map(choice => (choice.kind === "mod"
+        ? { kind: "mod" as const, name: MODS[choice.id].name, description: MODS[choice.id].description }
+        : { kind: "upgrade" as const, ...UPGRADES[choice.id], rank: ranks[choice.id] + 1, stat: previewUpgrade(gun, choice.id) })),
+      mods: gun.mods.map(mod => MODS[mod].name),
       highlighted: this.#run.highlighted,
     };
   }

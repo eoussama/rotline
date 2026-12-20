@@ -1,7 +1,9 @@
 import type { TNullable } from "@eoussama/core";
+import type { TModId } from "./content/mods";
 import type { TPerkId } from "./content/perks";
 import type { TGunId } from "./content/weapons";
 
+import { MODS } from "./content/mods";
 import { PERKS } from "./content/perks";
 import { GUNS } from "./content/weapons";
 import { SETTINGS } from "./settings";
@@ -10,8 +12,8 @@ import { SETTINGS } from "./settings";
 
 /**
  * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`,
- * the town's seed, such as `?seed=rot`, a gun to start with, such as `?gun=launcher`, and perks to
- * start with, such as `?perks=kickback,secondWind`.
+ * the town's seed, such as `?seed=rot`, a gun to start with, such as `?gun=launcher`, mods on it,
+ * such as `?mods=explosive,chain`, and perks to start with, such as `?perks=kickback,secondWind`.
  */
 export interface TDebugSwitches {
   /**
@@ -28,8 +30,23 @@ export interface TDebugSwitches {
   readonly seed: TNullable<string>;
   /** A gun every run starts with in hand, such as `?gun=railGun`, or `null` for the pistol alone */
   readonly gun: TNullable<TGunId>;
+  /** Mods on the gun every run starts with in hand, such as `?mods=explosive,chain` */
+  readonly mods: readonly TModId[];
   /** Perks every run starts with, such as `?perks=kickback,secondWind` */
   readonly perks: readonly TPerkId[];
+}
+
+/**
+ * Reads a list of ids from a switch, such as `kickback,secondWind`, leaving out any unknown.
+ *
+ * @param value The switch's value, if it's there
+ * @param known Every id it can name
+ * @returns The ids it names, in their own order
+ */
+function listed<T extends string>(value: TNullable<string>, known: readonly T[]): T[] {
+  const named = value?.split(",") ?? [];
+
+  return known.filter(id => named.includes(id));
 }
 
 /**
@@ -49,7 +66,8 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     round: Math.max(1, Number.parseInt(params.get("round") ?? "", 10) || 1),
     seed: params.get("seed")?.trim() || null,
     gun: Object.keys(GUNS).find(id => id === params.get("gun")) as TGunId | undefined ?? null,
-    perks: (Object.keys(PERKS) as TPerkId[]).filter(id => params.get("perks")?.split(",").includes(id)),
+    mods: listed(params.get("mods"), Object.keys(MODS) as TModId[]),
+    perks: listed(params.get("perks"), Object.keys(PERKS) as TPerkId[]),
   };
 }
 

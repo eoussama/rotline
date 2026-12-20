@@ -9,7 +9,7 @@ import { isDefined } from "@eoussama/core";
 
 import { GUNS, MELEE, upgradePrice } from "../content/weapons";
 import { isSolid, tileCenter } from "./grid";
-import { activeGun, gunStats, levelOf, owns, refillGun, takeGun } from "./loadout";
+import { activeGun, levelOf, owns, refillGun, statsOf, takeGun } from "./loadout";
 
 
 
@@ -100,7 +100,7 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
       }
 
       const carried = loadout.guns.find(owned => owned.id === station.gun);
-      const full = carried && carried.ammo.reserve >= gunStats(carried.id, carried.upgrades).maxReserve && carried.ammo.magazine === carried.ammo.magazineSize;
+      const full = carried && carried.ammo.reserve >= statsOf(carried).maxReserve && carried.ammo.magazine === carried.ammo.magazineSize;
 
       return offer({ action: "refill", label: `Refill ${gun.name} ammo`, price: gun.ammoPrice, scoreGate: gun.scoreGate }, score, full ? "full" : null);
     }

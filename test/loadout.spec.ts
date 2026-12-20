@@ -1,13 +1,14 @@
-import type { TUpgradeId } from "../src/content/weapons";
+import type { TGunId, TUpgradeId } from "../src/content/weapons";
 import type { TOwnedGun } from "../src/core/loadout";
 
 import { isDefined } from "@eoussama/core";
 import { describe, expect, it } from "vitest";
 
 import { EXPLOSIVES } from "../src/content/explosives";
+import { modsFor } from "../src/content/mods";
 import { GUNS, upgradePrice, UPGRADES } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
-import { activeGun, collectAmmo, createLoadout, gunStats, isMaxed, levelOf, newGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, rollUpgrades, spendExplosive, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
+import { activeGun, collectAmmo, createLoadout, gunStats, hitDamage, isMaxed, levelOf, modActiveGun, modsEarned, newGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, refundRound, rollBench, rollUpgrades, spendExplosive, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { seededRandom } from "../src/core/random";
 
 
@@ -223,5 +224,78 @@ describe("explosives", () => {
   it("stocks up to the most carried, and tops both up on a full refill", () => {
     expect(stockExplosive(createLoadout(), "mine", 99).explosives.mine).toBe(EXPLOSIVES.mine.most);
     expect(refillAll(createLoadout()).explosives).toEqual({ grenade: EXPLOSIVES.grenade.most, mine: EXPLOSIVES.mine.most });
+  });
+});
+
+describe("mods", () => {
+  const leveled = (id: TGunId, upgrades: number): TOwnedGun => ({ ...newGun(id), upgrades: Array.from({ length: upgrades }, () => "damage" as const) });
+
+  it("fit each gun by its kind of shot, and every one that fits changes it", () => {
+    for (const id of Object.keys(GUNS) as TGunId[]) {
+      const pool = modsFor(GUNS[id]);
+
+      expect(pool.length).toBeGreaterThan(0);
+
+      for (const mod of pool) {
+        expect(gunStats(id, [], [mod])).not.toEqual(gunStats(id, []));
+      }
+    }
+  });
+
+  it("leave out a heavy last round for guns with too few rounds to save one", () => {
+    expect(modsFor(GUNS.crossbow)).not.toContain("hammer");
+    expect(modsFor(GUNS.pistol)).toContain("hammer");
+  });
+
+  it("grow with upgrades, since they change the base", () => {
+    const burning = (upgrades: readonly TUpgradeId[]): number => gunStats("pistol", upgrades, ["incendiary"]).fire.burn?.perSecond ?? 0;
+
+    expect(burning(["damage"])).toBeCloseTo(burning([]) * 1.2);
+  });
+
+  it("count as levels", () => {
+    expect(levelOf({ ...newGun("pistol"), mods: ["ricochet"] })).toBe(1);
+  });
+
+  it("are earned at silver and every tier after", () => {
+    expect([0, 4, 5, 9, 10, 15, 25, 40, 100].map(modsEarned)).toEqual([0, 0, 1, 1, 2, 3, 4, 5, 5]);
+  });
+
+  it("are offered when the next level earns one the gun lacks, then stat upgrades again", () => {
+    const silver = leveled("pistol", 4);
+
+    expect(rollBench(silver, seededRandom(1)).every(pick => pick.kind === "mod")).toBe(true);
+    expect(rollBench({ ...silver, mods: ["ricochet"] }, seededRandom(1)).every(pick => pick.kind === "upgrade")).toBe(true);
+  });
+
+  it("are still owed to a gun that leveled past a tier without one", () => {
+    expect(rollBench(leveled("rifle", 7), seededRandom(2)).every(pick => pick.kind === "mod")).toBe(true);
+  });
+
+  it("fall back to stat upgrades once every mod that fits is taken, so the bench always has a pick", () => {
+    const pool = modsFor(GUNS.flamethrower);
+    const picks = rollBench({ ...leveled("flamethrower", 39 - pool.length), mods: pool }, seededRandom(3));
+
+    expect(picks.length).toBeGreaterThan(0);
+    expect(picks.every(pick => pick.kind === "upgrade")).toBe(true);
+  });
+
+  it("fit the gun in hand, its ammo following", () => {
+    const modded = modActiveGun(createLoadout(), "ricochet");
+
+    expect(activeGun(modded).mods).toEqual(["ricochet"]);
+    expect(gunStats("pistol", [], activeGun(modded).mods).fire.bounces).toBe(2);
+  });
+
+  it("give a round back for a kill, never past the magazine", () => {
+    const loadout = updateActiveGun(createLoadout(), gun => ({ ...gun, ammo: { ...gun.ammo, magazine: 3 } }));
+
+    expect(activeGun(refundRound(loadout, "pistol")).ammo.magazine).toBe(4);
+    expect(activeGun(refundRound(createLoadout(), "pistol")).ammo.magazine).toBe(GUNS.pistol.magazine);
+  });
+
+  it("show a bullet's damage where it hits, even with explosive tips, and a shell's where it bursts", () => {
+    expect(hitDamage(gunStats("pistol", [], ["explosive"]))).toBe(GUNS.pistol.damage);
+    expect(hitDamage(gunStats("launcher", []))).toBe(GUNS.launcher.fire.blast?.damage);
   });
 });

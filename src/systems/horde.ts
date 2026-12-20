@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
+import type { TChill } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TBurn } from "../core/burn";
 import type { TFlowField } from "../core/flow-field";
@@ -110,6 +111,11 @@ export interface THordeListeners {
  * enough not to flood the screen with numbers.
  */
 const BURN_TICK = 0.25;
+
+/**
+ * How far a zombie burning with wildfire passes its flames as it falls.
+ */
+const WILDFIRE_REACH = 60;
 
 /**
  * Spawns zombies of every kind at the level's active spawns, walks them to the player along a
@@ -262,7 +268,19 @@ export class Horde {
    * @param burn How long and how hard the new flames burn
    */
   ignite(zombie: Zombie, burn: TBurn): void {
-    zombie.burn = ignite(zombie.burn, burn.seconds, burn.perSecond);
+    zombie.burn = ignite(zombie.burn, burn.seconds, burn.perSecond, burn.spreads);
+  }
+
+  /**
+   * Chills a zombie, slowing it a while, or keeps an old chill going: the longer and the colder of
+   * the two hold.
+   *
+   * @param zombie The zombie
+   * @param chill How long and how much it slows
+   */
+  chill(zombie: Zombie, chill: TChill): void {
+    zombie.slow = zombie.chill > 0 ? Math.min(zombie.slow, chill.slow) : chill.slow;
+    zombie.chill = Math.max(zombie.chill, chill.seconds);
   }
 
   /**
@@ -375,6 +393,13 @@ export class Horde {
       }
 
       return false;
+    }
+
+    // A zombie burning with wildfire passes its flames to those around it as it falls.
+    if (zombie.burn.seconds > 0 && zombie.burn.spreads) {
+      for (const near of this.bodiesWithin(zombie.bodyCenter, WILDFIRE_REACH)) {
+        this.ignite(near, zombie.burn);
+      }
     }
 
     this.#pool(zombie.kind).release(zombie);
@@ -557,6 +582,7 @@ export class Horde {
     for (const zombie of this.#zombies) {
       zombie.stepEmerging(seconds, SETTINGS.zombie.emergeSeconds);
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
+      zombie.chill = Math.max(0, zombie.chill - seconds);
       this.#fadeFlash(zombie, seconds);
       this.#shove(zombie, seconds);
 
@@ -810,8 +836,8 @@ export class Horde {
       pushY += (dy / gap) * overlap * SEPARATION;
     });
 
-    // A reeling zombie staggers forward slower.
-    const step = zombie.speed * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1);
+    // A reeling zombie staggers forward slower, and a chilled one drags its feet.
+    const step = zombie.speed * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1);
     const moved = {
       x: position.x + heading.x * step + pushX,
       y: position.y + heading.y * step + pushY,

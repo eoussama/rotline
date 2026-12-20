@@ -4,6 +4,8 @@
 export interface TBurn {
   readonly seconds: number;
   readonly perSecond: number;
+  /** Whether a zombie that burns to death sets those around it alight */
+  readonly spreads?: boolean;
 }
 
 /**
@@ -18,10 +20,13 @@ export const UNBURNT: TBurn = { seconds: 0, perSecond: 0 };
  * @param burn How it burns now
  * @param seconds How long the new flames burn
  * @param perSecond How much they take each second
+ * @param spreads Whether the new flames spread from a zombie they burn to death
  * @returns How it burns
  */
-export function ignite(burn: TBurn, seconds: number, perSecond: number): TBurn {
-  return { seconds: Math.max(burn.seconds, seconds), perSecond: Math.max(burn.perSecond, perSecond) };
+export function ignite(burn: TBurn, seconds: number, perSecond: number, spreads = false): TBurn {
+  const spreading = burn.spreads === true || spreads;
+
+  return { seconds: Math.max(burn.seconds, seconds), perSecond: Math.max(burn.perSecond, perSecond), ...(spreading && { spreads: true }) };
 }
 
 /**

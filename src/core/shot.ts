@@ -5,7 +5,7 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { hitsWall } from "./collision";
-import { dot, length, normalize, sub } from "./vec";
+import { distance, dot, length, normalize, sub } from "./vec";
 
 
 
@@ -298,4 +298,22 @@ export function shellHeight(progress: number, peak: number): number {
   const clamped = Math.min(1, Math.max(0, progress));
 
   return 4 * peak * clamped * (1 - clamped);
+}
+
+/**
+ * Picks the zombies a hit arcs on to: the nearest within reach of where it struck, nearest first.
+ *
+ * @param from Where the hit struck
+ * @param candidates What it could arc to, each with where its body is
+ * @param count The most it arcs to
+ * @param reach How far it jumps
+ * @returns The picked candidates
+ */
+export function chainTargets<T extends { readonly bodyCenter: TVec }>(from: TVec, candidates: readonly T[], count: number, reach: number): T[] {
+  return candidates
+    .map(candidate => ({ candidate, gap: distance(candidate.bodyCenter, from) }))
+    .filter(({ gap }) => gap <= reach)
+    .sort((a, b) => a.gap - b.gap)
+    .slice(0, count)
+    .map(({ candidate }) => candidate);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { boxesOverlap, boxMiddle, circleTouchesBox, clampLength, distance, inBox, moveBox, nearestTo, normalize } from "../src/core/vec";
+import { boxesOverlap, boxMiddle, circleTouchesBox, clampLength, distance, inBox, moveBox, nearestTo, normalize, rotate } from "../src/core/vec";
 
 
 
@@ -67,5 +67,18 @@ describe("box overlaps", () => {
   it("finds circles touching a box", () => {
     expect(circleTouchesBox({ x: 14, y: 5 }, 5, box)).toBe(true);
     expect(circleTouchesBox({ x: 16, y: 5 }, 5, box)).toBe(false);
+  });
+});
+
+describe("rotate", () => {
+  it("turns a vector from x toward y by an angle", () => {
+    const turned = rotate({ x: 1, y: 0 }, Math.PI / 2);
+
+    expect(turned.x).toBeCloseTo(0);
+    expect(turned.y).toBeCloseTo(1);
+  });
+
+  it("keeps its length", () => {
+    expect(Math.hypot(...Object.values(rotate({ x: 3, y: 4 }, 0.7)))).toBeCloseTo(5);
   });
 });

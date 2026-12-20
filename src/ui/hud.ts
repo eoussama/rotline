@@ -170,12 +170,20 @@ export interface TPicker {
   readonly choices: readonly TPickerChoice[];
   /** The choice a gamepad or the arrow keys would pick */
   readonly highlighted: number;
+  /** The names of the mods the gun has already */
+  readonly mods: readonly string[];
 }
 
 /**
- * An upgrade the picker offers.
+ * What the picker offers: a rank of a stat upgrade, or a mod, a rule the gun's shots follow.
  */
-export interface TPickerChoice {
+export type TPickerChoice = TPickerUpgrade | TPickerMod;
+
+/**
+ * A stat upgrade the picker offers.
+ */
+export interface TPickerUpgrade {
+  readonly kind: "upgrade";
   readonly name: string;
   readonly description: string;
   /** Its rank once picked */
@@ -187,13 +195,22 @@ export interface TPickerChoice {
 }
 
 /**
+ * A mod the picker offers.
+ */
+export interface TPickerMod {
+  readonly kind: "mod";
+  readonly name: string;
+  readonly description: string;
+}
+
+/**
  * Builds the rank an upgrade reaches: pips out of its top rank, or the rank's number when it has
  * no top.
  *
  * @param choice The upgrade offered
  * @returns The rank's element
  */
-function rankOf(choice: TPickerChoice): HTMLElement {
+function rankOf(choice: TPickerUpgrade): HTMLElement {
   const rank = element("span", "picker__rank");
 
   if (choice.cap === null) {
@@ -616,15 +633,19 @@ export class Hud {
     if (key !== this.#pickerKey) {
       this.#pickerKey = key;
       this.#pickerPanel.style.setProperty("--tier", picker.tier.color);
-      this.#pickerTitle.textContent = `Upgrade ${picker.gun}`;
+      this.#pickerTitle.textContent = picker.choices.every(choice => choice.kind === "mod") ? `Mod ${picker.gun}` : `Upgrade ${picker.gun}`;
       this.#pickerLevel.replaceChildren(
         chip("picker__levels", `Lv ${picker.level - 1} → ${picker.level}`),
         chip(picker.tier.up ? "picker__tier picker__tier--up" : "picker__tier", picker.tier.up ? `New tier: ${picker.tier.name}` : picker.tier.name),
+        ...(picker.mods.length > 0 ? [chip("picker__mods", picker.mods.join(" · "))] : []),
       );
       this.#pickerChoices.replaceChildren(...picker.choices.map((choice, index) => {
-        const card = button("picker__choice plate--steel", choice.name, () => this.#onPick(index));
+        // A mod changes how the gun plays, so its card says what it does rather than a stat.
+        const card = button(choice.kind === "mod" ? "picker__choice picker__choice--mod plate--steel" : "picker__choice plate--steel", choice.name, () => this.#onPick(index));
 
-        card.append(chip("picker__name", `${index + 1}. ${choice.name}`), rankOf(choice), statOf(choice.stat), chip("picker__text", choice.description));
+        card.append(chip("picker__name", `${index + 1}. ${choice.name}`), ...(choice.kind === "mod"
+          ? [chip("picker__badge", "Mod")]
+          : [rankOf(choice), statOf(choice.stat)]), chip("picker__text", choice.description));
 
         return card;
       }));

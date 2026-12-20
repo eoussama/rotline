@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TBlast, TChain, TChill, TGunId } from "../content/weapons";
 import type { TBurn } from "../core/burn";
 import type { TVec } from "../core/vec";
 
@@ -25,7 +26,40 @@ export interface TShot {
   readonly bounces: number;
   /** How long it sets a zombie burning, and how hard, if at all */
   readonly burn: TNullable<TBurn>;
+  /** The gun it was fired from, which a kill can give a round back to */
+  readonly gun: TGunId;
+  /** Its burst where it hits, if it bursts */
+  readonly blast: TNullable<TBlast>;
+  /** How many shots it splits into when it kills */
+  readonly split: number;
+  /** How its hits arc on to zombies nearby, if they do */
+  readonly chain: TNullable<TChain>;
+  /** How its hits slow zombies, if they do */
+  readonly chill: TNullable<TChill>;
+  /** Whether a kill puts a round back in its gun's magazine */
+  readonly refund: boolean;
 }
+
+/**
+ * A plain shot, which a bullet carries until it's first fired.
+ */
+const BLANK: TShot = {
+  damage: 0,
+  speed: 0,
+  life: 0,
+  pierce: 0,
+  knockback: 0,
+  color: Color.White,
+  kind: "bullet",
+  bounces: 0,
+  burn: null,
+  gun: "pistol",
+  blast: null,
+  split: 0,
+  chain: null,
+  chill: null,
+  refund: false,
+};
 
 /**
  * What flies from a gun's muzzle: a bullet, or a tongue of flame.
@@ -58,6 +92,8 @@ export class Bullet extends Actor {
   burn: TNullable<TBurn> = null;
   /** Seconds it flies in all, to tell how far through its flight it is */
   span = 1;
+  /** What it carries from its gun, for what its hits do beyond their damage */
+  shot: TShot = BLANK;
 
   /**
    * Creates a bullet.
@@ -74,8 +110,9 @@ export class Bullet extends Actor {
    * @param shot What it carries
    * @param behind The tall props it's fired from behind
    * @param over The breakable things it's fired from right beside
+   * @param skip Zombies it passes without striking, such as the one a splinter split from
    */
-  launch(position: TVec, direction: TVec, shot: TShot, behind: Iterable<number> = [], over: Iterable<unknown> = []): void {
+  launch(position: TVec, direction: TVec, shot: TShot, behind: Iterable<number> = [], over: Iterable<unknown> = [], skip: Iterable<unknown> = []): void {
     this.pos.setTo(position.x, position.y);
     this.direction = direction;
     this.damage = shot.damage;
@@ -88,9 +125,15 @@ export class Bullet extends Actor {
     this.burn = shot.burn;
     this.knockback = shot.knockback;
     this.streak = shot.color;
+    this.shot = shot;
     this.origin.x = position.x;
     this.origin.y = position.y;
     this.hits.clear();
+
+    for (const zombie of skip) {
+      this.hits.add(zombie);
+    }
+
     this.behind.clear();
 
     for (const id of behind) {

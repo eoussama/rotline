@@ -32,7 +32,7 @@ import { fxTextures } from "./textures";
 /**
  * What blows up: a barrel, a bursting bloater, a nuke, or a boss slamming the ground.
  */
-export type TExplosion = "barrel" | "bloater" | "nuke" | "slam";
+export type TExplosion = "barrel" | "bloater" | "nuke" | "slam" | "pop";
 
 /**
  * The layers effects draw on: the ground, just under everyone; the air, over everyone; and the
@@ -78,6 +78,7 @@ const TINTS = {
   wood: Color.fromHex("#9a6b40"),
   hazard: Color.fromHex("#e8b923"),
   charge: Color.fromHex("#6fe8ff"),
+  arc: Color.fromHex("#8fe3ff"),
 } as const;
 
 /**
@@ -559,7 +560,35 @@ export class Fx {
         this.#blasts.ring(position, radius * 1.1, TINTS.dust, 0.4);
         this.#scatter(position, 10, TINTS.rubble, 0.7);
         break;
+
+      // A small burst, such as an explosive tip's: a puff of flame and a ring of sparks.
+      case "pop":
+        this.#particles.burst("fire", position, 5);
+        this.#particles.burst("sparks", position, 10);
+        this.#blasts.ring(position, radius, TINTS.fire, 0.25);
+        this.#blasts.light(position, radius * 1.4, TINTS.fire, 0.18);
+        break;
     }
+  }
+
+  /**
+   * A hit arced on to another zombie: a crackling line of light, and sparks where it lands.
+   *
+   * @param from Where it left
+   * @param to Where it landed
+   */
+  arc(from: TVec, to: TVec): void {
+    this.#gunfire.beam(from, to, TINTS.arc);
+    this.#particles.burst("arc", to, 8);
+  }
+
+  /**
+   * Cold took hold of a zombie: ice flakes off its body.
+   *
+   * @param at Its body
+   */
+  frost(at: TVec): void {
+    this.#particles.burst("frost", at, 6);
   }
 
   /**

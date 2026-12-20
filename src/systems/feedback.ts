@@ -77,11 +77,13 @@ const RELOADS: Readonly<Record<TGunId, TSoundId>> = {
 /**
  * The shake and hit-stop each explosion brings, and whether it booms.
  */
-const EXPLOSIONS: Readonly<Record<TExplosion, { readonly impact: TImpact; readonly boom: boolean }>> = {
+const EXPLOSIONS: Readonly<Record<TExplosion, { readonly impact: TNullable<TImpact>; readonly boom: boolean }>> = {
   barrel: { impact: "blast", boom: true },
   bloater: { impact: "blast", boom: true },
   nuke: { impact: "blast", boom: true },
   slam: { impact: "slam", boom: false },
+  // Small and often, such as from a fast gun's explosive tips: no shake, and a soft pop.
+  pop: { impact: null, boom: false },
 };
 
 /**
@@ -402,11 +404,37 @@ export class Feedback {
     const { impact, boom } = EXPLOSIONS[kind];
 
     this.#fx.explode(kind, position, radius);
-    this.impact(impact);
+
+    if (isDefined(impact)) {
+      this.impact(impact);
+    }
 
     if (boom) {
       this.#mixer.play("explosion");
     }
+    else if (kind === "pop") {
+      this.#mixer.play("explosion", 0.3, 2);
+    }
+  }
+
+  /**
+   * A hit arced on to another zombie: a crackle of light and sound.
+   *
+   * @param from Where it left
+   * @param to Where it landed
+   */
+  arc(from: TVec, to: TVec): void {
+    this.#fx.arc(from, to);
+    this.#mixer.zap();
+  }
+
+  /**
+   * Cold took hold of a zombie.
+   *
+   * @param at Its body
+   */
+  chilled(at: TVec): void {
+    this.#fx.frost(at);
   }
 
   /**

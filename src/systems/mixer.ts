@@ -417,6 +417,30 @@ export class Mixer {
   }
 
   /**
+   * Plays an electric crackle, such as a hit arcing on: a short burst of bright grit.
+   */
+  zap(): void {
+    const graph = this.#graph;
+
+    if (!isDefined(graph) || this.#effectsVolume === 0) {
+      return;
+    }
+
+    const { context } = graph;
+    const now = context.currentTime;
+    const crackle = new AudioBufferSourceNode(context, { buffer: this.#grit(context), playbackRate: 1.6 });
+    const band = new BiquadFilterNode(context, { type: "bandpass", frequency: 3200, Q: 1.4 });
+    const fade = new GainNode(context, { gain: 0.35 });
+
+    fade.gain.setValueAtTime(0.35, now);
+    fade.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+    crackle.connect(band).connect(fade).connect(graph.effects);
+    crackle.addEventListener("ended", () => fade.disconnect());
+    crackle.start(now);
+    crackle.stop(now + 0.1);
+  }
+
+  /**
    * Plays a stinger for a big moment: a sub boom, a burst of grit, and a struck metal chord that
    * rings out as its brightness fades, pitched up a step for each step of the moment, or bending
    * down for a fall.

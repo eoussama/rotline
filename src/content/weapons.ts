@@ -1,3 +1,7 @@
+import type { TBurn } from "../core/burn";
+
+
+
 /**
  * The guns: the kit's four, and those drawn from Quaternius' gun pack or built in the kit's style.
  */
@@ -28,6 +32,28 @@ export interface TBlast {
   readonly radius: number;
   readonly damage: number;
   readonly playerDamage: number;
+  /** How many bomblets it scatters as it bursts, each a smaller burst of its own */
+  readonly cluster?: number;
+  /** How it sets the zombies it catches burning, if at all */
+  readonly burn?: TBurn;
+}
+
+/**
+ * How a hit arcs on to zombies nearby: to how many, how far each jump reaches, and the share of
+ * the hit's damage each takes.
+ */
+export interface TChain {
+  readonly count: number;
+  readonly reach: number;
+  readonly share: number;
+}
+
+/**
+ * How a hit chills a zombie: for how many seconds, and the share of its speed it keeps meanwhile.
+ */
+export interface TChill {
+  readonly seconds: number;
+  readonly slow: number;
 }
 
 /**
@@ -37,10 +63,23 @@ export interface TGunFire {
   readonly kind: TFireKind;
   /** How many times a bullet glances off walls before it stops */
   readonly bounces?: number;
-  /** A shell's burst where it lands: how far it reaches, its damage to zombies at the middle, and to the player */
+  /**
+   * A shell's burst where it lands, or a bullet's or beam's where it hits: how far it reaches, its
+   * damage to zombies at the middle, and to the player
+   */
   readonly blast?: TBlast;
   /** How long a hit sets a zombie burning, and how much it takes each second */
-  readonly burn?: { readonly seconds: number; readonly perSecond: number };
+  readonly burn?: TBurn;
+  /** How many shots a bullet that kills splits into, flying on from the body */
+  readonly split?: number;
+  /** How a hit arcs on to zombies nearby */
+  readonly chain?: TChain;
+  /** How a hit slows a zombie */
+  readonly chill?: TChill;
+  /** How many times as hard the last round in a magazine hits */
+  readonly lastRound?: number;
+  /** Whether a kill puts a round back in the magazine */
+  readonly refund?: boolean;
   /** Seconds the held trigger takes to spin it up to its full rate */
   readonly spinUp?: number;
   /** Seconds the trigger is held before each shot goes */

@@ -1,21 +1,21 @@
 import type { TNullable } from "@eoussama/core";
-import type { Color } from "excalibur";
 import type { TShot } from "../actors/bullet";
 import type { Player } from "../actors/characters/player";
-import type { TBlast, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
-import type { TGunStats, TLoadout, TOwnedGun } from "../core/loadout";
+import type { TBlast, TGunId, TMeleeId } from "../content/weapons";
+import type { TBenchPick, TGunStats, TLoadout, TOwnedGun } from "../core/loadout";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
 import type { Bullets } from "./bullets";
 import type { Horde } from "./horde";
-
 import { isDefined } from "@eoussama/core";
+
+import { Color } from "excalibur";
 
 import { bulletColor } from "../art/tiers";
 import { SHELL_PEAK } from "../content/explosives";
 import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
-import { activeGun, collectAmmo, createLoadout, gunStats, levelOf, rollUpgrades, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
+import { activeGun, collectAmmo, createLoadout, hitDamage, levelOf, modActiveGun, refundRound, rollBench, statsOf, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { aimFrom, kickRecoil, settleRecoil, shellFlight, spinInterval, spreadShot, stepSpin, stepTrigger } from "../core/shot";
 import { SETTINGS } from "../settings";
@@ -38,6 +38,11 @@ export interface TArsenalInput {
  * The nearest a launcher's shell lands from the muzzle, so it never bursts in the player's face.
  */
 const SHELL_LEAST = 50;
+
+/**
+ * The streak a magazine's last round leaves when it hits harder: white-hot.
+ */
+const HAMMER_COLOR = Color.fromHex("#fff4d6");
 
 /**
  * What the arsenal reports as the player fights, for sound and screen shake.
@@ -112,7 +117,7 @@ export class Arsenal {
   get spread(): number {
     const gun = this.gun;
 
-    return gunStats(gun.id, gun.upgrades).spread + this.#recoil;
+    return statsOf(gun).spread + this.#recoil;
   }
 
   /**
@@ -164,21 +169,30 @@ export class Arsenal {
   }
 
   /**
-   * Rolls the upgrades the bench offers for the gun in hand.
+   * Rolls what the bench offers for the gun in hand: stat upgrades, or mods when it has earned one.
    *
-   * @returns The upgrades to pick from
+   * @returns The picks
    */
-  rollUpgrades(): TUpgradeId[] {
-    return rollUpgrades(this.gun, this.#random);
+  rollBench(): TBenchPick[] {
+    return rollBench(this.gun, this.#random);
   }
 
   /**
-   * Applies an upgrade to the gun in hand.
+   * Applies what was picked at the bench to the gun in hand.
    *
-   * @param upgrade The upgrade
+   * @param pick A stat upgrade or a mod
    */
-  upgrade(upgrade: TUpgradeId): void {
-    this.#loadout = upgradeActiveGun(this.#loadout, upgrade);
+  improve(pick: TBenchPick): void {
+    this.#loadout = pick.kind === "mod" ? modActiveGun(this.#loadout, pick.id) : upgradeActiveGun(this.#loadout, pick.id);
+  }
+
+  /**
+   * Puts a round back in a gun's magazine, such as for a kill with a mod.
+   *
+   * @param gun The gun
+   */
+  refund(gun: TGunId): void {
+    this.#loadout = refundRound(this.#loadout, gun);
   }
 
   /**
@@ -208,7 +222,7 @@ export class Arsenal {
     }
 
     const gun = this.gun;
-    const stats = gunStats(gun.id, gun.upgrades);
+    const stats = statsOf(gun);
     const level = levelOf(gun);
     let ammo = tickAmmo(gun.ammo, seconds * this.reloadSpeed);
 
@@ -254,9 +268,9 @@ export class Arsenal {
         const toward = aimFrom(muzzle, aim, input.target, SETTINGS.aim.closest);
 
         this.#charge = 0;
-        this.#shoot(stats, level, muzzle, toward, input.target);
+        this.#shoot(gun.id, stats, level, muzzle, toward, input.target, ammo.magazine === 0);
         this.#recoil = kickRecoil(this.#recoil, stats.recoil, stats.maxRecoil);
-        this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), stats.fire.blast?.damage ?? stats.damage, stats.pellets);
+        this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), hitDamage(stats), stats.pellets);
       }
       else if (isDry(ammo)) {
         this.#on.dry();
@@ -281,20 +295,22 @@ export class Arsenal {
    * @returns The share of their speed they keep
    */
   get burden(): number {
-    return this.#firing ? gunStats(this.gun.id, this.gun.upgrades).fire.walkSlow ?? 1 : 1;
+    return this.#firing ? statsOf(this.gun).fire.walkSlow ?? 1 : 1;
   }
 
   /**
    * Fires one shot the way the gun fires: bullets or flame spread around the aim, a shell lobbed
    * at the point aimed at, or a beam along the aim.
    *
+   * @param gun The gun
    * @param stats The gun's stats
    * @param level The gun's level, for its color
    * @param muzzle Where the shot leaves the barrel
    * @param toward The way it's fired, a unit vector
    * @param target The point aimed at, if known
+   * @param last Whether it's the magazine's last round, which can hit harder
    */
-  #shoot(stats: TGunStats, level: number, muzzle: TVec, toward: TVec, target: TNullable<TVec>): void {
+  #shoot(gun: TGunId, stats: TGunStats, level: number, muzzle: TVec, toward: TVec, target: TNullable<TVec>, last: boolean): void {
     const { fire: firing } = stats;
     const reach = stats.bulletSpeed * stats.bulletLife;
 
@@ -306,16 +322,24 @@ export class Arsenal {
       return;
     }
 
+    // A magazine's last round can hit harder, streaking white-hot.
+    const hammer = last && isDefined(firing.lastRound) ? firing.lastRound : 1;
     const bullet: TShot = {
-      damage: stats.damage,
+      damage: stats.damage * hammer,
       speed: stats.bulletSpeed,
       life: stats.bulletLife,
       pierce: stats.pierce,
       knockback: stats.knockback * this.knockbackBoost,
-      color: bulletColor(level),
+      color: hammer > 1 ? HAMMER_COLOR : bulletColor(level),
       kind: firing.kind === "flame" ? "flame" : "bullet",
       bounces: firing.bounces ?? 0,
       burn: firing.burn ?? null,
+      gun,
+      blast: firing.blast ?? null,
+      split: firing.split ?? 0,
+      chain: firing.chain ?? null,
+      chill: firing.chill ?? null,
+      refund: firing.refund === true,
     };
 
     if (firing.kind === "beam") {
