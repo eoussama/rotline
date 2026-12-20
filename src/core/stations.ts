@@ -7,9 +7,9 @@ import type { TVec } from "./vec";
 
 import { isDefined } from "@eoussama/core";
 
-import { GUNS, MAX_TIER, MELEE, upgradePrice } from "../content/weapons";
+import { GUNS, MELEE, upgradePrice } from "../content/weapons";
 import { isSolid, tileCenter } from "./grid";
-import { activeGun, gunStats, owns, refillGun, takeGun, tierOf } from "./loadout";
+import { activeGun, gunStats, levelOf, owns, refillGun, takeGun } from "./loadout";
 
 
 
@@ -41,7 +41,7 @@ export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "openD
 /**
  * Why a station can't be used right now.
  */
-export type TBlockReason = "locked" | "points" | "owned" | "full" | "maxed" | "occupied" | "busy" | "cooling";
+export type TBlockReason = "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling";
 
 /**
  * What a station, door or window offers the player right now.
@@ -113,9 +113,9 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
 
     case "bench": {
       const gun = activeGun(loadout);
-      const tier = tierOf(gun);
+      const level = levelOf(gun);
 
-      return offer({ action: "upgrade", label: `Upgrade ${GUNS[gun.id].name}`, price: upgradePrice(tier), scoreGate: 0 }, score, tier >= MAX_TIER ? "maxed" : null);
+      return offer({ action: "upgrade", label: `Upgrade ${GUNS[gun.id].name} · Lv ${level + 1}`, price: upgradePrice(level), scoreGate: 0 }, score, null);
     }
   }
 }

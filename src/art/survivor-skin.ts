@@ -8,6 +8,7 @@ import type { TCharacterSkin, TPose } from "./skin";
 
 import { isDefined } from "@eoussama/core";
 
+import { tierAt } from "../content/tiers";
 import { MELEE } from "../content/weapons";
 import { FrameAnimation } from "./frame-animation";
 import { directionAngle } from "./sheet";
@@ -20,8 +21,8 @@ import { gunTint } from "./tiers";
  */
 export interface TGear {
   readonly gun: TGunId;
-  /** The gun's upgrade tier, which tints it */
-  readonly tier: number;
+  /** The gun's level, whose tier tints it */
+  readonly level: number;
   readonly melee: TMeleeId;
   /** Whether a melee swing is playing, which shows the melee weapon instead of the gun */
   readonly swinging: boolean;
@@ -68,7 +69,7 @@ export class SurvivorSkin implements TCharacterSkin {
   readonly #body: SheetFrames;
   readonly #weapons: Readonly<Record<TGunId | TMeleeId, SheetFrames>>;
   readonly #scale: number;
-  #gear: TGear = { gun: "pistol", tier: 0, melee: "knife", swinging: false, carrying: false };
+  #gear: TGear = { gun: "pistol", level: 0, melee: "knife", swinging: false, carrying: false };
   #shown = "";
   /** Each gun's barrel tip in each direction, from the feet, found once */
   readonly #muzzles = new Map<string, TVec>();
@@ -171,12 +172,12 @@ export class SurvivorSkin implements TCharacterSkin {
    * @param facing The way it faces
    */
   show(actor: Actor, pose: TPose, facing: TVec): void {
-    const { gun, tier, melee, swinging, carrying } = this.#gear;
+    const { gun, level, melee, swinging, carrying } = this.#gear;
     const posed = (carrying ? CARRY_POSE : GUN_POSE)[pose];
     const animation = swinging && !BODY_ONLY.has(posed) ? MELEE[melee].swing : posed;
     const weapon = swinging ? melee : gun;
     const direction = this.#body.facing(facing);
-    const key = `${animation}|${weapon}|${swinging ? 0 : tier}|${direction}`;
+    const key = `${animation}|${weapon}|${swinging ? 0 : tierAt(level)}|${direction}`;
 
     if (key === this.#shown) {
       return;
@@ -188,7 +189,7 @@ export class SurvivorSkin implements TCharacterSkin {
     actor.graphics.use(new FrameAnimation({
       layers: BODY_ONLY.has(animation)
         ? [this.#body.layer(animation, direction)]
-        : [this.#body.layer(animation, direction), this.#weapons[weapon].layer(animation, this.#weapons[weapon].facing(facing), swinging ? null : gunTint(tier))],
+        : [this.#body.layer(animation, direction), this.#weapons[weapon].layer(animation, this.#weapons[weapon].facing(facing), swinging ? null : gunTint(level))],
       frameDurationMs,
       loop,
     }));

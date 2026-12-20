@@ -369,11 +369,30 @@
 }
 
 .hud__weapon-plate {
+  --tier: #c9ced3;
   display: grid;
   grid-template-columns: auto auto;
   align-items: center;
   column-gap: 10px;
   padding: 0 4px;
+}
+
+/* The gun in hand leveled up: the plate flares in its tier's color. */
+.hud__weapon-plate--up {
+  animation: weapon-up 0.7s ease-out;
+}
+
+@keyframes weapon-up {
+  20% {
+    scale: 1.06;
+    filter: drop-shadow(0 0 16px var(--tier)) brightness(1.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud__weapon-plate--up {
+    animation: none;
+  }
 }
 
 .hud__icon--gun {
@@ -417,37 +436,18 @@
   letter-spacing: 0.05em;
 }
 
-.hud__gun-name[data-tier="1"] {
-  color: #ffae6b;
+/* The gun's level, stamped in its tier's color. */
+.hud__gun-level {
+  padding: 0 4px;
+  border: 1px solid var(--tier);
+  color: var(--tier);
+  font-family: var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
 }
 
-.hud__gun-name[data-tier="2"] {
-  color: #cfe9ff;
-}
-
-.hud__gun-name[data-tier="3"] {
-  color: #ffd84a;
-}
-
-.hud__gun-name[data-tier="4"] {
-  color: #8dff6a;
-}
-
-.hud__pips {
-  display: flex;
-  gap: 3px;
-}
-
-.hud__pip {
-  width: 7px;
-  height: 7px;
-  border: 1px solid rgb(243 239 226 / 60%);
-  rotate: 45deg;
-}
-
-.hud__pip--on {
-  border-color: var(--gold);
-  background: var(--gold);
+.hud__gun-level[hidden] {
+  display: none;
 }
 
 /* Under the gun: why it won't fire, and the reload filling up. */
@@ -674,11 +674,39 @@
   }
 }
 
+/* Under the title: the level the gun reaches, and its tier, in that tier's color. */
+.picker__level {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 12px;
+  margin: -4px 0 12px;
+  font-size: 16px;
+}
+
+.picker__levels {
+  font-family: var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.picker__tier {
+  color: var(--tier);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* Reaching a new tier glows, to make it a moment. */
+.picker__tier--up {
+  text-shadow: 0 0 10px var(--tier);
+  animation: hud-pulse 0.6s ease-in-out infinite alternate;
+}
+
 .picker__choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
-  width: min(580px, 86vw);
+  width: min(620px, 88vw);
 }
 
 .picker__choice {
@@ -708,6 +736,63 @@
   font-size: 13px;
   font-weight: 500;
   opacity: 0.9;
+}
+
+/* Its rank once picked: pips out of its top rank, or the rank's number when it has none. */
+.picker__rank {
+  display: flex;
+  gap: 4px;
+  min-height: 9px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.picker__pip {
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentcolor;
+  rotate: 45deg;
+  opacity: 0.6;
+}
+
+.picker__pip--on {
+  background: currentcolor;
+  opacity: 1;
+}
+
+/* The stat it changes: before, then after, the after standing out. */
+.picker__stat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.picker__label {
+  font-weight: 600;
+}
+
+.picker__before {
+  opacity: 0.7;
+}
+
+.picker__arrow {
+  opacity: 0.6;
+}
+
+.picker__after {
+  color: var(--gold);
+  font-family: var(--display);
+  font-size: 16px;
+}
+
+.picker__choice:hover .picker__after,
+.picker__choice--highlighted .picker__after {
+  color: inherit;
 }
 
 /* A round starting or cleared: a stenciled title that slams in over a soft dark band. */

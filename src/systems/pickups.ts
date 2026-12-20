@@ -6,7 +6,7 @@ import { vec } from "excalibur";
 
 import { Pickup } from "../actors/pickup";
 import { artScale, propSprite, spinAnimation } from "../art/map-art";
-import { gunTint } from "../art/tiers";
+import { tierTint } from "../art/tiers";
 import { launch, stepDebris } from "../core/debris";
 import { coinTierOf, magnetStep } from "../core/drops";
 import { distance } from "../core/vec";
@@ -93,7 +93,7 @@ export class Pickups {
       if (item.kind === "coin") {
         const tier = coinTierOf(item.amount, SETTINGS.drops.coins);
 
-        pickup.dress(gunTint(tier + 1), COIN_SIZES[tier] ?? 1);
+        pickup.dress(tierTint(tier + 1), COIN_SIZES[tier] ?? 1);
       }
     });
   }

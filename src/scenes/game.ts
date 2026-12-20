@@ -27,10 +27,11 @@ import { invariant, isDefined } from "@eoussama/core";
 import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 
 import { Player } from "../actors/characters/player";
-import { tierName } from "../art/tiers";
+import { tierGlow } from "../art/tiers";
 import { createSurvivorSkin } from "../art/wardrobe";
 import { PERK_EFFECTS, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
+import { tierAt, tierColor, tierFor } from "../content/tiers";
 import { GUNS, MELEE, UPGRADES } from "../content/weapons";
 import { ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
@@ -41,7 +42,7 @@ import { createLevel } from "../core/fragment";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { refillAll, tierOf } from "../core/loadout";
+import { levelOf, previewUpgrade, ranksOf, refillAll } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
 import { perkLoadout } from "../core/perks";
@@ -979,10 +980,26 @@ export class GameScene extends Scene {
     this.#run.highlighted = (this.#run.highlighted + navigate + choices.length) % choices.length;
 
     if (isDefined(upgrade)) {
+      const was = levelOf(this.#arsenal.gun);
+
       this.#arsenal.upgrade(upgrade);
       this.#run.choices = [];
       this.#setPhase(engine, "playing");
+      this.#celebrate(was, levelOf(this.#arsenal.gun));
     }
+  }
+
+  /**
+   * Celebrates the gun in hand leveling up: a chime and a ring of its tier's color, with the new
+   * level called out, or the new tier when it reaches one.
+   *
+   * @param was The gun's level before
+   * @param level Its level now
+   */
+  #celebrate(was: number, level: number): void {
+    const call = tierAt(level) > tierAt(was) ? `${tierFor(level).name} ${GUNS[this.#arsenal.gun.id].name}` : `Lv ${level}`;
+
+    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level), call);
   }
 
   /**
@@ -1185,10 +1202,15 @@ export class GameScene extends Scene {
     }
 
     const gun = this.#arsenal.gun;
+    const level = levelOf(gun) + 1;
+    const tier = tierFor(level);
+    const ranks = ranksOf(gun.upgrades);
 
     return {
-      title: `Upgrade ${GUNS[gun.id].name} to ${tierName(tierOf(gun) + 1)}`,
-      choices: this.#run.choices.map(choice => UPGRADES[choice]),
+      gun: GUNS[gun.id].name,
+      level,
+      tier: { name: tier.name, color: tierColor(tier), up: tierAt(level) > tierAt(level - 1) },
+      choices: this.#run.choices.map(choice => ({ ...UPGRADES[choice], rank: ranks[choice] + 1, stat: previewUpgrade(gun, choice) })),
       highlighted: this.#run.highlighted,
     };
   }
@@ -1246,7 +1268,8 @@ export class GameScene extends Scene {
   #updateHud(device: TFrameInput["device"]): void {
     const { loadout, gun } = this.#arsenal;
     const { ammo } = gun;
-    const tier = tierOf(gun);
+    const level = levelOf(gun);
+    const tier = tierFor(level);
     const playing = this.#phase === "playing";
 
     this.#hud.update({
@@ -1262,8 +1285,8 @@ export class GameScene extends Scene {
       weapons: {
         gun: gun.id,
         gunName: GUNS[gun.id].name,
-        tier,
-        tierName: tierName(tier),
+        level,
+        tierColor: tierColor(tier),
         other: loadout.guns.find((_, index) => index !== loadout.active)?.id ?? null,
         melee: loadout.melee,
       },

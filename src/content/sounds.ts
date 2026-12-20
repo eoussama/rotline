@@ -31,6 +31,7 @@ export type TSoundId
     | "ammo"
     | "powerUp"
     | "buy"
+    | "upgrade"
     | "denied"
     | "board"
     | "roundStart"
@@ -110,6 +111,8 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   ammo: sound({ volume: 0.5, maxVoices: 2, minGap: 0.05, pitchSpread: 0 }, numbered("pickups/ammo", 2)),
   powerUp: sound({ volume: 0.8, maxVoices: 1, minGap: 0.2, pitchSpread: 0 }, numbered("pickups/power-up", 1)),
   buy: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("ui/buy", 1)),
+  // The power-up chime, a little deeper and with weight under it, as a gun levels up.
+  upgrade: sound({ volume: 0.85, maxVoices: 1, minGap: 0.2, pitchSpread: 0, rate: 0.85, thump: 0.4 }, numbered("pickups/power-up", 1)),
   denied: sound({ volume: 0.5, maxVoices: 1, minGap: 0.2, pitchSpread: 0 }, numbered("ui/denied", 1)),
   board: sound({ volume: 0.5, maxVoices: 1, minGap: 0.1, pitchSpread: 0.08 }, numbered("world/board", 3)),
   roundStart: sound({ volume: 0.8, maxVoices: 1, minGap: 1, pitchSpread: 0 }, numbered("ui/round-start", 1)),

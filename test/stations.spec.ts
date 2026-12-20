@@ -2,10 +2,10 @@ import type { TScore } from "../src/core/scoring";
 
 import { describe, expect, it } from "vitest";
 
-import { GUNS, MAX_TIER, MELEE, upgradePrice } from "../src/content/weapons";
+import { GUNS, MELEE, upgradePrice } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
 import { isSolid, parseMap } from "../src/core/grid";
-import { activeGun, createLoadout, refillGun, takeGun, tierOf, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
+import { activeGun, createLoadout, levelOf, refillGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { inSwing } from "../src/core/melee";
 import { createScore } from "../src/core/scoring";
 import { standSpot, stationOffer, useStation } from "../src/core/stations";
@@ -57,18 +57,18 @@ describe("stationOffer", () => {
     expect(stationOffer({ kind: "melee", melee: "knife" }, createLoadout(), wallet(RICH, RICH)).blocked).toBe("owned");
   });
 
-  it("prices the bench by the gun in hand's tier, and stops at the top tier", () => {
+  it("prices the bench by the gun in hand's level, and never stops offering", () => {
     const once = upgradeActiveGun(createLoadout(), "damage");
 
-    expect(stationOffer({ kind: "bench" }, once, wallet(0, RICH))).toMatchObject({ action: "upgrade", price: upgradePrice(1), blocked: null });
+    expect(stationOffer({ kind: "bench" }, once, wallet(0, RICH))).toMatchObject({ action: "upgrade", label: "Upgrade Pistol · Lv 2", price: upgradePrice(1), blocked: null });
 
-    let maxed = createLoadout();
+    let high = createLoadout();
 
-    for (let tier = 0; tier < MAX_TIER; tier++) {
-      maxed = upgradeActiveGun(maxed, "damage");
+    for (let level = 0; level < 30; level++) {
+      high = upgradeActiveGun(high, "damage");
     }
 
-    expect(stationOffer({ kind: "bench" }, maxed, wallet(0, RICH)).blocked).toBe("maxed");
+    expect(stationOffer({ kind: "bench" }, high, wallet(0, RICH ** 2))).toMatchObject({ action: "upgrade", price: upgradePrice(30), blocked: null });
   });
 });
 
@@ -103,7 +103,7 @@ describe("useStation", () => {
     const used = useStation({ kind: "bench" }, createLoadout(), wallet(0, 600));
 
     expect(used).toMatchObject({ price: upgradePrice(0), pick: true });
-    expect(used && tierOf(activeGun(used.loadout))).toBe(0);
+    expect(used && levelOf(activeGun(used.loadout))).toBe(0);
   });
 
   it("does nothing when the offer is blocked", () => {

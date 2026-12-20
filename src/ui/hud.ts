@@ -1,13 +1,13 @@
 import type { TNullable } from "@eoussama/core";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { THealth } from "../core/health";
+import type { TStatChange } from "../core/loadout";
 import type { TBlockReason, TOffer } from "../core/stations";
 import type { TAction, TDevice } from "../input/player-input";
 
 import { isDefined } from "@eoussama/core";
 
 import portraitUrl from "../../assets/baked/portrait-survivor.png";
-import { MAX_TIER } from "../content/weapons";
 import { points } from "../core/format";
 import { IconUrls } from "../resources";
 import { button, element, replay, setText } from "./dom";
@@ -86,7 +86,6 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
   points: offer => `Needs ${points(offer.price)} points`,
   owned: () => "Already yours",
   full: () => "Ammo full",
-  maxed: () => "Fully upgraded",
   occupied: () => "A zombie is in the way",
   busy: () => "Running",
   cooling: () => "Cooling down",
@@ -115,8 +114,10 @@ export interface TBossBar {
 export interface THudWeapons {
   readonly gun: TGunId;
   readonly gunName: string;
-  readonly tier: number;
-  readonly tierName: string;
+  /** How many upgrades the gun has taken */
+  readonly level: number;
+  /** The color of the tier its level falls in, as CSS */
+  readonly tierColor: string;
   /** The other gun carried, or `null` */
   readonly other: TNullable<TGunId>;
   readonly melee: TMeleeId;
@@ -126,10 +127,64 @@ export interface THudWeapons {
  * The upgrade picker's contents.
  */
 export interface TPicker {
-  readonly title: string;
-  readonly choices: readonly { readonly name: string; readonly description: string }[];
+  /** The gun's name */
+  readonly gun: string;
+  /** The level the gun reaches with the pick */
+  readonly level: number;
+  /** The tier at that level, and whether this level is the first of it */
+  readonly tier: { readonly name: string; readonly color: string; readonly up: boolean };
+  readonly choices: readonly TPickerChoice[];
   /** The choice a gamepad or the arrow keys would pick */
   readonly highlighted: number;
+}
+
+/**
+ * An upgrade the picker offers.
+ */
+export interface TPickerChoice {
+  readonly name: string;
+  readonly description: string;
+  /** Its rank once picked */
+  readonly rank: number;
+  /** Its top rank, or `null` when it has none */
+  readonly cap: TNullable<number>;
+  /** The stat it changes, before and after */
+  readonly stat: TStatChange;
+}
+
+/**
+ * Builds the rank an upgrade reaches: pips out of its top rank, or the rank's number when it has
+ * no top.
+ *
+ * @param choice The upgrade offered
+ * @returns The rank's element
+ */
+function rankOf(choice: TPickerChoice): HTMLElement {
+  const rank = element("span", "picker__rank");
+
+  if (choice.cap === null) {
+    rank.textContent = `Rank ${choice.rank}`;
+
+    return rank;
+  }
+
+  rank.append(...Array.from({ length: choice.cap }, (_, index) => element("span", index < choice.rank ? "picker__pip picker__pip--on" : "picker__pip")));
+
+  return rank;
+}
+
+/**
+ * Builds the line showing the stat an upgrade changes, such as "Damage 1.20 → 1.40".
+ *
+ * @param stat The stat, before and after
+ * @returns The line's element
+ */
+function statOf(stat: TStatChange): HTMLElement {
+  const line = element("span", "picker__stat");
+
+  line.append(chip("picker__label", stat.label), chip("picker__before", stat.before), chip("picker__arrow", "→"), chip("picker__after", stat.after));
+
+  return line;
 }
 
 /**
@@ -251,8 +306,11 @@ export class Hud {
   readonly #gunIcon: HTMLImageElement;
   readonly #otherIcon: HTMLImageElement;
   readonly #meleeIcon: HTMLImageElement;
+  readonly #weaponPlate: HTMLElement;
   readonly #gunName: HTMLElement;
-  readonly #pips: HTMLElement[];
+  readonly #gunLevel: HTMLElement;
+  /** The gun and level shown now, to pulse the plate as that gun levels up */
+  #shownGun: TNullable<{ readonly gun: TGunId; readonly level: number }> = null;
   readonly #magazine: HTMLElement;
   readonly #reserve: HTMLElement;
   readonly #reloadRow: HTMLElement;
@@ -266,7 +324,9 @@ export class Hud {
   readonly #stats: HTMLElement;
   readonly #hint: HTMLElement;
   readonly #picker: HTMLElement;
+  readonly #pickerPanel: HTMLElement;
   readonly #pickerTitle: HTMLElement;
+  readonly #pickerLevel: HTMLElement;
   readonly #pickerChoices: HTMLElement;
   readonly #onPick: (index: number) => void;
   #device: TNullable<TDevice> = null;
@@ -327,24 +387,24 @@ export class Hud {
     this.#buffs = element("div", "hud__buffs");
     center.append(scorePlate, this.#boss, this.#buffs);
 
-    // The gun in hand on a plate: its icon, ammo, name and tier, and the reload under them; the
+    // The gun in hand on a plate: its icon, ammo, name and level, and the reload under them; the
     // other gun and the melee weapon wait in slots above.
     const weapon = element("div", "hud__weapon");
     const slots = element("div", "hud__slots");
     const plate = element("div", "hud__weapon-plate plate--steel");
     const ammo = element("div", "hud__ammo");
     const name = element("div", "hud__gun");
-    const pips = element("span", "hud__pips");
     const reload = element("div", "hud__reload");
+
+    this.#weaponPlate = plate;
 
     this.#gunIcon = icon("hud__icon hud__icon--gun");
     this.#otherIcon = icon("hud__icon hud__slot frame");
     this.#meleeIcon = icon("hud__icon hud__slot frame");
     slots.append(this.#otherIcon, this.#meleeIcon);
     this.#gunName = element("span", "hud__gun-name");
-    this.#pips = Array.from({ length: MAX_TIER }, () => element("span", "hud__pip"));
-    pips.append(...this.#pips);
-    name.append(this.#gunName, pips);
+    this.#gunLevel = element("span", "hud__gun-level");
+    name.append(this.#gunName, this.#gunLevel);
     this.#magazine = element("span", "hud__magazine stencil");
     this.#reserve = element("span", "hud__reserve");
     ammo.append(this.#magazine, this.#reserve);
@@ -381,12 +441,13 @@ export class Hud {
     this.#picker = element("div", "overlay picker");
     this.#picker.hidden = true;
 
-    const pickerPanel = element("div", "overlay__panel plate");
-
+    // The gun and the level it reaches over the cards, in its tier's color.
+    this.#pickerPanel = element("div", "overlay__panel plate");
     this.#pickerTitle = element("h2", "overlay__title");
+    this.#pickerLevel = element("div", "picker__level");
     this.#pickerChoices = element("div", "picker__choices");
-    pickerPanel.append(this.#pickerTitle, this.#pickerChoices);
-    this.#picker.append(pickerPanel);
+    this.#pickerPanel.append(this.#pickerTitle, this.#pickerLevel, this.#pickerChoices);
+    this.#picker.append(this.#pickerPanel);
 
     this.root.append(
       this.sticks,
@@ -502,19 +563,20 @@ export class Hud {
       return;
     }
 
-    const key = `${picker.title}|${picker.choices.map(choice => choice.name).join("|")}`;
+    const key = `${picker.gun}|${picker.level}|${picker.choices.map(choice => choice.name).join("|")}`;
 
     if (key !== this.#pickerKey) {
       this.#pickerKey = key;
-      this.#pickerTitle.textContent = picker.title;
+      this.#pickerPanel.style.setProperty("--tier", picker.tier.color);
+      this.#pickerTitle.textContent = `Upgrade ${picker.gun}`;
+      this.#pickerLevel.replaceChildren(
+        chip("picker__levels", `Lv ${picker.level - 1} → ${picker.level}`),
+        chip(picker.tier.up ? "picker__tier picker__tier--up" : "picker__tier", picker.tier.up ? `New tier: ${picker.tier.name}` : picker.tier.name),
+      );
       this.#pickerChoices.replaceChildren(...picker.choices.map((choice, index) => {
         const card = button("picker__choice plate--steel", choice.name, () => this.#onPick(index));
-        const title = element("span", "picker__name");
-        const text = element("span", "picker__text");
 
-        title.textContent = `${index + 1}. ${choice.name}`;
-        text.textContent = choice.description;
-        card.append(title, text);
+        card.append(chip("picker__name", `${index + 1}. ${choice.name}`), rankOf(choice), statOf(choice.stat), chip("picker__text", choice.description));
 
         return card;
       }));
@@ -524,7 +586,7 @@ export class Hud {
   }
 
   /**
-   * Shows the gun in hand with its tier, the other gun and the melee weapon.
+   * Shows the gun in hand with its level in its tier's color, the other gun and the melee weapon.
    *
    * @param weapons The weapons
    */
@@ -532,9 +594,20 @@ export class Hud {
     setIcon(this.#gunIcon, weapons.gun);
     setIcon(this.#otherIcon, weapons.other);
     setIcon(this.#meleeIcon, weapons.melee);
-    setText(this.#gunName, weapons.tier > 0 ? `${weapons.gunName} · ${weapons.tierName}` : weapons.gunName);
-    this.#gunName.dataset.tier = String(weapons.tier);
-    this.#pips.forEach((pip, index) => pip.classList.toggle("hud__pip--on", index < weapons.tier));
+    setText(this.#gunName, weapons.gunName);
+    setText(this.#gunLevel, weapons.level > 0 ? `Lv ${weapons.level}` : "");
+    this.#gunLevel.hidden = weapons.level === 0;
+
+    if (this.#weaponPlate.style.getPropertyValue("--tier") !== weapons.tierColor) {
+      this.#weaponPlate.style.setProperty("--tier", weapons.tierColor);
+    }
+
+    // The plate glows as the gun in hand levels up, but not on swapping to a gun already higher.
+    if (weapons.gun === this.#shownGun?.gun && weapons.level > this.#shownGun.level) {
+      replay(this.#weaponPlate, "hud__weapon-plate--up");
+    }
+
+    this.#shownGun = { gun: weapons.gun, level: weapons.level };
   }
 
   /**

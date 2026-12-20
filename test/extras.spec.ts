@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { PERKS } from "../src/content/perks";
 import { GUNS, MELEE } from "../src/content/weapons";
 import { BOX_PRICE, boxOffer, nextSpot, prizeName, rollPrize, takePrize, usesBeforeMoving } from "../src/core/box";
-import { activeGun, createLoadout, takeGun, tierOf } from "../src/core/loadout";
+import { activeGun, createLoadout, levelOf, takeGun } from "../src/core/loadout";
 import { perkLoadout, perkOffer } from "../src/core/perks";
 import { createBuffs, grant, rollPowerUp, tickBuffs } from "../src/core/power-ups";
 import { seededRandom } from "../src/core/random";
@@ -62,7 +62,7 @@ describe("the mystery box", () => {
     const loadout = takePrize(createLoadout(), { kind: "gun", gun: "rifle", upgrades: ["damage", "pierce"] });
 
     expect(activeGun(loadout).id).toBe("rifle");
-    expect(tierOf(activeGun(loadout))).toBe(2);
+    expect(levelOf(activeGun(loadout))).toBe(2);
     expect(prizeName({ kind: "gun", gun: "rifle", upgrades: ["damage", "pierce"] })).toBe(`${GUNS.rifle.name} +2`);
   });
 

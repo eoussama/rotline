@@ -85,7 +85,7 @@ export const SETTINGS = {
   },
   /** What a run starts with under the `?rich` testing switch */
   rich: {
-    score: 50_000,
+    score: 1_000_000,
   },
   /** Big zombies' charges and slams */
   powers: {

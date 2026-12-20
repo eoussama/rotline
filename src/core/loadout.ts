@@ -3,7 +3,7 @@ import type { TGunId, TGunSpec, TMeleeId, TUpgradeId } from "../content/weapons"
 import type { TAmmo } from "./ammo";
 import type { TRandom } from "./random";
 
-import { GUNS, MAX_TIER } from "../content/weapons";
+import { GUNS, UPGRADES } from "../content/weapons";
 import { addAmmo, createAmmo } from "./ammo";
 import { pickDistinct } from "./random";
 
@@ -46,26 +46,25 @@ export const GUN_SLOTS = 2;
 export const UPGRADE_CHOICES = 3;
 
 /**
- * What each upgrade does to a gun's stats.
+ * Counts how many ranks of each upgrade a gun has taken.
+ *
+ * @param upgrades Its upgrades, in the order they were picked
+ * @returns The ranks
  */
-const EFFECTS: Readonly<Record<TUpgradeId, (stats: TGunStats) => TGunStats>> = {
-  damage: stats => ({ ...stats, damage: stats.damage * 1.5 }),
-  fireRate: stats => ({ ...stats, fireInterval: stats.fireInterval * 0.8 }),
-  magazine: stats => ({
-    ...stats,
-    magazine: Math.round(stats.magazine * 1.5),
-    reserve: Math.round(stats.reserve * 1.5),
-    maxReserve: Math.round(stats.maxReserve * 1.5),
-  }),
-  reload: stats => ({ ...stats, reloadTime: stats.reloadTime * 0.7 }),
-  pierce: stats => ({ ...stats, pierce: stats.pierce + 1 }),
-  accuracy: stats => ({ ...stats, spread: stats.spread * 0.6, recoil: stats.recoil * 0.6, maxRecoil: stats.maxRecoil * 0.6 }),
-  pellets: stats => ({ ...stats, pellets: stats.pellets + 2 }),
-  knockback: stats => ({ ...stats, knockback: stats.knockback * 1.75 }),
-};
+export function ranksOf(upgrades: readonly TUpgradeId[]): Readonly<Record<TUpgradeId, number>> {
+  const ranks: Record<TUpgradeId, number> = { damage: 0, fireRate: 0, magazine: 0, reload: 0, pierce: 0, accuracy: 0, pellets: 0, knockback: 0 };
+
+  for (const upgrade of upgrades) {
+    ranks[upgrade]++;
+  }
+
+  return ranks;
+}
 
 /**
- * Applies a gun's upgrades to its base stats. Upgrades stack, so picking one twice doubles up.
+ * Applies a gun's upgrades to its base stats, rank by rank: damage, the magazine and knockback
+ * grow by a share of the base each, while fire rate, reload and accuracy speed up by a share of
+ * the base rate, so times and spread shrink ever more slowly and never reach nothing.
  *
  * @param id The gun
  * @param upgrades Its upgrades, in the order they were picked
@@ -73,8 +72,24 @@ const EFFECTS: Readonly<Record<TUpgradeId, (stats: TGunStats) => TGunStats>> = {
  */
 export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[]): TGunStats {
   const { upgrades: _pool, price: _price, ammoPrice: _ammoPrice, scoreGate: _gate, ...base } = GUNS[id];
+  const ranks = ranksOf(upgrades);
+  const grown = (upgrade: TUpgradeId): number => 1 + UPGRADES[upgrade].step * ranks[upgrade];
 
-  return upgrades.reduce<TGunStats>((stats, upgrade) => EFFECTS[upgrade](stats), base);
+  return {
+    ...base,
+    damage: base.damage * grown("damage"),
+    fireInterval: base.fireInterval / grown("fireRate"),
+    magazine: Math.round(base.magazine * grown("magazine")),
+    reserve: Math.round(base.reserve * grown("magazine")),
+    maxReserve: Math.round(base.maxReserve * grown("magazine")),
+    reloadTime: base.reloadTime / grown("reload"),
+    pierce: base.pierce + ranks.pierce * UPGRADES.pierce.step,
+    spread: base.spread / grown("accuracy"),
+    recoil: base.recoil / grown("accuracy"),
+    maxRecoil: base.maxRecoil / grown("accuracy"),
+    pellets: base.pellets + ranks.pellets * UPGRADES.pellets.step,
+    knockback: base.knockback * grown("knockback"),
+  };
 }
 
 /**
@@ -197,24 +212,76 @@ export function refillGun(loadout: TLoadout, id: TGunId): TLoadout {
 }
 
 /**
- * Gets a gun's tier: how many upgrades it has taken.
+ * Gets a gun's level: how many upgrades it has taken. It has no top.
  *
  * @param gun The gun
- * @returns The tier, from 0 to {@link MAX_TIER}
+ * @returns The level
  */
-export function tierOf(gun: TOwnedGun): number {
+export function levelOf(gun: TOwnedGun): number {
   return gun.upgrades.length;
 }
 
 /**
- * Rolls the upgrades the bench offers for a gun.
+ * Rolls the upgrades the bench offers for a gun, leaving out any it has taken every rank of.
  *
  * @param gun The gun
  * @param random The random generator
- * @returns Up to {@link UPGRADE_CHOICES} distinct upgrades, or none once the gun is maxed
+ * @returns Up to {@link UPGRADE_CHOICES} distinct upgrades
  */
 export function rollUpgrades(gun: TOwnedGun, random: TRandom): TUpgradeId[] {
-  return tierOf(gun) >= MAX_TIER ? [] : pickDistinct(GUNS[gun.id].upgrades, UPGRADE_CHOICES, random);
+  const ranks = ranksOf(gun.upgrades);
+  const open = GUNS[gun.id].upgrades.filter(upgrade => !isMaxed(upgrade, ranks[upgrade]));
+
+  return pickDistinct(open, UPGRADE_CHOICES, random);
+}
+
+/**
+ * Checks whether an upgrade has reached its top rank, if it has one.
+ *
+ * @param upgrade The upgrade
+ * @param rank The ranks taken of it
+ * @returns Whether it has no more ranks to take
+ */
+export function isMaxed(upgrade: TUpgradeId, rank: number): boolean {
+  const { cap } = UPGRADES[upgrade];
+
+  return cap !== null && rank >= cap;
+}
+
+/**
+ * A stat an upgrade changes, before and after it, written out to show.
+ */
+export interface TStatChange {
+  readonly label: string;
+  readonly before: string;
+  readonly after: string;
+}
+
+/**
+ * The stat each upgrade changes, and how it's written.
+ */
+const UPGRADE_STATS: Readonly<Record<TUpgradeId, { readonly label: string; readonly show: (stats: TGunStats) => string }>> = {
+  damage: { label: "Damage", show: stats => stats.damage.toFixed(2) },
+  fireRate: { label: "Fire rate", show: stats => `${(1 / stats.fireInterval).toFixed(1)}/s` },
+  magazine: { label: "Magazine", show: stats => String(stats.magazine) },
+  reload: { label: "Reload", show: stats => `${stats.reloadTime.toFixed(2)} s` },
+  pierce: { label: "Pierce", show: stats => String(stats.pierce) },
+  accuracy: { label: "Spread", show: stats => `${((stats.spread * 180) / Math.PI).toFixed(1)}°` },
+  pellets: { label: "Pellets", show: stats => String(stats.pellets) },
+  knockback: { label: "Knockback", show: stats => String(Math.round(stats.knockback)) },
+};
+
+/**
+ * Shows what an upgrade would change on a gun: its stat now, and once the upgrade is taken.
+ *
+ * @param gun The gun
+ * @param upgrade The upgrade
+ * @returns The stat, before and after
+ */
+export function previewUpgrade(gun: TOwnedGun, upgrade: TUpgradeId): TStatChange {
+  const { label, show } = UPGRADE_STATS[upgrade];
+
+  return { label, before: show(gunStats(gun.id, gun.upgrades)), after: show(gunStats(gun.id, [...gun.upgrades, upgrade])) };
 }
 
 /**

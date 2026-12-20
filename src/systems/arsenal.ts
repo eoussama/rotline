@@ -10,7 +10,7 @@ import type { Horde } from "./horde";
 import { bulletColor } from "../art/tiers";
 import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
-import { activeGun, collectAmmo, createLoadout, gunStats, rollUpgrades, swapGun, tierOf, updateActiveGun, upgradeActiveGun } from "../core/loadout";
+import { activeGun, collectAmmo, createLoadout, gunStats, levelOf, rollUpgrades, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { aimFrom, kickRecoil, settleRecoil, spreadShot, stepTrigger } from "../core/shot";
 import { SETTINGS } from "../settings";
@@ -187,7 +187,7 @@ export class Arsenal {
 
     const gun = this.gun;
     const stats = gunStats(gun.id, gun.upgrades);
-    const tier = tierOf(gun);
+    const level = levelOf(gun);
     let ammo = tickAmmo(gun.ammo, seconds * this.reloadSpeed);
 
     if (gun.ammo.reloading > 0 && ammo.reloading === 0) {
@@ -208,7 +208,7 @@ export class Arsenal {
 
       if (shot.fired) {
         const muzzle = player.muzzle(gun.id);
-        const bullet = { damage: stats.damage, speed: stats.bulletSpeed, life: stats.bulletLife, pierce: stats.pierce, knockback: stats.knockback * this.knockbackBoost, color: bulletColor(tier) };
+        const bullet = { damage: stats.damage, speed: stats.bulletSpeed, life: stats.bulletLife, pierce: stats.pierce, knockback: stats.knockback * this.knockbackBoost, color: bulletColor(level) };
 
         const toward = aimFrom(muzzle, aim, input.target, SETTINGS.aim.closest);
 
@@ -232,7 +232,7 @@ export class Arsenal {
     }
 
     this.#loadout = updateActiveGun(this.#loadout, held => ({ ...held, ammo }));
-    player.equip({ gun: gun.id, tier, melee: this.#loadout.melee });
+    player.equip({ gun: gun.id, level, melee: this.#loadout.melee });
   }
 
   /**

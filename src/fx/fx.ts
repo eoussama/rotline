@@ -407,6 +407,18 @@ export class Fx {
   }
 
   /**
+   * A gun levels up in the player's hands: a ring of its tier's color and a spray of sparks.
+   *
+   * @param position The player's middle
+   * @param tone The tier's color
+   */
+  upgrade(position: TVec, tone: Color): void {
+    this.#particles.burst("sparks", position, 22);
+    this.#blasts.ring(position, 46, tone, 0.5);
+    this.#blasts.light(position, 70, tone, 0.4);
+  }
+
+  /**
    * Something blew up.
    *
    * @param kind What

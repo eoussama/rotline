@@ -39,7 +39,7 @@ export class Player extends Character {
   #reel = 0;
   /** A shove under way, such as from a charge, fading fast */
   readonly #push: TPush = { x: 0, y: 0 };
-  #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", tier: 0, melee: "knife" };
+  #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", level: 0, melee: "knife" };
   /** Multiplies walking speed, such as with a perk */
   #speedFactor = 1;
   /** Whether something is held overhead, which slows the player and raises their arms */
@@ -92,7 +92,7 @@ export class Player extends Character {
   /**
    * Shows what the player has in hand.
    *
-   * @param gear The gun, its tier and the melee weapon; whether it's swinging comes from the player
+   * @param gear The gun, its level and the melee weapon; whether it's swinging comes from the player
    */
   equip(gear: Omit<TGear, "swinging" | "carrying">): void {
     this.#gear = gear;

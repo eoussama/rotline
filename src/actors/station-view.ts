@@ -43,9 +43,6 @@ function caption(offer: TOffer): { text: string; color: string } {
     case "locked":
       return { text: `${points(offer.scoreGate)} pts`, color: PLAQUE_INK.dim };
 
-    case "maxed":
-      return { text: "MAX", color: PLAQUE_INK.gold };
-
     case "owned":
       return { text: "OWNED", color: PLAQUE_INK.dim };
 

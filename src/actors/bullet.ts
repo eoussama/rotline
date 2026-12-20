@@ -36,7 +36,7 @@ export class Bullet extends Actor {
   /** The tall props it was fired from behind, which it flies past rather than into */
   readonly behind = new Set<number>();
   knockback = 0;
-  /** Its streak's color, by the gun's tier */
+  /** Its streak's color, by the gun's level */
   streak: Color = Color.White;
 
   /**

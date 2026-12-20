@@ -9,7 +9,8 @@ export type TGunId = "pistol" | "smg" | "shotgun" | "rifle";
 export type TMeleeId = "knife" | "bat" | "axe" | "spear" | "guitar" | "sawBat";
 
 /**
- * Upgrades the bench can roll for a gun. The same upgrade can be picked again later; it stacks.
+ * Upgrades the bench can roll for a gun. The same upgrade can be picked again later: each pick is
+ * one more rank of it.
  */
 export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce" | "accuracy" | "pellets" | "knockback";
 
@@ -187,30 +188,47 @@ export const MELEE: Readonly<Record<TMeleeId, TMeleeSpec>> = {
 };
 
 /**
- * What each upgrade is called and does, for the upgrade picker.
+ * An upgrade: what it's called, what one rank of it does, how much one rank changes its stat, and
+ * how many ranks it takes at most, if there's a limit.
  */
-export const UPGRADES: Readonly<Record<TUpgradeId, { readonly name: string; readonly description: string }>> = {
-  damage: { name: "Hollow points", description: "+50% damage" },
-  fireRate: { name: "Hair trigger", description: "+25% fire rate" },
-  magazine: { name: "Extended mag", description: "+50% magazine and reserve" },
-  reload: { name: "Speed loader", description: "30% faster reload" },
-  pierce: { name: "Penetrator rounds", description: "Bullets pass through one more zombie" },
-  accuracy: { name: "Rifled barrel", description: "40% tighter spread" },
-  pellets: { name: "Wide choke", description: "+2 pellets per shot" },
-  knockback: { name: "Stopping power", description: "+75% knockback" },
+export interface TUpgradeSpec {
+  readonly name: string;
+  readonly description: string;
+  /**
+   * How much one rank adds: a share of the base stat for damage, the magazine and knockback; a
+   * share of the base rate for fire rate, reload and accuracy, so their times and spread shrink
+   * toward nothing without ever reaching it; whole bullets for pierce and pellets
+   */
+  readonly step: number;
+  /** The most ranks it takes, or `null` for no limit */
+  readonly cap: number | null;
+}
+
+/**
+ * Every upgrade. Most go on growing forever; a gun's level never stops, only its price climbs.
+ */
+export const UPGRADES: Readonly<Record<TUpgradeId, TUpgradeSpec>> = {
+  damage: { name: "Hollow points", description: "+20% damage", step: 0.2, cap: null },
+  fireRate: { name: "Hair trigger", description: "+12% fire rate", step: 0.12, cap: null },
+  magazine: { name: "Extended mag", description: "+25% magazine and reserve", step: 0.25, cap: null },
+  reload: { name: "Speed loader", description: "+10% reload speed", step: 0.1, cap: null },
+  pierce: { name: "Penetrator rounds", description: "Bullets pass through one more zombie", step: 1, cap: 4 },
+  accuracy: { name: "Rifled barrel", description: "+15% accuracy", step: 0.15, cap: null },
+  pellets: { name: "Wide choke", description: "+1 pellet per shot", step: 1, cap: 6 },
+  knockback: { name: "Stopping power", description: "+35% knockback", step: 0.35, cap: null },
 };
 
 /**
- * The most upgrades a gun can take; each one raises its tier.
+ * What a gun's first upgrade costs, how much dearer each one after is, and what prices round to.
  */
-export const MAX_TIER = 4;
+const UPGRADE_PRICE = { first: 500, growth: 1.2, round: 50 } as const;
 
 /**
- * Coins for a gun's next upgrade at the bench.
+ * Coins for a gun's next upgrade at the bench: dearer with every level the gun has taken.
  *
- * @param tier The gun's current tier
+ * @param level The gun's level: how many upgrades it has taken
  * @returns The price
  */
-export function upgradePrice(tier: number): number {
-  return 500 * (tier + 1);
+export function upgradePrice(level: number): number {
+  return Math.round((UPGRADE_PRICE.first * UPGRADE_PRICE.growth ** level) / UPGRADE_PRICE.round) * UPGRADE_PRICE.round;
 }

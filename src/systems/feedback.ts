@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { CameraStrategy, Engine, Scene } from "excalibur";
+import type { CameraStrategy, Color, Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TSoundId } from "../content/sounds";
 import type { TGunId, TMeleeId } from "../content/weapons";
@@ -392,8 +392,30 @@ export class Feedback {
     const call = comboCall(COMBO_CALLS, before, after);
 
     if (isDefined(call)) {
-      this.#call = { name: call.name, seconds: SETTINGS.feel.callSeconds };
+      this.#announce(call.name);
     }
+  }
+
+  /**
+   * A gun leveled up: a chime, a ring of its tier's color around the player, and a call.
+   *
+   * @param position The player's middle
+   * @param tone The tier's color
+   * @param call What to call out, such as the new level or tier
+   */
+  upgrade(position: TVec, tone: Color, call: string): void {
+    this.#mixer.play("upgrade");
+    this.#fx.upgrade(position, tone);
+    this.#announce(call);
+  }
+
+  /**
+   * Calls something out over the game for a moment.
+   *
+   * @param name What to call
+   */
+  #announce(name: string): void {
+    this.#call = { name, seconds: SETTINGS.feel.callSeconds };
   }
 
   /**

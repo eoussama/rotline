@@ -1,59 +1,49 @@
 import type { TNullable } from "@eoussama/core";
 
 import { Color } from "excalibur";
+import { tierAt, tierColor, tierFor, tierOf } from "../content/tiers";
 
 
 
 /**
- * How a gun looks at each upgrade tier: plain steel, then bronze, silver, gold, and rot-green at
- * the top. The colors tint the gun in the survivor's hands and its bullets.
- */
-const TIERS: readonly { readonly name: string; readonly gun: TNullable<string>; readonly bullet: string }[] = [
-  { name: "Steel", gun: null, bullet: "#ffe27a" },
-  { name: "Bronze", gun: "#ffae6b", bullet: "#ffae6b" },
-  { name: "Silver", gun: "#cfe9ff", bullet: "#e6f3ff" },
-  { name: "Gold", gun: "#ffd84a", bullet: "#ffd84a" },
-  { name: "Rot", gun: "#8dff6a", bullet: "#8dff6a" },
-];
-
-/**
- * Gets a tier's look, clamped to the known tiers.
- *
- * @param tier The tier
- * @returns The look
- */
-function tierLook(tier: number): (typeof TIERS)[number] {
-  return TIERS[Math.min(Math.max(tier, 0), TIERS.length - 1)] ?? TIERS[0]!;
-}
-
-/**
- * Gets the tint for a gun at a tier.
+ * Gets a tier's tint, such as for a coin of that worth.
  *
  * @param tier The tier
  * @returns The tint, or `null` for plain steel
  */
-export function gunTint(tier: number): TNullable<Color> {
-  const { gun } = tierLook(tier);
+export function tierTint(tier: number): TNullable<Color> {
+  const { gun } = tierOf(tier);
 
   return gun === null ? null : Color.fromHex(gun);
 }
 
 /**
- * Gets the bullet color for a gun at a tier.
+ * Gets the tint for a gun at a level.
  *
- * @param tier The tier
- * @returns The color
+ * @param level The gun's level
+ * @returns The tint, or `null` for plain steel
  */
-export function bulletColor(tier: number): Color {
-  return Color.fromHex(tierLook(tier).bullet);
+export function gunTint(level: number): TNullable<Color> {
+  return tierTint(tierAt(level));
 }
 
 /**
- * Gets a tier's name, for the HUD.
+ * Gets the bullet color for a gun at a level.
  *
- * @param tier The tier
- * @returns The name, such as "Gold"
+ * @param level The gun's level
+ * @returns The color
  */
-export function tierName(tier: number): string {
-  return tierLook(tier).name;
+export function bulletColor(level: number): Color {
+  return Color.fromHex(tierFor(level).bullet);
+}
+
+/**
+ * Gets the color a gun at a level glows in, such as the ring as it levels up. Plain steel glows
+ * pale gray.
+ *
+ * @param level The gun's level
+ * @returns The color
+ */
+export function tierGlow(level: number): Color {
+  return Color.fromHex(tierColor(tierFor(level)));
 }

@@ -1,10 +1,11 @@
+import type { TUpgradeId } from "../src/content/weapons";
 import type { TOwnedGun } from "../src/core/loadout";
 
 import { describe, expect, it } from "vitest";
 
-import { GUNS, MAX_TIER } from "../src/content/weapons";
+import { GUNS, upgradePrice, UPGRADES } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
-import { activeGun, collectAmmo, createLoadout, gunStats, owns, refillAll, refillGun, rollUpgrades, swapGun, takeGun, tierOf, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
+import { activeGun, collectAmmo, createLoadout, gunStats, isMaxed, levelOf, newGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, rollUpgrades, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { seededRandom } from "../src/core/random";
 
 
@@ -14,12 +15,23 @@ describe("gunStats", () => {
     expect(gunStats("smg", []).damage).toBe(GUNS.smg.damage);
   });
 
-  it("stacks upgrades", () => {
-    expect(gunStats("pistol", ["damage", "damage"]).damage).toBeCloseTo(2.25);
-    expect(gunStats("shotgun", ["pellets"]).pellets).toBe(8);
+  it("stacks upgrades rank by rank", () => {
+    expect(gunStats("pistol", ["damage", "damage"]).damage).toBeCloseTo(1.4);
+    expect(gunStats("shotgun", ["pellets"]).pellets).toBe(7);
     expect(gunStats("pistol", ["pierce"]).pierce).toBe(1);
-    expect(gunStats("pistol", ["magazine"]).magazine).toBe(18);
+    expect(gunStats("pistol", ["magazine"]).magazine).toBe(15);
     expect(gunStats("pistol", ["fireRate"]).fireInterval).toBeLessThan(GUNS.pistol.fireInterval);
+  });
+
+  it("grows damage steadily and shrinks times ever more slowly, never to nothing, over 50 ranks", () => {
+    const fifty = (upgrade: TUpgradeId): TUpgradeId[] => Array.from<TUpgradeId>({ length: 50 }).fill(upgrade);
+    const stats = gunStats("smg", [...fifty("damage"), ...fifty("fireRate"), ...fifty("reload"), ...fifty("accuracy")]);
+
+    expect(stats.damage).toBeCloseTo(GUNS.smg.damage * (1 + 50 * UPGRADES.damage.step));
+    expect(stats.fireInterval).toBeCloseTo(GUNS.smg.fireInterval / (1 + 50 * UPGRADES.fireRate.step));
+    expect(stats.fireInterval).toBeGreaterThan(0);
+    expect(stats.reloadTime).toBeGreaterThan(0);
+    expect(stats.spread).toBeGreaterThan(0);
   });
 });
 
@@ -85,11 +97,15 @@ describe("loadout", () => {
 });
 
 describe("upgrades", () => {
-  it("raises the tier and grows the magazine with a magazine upgrade", () => {
+  it("raises the level and grows the magazine with a magazine upgrade", () => {
     const upgraded = activeGun(upgradeActiveGun(createLoadout(), "magazine"));
 
-    expect(tierOf(upgraded)).toBe(1);
-    expect(upgraded.ammo).toMatchObject({ magazineSize: 18, magazine: 18 });
+    expect(levelOf(upgraded)).toBe(1);
+    expect(upgraded.ammo).toMatchObject({ magazineSize: 15, magazine: 15 });
+  });
+
+  it("counts the ranks of each upgrade taken", () => {
+    expect(ranksOf(["damage", "pierce", "damage"])).toMatchObject({ damage: 2, pierce: 1, reload: 0 });
   });
 
   it("keeps a reload in progress within a faster reload time", () => {
@@ -109,13 +125,45 @@ describe("upgrades", () => {
     expect(rollUpgrades(gun, seededRandom(9))).toEqual(rolled);
   });
 
-  it("offers nothing once the gun is maxed", () => {
-    let loadout = createLoadout();
+  it("stops offering an upgrade once it reaches its top rank", () => {
+    const pierced: TOwnedGun = { ...newGun("pistol"), upgrades: Array.from({ length: UPGRADES.pierce.cap ?? 0 }, () => "pierce" as const) };
 
-    for (let tier = 0; tier < MAX_TIER; tier++) {
-      loadout = upgradeActiveGun(loadout, "damage");
+    expect(isMaxed("pierce", UPGRADES.pierce.cap ?? 0)).toBe(true);
+    expect(isMaxed("damage", 1000)).toBe(false);
+
+    for (let seed = 0; seed < 40; seed++) {
+      expect(rollUpgrades(pierced, seededRandom(seed))).not.toContain("pierce");
+    }
+  });
+
+  it("always has three upgrades to offer, however high the gun levels", () => {
+    let loadout = createLoadout();
+    const random = seededRandom(3);
+
+    for (let level = 0; level < 60; level++) {
+      const rolled = rollUpgrades(activeGun(loadout), random);
+
+      expect(rolled).toHaveLength(3);
+      loadout = upgradeActiveGun(loadout, rolled[0]!);
     }
 
-    expect(rollUpgrades(activeGun(loadout), seededRandom(1))).toEqual([]);
+    expect(levelOf(activeGun(loadout))).toBe(60);
+  });
+
+  it("shows the stat an upgrade changes, before and after", () => {
+    expect(previewUpgrade(newGun("pistol"), "damage")).toEqual({ label: "Damage", before: "1.00", after: "1.20" });
+    expect(previewUpgrade(newGun("pistol"), "magazine")).toEqual({ label: "Magazine", before: "12", after: "15" });
+    expect(previewUpgrade(newGun("shotgun"), "pellets")).toEqual({ label: "Pellets", before: "6", after: "7" });
+  });
+});
+
+describe("upgradePrice", () => {
+  it("starts at 500 and keeps rising, in steps of 50, well past level 20", () => {
+    expect(upgradePrice(0)).toBe(500);
+
+    for (let level = 1; level < 45; level++) {
+      expect(upgradePrice(level)).toBeGreaterThan(upgradePrice(level - 1));
+      expect(upgradePrice(level) % 50).toBe(0);
+    }
   });
 });
