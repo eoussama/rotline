@@ -305,7 +305,7 @@ export interface THudState {
   readonly alive: number;
   /** Zombies killed this run */
   readonly kills: number;
-  /** How ready each ability with a cooldown is, from 0 to 1, the dash first */
+  /** How ready each dash is, from 0 to 1: one, or more with Footwork */
   readonly cooldowns: readonly number[];
   /** The frame rate, or `null` to hide it, as the settings ask */
   readonly fps: TNullable<number>;

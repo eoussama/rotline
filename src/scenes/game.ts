@@ -913,6 +913,10 @@ export class GameScene extends Scene {
         this.#player.secondWind = true;
         break;
 
+      case "footwork":
+        this.#player.footwork(PERK_EFFECTS.dashes);
+        break;
+
       // The rest work as they happen: on kills, dashes and reloads.
       case "bloodthirst":
 
@@ -1866,7 +1870,7 @@ export class GameScene extends Scene {
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
       alive: this.#horde.count,
       kills: this.#run.score.kills,
-      cooldowns: [this.#player.dashReadiness],
+      cooldowns: this.#player.dashReadiness,
       fps: this.#showFps ? this.#fps : null,
       device,
       hint: this.#run.seconds < HINT_SECONDS,

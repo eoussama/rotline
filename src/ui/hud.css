@@ -244,8 +244,8 @@
   white-space: nowrap;
 }
 
-/* The cooldowns, the whole width under the health: one slim meter per ability, side by side, each
-   filling as it cools down and lit when ready. The dash is the first. */
+/* The dashes, the whole width under the health: one slim meter per dash, side by side, each
+   filling as it comes back and lit when ready. */
 .hud__cooldowns {
   display: flex;
   gap: 3px;

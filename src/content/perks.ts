@@ -1,7 +1,7 @@
 /**
  * Every perk a machine sells. Each lasts the rest of the run.
  */
-export type TPerkId = "quickHands" | "toughSkin" | "fleetFoot" | "packMule" | "heavyHitter" | "bloodthirst" | "afterburner" | "kickback" | "secondWind";
+export type TPerkId = "quickHands" | "toughSkin" | "fleetFoot" | "packMule" | "heavyHitter" | "bloodthirst" | "afterburner" | "kickback" | "secondWind" | "footwork";
 
 /**
  * A perk and what it costs.
@@ -29,6 +29,7 @@ export const PERKS: Readonly<Record<TPerkId, TPerkSpec>> = {
   afterburner: { id: "afterburner", name: "Afterburner", description: "Your dash sets zombies alight", price: 2500, color: "#a46bff" },
   kickback: { id: "kickback", name: "Kickback", description: "Reloading blasts zombies back", price: 2500, color: "#2ee6c5" },
   secondWind: { id: "secondWind", name: "Second Wind", description: "Once a round, survive a killing blow", price: 3500, color: "#e8edf2" },
+  footwork: { id: "footwork", name: "Footwork", description: "Dash three times in a row", price: 3000, color: "#8fa8ff" },
 };
 
 /**
@@ -53,4 +54,6 @@ export const PERK_EFFECTS = {
    * touch the player, and the blast that throws zombies back
    */
   secondWind: { keep: 0.35, guard: 2, radius: 110, damage: 2, push: 700 },
+  /** The most dashes ready at once with Footwork, each spent one coming back in turn */
+  dashes: 3,
 } as const;

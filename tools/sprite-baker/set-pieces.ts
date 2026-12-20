@@ -940,7 +940,7 @@ export function ammoPiece(): TPieceBuilder {
 /**
  * The emblems perk machines show on their screens.
  */
-export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "turret" | "spikes" | "vent" | "blades";
+export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "streaks" | "turret" | "spikes" | "vent" | "blades";
 
 /**
  * Paints a perk machine's screen: dark glass with a soft wash of the perk's color, scan lines,
@@ -1085,6 +1085,26 @@ function perkScreen(color: string, emblem: TPerkEmblem): CanvasTexture {
         context.lineTo(64, 86);
         context.stroke();
         context.fillRect(30, 96, 68, 12);
+        break;
+
+      case "streaks":
+        // Three dashes in a row: an arrowhead trailing three speed lines, the farthest faintest.
+        context.lineWidth = 12;
+        context.beginPath();
+        context.moveTo(76, 34);
+        context.lineTo(104, 64);
+        context.lineTo(76, 94);
+        context.stroke();
+
+        [[42, 0.4], [64, 0.7], [86, 1]].forEach(([y = 0, alpha = 1], index) => {
+          context.globalAlpha = alpha;
+          context.beginPath();
+          context.moveTo(20 + index * 6, y);
+          context.lineTo(66, y);
+          context.stroke();
+        });
+
+        context.globalAlpha = 1;
         break;
 
       case "turret":

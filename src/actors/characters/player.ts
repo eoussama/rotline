@@ -44,8 +44,10 @@ export class Player extends Character {
   readonly #on: TPlayerListeners;
   #health: THealth = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
   #flash = 0;
-  /** The dash under way, and its cooldown */
+  /** The dash under way, and the dashes ready */
   #dash: TDash = READY;
+  /** The most dashes ready at once: one, or more with a perk */
+  #dashes = 1;
   #swing = 0;
   /** Seconds left reeling from a hard hit */
   #reel = 0;
@@ -156,6 +158,16 @@ export class Player extends Character {
   }
 
   /**
+   * Lets the player dash more times in a row, every dash ready at once.
+   *
+   * @param most The most dashes ready at once
+   */
+  footwork(most: number): void {
+    this.#dashes = most;
+    this.#dash = { ...this.#dash, charges: most, refill: 0 };
+  }
+
+  /**
    * Raises the player's most health, and heals them to it.
    *
    * @param factor Multiplies the survivor's health
@@ -226,6 +238,7 @@ export class Player extends Character {
     this.#push.x = 0;
     this.#push.y = 0;
     this.#dash = READY;
+    this.#dashes = 1;
     this.#showGear();
     this.facing = { x: 0, y: 1 };
     this.pose = "idle";
@@ -256,7 +269,7 @@ export class Player extends Character {
     const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
     const resolved = resolveCircle(grid, next, SETTINGS.player.radius, blockers);
 
-    this.#dash = stepDash(this.#dash, seconds);
+    this.#dash = stepDash(this.#dash, seconds, SETTINGS.dash, this.#dashes);
     this.#reel = Math.max(0, this.#reel - seconds);
     this.pos.setTo(resolved.x, resolved.y);
     this.pose = this.#reel > 0 ? "hit" : going.x === 0 && going.y === 0 ? "idle" : "move";
@@ -307,12 +320,12 @@ export class Player extends Character {
   }
 
   /**
-   * How ready the next dash is, for the HUD.
+   * How ready each dash is, for the HUD.
    *
-   * @returns From 0, just dashed, to 1, ready
+   * @returns Each dash's readiness, from 0, just spent, to 1, ready
    */
-  get dashReadiness(): number {
-    return dashReadiness(this.#dash, SETTINGS.dash);
+  get dashReadiness(): number[] {
+    return dashReadiness(this.#dash, SETTINGS.dash, this.#dashes);
   }
 
   /**

@@ -210,6 +210,7 @@ const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
   afterburner: "flame",
   kickback: "rings",
   secondWind: "rise",
+  footwork: "streaks",
 };
 
 /**

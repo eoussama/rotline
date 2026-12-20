@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 401,
+  "tilecount": 403,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -14836,6 +14836,77 @@
           "name": "shadowof",
           "type": "string",
           "value": "supply-blades"
+        }
+      ]
+    },
+    {
+      "id": 472,
+      "image": "art/props/perk-footwork.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-footwork"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 473,
+      "image": "art/props/perk-footwork-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-footwork"
         }
       ]
     }
