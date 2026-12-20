@@ -224,19 +224,21 @@ export class Effects {
   }
 
   /**
-   * Ages pools, shows the warnings of zombies warming up, and burns a player in acid.
+   * Ages pools, shows the warnings of zombies warming up, and burns the players in acid.
    *
    * @param zombies The living zombies
-   * @param player The player
+   * @param players The players
    * @param seconds The frame time
    */
-  update(zombies: readonly Zombie[], player: Player, seconds: number): void {
+  update(zombies: readonly Zombie[], players: readonly Player[], seconds: number): void {
     showAll(this.#warnings, zombies.filter(zombie => zombie.powers.phase === "windup"), (view, zombie) => view.showFor(zombie));
     this.#pools = agePools(this.#pools, seconds);
     showAll(this.#poolViews, this.#pools, (view, pool) => view.show(pool));
 
-    if (inAcid(this.#pools, player.pos)) {
-      player.hurt(SETTINGS.bloater.acidDamage * seconds);
+    for (const player of players) {
+      if (inAcid(this.#pools, player.pos)) {
+        player.hurt(SETTINGS.bloater.acidDamage * seconds);
+      }
     }
   }
 }

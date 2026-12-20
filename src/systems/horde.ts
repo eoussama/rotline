@@ -148,6 +148,28 @@ const RAGE_COLOR = Color.fromHex("#ff3b2a");
 const SPLIT_GAP = 10;
 
 /**
+ * Checks whether two lists of tiles are the same, in order.
+ *
+ * @param a The first
+ * @param b The second
+ * @returns Whether they match
+ */
+function sameTiles(a: readonly TTile[], b: readonly TTile[]): boolean {
+  return a.length === b.length && a.every((tile, index) => tile.x === b[index]?.x && tile.y === b[index]?.y);
+}
+
+/**
+ * Finds the player nearest a point.
+ *
+ * @param players The players
+ * @param from The point
+ * @returns The nearest, or `undefined` for none
+ */
+function nearestPlayer(players: readonly Player[], from: TVec): Player | undefined {
+  return players.reduce<Player | undefined>((best, player) => (!best || distance(player.pos, from) < distance(best.pos, from) ? player : best), undefined);
+}
+
+/**
  * Spawns zombies of every kind at the level's active spawns, walks them to the player along a
  * shared flow field, keeps them from stacking up and lets them attack. Big ones also charge and
  * slam, after a warning.
@@ -670,26 +692,34 @@ export class Horde {
    * Moves and attacks for one frame, after bringing in the zombies waiting and regrouping those
    * left far behind out of sight.
    *
-   * @param player The player everything chases
+   * @param players The players, each zombie chasing the nearest still standing; zombies come in
+   * and regroup around the first, whom the camera follows
    * @param seconds The frame time
    * @param view What the camera shows, in world units
    * @param breakables The props zombies break through when they're in the way
    */
-  update(player: Player, seconds: number, view: TBox, breakables: TBreakables): void {
+  update(players: readonly Player[], seconds: number, view: TBox, breakables: TBreakables): void {
     const path = this.#level.grid("path");
-    const playerTile = tileAt(path, player.pos);
+    const [lead] = players;
+    const standing = players.filter(player => !player.dead);
+    const hunted = standing.length > 0 ? standing : players;
+    const tiles = hunted.map(player => tileAt(path, player.pos));
     const hidden = this.#hiddenSpawns(view);
 
-    this.#appear(player.pos, hidden);
+    if (!lead) {
+      return;
+    }
+
+    this.#appear(lead.pos, hidden);
     this.#arrive();
 
-    // Routes change when the player moves to another tile, or a door opens.
-    if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== playerTile.x || this.#field.target.y !== playerTile.y) {
-      this.#field = computeFlowField(path, playerTile, this.#field ?? undefined, SETTINGS.zombie.pathReach);
+    // Routes change when a player moves to another tile, or a door opens.
+    if (!this.#field || this.#fieldVersion !== this.#level.version || !sameTiles(this.#field.targets, tiles)) {
+      this.#field = computeFlowField(path, tiles, this.#field ?? undefined, SETTINGS.zombie.pathReach);
       this.#fieldVersion = this.#level.version;
     }
 
-    this.#regroup(player.pos, view, hidden, this.#field, seconds);
+    this.#regroup(lead.pos, view, hidden, this.#field, seconds);
     this.#burnAll(seconds);
     this.#rebuildHash();
 
@@ -700,6 +730,8 @@ export class Horde {
       this.#calm(zombie, seconds);
       this.#fadeFlash(zombie, seconds);
       this.#shove(zombie, seconds);
+
+      const player = nearestPlayer(hunted, zombie.pos) ?? lead;
 
       if (this.#usePowers(zombie, player, seconds)) {
         continue;

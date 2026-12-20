@@ -346,6 +346,15 @@ export class GameScene extends Scene {
   #seats: TSeat[] = [];
 
   /**
+   * Every player's character.
+   *
+   * @returns The characters, the lead's first
+   */
+  get #players(): readonly Player[] {
+    return this.#seats.map(seat => seat.player);
+  }
+
+  /**
    * The first player, whom the camera, the HUD and the crosshair follow.
    *
    * @returns Their seat
@@ -764,9 +773,9 @@ export class GameScene extends Scene {
     }, seconds);
     this.#world.carrying.update(this.#lead.player.pos, this.#lead.player.hands, this.#lead.player.z, seconds, this.#world.fixtures);
     this.#spawn(seconds);
-    this.#horde.update(this.#lead.player, seconds, this.camera.viewport, this.#world.carrying);
-    this.#effects.update(this.#horde.zombies, this.#lead.player, seconds);
-    this.#world.traps.update(this.#horde, this.#lead.player, seconds, kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth));
+    this.#horde.update(this.#players, seconds, this.camera.viewport, this.#world.carrying);
+    this.#effects.update(this.#horde.zombies, this.#players, seconds);
+    this.#world.traps.update(this.#horde, this.#players, seconds, kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth));
     this.#world.box.update(seconds);
     this.#powerUps.update(this.#lead.player.pos, seconds);
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
@@ -1169,11 +1178,7 @@ export class GameScene extends Scene {
       return;
     }
 
-    const hurt = blastDamage(distance(this.#lead.player.pos, at), blast.radius, blast.playerDamage);
-
-    if (hurt > 0) {
-      this.#lead.player.hurt(hurt);
-    }
+    this.#hurtAround(at, blast.radius, blast.playerDamage);
 
     if (kind === "acid") {
       this.#effects.spill(at);
@@ -1639,13 +1644,25 @@ export class GameScene extends Scene {
    * @param damage Its damage to the player at the center
    */
   #blastAround(position: TVec, radius: number, damage: number): void {
-    const hurt = blastDamage(distance(this.#lead.player.pos, position), radius, damage);
-
-    if (hurt > 0) {
-      this.#lead.player.hurt(hurt);
-    }
-
+    this.#hurtAround(position, radius, damage);
     this.#world.carrying.blast(position, radius);
+  }
+
+  /**
+   * Hurts every player near a blast or splash, the more the closer they stand.
+   *
+   * @param position Its center
+   * @param radius How far it reaches
+   * @param damage Its damage at the center
+   */
+  #hurtAround(position: TVec, radius: number, damage: number): void {
+    for (const player of this.#players) {
+      const hurt = blastDamage(distance(player.pos, position), radius, damage);
+
+      if (hurt > 0) {
+        player.hurt(hurt);
+      }
+    }
   }
 
   /**
