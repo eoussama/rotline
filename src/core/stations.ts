@@ -44,7 +44,7 @@ export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "buyDe
 /**
  * Why a station can't be used right now.
  */
-export type TBlockReason = "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling";
+export type TBlockReason = "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom";
 
 /**
  * What a station, door or window offers the player right now.
@@ -138,7 +138,7 @@ export interface TStationUse {
   readonly price: number;
   /** Whether the upgrade picker opens: the bench is paid for up front, then one upgrade is picked */
   readonly pick: boolean;
-  /** The defense bought, to set down where the player stands, if one was */
+  /** The defense bought, which comes into the player's hands to set down, if one was */
   readonly deploy?: TDefenseId;
 }
 

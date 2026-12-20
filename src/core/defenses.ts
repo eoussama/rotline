@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { TVec } from "./vec";
+import type { TBox, TVec } from "./vec";
 
 import { distance } from "./vec";
 
@@ -31,4 +31,32 @@ export function pickTarget<T extends { readonly bodyCenter: TVec }>(from: TVec, 
  */
 export function spikesReach(center: TVec, point: TVec, size: { readonly width: number; readonly depth: number }): boolean {
   return Math.abs(point.x - center.x) <= size.width / 2 && Math.abs(point.y - center.y) <= size.depth / 2;
+}
+
+/**
+ * Finds the ground a defense takes, centered on where it stands.
+ *
+ * @param at Where it stands
+ * @param size How long and deep it is
+ * @param size.width Its length, across
+ * @param size.depth Its depth, down
+ * @returns Its ground
+ */
+export function footprint(at: TVec, size: { readonly width: number; readonly depth: number }): TBox {
+  return { left: at.x - size.width / 2, top: at.y - size.depth / 2, right: at.x + size.width / 2, bottom: at.y + size.depth / 2 };
+}
+
+/**
+ * Finds how worn a defense looks: new for its first share of use, then a stage worse for each
+ * share after, the worst in its last.
+ *
+ * @param wear How much use it has left
+ * @param most How much it had new
+ * @param stages How many worn looks there are
+ * @returns The look, 0 for new up to `stages`
+ */
+export function wornStage(wear: number, most: number, stages: number): number {
+  const used = most > 0 ? 1 - Math.max(0, wear) / most : 1;
+
+  return Math.min(stages, Math.max(0, Math.floor(used * (stages + 1))));
 }

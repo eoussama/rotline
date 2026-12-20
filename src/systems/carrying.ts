@@ -17,24 +17,13 @@ import { WEAR_STAGES, wornSprite } from "../art/wear";
 import { BoxIndex } from "../core/box-index";
 import { blockingAhead, setDownSpots, wearOf, wearStage } from "../core/carry";
 import { launch, stepDebris } from "../core/debris";
-import { isSolid, tileAt, tileCenter, tilesBox } from "../core/grid";
+import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inSwing } from "../core/melee";
-import { boxAround, boxesOverlap, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
+import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
-
-/**
- * How far a carried prop's drawn bottom sinks below the top of the player's raised hands, so its
- * base sits in their grip rather than floating over them.
- */
-const IN_HANDS = 4;
-
-/**
- * How opaque a carried prop is drawn, so the player shows through it.
- */
-const HELD_OPACITY = 0.55;
 
 /**
  * How much of its speed a thrown thing keeps, turned back, when it strikes a wall.
@@ -45,12 +34,6 @@ const WALL_BOUNCE = 0.25;
  * How wide the buckets carryable things are filed in are, in world units: a few tiles.
  */
 const REACH_BUCKET = 128;
-
-/**
- * How far inside a box's right and bottom edges to look for the tiles under it, so a box that ends
- * right on a tile's edge doesn't count the tile past it.
- */
-const EDGE = 0.001;
 
 /**
  * How far around a point to look for things a shot could strike there: their drawn bodies stand
@@ -391,7 +374,7 @@ export class Carrying {
       item.shadow.graphics.isVisible = false;
     }
 
-    item.body.graphics.opacity = HELD_OPACITY;
+    item.body.graphics.opacity = SETTINGS.carry.held.opacity;
     this.#held = item;
   }
 
@@ -462,7 +445,7 @@ export class Carrying {
 
     if (held) {
       // Centered over the hands, its drawn bottom (its base's front edge) settled into them.
-      this.#lift = feet.y + held.bodyOffset.y - hands.y - IN_HANDS;
+      this.#lift = feet.y + held.bodyOffset.y - hands.y - SETTINGS.carry.held.sink;
       show(held, { x: hands.x, y: feet.y }, this.#lift);
       held.body.z = depth + 0.001;
     }
@@ -697,19 +680,7 @@ export class Carrying {
    * @returns Whether it fits
    */
   #clear(box: TBox, feet: TNullable<TVec>, others: readonly TBox[]): boolean {
-    const grids = [this.#level.grid("player"), this.#level.grid("zombie")];
-    const { tileSize } = this.#level.data.grid;
-
-    for (let y = Math.floor(box.top / tileSize); y <= Math.floor((box.bottom - EDGE) / tileSize); y++) {
-      for (let x = Math.floor(box.left / tileSize); x <= Math.floor((box.right - EDGE) / tileSize); x++) {
-        if (grids.some(grid => isSolid(grid, x, y))) {
-          return false;
-        }
-      }
-    }
-
-    return ![...this.#level.blockers, ...others].some(other => boxesOverlap(box, other))
-      && !(feet && circleTouchesBox(feet, SETTINGS.player.radius, box));
+    return this.#level.groundClear(box, others) && !(feet && circleTouchesBox(feet, SETTINGS.player.radius, box));
   }
 }
 

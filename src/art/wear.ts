@@ -56,7 +56,7 @@ export function wornSprite(whole: Sprite, stage: number): Sprite {
   let source = worn.get(key);
 
   if (!source) {
-    source = ImageSource.fromHtmlCanvasElement(paintWorn(image, stage, seedOf(path)?.value ?? 1));
+    source = ImageSource.fromHtmlCanvasElement(paintWorn(image, image.naturalWidth, image.naturalHeight, stage, seedOf(path)?.value ?? 1));
     worn.set(key, source);
   }
 
@@ -68,17 +68,19 @@ export function wornSprite(whole: Sprite, stage: number): Sprite {
 }
 
 /**
- * Paints a prop's image battered: the same dice for every stage, so each adds to the one before.
+ * Paints an image battered: the same dice for every stage, so each adds to the one before. Its
+ * cracks and chips are sized by its width, or by a size given for a long, low image whose width
+ * would make them too big.
  *
- * @param image The prop's image
+ * @param image The image
+ * @param width Its width
+ * @param height Its height
  * @param stage How battered
- * @param seed The prop's own dice
+ * @param seed Its own dice
+ * @param size What its cracks and chips are sized by
  * @returns The battered image
  */
-function paintWorn(image: HTMLImageElement, stage: number, seed: number): HTMLCanvasElement {
-  const width = image.naturalWidth;
-  const height = image.naturalHeight;
-
+export function paintWorn(image: CanvasImageSource, width: number, height: number, stage: number, seed: number, size = width): HTMLCanvasElement {
   return paintCanvas(width, height, (context) => {
     context.drawImage(image, 0, 0);
 
@@ -92,7 +94,7 @@ function paintWorn(image: HTMLImageElement, stage: number, seed: number): HTMLCa
     context.fillRect(0, 0, width, height);
 
     for (let crack = 0; crack < WEAR.cracks * stage; crack++) {
-      crackAcross(context, cracks, width, height);
+      crackAcross(context, cracks, width, height, size);
     }
 
     // Chunks knocked off its outline.
@@ -102,7 +104,7 @@ function paintWorn(image: HTMLImageElement, stage: number, seed: number): HTMLCa
       const at = pickOne(edges, chunks);
 
       if (at) {
-        chipOff(context, chunks, at, width);
+        chipOff(context, chunks, at, size);
       }
     }
   });
@@ -139,20 +141,21 @@ function edgesOf(context: CanvasRenderingContext2D, width: number, height: numbe
  * @param random The dice
  * @param width The image's width
  * @param height The image's height
+ * @param size What the crack is sized by
  */
-function crackAcross(context: CanvasRenderingContext2D, random: TRandom, width: number, height: number): void {
+function crackAcross(context: CanvasRenderingContext2D, random: TRandom, width: number, height: number, size: number): void {
   const points = [{ x: width * (0.2 + random() * 0.6), y: height * (0.1 + random() * 0.7) }];
   let angle = random() * Math.PI * 2;
 
   for (let segment = 0; segment < 3 + Math.floor(random() * 3); segment++) {
     const last = points.at(-1)!;
-    const length = width * (0.08 + random() * 0.08);
+    const length = size * (0.08 + random() * 0.08);
 
     angle += (random() - 0.5) * 1.4;
     points.push({ x: last.x + Math.cos(angle) * length, y: last.y + Math.sin(angle) * length });
   }
 
-  const line = Math.max(2, width * WEAR.crackWidth);
+  const line = Math.max(2, size * WEAR.crackWidth);
 
   for (const [color, offset] of [[WEAR.glint, line * 0.6], [WEAR.crack, 0]] as const) {
     context.strokeStyle = color;
@@ -172,10 +175,10 @@ function crackAcross(context: CanvasRenderingContext2D, random: TRandom, width: 
  * @param at The point
  * @param at.x Across
  * @param at.y Down
- * @param width The image's width
+ * @param size What the chunk is sized by
  */
-function chipOff(context: CanvasRenderingContext2D, random: TRandom, at: { x: number; y: number }, width: number): void {
-  const radius = width * WEAR.chunkSize * (0.8 + random() * 0.5);
+function chipOff(context: CanvasRenderingContext2D, random: TRandom, at: { x: number; y: number }, size: number): void {
+  const radius = size * WEAR.chunkSize * (0.8 + random() * 0.5);
   const corners = 5;
 
   context.beginPath();

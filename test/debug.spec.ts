@@ -7,11 +7,11 @@ import { SETTINGS } from "../src/settings";
 
 describe("readDebugSwitches", () => {
   it("plays rounds without switches", () => {
-    expect(readDebugSwitches("")).toEqual({ zombies: null, invincible: false, rich: false, round: 1, seed: null, gun: null, mods: [], perks: [], defenses: [] });
+    expect(readDebugSwitches("")).toEqual({ zombies: null, invincible: false, rich: false, round: 1, seed: null, gun: null, mods: [], perks: [], defenses: [], hold: null });
   });
 
   it("reads the endless zombie count, invincibility and riches", () => {
-    expect(readDebugSwitches("?zombies=200&invincible&rich&round=10&seed=rot")).toEqual({ zombies: 200, invincible: true, rich: true, round: 10, seed: "rot", gun: null, mods: [], perks: [], defenses: [] });
+    expect(readDebugSwitches("?zombies=200&invincible&rich&round=10&seed=rot")).toEqual({ zombies: 200, invincible: true, rich: true, round: 10, seed: "rot", gun: null, mods: [], perks: [], defenses: [], hold: null });
   });
 
   it("starts with a gun by its id, and ignores one that isn't a gun", () => {
@@ -25,6 +25,11 @@ describe("readDebugSwitches", () => {
 
   it("fits mods by their ids, leaving out any that aren't mods", () => {
     expect(readDebugSwitches("?mods=chain,laser,explosive").mods).toEqual(["explosive", "chain"]);
+  });
+
+  it("starts with a defense in hand by its id, and ignores one that isn't a defense", () => {
+    expect(readDebugSwitches("?hold=turret").hold).toBe("turret");
+    expect(readDebugSwitches("?hold=moat").hold).toBeNull();
   });
 
   it("keeps the zombie count within limits and ignores nonsense", () => {

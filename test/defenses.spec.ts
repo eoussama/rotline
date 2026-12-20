@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFENSE_RULES, DEFENSES } from "../src/content/defenses";
-import { pickTarget, spikesReach } from "../src/core/defenses";
+import { footprint, pickTarget, spikesReach, wornStage } from "../src/core/defenses";
 
 
 
@@ -39,5 +39,29 @@ describe("defenses", () => {
 
     expect(all.every(defense => defense.wear > 0)).toBe(true);
     expect(DEFENSES.spikes.scoreGate).toBe(Math.min(...all.map(defense => defense.scoreGate)));
+  });
+});
+
+describe("footprint", () => {
+  it("is centered on where the defense stands", () => {
+    expect(footprint({ x: 100, y: 50 }, { width: 40, depth: 10 })).toEqual({ left: 80, top: 45, right: 120, bottom: 55 });
+  });
+});
+
+describe("wornStage", () => {
+  it("looks new for its first share of use", () => {
+    expect(wornStage(100, 100, 3)).toBe(0);
+    expect(wornStage(80, 100, 3)).toBe(0);
+  });
+
+  it("looks a stage worse for each share used after", () => {
+    expect(wornStage(70, 100, 3)).toBe(1);
+    expect(wornStage(45, 100, 3)).toBe(2);
+    expect(wornStage(20, 100, 3)).toBe(3);
+  });
+
+  it("never looks worse than the last stage", () => {
+    expect(wornStage(0, 100, 3)).toBe(3);
+    expect(wornStage(-5, 100, 3)).toBe(3);
   });
 });

@@ -528,6 +528,16 @@ export class Feedback {
   }
 
   /**
+   * A defense took a turn for the worse: a clank and a spray of sparks.
+   *
+   * @param at Where it stands
+   */
+  dent(at: TVec): void {
+    this.#fx.ricochet(at, { x: 0, y: -1 });
+    this.#playAt("meleeHit", at, 0.7);
+  }
+
+  /**
    * A defense wore out and fell apart in a scatter of steel.
    *
    * @param at Where it stood

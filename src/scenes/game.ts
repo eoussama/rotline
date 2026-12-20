@@ -21,6 +21,7 @@ import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBarricadeInReach } from "../systems/barricades";
 import type { TCarryInReach } from "../systems/carrying";
+import type { TDefenseInReach } from "../systems/defenses";
 import type { TChargeKind } from "../systems/explosives";
 import type { TBoxInReach } from "../systems/mystery-box";
 import type { TPerkInReach } from "../systems/perk-machines";
@@ -48,7 +49,6 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
-import { setDownSpots } from "../core/carry";
 import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { clock } from "../core/format";
@@ -121,11 +121,6 @@ const PORTRAIT_TOUCH = "(orientation: portrait) and (pointer: coarse)";
  * Seconds a new round's banner stays up.
  */
 const ROUND_BANNER_SECONDS = 2.5;
-
-/**
- * How far in front of the player a defense is set down.
- */
-const DEPLOY_REACH = 30;
 
 /**
  * How far from a boss the zombies it calls appear.
@@ -202,7 +197,8 @@ type TInReach
     | ({ readonly kind: "perk" } & TPerkInReach)
     | ({ readonly kind: "box" } & TBoxInReach)
     | ({ readonly kind: "trap" } & TTrapInReach)
-    | ({ readonly kind: "carry" } & TCarryInReach);
+    | ({ readonly kind: "carry" } & TCarryInReach)
+    | ({ readonly kind: "defense" } & TDefenseInReach);
 
 /**
  * Everything one run tracks, from the first round to death. Restarting replaces it whole.
@@ -401,6 +397,7 @@ export class GameScene extends Scene {
       fire: (from, direction, shot) => this.#bullets.fire(from, direction, shot),
       vent: (at, radius) => this.#feedback.vent(at, radius),
       bite: at => this.#feedback.shred(at),
+      dented: at => this.#feedback.dent(at),
       worn: at => this.#feedback.worn(at),
     });
     this.#world = this.#buildWorld();
@@ -637,7 +634,7 @@ export class GameScene extends Scene {
     this.#run.seconds += seconds;
 
     // A dash goes the way the player moves, or, standing still, the way they aim.
-    if (pressed.has("dash") && !this.#player.dead && !this.#world.carrying.carrying) {
+    if (pressed.has("dash") && !this.#player.dead && !this.#handsFull) {
       const way = length(input.move) > 0 ? input.move : this.#run.aim;
 
       if (this.#player.dash(way)) {
@@ -645,7 +642,7 @@ export class GameScene extends Scene {
       }
     }
 
-    if (!this.#player.dead && !this.#world.carrying.carrying) {
+    if (!this.#player.dead && !this.#handsFull) {
       if (pressed.has("grenade")) {
         this.#throwGrenade(input);
       }
@@ -659,7 +656,7 @@ export class GameScene extends Scene {
       this.#rush();
     }
 
-    this.#player.carry(this.#world.carrying.carrying);
+    this.#player.carry(this.#handsFull);
     this.#player.burden = this.#arsenal.burden;
     this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
 
@@ -684,8 +681,9 @@ export class GameScene extends Scene {
 
     // A fresh pull of the trigger throws what the player carries, and the gun then waits for its
     // release; the dead let it fall.
-    if (this.#world.carrying.carrying && !alive) {
+    if (!alive) {
       this.#world.carrying.drop(this.#player.pos);
+      this.#defenses.drop(this.#player.pos, this.#defenseStrength);
     }
     else if (this.#world.carrying.carrying && input.fire && !this.#triggerSpent) {
       this.#world.carrying.throw(this.#player.pos, this.#run.aim);
@@ -696,7 +694,7 @@ export class GameScene extends Scene {
     this.#triggerSpent &&= input.fire;
 
     // The dead don't fight, and full hands can't.
-    const armed = alive && !this.#world.carrying.carrying;
+    const armed = alive && !this.#handsFull;
 
     this.#arsenal.update(this.#player, this.#run.aim, {
       trigger: input.fire && armed && !this.#triggerSpent,
@@ -706,6 +704,7 @@ export class GameScene extends Scene {
       melee: (pressed.has("melee") || input.meleeHeld) && armed,
     }, seconds);
     this.#world.carrying.update(this.#player.pos, this.#player.hands, this.#player.z, seconds, this.#world.fixtures);
+    this.#defenses.carry(this.#player.pos, this.#player.hands, this.#player.z, this.#run.aim, this.#world.fixtures);
     this.#spawn(seconds);
     this.#horde.update(this.#player, seconds, this.camera.viewport, this.#world.carrying);
     this.#effects.update(this.#horde.zombies, this.#player, seconds);
@@ -765,12 +764,12 @@ export class GameScene extends Scene {
     const station = this.#world.stations.update(this.#arsenal.loadout, score, feet);
 
     // Full hands can only set down what they carry.
-    if (this.#world.carrying.carrying) {
+    if (this.#handsFull) {
       this.#inReach = null;
       this.#run.rebuilding = 0;
       this.#highlight.show(null, true, seconds);
 
-      if (pressed && !this.#world.carrying.setDown(feet, this.#run.aim, this.#world.fixtures)) {
+      if (pressed && !this.#setDown(feet)) {
         this.#refuse();
       }
 
@@ -781,7 +780,7 @@ export class GameScene extends Scene {
     const box = this.#world.box.nearest(feet, score, range);
     const trap = this.#world.traps.nearest(feet, score, range);
     const carry = this.#world.carrying.nearest(feet, range);
-    const candidates: TInReach[] = [
+    const others: TInReach[] = [
       ...(station ? [{ kind: "station" as const, ...station }] : []),
       ...(perk ? [{ kind: "perk" as const, ...perk }] : []),
       ...(box ? [{ kind: "box" as const, ...box }] : []),
@@ -789,6 +788,10 @@ export class GameScene extends Scene {
       ...(carry ? [{ kind: "carry" as const, ...carry }] : []),
       ...[this.#world.barricades.nearest(feet, score, range, window => this.#occupied(window))].filter(isDefined),
     ];
+    // A defense set down is picked up again only with nothing else in reach, so one laid by a
+    // window never takes its boards' place.
+    const defense = others.length === 0 ? this.#defenses.nearest(feet, range) : null;
+    const candidates: TInReach[] = defense ? [{ kind: "defense", ...defense }] : others;
     // The closest thing in reach is the one the prompt offers.
     const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
 
@@ -825,6 +828,13 @@ export class GameScene extends Scene {
       this.#feedback.sound("board");
       // A trigger already held when it's lifted doesn't throw it.
       this.#triggerSpent = true;
+
+      return;
+    }
+
+    if (inReach.kind === "defense") {
+      this.#feedback.clink(inReach.device.at);
+      this.#defenses.pickUp(inReach.device);
 
       return;
     }
@@ -1236,6 +1246,10 @@ export class GameScene extends Scene {
       this.#run.aim = { x: Math.cos((index * Math.PI) / 2), y: Math.sin((index * Math.PI) / 2) };
       this.#deploy(id);
     });
+
+    if (isDefined(DEBUG.hold)) {
+      this.#defenses.hold(DEBUG.hold);
+    }
   }
 
   /**
@@ -1353,23 +1367,60 @@ export class GameScene extends Scene {
       this.#setPhase(engine, "picking");
     }
 
+    // A defense bought comes into the player's hands, to set down where they like.
     if (isDefined(used.deploy)) {
-      this.#deploy(used.deploy);
+      this.#defenses.hold(used.deploy);
     }
   }
 
   /**
-   * Sets a defense down in the nearest clear spot in front of the player, as strong as the round's
-   * zombies are tough.
+   * Whether the player's hands are full: a prop lifted, or a defense to set down.
+   *
+   * @returns Whether they are
+   */
+  get #handsFull(): boolean {
+    return this.#world.carrying.carrying || isDefined(this.#defenses.held);
+  }
+
+  /**
+   * How hard a defense set down now hits: as much harder as the round's zombies are tougher.
+   *
+   * @returns What its damage is multiplied by
+   */
+  get #defenseStrength(): number {
+    return roundPlan(this.#roundNumber).zombieHealth / roundPlan(1).zombieHealth;
+  }
+
+  /**
+   * Sets down what the player holds, in the nearest clear spot ahead of them.
+   *
+   * @param feet Where the player stands
+   * @returns Whether there was room
+   */
+  #setDown(feet: TVec): boolean {
+    if (!isDefined(this.#defenses.held)) {
+      return this.#world.carrying.setDown(feet, this.#run.aim, this.#world.fixtures);
+    }
+
+    const at = this.#defenses.place(this.#defenseStrength);
+
+    if (isDefined(at)) {
+      this.#feedback.clink(at);
+    }
+
+    return isDefined(at);
+  }
+
+  /**
+   * Sets a defense down in the nearest clear spot in front of the player at once, for the testing
+   * switch.
    *
    * @param id The defense
    */
   #deploy(id: TDefenseId): void {
     const feet = { x: this.#player.pos.x, y: this.#player.pos.y };
-    const spot = setDownSpots(feet, this.#run.aim, DEPLOY_REACH).find(found => this.#defenses.clear(found)) ?? feet;
 
-    this.#defenses.deploy(id, spot, roundPlan(this.#roundNumber).zombieHealth / roundPlan(1).zombieHealth);
-    this.#feedback.clink(spot);
+    this.#defenses.deploy(id, this.#defenses.spotFor(id, feet, this.#run.aim) ?? feet, this.#defenseStrength);
   }
 
   /**
@@ -1804,7 +1855,7 @@ export class GameScene extends Scene {
         melee: loadout.melee,
         explosives: loadout.explosives,
       },
-      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#inReach?.offer ?? null) : null,
+      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       call: playing ? this.#feedback.call : null,
       boss: this.#bossBar(),

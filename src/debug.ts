@@ -15,8 +15,9 @@ import { SETTINGS } from "./settings";
 /**
  * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`,
  * the town's seed, such as `?seed=rot`, a gun to start with, such as `?gun=launcher`, mods on it,
- * such as `?mods=explosive,chain`, perks to start with, such as `?perks=kickback,secondWind`, and
- * defenses set down around the start, such as `?defenses=turret,spikes`.
+ * such as `?mods=explosive,chain`, perks to start with, such as `?perks=kickback,secondWind`,
+ * defenses set down around the start, such as `?defenses=turret,spikes`, and a defense in hand,
+ * such as `?hold=spikes`.
  */
 export interface TDebugSwitches {
   /**
@@ -39,6 +40,8 @@ export interface TDebugSwitches {
   readonly perks: readonly TPerkId[];
   /** Defenses set down around the player as every run starts, such as `?defenses=turret,spikes` */
   readonly defenses: readonly TDefenseId[];
+  /** A defense in the player's hands as every run starts, such as `?hold=spikes`, or `null` */
+  readonly hold: TNullable<TDefenseId>;
 }
 
 /**
@@ -74,6 +77,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     mods: listed(params.get("mods"), Object.keys(MODS) as TModId[]),
     perks: listed(params.get("perks"), Object.keys(PERKS) as TPerkId[]),
     defenses: listed(params.get("defenses"), Object.keys(DEFENSES) as TDefenseId[]),
+    hold: listed(params.get("hold"), Object.keys(DEFENSES) as TDefenseId[])[0] ?? null,
   };
 }
 

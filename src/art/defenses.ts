@@ -2,7 +2,9 @@ import type { Sprite } from "excalibur";
 
 import { ImageSource } from "excalibur";
 
+import { seedOf } from "../core/seed";
 import { paintCanvas } from "./canvas";
+import { paintWorn } from "./wear";
 
 
 
@@ -142,26 +144,46 @@ const PAINTERS: Readonly<Record<TDefenseLook, (context: CanvasRenderingContext2D
 };
 
 /**
- * Each look's sprite, painted the first time it's asked for.
+ * How much smaller than painted defenses are drawn in the world.
  */
-const sprites = new Map<TDefenseLook, Sprite>();
+const DRAWN = 0.5;
 
 /**
- * Gets a defense's sprite, at its size in the world.
+ * Each look's sprite at each stage of wear, painted the first time it's asked for.
+ */
+const sprites = new Map<string, Sprite>();
+
+/**
+ * Gets a defense's sprite, at its size in the world, as worn as a stage: grimier, cracked and
+ * chipped the more it's been through.
  *
  * @param look What it looks like
+ * @param stage How worn, 0 for new up to the last of the wear stages
  * @returns The sprite
  */
-export function defenseSprite(look: TDefenseLook): Sprite {
-  let sprite = sprites.get(look);
+export function defenseSprite(look: TDefenseLook, stage = 0): Sprite {
+  const key = `${look}|${stage}`;
+  let sprite = sprites.get(key);
 
   if (!sprite) {
     const [width, height] = SIZES[look];
+    const whole = paintCanvas(width, height, PAINTERS[look]);
+    const painted = stage > 0 ? paintWorn(whole, width, height, stage, seedOf(look)?.value ?? 1, Math.min(width, height)) : whole;
 
-    sprite = ImageSource.fromHtmlCanvasElement(paintCanvas(width, height, PAINTERS[look])).toSprite();
-    sprite.scale.setTo(0.5, 0.5);
-    sprites.set(look, sprite);
+    sprite = ImageSource.fromHtmlCanvasElement(painted).toSprite();
+    sprite.scale.setTo(DRAWN, DRAWN);
+    sprites.set(key, sprite);
   }
 
   return sprite;
+}
+
+/**
+ * Gets how tall a defense is drawn in the world.
+ *
+ * @param look What it looks like
+ * @returns Its height, in world units
+ */
+export function defenseHeight(look: TDefenseLook): number {
+  return SIZES[look][1] * DRAWN;
 }

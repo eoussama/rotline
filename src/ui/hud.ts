@@ -98,6 +98,7 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
   occupied: () => "A zombie is in the way",
   busy: () => "Running",
   cooling: () => "Cooling down",
+  noRoom: () => "No room here",
 };
 
 /**

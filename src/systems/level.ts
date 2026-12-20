@@ -8,7 +8,7 @@ import { BoxIndex } from "../core/box-index";
 import { isSolid } from "../core/grid";
 import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
-import { boxAround, inBox } from "../core/vec";
+import { boxAround, boxesOverlap, inBox } from "../core/vec";
 
 
 
@@ -26,6 +26,12 @@ const BUCKET = 64;
  * A box no lookup ever reaches, filed when a list comes up short.
  */
 const NOWHERE: TBox = { left: -1, top: -1, right: -1, bottom: -1 };
+
+/**
+ * How far inside a box's right and bottom edges to look for the tiles under it, so a box that ends
+ * right on a tile's edge doesn't count the tile past it.
+ */
+const EDGE = 0.001;
 
 /**
  * A level in play: its doors and windows as they stand this run, the grid each kind of mover
@@ -254,6 +260,29 @@ export class Level {
     const area = boxAround(center, radius);
 
     return [...this.#walkers.near(area), ...this.#bases.near(area)];
+  }
+
+  /**
+   * Checks whether something set down fits on some ground: no wall, window, closed door or prop
+   * under it, for the player or for zombies, and none of the other ground given.
+   *
+   * @param box The ground it would take
+   * @param others Other ground it mustn't take, such as stands
+   * @returns Whether it fits
+   */
+  groundClear(box: TBox, others: readonly TBox[]): boolean {
+    const grids = [this.grid("player"), this.grid("zombie")];
+    const { tileSize } = this.data.grid;
+
+    for (let y = Math.floor(box.top / tileSize); y <= Math.floor((box.bottom - EDGE) / tileSize); y++) {
+      for (let x = Math.floor(box.left / tileSize); x <= Math.floor((box.right - EDGE) / tileSize); x++) {
+        if (grids.some(grid => isSolid(grid, x, y))) {
+          return false;
+        }
+      }
+    }
+
+    return ![...this.blockers, ...others].some(other => boxesOverlap(box, other));
   }
 
   /**

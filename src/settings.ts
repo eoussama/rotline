@@ -203,6 +203,12 @@ export const SETTINGS = {
   /** Carrying small props: how far ahead they're set down, how much they slow the player, and how a throw flies */
   carry: {
     /**
+     * How a held thing is drawn: how far its drawn bottom sinks below the top of the player's
+     * raised hands, so its base sits in their grip rather than floating over them, and how opaque
+     * it is, so the player shows through it.
+     */
+    held: { sink: 4, opacity: 0.55 },
+    /**
      * What can be picked up, by prop: what the prompt calls it, how hard it hits a zombie when
      * thrown, how much it takes to break, in a walker's blows, and the color of its broken bits.
      * Light things mostly knock a zombie back and stagger it; heavy ones hurt. A zombie's health
