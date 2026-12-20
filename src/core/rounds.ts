@@ -24,8 +24,9 @@ export interface TRoundPlan {
 }
 
 /**
- * Gets the plan for a round. Every value grows with the round, gently at first. A hound round
- * sends a smaller pack, and a boss round half the usual wave besides the boss.
+ * Gets the plan for a round. Every value grows with the round; the first rounds come quickly, so
+ * a run gets going without a wait. A hound round sends a smaller pack, and a boss round half the
+ * usual wave besides the boss.
  *
  * @param round The round number, from 1
  * @returns The plan
@@ -33,7 +34,7 @@ export interface TRoundPlan {
 export function roundPlan(round: number): TRoundPlan {
   const step = round - 1;
   const special = specialRound(round);
-  const regular = Math.round(6 + 2 * step + 0.4 * step * step);
+  const regular = Math.round(7 + 2.5 * step + 0.4 * step * step);
   const totals: Readonly<Record<TSpecialRound | "regular", number>> = {
     regular,
     hounds: Math.round(4 + 0.8 * round),
@@ -44,7 +45,7 @@ export function roundPlan(round: number): TRoundPlan {
     special,
     total: totals[special ?? "regular"],
     maxAlive: Math.min(24 + 2 * step, 60),
-    spawnInterval: Math.max(0.25, 1.1 - 0.08 * step),
+    spawnInterval: Math.max(0.25, 0.85 - 0.06 * step),
     zombieHealth: Math.round(2 * 1.15 ** step),
     speedFactor: Math.min(1 + 0.04 * step, 1.6),
   };
@@ -84,6 +85,20 @@ export interface TRoundStep {
  */
 export function createRounds(firstBreak: number, after = 0): TRoundState {
   return { round: after, phase: "break", timer: firstBreak, toSpawn: 0 };
+}
+
+/**
+ * Cuts a break short, so the next round starts on the next step.
+ *
+ * @param state The current state
+ * @returns The new state and the seconds of the break skipped, or `null` outside a break
+ */
+export function startEarly(state: TRoundState): TNullable<{ readonly state: TRoundState; readonly skipped: number }> {
+  if (state.phase !== "break" || state.timer <= 0) {
+    return null;
+  }
+
+  return { state: { ...state, timer: 0 }, skipped: state.timer };
 }
 
 /**

@@ -176,6 +176,7 @@ export const SETTINGS = {
     comboStep: 0.1,
     maxMultiplier: 5,
     roundBonus: 50,
+    earlyBonus: 5,
   },
   drops: {
     /**

@@ -21,7 +21,7 @@ export type TDevice = "keyboard" | "gamepad" | "touch";
  * A button press, as opposed to the held fire trigger. `confirm` picks the highlighted menu item or
  * upgrade, and `back` leaves a menu screen; `interact` uses the station in reach.
  */
-export type TAction = "pause" | "confirm" | "back" | "reload" | "swap" | "melee" | "interact" | "dash" | "grenade" | "plant";
+export type TAction = "pause" | "confirm" | "back" | "reload" | "swap" | "melee" | "interact" | "dash" | "grenade" | "plant" | "nextRound";
 
 /**
  * Everything the player asks for in one frame, whatever the device.
@@ -223,6 +223,7 @@ export class PlayerInput {
       interact: [keyPressed(Keys.E), padPressed(Buttons.Face1)],
       grenade: [keyPressed(Keys.G), padPressed(Buttons.LeftBumper)],
       plant: [keyPressed(Keys.F), padPressed(Buttons.LeftTrigger)],
+      nextRound: [keyPressed(Keys.N), padPressed(Buttons.Select)],
     };
     const padUp = padPressed(Buttons.DpadUp);
     const padDown = padPressed(Buttons.DpadDown);

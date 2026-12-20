@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { createScore, multiplier, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../src/core/scoring";
+import { createScore, earlyBonus, multiplier, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../src/core/scoring";
 
 
 
-const RULES = { killPoints: 10, comboWindow: 3, comboStep: 0.1, maxMultiplier: 2, roundBonus: 50 };
+const RULES = { killPoints: 10, comboWindow: 3, comboStep: 0.1, maxMultiplier: 2, roundBonus: 50, earlyBonus: 5 };
 
 describe("scoring", () => {
   it("scores a lone kill at its base points", () => {
@@ -83,5 +83,20 @@ describe("the score as currency", () => {
 describe("scoreKill worth", () => {
   it("pays more for tougher kinds", () => {
     expect(scoreKill(createScore(), RULES, 4).score).toBe(scoreKill(createScore(), RULES).score * 4);
+  });
+});
+
+describe("starting early", () => {
+  it("pays more for more of the break skipped, and for later rounds", () => {
+    expect(earlyBonus(4, 8, RULES)).toBe(160);
+    expect(earlyBonus(4, 2, RULES)).toBeLessThan(earlyBonus(4, 8, RULES));
+    expect(earlyBonus(9, 8, RULES)).toBeGreaterThan(earlyBonus(4, 8, RULES));
+    expect(earlyBonus(4, 0, RULES)).toBe(0);
+  });
+
+  it("adds the bonus to what can be spent and what was earned", () => {
+    const score = scoreEarly(createScore(), 2, 6.5, RULES);
+
+    expect(score).toMatchObject({ score: 65, earned: 65 });
   });
 });

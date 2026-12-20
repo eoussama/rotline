@@ -29,6 +29,7 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 | Dash         | Shift                                    | B           | Dash button              |
 | Grenade      | G                                        | LB          | Grenade button           |
 | Sensor bomb  | F                                        | LT          | Bomb button              |
+| Start early  | N, during a break                        | View        | Start now, on the banner |
 | Swap guns    | Q or mouse wheel                         | Y           | Swap button              |
 | Zoom         | Ctrl + wheel, or pinch a trackpad        | —           | —                        |
 | Reload       | R                                        | X           | Reload button            |
@@ -44,7 +45,7 @@ In settings, left and right turn the highlighted volume or aim assist down or up
 
 ## How to play
 
-Survive rounds of zombies in a walled-off town. Each round brings more of them, and tougher ones, with a short break in between.
+Survive rounds of zombies in a walled-off town. Each round brings more of them, and tougher ones, with a short break in between. The first rounds come quickly, and you can cut any break short to start the next round now, for a bonus that grows with the time skipped and the round.
 
 - **The town:** you start at the central crossing. Barricades close off the four roads and the four container lots around it; pay to open them, but zombies then come from those parts too. Past the start, the town is generated as you go and never ends: open downtown blocks where streets loop round squares and parking lots, roadworks and wreck-strewn strips, and slums and industrial yards whose streets close into alleys, bends and dead ends. Lamp posts, traffic lights, sign gantries and water towers mark the districts. Lots come walled or fenced, small or as wide yards, with one way in or several: barricades to pay for, or gaps left open, the first always on the side you come from. Some blocks are built up instead, shops and offices downtown, houses with fenced backyards, factories by the yards, fronting the street with every gap fenced off; and some squares are parks of lawns, trees, hedges, benches and a dry fountain. Perk machines, upgrade benches, box spots and weapon stands turn up all over the town, spread out at crossings and inside lots, so there's always something worth finding farther out.
 - **Seeds:** every town grows from a seed. Play builds a random one; Load seed replays a town by its seed, and Try again keeps it. The seed shows on the pause and game-over screens; click it to copy.

@@ -50,8 +50,8 @@ import { perkLoadout } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
 import { seededRandom } from "../core/random";
 import { kindHealth, pickKind, specialRound } from "../core/roster";
-import { createRounds, roundPlan, stepRounds } from "../core/rounds";
-import { createScore, multiplier, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
+import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
+import { createScore, earlyBonus, multiplier, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
 import { useStation } from "../core/stations";
@@ -591,6 +591,10 @@ export class GameScene extends Scene {
       if (pressed.has("plant")) {
         this.#plantMine();
       }
+    }
+
+    if (pressed.has("nextRound")) {
+      this.#rush();
     }
 
     this.#player.carry(this.#world.carrying.carrying);
@@ -1171,6 +1175,21 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Starts the next round now, during a break, for a bonus that grows with the time skipped.
+   */
+  #rush(): void {
+    const early = this.#endless ? null : startEarly(this.#run.rounds);
+
+    if (!isDefined(early)) {
+      return;
+    }
+
+    this.#run.rounds = early.state;
+    this.#run.score = scoreEarly(this.#run.score, early.state.round + 1, early.skipped, SETTINGS.scoring);
+    this.#feedback.rushed();
+  }
+
+  /**
    * Scores a kill by the zombie's kind and drops its pickups. A bloater bursts, hurting the player
    * nearby, and leaves a pool of acid.
    *
@@ -1286,7 +1305,10 @@ export class GameScene extends Scene {
       // Clearing a hound round refilled every gun.
       const reward = specialRound(round) === "hounds" ? "Ammo refilled · " : "";
 
-      return round < DEBUG.round ? { title: "Get ready", subtitle: countdown } : { title: `Round ${round} cleared`, subtitle: `${reward}${countdown}` };
+      // Starting now pays for what's left of the break.
+      const early = timer > 0 ? earlyBonus(round + 1, timer, SETTINGS.scoring) : undefined;
+
+      return round < DEBUG.round ? { title: "Get ready", subtitle: countdown, early } : { title: `Round ${round} cleared`, subtitle: `${reward}${countdown}`, early };
     }
 
     if (this.#run.seconds - this.#run.roundStartedAt >= ROUND_BANNER_SECONDS) {

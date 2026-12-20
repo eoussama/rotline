@@ -2,7 +2,7 @@ import type { TRoundState } from "../src/core/rounds";
 
 import { describe, expect, it } from "vitest";
 
-import { createRounds, roundPlan, stepRounds } from "../src/core/rounds";
+import { createRounds, roundPlan, startEarly, stepRounds } from "../src/core/rounds";
 
 
 
@@ -10,7 +10,7 @@ describe("roundPlan", () => {
   it("starts small", () => {
     const first = roundPlan(1);
 
-    expect(first.total).toBe(6);
+    expect(first.total).toBe(7);
     expect(first.zombieHealth).toBe(2);
     expect(first.speedFactor).toBe(1);
   });
@@ -79,14 +79,14 @@ describe("stepRounds", () => {
     const started = stepRounds(waiting.state, 1.5, 0, 5);
 
     expect(started.started).toBe(1);
-    expect(started.state).toMatchObject({ round: 1, phase: "fighting", toSpawn: 6 });
+    expect(started.state).toMatchObject({ round: 1, phase: "fighting", toSpawn: 7 });
   });
 
   it("spawns the whole round over time, one at a time", () => {
     const fighting = stepRounds(createRounds(0), 0, 0, 5).state;
     const { state, spawned } = run(fighting, 200, 1);
 
-    expect(spawned).toBe(6);
+    expect(spawned).toBe(7);
     expect(state.toSpawn).toBe(0);
   });
 
@@ -113,5 +113,22 @@ describe("stepRounds", () => {
     const done: TRoundState = { round: 1, phase: "fighting", timer: 0, toSpawn: 0 };
 
     expect(stepRounds(done, 0.1, 3, 5).cleared).toBeUndefined();
+  });
+});
+
+describe("startEarly", () => {
+  it("cuts a break short, so the next round starts on the next step", () => {
+    const early = startEarly(createRounds(3, 4));
+
+    expect(early?.skipped).toBe(3);
+    expect(early?.state.timer).toBe(0);
+    expect(stepRounds(early!.state, 0, 0, 5).started).toBe(5);
+  });
+
+  it("does nothing while a round is being fought", () => {
+    const fighting = stepRounds(createRounds(0), 0.1, 0, 5).state;
+
+    expect(fighting.phase).toBe("fighting");
+    expect(startEarly(fighting)).toBeNull();
   });
 });

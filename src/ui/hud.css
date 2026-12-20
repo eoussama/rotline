@@ -866,6 +866,29 @@
   letter-spacing: 0.08em;
 }
 
+/* Starts the next round early, under the countdown: the key, then the bonus it pays. */
+.hud__banner-early {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 6px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(10 8 6 / 55%);
+  color: var(--ink);
+  pointer-events: auto;
+  cursor: var(--cursor-hand);
+}
+
+.hud__banner-early[hidden] {
+  display: none;
+}
+
+.hud__banner-early:hover {
+  background: rgb(40 30 18 / 75%);
+}
+
 @keyframes hud-slam {
   from {
     opacity: 0;

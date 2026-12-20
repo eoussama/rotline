@@ -12,6 +12,8 @@ export interface TScoringRules {
   readonly maxMultiplier: number;
   /** Points per round number for clearing a round, so harder rounds pay more */
   readonly roundBonus: number;
+  /** Points per round number for each second of a break cut short by starting the next round early */
+  readonly earlyBonus: number;
 }
 
 /**
@@ -109,6 +111,32 @@ export function scoreKill(score: TScore, rules: TScoringRules, worth = 1): TScor
  */
 export function scoreRound(score: TScore, round: number, rules: TScoringRules): TScore {
   return gain(score, round * rules.roundBonus);
+}
+
+/**
+ * Gets the bonus for starting a round early: the more of the break skipped, and the later the
+ * round, the more it pays.
+ *
+ * @param round The round starting early
+ * @param skipped The seconds of the break skipped
+ * @param rules The scoring rules
+ * @returns The points
+ */
+export function earlyBonus(round: number, skipped: number, rules: TScoringRules): number {
+  return Math.round(Math.max(skipped, 0) * round * rules.earlyBonus);
+}
+
+/**
+ * Scores starting a round early.
+ *
+ * @param score The score
+ * @param round The round starting early
+ * @param skipped The seconds of the break skipped
+ * @param rules The scoring rules
+ * @returns The new score
+ */
+export function scoreEarly(score: TScore, round: number, skipped: number, rules: TScoringRules): TScore {
+  return gain(score, earlyBonus(round, skipped, rules));
 }
 
 /**

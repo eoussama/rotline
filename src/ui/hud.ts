@@ -55,6 +55,15 @@ const THROW_KEYS: Readonly<Record<TDevice, string>> = {
 };
 
 /**
+ * The button that starts the next round early, as shown for each device.
+ */
+const EARLY_KEYS: Readonly<Record<TDevice, string>> = {
+  keyboard: "N",
+  gamepad: "View",
+  touch: "Tap",
+};
+
+/**
  * How the prompt reacts when used: a gold pop when it works, a red shake when it's refused.
  */
 export type TPromptReaction = "success" | "fail";
@@ -98,6 +107,8 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
 export interface TBanner {
   readonly title: string;
   readonly subtitle?: string;
+  /** During a break, the points for starting the next round now */
+  readonly early?: number;
 }
 
 /**
@@ -345,6 +356,10 @@ export class Hud {
   readonly #banner: HTMLElement;
   readonly #bannerTitle: HTMLElement;
   readonly #bannerSubtitle: HTMLElement;
+  /** Starts the next round early, for the bonus it shows */
+  readonly #bannerEarly: HTMLButtonElement;
+  /** What the early start shows, to skip rebuilding it when nothing changed */
+  #earlyKey = "";
   readonly #call: HTMLElement;
   readonly #stats: HTMLElement;
   readonly #hint: HTMLElement;
@@ -460,7 +475,8 @@ export class Hud {
     this.#banner = element("div", "hud__banner");
     this.#bannerTitle = element("div", "hud__banner-title stencil");
     this.#bannerSubtitle = element("div", "hud__banner-subtitle legible");
-    this.#banner.append(this.#bannerTitle, this.#bannerSubtitle);
+    this.#bannerEarly = button("hud__banner-early", "Start the next round now", () => onAction("nextRound"));
+    this.#banner.append(this.#bannerTitle, this.#bannerSubtitle, this.#bannerEarly);
     this.#call = element("div", "hud__call stencil");
     this.#call.hidden = true;
 
@@ -564,6 +580,7 @@ export class Hud {
     this.#banner.hidden = !isDefined(state.banner);
     setText(this.#bannerTitle, state.banner?.title ?? "");
     setText(this.#bannerSubtitle, state.banner?.subtitle ?? "");
+    this.#showEarly(state.banner?.early, state.device);
 
     this.#showCall(state.call);
     setText(this.#tally, `${points(state.kills)} kills · ${points(state.alive)} alive`);
@@ -732,6 +749,27 @@ export class Hud {
     }
 
     this.#shownMultiplier = shown;
+  }
+
+  /**
+   * Shows the button that starts the next round early, with its bonus, or hides it.
+   *
+   * @param bonus The points for starting now, or nothing outside a break
+   * @param device The device used last, which names the button to press
+   */
+  #showEarly(bonus: number | undefined, device: TDevice): void {
+    this.#bannerEarly.hidden = !isDefined(bonus);
+
+    const key = EARLY_KEYS[device];
+    const shown = isDefined(bonus) ? `${key}|${bonus}` : "";
+
+    if (!isDefined(bonus) || shown === this.#earlyKey) {
+      return;
+    }
+
+    this.#earlyKey = shown;
+    this.#bannerEarly.setAttribute("aria-label", `${key}: start the next round now, for ${points(bonus)} points`);
+    this.#bannerEarly.replaceChildren(chip("hud__key", key), chip("hud__action", "Start now"), chip("hud__cost", `+${points(bonus)}`));
   }
 
   /**

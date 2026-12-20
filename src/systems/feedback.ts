@@ -510,6 +510,14 @@ export class Feedback {
   }
 
   /**
+   * The next round was started early: the bonus rings up like a high coin.
+   */
+  rushed(): void {
+    this.#mixer.play("coin", 1, 1.5);
+    this.#mixer.play("buy");
+  }
+
+  /**
    * A burning zombie took its fire's damage: flames lick off it.
    *
    * @param zombie The zombie
