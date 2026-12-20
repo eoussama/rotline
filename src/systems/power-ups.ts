@@ -4,7 +4,6 @@ import type { TPowerUpId } from "../content/power-ups";
 import type { TBuffs } from "../core/power-ups";
 import type { TVec } from "../core/vec";
 
-import { isDefined } from "@eoussama/core";
 import { Actor, Color, vec } from "excalibur";
 
 import { artScale, spinAnimation } from "../art/map-art";
@@ -12,7 +11,7 @@ import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
 import { magnetStep } from "../core/drops";
 import { createBuffs, grant, tickBuffs } from "../core/power-ups";
 import { recordOf } from "../core/record";
-import { distance, nearestTo } from "../core/vec";
+import { distance } from "../core/vec";
 import { setTone, shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -189,25 +188,19 @@ export class PowerUps {
   }
 
   /**
-   * Ages drops, pulls them toward the nearest player like coins once they come close, picks up
-   * those a player reaches, and runs the timers down. What they give, every player shares.
+   * Ages drops, pulls them toward the player like coins once they come close, picks up those the
+   * player reaches, and runs the timers down.
    *
-   * @param players Where each player stands, or `null` for one who can't pick them up, such as the downed
+   * @param player Where the player stands
    * @param seconds The frame time
    */
-  update(players: readonly TNullable<TVec>[], seconds: number): void {
+  update(player: TVec, seconds: number): void {
     const { magnetRadius, magnetSpeed } = SETTINGS.drops;
 
     this.#buffs = tickBuffs(this.#buffs, seconds);
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
       pickup.bob(LIFE - pickup.life);
-
-      const player = nearestTo(players.filter(isDefined), (found: TVec) => found, pickup.pos, Infinity)?.item;
-
-      if (!player) {
-        return pickup.life > 0;
-      }
 
       const position = magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds);
 

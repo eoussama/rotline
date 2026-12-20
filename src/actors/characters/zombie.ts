@@ -48,8 +48,6 @@ export class Zombie extends Character {
   rage = 0;
   /** What makes it an elite, if it is one */
   elite: TNullable<TEliteKind> = null;
-  /** The seat of the player who last struck it, whose kill it is if it falls */
-  lastHitBy: TNullable<number> = null;
   /** Its own material, such as an elite's glowing outline, which a hit's flash gives way to and back */
   look: TNullable<Material> = null;
   /** Seconds left flashing white from a hit */
@@ -98,7 +96,6 @@ export class Zombie extends Character {
     this.slow = 1;
     this.rage = 0;
     this.elite = null;
-    this.lastHitBy = null;
     this.look = null;
     this.blink = 0;
     this.graphics.material = null;

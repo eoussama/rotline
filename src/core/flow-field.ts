@@ -30,10 +30,7 @@ const NEIGHBORS: readonly (readonly [number, number, number])[] = [
  * Distances from every tile to a target, and the direction to walk from each tile to get closer.
  */
 export interface TFlowField {
-  /** The first of the tiles everything flows to */
   readonly target: TTile;
-  /** Every tile everything flows to: each tile flows to the nearest */
-  readonly targets: readonly TTile[];
   readonly distance: Float64Array;
   readonly directionX: Float32Array;
   readonly directionY: Float32Array;
@@ -173,21 +170,18 @@ class TileHeap {
 }
 
 /**
- * Computes the flow field toward a target tile, or several, each tile flowing to the nearest.
- * Tiles that cannot reach one, or only by a longer walk than the reach, keep an infinite distance
- * and no direction. Only the tiles that reach a target are worked out, so a big world costs no
- * more than the open ground near the targets.
+ * Computes the flow field toward a target tile. Tiles that cannot reach it, or only by a longer
+ * walk than the reach, keep an infinite distance and no direction. Only the tiles that reach the
+ * target are worked out, so a big world costs no more than the open ground near the target.
  *
  * @param grid The grid
- * @param goal The tile everything flows to, or several, such as where each player stands
+ * @param target The tile everything flows to
  * @param reuse A field computed before on the same grid, whose buffers are reused rather than made
  * anew; it's overwritten
  * @param reach How long a walk the field covers, in tiles
  * @returns The flow field
  */
-export function computeFlowField(grid: TGrid, goal: TTile | readonly TTile[], reuse?: TFlowField, reach = Infinity): TFlowField {
-  const targets = Array.isArray(goal) ? goal as readonly TTile[] : [goal as TTile];
-  const target = targets[0] ?? { x: 0, y: 0 };
+export function computeFlowField(grid: TGrid, target: TTile, reuse?: TFlowField, reach = Infinity): TFlowField {
   const size = grid.width * grid.height;
   const fits = reuse?.distance.length === size;
   const distance = fits ? reuse.distance : new Float64Array(size).fill(Infinity);
@@ -202,24 +196,16 @@ export function computeFlowField(grid: TGrid, goal: TTile | readonly TTile[], re
     directionY[index] = 0;
   }
 
-  const open = targets.filter(tile => !isSolid(grid, tile.x, tile.y));
-
-  if (open.length === 0) {
-    return { target, targets, distance, directionX, directionY, touched: reached };
+  if (isSolid(grid, target.x, target.y)) {
+    return { target, distance, directionX, directionY, touched: reached };
   }
 
   const heap = new TileHeap(distance);
+  const start = target.y * grid.width + target.x;
 
-  // Every target starts the flood at once, so each tile ends up flowing to the nearest.
-  for (const tile of open) {
-    const start = tile.y * grid.width + tile.x;
-
-    if (distance[start] !== 0) {
-      distance[start] = 0;
-      reached.push(start);
-      heap.push(start);
-    }
-  }
+  distance[start] = 0;
+  reached.push(start);
+  heap.push(start);
 
   while (!heap.empty) {
     const index = heap.pop();
@@ -286,7 +272,7 @@ export function computeFlowField(grid: TGrid, goal: TTile | readonly TTile[], re
     directionY[index] = direction.y;
   }
 
-  return { target, targets, distance, directionX, directionY, touched };
+  return { target, distance, directionX, directionY, touched };
 }
 
 /**

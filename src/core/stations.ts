@@ -39,7 +39,7 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "buyDefense" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "revive";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "buyDefense" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
 
 /**
  * Why a station can't be used right now.

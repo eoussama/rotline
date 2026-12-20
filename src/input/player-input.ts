@@ -1,16 +1,14 @@
 import type { TNullable } from "@eoussama/core";
 import type { Engine } from "excalibur";
 import type { TVec } from "../core/vec";
-import type { TInputSource } from "./sources";
 import type { TouchSticks } from "./touch-sticks";
 
-import { Keys } from "excalibur";
+import { Axes, Buttons, Keys } from "excalibur";
 
 import { length, normalize, ZERO } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { assistAim } from "./aim-assist";
-import { readPad } from "./pad";
-import { moveFromKeys } from "./stick";
+import { applyDeadzone, moveFromKeys } from "./stick";
 
 
 
@@ -98,7 +96,7 @@ function firstPassing(tests: readonly boolean[]): TNullable<number> {
  * Reads keyboard and mouse, gamepads and touch sticks into one {@link TFrameInput} per frame.
  * The device used last drives the player.
  */
-export class PlayerInput implements TInputSource {
+export class PlayerInput {
   /** How hard touch aiming is pulled onto zombies, from 0 (off) to 1 */
   assist = 1;
   readonly #engine: Engine;
@@ -112,8 +110,6 @@ export class PlayerInput implements TInputSource {
   #zoom = 0;
   /** Presses from mouse events, collected until the next read */
   readonly #mousePressed = new Set<TAction>();
-  /** The gamepad slot these controls read too, or `null` when another player holds it */
-  pad: TNullable<number> = 0;
 
   /**
    * Starts listening to every device.
@@ -208,23 +204,32 @@ export class PlayerInput implements TInputSource {
    */
   read(origin: TVec, targets: Iterable<TVec>): TFrameInput {
     const keyboard = this.#engine.input.keyboard;
-    const pad = readPad(this.pad === null ? null : this.#engine.input.gamepads.at(this.pad));
+    const pad = this.#engine.input.gamepads.at(0);
+    const padMove = pad.isConnected ? applyDeadzone({ x: pad.getAxes(Axes.LeftStickX), y: pad.getAxes(Axes.LeftStickY) }) : ZERO;
+    const padAim = pad.isConnected ? applyDeadzone({ x: pad.getAxes(Axes.RightStickX), y: pad.getAxes(Axes.RightStickY) }) : ZERO;
+    const padPressed = (button: Buttons): boolean => pad.isConnected && pad.wasButtonPressed(button);
+    const padFire = pad.isConnected && pad.isButtonHeld(Buttons.RightTrigger, 0.3);
     const keyPressed = (...keys: Keys[]): boolean => keys.some(key => keyboard.wasPressed(key));
-    const pressed = new Set<TAction>([...this.#mousePressed, ...pad.pressed]);
-    // Each action's keys.
-    const keys: Readonly<Record<TAction, readonly Keys[]>> = {
-      pause: [Keys.Escape, Keys.P],
-      confirm: [Keys.Enter, Keys.Space],
-      back: [Keys.Backspace],
-      reload: [Keys.R],
-      swap: [Keys.Q],
-      dash: [Keys.ShiftLeft, Keys.ShiftRight],
-      melee: [Keys.V],
-      interact: [Keys.E],
-      grenade: [Keys.G],
-      plant: [Keys.F],
-      nextRound: [Keys.N],
+    const pressed = new Set<TAction>(this.#mousePressed);
+    const presses: Readonly<Record<TAction, [boolean, boolean]>> = {
+      // Each action's keyboard and gamepad presses.
+      pause: [keyPressed(Keys.Escape, Keys.P), padPressed(Buttons.Start)],
+      confirm: [keyPressed(Keys.Enter, Keys.Space), padPressed(Buttons.Face1)],
+      back: [keyPressed(Keys.Backspace), padPressed(Buttons.Face2)],
+      reload: [keyPressed(Keys.R), padPressed(Buttons.Face3)],
+      swap: [keyPressed(Keys.Q), padPressed(Buttons.Face4)],
+      dash: [keyPressed(Keys.ShiftLeft, Keys.ShiftRight), padPressed(Buttons.Face2)],
+      melee: [keyPressed(Keys.V), padPressed(Buttons.RightBumper)],
+      interact: [keyPressed(Keys.E), padPressed(Buttons.Face1)],
+      grenade: [keyPressed(Keys.G), padPressed(Buttons.LeftBumper)],
+      plant: [keyPressed(Keys.F), padPressed(Buttons.LeftTrigger)],
+      nextRound: [keyPressed(Keys.N), padPressed(Buttons.Select)],
     };
+    const padUp = padPressed(Buttons.DpadUp);
+    const padDown = padPressed(Buttons.DpadDown);
+    const padLeft = padPressed(Buttons.DpadLeft);
+    const padRight = padPressed(Buttons.DpadRight);
+    let padUsed = length(padMove) > 0 || length(padAim) > 0 || padFire || padUp || padDown || padLeft || padRight;
 
     this.#mousePressed.clear();
 
@@ -232,23 +237,25 @@ export class PlayerInput implements TInputSource {
 
     this.#zoom = 0;
 
-    for (const [action, bound] of Object.entries(keys) as [TAction, readonly Keys[]][]) {
-      if (keyPressed(...bound)) {
+    for (const [action, [key, button]] of Object.entries(presses) as [TAction, [boolean, boolean]][]) {
+      if (key || button) {
         pressed.add(action);
       }
+
+      padUsed ||= button;
     }
 
-    if (pad.used) {
+    if (padUsed) {
       this.#device = "gamepad";
     }
 
     const shared = {
       pressed,
-      meleeHeld: this.#rightDown || keyboard.isHeld(Keys.V) || pad.meleeHeld,
-      using: keyboard.isHeld(Keys.E) || pad.using,
+      meleeHeld: this.#rightDown || keyboard.isHeld(Keys.V) || (pad.isConnected && pad.isButtonHeld(Buttons.RightBumper)),
+      using: keyboard.isHeld(Keys.E) || (pad.isConnected && pad.isButtonHeld(Buttons.Face1)),
       pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
-      navigate: (keyPressed(Keys.Down, Keys.S) ? 1 : 0) - (keyPressed(Keys.Up, Keys.W) ? 1 : 0) + pad.navigate,
-      adjust: (keyPressed(Keys.Right, Keys.D) ? 1 : 0) - (keyPressed(Keys.Left, Keys.A) ? 1 : 0) + pad.adjust,
+      navigate: (keyPressed(Keys.Down, Keys.S) || padDown ? 1 : 0) - (keyPressed(Keys.Up, Keys.W) || padUp ? 1 : 0),
+      adjust: (keyPressed(Keys.Right, Keys.D) || padRight ? 1 : 0) - (keyPressed(Keys.Left, Keys.A) || padLeft ? 1 : 0),
       zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)
         - (keyboard.wasPressed(Keys.Minus) || keyboard.wasPressed(Keys.NumpadSubtract) ? ZOMBIE_STEP : 0),
       device: this.#device,
@@ -257,7 +264,7 @@ export class PlayerInput implements TInputSource {
 
     switch (this.#device) {
       case "gamepad":
-        return { ...shared, move: pad.move, aim: normalize(pad.aim), target: null, fire: pad.fire };
+        return { ...shared, move: padMove, aim: normalize(padAim), target: null, fire: padFire };
 
       case "touch": {
         const aim = this.#touch.aim;

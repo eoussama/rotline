@@ -251,7 +251,6 @@ export class Defenses {
       chain: null,
       chill: null,
       refund: false,
-      owner: null,
     });
   }
 

@@ -1,14 +1,12 @@
 import type { TNullable } from "@eoussama/core";
-import type { Actor, Engine, Vector } from "excalibur";
+import type { Engine, Vector } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TDefenseId } from "../content/defenses";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TSurvivorId } from "../content/survivors";
 import type { TBlast, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
-import type { TStanding } from "../core/downs";
 import type { TDropKind } from "../core/drops";
-import type { TGrid, TTile } from "../core/grid";
+import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TBenchPick, TOwnedGun } from "../core/loadout";
 import type { TOutcome } from "../core/modes";
@@ -17,11 +15,10 @@ import type { TRandom } from "../core/random";
 import type { TRoundState } from "../core/rounds";
 import type { TScore } from "../core/scoring";
 import type { TSeed } from "../core/seed";
-import type { TOffer, TStation } from "../core/stations";
+import type { TStation } from "../core/stations";
 import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
-import type { TInputSource } from "../input/sources";
 import type { TBarricadeInReach } from "../systems/barricades";
 import type { TCarryInReach } from "../systems/carrying";
 import type { TChargeKind } from "../systems/explosives";
@@ -30,7 +27,7 @@ import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
 import type { TTrapInReach } from "../systems/traps";
 
-import type { TBanner, TBossBar, THudPartner, TPicker, TPickerChoice } from "../ui/hud";
+import type { TBanner, TBossBar, TPicker, TPickerChoice } from "../ui/hud";
 import type { TRunChoice } from "../ui/menu";
 import { invariant, isDefined, tryCatch } from "@eoussama/core";
 
@@ -52,8 +49,6 @@ import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
 import { setDownSpots } from "../core/carry";
-import { middleOf, spreadZoom, strayed } from "../core/coop";
-import { goDown, noneStanding, stepDown, UP } from "../core/downs";
 import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { clock } from "../core/format";
@@ -80,7 +75,6 @@ import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
 import { PlayerInput } from "../input/player-input";
-import { IDLE, leadPad, PadInput, ScriptedInput } from "../input/sources";
 import { TouchSticks } from "../input/touch-sticks";
 import { loadSurvivor, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
@@ -127,11 +121,6 @@ const PORTRAIT_TOUCH = "(orientation: portrait) and (pointer: coarse)";
  * Seconds a new round's banner stays up.
  */
 const ROUND_BANNER_SECONDS = 2.5;
-
-/**
- * How far beside the first player the second starts.
- */
-const PARTNER_GAP = 24;
 
 /**
  * How far in front of the player a defense is set down.
@@ -213,13 +202,13 @@ type TInReach
     | ({ readonly kind: "perk" } & TPerkInReach)
     | ({ readonly kind: "box" } & TBoxInReach)
     | ({ readonly kind: "trap" } & TTrapInReach)
-    | ({ readonly kind: "carry" } & TCarryInReach)
-    | { readonly kind: "revive"; readonly seat: TSeat; readonly offer: TOffer; readonly distance: number; readonly view: Actor };
+    | ({ readonly kind: "carry" } & TCarryInReach);
 
 /**
  * Everything one run tracks, from the first round to death. Restarting replaces it whole.
  */
 interface TRun {
+  aim: TVec;
   seconds: number;
   rounds: TRoundState;
   roundStartedAt: number;
@@ -229,55 +218,19 @@ interface TRun {
   choices: TBenchPick[];
   /** The choice a gamepad or the arrow keys would pick */
   highlighted: number;
+  /** Seconds spent nailing the next board onto a window */
+  rebuilding: number;
   /** The endless testing mode's zombie count, or `null` to play rounds */
   endlessTarget: TNullable<number>;
   endlessTimer: number;
+  /** Seconds the player's death has left to play before the run ends */
+  dying: number;
+  /** Whether the player's fall has been marked, so it sounds once */
+  fallen: boolean;
   /** The last round cleared, for a target run */
   cleared: number;
-  /** Seconds the run's loss has left to play, once no one stands, before it ends */
-  dying: number;
-  /** Whether the loss has been marked, so it sounds once */
-  fallen: boolean;
-  /** The seat of the player the upgrade picker is open for */
-  picker: number;
   /** How the run ended, once it has */
   outcome: TOutcome;
-}
-
-/**
- * A player at the table: their character and weapons, and what's theirs alone in the run.
- */
-interface TSeat {
-  readonly player: Player;
-  readonly arsenal: Arsenal;
-  /** Where their controls come from */
-  readonly input: TInputSource;
-  /** Which way they aim, or last moved */
-  aim: TVec;
-  /** Whether the trigger went to throwing what they carried, until it's let go */
-  triggerSpent: boolean;
-  /** Seconds spent nailing the next board onto a window */
-  rebuilding: number;
-  /** What they can use where they stand */
-  inReach: TNullable<TInReach>;
-  /** Up, down and waiting for a partner, or out */
-  standing: TStanding;
-  /** Whether they hold use this frame, such as to pick up a downed partner */
-  using: boolean;
-}
-
-/**
- * Readies a seat for a fresh run: aiming down, nothing in reach, alive.
- *
- * @param seat The seat
- */
-function freshen(seat: TSeat): void {
-  seat.aim = { x: 0, y: 1 };
-  seat.triggerSpent = false;
-  seat.rebuilding = 0;
-  seat.inReach = null;
-  seat.standing = UP;
-  seat.using = false;
 }
 
 /**
@@ -288,18 +241,19 @@ function freshen(seat: TSeat): void {
  */
 function createRun(): TRun {
   return {
+    aim: { x: 0, y: 1 },
     seconds: 0,
     rounds: createRounds(SETTINGS.rounds.firstBreak, DEBUG.round - 1),
     roundStartedAt: -Infinity,
     score: DEBUG.rich ? scorePickup(createScore(), SETTINGS.rich.score) : createScore(),
     choices: [],
     highlighted: 0,
+    rebuilding: 0,
     endlessTarget: DEBUG.zombies,
     endlessTimer: 0,
-    cleared: 0,
     dying: SETTINGS.player.deathSeconds,
     fallen: false,
-    picker: 0,
+    cleared: 0,
     outcome: "fell",
   };
 }
@@ -314,11 +268,9 @@ export class GameScene extends Scene {
   /** The seed the player loaded, which every run replays until they play a random town again */
   #loaded: TSeed | null = null;
   /** Who the run is played as, and how, as picked before it */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival", players: 1, partner: "lis" };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival" };
   /** Whether a survivor's body is loading for a run about to start */
   #choosing = false;
-  /** The controls a test drives a second player with, under the testing switch */
-  readonly #scripted = new ScriptedInput();
   /** The seed the player chose for the town standing, or `null` for a random one */
   #chosen: TSeed | null = null;
   /** This run's dice, rolled afresh from each run's seed */
@@ -332,10 +284,12 @@ export class GameScene extends Scene {
   #level!: Level;
   /** This run's town and everything in it */
   #world!: World;
+  #player!: Player;
   #horde!: Horde;
   #bullets!: Bullets;
   #explosives!: Explosives;
   #defenses!: Defenses;
+  #arsenal!: Arsenal;
   #pickups!: Pickups;
   #powerUps!: PowerUps;
   #effects!: Effects;
@@ -356,6 +310,9 @@ export class GameScene extends Scene {
   /** When the last frame ran, in real milliseconds, for what runs while the world is slowed or stopped */
   #lastFrame = performance.now();
   #run: TRun = createRun();
+  #inReach: TNullable<TInReach> = null;
+  /** Whether the trigger was held through a throw or a pick-up, so it waits for its release before firing or throwing */
+  #triggerSpent = false;
   #fps = 60;
   /** Whether the frame rate shows, as the settings ask */
   #showFps = false;
@@ -364,78 +321,6 @@ export class GameScene extends Scene {
   /** An upgrade clicked or tapped in the picker, until the next frame */
   #hudPick: TNullable<number> = null;
   #interrupted = false;
-  /** The players at the table, the first leading: the camera, the HUD and the crosshair follow them */
-  #seats: TSeat[] = [];
-
-  /**
-   * Every player's character.
-   *
-   * @returns The characters, the lead's first
-   */
-  get #players(): readonly Player[] {
-    return this.#seats.map(seat => seat.player);
-  }
-
-  /**
-   * The first player, whom the camera, the HUD and the crosshair follow.
-   *
-   * @returns Their seat
-   */
-  get #lead(): TSeat {
-    const [lead] = this.#seats;
-
-    invariant(lead, "A run needs a player");
-
-    return lead;
-  }
-
-  /**
-   * Seats a player: their character in the town at the start, and their weapons, whose sounds and
-   * blasts are theirs.
-   *
-   * @param input Where their controls come from
-   * @returns The seat
-   */
-  #seat(input: TInputSource): TSeat {
-    const seat = { input } as TSeat & { player: Player; arsenal: Arsenal };
-    const player = new Player(createSurvivorSkin(), { hurt: amount => this.#feedback.hurt(amount), spared: () => this.#onSpared(seat) });
-
-    this.add(player);
-    player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
-    const arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
-      shot: (gun, muzzle, angle, damage, pellets) => {
-        this.#feedback.shot(gun, muzzle, angle, damage, pellets);
-
-        if (seat === this.#lead) {
-          this.#crosshair.shot();
-        }
-      },
-      dry: () => this.#feedback.sound("dryFire"),
-      reload: gun => this.#onReload(seat, gun),
-      reloadEnd: () => this.#feedback.reloadEnd(),
-      swing: (melee, origin, angle, caught) => {
-        this.#feedback.swing(melee, origin, angle);
-        this.#swingAtBarrels(melee, origin, angle);
-
-        // A swing that catches a zombie spares the things around it, so fighting over a wall of
-        // them doesn't knock it down.
-        if (!caught) {
-          const { reach, arc, damage } = MELEE[melee];
-
-          this.#world.carrying.swingAt(origin, { x: Math.cos(angle), y: Math.sin(angle) }, reach, arc, damage);
-        }
-      },
-      strike: () => this.#feedback.strike(),
-      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast),
-      beam: (from, to, color) => this.#feedback.beam(from, to, color),
-      charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
-    }, this.#seats.length);
-
-    Object.assign(seat, { player, arsenal });
-    freshen(seat);
-
-    return seat;
-  }
 
   /**
    * Whether this run is the endless testing mode instead of rounds.
@@ -479,6 +364,8 @@ export class GameScene extends Scene {
 
     // Feedback rolls its own dice, so sounds and blood don't shift the run's rolls.
     this.#feedback = new Feedback(engine, this, Math.random, preferences, () => this.#bullets.flying);
+    this.#player = new Player(createSurvivorSkin(), { hurt: amount => this.#feedback.hurt(amount), spared: () => this.#onSpared() });
+    this.add(this.#player);
 
     this.#horde = new Horde(this, this.#level, {
       hit: (zombie, dealt, killed, travel, force) => this.#feedback.hit(zombie, dealt, killed, travel, force),
@@ -503,7 +390,7 @@ export class GameScene extends Scene {
       burst: (at, blast) => this.#explode(at, blast, "pop"),
       arc: (from, to) => this.#feedback.arc(from, to),
       chilled: at => this.#feedback.chilled(at),
-      refund: (gun, owner) => this.#seats[owner]?.arsenal.refund(gun),
+      refund: gun => this.#arsenal.refund(gun),
     }, () => this.#world.carrying);
     this.#explosives = new Explosives(this, this.#level, {
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
@@ -517,8 +404,35 @@ export class GameScene extends Scene {
       worn: at => this.#feedback.worn(at),
     });
     this.#world = this.#buildWorld();
+    this.#player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
     this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
-    this.#pickups = new Pickups(this, (kind, amount, collector) => this.#onCollect(kind, amount, collector));
+    this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
+      shot: (gun, muzzle, angle, damage, pellets) => {
+        this.#feedback.shot(gun, muzzle, angle, damage, pellets);
+        this.#crosshair.shot();
+      },
+      dry: () => this.#feedback.sound("dryFire"),
+      reload: gun => this.#onReload(gun),
+      reloadEnd: () => this.#feedback.reloadEnd(),
+      swing: (melee, origin, angle, caught) => {
+        this.#feedback.swing(melee, origin, angle);
+        this.#swingAtBarrels(melee, origin, angle);
+
+        // A swing that catches a zombie spares the things around it, so fighting over a wall of
+        // them doesn't knock it down.
+        if (!caught) {
+          const { reach, arc, damage } = MELEE[melee];
+
+          this.#world.carrying.swingAt(origin, { x: Math.cos(angle), y: Math.sin(angle) }, reach, arc, damage);
+        }
+      },
+      strike: () => this.#feedback.strike(),
+      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast),
+      beam: (from, to, color) => this.#feedback.beam(from, to, color),
+      charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
+    });
+    this.#arm();
+    this.#pickups = new Pickups(this, (kind, amount) => this.#onCollect(kind, amount));
     this.#highlight = new Highlight(this);
     this.#chroma = new ChromaSplit(this);
     this.#crosshair = new Crosshair(container);
@@ -531,13 +445,6 @@ export class GameScene extends Scene {
     );
     this.#input = new PlayerInput(engine, new TouchSticks(engine.canvas, this.#hud.sticks));
     this.#input.assist = preferences.aimAssist;
-    this.#seats = [this.#seat(this.#input)];
-    this.#arm();
-
-    // Under the testing switch, a test drives the second player through the page.
-    if (DEBUG.scripted) {
-      Object.assign(window, { rotline: { partner: this.#scripted } });
-    }
     this.#menu = new Menu(container, preferences, {
       play: choice => this.#choose(engine, choice, null),
       playSeed: (text, choice) => this.#choose(engine, choice, seedOf(text)),
@@ -551,7 +458,7 @@ export class GameScene extends Scene {
     this.#menu.seed = this.#seed.text;
 
     // Follow the player, shake, then keep the camera on the map.
-    this.#rig.track(this.#lead.player.pos, ZERO);
+    this.#rig.track(this.#player.pos, ZERO);
     this.camera.addStrategy(this.#rig.follow);
     this.camera.addStrategy(this.#feedback.shake);
     // Last, so nothing moves the camera past the town's edge after it.
@@ -615,7 +522,7 @@ export class GameScene extends Scene {
 
     // Zoomed out no farther than the town fills the screen, so its edge never shows.
     this.#zoom.least = Math.max(SETTINGS.camera.zoom.least, screen.width / (base * (bounds.right - bounds.left) * grid.tileSize), screen.height / (base * (bounds.bottom - bounds.top) * grid.tileSize));
-    this.camera.zoom = base * this.#zoom.current * this.#feedback.zoom * this.#spread();
+    this.camera.zoom = base * this.#zoom.current * this.#feedback.zoom;
 
     const now = performance.now();
     const real = Math.min((now - this.#lastFrame) / 1000, MAX_FRAME_SECONDS);
@@ -624,14 +531,8 @@ export class GameScene extends Scene {
 
     this.#lastFrame = now;
     // Aim is measured from the body, and aim assist pulls toward bodies, not feet.
-    const bodies = this.#horde.zombies.map(zombie => zombie.bodyCenter);
-    // The lead's controls also take the HUD's buttons, and hold use while its prompt is held.
-    const frames = this.#seats.map((seat, index) => {
-      const frame = seat.input.read(seat.player.bodyCenter, bodies);
-
-      return index === 0 ? { ...frame, pressed: new Set([...frame.pressed, ...this.#hudPressed]), using: frame.using || this.#hud.promptHeld } : frame;
-    });
-    const input = frames[0] ?? IDLE;
+    const input = this.#input.read(this.#player.bodyCenter, this.#horde.zombies.map(zombie => zombie.bodyCenter));
+    const pressed = new Set([...input.pressed, ...this.#hudPressed]);
 
     this.#zoomBy(input.zoom, real);
     const pick = this.#hudPick ?? input.pick;
@@ -651,44 +552,37 @@ export class GameScene extends Scene {
 
     // One phase handles this frame's presses, so a press that changes phase can't act twice.
     switch (this.#phase) {
-      // Any player can pause.
       case "playing":
-        if (frames.some(frame => frame.pressed.has("pause"))) {
+        if (pressed.has("pause")) {
           this.#setPhase(engine, "paused");
         }
         else {
-          this.#simulate(engine, frames, seconds);
+          this.#simulate(engine, { ...input, using: input.using || this.#hud.promptHeld }, pressed, seconds);
         }
         break;
 
-      // The picker answers to whoever opened it; the lead's number keys and taps pick too.
-      case "picking": {
-        const picker = frames[this.#run.picker] ?? input;
-        const picked = picker.pressed.has("confirm") ? this.#run.highlighted : this.#run.picker === 0 ? pick : picker.pick;
-
-        this.#pickUpgrade(engine, picked, picker.navigate + picker.adjust);
+      case "picking":
+        this.#pickUpgrade(engine, pressed.has("confirm") ? this.#run.highlighted : pick, input.navigate + input.adjust);
         break;
-      }
 
       case "title":
 
       case "paused":
 
       case "over":
-        // Every player works the menus.
         this.#menu.control({
-          navigate: frames.reduce((sum, frame) => sum + frame.navigate, 0),
-          adjust: frames.reduce((sum, frame) => sum + frame.adjust, 0),
-          confirm: frames.some(frame => frame.pressed.has("confirm")),
-          back: frames.some(frame => frame.pressed.has("pause") || frame.pressed.has("back")),
+          navigate: input.navigate,
+          adjust: input.adjust,
+          confirm: pressed.has("confirm"),
+          back: pressed.has("pause") || pressed.has("back"),
         });
         break;
     }
 
     const { zombies } = this.#horde;
 
-    this.#feedback.update(real, seconds, musicMood(this.#fighting), { zombies: zombies.length, hounds: zombies.filter(zombie => zombie.kind === "hound").length }, this.#lead.player.pos, this.#lead.player.health.current / this.#lead.player.health.max);
-    this.#world.seeThrough.update(this.#lead.player, real);
+    this.#feedback.update(real, seconds, musicMood(this.#fighting), { zombies: zombies.length, hounds: zombies.filter(zombie => zombie.kind === "hound").length }, this.#player.pos, this.#player.health.current / this.#player.health.max);
+    this.#world.seeThrough.update(this.#player, real);
 
     // The town grows a piece a frame past the screen's edges and after a door opens, and the
     // camera's reach with it.
@@ -696,13 +590,13 @@ export class GameScene extends Scene {
       this.#fitCamera();
     }
 
-    this.#chroma.show(this.#lead.player, this.#lead.player.dashing.left, this.#lead.player.dashing.direction);
+    this.#chroma.show(this.#player, this.#player.dashing.left, this.#player.dashing.direction);
     this.#updateTimescale(engine);
     this.#updateHud(input.device);
     this.#updateCrosshair(input, real);
 
     for (const label of this.#world.labels) {
-      label.reveal(this.#lead.player.pos);
+      label.reveal(this.#player.pos);
     }
   }
 
@@ -715,7 +609,7 @@ export class GameScene extends Scene {
    */
   #updateTimescale(engine: Engine): void {
     const playing = this.#phase === "playing" ? 1 : 0;
-    const slow = this.#run.fallen ? SETTINGS.player.deathSlow : 1;
+    const slow = this.#player.dead ? SETTINGS.player.deathSlow : 1;
 
     engine.timescale = playing * slow * (this.#feedback.hold > 0 ? SETTINGS.feel.holdSlow : 1);
   }
@@ -730,77 +624,34 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Moves, fights, spawns, collects and resolves one frame of play: each player's turn, then the
-   * town's.
+   * Moves, fights, spawns, collects and resolves one frame of play.
    *
    * @param engine The engine object
-   * @param frames Each player's input this frame, the lead's first
+   * @param input This frame's input
+   * @param pressed The buttons pressed this frame, on any device or the HUD
    * @param seconds The frame time
    */
-  #simulate(engine: Engine, frames: readonly TFrameInput[], seconds: number): void {
-    const lead = this.#lead;
-    const before = this.#seats.map(seat => ({ x: seat.player.pos.x, y: seat.player.pos.y }));
-    // Only those standing collect.
-    const positions = (): TNullable<TVec>[] => this.#seats.map(seat => (seat.standing.state === "up" ? seat.player.pos : null));
+  #simulate(engine: Engine, input: TFrameInput, pressed: ReadonlySet<TAction>, seconds: number): void {
+    const before = { x: this.#player.pos.x, y: this.#player.pos.y };
 
     this.#run.seconds += seconds;
-    this.#seats.forEach((seat, index) => this.#takeTurn(engine, seat, frames[index] ?? IDLE, seconds));
-    this.#leash(before);
-    this.#rig.track(this.#focus(), lead.aim);
-    this.#world.carrying.update(lead.player.pos, lead.player.hands, lead.player.z, seconds, this.#world.fixtures);
-    this.#spawn(seconds);
-    this.#horde.update(this.#players, seconds, this.camera.viewport, this.#world.carrying);
-    this.#effects.update(this.#horde.zombies, this.#players, seconds);
-    this.#world.traps.update(this.#horde, this.#players, seconds, kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth));
-    this.#world.box.update(seconds);
-    this.#powerUps.update(positions(), seconds);
-    this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
-    this.#horde.round = this.#roundNumber;
-    this.#world.barrels.update();
-    this.#bullets.update(this.#horde, seconds);
-    this.#explosives.update(this.#horde, seconds);
-    this.#defenses.update(this.#horde, seconds);
-    this.#pickups.update(positions(), seconds);
-    this.#run.score = tickScore(this.#run.score, seconds);
-    this.#world.barricades.update();
-    this.#stand(seconds);
-    this.#endRun(engine, seconds);
-  }
-
-  /**
-   * One player's turn in a frame: they dash, throw and plant, move, aim, fight and use what's in
-   * reach. Only the lead lifts props: the town has one pair of hands to carry with.
-   *
-   * @param engine The engine object
-   * @param seat The player
-   * @param input Their input this frame
-   * @param seconds The frame time
-   */
-  #takeTurn(engine: Engine, seat: TSeat, input: TFrameInput, seconds: number): void {
-    const { player, arsenal } = seat;
-    const { pressed } = input;
-    const before = { x: player.pos.x, y: player.pos.y };
-    const carrying = seat === this.#lead && this.#world.carrying.carrying;
-    const alive = !player.dead;
-
-    seat.using = input.using && alive;
 
     // A dash goes the way the player moves, or, standing still, the way they aim.
-    if (pressed.has("dash") && alive && !carrying) {
-      const way = length(input.move) > 0 ? input.move : seat.aim;
+    if (pressed.has("dash") && !this.#player.dead && !this.#world.carrying.carrying) {
+      const way = length(input.move) > 0 ? input.move : this.#run.aim;
 
-      if (player.dash(way)) {
-        this.#feedback.dash(player.pos, Math.atan2(way.y, way.x));
+      if (this.#player.dash(way)) {
+        this.#feedback.dash(this.#player.pos, Math.atan2(way.y, way.x));
       }
     }
 
-    if (alive && !carrying) {
+    if (!this.#player.dead && !this.#world.carrying.carrying) {
       if (pressed.has("grenade")) {
-        this.#throwGrenade(seat, input);
+        this.#throwGrenade(input);
       }
 
       if (pressed.has("plant")) {
-        this.#plantMine(seat);
+        this.#plantMine();
       }
     }
 
@@ -808,180 +659,77 @@ export class GameScene extends Scene {
       this.#rush();
     }
 
-    player.carry(carrying);
-    player.burden = arsenal.burden;
-    player.step(this.#level.grid("player"), input.move, input.aim, seconds, [...this.#level.playerBlockersNear(player.pos, PLAYER_REACH), ...this.#world.fixtures]);
+    this.#player.carry(this.#world.carrying.carrying);
+    this.#player.burden = this.#arsenal.burden;
+    this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
 
-    if (this.#owns("afterburner") && player.dashing.left > 0) {
-      this.#scorch(seat);
+    if (this.#owns("afterburner") && this.#player.dashing.left > 0) {
+      this.#scorch();
     }
 
-    if (alive) {
-      this.#feedback.walk(before, player.pos);
+    if (!this.#player.dead) {
+      this.#feedback.walk(before, this.#player.pos);
     }
 
     if (length(input.aim) > 0) {
-      seat.aim = input.aim;
+      this.#run.aim = input.aim;
     }
     else if (length(input.move) > 0) {
-      seat.aim = input.move;
+      this.#run.aim = input.move;
     }
+
+    this.#rig.track(this.#player.pos, this.#run.aim);
+
+    const alive = !this.#player.dead;
 
     // A fresh pull of the trigger throws what the player carries, and the gun then waits for its
     // release; the dead let it fall.
-    if (carrying && !alive) {
-      this.#world.carrying.drop(player.pos);
+    if (this.#world.carrying.carrying && !alive) {
+      this.#world.carrying.drop(this.#player.pos);
     }
-    else if (carrying && input.fire && !seat.triggerSpent) {
-      this.#world.carrying.throw(player.pos, seat.aim);
+    else if (this.#world.carrying.carrying && input.fire && !this.#triggerSpent) {
+      this.#world.carrying.throw(this.#player.pos, this.#run.aim);
       this.#feedback.sound("swing");
-      seat.triggerSpent = true;
+      this.#triggerSpent = true;
     }
 
-    seat.triggerSpent &&= input.fire;
+    this.#triggerSpent &&= input.fire;
 
-    // The dead and the downed don't fight, and full hands can't.
-    const armed = alive && !carrying;
+    // The dead don't fight, and full hands can't.
+    const armed = alive && !this.#world.carrying.carrying;
 
-    arsenal.update(player, seat.aim, {
-      trigger: input.fire && armed && !seat.triggerSpent,
+    this.#arsenal.update(this.#player, this.#run.aim, {
+      trigger: input.fire && armed && !this.#triggerSpent,
       target: input.target,
       reload: pressed.has("reload") && alive,
       swap: pressed.has("swap") && alive,
       melee: (pressed.has("melee") || input.meleeHeld) && armed,
     }, seconds);
-    this.#interact(engine, seat, pressed.has("interact") && alive, input.using && alive, seconds);
-  }
+    this.#world.carrying.update(this.#player.pos, this.#player.hands, this.#player.z, seconds, this.#world.fixtures);
+    this.#spawn(seconds);
+    this.#horde.update(this.#player, seconds, this.camera.viewport, this.#world.carrying);
+    this.#effects.update(this.#horde.zombies, this.#player, seconds);
+    this.#world.traps.update(this.#horde, this.#player, seconds, kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth));
+    this.#world.box.update(seconds);
+    this.#powerUps.update(this.#player.pos, seconds);
+    this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
+    this.#horde.round = this.#roundNumber;
+    this.#world.barrels.update();
+    this.#bullets.update(this.#horde, seconds);
+    this.#explosives.update(this.#horde, seconds);
+    this.#defenses.update(this.#horde, seconds);
+    this.#pickups.update(this.#player.pos, seconds);
+    this.#run.score = tickScore(this.#run.score, seconds);
+    this.#interact(engine, pressed.has("interact") && alive, input.using && alive, seconds);
+    this.#world.barricades.update();
 
-  /**
-   * Keeps players playing together from straying too far apart: whoever stepped away past the
-   * leash goes back to where they stood.
-   *
-   * @param before Where each stood before their turn
-   */
-  #leash(before: readonly TVec[]): void {
-    const away = strayed(before, this.#players.map(player => player.pos), this.#seats.map(seat => seat.standing.state === "up"), SETTINGS.coop.leash);
-
-    this.#seats.forEach((seat, index) => {
-      const was = before[index];
-
-      if (away[index] === true && was) {
-        seat.player.pos.setTo(was.x, was.y);
-      }
-    });
-  }
-
-  /**
-   * Where the camera looks: the middle of the players still standing, or of everyone once none is.
-   *
-   * @returns The point
-   */
-  #focus(): TVec {
-    const standing = this.#seats.filter(seat => seat.standing.state === "up");
-
-    return middleOf((standing.length > 0 ? standing : this.#seats).map(seat => seat.player.pos));
-  }
-
-  /**
-   * How far the camera zooms out to keep every player in view: not at all alone, and more the
-   * farther apart players stand.
-   *
-   * @returns The share of the zoom kept
-   */
-  #spread(): number {
-    const [first, second] = this.#players;
-
-    return first && second ? spreadZoom(distance(first.pos, second.pos), SETTINGS.coop.zoom) : 1;
-  }
-
-  /**
-   * Sees to who stands: a player who falls with a partner still up goes down, waiting to be picked
-   * up; a partner holding use beside them picks them up; and the downed bleed out in time.
-   *
-   * @param seconds The frame time
-   */
-  #stand(seconds: number): void {
-    const { reach } = SETTINGS.downs;
-
-    for (const seat of this.#seats) {
-      const name = SURVIVORS[this.#survivorOf(seat)].name;
-
-      if (seat.player.dead && seat.standing.state === "up") {
-        const partnered = this.#seats.some(other => other !== seat && other.standing.state === "up");
-
-        seat.standing = partnered ? goDown(SETTINGS.downs) : { state: "out" };
-
-        if (partnered) {
-          this.#feedback.downed(name);
-        }
-      }
-
-      if (seat.standing.state === "down") {
-        const reviving = this.#seats.some(other => other !== seat && other.standing.state === "up" && other.using && distance(other.player.pos, seat.player.pos) <= reach);
-        const step = stepDown(seat.standing, seconds, reviving, SETTINGS.downs);
-
-        seat.standing = step.standing;
-
-        if (step.revived) {
-          seat.player.revive(SETTINGS.downs.keep);
-          this.#feedback.revived(name);
-        }
-      }
+    // The player's death plays out in slow motion before the run ends.
+    if (this.#player.dead && !this.#run.fallen) {
+      this.#run.fallen = true;
+      this.#feedback.fall();
     }
-  }
 
-  /**
-   * Brings back, beside the lead, every player who bled out, with half their health: a cleared
-   * round lets the fallen rejoin.
-   */
-  #rejoin(): void {
-    const lead = this.#lead;
-
-    for (const seat of this.#seats.filter(found => found.standing.state === "out" && found !== lead)) {
-      seat.player.pos.setTo(lead.player.pos.x + PARTNER_GAP, lead.player.pos.y);
-      seat.player.revive(SETTINGS.downs.keep);
-      seat.standing = UP;
-      this.#feedback.revived(SURVIVORS[this.#survivorOf(seat)].name);
-    }
-  }
-
-  /**
-   * Offers to pick up a downed partner, by holding use beside them.
-   *
-   * @param downed The partner
-   * @param feet Where the player stands
-   * @returns What's in reach
-   */
-  #reviveOffer(downed: TSeat, feet: TVec): TInReach {
-    const offer: TOffer = { action: "revive", label: `Revive ${SURVIVORS[this.#survivorOf(downed)].name}`, price: 0, scoreGate: 0, blocked: null, hold: true };
-
-    return { kind: "revive", seat: downed, offer, distance: distance(downed.player.pos, feet), view: downed.player };
-  }
-
-  /**
-   * Gets the survivor a player plays as.
-   *
-   * @param seat The player
-   * @returns Their survivor
-   */
-  #survivorOf(seat: TSeat): TSurvivorId {
-    return seat === this.#lead ? this.#choice.survivor : this.#choice.partner;
-  }
-
-  /**
-   * Ends the run when it's lost, once no one stands, its fall playing out in slow motion first; or
-   * when the mode ends it, against the clock or at the target round.
-   *
-   * @param engine The engine object
-   * @param seconds The frame time
-   */
-  #endRun(engine: Engine, seconds: number): void {
-    if (noneStanding(this.#seats.map(seat => seat.standing))) {
-      if (!this.#run.fallen) {
-        this.#run.fallen = true;
-        this.#feedback.fall();
-      }
-
+    if (this.#player.dead) {
       this.#run.dying -= seconds / SETTINGS.player.deathSlow;
 
       if (this.#run.dying <= 0) {
@@ -991,6 +739,7 @@ export class GameScene extends Scene {
       return;
     }
 
+    // Against the clock or to a target round, the mode itself can end the run.
     const outcome = this.#endless ? null : modeOutcome(this.#choice.mode, this.#run.seconds, this.#run.cleared);
 
     if (isDefined(outcome)) {
@@ -1005,26 +754,23 @@ export class GameScene extends Scene {
    * windows by holding, a board at a time.
    *
    * @param engine The engine object
-   * @param seat The player
    * @param pressed Whether use was pressed this frame
    * @param held Whether use is held
    * @param seconds The frame time
    */
-  #interact(engine: Engine, seat: TSeat, pressed: boolean, held: boolean, seconds: number): void {
+  #interact(engine: Engine, pressed: boolean, held: boolean, seconds: number): void {
     const { score } = this.#run;
-    const feet = seat.player.pos;
+    const feet = this.#player.pos;
     const range = SETTINGS.stations.range;
-    const lead = seat === this.#lead;
-    // The stations show what they offer the lead; others only see what's in reach.
-    const station = lead ? this.#world.stations.update(seat.arsenal.loadout, score, feet) : this.#world.stations.nearest(seat.arsenal.loadout, score, feet);
+    const station = this.#world.stations.update(this.#arsenal.loadout, score, feet);
 
     // Full hands can only set down what they carry.
-    if (lead && this.#world.carrying.carrying) {
-      seat.inReach = null;
-      seat.rebuilding = 0;
+    if (this.#world.carrying.carrying) {
+      this.#inReach = null;
+      this.#run.rebuilding = 0;
       this.#highlight.show(null, true, seconds);
 
-      if (pressed && !this.#world.carrying.setDown(feet, seat.aim, this.#world.fixtures)) {
+      if (pressed && !this.#world.carrying.setDown(feet, this.#run.aim, this.#world.fixtures)) {
         this.#refuse();
       }
 
@@ -1034,10 +780,8 @@ export class GameScene extends Scene {
     const perk = this.#world.perks.nearest(feet, score, range);
     const box = this.#world.box.nearest(feet, score, range);
     const trap = this.#world.traps.nearest(feet, score, range);
-    const carry = lead ? this.#world.carrying.nearest(feet, range) : null;
-    const downed = this.#seats.find(other => other !== seat && other.standing.state === "down" && distance(other.player.pos, feet) <= SETTINGS.downs.reach);
+    const carry = this.#world.carrying.nearest(feet, range);
     const candidates: TInReach[] = [
-      ...(downed ? [this.#reviveOffer(downed, feet)] : []),
       ...(station ? [{ kind: "station" as const, ...station }] : []),
       ...(perk ? [{ kind: "perk" as const, ...perk }] : []),
       ...(box ? [{ kind: "box" as const, ...box }] : []),
@@ -1048,23 +792,14 @@ export class GameScene extends Scene {
     // The closest thing in reach is the one the prompt offers.
     const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
 
-    seat.inReach = inReach;
-
-    // One outline, for the lead's eyes.
-    if (lead) {
-      this.#highlight.show(inReach?.view ?? null, !isDefined(inReach?.offer.blocked), seconds);
-    }
-
-    // Picking up a partner is done by holding on, which the downs see to.
-    if (inReach?.kind === "revive") {
-      return;
-    }
+    this.#inReach = inReach;
+    this.#highlight.show(inReach?.view ?? null, !isDefined(inReach?.offer.blocked), seconds);
 
     if (inReach?.kind === "window" && held && !isDefined(inReach.offer.blocked)) {
-      seat.rebuilding += seconds;
+      this.#run.rebuilding += seconds;
 
-      if (seat.rebuilding >= SETTINGS.windows.rebuildSeconds) {
-        seat.rebuilding = 0;
+      if (this.#run.rebuilding >= SETTINGS.windows.rebuildSeconds) {
+        this.#run.rebuilding = 0;
         this.#level.changeBoards(inReach.window, 1);
         this.#run.score = spend(this.#run.score, inReach.offer.price);
         this.#feedback.nailBoard(this.#middle(inReach.window.tiles));
@@ -1073,14 +808,14 @@ export class GameScene extends Scene {
       return;
     }
 
-    seat.rebuilding = 0;
+    this.#run.rebuilding = 0;
 
     if (!pressed || !isDefined(inReach)) {
       return;
     }
 
     if (inReach.kind === "station") {
-      this.#use(engine, seat, inReach.placed.station);
+      this.#use(engine, inReach.placed.station);
 
       return;
     }
@@ -1089,7 +824,7 @@ export class GameScene extends Scene {
       this.#world.carrying.pickUp(inReach.item);
       this.#feedback.sound("board");
       // A trigger already held when it's lifted doesn't throw it.
-      seat.triggerSpent = true;
+      this.#triggerSpent = true;
 
       return;
     }
@@ -1119,10 +854,10 @@ export class GameScene extends Scene {
         const prize = inReach.offer.action === "takePrize" ? this.#world.box.take() : null;
 
         if (isDefined(prize)) {
-          seat.arsenal.loadout = takePrize(seat.arsenal.loadout, prize);
+          this.#arsenal.loadout = takePrize(this.#arsenal.loadout, prize);
         }
         else {
-          this.#world.box.roll(seat.arsenal.loadout);
+          this.#world.box.roll(this.#arsenal.loadout);
         }
         break;
       }
@@ -1142,41 +877,29 @@ export class GameScene extends Scene {
    * @param perk The perk just bought
    */
   #applyPerk(perk: TPerkId): void {
-    for (const seat of this.#seats) {
-      this.#perkOn(seat, perk);
-    }
-  }
-
-  /**
-   * Puts a perk to work on one player.
-   *
-   * @param seat The player
-   * @param perk The perk
-   */
-  #perkOn(seat: TSeat, perk: TPerkId): void {
     switch (perk) {
       case "quickHands":
-        seat.arsenal.reloadSpeed /= PERK_EFFECTS.reload;
+        this.#arsenal.reloadSpeed /= PERK_EFFECTS.reload;
         break;
 
       case "toughSkin":
-        seat.player.toughen(PERK_EFFECTS.health);
+        this.#player.toughen(PERK_EFFECTS.health);
         break;
 
       case "fleetFoot":
-        seat.player.quicken(PERK_EFFECTS.speed);
+        this.#player.quicken(PERK_EFFECTS.speed);
         break;
 
       case "packMule":
-        seat.arsenal.loadout = perkLoadout(seat.arsenal.loadout, perk);
+        this.#arsenal.loadout = perkLoadout(this.#arsenal.loadout, perk);
         break;
 
       case "heavyHitter":
-        seat.arsenal.knockbackBoost = PERK_EFFECTS.knockback;
+        this.#arsenal.knockbackBoost = PERK_EFFECTS.knockback;
         break;
 
       case "secondWind":
-        seat.player.secondWind = true;
+        this.#player.secondWind = true;
         break;
 
       // The rest work as they happen: on kills, dashes and reloads.
@@ -1202,45 +925,40 @@ export class GameScene extends Scene {
   /**
    * A reload began: its sound, and with Kickback, a blast that throws the zombies around back.
    *
-   * @param seat Who's reloading
    * @param gun The gun reloading
    */
-  #onReload(seat: TSeat, gun: TGunId): void {
+  #onReload(gun: TGunId): void {
     this.#feedback.reload(gun);
 
     if (this.#owns("kickback")) {
       const { radius, damage, push } = PERK_EFFECTS.kickback;
 
-      this.#shockwave(seat.player.pos, radius, damage, push);
-      this.#feedback.kickback(seat.player.pos, radius);
+      this.#shockwave(this.#player.pos, radius, damage, push);
+      this.#feedback.kickback(this.#player.pos, radius);
     }
   }
 
   /**
    * A second wind spared a killing blow: it throws the zombies around back, to give room to run.
-   *
-   * @param seat Whose killing blow it spared
    */
-  #onSpared(seat: TSeat): void {
+  #onSpared(): void {
     const { radius, damage, push } = PERK_EFFECTS.secondWind;
 
-    this.#shockwave(seat.player.pos, radius, damage, push);
-    this.#feedback.spared(seat.player.pos, radius);
+    this.#shockwave(this.#player.pos, radius, damage, push);
+    this.#feedback.spared(this.#player.pos, radius);
   }
 
   /**
    * With Afterburner, a dash sets alight every zombie it passes, and leaves fire behind.
-   *
-   * @param seat Who dashes
    */
-  #scorch(seat: TSeat): void {
+  #scorch(): void {
     const { radius, burn } = PERK_EFFECTS.afterburner;
 
-    for (const zombie of this.#horde.bodiesWithin(seat.player.bodyCenter, radius)) {
+    for (const zombie of this.#horde.bodiesWithin(this.#player.bodyCenter, radius)) {
       this.#horde.ignite(zombie, burn);
     }
 
-    this.#feedback.scorch(seat.player.pos);
+    this.#feedback.scorch(this.#player.pos);
   }
 
   /**
@@ -1253,9 +971,7 @@ export class GameScene extends Scene {
 
     switch (id) {
       case "maxAmmo":
-        for (const seat of this.#seats) {
-          seat.arsenal.loadout = refillAll(seat.arsenal.loadout);
-        }
+        this.#arsenal.loadout = refillAll(this.#arsenal.loadout);
         break;
 
       case "nuke":
@@ -1265,7 +981,7 @@ export class GameScene extends Scene {
         }
 
         this.#run.score = scorePickup(this.#run.score, SETTINGS.powerUps.nukePoints);
-        this.#feedback.explode("nuke", this.#lead.player.pos, SETTINGS.resolution.width / 2);
+        this.#feedback.explode("nuke", this.#player.pos, SETTINGS.resolution.width / 2);
         break;
 
       default:
@@ -1393,7 +1109,11 @@ export class GameScene extends Scene {
       return;
     }
 
-    this.#hurtAround(at, blast.radius, blast.playerDamage);
+    const hurt = blastDamage(distance(this.#player.pos, at), blast.radius, blast.playerDamage);
+
+    if (hurt > 0) {
+      this.#player.hurt(hurt);
+    }
 
     if (kind === "acid") {
       this.#effects.spill(at);
@@ -1477,23 +1197,33 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Arms the players for a fresh run, each as the survivor picked, with their benefits and what
-   * they start with; then the testing switches can put a gun in the lead's hand, mods on it, perks
-   * on everyone and defenses around them.
+   * Arms the player for a fresh run: as the survivor picked, with their benefits and what they
+   * start with; then the testing switches can put a gun in their hand, mods on it, perks on them
+   * and defenses around them.
    */
   #arm(): void {
-    const lead = this.#lead;
+    const survivor = SURVIVORS[this.#choice.survivor];
+    const { gun, melee, grenades, points } = survivor.start;
+    let loadout = this.#arsenal.loadout;
 
-    for (const seat of this.#seats) {
-      this.#equip(seat);
+    this.#player.become(survivor, survivorBody(survivor.id));
+    this.#arsenal.reloadSpeed = survivor.reload;
+    this.#arsenal.meleeBoost = survivor.melee;
+    loadout = isDefined(gun) ? takeGun(loadout, gun) : loadout;
+    loadout = isDefined(melee) ? { ...loadout, melee } : loadout;
+    loadout = isDefined(grenades) ? stockExplosive(loadout, "grenade", grenades) : loadout;
+    this.#arsenal.loadout = loadout;
+
+    if (isDefined(points)) {
+      this.#run.score = scorePickup(this.#run.score, points);
     }
 
     if (DEBUG.gun) {
-      lead.arsenal.loadout = takeGun(lead.arsenal.loadout, DEBUG.gun);
+      this.#arsenal.loadout = takeGun(this.#arsenal.loadout, DEBUG.gun);
     }
 
     for (const mod of DEBUG.mods) {
-      lead.arsenal.loadout = modActiveGun(lead.arsenal.loadout, mod);
+      this.#arsenal.loadout = modActiveGun(this.#arsenal.loadout, mod);
     }
 
     for (const perk of DEBUG.perks) {
@@ -1501,46 +1231,21 @@ export class GameScene extends Scene {
       this.#applyPerk(perk);
     }
 
-    // Each defense goes down a quarter turn further round the lead.
+    // Each defense goes down a quarter turn further round the player.
     DEBUG.defenses.forEach((id, index) => {
-      lead.aim = { x: Math.cos((index * Math.PI) / 2), y: Math.sin((index * Math.PI) / 2) };
-      this.#deploy(lead, id);
+      this.#run.aim = { x: Math.cos((index * Math.PI) / 2), y: Math.sin((index * Math.PI) / 2) };
+      this.#deploy(id);
     });
-  }
-
-  /**
-   * Equips a player as their survivor: their body, benefits and starting gear, and the points they
-   * bring to the run.
-   *
-   * @param seat The player
-   */
-  #equip(seat: TSeat): void {
-    const survivor = SURVIVORS[this.#survivorOf(seat)];
-    const { gun, melee, grenades, points } = survivor.start;
-    let loadout = seat.arsenal.loadout;
-
-    seat.player.become(survivor, survivorBody(survivor.id));
-    seat.arsenal.reloadSpeed = survivor.reload;
-    seat.arsenal.meleeBoost = survivor.melee;
-    loadout = isDefined(gun) ? takeGun(loadout, gun) : loadout;
-    loadout = isDefined(melee) ? { ...loadout, melee } : loadout;
-    loadout = isDefined(grenades) ? stockExplosive(loadout, "grenade", grenades) : loadout;
-    seat.arsenal.loadout = loadout;
-
-    if (isDefined(points)) {
-      this.#run.score = scorePickup(this.#run.score, points);
-    }
   }
 
   /**
    * Throws a grenade toward the point aimed at, if one's left: it arcs there, lands and goes off
    * a moment later.
    *
-   * @param seat Who throws it
    * @param input The frame's input, for the point aimed at
    */
-  #throwGrenade(seat: TSeat, input: TFrameInput): void {
-    const spent = spendExplosive(seat.arsenal.loadout, "grenade");
+  #throwGrenade(input: TFrameInput): void {
+    const spent = spendExplosive(this.#arsenal.loadout, "grenade");
 
     if (!spent) {
       this.#refuse();
@@ -1548,22 +1253,20 @@ export class GameScene extends Scene {
       return;
     }
 
-    const from = seat.player.bodyCenter;
+    const from = this.#player.bodyCenter;
     const { range, speed, peak } = GRENADE_THROW;
-    const flight = shellFlight(from, seat.aim, input.target, range, speed);
+    const flight = shellFlight(from, this.#run.aim, input.target, range, speed);
 
-    seat.arsenal.loadout = spent;
+    this.#arsenal.loadout = spent;
     this.#explosives.lob("grenade", from, flight.to, flight.seconds, peak, EXPLOSIVES.grenade.blast);
     this.#feedback.toss(from);
   }
 
   /**
    * Plants a sensor bomb at the player's feet, if one's left.
-   *
-   * @param seat Who plants it
    */
-  #plantMine(seat: TSeat): void {
-    const spent = spendExplosive(seat.arsenal.loadout, "mine");
+  #plantMine(): void {
+    const spent = spendExplosive(this.#arsenal.loadout, "mine");
 
     if (!spent) {
       this.#refuse();
@@ -1571,8 +1274,8 @@ export class GameScene extends Scene {
       return;
     }
 
-    seat.arsenal.loadout = spent;
-    this.#explosives.plant({ x: seat.player.pos.x, y: seat.player.pos.y }, EXPLOSIVES.mine.blast);
+    this.#arsenal.loadout = spent;
+    this.#explosives.plant({ x: this.#player.pos.x, y: this.#player.pos.y }, EXPLOSIVES.mine.blast);
   }
 
   /**
@@ -1629,11 +1332,10 @@ export class GameScene extends Scene {
    * Uses a station: buys or refills a weapon, or pays the bench and opens the upgrade picker.
    *
    * @param engine The engine object
-   * @param seat Who uses it
    * @param station The station
    */
-  #use(engine: Engine, seat: TSeat, station: TStation): void {
-    const used = useStation(station, seat.arsenal.loadout, this.#run.score);
+  #use(engine: Engine, station: TStation): void {
+    const used = useStation(station, this.#arsenal.loadout, this.#run.score);
 
     if (!isDefined(used)) {
       this.#refuse();
@@ -1641,19 +1343,18 @@ export class GameScene extends Scene {
       return;
     }
 
-    seat.arsenal.loadout = used.loadout;
+    this.#arsenal.loadout = used.loadout;
     this.#run.score = spend(this.#run.score, used.price);
     this.#paid();
 
     if (used.pick) {
-      this.#run.choices = seat.arsenal.rollBench(this.#world.perks.owned);
-      this.#run.picker = this.#seats.indexOf(seat);
+      this.#run.choices = this.#arsenal.rollBench(this.#world.perks.owned);
       this.#run.highlighted = 0;
       this.#setPhase(engine, "picking");
     }
 
     if (isDefined(used.deploy)) {
-      this.#deploy(seat, used.deploy);
+      this.#deploy(used.deploy);
     }
   }
 
@@ -1661,12 +1362,11 @@ export class GameScene extends Scene {
    * Sets a defense down in the nearest clear spot in front of the player, as strong as the round's
    * zombies are tough.
    *
-   * @param seat Who sets it down
    * @param id The defense
    */
-  #deploy(seat: TSeat, id: TDefenseId): void {
-    const feet = { x: seat.player.pos.x, y: seat.player.pos.y };
-    const spot = setDownSpots(feet, seat.aim, DEPLOY_REACH).find(found => this.#defenses.clear(found)) ?? feet;
+  #deploy(id: TDefenseId): void {
+    const feet = { x: this.#player.pos.x, y: this.#player.pos.y };
+    const spot = setDownSpots(feet, this.#run.aim, DEPLOY_REACH).find(found => this.#defenses.clear(found)) ?? feet;
 
     this.#defenses.deploy(id, spot, roundPlan(this.#roundNumber).zombieHealth / roundPlan(1).zombieHealth);
     this.#feedback.clink(spot);
@@ -1682,18 +1382,17 @@ export class GameScene extends Scene {
    */
   #pickUpgrade(engine: Engine, picked: TNullable<number>, navigate: number): void {
     const { choices } = this.#run;
-    const seat = this.#seats[this.#run.picker] ?? this.#lead;
     const pick = isDefined(picked) ? choices[picked] : undefined;
 
     this.#run.highlighted = (this.#run.highlighted + navigate + choices.length) % choices.length;
 
     if (isDefined(pick)) {
-      const was = levelOf(seat.arsenal.gun);
+      const was = levelOf(this.#arsenal.gun);
 
-      seat.arsenal.improve(pick);
+      this.#arsenal.improve(pick);
       this.#run.choices = [];
       this.#setPhase(engine, "playing");
-      this.#celebrate(seat, was, levelOf(seat.arsenal.gun), pick);
+      this.#celebrate(was, levelOf(this.#arsenal.gun), pick);
     }
   }
 
@@ -1701,13 +1400,12 @@ export class GameScene extends Scene {
    * Celebrates the gun in hand leveling up: a chime and a ring of its tier's color, with the new
    * level called out, the new tier when it reaches one, or the mod it took.
    *
-   * @param seat Whose gun it is
    * @param was The gun's level before
    * @param level Its level now
    * @param pick What was picked
    */
-  #celebrate(seat: TSeat, was: number, level: number, pick: TBenchPick): void {
-    const gun = seat.arsenal.gun;
+  #celebrate(was: number, level: number, pick: TBenchPick): void {
+    const gun = this.#arsenal.gun;
     const tierUp = tierAt(level) > tierAt(was);
     const calls: Readonly<Record<TBenchPick["kind"], string>> = {
       upgrade: tierUp ? `${tierFor(level).name} ${gunName(gun)}` : `Lv ${level}`,
@@ -1715,7 +1413,7 @@ export class GameScene extends Scene {
       evolution: gunName(gun),
     };
 
-    this.#feedback.upgrade(seat.player.bodyCenter, tierGlow(level, gun.evolved), calls[pick.kind], tierUp || pick.kind !== "upgrade");
+    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level, gun.evolved), calls[pick.kind], tierUp || pick.kind !== "upgrade");
 
     // An evolution is the biggest moment a gun has: it lands like a boss kill.
     if (pick.kind === "evolution") {
@@ -1767,9 +1465,7 @@ export class GameScene extends Scene {
       this.#feedback.sound("roundStart");
       // Every round opens a fresh allowance of power-ups, and a fresh second wind.
       this.#powerUps.newRound();
-      for (const seat of this.#seats) {
-        seat.player.secondWind ||= this.#owns("secondWind");
-      }
+      this.#player.secondWind ||= this.#owns("secondWind");
 
       // A boss round opens with the boss of its turn, ahead of its smaller wave, and the Butcher's
       // round with the Butcher, ahead of a full one.
@@ -1783,14 +1479,13 @@ export class GameScene extends Scene {
 
     if (isDefined(step.cleared)) {
       this.#run.cleared = step.cleared;
-      this.#rejoin();
       this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring);
       this.#feedback.roundCleared();
       this.#pickups.gather();
 
       // Surviving the hounds refills every gun.
       if (specialRound(step.cleared) === "hounds") {
-        this.#lead.arsenal.loadout = refillAll(this.#lead.arsenal.loadout);
+        this.#arsenal.loadout = refillAll(this.#arsenal.loadout);
       }
     }
   }
@@ -1828,7 +1523,7 @@ export class GameScene extends Scene {
       this.#powerUps.drop(power, { x: position.x + 8, y: position.y });
     }
 
-    this.#pickups.drop(rollDrops(this.#roundNumber, ZOMBIES[zombie.kind].points, SETTINGS.drops, isLow(this.#lead.arsenal.gun.ammo), this.#random), position);
+    this.#pickups.drop(rollDrops(this.#roundNumber, ZOMBIES[zombie.kind].points, SETTINGS.drops, isLow(this.#arsenal.gun.ammo), this.#random), position);
 
     // The Butcher leaves a cache behind: a free pick at the bench, wherever the player is.
     if (zombie.kind === "butcher") {
@@ -1858,9 +1553,8 @@ export class GameScene extends Scene {
     this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * elite * this.#pointsFactor);
     this.#feedback.combo(combo, this.#run.score.combo);
 
-    // Bloodthirst heals whoever made the kill: the lead, for kills no one made, such as a trap's.
     if (this.#owns("bloodthirst")) {
-      (this.#seats[zombie.lastHitBy ?? 0] ?? this.#lead).player.heal(PERK_EFFECTS.lifesteal);
+      this.#player.heal(PERK_EFFECTS.lifesteal);
     }
   }
 
@@ -1884,25 +1578,13 @@ export class GameScene extends Scene {
    * @param damage Its damage to the player at the center
    */
   #blastAround(position: TVec, radius: number, damage: number): void {
-    this.#hurtAround(position, radius, damage);
-    this.#world.carrying.blast(position, radius);
-  }
+    const hurt = blastDamage(distance(this.#player.pos, position), radius, damage);
 
-  /**
-   * Hurts every player near a blast or splash, the more the closer they stand.
-   *
-   * @param position Its center
-   * @param radius How far it reaches
-   * @param damage Its damage at the center
-   */
-  #hurtAround(position: TVec, radius: number, damage: number): void {
-    for (const player of this.#players) {
-      const hurt = blastDamage(distance(player.pos, position), radius, damage);
-
-      if (hurt > 0) {
-        player.hurt(hurt);
-      }
+    if (hurt > 0) {
+      this.#player.hurt(hurt);
     }
+
+    this.#world.carrying.blast(position, radius);
   }
 
   /**
@@ -1910,11 +1592,8 @@ export class GameScene extends Scene {
    *
    * @param kind What it was
    * @param amount Coins, or magazines for the gun in hand
-   * @param collector The player who collected it, by seat
    */
-  #onCollect(kind: TDropKind, amount: number, collector: number): void {
-    const seat = this.#seats[collector] ?? this.#lead;
-
+  #onCollect(kind: TDropKind, amount: number): void {
     this.#feedback.collect(kind);
 
     switch (kind) {
@@ -1923,42 +1602,16 @@ export class GameScene extends Scene {
         break;
 
       case "ammo":
-        seat.arsenal.collectAmmo(amount);
+        this.#arsenal.collectAmmo(amount);
         break;
 
       // A cache opens the bench's picker where the player stands, already paid for.
       case "cache":
-        this.#run.choices = seat.arsenal.rollBench(this.#world.perks.owned);
-        this.#run.picker = collector;
+        this.#run.choices = this.#arsenal.rollBench(this.#world.perks.owned);
         this.#run.highlighted = 0;
         this.#setPhase(this.engine, "picking");
         break;
     }
-  }
-
-  /**
-   * Gets the second player's corner of the HUD, when two play.
-   *
-   * @returns The second player, or `null` alone
-   */
-  #partnerHud(): TNullable<THudPartner> {
-    const partner = this.#seats[1];
-
-    if (!partner) {
-      return null;
-    }
-
-    const { player, arsenal, standing, inReach } = partner;
-    const { ammo } = arsenal.gun;
-
-    return {
-      portrait: PortraitUrls[this.#choice.partner],
-      health: player.health.current / player.health.max,
-      gun: `${gunName(arsenal.gun)} ${ammo.magazine} / ${ammo.reserve}`,
-      standing: standing.state,
-      bleed: standing.state === "down" ? standing.bleed : 0,
-      prompt: inReach && !isDefined(inReach.offer.blocked) ? `${inReach.offer.hold ? "Hold A" : "A"}: ${inReach.offer.label}` : null,
-    };
   }
 
   /**
@@ -2031,7 +1684,7 @@ export class GameScene extends Scene {
       return null;
     }
 
-    const gun = (this.#seats[this.#run.picker] ?? this.#lead).arsenal.gun;
+    const gun = this.#arsenal.gun;
     const level = levelOf(gun) + 1;
     const tier = lookOf(level, gun.evolved);
     const ranks = ranksOf(gun.upgrades);
@@ -2039,8 +1692,7 @@ export class GameScene extends Scene {
     const owned = this.#world.perks.owned;
 
     return {
-      // Marked for the second player when it's theirs.
-      gun: `${this.#run.picker > 0 ? "P2 · " : ""}${gunName(gun)}`,
+      gun: gunName(gun),
       level,
       tier: { name: tier.name, color: tierColor(tier), up: !gun.evolved && tierAt(level) > tierAt(level - 1) },
       choices: this.#run.choices.map(choice => this.#offered(choice, gun, ranks)),
@@ -2100,8 +1752,8 @@ export class GameScene extends Scene {
    * @param real The real time passed
    */
   #updateCrosshair(input: TFrameInput, real: number): void {
-    const visible = this.#phase === "playing" && input.device === "keyboard" && !this.#lead.player.dead && isDefined(input.target);
-    const spread = visible && isDefined(input.target) ? this.#pageDistance(this.#lead.player.bodyCenter, input.target) * Math.tan(this.#lead.arsenal.spread) : 0;
+    const visible = this.#phase === "playing" && input.device === "keyboard" && !this.#player.dead && isDefined(input.target);
+    const spread = visible && isDefined(input.target) ? this.#pageDistance(this.#player.bodyCenter, input.target) * Math.tan(this.#arsenal.spread) : 0;
 
     this.#crosshair.update(real, visible, spread);
   }
@@ -2125,20 +1777,19 @@ export class GameScene extends Scene {
    * @param device The device used last
    */
   #updateHud(device: TFrameInput["device"]): void {
-    const { loadout, gun } = this.#lead.arsenal;
+    const { loadout, gun } = this.#arsenal;
     const { ammo } = gun;
     const level = levelOf(gun);
     const tier = lookOf(level, gun.evolved);
     const playing = this.#phase === "playing";
 
     this.#hud.update({
-      health: this.#lead.player.health,
+      health: this.#player.health,
       score: this.#run.score.score,
       multiplier: multiplier(this.#run.score, SETTINGS.scoring),
       round: this.#endless ? null : this.#roundNumber,
       goal: this.#endless ? null : this.#goal(),
       portrait: PortraitUrls[this.#choice.survivor],
-      partner: this.#partnerHud(),
       ammo: {
         magazine: ammo.magazine,
         reserve: ammo.reserve,
@@ -2153,7 +1804,7 @@ export class GameScene extends Scene {
         melee: loadout.melee,
         explosives: loadout.explosives,
       },
-      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#lead.inReach?.offer ?? null) : null,
+      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       call: playing ? this.#feedback.call : null,
       boss: this.#bossBar(),
@@ -2163,7 +1814,7 @@ export class GameScene extends Scene {
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
       alive: this.#horde.count,
       kills: this.#run.score.kills,
-      cooldowns: [this.#lead.player.dashReadiness],
+      cooldowns: [this.#player.dashReadiness],
       fps: this.#showFps ? this.#fps : null,
       device,
       hint: this.#run.seconds < HINT_SECONDS,
@@ -2262,28 +1913,16 @@ export class GameScene extends Scene {
       return;
     }
 
-    // Playing together needs a gamepad for the second player, which browsers only show once a
-    // button on it is pressed.
-    if (choice.players > 1 && !DEBUG.scripted && !engine.input.gamepads.at(0).isConnected) {
-      this.#feedback.sound("denied");
-      this.#menu.note("Connect a gamepad for player 2, and press a button on it");
-
-      return;
-    }
-
     this.#choosing = true;
     this.#loaded = loaded;
 
-    // Both players' bodies, when two play.
-    const bodies = Promise.all([choice.survivor, ...(choice.players > 1 ? [choice.partner] : [])].map(loadSurvivor));
-
-    void tryCatch(bodies).then(([error]) => {
+    void tryCatch(loadSurvivor(choice.survivor)).then(([error]) => {
       // A body that won't load leaves the run to Sam, who loads with the game.
       if (error) {
-        console.warn(`A survivor's body could not be loaded.`, error);
+        console.warn(`The survivor ${choice.survivor} could not be loaded.`, error);
       }
 
-      this.#choice = error ? { ...choice, survivor: "sam", partner: "sam" } : choice;
+      this.#choice = error ? { ...choice, survivor: "sam" } : choice;
       this.#choosing = false;
 
       if (this.#chosenSeed()?.value !== this.#chosen?.value) {
@@ -2305,46 +1944,11 @@ export class GameScene extends Scene {
     const { grid, playerSpawn } = this.#level.data;
 
     this.#defenses.reset();
-    this.#seatPlayers(engine);
-    this.#resetSeats(grid, playerSpawn);
+    this.#arsenal.reset();
+    this.#player.reset(grid, playerSpawn);
     this.#run = createRun();
-    this.#seats.forEach(freshen);
     this.#arm();
     this.#setPhase(engine, "playing");
-  }
-
-  /**
-   * Seats as many players as picked: the lead's controls hand the gamepad to a second player, who
-   * joins on it, or take it back when they leave.
-   *
-   * @param engine The engine object
-   */
-  #seatPlayers(engine: Engine): void {
-    const { players } = this.#choice;
-
-    this.#input.pad = leadPad(players);
-
-    while (this.#seats.length > players) {
-      this.#seats.pop()?.player.kill();
-    }
-
-    while (this.#seats.length < players) {
-      this.#seats.push(this.#seat(DEBUG.scripted ? this.#scripted : new PadInput(engine, 0)));
-    }
-  }
-
-  /**
-   * Puts every player back at the start with fresh weapons, the second just beside the first.
-   *
-   * @param grid The map grid
-   * @param spawn The start's tile
-   */
-  #resetSeats(grid: TGrid, spawn: TTile): void {
-    this.#seats.forEach((seat, index) => {
-      seat.arsenal.reset();
-      seat.player.reset(grid, spawn);
-      seat.player.pos.x += index * PARTNER_GAP;
-    });
   }
 
   /**
@@ -2377,13 +1981,13 @@ export class GameScene extends Scene {
     this.#effects.reset();
     this.#feedback.reset();
     this.#powerUps.reset();
-    this.#seatPlayers(engine);
-    this.#resetSeats(grid, playerSpawn);
-    this.#rig.track(this.#lead.player.pos, ZERO);
+    this.#arsenal.reset();
+    this.#player.reset(grid, playerSpawn);
+    this.#rig.track(this.#player.pos, ZERO);
     this.#rig.snap();
     this.#run = createRun();
-    this.#seats.forEach(freshen);
     this.#arm();
+    this.#inReach = null;
     this.#setPhase(engine, phase);
   }
 }

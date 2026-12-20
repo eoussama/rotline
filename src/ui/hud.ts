@@ -157,22 +157,6 @@ export interface THudWeapons {
 const EXPLOSIVE_SLOTS: readonly TExplosive[] = ["grenade", "mine"];
 
 /**
- * A second player, as their corner of the HUD shows them.
- */
-export interface THudPartner {
-  readonly portrait: string;
-  /** Their health left, from 0 to 1 */
-  readonly health: number;
-  /** Their gun in hand and its ammo, such as "SMG 21 / 150" */
-  readonly gun: string;
-  /** Up, down with seconds left to pick them up, or out */
-  readonly standing: "up" | "down" | "out";
-  readonly bleed: number;
-  /** What's in their reach, such as "A: Buy SMG", or `null` */
-  readonly prompt: TNullable<string>;
-}
-
-/**
  * The upgrade picker's contents.
  */
 export interface TPicker {
@@ -299,8 +283,6 @@ export interface THudState {
   readonly goal: TNullable<string>;
   /** The survivor's close-up */
   readonly portrait: string;
-  /** The second player, when two play */
-  readonly partner: TNullable<THudPartner>;
   readonly ammo: {
     readonly magazine: number;
     readonly reserve: number;
@@ -398,12 +380,6 @@ export class Hud {
   readonly #healthFill: HTMLElement;
   readonly #round: HTMLElement;
   readonly #portrait: HTMLImageElement;
-  readonly #partner: HTMLElement;
-  readonly #partnerFace: HTMLImageElement;
-  readonly #partnerHealth: HTMLElement;
-  readonly #partnerFill: HTMLElement;
-  readonly #partnerGun: HTMLElement;
-  readonly #partnerPrompt: HTMLElement;
   readonly #tally: HTMLElement;
   readonly #cooldowns: HTMLElement;
   readonly #score: HTMLElement;
@@ -486,20 +462,6 @@ export class Hud {
 
     standing.append(this.#round, this.#tally);
     left.append(portrait, health, this.#cooldowns, standing, this.#perks);
-
-    // The second player's corner, under the first's: their face, health, gun and what's in reach.
-    this.#partner = element("div", "hud__partner plate--steel");
-    this.#partnerFace = element("img", "hud__partner-face frame");
-    this.#partnerFace.alt = "";
-    this.#partnerFace.draggable = false;
-    this.#partnerHealth = element("div", "hud__partner-health");
-    this.#partnerFill = element("div", "hud__partner-fill");
-    this.#partnerHealth.append(this.#partnerFill);
-    this.#partnerGun = element("div", "hud__partner-gun legible");
-    this.#partnerPrompt = element("div", "hud__partner-prompt legible");
-    this.#partner.append(this.#partnerFace, this.#partnerHealth, this.#partnerGun, this.#partnerPrompt);
-    this.#partner.hidden = true;
-    left.append(this.#partner);
 
     const center = element("div", "hud__center");
 
@@ -642,8 +604,6 @@ export class Hud {
     if (this.#portrait.getAttribute("src") !== state.portrait) {
       this.#portrait.src = state.portrait;
     }
-
-    this.#showPartner(state.partner);
     setText(this.#score, points(state.score));
     this.#showMultiplier(state.multiplier);
 
@@ -855,29 +815,6 @@ export class Hud {
     }
 
     this.#shownMultiplier = shown;
-  }
-
-  /**
-   * Shows the second player's corner, or hides it when one plays alone.
-   *
-   * @param partner The second player, or `null`
-   */
-  #showPartner(partner: TNullable<THudPartner>): void {
-    this.#partner.hidden = !isDefined(partner);
-
-    if (!isDefined(partner)) {
-      return;
-    }
-
-    if (this.#partnerFace.getAttribute("src") !== partner.portrait) {
-      this.#partnerFace.src = partner.portrait;
-    }
-
-    this.#partner.dataset.standing = partner.standing;
-    this.#partnerFill.style.width = `${Math.round(partner.health * 100)}%`;
-    setText(this.#partnerGun, partner.standing === "down" ? `Down · ${Math.ceil(partner.bleed)}` : partner.standing === "out" ? "Out" : partner.gun);
-    setText(this.#partnerPrompt, partner.prompt ?? "");
-    this.#partnerPrompt.hidden = !isDefined(partner.prompt);
   }
 
   /**

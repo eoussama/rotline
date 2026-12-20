@@ -5,10 +5,6 @@ export const SETTINGS = {
   /** The area of the world every screen shows at least, in world units; larger screens zoom in */
   resolution: { width: 960, height: 540 },
   tileSize: 32,
-  /** Going down with a partner still standing: seconds to bleed out, seconds a partner holds use to pick them up, the share of health they come back with, and how near the partner must stand */
-  downs: { bleed: 30, revive: 3, keep: 0.5, reach: 40 },
-  /** Playing together: how far apart players may stray, and how far the camera zooms out to keep both in view */
-  coop: { leash: 420, zoom: { from: 160, span: 900, least: 0.62 } },
   player: {
     radius: 10,
     speed: 150,

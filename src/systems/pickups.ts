@@ -1,9 +1,7 @@
-import type { TNullable } from "@eoussama/core";
 import type { Scene, Sprite } from "excalibur";
 import type { TDrop, TDropKind } from "../core/drops";
 import type { TVec } from "../core/vec";
 
-import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
 
 import { Pickup } from "../actors/pickup";
@@ -11,7 +9,7 @@ import { artScale, propSprite, spinAnimation } from "../art/map-art";
 import { tierTint } from "../art/tiers";
 import { launch, stepDebris } from "../core/debris";
 import { coinTierOf, magnetStep } from "../core/drops";
-import { distance, nearestTo } from "../core/vec";
+import { distance } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -42,10 +40,9 @@ function scaled(sprite: Sprite, scale: number): Sprite {
 }
 
 /**
- * Called when a player collects a pickup: what, how much, and which player, by their place in the
- * list the pickups were given.
+ * Called when the player collects a pickup.
  */
-export type TCollectListener = (kind: TDropKind, amount: number, collector: number) => void;
+export type TCollectListener = (kind: TDropKind, amount: number) => void;
 
 /**
  * How far apart drops from one kill land, so they don't stack.
@@ -130,12 +127,12 @@ export class Pickups {
   }
 
   /**
-   * Ages, pulls and collects pickups for one frame, each drawn to the nearest player.
+   * Ages, pulls and collects pickups for one frame.
    *
-   * @param players Where each player stands, or `null` for one who can't collect, such as the downed
+   * @param player Where the player stands
    * @param seconds The frame time
    */
-  update(players: readonly TNullable<TVec>[], seconds: number): void {
+  update(player: TVec, seconds: number): void {
     const { blink, collectRadius, magnetSpeed } = SETTINGS.drops;
     // Once a round is cleared, everything left flies to the player wherever it lies.
     const magnetRadius = this.#gathering ? Infinity : SETTINGS.drops.magnetRadius;
@@ -153,19 +150,12 @@ export class Pickups {
 
       pickup.graphics.offset.y = 0;
 
-      const nearest = nearestTo([...players.keys()].filter(index => isDefined(players[index])), index => players[index] ?? pickup.pos, pickup.pos, Infinity);
-      const player = isDefined(nearest) ? players[nearest.item] : undefined;
-
-      if (!isDefined(nearest) || !isDefined(player)) {
-        return pickup.life > 0;
-      }
-
       const position = magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds);
 
       pickup.pos.setTo(position.x, position.y);
 
       if (distance(player, position) <= collectRadius) {
-        this.#onCollect(pickup.kind, pickup.amount, nearest.item);
+        this.#onCollect(pickup.kind, pickup.amount);
 
         return false;
       }

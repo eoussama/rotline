@@ -599,26 +599,6 @@ export class Feedback {
   }
 
   /**
-   * A player went down, waiting for a partner to pick them up: a falling sting, and the call.
-   *
-   * @param name Who went down
-   */
-  downed(name: string): void {
-    this.#mixer.sting(STING_STEPS.fall, true);
-    this.#announce(`${name} is down`);
-  }
-
-  /**
-   * A downed player was picked back up.
-   *
-   * @param name Who's back
-   */
-  revived(name: string): void {
-    this.#mixer.play("powerUp");
-    this.#announce(`${name} is back`);
-  }
-
-  /**
    * The run's mode ended it, the line held: the round's sting, and the biggest stinger.
    */
   ended(): void {

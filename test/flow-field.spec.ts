@@ -110,19 +110,3 @@ describe("computeFlowField", () => {
     expect([...reused.directionY]).toEqual([...fresh.directionY]);
   });
 });
-
-describe("computeFlowField toward several targets", () => {
-  it("leads each tile to the nearest target", () => {
-    const { grid } = parseMap([
-      "##########",
-      "#........#",
-      "#S..P....#",
-      "##########",
-    ], 32);
-    const field = computeFlowField(grid, [{ x: 1, y: 1 }, { x: 8, y: 1 }]);
-
-    expect(flowDistance(grid, field, { x: 2, y: 1 })).toBe(flowDistance(grid, field, { x: 7, y: 1 }));
-    expect(flowDirection(grid, field, { x: 2, y: 1 }).x).toBeLessThan(0);
-    expect(flowDirection(grid, field, { x: 7, y: 1 }).x).toBeGreaterThan(0);
-  });
-});

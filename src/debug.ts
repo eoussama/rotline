@@ -39,8 +39,6 @@ export interface TDebugSwitches {
   readonly perks: readonly TPerkId[];
   /** Defenses set down around the player as every run starts, such as `?defenses=turret,spikes` */
   readonly defenses: readonly TDefenseId[];
-  /** Whether a second player is driven by a test, through `window.rotline.partner`, rather than a gamepad: `?partner=script` */
-  readonly scripted: boolean;
 }
 
 /**
@@ -76,7 +74,6 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     mods: listed(params.get("mods"), Object.keys(MODS) as TModId[]),
     perks: listed(params.get("perks"), Object.keys(PERKS) as TPerkId[]),
     defenses: listed(params.get("defenses"), Object.keys(DEFENSES) as TDefenseId[]),
-    scripted: params.get("partner") === "script",
   };
 }
 

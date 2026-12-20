@@ -80,8 +80,6 @@ export class Arsenal {
   knockbackBoost = 1;
   /** Multiplies melee damage, such as for a survivor who hits harder */
   meleeBoost = 1;
-  /** The seat of the player who holds these weapons, whose kills they make */
-  readonly owner: number;
   readonly #bullets: Bullets;
   readonly #horde: Horde;
   readonly #random: TRandom;
@@ -105,10 +103,8 @@ export class Arsenal {
    * @param horde The horde melee swings hit
    * @param random The random generator for spread and upgrade rolls
    * @param on What to call as the player fights
-   * @param owner The seat of the player who holds them
    */
-  constructor(bullets: Bullets, horde: Horde, random: TRandom, on: TArsenalListeners, owner = 0) {
-    this.owner = owner;
+  constructor(bullets: Bullets, horde: Horde, random: TRandom, on: TArsenalListeners) {
     this.#bullets = bullets;
     this.#horde = horde;
     this.#random = random;
@@ -361,7 +357,6 @@ export class Arsenal {
       chain: firing.chain ?? null,
       chill: firing.chill ?? null,
       refund: firing.refund === true,
-      owner: this.owner,
     };
 
     if (firing.kind === "beam") {
@@ -390,7 +385,7 @@ export class Arsenal {
     const struck = this.#horde.bodiesWithin(origin, melee.reach).filter(zombie => inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc));
 
     for (const zombie of struck) {
-      this.#horde.hit(zombie, melee.damage * this.meleeBoost, aim, melee.knockback * this.knockbackBoost, false, this.owner);
+      this.#horde.hit(zombie, melee.damage * this.meleeBoost, aim, melee.knockback * this.knockbackBoost);
     }
 
     this.#on.swing(melee.id, origin, Math.atan2(aim.y, aim.x), struck.length > 0);

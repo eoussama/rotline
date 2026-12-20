@@ -427,11 +427,11 @@ export class Traps {
    * player on them.
    *
    * @param horde The horde
-   * @param players The players
+   * @param player The player
    * @param seconds The frame time
    * @param walkerHealth A walker's health this round, which the shocks are measured against
    */
-  update(horde: Horde, players: readonly Player[], seconds: number, walkerHealth: number): void {
+  update(horde: Horde, player: Player, seconds: number, walkerHealth: number): void {
     const { shock, zombieDamage } = SETTINGS.traps;
 
     const { grid } = this.#level;
@@ -470,7 +470,7 @@ export class Traps {
         }
       }
 
-      for (const player of players.filter(found => covers(found.pos))) {
+      if (covers(player.pos)) {
         player.hurt(SETTINGS.traps.playerDamage * seconds);
       }
     }
