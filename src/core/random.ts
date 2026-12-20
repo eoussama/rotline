@@ -63,3 +63,31 @@ export function pickDistinct<T>(items: readonly T[], count: number, random: TRan
 
   return picked;
 }
+
+/**
+ * Picks an index at random, each as likely as its weight against the others. Weights of nothing
+ * or less are never picked.
+ *
+ * @param weights Each item's weight
+ * @param random The random generator
+ * @returns The picked index, or `null` when no weight is above nothing
+ */
+export function pickWeighted(weights: readonly number[], random: TRandom): TNullable<number> {
+  const total = weights.reduce((sum, weight) => sum + Math.max(weight, 0), 0);
+  let roll = random() * total;
+  let last: TNullable<number> = null;
+
+  for (const [index, weight] of weights.entries()) {
+    if (weight > 0) {
+      last = index;
+      roll -= weight;
+
+      if (roll < 0) {
+        return index;
+      }
+    }
+  }
+
+  // Rounding can leave a sliver of the roll past the end, which belongs to the last weight.
+  return last;
+}

@@ -1,5 +1,6 @@
 import type { TVec } from "./vec";
 
+import { pickWeighted } from "./random";
 import { add, distance, normalize, scale, sub } from "./vec";
 
 
@@ -55,17 +56,8 @@ export interface TDrop {
  */
 export function rollCoinTier(round: number, worth: number, tiers: readonly TCoinTier[], random: () => number): number {
   const weights = tiers.map(tier => (worth >= tier.minWorth ? Math.max(0, tier.weight + tier.perRound * (round - 1)) + tier.perWorth * worth : 0));
-  let roll = random() * weights.reduce((total, weight) => total + weight, 0);
 
-  for (const [index, weight] of weights.entries()) {
-    roll -= weight;
-
-    if (roll < 0) {
-      return index;
-    }
-  }
-
-  return 0;
+  return pickWeighted(weights, random) ?? 0;
 }
 
 /**

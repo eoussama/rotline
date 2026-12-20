@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pickDistinct, seededRandom } from "../src/core/random";
+import { pickDistinct, pickWeighted, seededRandom } from "../src/core/random";
 
 
 
@@ -38,5 +38,30 @@ describe("pickDistinct", () => {
 
   it("returns all items when asked for more than there are", () => {
     expect(pickDistinct(["a", "b"], 5, seededRandom(3)).sort()).toEqual(["a", "b"]);
+  });
+});
+
+describe("pickWeighted", () => {
+  it("picks each index as often as its weight", () => {
+    const random = seededRandom(9);
+    const counts = [0, 0, 0];
+
+    for (let roll = 0; roll < 4000; roll++) {
+      counts[pickWeighted([1, 3, 0], random) ?? 0]!++;
+    }
+
+    expect(counts[2]).toBe(0);
+    expect(counts[1]! / counts[0]!).toBeGreaterThan(2.5);
+    expect(counts[1]! / counts[0]!).toBeLessThan(3.5);
+  });
+
+  it("never picks a weight of nothing or less, even at the very end of the roll", () => {
+    expect(pickWeighted([2, 1, -4], () => 0.999999)).toBe(1);
+    expect(pickWeighted([0, 5, 0], () => 0)).toBe(1);
+  });
+
+  it("picks nothing when no weight is above nothing", () => {
+    expect(pickWeighted([], () => 0.5)).toBeNull();
+    expect(pickWeighted([0, -1], () => 0.5)).toBeNull();
   });
 });
