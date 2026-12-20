@@ -26,7 +26,7 @@ export interface TInputSource {
 /**
  * A frame with nothing pressed or held.
  */
-const IDLE: TFrameInput = { move: ZERO, aim: ZERO, target: null, fire: false, meleeHeld: false, using: false, pressed: new Set(), pick: null, navigate: 0, adjust: 0, zombieStep: 0, zoom: 0, device: "gamepad" };
+export const IDLE: TFrameInput = { move: ZERO, aim: ZERO, target: null, fire: false, meleeHeld: false, using: false, pressed: new Set(), pick: null, navigate: 0, adjust: 0, zombieStep: 0, zoom: 0, device: "gamepad" };
 
 /**
  * A gamepad of a player's own, by its slot, such as a second player's.

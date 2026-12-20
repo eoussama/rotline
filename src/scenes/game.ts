@@ -52,6 +52,7 @@ import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
 import { setDownSpots } from "../core/carry";
+import { middleOf, spreadZoom, strayed } from "../core/coop";
 import { goDown, noneStanding, stepDown, UP } from "../core/downs";
 import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
@@ -79,7 +80,7 @@ import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
 import { PlayerInput } from "../input/player-input";
-import { leadPad, PadInput, ScriptedInput } from "../input/sources";
+import { IDLE, leadPad, PadInput, ScriptedInput } from "../input/sources";
 import { TouchSticks } from "../input/touch-sticks";
 import { loadSurvivor, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
@@ -242,11 +243,6 @@ interface TRun {
   /** How the run ended, once it has */
   outcome: TOutcome;
 }
-
-/**
- * A frame with nothing pressed or held, for a seat without input.
- */
-const IDLE_FRAME: TFrameInput = { move: ZERO, aim: ZERO, target: null, fire: false, meleeHeld: false, using: false, pressed: new Set(), pick: null, navigate: 0, adjust: 0, zombieStep: 0, zoom: 0, device: "gamepad" };
 
 /**
  * A player at the table: their character and weapons, and what's theirs alone in the run.
@@ -635,8 +631,7 @@ export class GameScene extends Scene {
 
       return index === 0 ? { ...frame, pressed: new Set([...frame.pressed, ...this.#hudPressed]), using: frame.using || this.#hud.promptHeld } : frame;
     });
-    const input = frames[0] ?? IDLE_FRAME;
-    const { pressed } = input;
+    const input = frames[0] ?? IDLE;
 
     this.#zoomBy(input.zoom, real);
     const pick = this.#hudPick ?? input.pick;
@@ -680,11 +675,12 @@ export class GameScene extends Scene {
       case "paused":
 
       case "over":
+        // Every player works the menus.
         this.#menu.control({
-          navigate: input.navigate,
-          adjust: input.adjust,
-          confirm: pressed.has("confirm"),
-          back: pressed.has("pause") || pressed.has("back"),
+          navigate: frames.reduce((sum, frame) => sum + frame.navigate, 0),
+          adjust: frames.reduce((sum, frame) => sum + frame.adjust, 0),
+          confirm: frames.some(frame => frame.pressed.has("confirm")),
+          back: frames.some(frame => frame.pressed.has("pause") || frame.pressed.has("back")),
         });
         break;
     }
@@ -744,10 +740,11 @@ export class GameScene extends Scene {
   #simulate(engine: Engine, frames: readonly TFrameInput[], seconds: number): void {
     const lead = this.#lead;
     const before = this.#seats.map(seat => ({ x: seat.player.pos.x, y: seat.player.pos.y }));
-    const positions = (): TVec[] => this.#players.map(player => player.pos);
+    // Only those standing collect.
+    const positions = (): TNullable<TVec>[] => this.#seats.map(seat => (seat.standing.state === "up" ? seat.player.pos : null));
 
     this.#run.seconds += seconds;
-    this.#seats.forEach((seat, index) => this.#takeTurn(engine, seat, frames[index] ?? IDLE_FRAME, seconds));
+    this.#seats.forEach((seat, index) => this.#takeTurn(engine, seat, frames[index] ?? IDLE, seconds));
     this.#leash(before);
     this.#rig.track(this.#focus(), lead.aim);
     this.#world.carrying.update(lead.player.pos, lead.player.hands, lead.player.z, seconds, this.#world.fixtures);
@@ -863,17 +860,12 @@ export class GameScene extends Scene {
    * @param before Where each stood before their turn
    */
   #leash(before: readonly TVec[]): void {
-    const { leash } = SETTINGS.coop;
+    const away = strayed(before, this.#players.map(player => player.pos), this.#seats.map(seat => seat.standing.state === "up"), SETTINGS.coop.leash);
 
     this.#seats.forEach((seat, index) => {
       const was = before[index];
-      const strayed = this.#seats.some((other, at) => {
-        const then = before[at];
 
-        return other !== seat && isDefined(then) && isDefined(was) && distance(seat.player.pos, other.player.pos) > leash && distance(seat.player.pos, other.player.pos) > distance(was, then);
-      });
-
-      if (strayed && was) {
+      if (away[index] === true && was) {
         seat.player.pos.setTo(was.x, was.y);
       }
     });
@@ -886,9 +878,8 @@ export class GameScene extends Scene {
    */
   #focus(): TVec {
     const standing = this.#seats.filter(seat => seat.standing.state === "up");
-    const shown = (standing.length > 0 ? standing : this.#seats).map(seat => seat.player.pos);
 
-    return { x: shown.reduce((sum, at) => sum + at.x, 0) / shown.length, y: shown.reduce((sum, at) => sum + at.y, 0) / shown.length };
+    return middleOf((standing.length > 0 ? standing : this.#seats).map(seat => seat.player.pos));
   }
 
   /**
@@ -898,14 +889,9 @@ export class GameScene extends Scene {
    * @returns The share of the zoom kept
    */
   #spread(): number {
-    const { from, span, least } = SETTINGS.coop.zoom;
     const [first, second] = this.#players;
 
-    if (!first || !second) {
-      return 1;
-    }
-
-    return Math.max(least, 1 - Math.max(0, distance(first.pos, second.pos) - from) / span);
+    return first && second ? spreadZoom(distance(first.pos, second.pos), SETTINGS.coop.zoom) : 1;
   }
 
   /**
@@ -941,6 +927,21 @@ export class GameScene extends Scene {
           this.#feedback.revived(name);
         }
       }
+    }
+  }
+
+  /**
+   * Brings back, beside the lead, every player who bled out, with half their health: a cleared
+   * round lets the fallen rejoin.
+   */
+  #rejoin(): void {
+    const lead = this.#lead;
+
+    for (const seat of this.#seats.filter(found => found.standing.state === "out" && found !== lead)) {
+      seat.player.pos.setTo(lead.player.pos.x + PARTNER_GAP, lead.player.pos.y);
+      seat.player.revive(SETTINGS.downs.keep);
+      seat.standing = UP;
+      this.#feedback.revived(SURVIVORS[this.#survivorOf(seat)].name);
     }
   }
 
@@ -1766,7 +1767,9 @@ export class GameScene extends Scene {
       this.#feedback.sound("roundStart");
       // Every round opens a fresh allowance of power-ups, and a fresh second wind.
       this.#powerUps.newRound();
-      this.#lead.player.secondWind ||= this.#owns("secondWind");
+      for (const seat of this.#seats) {
+        seat.player.secondWind ||= this.#owns("secondWind");
+      }
 
       // A boss round opens with the boss of its turn, ahead of its smaller wave, and the Butcher's
       // round with the Butcher, ahead of a full one.
@@ -1780,6 +1783,7 @@ export class GameScene extends Scene {
 
     if (isDefined(step.cleared)) {
       this.#run.cleared = step.cleared;
+      this.#rejoin();
       this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring);
       this.#feedback.roundCleared();
       this.#pickups.gather();
@@ -2255,6 +2259,15 @@ export class GameScene extends Scene {
   #choose(engine: Engine, choice: TRunChoice, loaded: TSeed | null): void {
     // Pressed again while a body loads, the first press goes on.
     if (this.#choosing) {
+      return;
+    }
+
+    // Playing together needs a gamepad for the second player, which browsers only show once a
+    // button on it is pressed.
+    if (choice.players > 1 && !DEBUG.scripted && !engine.input.gamepads.at(0).isConnected) {
+      this.#feedback.sound("denied");
+      this.#menu.note("Connect a gamepad for player 2, and press a button on it");
+
       return;
     }
 

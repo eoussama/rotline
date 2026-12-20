@@ -163,7 +163,8 @@ export class Player extends Character {
   toughen(factor: number): void {
     const max = SETTINGS.player.health * this.#hardiness * factor;
 
-    this.#health = { ...this.#health, max, current: max };
+    // The fallen stay down: only being picked up brings them back.
+    this.#health = { ...this.#health, max, current: this.dead ? 0 : max };
   }
 
   /**
@@ -334,8 +335,8 @@ export class Player extends Character {
    */
   hurt(amount: number): void {
     // Under the testing switch, or early in a dash, nothing touches the player: no wound, flinch,
-    // flash or shake.
-    if (DEBUG.invincible || this.untouchable) {
+    // flash or shake; and the fallen take no more.
+    if (DEBUG.invincible || this.untouchable || this.dead) {
       return;
     }
 

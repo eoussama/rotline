@@ -4,6 +4,7 @@ import type { TPowerUpId } from "../content/power-ups";
 import type { TBuffs } from "../core/power-ups";
 import type { TVec } from "../core/vec";
 
+import { isDefined } from "@eoussama/core";
 import { Actor, Color, vec } from "excalibur";
 
 import { artScale, spinAnimation } from "../art/map-art";
@@ -191,10 +192,10 @@ export class PowerUps {
    * Ages drops, pulls them toward the nearest player like coins once they come close, picks up
    * those a player reaches, and runs the timers down. What they give, every player shares.
    *
-   * @param players Where each player stands, those who can pick them up
+   * @param players Where each player stands, or `null` for one who can't pick them up, such as the downed
    * @param seconds The frame time
    */
-  update(players: readonly TVec[], seconds: number): void {
+  update(players: readonly TNullable<TVec>[], seconds: number): void {
     const { magnetRadius, magnetSpeed } = SETTINGS.drops;
 
     this.#buffs = tickBuffs(this.#buffs, seconds);
@@ -202,7 +203,7 @@ export class PowerUps {
       pickup.life -= seconds;
       pickup.bob(LIFE - pickup.life);
 
-      const player = nearestTo(players, found => found, pickup.pos, Infinity)?.item;
+      const player = nearestTo(players.filter(isDefined), (found: TVec) => found, pickup.pos, Infinity)?.item;
 
       if (!player) {
         return pickup.life > 0;

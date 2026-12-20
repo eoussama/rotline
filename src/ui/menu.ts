@@ -287,6 +287,16 @@ export class Menu {
   }
 
   /**
+   * Shows a note under the title, such as why a run can't start yet.
+   *
+   * @param text The note
+   */
+  note(text: string): void {
+    setText(this.#tagline, text);
+    this.#tagline.hidden = false;
+  }
+
+  /**
    * Shows the game-over screen with how the run went.
    *
    * @param summary The run

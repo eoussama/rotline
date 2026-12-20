@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { Scene, Sprite } from "excalibur";
 import type { TDrop, TDropKind } from "../core/drops";
 import type { TVec } from "../core/vec";
@@ -131,10 +132,10 @@ export class Pickups {
   /**
    * Ages, pulls and collects pickups for one frame, each drawn to the nearest player.
    *
-   * @param players Where each player stands, those who can collect
+   * @param players Where each player stands, or `null` for one who can't collect, such as the downed
    * @param seconds The frame time
    */
-  update(players: readonly TVec[], seconds: number): void {
+  update(players: readonly TNullable<TVec>[], seconds: number): void {
     const { blink, collectRadius, magnetSpeed } = SETTINGS.drops;
     // Once a round is cleared, everything left flies to the player wherever it lies.
     const magnetRadius = this.#gathering ? Infinity : SETTINGS.drops.magnetRadius;
@@ -152,7 +153,7 @@ export class Pickups {
 
       pickup.graphics.offset.y = 0;
 
-      const nearest = nearestTo(players.keys(), index => players[index] ?? pickup.pos, pickup.pos, Infinity);
+      const nearest = nearestTo([...players.keys()].filter(index => isDefined(players[index])), index => players[index] ?? pickup.pos, pickup.pos, Infinity);
       const player = isDefined(nearest) ? players[nearest.item] : undefined;
 
       if (!isDefined(nearest) || !isDefined(player)) {
