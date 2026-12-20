@@ -3,6 +3,8 @@ import type { TCreatureSheet } from "../resources";
 import type { TPoseAnimations } from "./baked-skin";
 import type { TCharacterSkin } from "./skin";
 
+import { Color } from "excalibur";
+
 import { perWeapon, Resources, Sheets } from "../resources";
 import { BakedSkin, WALKING } from "./baked-skin";
 import { SheetFrames } from "./sheet-frames";
@@ -20,7 +22,7 @@ const SCALE = 0.45;
  * How each kind of zombie looks: its sheet, how much bigger than life it's drawn, and the
  * animation for each pose.
  */
-const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number; poses: TPoseAnimations }>> = {
+const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number; poses: TPoseAnimations; tint?: string }>> = {
   walker: { sheet: "zombie-basic", size: 1, poses: WALKING },
   // The skeleton has no attack of its own: it lunges at full run, or claws along the ground.
   runner: { sheet: "zombie-ribcage", size: 1, poses: { ...WALKING, move: "run", attack: "run" } },
@@ -28,7 +30,8 @@ const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number;
   bloater: { sheet: "zombie-chubby", size: 1.1, poses: WALKING },
   brute: { sheet: "zombie-brute", size: 1, poses: WALKING },
   hound: { sheet: "dog-shepherd", size: 1, poses: { ...WALKING, move: "run" } },
-  boss: { sheet: "zombie-brute", size: 1.6, poses: WALKING },
+  // The brute's sheet, bigger and steeped in blood, so the boss never reads as a brute.
+  boss: { sheet: "zombie-brute", size: 1.6, poses: WALKING, tint: "#c26b6b" },
 };
 
 /**
@@ -70,9 +73,9 @@ export function zombieSkin(kind: TZombieKind): TCharacterSkin {
   let skin = zombies.get(kind);
 
   if (!skin) {
-    const { sheet, poses } = LOOKS[kind];
+    const { sheet, poses, tint } = LOOKS[kind];
 
-    skin = new BakedSkin(Resources.creatures[sheet], Sheets.creatures[sheet], zombieScale(kind), poses);
+    skin = new BakedSkin(Resources.creatures[sheet], Sheets.creatures[sheet], zombieScale(kind), poses, tint ? Color.fromHex(tint) : null);
     zombies.set(kind, skin);
   }
 

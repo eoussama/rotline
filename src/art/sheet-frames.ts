@@ -211,11 +211,12 @@ export class SheetFrames {
    *
    * @param name The animation
    * @param direction The direction index, from 0
+   * @param tint A color multiplied into the frames, or `null` for none
    * @returns A new animation, starting from its first frame
    */
-  animation(name: string, direction: number): FrameAnimation {
+  animation(name: string, direction: number, tint: TNullable<Color> = null): FrameAnimation {
     const { frameDurationMs, loop } = this.timing(name);
 
-    return new FrameAnimation({ layers: [this.layer(name, direction)], frameDurationMs, loop });
+    return new FrameAnimation({ layers: [this.layer(name, direction, tint)], frameDurationMs, loop });
   }
 }

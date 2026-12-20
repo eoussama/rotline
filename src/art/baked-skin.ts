@@ -1,4 +1,5 @@
-import type { Actor, ImageSource } from "excalibur";
+import type { TNullable } from "@eoussama/core";
+import type { Actor, Color, ImageSource } from "excalibur";
 import type { TVec } from "../core/vec";
 import type { TSheetData } from "./sheet";
 import type { TCharacterSkin, TPose } from "./skin";
@@ -38,6 +39,7 @@ export class BakedSkin implements TCharacterSkin {
   readonly #sprites: SheetFrames;
   readonly #scale: number;
   readonly #poses: TPoseAnimations;
+  readonly #tint: TNullable<Color>;
   readonly bodyOffset: TVec;
 
   /**
@@ -47,11 +49,14 @@ export class BakedSkin implements TCharacterSkin {
    * @param sheet The sheet's layout
    * @param scale How large frames are drawn, relative to their baked size
    * @param poses The animation played for each pose
+   * @param tint A color multiplied into every frame, such as to set one kind apart from another
+   * drawn from the same sheet
    */
-  constructor(image: ImageSource, sheet: TSheetData, scale: number, poses: TPoseAnimations = WALKING) {
+  constructor(image: ImageSource, sheet: TSheetData, scale: number, poses: TPoseAnimations = WALKING, tint: TNullable<Color> = null) {
     this.#sprites = new SheetFrames(image, sheet);
     this.#scale = scale;
     this.#poses = poses;
+    this.#tint = tint;
     this.bodyOffset = this.#sprites.bodyOffset(scale);
   }
 
@@ -63,7 +68,7 @@ export class BakedSkin implements TCharacterSkin {
   attach(actor: Actor): void {
     for (const [pose, name] of Object.entries(this.#poses) as [TPose, string][]) {
       for (let direction = 0; direction < this.#sprites.directions; direction++) {
-        actor.graphics.add(graphicName(pose, direction), this.#sprites.animation(name, direction));
+        actor.graphics.add(graphicName(pose, direction), this.#sprites.animation(name, direction, this.#tint));
       }
     }
 
