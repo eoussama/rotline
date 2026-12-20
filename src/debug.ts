@@ -1,10 +1,12 @@
 import type { TNullable } from "@eoussama/core";
 import type { TDefenseId } from "./content/defenses";
+import type { TModifierId } from "./content/modifiers";
 import type { TModId } from "./content/mods";
 import type { TPerkId } from "./content/perks";
 import type { TGunId } from "./content/weapons";
 
 import { DEFENSES } from "./content/defenses";
+import { MODIFIERS } from "./content/modifiers";
 import { MODS } from "./content/mods";
 import { PERKS } from "./content/perks";
 import { GUNS } from "./content/weapons";
@@ -42,6 +44,10 @@ export interface TDebugSwitches {
   readonly defenses: readonly TDefenseId[];
   /** A defense in the player's hands as every run starts, such as `?hold=spikes`, or `null` */
   readonly hold: TNullable<TDefenseId>;
+  /** A round modifier every regular round comes with, such as `?modifier=bloodMoon`, or `null` for the usual dice */
+  readonly modifier: TNullable<TModifierId>;
+  /** Whether any switch that changes how a run plays is on, so the run counts toward no record or milestone */
+  readonly testing: boolean;
 }
 
 /**
@@ -66,8 +72,11 @@ function listed<T extends string>(value: TNullable<string>, known: readonly T[])
 export function readDebugSwitches(search: string): TDebugSwitches {
   const params = new URLSearchParams(search);
   const requested = Number.parseInt(params.get("zombies") ?? "", 10);
+  // A seed alone changes nothing but the town, which anyone can replay.
+  const testing = [...params.keys()].some(key => key !== "seed");
 
   return {
+    testing,
     zombies: Number.isFinite(requested) ? Math.min(Math.max(requested, 0), SETTINGS.endless.max) : null,
     invincible: params.has("invincible"),
     rich: params.has("rich"),
@@ -78,6 +87,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     perks: listed(params.get("perks"), Object.keys(PERKS) as TPerkId[]),
     defenses: listed(params.get("defenses"), Object.keys(DEFENSES) as TDefenseId[]),
     hold: listed(params.get("hold"), Object.keys(DEFENSES) as TDefenseId[])[0] ?? null,
+    modifier: listed(params.get("modifier"), Object.keys(MODIFIERS) as TModifierId[])[0] ?? null,
   };
 }
 
