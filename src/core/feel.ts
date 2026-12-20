@@ -71,23 +71,25 @@ export function shotTrauma(damage: number, pellets: number, perDamage: number, m
 }
 
 /**
- * Starts a hit-stop: a moment the world nearly freezes so a big hit lands. A longer one already
- * running is kept.
- *
- * @param hold Seconds of hit-stop left
- * @param seconds The new hit-stop's length
- * @returns Seconds of hit-stop left
- */
-export function holdFor(hold: number, seconds: number): number {
-  return Math.max(hold, seconds);
-}
-
-/**
  * A combo length worth calling out, and what to call it.
  */
 export interface TComboCall {
   readonly kills: number;
   readonly name: string;
+}
+
+/**
+ * Something called out over the game: what, a line under it such as the kills it counts, how big
+ * a moment it is, from 0 up, and a count that changes with every call, so the same call made again
+ * plays its entrance again.
+ */
+export interface TCallout {
+  readonly name: string;
+  readonly detail: TNullable<string>;
+  readonly tier: number;
+  readonly id: number;
+  /** Whether it's on its way off the screen */
+  readonly leaving: boolean;
 }
 
 /**
@@ -98,8 +100,41 @@ export interface TComboCall {
  * @param after The combo after them
  * @returns The call, or `null` if none was passed
  */
-export function comboCall(calls: readonly TComboCall[], before: number, after: number): TNullable<TComboCall> {
+export function comboCall<T extends TComboCall>(calls: readonly T[], before: number, after: number): TNullable<T> {
   return calls.findLast(call => call.kills > before && call.kills <= after) ?? null;
+}
+
+/**
+ * A burst of kills: when the latest landed, and the biggest call it has made since kills last let up.
+ */
+export interface TBurst {
+  readonly kills: readonly number[];
+  readonly called: number;
+}
+
+/**
+ * No kills lately.
+ */
+export const QUIET: TBurst = { kills: [], called: 0 };
+
+/**
+ * Counts a kill into a burst: the kills within the window before it count, and the burst calls out
+ * each bigger call it reaches, once, until kills let up and it starts over.
+ *
+ * @param burst The burst so far
+ * @param now When the kill landed, in seconds
+ * @param window Seconds kills count toward a burst
+ * @param calls The calls, from the smallest burst up
+ * @returns The burst with the kill, and the call it just reached, if any
+ */
+export function countBurst<T extends TComboCall>(burst: TBurst, now: number, window: number, calls: readonly T[]): { readonly burst: TBurst; readonly call: TNullable<T> } {
+  const recent = burst.kills.filter(at => now - at <= window);
+  const kills = [...recent, now];
+  // Once kills let up, the next burst is called from the start again.
+  const called = recent.length === 0 ? 0 : burst.called;
+  const call = comboCall(calls, called, kills.length);
+
+  return { burst: { kills, called: call?.kills ?? called }, call };
 }
 
 /**
@@ -198,4 +233,77 @@ export function woundedness(share: number, from: number, to: number): number {
   const amount = Math.min(1, Math.max(0, (from - share) / (from - to)));
 
   return amount * amount * (3 - 2 * amount);
+}
+
+/**
+ * Gets how much of something the player's light shows in the dark, by how far it is from them:
+ * all of it up close, fading out to none at the light's edge, easing in between.
+ *
+ * @param distance How far it is
+ * @param from The distance it starts fading at
+ * @param to The distance it's gone by
+ * @returns How much shows, from 0 to 1
+ */
+export function litShare(distance: number, from: number, to: number): number {
+  const amount = Math.min(1, Math.max(0, (to - distance) / (to - from)));
+
+  return amount * amount * (3 - 2 * amount);
+}
+
+/**
+ * Rolls a shown count up toward the real one, as a till does: quickly at first, slowing as it
+ * nears, and landing on it exactly rather than creeping forever.
+ *
+ * @param shown The count shown now
+ * @param target The real count
+ * @param seconds The time passed
+ * @param rate How fast it rolls: the share of the way left it covers is `1 - e^(-rate * seconds)`
+ * @returns The count to show
+ */
+export function rollToward(shown: number, target: number, seconds: number, rate: number): number {
+  const next = target - (target - shown) * Math.exp(-rate * Math.max(0, seconds));
+
+  return Math.abs(target - next) < 1 ? target : next;
+}
+
+/**
+ * How a body squashes as a blow lands and springs back: wide and short at first, then overshooting
+ * tall and thin, settling as it goes, and at rest once its time is up.
+ *
+ * @param age Seconds since the blow
+ * @param seconds How long the spring lasts
+ * @param amount How far it squashes at first, as a share of its size
+ * @returns The scale on each axis, 1 at rest
+ */
+export function squash(age: number, seconds: number, amount: number): TVec {
+  if (age >= seconds || age < 0 || amount <= 0) {
+    return { x: 1, y: 1 };
+  }
+
+  const share = age / seconds;
+  const swing = amount * (1 - share) * (1 - share) * Math.cos(share * Math.PI * 2.5);
+
+  return { x: 1 + swing, y: 1 - swing * 0.8 };
+}
+
+/**
+ * A heartbeat: so many cycles a second, each with a beat at its start and the others at shares of
+ * the cycle after it, such as the second of a pair.
+ */
+export interface THeartbeat {
+  readonly rate: number;
+  readonly beats: readonly number[];
+}
+
+/**
+ * Finds the heartbeats that fell between two moments, so a sound can land on each beat the screen
+ * pulses to.
+ *
+ * @param heart The heartbeat
+ * @param from The clock before, in seconds
+ * @param to The clock now, in seconds
+ * @returns Which of its beats fell after the first moment, up to the second, by their place in the cycle
+ */
+export function beatsBetween(heart: THeartbeat, from: number, to: number): number[] {
+  return heart.beats.flatMap((at, index) => (Math.floor(from * heart.rate - at) < Math.floor(to * heart.rate - at) ? [index] : []));
 }

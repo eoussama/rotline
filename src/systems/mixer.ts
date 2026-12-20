@@ -6,9 +6,11 @@ import type { TRandom } from "../core/random";
 import { isDefined, tryCatch } from "@eoussama/core";
 
 import { BED, MUSIC, SOUNDS } from "../content/sounds";
-import { crossfade, gustLevel, impulseResponse, loudness, SILENT, voiceStart } from "../core/mix";
+import { decayTrauma } from "../core/feel";
+import { crossfade, gustLevel, impulseResponse, loudness, SILENT, sweep, voiceStart } from "../core/mix";
 import { pickOne } from "../core/random";
 import { SETTINGS } from "../settings";
+import { Synth } from "./synth";
 
 
 
@@ -61,25 +63,6 @@ interface TVoices {
 }
 
 /**
- * How a stinger sounds: the root of its chord, how hard its boom lands, how loud its grit is, how
- * bright it starts and how dull it rings out, and the chord itself: each note's ratio to the root,
- * its waveform and its loudness.
- */
-const STING = {
-  root: 110,
-  boom: 0.8,
-  grit: 0.3,
-  bright: 3400,
-  dull: 420,
-  chord: [
-    { ratio: 1, type: "sawtooth", level: 0.16 },
-    { ratio: 1.5, type: "triangle", level: 0.22 },
-    { ratio: 2, type: "square", level: 0.07 },
-    { ratio: 3.01, type: "triangle", level: 0.1 },
-  ],
-} as const satisfies { readonly chord: readonly { readonly ratio: number; readonly type: OscillatorType; readonly level: number }[]; readonly [key: string]: unknown };
-
-/**
  * A mood's music: its loudness in the crossfade, and the stream, once it is set up.
  */
 interface TTrack {
@@ -94,6 +77,15 @@ interface TGraph {
   readonly context: AudioContext;
   readonly effects: GainNode;
   readonly music: GainNode;
+  /** Dulls everything the player hears, for a blast close by, a bad wound or slow motion */
+  readonly muffle: BiquadFilterNode;
+  /** Dips the ambiance under big moments */
+  readonly duck: GainNode;
+  /** The effects that stay clear past the muffle, such as the ring in the ears, on the effects volume */
+  readonly clear: GainNode;
+  /** Dulls the fight's track while the fight runs cold, opening up as it heats */
+  readonly drive: BiquadFilterNode;
+  readonly synth: Synth;
   /** The wind's loudness, swelling and dropping in gusts */
   readonly bed: GainNode;
   /** Each sound's own loudness, feeding the effects, and the street's echo for those that echo */
@@ -102,15 +94,37 @@ interface TGraph {
 }
 
 /**
+ * What drives the mix each frame, beyond the mood: how hot the fight runs, how badly the player
+ * is hurt, and how deep slow motion holds the world.
+ */
+export interface TMixDrive {
+  /** From 0 for cold to 1 for the thick of it */
+  readonly heat: number;
+  /** From 0 for healthy to 1 for near death */
+  readonly wounded: number;
+  /** From 0 for full speed to 1 for stopped */
+  readonly slowed: number;
+}
+
+/**
+ * A mix with nothing driving it.
+ */
+export const STILL: TMixDrive = { heat: 0, wounded: 0, slowed: 0 };
+
+/**
+ * How fast the mix's filters and dips glide to where they head, in seconds, so they never click.
+ */
+const GLIDE = 0.04;
+
+/**
  * Plays sound effects and the ambiance: the music, the wind under it and far-off sounds of the
  * town. Effects and ambiance each have a volume; the music crossfades between a calm and a tense
- * track, and the wind gusts. Sounds play only once their files are loaded, and a sound
- * without a file, or whose file fails to load, stays silent.
+ * track, the tense one opening up as the fight heats, and the wind gusts. A blast close by, a bad
+ * wound or slow motion dulls everything, and big moments dip the ambiance. Sounds play only once
+ * their files are loaded, and a sound without a file, or whose file fails to load, stays silent.
  */
 export class Mixer {
   readonly #random: TRandom;
-  /** White noise for stingers' grit, made once */
-  #noise: AudioBuffer | undefined;
   readonly #buffers = new Map<string, AudioBuffer>();
   readonly #voices = new Map<TSoundId, TVoices>();
   #graph: TNullable<TGraph> = null;
@@ -119,6 +133,12 @@ export class Mixer {
   #clock = 0;
   #musicVolume = 0;
   #effectsVolume = 0;
+  /** How dull a blast left everything, fading */
+  #muffle = 0;
+  /** How far big moments dip the ambiance, fading */
+  #duck = 0;
+  /** How deep slow motion holds the world, which deepens new sounds */
+  #slowed = 0;
 
   /**
    * Waits for the player's first gesture to start sound.
@@ -154,7 +174,35 @@ export class Mixer {
     if (isDefined(this.#graph)) {
       this.#graph.music.gain.value = loudness(music);
       this.#graph.effects.gain.value = loudness(effects);
+      this.#graph.clear.gain.value = loudness(effects);
     }
+  }
+
+  /**
+   * The synthesized voices, once sound has started and while effects can be heard.
+   *
+   * @returns The synth, or `null`
+   */
+  get synth(): TNullable<Synth> {
+    return this.#effectsVolume > 0 ? (this.#graph?.synth ?? null) : null;
+  }
+
+  /**
+   * Dulls everything for a moment, as after a blast close by, easing back clear.
+   *
+   * @param amount How dull, from 0 to 1
+   */
+  muffle(amount: number): void {
+    this.#muffle = Math.min(1, Math.max(this.#muffle, amount));
+  }
+
+  /**
+   * Dips the ambiance under a big moment, easing back.
+   *
+   * @param amount How far, from 0 to 1
+   */
+  duck(amount: number): void {
+    this.#duck = Math.min(1, Math.max(this.#duck, amount));
   }
 
   /**
@@ -193,7 +241,7 @@ export class Mixer {
     }
 
     if (isDefined(sound.thump)) {
-      this.#thump(graph, sound.thump * sound.volume * volume, now);
+      graph.synth.thump(sound.thump * sound.volume * volume);
     }
 
     const source = graph.context.createBufferSource();
@@ -201,7 +249,11 @@ export class Mixer {
     const voice: TVoice = { source, gain };
 
     source.buffer = buffer;
-    source.playbackRate.value = (sound.rate ?? 1) * rate * (1 + (this.#random() * 2 - 1) * sound.pitchSpread);
+    // Slow motion deepens what's heard through it, as if the sound slowed with the world; the town
+    // far off and the announcer go on as they are.
+    const deepen = sound.distant === true || sound.voiceover === true ? 1 : 1 - SETTINGS.audio.slowedPitch * this.#slowed;
+
+    source.playbackRate.value = (sound.rate ?? 1) * rate * deepen * (1 + (this.#random() * 2 - 1) * sound.pitchSpread);
     gain.gain.value = volume;
     source.connect(gain);
 
@@ -247,22 +299,37 @@ export class Mixer {
   }
 
   /**
-   * Crossfades the music toward a mood, streaming only the tracks that can be heard, and gusts
-   * the wind. Runs on real time, so it keeps going while paused.
+   * Crossfades the music toward a mood, streaming only the tracks that can be heard, opens the
+   * fight's track up as it heats, dulls and dips the mix as it's driven, and gusts the wind. Runs
+   * on real time, so it keeps going while paused.
    *
    * @param mood The mood to play
    * @param seconds The real time passed
+   * @param drive What drives the mix now
    */
-  update(mood: TMood, seconds: number): void {
+  update(mood: TMood, seconds: number, drive: TMixDrive = STILL): void {
     const graph = this.#graph;
     const levels = crossfade(this.#levels, mood, seconds, SETTINGS.audio.fadeSeconds);
+    const { muffle, duck, heat } = SETTINGS.audio.mix;
+
+    this.#muffle = decayTrauma(this.#muffle, seconds, muffle.recover);
+    this.#duck = decayTrauma(this.#duck, seconds, duck.recover);
+    this.#slowed = drive.slowed;
 
     if (!isDefined(graph)) {
       return;
     }
 
+    const now = graph.context.currentTime;
+    const dull = Math.max(this.#muffle, drive.wounded * muffle.wounded, drive.slowed * muffle.slowed);
+
     this.#clock += seconds;
     graph.bed.gain.value = gustLevel(this.#clock, SETTINGS.audio.bed);
+    graph.muffle.frequency.setTargetAtTime(sweep(1 - dull, muffle.closed, muffle.open), now, GLIDE);
+    graph.duck.gain.setTargetAtTime(1 - duck.depth * this.#duck, now, GLIDE);
+    graph.drive.frequency.setTargetAtTime(sweep(drive.heat, heat.cold, muffle.open), now, GLIDE * 4);
+    graph.tracks.tense.gain.gain.value = levels.tense * (heat.coldLevel + (1 - heat.coldLevel) * drive.heat);
+    graph.tracks.calm.gain.gain.value = levels.calm;
 
     if (levels.calm === this.#levels.calm && levels.tense === this.#levels.tense) {
       return;
@@ -271,8 +338,6 @@ export class Mixer {
     this.#levels = levels;
 
     for (const [name, track] of Object.entries(graph.tracks) as [TMood, TTrack][]) {
-      track.gain.gain.value = levels[name];
-
       // A silent track stops streaming until its mood comes back.
       if (levels[name] === 0) {
         track.stream?.pause();
@@ -302,14 +367,19 @@ export class Mixer {
     };
     const compressor = new DynamicsCompressorNode(context, COMPRESSOR);
     const effects = gain(compressor, 1);
-    const music = gain(context.destination, 1);
+    const muffle = new BiquadFilterNode(context, { type: "lowpass", frequency: SETTINGS.audio.mix.muffle.open, Q: 0.7 });
+    const duck = gain(muffle, 1);
+    const music = gain(duck, 1);
+    const clear = gain(context.destination, 1);
+    const drive = new BiquadFilterNode(context, { type: "lowpass", frequency: SETTINGS.audio.mix.heat.cold, Q: 0.9 });
     // The street's echo comes back into the effects, so their volume governs it too.
     const echo = new ConvolverNode(context, { buffer: this.#echo(context) });
     // Far-off sounds come muffled, on the ambiance volume.
     const far = new BiquadFilterNode(context, { type: "lowpass", frequency: SETTINGS.audio.distant.muffle, Q: 0.5 });
     const sound = (id: TSoundId): GainNode => {
-      const { volume, echo: send = 0, distant = false } = SOUNDS[id];
-      const node = gain(distant ? far : effects, volume);
+      const { volume, echo: send = 0, distant = false, voiceover = false } = SOUNDS[id];
+      // The announcer speaks past the muffle, on the effects volume.
+      const node = gain(distant ? far : voiceover ? clear : effects, volume);
 
       if (send > 0) {
         node.connect(gain(echo, send));
@@ -318,12 +388,15 @@ export class Mixer {
       return node;
     };
 
-    compressor.connect(context.destination);
+    compressor.connect(muffle);
+    muffle.connect(context.destination);
+    drive.connect(music);
     far.connect(music);
     echo.connect(gain(effects, SETTINGS.audio.echoReturn));
     const track = (mood: TMood): TTrack => {
       const file = MUSIC[mood];
-      const node = gain(music, 0);
+      // The fight's track passes through the drive, which opens it up as the fight heats.
+      const node = gain(mood === "tense" ? drive : music, 0);
 
       if (!isDefined(file)) {
         return { gain: node, stream: null };
@@ -342,6 +415,11 @@ export class Mixer {
       context,
       effects,
       music,
+      muffle,
+      duck,
+      clear,
+      drive,
+      synth: new Synth(context, effects, clear, this.#random),
       bed: gain(music, 0),
       sounds: new Map((Object.keys(SOUNDS) as TSoundId[]).map(id => [id, sound(id)])),
       tracks: { calm: track("calm"), tense: track("tense") },
@@ -389,131 +467,6 @@ export class Mixer {
     }
 
     return buffer;
-  }
-
-  /**
-   * Hits a low thump under a heavy sound: a sine that drops in pitch and dies fast, felt more
-   * than heard.
-   *
-   * @param graph The audio graph
-   * @param strength How hard, from 0 to 1
-   * @param now The time now, in seconds
-   */
-  #thump(graph: TGraph, strength: number, now: number): void {
-    const { from, to, seconds } = SETTINGS.audio.thump;
-    const oscillator = new OscillatorNode(graph.context, { frequency: from });
-    const gain = new GainNode(graph.context, { gain: 0 });
-
-    // Ramps need a starting point to ramp from, or some browsers jump straight to the end.
-    oscillator.frequency.setValueAtTime(from, now);
-    oscillator.frequency.exponentialRampToValueAtTime(to, now + seconds);
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(strength, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
-    oscillator.connect(gain).connect(graph.effects);
-    oscillator.addEventListener("ended", () => gain.disconnect());
-    oscillator.start(now);
-    oscillator.stop(now + seconds);
-  }
-
-  /**
-   * Plays an electric crackle, such as a hit arcing on: a short burst of bright grit.
-   */
-  zap(): void {
-    const graph = this.#graph;
-
-    if (!isDefined(graph) || this.#effectsVolume === 0) {
-      return;
-    }
-
-    const { context } = graph;
-    const now = context.currentTime;
-    const crackle = new AudioBufferSourceNode(context, { buffer: this.#grit(context), playbackRate: 1.6 });
-    const band = new BiquadFilterNode(context, { type: "bandpass", frequency: 3200, Q: 1.4 });
-    const fade = new GainNode(context, { gain: 0.35 });
-
-    fade.gain.setValueAtTime(0.35, now);
-    fade.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
-    crackle.connect(band).connect(fade).connect(graph.effects);
-    crackle.addEventListener("ended", () => fade.disconnect());
-    crackle.start(now);
-    crackle.stop(now + 0.1);
-  }
-
-  /**
-   * Plays a stinger for a big moment: a sub boom, a burst of grit, and a struck metal chord that
-   * rings out as its brightness fades, pitched up a step for each step of the moment, or bending
-   * down for a fall.
-   *
-   * @param step How big the moment is: each step pitches it up a minor third
-   * @param fall Whether the chord bends down instead, such as when the run is lost
-   */
-  sting(step: number, fall = false): void {
-    const graph = this.#graph;
-
-    if (!isDefined(graph) || this.#effectsVolume === 0) {
-      return;
-    }
-
-    const { context } = graph;
-    const now = context.currentTime;
-    const ring = fall ? 1.8 : 1.1;
-    const root = STING.root * 2 ** ((step * 3) / 12);
-
-    this.#thump(graph, STING.boom, now);
-
-    for (const { ratio, type, level } of STING.chord) {
-      const oscillator = new OscillatorNode(context, { type, frequency: root * ratio });
-      const filter = new BiquadFilterNode(context, { type: "lowpass", frequency: STING.bright, Q: 2 });
-      const gain = new GainNode(context, { gain: 0 });
-
-      if (fall) {
-        oscillator.frequency.setValueAtTime(root * ratio, now);
-        oscillator.frequency.exponentialRampToValueAtTime(root * ratio * 0.5, now + ring);
-      }
-
-      filter.frequency.setValueAtTime(STING.bright, now);
-      filter.frequency.exponentialRampToValueAtTime(STING.dull, now + ring);
-      gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(level, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + ring);
-      oscillator.connect(filter).connect(gain).connect(graph.effects);
-      oscillator.addEventListener("ended", () => gain.disconnect());
-      oscillator.start(now);
-      oscillator.stop(now + ring + 0.05);
-    }
-
-    const grit = new AudioBufferSourceNode(context, { buffer: this.#grit(context) });
-    const band = new BiquadFilterNode(context, { type: "highpass", frequency: 1400 });
-    const fade = new GainNode(context, { gain: STING.grit });
-
-    fade.gain.setValueAtTime(STING.grit, now);
-    fade.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-    grit.connect(band).connect(fade).connect(graph.effects);
-    grit.addEventListener("ended", () => fade.disconnect());
-    grit.start(now);
-    grit.stop(now + 0.25);
-  }
-
-  /**
-   * Gets a quarter second of white noise, made the first time it's needed.
-   *
-   * @param context The audio context
-   * @returns The noise
-   */
-  #grit(context: BaseAudioContext): AudioBuffer {
-    if (!this.#noise) {
-      const noise = context.createBuffer(1, Math.round(context.sampleRate * 0.25), context.sampleRate);
-      const samples = noise.getChannelData(0);
-
-      for (let index = 0; index < samples.length; index++) {
-        samples[index] = this.#random() * 2 - 1;
-      }
-
-      this.#noise = noise;
-    }
-
-    return this.#noise;
   }
 
   /**

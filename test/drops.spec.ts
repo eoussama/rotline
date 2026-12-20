@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { coinTierOf, magnetStep, rollCoinTier, rollDrops } from "../src/core/drops";
+import { coinTierOf, healDrop, isHeal, magnetStep, rollCoinTier, rollDrops } from "../src/core/drops";
 
 
 
@@ -9,19 +9,46 @@ const COINS = [
   { value: 10, weight: 0.5, perRound: 0, minWorth: 0, perWorth: 0 },
   { value: 100, weight: 0, perRound: 0, minWorth: 2, perWorth: 0.5 },
 ];
-const RULES = { coins: COINS, ammoChance: 0.2 };
+const HEALS = { syringe: 0.05, medkit: { from: 1.5, perWorth: 0.1 }, wounded: 2 };
+const RULES = { coins: COINS, ammoChance: 0.2, heals: HEALS };
+const FINE = { lowOnAmmo: false, wounded: false };
 
 describe("rollDrops", () => {
   it("always drops a coin of a rolled tier", () => {
-    expect(rollDrops(1, 1, RULES, false, () => 0.9)).toEqual([{ kind: "coin", amount: 10 }]);
-    expect(rollDrops(1, 1, RULES, false, () => 0.25)).toEqual([{ kind: "coin", amount: 1 }]);
+    expect(rollDrops(1, 1, RULES, FINE, () => 0.9)).toEqual([{ kind: "coin", amount: 10 }]);
+    expect(rollDrops(1, 1, RULES, FINE, () => 0.25)).toEqual([{ kind: "coin", amount: 1 }]);
   });
 
   it("sometimes drops a magazine of ammo too", () => {
-    expect(rollDrops(1, 1, RULES, false, () => 0.1)).toEqual([
+    expect(rollDrops(1, 1, RULES, FINE, () => 0.1)).toEqual([
       { kind: "coin", amount: 1 },
       { kind: "ammo", amount: 1 },
     ]);
+  });
+
+  it("now and then drops a syringe too", () => {
+    expect(rollDrops(1, 1, RULES, FINE, () => 0.04).map(drop => drop.kind)).toEqual(["coin", "ammo", "syringe"]);
+  });
+});
+
+describe("healing drops", () => {
+  it("drops medkits only from tougher zombies, more often the tougher they are, and always from a boss", () => {
+    expect(healDrop(1, HEALS, false, 0.01)).toBe("syringe");
+    expect(healDrop(1, HEALS, false, 0.06)).toBeNull();
+    expect(healDrop(2, HEALS, false, 0.15)).toBe("medkit");
+    expect(healDrop(4, HEALS, false, 0.35)).toBe("medkit");
+    expect(healDrop(50, HEALS, false, 0.999)).toBe("medkit");
+  });
+
+  it("drops them more often while the player is badly hurt", () => {
+    expect(healDrop(1, HEALS, false, 0.08)).toBeNull();
+    expect(healDrop(1, HEALS, true, 0.08)).toBe("syringe");
+  });
+
+  it("tells what heals from what doesn't", () => {
+    expect(isHeal("medkit")).toBe(true);
+    expect(isHeal("syringe")).toBe(true);
+    expect(isHeal("coin")).toBe(false);
   });
 });
 
@@ -52,7 +79,7 @@ describe("coin tiers", () => {
 
 describe("rollDrops when low on ammo", () => {
   it("always drops ammo, so the gun never stays empty", () => {
-    expect(rollDrops(1, 1, RULES, true, () => 0.99).map(drop => drop.kind)).toEqual(["coin", "ammo"]);
+    expect(rollDrops(1, 1, RULES, { lowOnAmmo: true, wounded: false }, () => 0.99).map(drop => drop.kind)).toEqual(["coin", "ammo"]);
   });
 });
 

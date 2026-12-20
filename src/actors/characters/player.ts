@@ -3,11 +3,11 @@ import type { SurvivorSkin, TGear } from "../../art/survivor-skin";
 import type { TGunId } from "../../content/weapons";
 import type { TDash } from "../../core/dash";
 import type { TGrid, TTile } from "../../core/grid";
-import type { THealth } from "../../core/health";
+import type { THealth, TRegen } from "../../core/health";
 import type { TPush } from "../../core/knockback";
 import type { TBox, TVec } from "../../core/vec";
 
-import { PERK_EFFECTS } from "../../content/perks";
+import { perkEffect } from "../../content/perks";
 import { resolveCircle } from "../../core/collision";
 import { dashLeft, dashReadiness, READY, startDash, stepDash, untouchable } from "../../core/dash";
 import { tileCenter } from "../../core/grid";
@@ -29,8 +29,11 @@ const HURT_FLASH = 0.15;
  * What the game hears from the player.
  */
 export interface TPlayerListeners {
-  /** The player was hurt, by this much, for sound and screen shake */
-  readonly hurt: (amount: number) => void;
+  /**
+   * The player was hurt: by how hard the blow was, for sound and screen shake, and by the health
+   * it took, which is less when it was more than was left.
+   */
+  readonly hurt: (amount: number, lost: number) => void;
   /** A killing blow was spared by a second wind */
   readonly spared: () => void;
 }
@@ -42,7 +45,7 @@ export interface TPlayerListeners {
 export class Player extends Character {
   readonly #skin: SurvivorSkin;
   readonly #on: TPlayerListeners;
-  #health: THealth = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
+  #health: THealth = createHealth(SETTINGS.player.health);
   #flash = 0;
   /** The dash under way, and the dashes ready */
   #dash: TDash = READY;
@@ -65,6 +68,8 @@ export class Player extends Character {
   #carrying = false;
   /** Whether the next killing blow is spared, once, such as with a perk */
   secondWind = false;
+  /** What a spared killing blow leaves: the share of health, and the seconds nothing can touch the player */
+  spare: { readonly keep: number; readonly guard: number } = perkEffect("secondWind", 1);
   /** Seconds left that nothing can touch the player, after a second wind */
   #guard = 0;
 
@@ -179,6 +184,15 @@ export class Player extends Character {
   }
 
   /**
+   * Lets the player's health come back on its own, such as with a perk.
+   *
+   * @param regen How it comes back
+   */
+  regenerate(regen: TRegen): void {
+    this.#health = { ...this.#health, regen };
+  }
+
+  /**
    * Speeds the player up.
    *
    * @param factor Multiplies the survivor's walking speed
@@ -227,13 +241,14 @@ export class Player extends Character {
     const position = tileCenter(grid, tile);
 
     this.pos.setTo(position.x, position.y);
-    this.#health = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
+    this.#health = createHealth(SETTINGS.player.health);
     this.#speedFactor = 1;
     this.#carrying = false;
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;
     this.secondWind = false;
+    this.spare = perkEffect("secondWind", 1);
     this.#guard = 0;
     this.#push.x = 0;
     this.#push.y = 0;
@@ -354,7 +369,7 @@ export class Player extends Character {
 
     // A second wind spares a killing blow once, leaving the player up and untouchable a moment.
     if (this.secondWind && isFatal(this.#health, amount)) {
-      const { keep, guard } = PERK_EFFECTS.secondWind;
+      const { keep, guard } = this.spare;
 
       this.secondWind = false;
       this.#health = spare(this.#health, keep);
@@ -365,6 +380,8 @@ export class Player extends Character {
       return;
     }
 
+    const before = this.#health.current;
+
     this.#health = damage(this.#health, amount);
     this.#flash = HURT_FLASH;
 
@@ -372,15 +389,20 @@ export class Player extends Character {
       this.#reel = SETTINGS.player.reelSeconds;
     }
 
-    this.#on.hurt(amount);
+    this.#on.hurt(amount, before - this.#health.current);
   }
 
   /**
-   * Heals the player, such as for a kill with a perk.
+   * Heals the player, such as for a kill with a perk, never past their most health.
    *
-   * @param amount The health regained
+   * @param amount The health to give back
+   * @returns The health it gave back
    */
-  heal(amount: number): void {
+  heal(amount: number): number {
+    const before = this.#health.current;
+
     this.#health = heal(this.#health, amount);
+
+    return this.#health.current - before;
   }
 }

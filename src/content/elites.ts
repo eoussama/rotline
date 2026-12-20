@@ -1,7 +1,7 @@
 /**
  * What makes an elite zombie stand out: each has one.
  */
-export type TEliteKind = "armored" | "fast" | "explosive" | "splitting";
+export type TEliteKind = "armored" | "fast" | "explosive" | "splitting" | "bounty";
 
 /**
  * An elite: what it's called, the color it glows in, and how it changes the zombie.
@@ -30,7 +30,14 @@ export const ELITES: Readonly<Record<TEliteKind, TEliteSpec>> = {
   explosive: { name: "Explosive", color: "#ff6a2a", health: 1.6, speed: 1, armor: 1, points: 3 },
   // It splits in two when it dies.
   splitting: { name: "Splitting", color: "#c07cff", health: 1.6, speed: 1, armor: 1, points: 3 },
+  // Never rolled: one zombie of a bounty round carries it, glowing gold, worth a fortune.
+  bounty: { name: "Bounty", color: "#ffd700", health: 3, speed: 1, armor: 1, points: 10 },
 };
+
+/**
+ * What felling a bounty pays besides its points: a coin worth this much, and a medkit.
+ */
+export const BOUNTY_REWARD = { coins: 1000 } as const;
 
 /**
  * An explosive elite's burst as it dies: how far it reaches, its damage to zombies, and to the player.

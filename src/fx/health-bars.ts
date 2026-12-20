@@ -174,7 +174,8 @@ export class HealthBars {
   #drawTag(context: ExcaliburGraphicsContext, zombie: Zombie, tag: TTag): void {
     const going = tag.left < 0 ? -tag.left / MOTION.out : 0;
     const pop = Math.min(1, tag.age / MOTION.in);
-    const opacity = pop * (1 - going);
+    // In the dark, a zombie's tag shows only as much as the zombie does.
+    const opacity = pop * (1 - going) * zombie.lit;
 
     if (opacity <= 0) {
       return;

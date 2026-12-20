@@ -38,6 +38,8 @@ export interface TShot {
   readonly chill: TNullable<TChill>;
   /** Whether a kill puts a round back in its gun's magazine */
   readonly refund: boolean;
+  /** Whether a sentry turret fired it, rather than the player */
+  readonly sentry: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ const BLANK: TShot = {
   chain: null,
   chill: null,
   refund: false,
+  sentry: false,
 };
 
 /**
@@ -78,8 +81,8 @@ export class Bullet extends Actor {
   pierce = 0;
   /** What it has already hit, so a piercing bullet doesn't hit the same zombie twice */
   readonly hits = new Set<unknown>();
-  /** Where it was fired from, for its trail */
-  readonly origin = { x: 0, y: 0 };
+  /** Where it was fired from, then each point it glanced off a wall at, for its trail */
+  readonly path: TVec[] = [];
   /** The tall props it was fired from behind, which it flies past rather than into */
   readonly behind = new Set<number>();
   /** The breakable things it was fired from right beside, which it flies over */
@@ -126,8 +129,8 @@ export class Bullet extends Actor {
     this.knockback = shot.knockback;
     this.streak = shot.color;
     this.shot = shot;
-    this.origin.x = position.x;
-    this.origin.y = position.y;
+    this.path.length = 0;
+    this.path.push({ x: position.x, y: position.y });
     this.hits.clear();
 
     for (const zombie of skip) {
@@ -145,5 +148,17 @@ export class Bullet extends Actor {
     for (const thing of over) {
       this.over.add(thing);
     }
+  }
+
+  /**
+   * Turns the bullet a new way at a point, such as glancing off a wall.
+   *
+   * @param at Where it turns
+   * @param direction The way it flies on, a unit vector
+   */
+  turn(at: TVec, direction: TVec): void {
+    this.pos.setTo(at.x, at.y);
+    this.path.push({ x: at.x, y: at.y });
+    this.direction = direction;
   }
 }

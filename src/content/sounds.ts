@@ -5,10 +5,44 @@ import type { TGunId } from "./weapons";
 
 
 /**
- * Every sound effect the game plays. Guns are named after their weapon.
+ * Each line the announcer can say, and its file under `announcer/`.
+ */
+export const ANNOUNCER = {
+  start: "start",
+  firstBlood: "first-blood",
+  rampage: "rampage",
+  dominating: "dominating",
+  unstoppable: "unstoppable",
+  finalStand: "final-stand",
+  lastManStanding: "last-man-standing",
+  elimination: "elimination",
+  annihilation: "annihilation",
+  eradication: "eradication",
+  targetLocked: "target-locked",
+  enemyEliminated: "enemy-eliminated",
+  payback: "payback",
+  missionFailed: "mission-failed",
+  missionAccomplished: "mission-accomplished",
+  gameOver: "game-over",
+} as const;
+
+/**
+ * A line the announcer can say.
+ */
+export type TAnnouncerLine = keyof typeof ANNOUNCER;
+
+/**
+ * The sound that says an announcer's line.
+ */
+export type TVoiceId = `voice:${TAnnouncerLine}`;
+
+/**
+ * Every sound effect the game plays. Guns are named after their weapon, and the announcer's lines
+ * after what they say.
  */
 export type TSoundId
   = | TGunId
+    | TVoiceId
     | "dryFire"
     | "reloadPistol"
     | "reloadSmg"
@@ -78,6 +112,11 @@ export interface TSound extends TVoiceRules {
    * and off to one side, rather than with the effects
    */
   readonly distant?: boolean;
+  /**
+   * Whether it's the announcer, who speaks clear over the fight: never dulled by a blast or a
+   * wound, never deepened by slow motion
+   */
+  readonly voiceover?: boolean;
 }
 
 /**
@@ -103,9 +142,18 @@ function numbered(name: string, count: number): readonly string[] {
 }
 
 /**
+ * Every line the announcer says: one at a time, loud and clear, with the street's echo behind it.
+ */
+const VOICES = Object.fromEntries((Object.entries(ANNOUNCER) as [TAnnouncerLine, string][]).map(([line, file]) => [
+  `voice:${line}`,
+  sound({ volume: 0.95, maxVoices: 1, minGap: 0, steal: true, pitchSpread: 0, echo: 0.3, voiceover: true }, [`announcer/${file}.wav`]),
+])) as Record<TVoiceId, TSound>;
+
+/**
  * Every sound effect. A sound without files stays silent.
  */
 export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
+  ...VOICES,
   // Every shot sounds: past the most copies, a new one cuts the oldest's tail short.
   pistol: sound({ volume: 0.65, maxVoices: 4, minGap: 0.03, steal: true, pitchSpread: 0.05, echo: 0.35, thump: 0.3 }, numbered("guns/pistol", 4)),
   smg: sound({ volume: 0.6, maxVoices: 6, minGap: 0.02, steal: true, pitchSpread: 0.06, echo: 0.25, thump: 0.18 }, numbered("guns/smg", 3)),
@@ -152,7 +200,8 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   upgrade: sound({ volume: 0.85, maxVoices: 1, minGap: 0.2, pitchSpread: 0, rate: 0.85, thump: 0.4 }, numbered("pickups/power-up", 1)),
   denied: sound({ volume: 0.5, maxVoices: 1, minGap: 0.2, pitchSpread: 0 }, numbered("ui/denied", 1)),
   board: sound({ volume: 0.5, maxVoices: 1, minGap: 0.1, pitchSpread: 0.08 }, numbered("world/board", 3)),
-  roundStart: sound({ volume: 0.8, maxVoices: 1, minGap: 1, pitchSpread: 0 }, numbered("ui/round-start", 1)),
+  // A war horn as the horde comes, echoing down the streets.
+  roundStart: sound({ volume: 0.75, maxVoices: 1, minGap: 1, pitchSpread: 0, echo: 0.45 }, numbered("world/horn", 1)),
   roundCleared: sound({ volume: 0.8, maxVoices: 1, minGap: 1, pitchSpread: 0 }, numbered("ui/round-cleared", 1)),
   menuMove: sound({ volume: 0.4, maxVoices: 2, minGap: 0.04, pitchSpread: 0 }, numbered("ui/menu-move", 1)),
   menuConfirm: sound({ volume: 0.6, maxVoices: 1, minGap: 0.08, pitchSpread: 0 }, numbered("ui/menu-confirm", 1)),

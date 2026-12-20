@@ -357,6 +357,7 @@ export class Arsenal {
       chain: firing.chain ?? null,
       chill: firing.chill ?? null,
       refund: firing.refund === true,
+      sentry: false,
     };
 
     if (firing.kind === "beam") {

@@ -1,3 +1,4 @@
+import type { TExplosive } from "../content/explosives";
 import type { TPerkId } from "../content/perks";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TFragment, TPropPlacement } from "../core/fragment";
@@ -264,6 +265,17 @@ export class FragmentBuilder {
    */
   melee(melee: TMeleeId, tile: TTile): this {
     return this.station({ kind: "melee", melee }, tile);
+  }
+
+  /**
+   * Adds a stand selling grenades or sensor bombs.
+   *
+   * @param explosive Which
+   * @param tile The wall tile
+   * @returns The builder
+   */
+  explosive(explosive: TExplosive, tile: TTile): this {
+    return this.station({ kind: "explosive", explosive }, tile);
   }
 
   /**

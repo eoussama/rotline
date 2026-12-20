@@ -12,7 +12,8 @@ import { launch } from "../core/debris";
 
 
 /**
- * How a pickup of each kind is drawn: a spinning coin, an ammo crate.
+ * How a pickup of each kind is drawn: a spinning coin, an ammo crate, a gilded cache, a syringe or
+ * a medkit.
  */
 export type TPickupLooks = Readonly<Record<TDropKind, Graphic>>;
 
@@ -26,6 +27,8 @@ export class Pickup extends Actor {
   life = 0;
   /** Its hop out of the kill, until it settles on the ground */
   hop: TDebris = launch(0, 0, 0, 0, 0, 0);
+  /** The color it's tinted, such as a coin's tier, or `null` for its own */
+  tint: TNullable<Color> = null;
 
   readonly #looks: TPickupLooks;
 
@@ -68,6 +71,7 @@ export class Pickup extends Actor {
    */
   dress(tint: TNullable<Color>, size: number): void {
     this.#looks[this.kind].tint = tint ?? undefined;
+    this.tint = tint;
     this.scale = vec(size, size);
   }
 }

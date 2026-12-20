@@ -23,6 +23,7 @@ import { isBoss, ZOMBIES } from "../content/zombies";
 import { breakDown } from "../core/breakdown";
 import { ignite, stepBurn } from "../core/burn";
 import { keepAway, resolveCircle } from "../core/collision";
+import { litShare } from "../core/feel";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
 import { nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
@@ -157,6 +158,11 @@ export class Horde {
   instakill = false;
   /** The round being fought, from 1: later rounds break zombies down more often */
   round = 1;
+  /**
+   * In the dark, how far from the player zombies start fading from sight and are gone by, in
+   * world units, or `null` when the town is lit
+   */
+  sight: TNullable<{ readonly from: number; readonly to: number }> = null;
   readonly #scene: Scene;
   /** One white-out shared by every zombie flashing from a hit, or nothing without WebGL */
   readonly #flash: TNullable<Material>;
@@ -509,8 +515,11 @@ export class Horde {
    */
   #pace(kind: TZombieKind, speedFactor: number): number {
     const walking = SETTINGS.zombie.speed + (Math.random() - 0.5) * 2 * SETTINGS.zombie.speedVariance;
+    const { regular, hound } = SETTINGS.zombie.fastest;
 
-    return walking * speedFactor * ZOMBIES[kind].speed;
+    // Never so fast the player can't get clear: every kind walks slower than they do, and a hound,
+    // made to run them down, only a little faster.
+    return Math.min(walking * speedFactor * ZOMBIES[kind].speed, SETTINGS.player.speed * (kind === "hound" ? hound : regular));
   }
 
   /**
@@ -695,8 +704,12 @@ export class Horde {
     this.#burnAll(seconds);
     this.#rebuildHash();
 
+    const { sight } = this;
+    const eyes = player.bodyCenter;
+
     for (const zombie of this.#zombies) {
       zombie.stepEmerging(seconds, SETTINGS.zombie.emergeSeconds);
+      zombie.lit = sight ? litShare(distance(eyes, zombie.bodyCenter), sight.from, sight.to) : 1;
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
       zombie.chill = Math.max(0, zombie.chill - seconds);
       this.#calm(zombie, seconds);

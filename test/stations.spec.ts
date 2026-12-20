@@ -2,6 +2,7 @@ import type { TScore } from "../src/core/scoring";
 
 import { describe, expect, it } from "vitest";
 
+import { EXPLOSIVES } from "../src/content/explosives";
 import { GUNS, MELEE, upgradePrice } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
 import { isSolid, parseMap } from "../src/core/grid";
@@ -57,6 +58,15 @@ describe("stationOffer", () => {
     expect(stationOffer({ kind: "melee", melee: "knife" }, createLoadout(), wallet(RICH, RICH)).blocked).toBe("owned");
   });
 
+  it("fills the player up on explosives, until they carry all they can", () => {
+    expect(stationOffer({ kind: "explosive", explosive: "grenade" }, createLoadout(), wallet(RICH, RICH))).toMatchObject({ action: "buyExplosive", price: EXPLOSIVES.grenade.price, blocked: null });
+    expect(stationOffer({ kind: "explosive", explosive: "grenade" }, createLoadout(), wallet(0, RICH)).blocked).toBe("locked");
+
+    const full = { ...createLoadout(), explosives: { grenade: EXPLOSIVES.grenade.most, mine: 0 } };
+
+    expect(stationOffer({ kind: "explosive", explosive: "grenade" }, full, wallet(RICH, RICH)).blocked).toBe("full");
+  });
+
   it("prices the bench by the gun in hand's level, and never stops offering", () => {
     const once = upgradeActiveGun(createLoadout(), "damage");
 
@@ -97,6 +107,13 @@ describe("useStation", () => {
 
   it("swaps the melee weapon", () => {
     expect(useStation({ kind: "melee", melee: "axe" }, createLoadout(), wallet(RICH, RICH))?.loadout.melee).toBe("axe");
+  });
+
+  it("fills up on explosives", () => {
+    const used = useStation({ kind: "explosive", explosive: "mine" }, createLoadout(), wallet(RICH, RICH));
+
+    expect(used?.loadout.explosives.mine).toBe(EXPLOSIVES.mine.most);
+    expect(used).toMatchObject({ price: EXPLOSIVES.mine.price, pick: false });
   });
 
   it("takes the bench's price up front and opens the picker, leaving the gun for the pick", () => {

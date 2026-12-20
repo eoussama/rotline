@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { COMBO_CALLS } from "../src/content/combos";
-import { addTrauma, comboCall, decayTrauma, holdFor, hurtFlash, kickTrauma, shakeOffset, shotTrauma, shownDamage, smoothDamp, smoothDampVec, woundedness, zoomBy } from "../src/core/feel";
+import { COMBO_CALLS, MULTI_KILLS } from "../src/content/combos";
+import { addTrauma, beatsBetween, comboCall, countBurst, decayTrauma, hurtFlash, kickTrauma, litShare, QUIET, rollToward, shakeOffset, shotTrauma, shownDamage, smoothDamp, smoothDampVec, squash, woundedness, zoomBy } from "../src/core/feel";
 import { length } from "../src/core/vec";
 
 
@@ -49,10 +49,52 @@ describe("screen shake", () => {
   });
 });
 
-describe("hit-stop", () => {
-  it("keeps the longer of two hit-stops", () => {
-    expect(holdFor(0.3, 0.05)).toBe(0.3);
-    expect(holdFor(0, 0.05)).toBe(0.05);
+describe("squash", () => {
+  it("lands wide and short, and comes back to rest once its time is up", () => {
+    const landed = squash(0, 0.2, 0.2);
+
+    expect(landed.x).toBeCloseTo(1.2);
+    expect(landed.y).toBeLessThan(1);
+    expect(squash(0.2, 0.2, 0.2)).toEqual({ x: 1, y: 1 });
+    expect(squash(5, 0.2, 0.2)).toEqual({ x: 1, y: 1 });
+    expect(squash(0.05, 0.2, 0)).toEqual({ x: 1, y: 1 });
+  });
+
+  it("springs past its rest, tall and thin, before it settles", () => {
+    let tallest = 1;
+
+    for (let age = 0; age < 0.2; age += 0.005) {
+      tallest = Math.max(tallest, squash(age, 0.2, 0.2).y);
+    }
+
+    expect(tallest).toBeGreaterThan(1.01);
+    expect(tallest).toBeLessThan(1.2);
+  });
+});
+
+describe("rolling counts", () => {
+  it("rolls up toward the real count, quickly at first, and lands on it exactly", () => {
+    const first = rollToward(0, 1000, 0.05, 12);
+
+    expect(first).toBeGreaterThan(400);
+    expect(first).toBeLessThan(1000);
+    expect(rollToward(999.5, 1000, 0.016, 12)).toBe(1000);
+    expect(rollToward(1000, 1000, 0.1, 12)).toBe(1000);
+  });
+
+  it("stays put for no time", () => {
+    expect(rollToward(100, 200, 0, 12)).toBe(100);
+  });
+});
+
+describe("heartbeat", () => {
+  const heart = { rate: 1, beats: [0, 0.2] };
+
+  it("finds each beat between two moments, once", () => {
+    expect(beatsBetween(heart, 0.95, 1.05)).toEqual([0]);
+    expect(beatsBetween(heart, 1.1, 1.25)).toEqual([1]);
+    expect(beatsBetween(heart, 1.05, 1.1)).toEqual([]);
+    expect(beatsBetween(heart, 0.9, 1.3)).toEqual([0, 1]);
   });
 });
 
@@ -64,7 +106,46 @@ describe("combo calls", () => {
   });
 
   it("calls the biggest one passed when several kills land at once", () => {
-    expect(comboCall(COMBO_CALLS, 8, 30)?.name).toBe("Butcher");
+    expect(comboCall(COMBO_CALLS, 8, 30)?.name).toBe("Dominating");
+  });
+});
+
+describe("bursts of kills", () => {
+  /**
+   * Counts kills landing at the given moments into a burst.
+   *
+   * @param moments When each kill landed
+   * @returns The calls made, by name
+   */
+  function calls(moments: readonly number[]): string[] {
+    let burst = QUIET;
+    const made: string[] = [];
+
+    for (const at of moments) {
+      const counted = countBurst(burst, at, 0.5, MULTI_KILLS);
+
+      burst = counted.burst;
+
+      if (counted.call) {
+        made.push(counted.call.name);
+      }
+    }
+
+    return made;
+  }
+
+  it("calls a burst out once enough kills land close together", () => {
+    expect(calls([0, 0.1, 0.2])).toEqual([]);
+    expect(calls([0, 0.1, 0.2, 0.3])).toEqual(["Elimination"]);
+  });
+
+  it("doesn't call a steady stream of kills out again and again", () => {
+    expect(calls(Array.from({ length: 30 }, (_, index) => index * 0.15))).toEqual(["Elimination"]);
+  });
+
+  it("calls each bigger burst it reaches, and starts over once kills let up", () => {
+    expect(calls(Array.from({ length: 12 }, (_, index) => index * 0.02))).toEqual(["Elimination", "Annihilation", "Eradication"]);
+    expect(calls([0, 0.1, 0.2, 0.3, 2, 2.1, 2.2, 2.3])).toEqual(["Elimination", "Elimination"]);
   });
 });
 
@@ -142,5 +223,16 @@ describe("zoom", () => {
   it("stays within its limits", () => {
     expect(zoomBy(1, 10000, 0.002, 0.5, 2)).toBe(2);
     expect(zoomBy(1, -10000, 0.002, 0.5, 2)).toBe(0.5);
+  });
+});
+
+describe("litShare", () => {
+  it("shows all up close, none past the light's edge, and eases between", () => {
+    expect(litShare(10, 100, 200)).toBe(1);
+    expect(litShare(100, 100, 200)).toBe(1);
+    expect(litShare(150, 100, 200)).toBeCloseTo(0.5);
+    expect(litShare(200, 100, 200)).toBe(0);
+    expect(litShare(900, 100, 200)).toBe(0);
+    expect(litShare(120, 100, 200)).toBeGreaterThan(litShare(180, 100, 200));
   });
 });

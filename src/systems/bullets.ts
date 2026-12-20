@@ -41,10 +41,10 @@ export type TShootables = Pick<Carrying, "bodyAt" | "hit" | "near">;
 export interface TBulletListeners {
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
-  /** A bullet struck a zombie, and whether that killed it */
-  readonly struck: (killed: boolean) => void;
-  /** A bullet stopped, for any reason: where it was fired from and where it ended */
-  readonly ended: (origin: TVec, end: TVec) => void;
+  /** A bullet struck a zombie: whether that killed it, and what the shot carried */
+  readonly struck: (killed: boolean, shot: TShot) => void;
+  /** A bullet stopped, for any reason: where it was fired from and each point it turned at, and where it ended */
+  readonly ended: (path: readonly TVec[], end: TVec) => void;
   /** A shot that bursts went off: where, and its blast */
   readonly burst: (at: TVec, blast: TBlast) => void;
   /** A hit arced on to another zombie: from where, to where */
@@ -116,7 +116,7 @@ export class Bullets {
       this.#strike(zombie, shot, direction, horde);
     }
 
-    this.#on.ended(from, end);
+    this.#on.ended([from], end);
 
     return end;
   }
@@ -140,7 +140,7 @@ export class Bullets {
       const flying = this.#fly(bullet, horde, seconds);
 
       if (!flying) {
-        this.#on.ended(bullet.origin, bullet.pos);
+        this.#on.ended(bullet.path, bullet.pos);
       }
 
       return flying;
@@ -209,13 +209,14 @@ export class Bullets {
       return false;
     }
 
-    // A bouncing bullet glances off a wall and flies on, able to strike the same zombies again.
+    // A bouncing bullet glances off a wall and flies on, able to strike the same zombies again. It
+    // turns sharply where it struck, its sparks flying off the way it glances.
     if (result.blocked && bullet.bounces > 0 && !isDefined(this.#level.barrelAt(result.position))) {
       const back = { x: result.position.x - bullet.direction.x * MAX_STEP, y: result.position.y - bullet.direction.y * MAX_STEP };
+      const glance = bounceDirection(bullet.direction, back, result.position, point => hitsWall(grid, point) || stops(point));
 
-      this.#on.wall(result.position, bullet.direction);
-      bullet.direction = bounceDirection(bullet.direction, back, result.position, point => hitsWall(grid, point) || stops(point));
-      bullet.pos.setTo(back.x, back.y);
+      this.#on.wall(result.position, { x: -glance.x, y: -glance.y });
+      bullet.turn(back, glance);
       bullet.bounces--;
       bullet.hits.clear();
 
@@ -272,7 +273,7 @@ export class Bullets {
 
     const killed = horde.hit(zombie, shot.damage, direction, shot.knockback);
 
-    this.#on.struck(killed);
+    this.#on.struck(killed, shot);
 
     if (shot.chain) {
       const { count, reach, share } = shot.chain;
@@ -280,7 +281,7 @@ export class Bullets {
 
       for (const next of chainTargets(body, near, count, reach)) {
         this.#on.arc(body, next.bodyCenter);
-        this.#on.struck(horde.hit(next, shot.damage * share, null));
+        this.#on.struck(horde.hit(next, shot.damage * share, null), shot);
       }
     }
 

@@ -13,7 +13,7 @@ import { ALONG_WINDOW_LENGTHS, MAX_BOARDS } from "../../src/core/level";
 
 import { WEAPON_ART } from "./jobs";
 
-import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, fountainPiece, hedgePiece, lowWallPiece, parkBenchPiece, perkPiece, rackPiece, supplyPiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
+import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, fountainPiece, hedgePiece, lowWallPiece, medkitPiece, parkBenchPiece, perkPiece, rackPiece, supplyPiece, syringePiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
 
 
 
@@ -211,6 +211,7 @@ const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
   kickback: "rings",
   secondWind: "rise",
   footwork: "streaks",
+  lifeline: "pulse",
 };
 
 /**
@@ -336,7 +337,8 @@ export const PROP_JOBS: readonly TPropJob[] = [
   setPiece("barrier-slant-1", turnedPiece(`${ENVIRONMENT}/TrafficBarrier_1.gltf`, -Math.PI / 4)),
   setPiece("terminal", terminalPiece()),
   // A perk machine for each perk, in its color with its emblem.
-  ...Object.values(PERKS).map(({ id, color }) => setPiece(`perk-${id}`, perkPiece(color, PERK_EMBLEMS[id]))),
+  // Lifeline's machine was added after the tileset was laid out, so it joins the end below.
+  ...Object.values(PERKS).filter(({ id }) => id !== "lifeline").map(({ id, color }) => setPiece(`perk-${id}`, perkPiece(color, PERK_EMBLEMS[id]))),
   // A supply crate for each defense, in its color with its emblem.
   ...Object.values(DEFENSES).map(({ id, color }) => setPiece(`supply-${id}`, supplyPiece(color, SUPPLY_EMBLEMS[id]))),
   // Street furniture and landmarks: lamp posts and traffic lights solid only at their posts.
@@ -387,4 +389,12 @@ export const PROP_JOBS: readonly TPropJob[] = [
   // A low concrete wall round blocks of shops and factories, along and down the screen.
   built("low-wall-0", lowWallPiece(), "low"),
   { ...built("low-wall-1", lowWallPiece(), "low"), turns: 1 },
+  // Stands selling grenades and sensor bombs: weapon stands holding a few, built in the gun pack's
+  // style.
+  setPiece("rack-grenade", rackPiece({ model: "grenades", like: "Pistol", length: 0.6 }, 0.95)),
+  setPiece("rack-mine", rackPiece({ model: "mines", like: "Pistol", length: 0.6 }, 0.95)),
+  // Lifeline's machine, and the medkits and syringes zombies drop.
+  setPiece("perk-lifeline", perkPiece(PERKS.lifeline.color, PERK_EMBLEMS.lifeline)),
+  setPiece("medkit", medkitPiece(), true),
+  setPiece("syringe", syringePiece(), true),
 ];

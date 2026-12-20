@@ -6,9 +6,25 @@ import { add, distance, normalize, scale, sub } from "./vec";
 
 
 /**
- * The kinds of things a kill can drop.
+ * The kinds of things a kill can drop: a coin, a magazine, a Butcher's cache, or something that
+ * heals, a syringe or a medkit.
  */
-export type TDropKind = "coin" | "ammo" | "cache";
+export type TDropKind = "coin" | "ammo" | "cache" | "syringe" | "medkit";
+
+/**
+ * The drops that heal the player.
+ */
+export type THealKind = Extract<TDropKind, "syringe" | "medkit">;
+
+/**
+ * Checks whether a drop heals the player.
+ *
+ * @param kind The drop
+ * @returns Whether it heals
+ */
+export function isHeal(kind: TDropKind): kind is THealKind {
+  return kind === "syringe" || kind === "medkit";
+}
 
 /**
  * A tier of coin: what it's worth, and how often it drops.
@@ -26,6 +42,18 @@ export interface TCoinTier {
 }
 
 /**
+ * How kills drop things that heal: the chance any kill drops a syringe; the chance a medkit drops
+ * from a zombie worth at least some points, for each point it's worth, so tougher ones drop one
+ * more often and a boss always does; and how many times likelier both are while the player is
+ * badly hurt.
+ */
+export interface THealDrops {
+  readonly syringe: number;
+  readonly medkit: { readonly from: number; readonly perWorth: number };
+  readonly wounded: number;
+}
+
+/**
  * How kills drop pickups.
  */
 export interface TDropRules {
@@ -33,6 +61,17 @@ export interface TDropRules {
   readonly coins: readonly TCoinTier[];
   /** The chance a kill also drops ammo, from 0 to 1 */
   readonly ammoChance: number;
+  readonly heals: THealDrops;
+}
+
+/**
+ * What the player needs, which a kill's drops make up for.
+ */
+export interface TDropNeeds {
+  /** Whether they're low on ammo, which every kill then drops */
+  readonly lowOnAmmo: boolean;
+  /** Whether they're badly hurt, which makes healing drops likelier */
+  readonly wounded: boolean;
 }
 
 /**
@@ -61,37 +100,66 @@ export function rollCoinTier(round: number, worth: number, tiers: readonly TCoin
 }
 
 /**
- * Finds the tier of a coin by what it's worth, for its look.
+ * Finds the tier of a coin by what it's worth, for its look: the richest tier it's worth at least,
+ * so a coin a round doubled still looks like the coin it was.
  *
  * @param value What the coin is worth
  * @param tiers The coin tiers
- * @returns The tier's index, or 0 for a value no tier has
+ * @returns The tier's index, or 0 for a value under every tier
  */
 export function coinTierOf(value: number, tiers: readonly TCoinTier[]): number {
-  return Math.max(0, tiers.findIndex(tier => tier.value === value));
+  return Math.max(0, tiers.findLastIndex(tier => tier.value <= value));
 }
 
 /**
  * Rolls what a kill drops: always a coin, of a tier rolled by the round and the zombie, sometimes
- * a magazine of ammo too. While the player is low on ammo, every kill drops ammo, so a run can't
- * dead-end with an empty gun.
+ * a magazine of ammo too, and now and then a medkit or a syringe. While the player is low on ammo,
+ * every kill drops ammo, so a run can't dead-end with an empty gun; while they're badly hurt,
+ * healing drops come likelier.
  *
  * @param round The current round
  * @param worth How much the zombie is worth, 1 for a walker
  * @param rules The drop rules
- * @param lowOnAmmo Whether the player is low on ammo
+ * @param needs What the player needs
  * @param random Returns a number from 0 up to 1
  * @returns The drops
  */
-export function rollDrops(round: number, worth: number, rules: TDropRules, lowOnAmmo: boolean, random: () => number): TDrop[] {
+export function rollDrops(round: number, worth: number, rules: TDropRules, needs: TDropNeeds, random: () => number): TDrop[] {
   const tier = rules.coins[rollCoinTier(round, worth, rules.coins, random)];
   const drops: TDrop[] = [{ kind: "coin", amount: tier?.value ?? 0 }];
 
-  if (lowOnAmmo || random() < rules.ammoChance) {
+  if (needs.lowOnAmmo || random() < rules.ammoChance) {
     drops.push({ kind: "ammo", amount: 1 });
   }
 
+  const heal = healDrop(worth, rules.heals, needs.wounded, random());
+
+  if (heal) {
+    drops.push({ kind: heal, amount: 1 });
+  }
+
   return drops;
+}
+
+/**
+ * Rolls whether a kill drops something that heals: a medkit, from a zombie tough enough, before a
+ * syringe.
+ *
+ * @param worth How much the zombie is worth, 1 for a walker
+ * @param heals How healing drops come
+ * @param wounded Whether the player is badly hurt
+ * @param roll A number from 0 up to 1
+ * @returns What it drops, or `null`
+ */
+export function healDrop(worth: number, heals: THealDrops, wounded: boolean, roll: number): THealKind | null {
+  const boost = wounded ? heals.wounded : 1;
+  const medkit = worth >= heals.medkit.from ? Math.min(1, heals.medkit.perWorth * worth * boost) : 0;
+
+  if (roll < medkit) {
+    return "medkit";
+  }
+
+  return roll < medkit + heals.syringe * boost ? "syringe" : null;
 }
 
 /**

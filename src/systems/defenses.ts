@@ -12,7 +12,7 @@ import type { Level } from "./level";
 import { isDefined } from "@eoussama/core";
 import { Actor, Color, vec } from "excalibur";
 
-import { defenseHeight, defenseSprite } from "../art/defenses";
+import { defenseHeight, defenseSprite, paintDefenses } from "../art/defenses";
 import { depthAt } from "../art/depth";
 import { WEAR_STAGES } from "../art/wear";
 import { DEFENSE_RULES, DEFENSES } from "../content/defenses";
@@ -75,6 +75,8 @@ export interface TDevice extends TParts {
   cooldown: number;
   /** Seconds a vent burns on, lit */
   lit: number;
+  /** Whether it was set down turned a quarter turn */
+  readonly turned: boolean;
 }
 
 /**
@@ -86,6 +88,8 @@ interface THeld {
   readonly wear: number;
   readonly view: TParts;
   readonly ghost: TParts;
+  /** Whether it's turned a quarter turn */
+  readonly turned: boolean;
   /** Where it would go, or `null` with no room ahead */
   spot: TNullable<TVec>;
 }
@@ -98,6 +102,18 @@ const LOOKS: Readonly<Record<TDefenseId, readonly [TDefenseLook, TNullable<TDefe
   spikes: ["spikes", null],
   vent: ["vent", null],
   blades: ["bladeBase", "blades"],
+};
+
+/**
+ * How each defense lies turned a quarter turn, for those that lie one way along the ground: a spike
+ * strip has its own look, running down the ground; a vent's flat grate is laid the other way.
+ * Turrets and blade traps, alike all round or aiming on their own, don't turn.
+ */
+const TURNED: Readonly<Record<TDefenseId, TNullable<{ readonly look: TNullable<TDefenseLook>; readonly rotation: number }>>> = {
+  turret: null,
+  spikes: { look: "spikesTurned", rotation: 0 },
+  vent: { look: null, rotation: Math.PI / 2 },
+  blades: null,
 };
 
 /**
@@ -170,6 +186,7 @@ export class Defenses {
     this.#scene = scene;
     this.#level = level;
     this.#on = on;
+    paintDefenses(WEAR_STAGES);
   }
 
   /**
@@ -189,7 +206,7 @@ export class Defenses {
   get heldOffer(): TNullable<TOffer> {
     const held = this.#held;
 
-    return held ? offer("setDown", `Place ${DEFENSES[held.id].name}`, isDefined(held.spot) ? null : "noRoom") : null;
+    return held ? { ...offer("setDown", `Place ${DEFENSES[held.id].name}`, isDefined(held.spot) ? null : "noRoom"), turns: isDefined(TURNED[held.id]) } : null;
   }
 
   /**
@@ -197,15 +214,34 @@ export class Defenses {
    *
    * @param id Which
    * @param wear How much use it has left, all of it for a new one
+   * @param turned Whether it's turned a quarter turn
    */
-  hold(id: TDefenseId, wear: number = DEFENSES[id].wear): void {
+  hold(id: TDefenseId, wear: number = DEFENSES[id].wear, turned = false): void {
     this.#letGo();
 
     const stage = wornStage(wear, DEFENSES[id].wear, WEAR_STAGES);
-    const view = this.#parts(id, stage, SETTINGS.carry.held.opacity);
-    const ghost = this.#parts(id, stage, GHOST_OPACITY);
+    const view = this.#parts(id, stage, SETTINGS.carry.held.opacity, turned);
+    const ghost = this.#parts(id, stage, GHOST_OPACITY, turned);
 
-    this.#held = { id, wear, view, ghost, spot: null };
+    this.#held = { id, wear, view, ghost, turned, spot: null };
+  }
+
+  /**
+   * Turns the defense in the player's hands a quarter turn, for those that lie one way along the
+   * ground, such as a spike strip.
+   *
+   * @returns Whether it turned
+   */
+  turn(): boolean {
+    const held = this.#held;
+
+    if (!held || !isDefined(TURNED[held.id])) {
+      return false;
+    }
+
+    this.hold(held.id, held.wear, !held.turned);
+
+    return true;
   }
 
   /**
@@ -237,7 +273,7 @@ export class Defenses {
   pickUp(device: TDevice): void {
     this.#devices = this.#devices.filter(other => other !== device);
     this.#remove(device);
-    this.hold(device.id, device.wear);
+    this.hold(device.id, device.wear, device.turned);
   }
 
   /**
@@ -257,12 +293,12 @@ export class Defenses {
       return;
     }
 
-    const [look] = LOOKS[held.id];
+    const [look] = looksOf(held.id, held.turned);
     // Centered over the hands, its drawn bottom settled into them.
     const over = { x: hands.x, y: hands.y + SETTINGS.carry.held.sink - defenseHeight(look) / 2 };
 
     show(held.view, over, depth + 0.001);
-    held.spot = setDownSpots(feet, facing, PLACE_REACH).find(spot => this.#fits(held.id, spot, others)) ?? null;
+    held.spot = setDownSpots(feet, facing, PLACE_REACH).find(spot => this.#fits(held.id, spot, others, held.turned)) ?? null;
     visible(held.ghost, isDefined(held.spot));
 
     if (held.spot) {
@@ -286,7 +322,7 @@ export class Defenses {
     const at = held.spot;
 
     this.#letGo();
-    this.deploy(held.id, at, strength, held.wear);
+    this.deploy(held.id, at, strength, held.wear, held.turned);
 
     return at;
   }
@@ -303,7 +339,7 @@ export class Defenses {
 
     if (held && !this.place(strength)) {
       this.#letGo();
-      this.deploy(held.id, feet, strength, held.wear);
+      this.deploy(held.id, feet, strength, held.wear, held.turned);
     }
   }
 
@@ -314,13 +350,14 @@ export class Defenses {
    * @param at Where it stands
    * @param strength Multiplies its damage, such as by the round's zombie health
    * @param wear How much use it has left, all of it for a new one
+   * @param turned Whether it's turned a quarter turn
    */
-  deploy(id: TDefenseId, at: TVec, strength: number, wear: number = DEFENSES[id].wear): void {
+  deploy(id: TDefenseId, at: TVec, strength: number, wear: number = DEFENSES[id].wear, turned = false): void {
     const stage = wornStage(wear, DEFENSES[id].wear, WEAR_STAGES);
-    const parts = this.#parts(id, stage, 1);
+    const parts = this.#parts(id, stage, 1, turned);
 
     show(parts, at, standingDepth(id, at));
-    this.#devices.push({ ...parts, id, at: { x: at.x, y: at.y }, strength, wear, stage, cooldown: 0, lit: 0 });
+    this.#devices.push({ ...parts, id, at: { x: at.x, y: at.y }, strength, wear, stage, cooldown: 0, lit: 0, turned });
   }
 
   /**
@@ -332,7 +369,7 @@ export class Defenses {
    * @returns The spot, or `null` with no room
    */
   spotFor(id: TDefenseId, feet: TVec, facing: TVec): TNullable<TVec> {
-    return setDownSpots(feet, facing, PLACE_REACH).find(spot => this.#fits(id, spot, [])) ?? null;
+    return setDownSpots(feet, facing, PLACE_REACH).find(spot => this.#fits(id, spot, [], false)) ?? null;
   }
 
   /**
@@ -389,7 +426,7 @@ export class Defenses {
         break;
 
       case "spikes":
-        this.#shred(device, horde, zombie => spikesReach(device.at, zombie.pos, DEFENSE_RULES.spikes), (zombie) => {
+        this.#shred(device, horde, zombie => spikesReach(device.at, zombie.pos, lying(DEFENSE_RULES.spikes, device.turned)), (zombie) => {
           horde.chill(zombie, DEFENSE_RULES.spikes.slow);
           horde.hit(zombie, DEFENSE_RULES.spikes.damage * device.strength * DEFENSE_RULES.tick, null, 0, true);
         });
@@ -430,7 +467,7 @@ export class Defenses {
    * @param device The defense
    */
   #dress(device: TDevice): void {
-    const [base, top] = LOOKS[device.id];
+    const [base, top] = looksOf(device.id, device.turned);
 
     device.base.graphics.use(defenseSprite(device.id === "vent" && device.lit > 0 ? "ventLit" : base, device.stage));
 
@@ -486,6 +523,7 @@ export class Defenses {
       chain: null,
       chill: null,
       refund: false,
+      sentry: true,
     });
   }
 
@@ -560,12 +598,13 @@ export class Defenses {
    * @param id Which
    * @param at Where it would stand
    * @param others Other ground it mustn't go on
+   * @param turned Whether it's turned a quarter turn
    * @returns Whether it fits
    */
-  #fits(id: TDefenseId, at: TVec, others: readonly TBox[]): boolean {
-    const ground = footprint(at, FOOTPRINTS[id]);
+  #fits(id: TDefenseId, at: TVec, others: readonly TBox[], turned: boolean): boolean {
+    const ground = footprint(at, lying(FOOTPRINTS[id], turned));
 
-    return this.#level.groundClear(ground, others) && !this.#devices.some(device => boxesOverlap(ground, footprint(device.at, FOOTPRINTS[device.id])));
+    return this.#level.groundClear(ground, others) && !this.#devices.some(device => boxesOverlap(ground, footprint(device.at, lying(FOOTPRINTS[device.id], device.turned))));
   }
 
   /**
@@ -574,11 +613,12 @@ export class Defenses {
    * @param id Which
    * @param stage How worn it looks
    * @param opacity How opaque it's drawn
+   * @param turned Whether it's turned a quarter turn
    * @returns Its base, and what moves on top
    */
-  #parts(id: TDefenseId, stage: number, opacity: number): TParts {
-    const [baseLook, topLook] = LOOKS[id];
-    const base = new Actor();
+  #parts(id: TDefenseId, stage: number, opacity: number, turned: boolean): TParts {
+    const [baseLook, topLook] = looksOf(id, turned);
+    const base = new Actor({ rotation: turned ? (TURNED[id]?.rotation ?? 0) : 0 });
     const top = topLook ? new Actor() : null;
 
     base.graphics.use(defenseSprite(baseLook, stage));
@@ -614,6 +654,33 @@ export class Defenses {
     parts.base.kill();
     parts.top?.kill();
   }
+}
+
+/**
+ * Gets how a defense looks, turned or not: its base, and what moves on top.
+ *
+ * @param id Which
+ * @param turned Whether it's turned a quarter turn
+ * @returns Its looks
+ */
+function looksOf(id: TDefenseId, turned: boolean): readonly [TDefenseLook, TNullable<TDefenseLook>] {
+  const [base, top] = LOOKS[id];
+
+  return [turned ? (TURNED[id]?.look ?? base) : base, top];
+}
+
+/**
+ * Turns a defense's size a quarter turn for one that's turned and can be, swapping its length and
+ * depth.
+ *
+ * @param size How long and deep it is, unturned
+ * @param size.width Its length, across
+ * @param size.depth Its depth, down
+ * @param turned Whether it's turned
+ * @returns How long and deep it lies
+ */
+function lying(size: { readonly width: number; readonly depth: number }, turned: boolean): { readonly width: number; readonly depth: number } {
+  return turned ? { width: size.depth, depth: size.width } : size;
 }
 
 /**

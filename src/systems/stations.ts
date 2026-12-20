@@ -22,7 +22,7 @@ import { SETTINGS } from "../settings";
 /**
  * The color of the light under each kind of station.
  */
-const GLOWS: Readonly<Record<TStation["kind"], string>> = { gun: "#ffc75a", melee: "#ff7a4d", bench: "#62c8ff", defense: "#9fd46a" };
+const GLOWS: Readonly<Record<TStation["kind"], string>> = { gun: "#ffc75a", melee: "#ff7a4d", explosive: "#ff9a3a", bench: "#62c8ff", defense: "#9fd46a" };
 
 /**
  * The station the player stands at, and what it offers.
@@ -37,7 +37,8 @@ export interface TStationInReach {
 }
 
 /**
- * Names the baked piece a station stands as: the bench, a supply crate, or a rack holding its weapon.
+ * Names the baked piece a station stands as: the bench, a supply crate, or a rack holding its
+ * weapon or its explosives.
  *
  * @param station The station
  * @returns The piece's name
@@ -55,6 +56,9 @@ function pieceOf(station: TStation): string {
 
     case "melee":
       return `rack-${station.melee}`;
+
+    case "explosive":
+      return `rack-${station.explosive}`;
   }
 }
 

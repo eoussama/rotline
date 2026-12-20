@@ -1,3 +1,4 @@
+import type { TExplosive } from "../content/explosives";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TTile } from "../core/grid";
 import type { TRandom } from "../core/random";
@@ -24,9 +25,19 @@ const GUNS_BY_RING: readonly (readonly [number, TGunId])[] = [
 ];
 
 /**
- * Blades that may hang on a generated stand, anywhere.
+ * Blades, grenades and sensor bombs that may hang on a generated stand, anywhere.
  */
-const BLADES: readonly TMeleeId[] = ["bat", "spear", "axe"];
+const BLADES: readonly (TMeleeId | TExplosive)[] = ["bat", "spear", "axe", "grenade", "mine"];
+
+/**
+ * Whether a stand's pick is an explosive rather than a blade.
+ *
+ * @param pick What hangs on it
+ * @returns Whether it's an explosive
+ */
+function isExplosive(pick: TMeleeId | TExplosive): pick is TExplosive {
+  return pick === "grenade" || pick === "mine";
+}
 
 /**
  * How likely a generated stand holds a gun rather than a blade, where guns hang.
@@ -34,7 +45,8 @@ const BLADES: readonly TMeleeId[] = ["bat", "spear", "axe"];
 const GUN_CHANCE = 0.6;
 
 /**
- * Hangs a weapon stand on a wall: a gun now and then, farther out, or a blade.
+ * Hangs a weapon stand on a wall: a gun now and then, farther out, or else a blade, grenades or
+ * sensor bombs.
  *
  * @param builder The fragment
  * @param wall The wall tile it hangs on
@@ -48,6 +60,13 @@ export function hangStand(builder: FragmentBuilder, wall: TTile, ring: number, r
     builder.gun(pickOne(guns, random) ?? "smg", wall);
   }
   else {
-    builder.melee(pickOne(BLADES, random) ?? "bat", wall);
+    const pick = pickOne(BLADES, random) ?? "bat";
+
+    if (isExplosive(pick)) {
+      builder.explosive(pick, wall);
+    }
+    else {
+      builder.melee(pick, wall);
+    }
   }
 }

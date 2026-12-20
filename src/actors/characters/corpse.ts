@@ -1,3 +1,4 @@
+import type { Engine } from "excalibur";
 import type { TCharacterSkin } from "../../art/skin";
 import type { TVec } from "../../core/vec";
 
@@ -11,6 +12,11 @@ import { Character } from "./character";
  * Corpses lie on the ground: over the map, under pickups and everyone standing.
  */
 const CORPSE_DEPTH = { from: 0.3, to: 0.6 } as const;
+
+/**
+ * How far a body squashes as it's thrown down, as a share of its size.
+ */
+const CORPSE_JOLT = 0.18;
 
 /**
  * A fallen zombie: it plays its death where it fell, lies there, then fades away.
@@ -45,6 +51,8 @@ export class Corpse extends Character {
     this.life = life;
     this.fade = fade;
     this.graphics.opacity = 1;
+    // The body jolts as the killing blow throws it down.
+    this.squash(CORPSE_JOLT);
 
     const shown = this.graphics.current;
 
@@ -55,9 +63,12 @@ export class Corpse extends Character {
 
   /**
    * Keeps the corpse on the ground, under the living.
+   *
+   * @param engine The engine
+   * @param elapsed The frame time, in milliseconds
    */
-  override onPostUpdate(): void {
-    super.onPostUpdate();
+  override onPostUpdate(engine: Engine, elapsed: number): void {
+    super.onPostUpdate(engine, elapsed);
     this.z = depthWithin(this.pos.y, CORPSE_DEPTH);
     this.graphics.opacity = Math.min(1, this.life / this.fade);
   }

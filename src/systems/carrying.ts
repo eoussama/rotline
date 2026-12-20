@@ -1,8 +1,9 @@
 import type { TNullable } from "@eoussama/core";
-import type { Actor, Vector } from "excalibur";
+import type { Vector } from "excalibur";
 import type { TPlacedPiece, TShownProp } from "../art/map-art";
 import type { Stage } from "../art/stage";
 import type { TDebris } from "../core/debris";
+import type { TTile } from "../core/grid";
 import type { TBlocker } from "../core/level";
 import type { TOffer } from "../core/stations";
 import type { TBox, TVec } from "../core/vec";
@@ -10,16 +11,19 @@ import type { Horde } from "./horde";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
-import { Sprite, vec } from "excalibur";
+import { Actor, Color, Sprite, vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
+import { propLook } from "../art/map-art";
+import { markerSprite, paintMarkers } from "../art/markers";
 import { WEAR_STAGES, wornSprite } from "../art/wear";
 import { BoxIndex } from "../core/box-index";
-import { blockingAhead, setDownSpots, wearOf, wearStage } from "../core/carry";
-import { launch, stepDebris } from "../core/debris";
+import { blockingAhead, setDownSpots, snapTile, wearOf, wearStage } from "../core/carry";
+import { flyStep, launch, restingPoint } from "../core/debris";
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inSwing } from "../core/melee";
+import { propFrame, turnedProp } from "../core/props";
 import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 
@@ -47,6 +51,23 @@ const SHOT_REACH = 40;
 const SHAKE = { seconds: 0.25, distance: 1.5, rate: 70 } as const;
 
 /**
+ * The marks shown while carrying: how opaque the faint copy where it would go is, how the tile
+ * under it pulses, and their colors: the tile on open ground, lined up by the magnet, and where a
+ * throw lands, an explosive barrel's in warning red.
+ */
+const MARKS = {
+  ghost: 0.4,
+  pulse: { least: 0.55, most: 0.85, rate: 5 },
+  depth: -0.44,
+  open: Color.fromHex("#f3efe2"),
+  lined: Color.fromHex("#e8b923"),
+  landing: Color.fromHex("#f3efe2"),
+  blast: Color.fromHex("#ff6a3a"),
+  /** How much the tile mark swells as it moves to a new tile, settling back */
+  pop: 0.3,
+} as const;
+
+/**
  * A kind of thing that can be carried: what the prompt calls it, how hard it hits when thrown,
  * how much it takes to break, and the color of its broken bits.
  */
@@ -65,8 +86,8 @@ interface TCarryable {
   readonly thing: TCarriedThing;
   readonly body: Actor;
   readonly shadow: TNullable<Actor>;
-  /** For a small prop, the prop as the map stands it; `null` for an explosive barrel */
-  readonly prop: TNullable<TBlocker>;
+  /** For a small prop, the prop as the map stands it, turned as the player turned it; `null` for an explosive barrel */
+  prop: TNullable<TBlocker>;
   /** For an explosive barrel, its index in the level's list */
   readonly barrel: TNullable<number>;
   /** Where its base lies now, and its body as drawn, in world units */
@@ -79,12 +100,12 @@ interface TCarryable {
   /** How much it has left before it breaks */
   health: number;
   /** Its sprite whole, which its battered looks are painted from, if it's drawn with one */
-  readonly look: TNullable<Sprite>;
+  look: TNullable<Sprite>;
   /** How battered it looks now, 0 for whole */
   stage: number;
   /** How far its actor and its shadow sit from the middle of its base */
-  readonly bodyOffset: TVec;
-  readonly shadowOffset: TNullable<TVec>;
+  bodyOffset: TVec;
+  shadowOffset: TNullable<TVec>;
 }
 
 /**
@@ -135,6 +156,15 @@ export class Carrying {
   #flying: TNullable<{ readonly item: TCarryable; readonly debris: TDebris; readonly hit: Set<unknown>; readonly wear: number }> = null;
   /** The things shaking from a blow, and the seconds each has left */
   readonly #shaking = new Map<TCarryable, number>();
+  /** A faint copy of the carried thing where it would be set down, the tile it takes, and where a throw would land */
+  readonly #ghost = new Actor();
+  readonly #tileMark = new Actor({ z: MARKS.depth });
+  readonly #landingMark = new Actor({ z: MARKS.depth });
+  /** The tile the carried thing would be set down on, and whether the magnet lines it up */
+  #target: TNullable<{ readonly tile: TTile; readonly snapped: boolean }> = null;
+  /** How far the tile mark is swollen, settling back, and a clock its pulse follows */
+  #pop = 0;
+  #clock = 0;
 
   /**
    * Starts with nothing to carry; the town adds what can be as it's built.
@@ -149,6 +179,16 @@ export class Carrying {
     this.#level = level;
     this.#horde = horde;
     this.#on = on;
+    paintMarkers();
+    // Each mark has its own copy of its sprite, so each takes its own tint.
+    this.#tileMark.graphics.use(markerSprite("tile").clone());
+    this.#landingMark.graphics.use(markerSprite("landing").clone());
+    this.#ghost.graphics.opacity = MARKS.ghost;
+
+    for (const mark of [this.#ghost, this.#tileMark, this.#landingMark]) {
+      mark.graphics.isVisible = false;
+      stage.add(mark, true);
+    }
   }
 
   /**
@@ -205,7 +245,7 @@ export class Carrying {
    * @returns The offer, or `null` with nothing carried
    */
   get heldOffer(): TNullable<TOffer> {
-    return this.#held ? { ...offer("setDown", `Set down ${this.#held.thing.name}`), throws: true } : null;
+    return this.#held ? { ...offer("setDown", `Set down ${this.#held.thing.name}`), throws: true, turns: this.#turnable } : null;
   }
 
   /**
@@ -394,19 +434,171 @@ export class Carrying {
     }
 
     // It goes in the middle of a tile and blocks all of it, so things set down in a row close it
-    // off, with no gap between them for a zombie to slip through.
+    // off, with no gap between them for a zombie to slip through: the tile its marks show.
     const { grid } = this.#level.data;
-    const tile = setDownSpots(feet, facing, SETTINGS.carry.setDown).map(at => tileAt(grid, at)).find(at => this.#clear(tilesBox(grid, [at]), feet, others));
+    const target = this.#aim(item, feet, facing, others);
 
-    if (!tile) {
+    if (!target) {
       return false;
     }
 
     this.#held = null;
     item.body.graphics.opacity = 1;
-    this.#settle(item, tileCenter(grid, tile), tilesBox(grid, [tile]));
+    this.#settle(item, tileCenter(grid, target.tile), tilesBox(grid, [target.tile]));
+    this.#hideMarks();
 
     return true;
+  }
+
+  /**
+   * Finds the tile the carried thing would be set down on: the nearest clear tile ahead, drawn by
+   * the magnet into line with what the player set down before.
+   *
+   * @param item The carried thing
+   * @param feet Where the player stands
+   * @param facing The way they face
+   * @param others Other ground it mustn't land on
+   * @returns The tile and whether the magnet lines it up, or `null` with no room
+   */
+  #aim(item: TCarryable, feet: TVec, facing: TVec, others: readonly TBox[]): TNullable<{ readonly tile: TTile; readonly snapped: boolean }> {
+    const { grid } = this.#level.data;
+    const clear = (tile: TTile): boolean => this.#clear(tilesBox(grid, [tile]), feet, others);
+    const ahead = setDownSpots(feet, facing, SETTINGS.carry.setDown).map(at => tileAt(grid, at)).find(clear);
+
+    if (!ahead) {
+      return null;
+    }
+
+    const key = (tile: TTile): string => `${tile.x},${tile.y}`;
+    const placed = new Set(this.#items.filter(other => other.placed && other !== item && other !== this.#flying?.item).map(other => key(tileAt(grid, boxMiddle(other.blocks)))));
+
+    return snapTile(ahead, {
+      clear,
+      placed: tile => placed.has(key(tile)),
+      wall: tile => this.#level.solidAt(tileCenter(grid, tile)),
+    }, SETTINGS.carry.magnet);
+  }
+
+  /**
+   * Shows where the carried thing would go: a faint copy of it on the tile it would be set down on,
+   * that tile marked on the ground, pulsing, in the magnet's color when it lines up, and a sight
+   * where a throw would land.
+   *
+   * @param item The carried thing
+   * @param feet Where the player stands
+   * @param facing The way they face
+   * @param seconds The frame time
+   * @param others Other ground it mustn't land on
+   */
+  #mark(item: TCarryable, feet: TVec, facing: TVec, seconds: number, others: readonly TBox[]): void {
+    const { grid } = this.#level.data;
+    const target = this.#aim(item, feet, facing, others);
+    const moved = target?.tile.x !== this.#target?.tile.x || target?.tile.y !== this.#target?.tile.y;
+
+    this.#target = target;
+    this.#clock += seconds;
+    this.#pop = moved ? MARKS.pop : Math.max(0, this.#pop - seconds * 2);
+    this.#ghost.graphics.isVisible = isDefined(target);
+    this.#tileMark.graphics.isVisible = isDefined(target);
+
+    if (target) {
+      const middle = tileCenter(grid, target.tile);
+      const shown = item.body.graphics.current;
+      const pulse = MARKS.pulse.least + (MARKS.pulse.most - MARKS.pulse.least) * (0.5 + 0.5 * Math.sin(this.#clock * MARKS.pulse.rate));
+      const tile = this.#tileMark.graphics.current;
+
+      // Drawn as the thing is, turned and battered as it is.
+      if (shown && this.#ghost.graphics.current !== shown) {
+        this.#ghost.graphics.use(shown);
+        this.#ghost.anchor = item.body.anchor.clone();
+        this.#ghost.scale = item.body.scale.clone();
+      }
+
+      this.#ghost.pos = vec(middle.x + item.bodyOffset.x, middle.y + item.bodyOffset.y);
+      this.#ghost.z = depthAt(middle.y + (item.base.bottom - item.base.top) / 2);
+      this.#tileMark.pos = vec(middle.x, middle.y);
+      this.#tileMark.scale = vec(1 + this.#pop, 1 + this.#pop);
+      this.#tileMark.graphics.opacity = pulse;
+
+      if (tile) {
+        tile.tint = target.snapped ? MARKS.lined : MARKS.open;
+      }
+    }
+
+    // A throw flies the way the player faces from over their head, as one would.
+    const throwing = launch(feet.x, feet.y, Math.atan2(facing.y, facing.x), SETTINGS.carry.throwSpeed, SETTINGS.carry.throwLift, 0, this.#lift);
+    const landing = restingPoint(throwing, SETTINGS.fx.debris, point => this.#walled(point, others), WALL_BOUNCE);
+    const ring = this.#landingMark.graphics.current;
+
+    this.#landingMark.graphics.isVisible = true;
+    this.#landingMark.pos = vec(landing.x, landing.y);
+    this.#landingMark.rotation = this.#clock * 0.8;
+    this.#landingMark.graphics.opacity = 0.6;
+
+    if (ring) {
+      ring.tint = isDefined(item.barrel) ? MARKS.blast : MARKS.landing;
+    }
+  }
+
+  /**
+   * Hides every mark, once nothing is carried.
+   */
+  #hideMarks(): void {
+    this.#target = null;
+
+    for (const mark of [this.#ghost, this.#tileMark, this.#landingMark]) {
+      mark.graphics.isVisible = false;
+    }
+  }
+
+  /**
+   * Turns the carried thing a quarter turn, for things baked lying more than one way, such as a
+   * plastic barrier: it's drawn and set down lying the other way.
+   *
+   * @returns Whether it turned
+   */
+  turn(): boolean {
+    const item = this.#held;
+    const name = item?.prop ? turnedProp(item.prop.prop, other => other in SETTINGS.carry.things) : null;
+
+    if (!item?.prop || !isDefined(name)) {
+      return false;
+    }
+
+    const look = propLook(name);
+    const middle = boxMiddle(item.base);
+    const frame = propFrame(look.spec, middle, this.#level.data.grid.tileSize);
+
+    // Its shadow turns with it, so a turn must keep it casting one, or not.
+    if (!frame || isDefined(frame.shadow) !== isDefined(item.shadow) || isDefined(look.shadow) !== isDefined(item.shadow)) {
+      return false;
+    }
+
+    item.prop = { ...item.prop, prop: name };
+    item.base = frame.base;
+    item.top = frame.body;
+    item.blocks = frame.base;
+    item.bodyOffset = sub(frame.image, middle);
+    item.shadowOffset = frame.shadow ? sub(frame.shadow, middle) : null;
+    item.look = look.sprite;
+    item.body.graphics.use(item.stage > 0 ? wornSprite(look.sprite, item.stage) : look.sprite);
+
+    if (item.shadow && look.shadow) {
+      item.shadow.graphics.use(look.shadow);
+    }
+
+    return true;
+  }
+
+  /**
+   * Whether the carried thing can be turned.
+   *
+   * @returns Whether it can
+   */
+  get #turnable(): boolean {
+    const prop = this.#held?.prop;
+
+    return isDefined(prop) && isDefined(turnedProp(prop.prop, other => other in SETTINGS.carry.things));
   }
 
   /**
@@ -437,10 +629,11 @@ export class Carrying {
    * @param feet Where the player stands
    * @param hands The top of the player's raised hands, which the thing rests on
    * @param depth How far forward the player is drawn
+   * @param facing The way the player faces, which a carried thing is set down and thrown
    * @param seconds The frame time
    * @param others Other ground a landing thing mustn't settle on
    */
-  update(feet: TVec, hands: TVec, depth: number, seconds: number, others: readonly TBox[]): void {
+  update(feet: TVec, hands: TVec, depth: number, facing: TVec, seconds: number, others: readonly TBox[]): void {
     const held = this.#held;
 
     if (held) {
@@ -448,6 +641,10 @@ export class Carrying {
       this.#lift = feet.y + held.bodyOffset.y - hands.y - SETTINGS.carry.held.sink;
       show(held, { x: hands.x, y: feet.y }, this.#lift);
       held.body.z = depth + 0.001;
+      this.#mark(held, feet, facing, seconds, others);
+    }
+    else if (isDefined(this.#target) || this.#landingMark.graphics.isVisible) {
+      this.#hideMarks();
     }
 
     this.#shake(seconds);
@@ -459,18 +656,9 @@ export class Carrying {
     }
 
     const { item, debris } = flying;
-    const from = { x: debris.x, y: debris.y };
-
-    stepDebris(debris, seconds, SETTINGS.fx.debris);
 
     // Walls and bigger props stop it, and it drops back off them.
-    if (this.#walled(debris, others)) {
-      debris.x = from.x;
-      debris.y = from.y;
-      debris.vx *= -WALL_BOUNCE;
-      debris.vy *= -WALL_BOUNCE;
-    }
-
+    flyStep(debris, seconds, SETTINGS.fx.debris, point => this.#walled(point, others), WALL_BOUNCE);
     show(item, debris, debris.height);
 
     // It strikes the first zombie standing in its path along the ground: seen from above, its

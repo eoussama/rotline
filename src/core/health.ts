@@ -1,13 +1,26 @@
 /**
- * Health that regenerates after a while without damage.
+ * How health comes back on its own: after this many seconds without damage, this share of the most
+ * health a second, but only while under a share of the most, and back up to it.
+ */
+export interface TRegen {
+  readonly delay: number;
+  readonly rate: number;
+  readonly cap: number;
+}
+
+/**
+ * Health that never comes back on its own, without a perk or a pickup to heal it.
+ */
+export const NO_REGEN: TRegen = { delay: 0, rate: 0, cap: 0 };
+
+/**
+ * Health, which may come back on its own after a while without damage.
  */
 export interface THealth {
   readonly max: number;
   readonly current: number;
-  /** Seconds without damage before regeneration starts */
-  readonly regenDelay: number;
-  /** Health regained per second while regenerating */
-  readonly regenRate: number;
+  /** How it comes back on its own, if it does */
+  readonly regen: TRegen;
   /** Seconds since the last damage */
   readonly sinceDamage: number;
 }
@@ -16,12 +29,11 @@ export interface THealth {
  * Creates full health.
  *
  * @param max The maximum health
- * @param regenDelay Seconds without damage before regeneration starts
- * @param regenRate Health regained per second while regenerating
+ * @param regen How it comes back on its own, if it does
  * @returns The health
  */
-export function createHealth(max: number, regenDelay: number, regenRate: number): THealth {
-  return { max, current: max, regenDelay, regenRate, sinceDamage: regenDelay };
+export function createHealth(max: number, regen: TRegen = NO_REGEN): THealth {
+  return { max, current: max, regen, sinceDamage: regen.delay };
 }
 
 /**
@@ -40,20 +52,23 @@ export function damage(health: THealth, amount: number): THealth {
 }
 
 /**
- * Advances time, regenerating once the delay has passed. The dead stay dead.
+ * Lets time pass: once the delay without damage is over, health comes back by its rate, but only
+ * while it's under its cap, and never past it; health above the cap stays as it is.
  *
  * @param health The health
  * @param seconds The time passed
- * @returns The updated health
+ * @returns The health after that time
  */
 export function tick(health: THealth, seconds: number): THealth {
   if (isDead(health)) {
     return health;
   }
 
+  const { delay, rate, cap } = health.regen;
   const sinceDamage = health.sinceDamage + seconds;
-  const regenSeconds = Math.min(seconds, Math.max(0, sinceDamage - health.regenDelay));
-  const current = Math.min(health.max, health.current + regenSeconds * health.regenRate);
+  const regenSeconds = Math.min(seconds, Math.max(0, sinceDamage - delay));
+  const ceiling = health.max * cap;
+  const current = health.current < ceiling ? Math.min(ceiling, health.current + regenSeconds * rate * health.max) : health.current;
 
   return { ...health, current, sinceDamage };
 }

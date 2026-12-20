@@ -62,7 +62,7 @@ function opening(row: number, from: number, to: number): TOpening {
 function handLaid(block: TBlock, name: string, color: TWallColor, door: TOpening, windows: readonly TOpening[], spawn: TTile, taken: readonly number[]): TLotLayout {
   const cells = blockCells(block);
 
-  return { kind: "lot", block, district: "downtown", name, cost: 1000, cells, walls: wallsOf(cells), color, fenced: false, doors: [door], gaps: [], windows, spawns: [at(spawn.x, spawn.y)], taken: taken.map(x => ORIGIN.x + x) };
+  return { kind: "lot", block, district: "downtown", name, cost: 750, cells, walls: wallsOf(cells), color, fenced: false, doors: [door], gaps: [], windows, spawns: [at(spawn.x, spawn.y)], taken: taken.map(x => ORIGIN.x + x) };
 }
 
 /**
@@ -129,7 +129,7 @@ export function startFragment(catalog: TPropCatalog): TFragment {
 
   // Barricades across its four roads, where the lattice puts every crossing's.
   for (const barricade of barricadesOf(START_NODE)) {
-    builder.door(`the ${barricade.way} road`, 750, barricade.span, [START_NODE, barricade.leadsTo]);
+    builder.door(`the ${barricade.way} road`, 500, barricade.span, [START_NODE, barricade.leadsTo]);
   }
 
   builder
@@ -144,7 +144,9 @@ export function startFragment(catalog: TPropCatalog): TFragment {
     .gun("smg", at(31, 11))
     .gun("shotgun", at(10, 11))
     .gun("rifle", at(35, 11))
-    .melee("spear", at(9, 23));
+    .melee("spear", at(9, 23))
+    // Grenades in the lower right lot, across from Heavy Hitter's machine in the lower left.
+    .explosive("grenade", at(30, 18));
 
   return builder.build();
 }

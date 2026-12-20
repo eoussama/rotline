@@ -1,16 +1,21 @@
 import type { TNullable } from "@eoussama/core";
+import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TOutcome } from "../core/modes";
 import type { TLevelPreference, TPreferences, TTogglePreference } from "../core/preferences";
+import type { TProgress, TRecord } from "../core/progress";
+import type { TStatRow } from "../core/run-stats";
 
 import { isDefined } from "@eoussama/core";
 
 import { version } from "../../package.json";
+import { MILESTONES, unlockDescription, unlockName } from "../content/milestones";
 import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { clock, points } from "../core/format";
 import { adjustLevel, clampLevel, LEVEL_STEPS, toggle } from "../core/preferences";
+import { NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { PortraitUrls } from "../resources";
 import { button, element, setText } from "./dom";
@@ -23,7 +28,7 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "over";
+export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "over" | "records";
 
 /**
  * What the player picks before a run: who they play, and how.
@@ -78,6 +83,16 @@ export interface TRunSummary {
   readonly seconds: number;
   /** How the run ended */
   readonly outcome: TOutcome;
+  /** The mode played, by name */
+  readonly mode: string;
+  /** How the run went in detail */
+  readonly details: readonly TStatRow[];
+  /** Where the run placed among the mode's best, from 1, or `null` if it didn't */
+  readonly place: TNullable<number>;
+  /** What the run unlocked, by name */
+  readonly unlocked: readonly string[];
+  /** Whether the run counted toward records and unlocks, which runs under testing switches don't */
+  readonly recorded: boolean;
 }
 
 /**
@@ -126,7 +141,7 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", over: "You died" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", over: "You died", records: "Rotline" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
@@ -135,7 +150,13 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   paused: "",
   settings: "",
   over: "The line broke.",
+  records: "",
 };
+
+/**
+ * How many of a mode's best runs the records screen lists.
+ */
+const RECORDS_SHOWN = 5;
 
 /**
  * Shows a level as a percentage.
@@ -155,6 +176,95 @@ function percent(level: number): string {
  */
 function label(text: string): HTMLElement {
   const created = element("span", "menu__label");
+
+  created.textContent = text;
+
+  return created;
+}
+
+/**
+ * Fills a list of names and values, such as how a run went.
+ *
+ * @param list The list
+ * @param rows The names and values
+ * @param highlight The name whose value stands out, if any
+ */
+function fillPairs(list: HTMLElement, rows: readonly (readonly [string, string])[], highlight?: string): void {
+  list.replaceChildren(...rows.map(([name, value]) => {
+    const pair = element("div", "menu__pair");
+    const term = element("dt", "menu__summary-name");
+    const detail = element("dd", `menu__summary-value stencil${name === highlight ? " menu__summary-value--score" : ""}`);
+
+    term.textContent = name;
+    detail.textContent = value;
+    pair.append(term, detail);
+
+    return pair;
+  }));
+}
+
+/**
+ * Says where a run placed among a mode's best.
+ *
+ * @param place Its place, from 1
+ * @param mode The mode, by name
+ * @returns The line, such as "New best in Survival" or "3rd best in Survival"
+ */
+function placeLine(place: number, mode: string): string {
+  const ordinals = ["", "", "2nd", "3rd"];
+
+  return place === 1 ? `New best in ${mode}` : `${ordinals[place] ?? `${place}th`} best in ${mode}`;
+}
+
+/**
+ * Builds a line of the records screen's best runs.
+ *
+ * @param record The run
+ * @param place Its place, from 1
+ * @returns The line
+ */
+function recordLine(record: TRecord, place: number): HTMLElement {
+  const line = element("li", "menu__record");
+  const when = new Date(record.at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+  line.append(
+    chipOf("menu__record-place stencil", String(place)),
+    chipOf("menu__record-score stencil", points(record.score)),
+    chipOf("menu__record-detail", `Round ${record.round} · ${SURVIVORS[record.survivor].name} · ${when}`),
+  );
+
+  return line;
+}
+
+/**
+ * Builds a line of the records screen's milestones: what it asks, and what it unlocks, lit once
+ * reached.
+ *
+ * @param milestone The milestone
+ * @param reached Whether it's been reached
+ * @returns The line
+ */
+function milestoneLine(milestone: TMilestoneSpec, reached: boolean): HTMLElement {
+  const line = element("li", `menu__milestone${reached ? " menu__milestone--reached" : ""}`);
+
+  line.append(
+    chipOf("menu__milestone-goal", milestone.goal),
+    chipOf("menu__milestone-unlock stencil", unlockName(milestone.unlock)),
+    chipOf("menu__milestone-text", unlockDescription(milestone.unlock)),
+  );
+
+  return line;
+}
+
+/**
+ * Creates a span of text.
+ *
+ * @param className Its classes
+ * @param text The text
+ * @returns The element
+ */
+function chipOf(className: string, text: string): HTMLElement {
+  const created = element("span", className);
 
   created.textContent = text;
 
@@ -187,6 +297,14 @@ export class Menu {
   readonly #title: HTMLElement;
   readonly #tagline: HTMLElement;
   readonly #summary: HTMLElement;
+  /** Under the game-over screen's title: where the run placed among the mode's best */
+  readonly #place: HTMLElement;
+  /** What the run unlocked */
+  readonly #unlocked: HTMLElement;
+  /** How the run went in detail */
+  readonly #details: HTMLElement;
+  /** The records screen's best runs and milestones */
+  readonly #board: HTMLElement;
   readonly #list: HTMLElement;
   /** The run's seed, under the pause and game-over screens, which copies it when pressed */
   readonly #seedLine: HTMLButtonElement;
@@ -202,6 +320,10 @@ export class Menu {
   #choice: TRunChoice = { survivor: "sam", mode: "survival" };
   /** The seed typed before picking, which the run then grows its town from, or `null` for a random town */
   #pendingSeed: TNullable<string> = null;
+  /** The player's milestones and best runs, for the records screen */
+  #progress: TProgress = NO_PROGRESS;
+  /** The mode whose best runs the records screen lists */
+  #recordsMode: TModeId = "survival";
 
   /**
    * Builds the menu inside a container, hidden.
@@ -221,12 +343,16 @@ export class Menu {
     this.#title = element("h1", "overlay__title menu__title stencil");
     this.#tagline = element("p", "menu__tagline");
     this.#summary = element("dl", "menu__summary");
+    this.#place = element("p", "menu__place stencil");
+    this.#unlocked = element("ul", "menu__unlocked");
+    this.#details = element("dl", "menu__details");
+    this.#board = element("div", "menu__board");
     this.#list = element("div", "menu__list");
     this.#seedLine = button("menu__seed-line", "", () => this.#copySeed());
     const build = element("p", "menu__version");
 
     build.textContent = `v${version}`;
-    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#summary, this.#list, this.#seedLine, build);
+    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#place, this.#summary, this.#unlocked, this.#details, this.#board, this.#list, this.#seedLine, build);
     this.#root.append(panel);
     container.append(this.#root);
 
@@ -258,13 +384,22 @@ export class Menu {
 
     // The screens before a run keep the title's look, its logo over the dark veil, so moving
     // between them only changes what's listed.
-    const front = screen === "title" || screen === "seed" || screen === "setup" || (screen === "settings" && this.#returnTo === "title");
+    const front = screen === "title" || screen === "seed" || screen === "setup" || screen === "records" || (screen === "settings" && this.#returnTo === "title");
 
     this.#root.toggleAttribute("data-front", front);
     setText(this.#title, front ? TITLES.title : TITLES[screen]);
     setText(this.#tagline, TAGLINES[screen]);
     this.#tagline.hidden = TAGLINES[screen] === "";
     this.#summary.hidden = screen !== "over";
+    this.#details.hidden = screen !== "over";
+    this.#place.hidden = screen !== "over" || this.#place.textContent === "";
+    this.#unlocked.hidden = screen !== "over" || this.#unlocked.childElementCount === 0;
+    this.#board.hidden = screen !== "records";
+
+    if (screen === "records") {
+      this.#showBoard();
+    }
+
     this.#seedLine.hidden = screen !== "paused" && screen !== "over";
     this.#showSeed();
     this.#items = this.#itemsOf(screen);
@@ -285,18 +420,37 @@ export class Menu {
   showSummary(summary: TRunSummary): void {
     const ending = ENDINGS[summary.outcome];
 
-    this.#summary.replaceChildren(...summaryRows(summary).flatMap(([name, value]) => {
-      const term = element("dt", "menu__summary-name");
-      const detail = element("dd", `menu__summary-value stencil${name === "Score" ? " menu__summary-value--score" : ""}`);
-
-      term.textContent = name;
-      detail.textContent = value;
-
-      return [term, detail];
-    }));
+    fillPairs(this.#summary, summaryRows(summary), "Score");
+    fillPairs(this.#details, summary.details);
+    setText(this.#place, isDefined(summary.place) ? placeLine(summary.place, summary.mode) : summary.recorded ? "" : "Testing switches on: not recorded");
+    this.#place.classList.toggle("menu__place--best", summary.place === 1);
+    this.#place.classList.toggle("menu__place--quiet", !summary.recorded);
+    this.#unlocked.replaceChildren(...summary.unlocked.map(name => chipOf("menu__unlock", `Unlocked: ${name}`)));
     this.show("over");
     setText(this.#title, ending.title);
     setText(this.#tagline, ending.tagline);
+  }
+
+  /**
+   * The player's milestones and best runs, which the records screen shows.
+   *
+   * @returns The progress
+   */
+  get progress(): TProgress {
+    return this.#progress;
+  }
+
+  /**
+   * Sets the player's milestones and best runs, which the records screen shows.
+   *
+   * @param progress The progress
+   */
+  set progress(progress: TProgress) {
+    this.#progress = progress;
+
+    if (this.#screen === "records") {
+      this.#showBoard();
+    }
   }
 
   /**
@@ -390,7 +544,25 @@ export class Menu {
         return [
           { kind: "button", label: "Play", use: () => this.#setUp(null) },
           { kind: "button", label: "Load seed", use: () => this.show("seed") },
+          { kind: "button", label: "Records", use: () => this.show("records") },
           settings,
+        ];
+
+      case "records":
+        return [
+          {
+            kind: "choice",
+            label: "Mode",
+            count: MODE_IDS.length,
+            picked: () => MODE_IDS.indexOf(this.#recordsMode),
+            pick: (index) => {
+              this.#recordsMode = MODE_IDS[index] ?? "survival";
+              this.#showBoard();
+            },
+            name: index => MODES[MODE_IDS[index] ?? "survival"].name,
+            describe: index => MODES[MODE_IDS[index] ?? "survival"].description,
+          },
+          { kind: "button", label: "Return", use: () => this.#back() },
         ];
 
       case "setup":
@@ -532,6 +704,29 @@ export class Menu {
   }
 
   /**
+   * Shows the records screen's board: the mode's best runs, and every milestone, lit once reached.
+   */
+  #showBoard(): void {
+    const records = recordsFor(this.#progress, this.#recordsMode).slice(0, RECORDS_SHOWN);
+    const best = element("section", "menu__board-part");
+    const runs = element("ol", "menu__records");
+    const milestones = element("section", "menu__board-part");
+    const goals = element("ul", "menu__milestones");
+    const reached = MILESTONES.filter(milestone => this.#progress.milestones.includes(milestone.id)).length;
+
+    runs.append(...records.map((record, index) => recordLine(record, index + 1)));
+
+    if (records.length === 0) {
+      runs.append(chipOf("menu__empty", "No runs yet"));
+    }
+
+    goals.append(...MILESTONES.map(milestone => milestoneLine(milestone, this.#progress.milestones.includes(milestone.id))));
+    best.append(chipOf("menu__heading stencil", `Best runs · ${MODES[this.#recordsMode].name}`), runs);
+    milestones.append(chipOf("menu__heading stencil", `Milestones · ${reached} of ${MILESTONES.length}`), goals);
+    this.#board.replaceChildren(best, milestones);
+  }
+
+  /**
    * Gets the seed screen's field, while it's shown.
    *
    * @returns The field, or `null`
@@ -644,6 +839,10 @@ export class Menu {
    */
   #back(): void {
     if (this.#screen === "seed") {
+      this.#actions.used();
+      this.show("title");
+    }
+    else if (this.#screen === "records") {
       this.#actions.used();
       this.show("title");
     }

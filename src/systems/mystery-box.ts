@@ -3,6 +3,7 @@ import type { Sprite } from "excalibur";
 import type { TLabel } from "../actors/sign";
 import type { TLitPiece } from "../art/lit-piece";
 import type { Stage } from "../art/stage";
+import type { TExplosive } from "../content/explosives";
 import type { TBoxPrize } from "../core/box";
 import type { TTile } from "../core/grid";
 import type { TLevel } from "../core/level";
@@ -17,9 +18,10 @@ import { isDefined } from "@eoussama/core";
 
 import { Actor, vec } from "excalibur";
 import { Sign } from "../actors/sign";
+import { explosivePrize } from "../art/explosives";
 import { placeLit, prepareGlows } from "../art/lit-piece";
 import { propPiece, showPiece } from "../art/map-art";
-import { BOX_PRICE, boxOffer, nextSpot, prizeName, reelStep, rollPrize, usesBeforeMoving } from "../core/box";
+import { boxOffer, boxPrice, nextSpot, prizeName, reelStep, rollPrize, usesBeforeMoving } from "../core/box";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
 import { distance } from "../core/vec";
@@ -33,6 +35,21 @@ import { SETTINGS } from "../settings";
  */
 const BOX_COLOR = "#b48cff";
 
+
+/**
+ * What the reel shows: a weapon's icon, or grenades' or sensor bombs'.
+ */
+type TPrizeLook = TWeaponId | TExplosive;
+
+/**
+ * Everything the reel runs through as it spins: every weapon, then the explosives.
+ */
+const REEL: readonly TPrizeLook[] = [...WEAPON_IDS, "grenade", "mine"];
+
+/**
+ * How wide the weapons' icons are, in their own pixels, which the explosives' match.
+ */
+const ICON_PIXELS = 96;
 
 /**
  * How many weapons the reel passes before it lands on the prize: it starts fast and slows, so the
@@ -96,6 +113,8 @@ export interface TBoxInReach {
  * nothing.
  */
 export class MysteryBox {
+  /** The round being played, which sets the box's price and how upgraded its guns come */
+  round = 1;
   readonly #stage: Stage;
   readonly #level: TLevel;
   readonly #random: TRandom;
@@ -113,7 +132,7 @@ export class MysteryBox {
   }
 
   readonly #icon: Actor;
-  readonly #icons = new Map<TWeaponId, Sprite>();
+  readonly #icons = new Map<TPrizeLook, Sprite>();
   readonly #on: TBoxListeners;
   /** The reel's step shown last, to tick as it moves on */
   #shownStep = -1;
@@ -142,6 +161,9 @@ export class MysteryBox {
     // The sign and the weapon over it move with the box, so they stay in the scene wherever it is.
     this.#sign = stage.add(new Sign(), true);
     this.#icon = stage.add(new Actor({ z: ICON_DEPTH, scale: vec(ICON_SCALE, ICON_SCALE) }), true);
+    // Painted now: a painted sprite takes a moment to load, and the reel shows them at once.
+    this.#iconFor("grenade");
+    this.#iconFor("mine");
     this.#reset();
   }
 
@@ -207,13 +229,13 @@ export class MysteryBox {
 
     switch (this.#phase) {
       case "spinning":
-        return { offer: { ...boxOffer(score), blocked: "busy" }, distance: gap, view: spot.body };
+        return { offer: { ...boxOffer(score, this.round), blocked: "busy" }, distance: gap, view: spot.body };
 
       case "offering":
         return { offer: { action: "takePrize", label: `Take the ${this.#prize ? prizeName(this.#prize) : "prize"}`, price: 0, scoreGate: 0, blocked: null }, distance: gap, view: spot.body };
 
       default:
-        return { offer: boxOffer(score), distance: gap, view: spot.body };
+        return { offer: boxOffer(score, this.round), distance: gap, view: spot.body };
     }
   }
 
@@ -223,7 +245,7 @@ export class MysteryBox {
    * @param loadout What the player carries, which the prize never repeats
    */
   roll(loadout: TLoadout): void {
-    this.#prize = rollPrize(loadout, this.#random);
+    this.#prize = rollPrize(loadout, this.#random, this.round);
     this.#phase = "spinning";
     this.#timer = SETTINGS.box.spinSeconds;
     this.#usesLeft--;
@@ -294,17 +316,17 @@ export class MysteryBox {
   }
 
   /**
-   * Gets the icon for a weapon, made once.
+   * Gets the icon the reel shows for a weapon or explosives, made once.
    *
-   * @param weapon The weapon
+   * @param look What it shows
    * @returns The sprite
    */
-  #iconFor(weapon: TWeaponId): Sprite {
-    let icon = this.#icons.get(weapon);
+  #iconFor(look: TPrizeLook): Sprite {
+    let icon = this.#icons.get(look);
 
     if (!icon) {
-      icon = Resources.icons[weapon].toSprite();
-      this.#icons.set(weapon, icon);
+      icon = look === "grenade" || look === "mine" ? explosivePrize(look, ICON_PIXELS) : Resources.icons[look].toSprite();
+      this.#icons.set(look, icon);
     }
 
     return icon;
@@ -337,7 +359,7 @@ export class MysteryBox {
     const offering = this.#phase === "offering";
 
     this.#icon.pos.setTo(at.x, at.y);
-    this.#sign.show({ title: "Mystery box", detail: offering ? `Take it! ${Math.ceil(this.#timer)}` : `${points(BOX_PRICE)} points`, color: BOX_COLOR, dim: false });
+    this.#sign.show({ title: "Mystery box", detail: offering ? `Take it! ${Math.ceil(this.#timer)}` : `${points(boxPrice(this.round))} points`, color: BOX_COLOR, dim: false });
 
     // The chest trembles while it spins: a look only, so it never draws on the run's dice.
     spot.body.graphics.offset = vec(this.#phase === "spinning" ? (Math.random() * 2 - 1) * SHAKE : 0, 0);
@@ -352,11 +374,11 @@ export class MysteryBox {
         this.#on.tick(at, step);
       }
 
-      this.#icon.graphics.use(this.#iconFor(step >= REEL_STEPS - 1 && this.#prize ? prizeWeapon(this.#prize) : WEAPON_IDS[step % WEAPON_IDS.length] ?? "pistol"));
+      this.#icon.graphics.use(this.#iconFor(step >= REEL_STEPS - 1 && this.#prize ? prizeLook(this.#prize) : REEL[step % REEL.length] ?? "pistol"));
     }
     else if (offering && this.#prize) {
       this.#shownStep = -1;
-      this.#icon.graphics.use(this.#iconFor(prizeWeapon(this.#prize)));
+      this.#icon.graphics.use(this.#iconFor(prizeLook(this.#prize)));
     }
 
     // Each step pops the icon a little bigger; the prize, on offer, breathes.
@@ -368,11 +390,20 @@ export class MysteryBox {
 }
 
 /**
- * Gets the weapon a prize is.
+ * Gets what the reel shows for a prize.
  *
  * @param prize The prize
- * @returns The weapon
+ * @returns The weapon, or the explosives
  */
-function prizeWeapon(prize: TBoxPrize): TWeaponId {
-  return prize.kind === "gun" ? prize.gun : prize.melee;
+function prizeLook(prize: TBoxPrize): TPrizeLook {
+  switch (prize.kind) {
+    case "gun":
+      return prize.gun;
+
+    case "melee":
+      return prize.melee;
+
+    case "explosive":
+      return prize.explosive;
+  }
 }

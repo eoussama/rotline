@@ -16,7 +16,7 @@ import { artScale, propPiece } from "../art/map-art";
 import { PERKS } from "../content/perks";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
-import { perkOffer } from "../core/perks";
+import { perkName, perkOffer, perkRanks } from "../core/perks";
 import { nearestTo } from "../core/vec";
 
 
@@ -67,7 +67,8 @@ export class PerkMachines {
     return this.#machines.map(machine => machine.sign);
   }
 
-  #owned = new Set<TPerkId>();
+  /** The rank of each perk bought this run */
+  #ranks = new Map<TPerkId, number>();
 
   /**
    * Starts with no machines; the town adds them as it's built.
@@ -110,21 +111,31 @@ export class PerkMachines {
   }
 
   /**
-   * The perks bought this run.
+   * The perks bought this run, at any rank.
    *
    * @returns The perks
    */
   get owned(): ReadonlySet<TPerkId> {
-    return this.#owned;
+    return new Set(this.#ranks.keys());
   }
 
   /**
-   * Records a perk as bought.
+   * Gets the rank of a perk bought this run.
+   *
+   * @param perk The perk
+   * @returns Its rank, or 0 if it wasn't bought
+   */
+  rank(perk: TPerkId): number {
+    return this.#ranks.get(perk) ?? 0;
+  }
+
+  /**
+   * Records a perk as bought, a rank up from what was owned.
    *
    * @param perk The perk
    */
   buy(perk: TPerkId): void {
-    this.#owned = new Set([...this.#owned, perk]);
+    this.#ranks = new Map([...this.#ranks, [perk, Math.min(this.rank(perk) + 1, perkRanks(perk))]]);
     this.#show();
   }
 
@@ -139,18 +150,21 @@ export class PerkMachines {
   nearest(feet: TVec, score: TScore, range: number): TNullable<TPerkInReach> {
     const found = nearestTo(this.#machines, machine => machine.reach, feet, range);
 
-    return isDefined(found) ? { perk: found.item.perk, offer: perkOffer(found.item.perk, this.#owned, score), distance: found.distance, view: found.item.body } : null;
+    return isDefined(found) ? { perk: found.item.perk, offer: perkOffer(found.item.perk, this.#ranks, score), distance: found.distance, view: found.item.body } : null;
   }
 
   /**
-   * Shows each machine's perk and price, grayed out once bought.
+   * Shows each machine's perk and price: its second rank's once the first is owned, and grayed out
+   * once every rank is.
    */
   #show(): void {
     for (const { perk, sign } of this.#machines) {
-      const { name, price, color } = PERKS[perk];
-      const owned = this.#owned.has(perk);
+      const { price, rankTwo, color } = PERKS[perk];
+      const rank = this.rank(perk);
+      const maxed = rank >= perkRanks(perk);
+      const detail = maxed ? "Owned" : rank >= 1 && rankTwo ? `Rank II · ${points(rankTwo.price)} points` : `${points(price)} points`;
 
-      sign.show({ title: name, detail: owned ? "Owned" : `${points(price)} points`, color, dim: owned });
+      sign.show({ title: perkName(perk, rank), detail, color, dim: maxed });
     }
   }
 }

@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TDefenseId } from "../content/defenses";
+import type { TExplosive } from "../content/explosives";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TGrid, TTile } from "./grid";
 import type { TLoadout } from "./loadout";
@@ -9,19 +10,21 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { DEFENSES } from "../content/defenses";
+import { EXPLOSIVES } from "../content/explosives";
 import { GUNS, MELEE, upgradePrice } from "../content/weapons";
 import { isSolid, tileCenter } from "./grid";
-import { activeGun, gunName, levelOf, owns, refillGun, statsOf, takeGun } from "./loadout";
+import { activeGun, gunName, levelOf, owns, refillGun, statsOf, stockExplosive, takeGun } from "./loadout";
 
 
 
 /**
- * Something the player can use on a wall: a gun for sale, a melee weapon for sale, the upgrade
- * bench, or a supply crate selling a defense.
+ * Something the player can use on a wall: a gun for sale, a melee weapon for sale, grenades or
+ * sensor bombs for sale, the upgrade bench, or a supply crate selling a defense.
  */
 export type TStation
   = | { readonly kind: "gun"; readonly gun: TGunId }
     | { readonly kind: "melee"; readonly melee: TMeleeId }
+    | { readonly kind: "explosive"; readonly explosive: TExplosive }
     | { readonly kind: "bench" }
     | { readonly kind: "defense"; readonly defense: TDefenseId };
 
@@ -39,7 +42,7 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "upgrade" | "buyDefense" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
 
 /**
  * Why a station can't be used right now.
@@ -62,7 +65,14 @@ export interface TOffer {
   readonly hold?: boolean;
   /** Whether firing throws it, which the prompt shows after the label */
   readonly throws?: boolean;
+  /** Whether reloading turns it a quarter turn, which the prompt shows after the label */
+  readonly turns?: boolean;
+  /** What it says under the label, such as what a perk does */
+  readonly detail?: string;
+  /** The color it's shown in, such as a perk's, as CSS */
+  readonly color?: string;
 }
+
 
 /**
  * Builds an offer, blocking it while the points earned this run are short of its gate, then while
@@ -83,7 +93,8 @@ function offer(offer: Omit<TOffer, "blocked">, score: TScore, blocked: TNullable
 
 /**
  * Works out what a station offers: buying a gun not carried, refilling one that is, buying a
- * different melee weapon, or upgrading the gun in hand at the bench.
+ * different melee weapon, filling up on grenades or sensor bombs, or upgrading the gun in hand at
+ * the bench.
  *
  * @param station The station
  * @param loadout What the player carries
@@ -112,6 +123,12 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
       const melee = MELEE[station.melee];
 
       return offer({ action: "buyMelee", label: `Buy ${melee.name}`, price: melee.price, scoreGate: melee.scoreGate }, score, loadout.melee === station.melee ? "owned" : null);
+    }
+
+    case "explosive": {
+      const { plural, price, scoreGate, most } = EXPLOSIVES[station.explosive];
+
+      return offer({ action: "buyExplosive", label: `Fill up on ${plural.toLowerCase()}`, price, scoreGate }, score, loadout.explosives[station.explosive] >= most ? "full" : null);
     }
 
     case "bench": {
@@ -163,6 +180,9 @@ export function useStation(station: TStation, loadout: TLoadout, score: TScore):
 
     case "melee":
       return { loadout: { ...loadout, melee: station.melee }, price, pick: false };
+
+    case "explosive":
+      return { loadout: stockExplosive(loadout, station.explosive, EXPLOSIVES[station.explosive].most), price, pick: false };
 
     case "bench":
       return { loadout, price, pick: true };

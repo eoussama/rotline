@@ -53,7 +53,7 @@ const SECTOR_FINDS: Readonly<Record<TLandmark["kind"], number>> = { perk: 0.3, b
 /**
  * The perk machines the seed places around the start; the start keeps the last one.
  */
-const OUTER_PERKS: readonly TPerkId[] = ["quickHands", "toughSkin", "fleetFoot", "packMule"];
+const OUTER_PERKS: readonly TPerkId[] = ["quickHands", "toughSkin", "fleetFoot", "packMule", "lifeline"];
 
 /**
  * The perk the start's own machine sells.
@@ -144,6 +144,8 @@ export function landmarksOf(seed: number, room: (node: TNode) => number): Readon
   place({ kind: "box" }, near, corners, far);
   place({ kind: "perk", perk: OUTER_PERKS[0] ?? "quickHands" }, near, corners, far);
   place({ kind: "perk", perk: OUTER_PERKS[1] ?? "toughSkin" }, near, corners, far);
+  // Health only comes back with Lifeline, so its machine is never far.
+  place({ kind: "perk", perk: OUTER_PERKS[4] ?? "lifeline" }, corners, near, far);
   place({ kind: "perk", perk: OUTER_PERKS[2] ?? "fleetFoot" }, corners, far, farther);
   place({ kind: "perk", perk: OUTER_PERKS[3] ?? "packMule" }, far, farther);
   place({ kind: "box" }, far, farther);

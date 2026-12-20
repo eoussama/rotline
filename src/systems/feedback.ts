@@ -1,13 +1,17 @@
 import type { TNullable } from "@eoussama/core";
-import type { CameraStrategy, Engine, Scene } from "excalibur";
+import type { BoundingBox, CameraStrategy, Engine, Scene } from "excalibur";
+import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
-import type { TSoundId } from "../content/sounds";
+import type { TModifierSpec } from "../content/modifiers";
+import type { TAnnouncerLine, TSoundId } from "../content/sounds";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TProjectile } from "../content/zombies";
-import type { TDropKind } from "../core/drops";
+import type { TDropKind, THealKind } from "../core/drops";
+import type { TBurst, TCallout } from "../core/feel";
 import type { TMood } from "../core/mix";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
+import type { TWarp, TWarpShape } from "../core/time-warp";
 import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TTracer } from "../fx/gunfire";
@@ -15,13 +19,18 @@ import type { TTracer } from "../fx/gunfire";
 import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
 
-import { COMBO_CALLS } from "../content/combos";
+import { COMBO_CALLS, MULTI_KILLS } from "../content/combos";
+import { BOUNTY_REWARD } from "../content/elites";
 import { PERKS } from "../content/perks";
-import { DISTANT } from "../content/sounds";
+import { ANNOUNCER, DISTANT } from "../content/sounds";
 import { isBoss } from "../content/zombies";
-import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, smoothDamp, smoothDampVec } from "../core/feel";
+import { isHeal } from "../core/drops";
+import { addTrauma, beatsBetween, comboCall, countBurst, decayTrauma, kickTrauma, QUIET, shakeOffset, shotTrauma, smoothDamp, smoothDampVec, woundedness } from "../core/feel";
+import { points } from "../core/format";
+import { easeHeat, fadeKills, heatOf } from "../core/heat";
 import { falloff, strides } from "../core/mix";
 import { pickWeighted } from "../core/random";
+import { stepWarps, warp, warpDepth, warpedSpeed } from "../core/time-warp";
 import { add, distance, ZERO } from "../core/vec";
 import { Fx } from "../fx/fx";
 import { PostFx } from "../fx/post";
@@ -36,11 +45,49 @@ import { Mixer } from "./mixer";
 export type TImpact = "blast" | "slam" | "bigKill" | "bossKill" | "pulse" | "thud";
 
 /**
- * How big each moment's stinger is, in steps up from the lowest: a gun's level, a multi-kill, a new
- * tier and a boss felled, and the fall when the run is lost. Combo calls step up by their place in
- * the list.
+ * How big each moment's stinger is, in steps up from the lowest: a gun's level, the box's prize, a
+ * round cleared, a second wind, a new tier and a boss felled, and the fall when the run is lost.
+ * Combo calls step up by their place in the list, and bursts of kills by their own steps.
  */
-const STING_STEPS = { level: 1, reveal: 2, multiKill: 3, secondWind: 4, tierUp: 5, boss: 7, fall: -2 } as const;
+const STING_STEPS = { level: 1, reveal: 2, cleared: 3, secondWind: 4, tierUp: 5, unlock: 6, boss: 7, fall: -2, twist: -4 } as const;
+
+/**
+ * How much each of the announcer's lines matters: one said while a line that matters as much or
+ * more is still being said is left unsaid, and one that matters more cuts it off.
+ */
+const SAYING: Readonly<Record<TAnnouncerLine, number>> = {
+  start: 1,
+  firstBlood: 1,
+  rampage: 2,
+  dominating: 3,
+  unstoppable: 4,
+  finalStand: 5,
+  lastManStanding: 6,
+  elimination: 3,
+  annihilation: 4,
+  eradication: 5,
+  targetLocked: 5,
+  payback: 6,
+  enemyEliminated: 8,
+  missionFailed: 9,
+  missionAccomplished: 9,
+  gameOver: 9,
+};
+
+/**
+ * The color a claimed bounty bursts in.
+ */
+const BOUNTY_GOLD = Color.fromHex("#ffd700");
+
+/**
+ * The color healing glows: a fresh, clean green.
+ */
+const HEAL_GREEN = Color.fromHex("#6fe08a");
+
+/**
+ * The color of what's collected without a tint of its own, such as ammo: warm white.
+ */
+const COLLECT_GLINT = Color.fromHex("#fff2c8");
 
 /**
  * The color of a worn-out defense's bits: dark steel.
@@ -52,11 +99,6 @@ const WORN_STEEL = Color.fromHex("#4a4f55");
  */
 const SCREAM_RING = 220;
 const SCREAM_TINT = Color.fromHex("#d9e6f2");
-
-/**
- * How many kills in how few seconds make a multi-kill.
- */
-const MULTI_KILL = { count: 4, seconds: 0.35 } as const;
 
 /**
  * How coins picked up close together climb: semitones a rung, the highest rung, and the most
@@ -88,16 +130,56 @@ const RELOADS: Readonly<Record<TGunId, TSoundId>> = {
 };
 
 /**
- * The shake and hit-stop each explosion brings, and whether it booms.
+ * The shake and hit-stop each explosion brings, whether it booms, how hard its shockwave bends the
+ * screen, and whether it lights the screen up.
  */
-const EXPLOSIONS: Readonly<Record<TExplosion, { readonly impact: TNullable<TImpact>; readonly boom: boolean }>> = {
-  barrel: { impact: "blast", boom: true },
-  bloater: { impact: "blast", boom: true },
-  nuke: { impact: "blast", boom: true },
-  slam: { impact: "slam", boom: false },
+const EXPLOSIONS: Readonly<Record<TExplosion, { readonly impact: TNullable<TImpact>; readonly boom: boolean; readonly wave: number; readonly flash: boolean }>> = {
+  barrel: { impact: "blast", boom: true, wave: 1, flash: true },
+  // A bloater's acid bursts wetly: no flash.
+  bloater: { impact: "blast", boom: true, wave: 0.6, flash: false },
+  nuke: { impact: "blast", boom: true, wave: 1, flash: true },
+  slam: { impact: "slam", boom: false, wave: 0.7, flash: false },
   // Small and often, such as from a fast gun's explosive tips: no shake, and a soft pop.
-  pop: { impact: null, boom: false },
+  pop: { impact: null, boom: false, wave: 0, flash: false },
 };
+
+/**
+ * Seconds a call takes to leave the screen, at the end of its time.
+ */
+const CALL_EXIT = 0.22;
+
+/**
+ * The moments that take the world into slow motion.
+ */
+type TMoment = keyof typeof SETTINGS.feel.slowMotion;
+
+/**
+ * What the scene tells the feedback each frame.
+ */
+export interface TFeedbackScene {
+  /** The music's mood */
+  readonly mood: TMood;
+  /** How many zombies are alive, who groan now and then, and how many of them are hounds, who bark instead */
+  readonly alive: { readonly zombies: number; readonly hounds: number };
+  /** Where the player stands, who hears everything from there */
+  readonly listener: TVec;
+  /** The share of health the player has left, which the screen and the speakers show when low */
+  readonly health: number;
+  /** Whether a round is being fought, which the fight's heat runs in */
+  readonly fighting: boolean;
+  /** How many zombies are close to the player */
+  readonly near: number;
+  /** Whether a boss is out */
+  readonly boss: boolean;
+  /** How far the combo multiplier has climbed toward its most, from 0 to 1 */
+  readonly combo: number;
+  /** What the camera sees, in world units */
+  readonly view: BoundingBox;
+  /** The modifier the round being fought comes with, which tints and darkens the town, or `null` */
+  readonly modifier: TNullable<TModifierSpec>;
+  /** Where the player's light shines from, for a dark round */
+  readonly light: TVec;
+}
 
 /**
  * Turns what happens in a fight into what the player sees, hears and feels: effects, sounds,
@@ -117,10 +199,34 @@ export class Feedback {
   #punch = 0;
   #punchVelocity = 0;
   #clock = 0;
-  #hold = 0;
-  #call: TNullable<{ readonly name: string; seconds: number }> = null;
-  /** When the latest kills happened, on the real clock, for multi-kills */
-  #kills: readonly number[] = [];
+  /** The hit-stops and slow motion slowing the world now */
+  #warps: TWarp[] = [];
+  /** Real seconds until slow motion lets go, when time sweeps back up */
+  #release = 0;
+  /** Real seconds the black bars stay over the screen */
+  #bars = 0;
+  /** Whether the player is falling, which holds the world slow and the bars over it */
+  #falling = false;
+  #call: TNullable<Omit<TCallout, "leaving"> & { seconds: number }> = null;
+  /** How many calls were made, each call's own count */
+  #calls = 0;
+  /** How much the announcer's line being said matters, and until when it's said, on the real clock */
+  #saying = { weight: 0, until: -Infinity };
+  /** Whether this run has had its first kill, which the announcer calls */
+  #blooded = false;
+  /** Jolts timed to land on the beats of what's playing, such as the drums of a round starting: when each lands, on the real clock, and how hard */
+  #jolts: { readonly at: number; readonly trauma: number }[] = [];
+  /** The latest kills, on the real clock, for bursts of kills */
+  #burst: TBurst = QUIET;
+  /** Kills lately, fading, for the fight's heat */
+  #recent = 0;
+  /** How hot the fight runs, from 0 to 1 */
+  #heat = 0;
+  /** Where the latest kill fell, for the slow motion that ends a round */
+  #lastKill: TVec = ZERO;
+  /** When the last hit ticked and the last kill crunched, on the real clock */
+  #lastTick = -Infinity;
+  #lastCrunch = -Infinity;
   /** The combo now, which kill sounds climb with */
   #combo = 0;
   /** The rung the coin ladder is on, and when the last coin came */
@@ -170,21 +276,32 @@ export class Feedback {
   }
 
   /**
-   * Seconds of hit-stop left.
+   * How fast the world runs under hit-stops and slow motion.
    *
-   * @returns The hold
+   * @returns The speed, from 0 for stopped to 1 for full speed
    */
-  get hold(): number {
-    return this.#hold;
+  get timeScale(): number {
+    return warpedSpeed(this.#warps);
   }
 
   /**
-   * The combo call on screen, if any.
+   * How hot the fight runs, for the HUD to show.
    *
-   * @returns Its name, or `null`
+   * @returns The heat, from 0 to 1
    */
-  get call(): TNullable<string> {
-    return this.#call?.name ?? null;
+  get heat(): number {
+    return this.#heat;
+  }
+
+  /**
+   * The call on screen, if any.
+   *
+   * @returns The call, or `null`
+   */
+  get call(): TNullable<TCallout> {
+    const call = this.#call;
+
+    return call ? { name: call.name, detail: call.detail, tier: call.tier, id: call.id, leaving: call.seconds <= CALL_EXIT } : null;
   }
 
   /**
@@ -266,8 +383,53 @@ export class Feedback {
     this.#fx.bleed(zombie, dealt, killed, travel, this.#preferences.damageNumbers, force);
 
     if (!killed) {
+      const { least, most } = SETTINGS.feel.squash;
+
       this.#mixer.play(zombie.kind === "hound" ? "houndHit" : "zombieHit");
+      zombie.squash(Math.min(most, least + (most - least) * force));
+
+      return;
     }
+
+    // A kill that bursts the whole body lands with a jolt.
+    if (force >= SETTINGS.gore.overkill) {
+      const { stop, trauma } = SETTINGS.feel.overkill;
+
+      this.#stop(stop);
+      this.#trauma = addTrauma(this.#trauma, trauma);
+      this.#fx.pop(zombie.bodyCenter);
+    }
+  }
+
+  /**
+   * One of the player's own shots struck a zombie: a tick for a bullet's hit, a crunch for a kill,
+   * and for the heavy guns a beat of hit-stop on the kill. Both climb with the combo. A stream of
+   * flame licks too often to tick.
+   *
+   * @param killed Whether it killed
+   * @param shot What the shot carried
+   */
+  confirm(killed: boolean, shot: TShot): void {
+    const synth = this.#mixer.synth;
+    const pitch = 1 + Math.min(this.#combo * KILL_CLIMB.perKill, KILL_CLIMB.most);
+    const { weight, stop } = SETTINGS.feel.guns[shot.gun];
+    const { tickGap, crunchGap } = SETTINGS.feel;
+
+    if (!killed) {
+      if (shot.kind === "bullet" && this.#clock - this.#lastTick >= tickGap) {
+        this.#lastTick = this.#clock;
+        synth?.tick(pitch * (1 + (this.#random() - 0.5) * 0.06));
+      }
+
+      return;
+    }
+
+    if (this.#clock - this.#lastCrunch >= crunchGap) {
+      this.#lastCrunch = this.#clock;
+      synth?.crunch(weight, pitch);
+    }
+
+    this.#stop(stop);
   }
 
   /**
@@ -302,10 +464,15 @@ export class Feedback {
   }
 
   /**
-   * A melee swing landed.
+   * A melee swing landed: a meaty crack, a jolt and a beat of hit-stop, so every blow is felt.
    */
   strike(): void {
+    const { stop, trauma } = SETTINGS.feel.strike;
+
     this.#mixer.play("meleeHit");
+    this.#mixer.synth?.crunch(0.8, 0.85 + this.#random() * 0.1);
+    this.#stop(stop);
+    this.#trauma = addTrauma(this.#trauma, trauma);
   }
 
   /**
@@ -395,11 +562,11 @@ export class Feedback {
   /**
    * A bullet stopped: its smoke trail lingers.
    *
-   * @param from Where it was fired
+   * @param path Where it was fired, then each point it turned at
    * @param to Where it stopped
    */
-  trail(from: TVec, to: TVec): void {
-    this.#fx.trail(from, to);
+  trail(path: readonly TVec[], to: TVec): void {
+    this.#fx.trail(path, to);
   }
 
   /**
@@ -420,7 +587,7 @@ export class Feedback {
    * @param radius How far it reaches
    */
   explode(kind: TExplosion, position: TVec, radius: number): void {
-    const { impact, boom } = EXPLOSIONS[kind];
+    const { impact, boom, wave, flash } = EXPLOSIONS[kind];
 
     this.#fx.explode(kind, position, radius);
 
@@ -429,16 +596,50 @@ export class Feedback {
     }
 
     // A fiery blast lights up the screen for an instant, but not for those who'd rather it held
-    // still; a bloater's acid doesn't.
-    if ((kind === "barrel" || kind === "nuke") && this.#preferences.screenShake) {
+    // still.
+    if (flash && this.#preferences.screenShake) {
       this.#post.flash(SETTINGS.post.flash.blast);
+    }
+
+    if (wave > 0) {
+      this.#bend(position, wave);
     }
 
     if (boom) {
       this.#mixer.play("explosion");
+      this.#mixer.synth?.boom(0.45);
+      this.#nearBlast(position, radius);
     }
     else if (kind === "pop") {
       this.#mixer.play("pop", 1, 2);
+    }
+
+    if (kind === "nuke") {
+      this.#moment("nuke");
+      this.#mixer.duck(1);
+    }
+  }
+
+  /**
+   * A blast went off: the closer to the player, the more it dulls everything and splits the
+   * screen's colors, and close enough, it leaves the ears ringing.
+   *
+   * @param at Where
+   * @param radius How far it reaches
+   */
+  #nearBlast(at: TVec, radius: number): void {
+    const { radii, ring } = SETTINGS.feel.blastNear;
+    const closeness = Math.max(0, 1 - distance(this.#listener, at) / (radius * radii));
+
+    if (closeness <= 0) {
+      return;
+    }
+
+    this.#mixer.muffle(0.8 * closeness);
+    this.#split(0.3 + 0.7 * closeness);
+
+    if (closeness >= ring) {
+      this.#mixer.synth?.ring(closeness);
     }
   }
 
@@ -450,7 +651,7 @@ export class Feedback {
    */
   arc(from: TVec, to: TVec): void {
     this.#fx.arc(from, to);
-    this.#mixer.zap();
+    this.#mixer.synth?.zap();
   }
 
   /**
@@ -504,6 +705,48 @@ export class Feedback {
   roar(): void {
     this.#mixer.play("roar");
     this.impact("pulse");
+  }
+
+  /**
+   * A boss arrived to lead its round: the bars close in as it roars, the ground drops away under a
+   * deep boom, and the ambiance falls back to let it be heard.
+   */
+  arrival(): void {
+    this.roar();
+    this.#say("targetLocked");
+    this.#bars = Math.max(this.#bars, SETTINGS.feel.bars.arrival);
+    this.#mixer.synth?.boom(1);
+    this.#mixer.synth?.sting(-3);
+    this.#mixer.duck(1);
+    this.#split(0.6);
+  }
+
+  /**
+   * A round began: a war horn sounds over the town as drums beat the horde in, the screen jolting
+   * on every beat, and on a run's first round the announcer calls the start. A round with a
+   * modifier sinks a dark chord under it, and a bounty round's target is called.
+   *
+   * @param first Whether it's the run's first round
+   * @param modifier The round's modifier, if it has one
+   */
+  roundStarted(first: boolean, modifier: TNullable<TModifierSpec> = null): void {
+    this.#mixer.play("roundStart");
+
+    if (first) {
+      this.#say("start");
+    }
+
+    if (modifier) {
+      this.#mixer.synth?.sting(STING_STEPS.twist, true);
+
+      if (modifier.bounty) {
+        this.#say("targetLocked");
+      }
+    }
+
+    this.#mixer.synth?.warDrums();
+    this.#jolts = SETTINGS.audio.synth.warDrums.map(({ at, strength }) => ({ at: this.#clock + at, trauma: strength * SETTINGS.feel.drumTrauma }));
+    this.#split(0.45);
   }
 
   /**
@@ -573,36 +816,75 @@ export class Feedback {
   kill(zombie: Zombie): void {
     const boss = isBoss(zombie.kind);
     const big = zombie.kind === "brute" || boss;
+    const body = zombie.bodyCenter;
 
     this.#fx.fall(zombie);
+    this.#fx.flare(body, big);
     this.#mixer.play(zombie.kind === "hound" ? "houndDeath" : "zombieDeath", 1, 1 + Math.min(this.#combo * KILL_CLIMB.perKill, KILL_CLIMB.most));
+    this.#lastKill = { x: body.x, y: body.y };
+    this.#recent += 1;
+
+    if (!this.#blooded) {
+      this.#blooded = true;
+      this.#say("firstBlood");
+    }
 
     if (boss) {
-      this.impact("bossKill");
-      this.#mixer.sting(STING_STEPS.boss);
+      this.#felled(body);
     }
     else if (big) {
       this.impact("bigKill");
+      this.#bend(body, 0.5);
+      this.#split(0.4);
     }
 
     this.#countKill();
   }
 
   /**
-   * Counts a kill toward a multi-kill: enough of them close together are called out, with a sting,
-   * a beat of hit-stop and a punch in.
+   * A boss fell: the world nearly stops and drifts on in slow motion under the bars, a shockwave
+   * bends the screen, the colors split and everything drops away under a deep boom and the
+   * biggest stinger.
+   *
+   * @param at Its body
+   */
+  #felled(at: TVec): void {
+    this.impact("bossKill");
+    this.#moment("bossKill");
+    this.#bars = Math.max(this.#bars, SETTINGS.feel.bars.bossKill);
+    this.#bend(at, 1);
+    this.#split(1);
+    this.#punchIn(SETTINGS.feel.punch.blast * 2);
+    this.#mixer.synth?.sting(STING_STEPS.boss);
+    this.#mixer.synth?.boom(1);
+    this.#mixer.duck(1);
+    this.#say("enemyEliminated");
+
+    if (this.#preferences.screenShake) {
+      this.#post.flash(SETTINGS.post.flash.blast * 0.7);
+    }
+  }
+
+  /**
+   * Counts a kill toward a burst: enough of them close together are called out, bigger bursts
+   * louder, with a sting, a punch in and a beat of slow motion that grows with the burst.
    */
   #countKill(): void {
-    const { count, seconds } = MULTI_KILL;
+    const { burst, call } = countBurst(this.#burst, this.#clock, SETTINGS.feel.multiKillWindow, MULTI_KILLS);
 
-    this.#kills = [...this.#kills.filter(at => this.#clock - at <= seconds), this.#clock];
+    this.#burst = burst;
 
-    if (this.#kills.length === count) {
-      this.#announce("Multi kill");
-      this.#mixer.sting(STING_STEPS.multiKill);
-      this.impact("bigKill");
-      this.#punchIn(SETTINGS.feel.punch.blast * 0.6);
+    if (!isDefined(call)) {
+      return;
     }
+
+    this.#announce(call.name, call.tier, `${call.kills} kills at once`);
+    this.#mixer.synth?.hype(call.tier);
+    this.#say(call.line);
+    this.impact("bigKill");
+    this.#punchIn(SETTINGS.feel.punch.blast * (0.6 + MULTI_KILLS.indexOf(call) * 0.4));
+    this.#slow(call.slow);
+    this.#split(0.35 + MULTI_KILLS.indexOf(call) * 0.25);
   }
 
   /**
@@ -617,33 +899,68 @@ export class Feedback {
     this.#combo = after;
 
     if (isDefined(call)) {
-      this.#announce(call.name);
-      this.#mixer.sting(COMBO_CALLS.indexOf(call));
+      const tier = COMBO_CALLS.indexOf(call);
+
+      this.#announce(call.name, tier, `${call.kills} kill streak`);
+      this.#mixer.synth?.hype(tier);
+      this.#say(call.line);
     }
   }
 
   /**
-   * The run's mode ended it, the line held: the round's sting, and the biggest stinger.
+   * The run's mode ended it: the round's sting and the biggest stinger, and the announcer calls
+   * the mission done if the line held to the target round, or the game over if time ran out.
+   *
+   * @param held Whether the line held to the target, rather than time running out
    */
-  ended(): void {
+  ended(held: boolean): void {
     this.#mixer.play("roundCleared");
-    this.#mixer.sting(STING_STEPS.boss);
+    this.#mixer.synth?.sting(STING_STEPS.boss);
+    this.#say(held ? "missionAccomplished" : "gameOver");
   }
 
   /**
-   * A round was cleared: its sting, and a beat of slow motion on the last kill.
+   * A round was cleared: its last kill plays out in slow motion under the bars, a shockwave rolls
+   * out from it, and the round's sting rings over a deep boom. When the last kill was already a
+   * big moment, such as a boss felled or a nuke, that moment plays on alone.
    */
   roundCleared(): void {
     this.#mixer.play("roundCleared");
+
+    if (this.#release > 0) {
+      this.#bars = Math.max(this.#bars, SETTINGS.feel.bars.lastKill);
+
+      return;
+    }
+
+    this.#mixer.synth?.sting(STING_STEPS.cleared);
+    this.#mixer.synth?.boom(0.8);
+    this.#mixer.duck(0.8);
     this.impact("bigKill");
+    this.#moment("lastKill");
+    this.#bars = Math.max(this.#bars, SETTINGS.feel.bars.lastKill);
+    this.#bend(this.#lastKill, 0.9);
+    this.#split(0.7);
+    this.#punchIn(SETTINGS.feel.punch.blast * 1.6);
   }
 
   /**
-   * Something was collected. Coins picked up close together climb a scale, so a haul rings out.
+   * Something was collected: it flashes where it was, in its own color. Coins picked up close
+   * together climb a scale, so a haul rings out.
    *
    * @param kind What
+   * @param at Where
+   * @param tint Its color, such as a coin's tier, or `null` for its own
    */
-  collect(kind: TDropKind): void {
+  collect(kind: TDropKind, at: TVec, tint: TNullable<Color>): void {
+    if (isHeal(kind)) {
+      this.#healed(kind, at);
+
+      return;
+    }
+
+    this.#fx.collect(at, tint ?? COLLECT_GLINT);
+
     if (kind !== "coin") {
       this.#mixer.play(kind);
 
@@ -658,10 +975,56 @@ export class Feedback {
   }
 
   /**
+   * A milestone was reached for the first time: what it unlocked is called out, big, over the
+   * upgrade chime and a high stinger.
+   *
+   * @param name What it unlocked, such as "Volatile rounds"
+   * @param goal What was reached, such as "Reach round 10"
+   */
+  unlocked(name: string, goal: string): void {
+    this.#mixer.play("upgrade");
+    this.#mixer.synth?.sting(STING_STEPS.unlock);
+    this.#announce(`Unlocked: ${name}`, 4, goal);
+  }
+
+  /**
+   * A bounty was claimed: a gold burst where it fell, a heavy hit and the call.
+   *
+   * @param at Where it fell
+   */
+  bounty(at: TVec): void {
+    this.#fx.pulse(at, 70, BOUNTY_GOLD);
+    this.#mixer.synth?.hype(3);
+    this.#announce("Bounty claimed", 3, `${points(BOUNTY_REWARD.coins)} points and a medkit`);
+  }
+
+  /**
+   * Something that heals was taken: a soft rising chime, a syringe's hiss, a ring of green around
+   * the player and the screen's edges glowing green for a moment.
+   *
+   * @param kind What healed
+   * @param at Where the player is
+   */
+  #healed(kind: THealKind, at: TVec): void {
+    const medkit = kind === "medkit";
+
+    this.#mixer.synth?.heal(medkit ? 1 : 0.65, !medkit);
+    this.#fx.pulse(at, medkit ? 48 : 32, HEAL_GREEN);
+    this.#fx.collect(at, HEAL_GREEN);
+    this.#post.heal(medkit ? 1 : 0.6);
+  }
+
+  /**
    * The player fell: a falling sting as the world slows.
    */
   fall(): void {
-    this.#mixer.sting(STING_STEPS.fall, true);
+    this.#falling = true;
+    this.#say("missionFailed");
+    this.#mixer.synth?.sting(STING_STEPS.fall, true);
+    this.#mixer.synth?.boom(1);
+    this.#mixer.synth?.whoosh(false, 1.2, 1);
+    this.#mixer.duck(1);
+    this.#split(0.8);
   }
 
   /**
@@ -695,10 +1058,15 @@ export class Feedback {
    */
   spared(at: TVec, radius: number): void {
     this.#fx.pulse(at, radius, Color.fromHex(PERKS.secondWind.color));
-    this.#mixer.sting(STING_STEPS.secondWind);
+    this.#mixer.synth?.sting(STING_STEPS.secondWind);
+    this.#mixer.synth?.boom(0.8);
     this.#mixer.play("explosion", 0.5, 1.4);
-    this.#announce("Second wind");
+    this.#announce("Second wind", 2);
+    this.#say("payback");
     this.impact("bigKill");
+    this.#moment("secondWind");
+    this.#bend(at, 0.8);
+    this.#split(0.8);
   }
 
   /**
@@ -767,7 +1135,14 @@ export class Feedback {
    */
   reveal(at: TVec, color: string): void {
     this.#fx.reveal(at, Color.fromHex(color));
-    this.#mixer.sting(STING_STEPS.reveal);
+    this.#mixer.synth?.sting(STING_STEPS.reveal);
+  }
+
+  /**
+   * The player turned what they hold: a soft clunk as it shifts in their hands.
+   */
+  turn(): void {
+    this.#mixer.play("board", 0.6, 1.3);
   }
 
   /**
@@ -838,21 +1213,47 @@ export class Feedback {
    * @param tone The tier's color
    * @param call What to call out, such as the new level or tier
    * @param tierUp Whether it reached a new tier, which rings out bigger
+   * @param detail A line under the call, such as what the new tier brings
    */
-  upgrade(position: TVec, tone: Color, call: string, tierUp: boolean): void {
+  upgrade(position: TVec, tone: Color, call: string, tierUp: boolean, detail: TNullable<string> = null): void {
     this.#mixer.play("upgrade");
-    this.#mixer.sting(tierUp ? STING_STEPS.tierUp : STING_STEPS.level);
+    this.#mixer.synth?.sting(tierUp ? STING_STEPS.tierUp : STING_STEPS.level);
     this.#fx.upgrade(position, tone);
-    this.#announce(call);
+    this.#announce(call, tierUp ? 1 : 0, detail);
+  }
+
+  /**
+   * Has the announcer say a line, over the ambiance, unless a line that matters as much or more is
+   * still being said; one that matters more cuts the line being said off.
+   *
+   * @param line What to say
+   */
+  #say(line: TAnnouncerLine): void {
+    const weight = SAYING[line];
+
+    if (this.#clock < this.#saying.until && weight <= this.#saying.weight) {
+      return;
+    }
+
+    for (const other of Object.keys(ANNOUNCER) as TAnnouncerLine[]) {
+      this.#mixer.stop(`voice:${other}`);
+    }
+
+    this.#mixer.play(`voice:${line}`);
+    this.#mixer.duck(SETTINGS.audio.voice.duck);
+    this.#saying = { weight, until: this.#clock + SETTINGS.audio.voice.seconds };
   }
 
   /**
    * Calls something out over the game for a moment.
    *
    * @param name What to call
+   * @param tier How big a moment it is, from 0 up
+   * @param detail A line under it, if any
    */
-  #announce(name: string): void {
-    this.#call = { name, seconds: SETTINGS.feel.callSeconds };
+  #announce(name: string, tier = 0, detail: TNullable<string> = null): void {
+    this.#calls += 1;
+    this.#call = { name, detail, tier, id: this.#calls, seconds: SETTINGS.feel.callSeconds };
   }
 
   /**
@@ -865,6 +1266,12 @@ export class Feedback {
     this.#mixer.play("playerHurt");
     this.#mixer.play("playerVoice");
     this.#trauma = addTrauma(this.#trauma, amount * SETTINGS.feel.hurtTrauma);
+    this.#split(Math.min(0.8, amount * 0.025));
+
+    // A heavy blow knocks the wind out: the world dulls for a moment.
+    if (amount >= SETTINGS.player.reelDamage * 2) {
+      this.#mixer.muffle(Math.min(0.6, amount * 0.012));
+    }
   }
 
   /**
@@ -876,10 +1283,69 @@ export class Feedback {
     const { trauma, hold } = SETTINGS.feel;
 
     this.#trauma = addTrauma(this.#trauma, trauma[impact]);
-    this.#hold = holdFor(this.#hold, hold[impact]);
+    this.#stop(hold[impact]);
 
     if (impact === "blast" || impact === "slam") {
       this.#punchIn(SETTINGS.feel.punch.blast);
+    }
+  }
+
+  /**
+   * Holds the world nearly still for an instant, as a hit lands.
+   *
+   * @param seconds How long, in real seconds
+   */
+  #stop(seconds: number): void {
+    if (seconds > 0) {
+      this.#warps.push(warp({ speed: SETTINGS.feel.holdSlow, hold: seconds, ease: 0 }));
+    }
+  }
+
+  /**
+   * Slows the world for a beat, easing back.
+   *
+   * @param shape How slow, and for how long
+   */
+  #slow(shape: TWarpShape): void {
+    this.#warps.push(warp(shape, true));
+  }
+
+  /**
+   * Takes the world into a big moment's slow motion: time sweeps down as it slows, and back up as
+   * it lets go.
+   *
+   * @param moment What happened
+   */
+  #moment(moment: TMoment): void {
+    const shape = SETTINGS.feel.slowMotion[moment];
+
+    this.#slow(shape);
+    this.#release = Math.max(this.#release, shape.hold);
+    this.#mixer.synth?.whoosh(false, 0.45, 0.8);
+  }
+
+  /**
+   * Starts a shockwave bending the screen out from somewhere, if the player doesn't mind the
+   * screen moving.
+   *
+   * @param at Where
+   * @param strength How hard, from 0 to 1
+   */
+  #bend(at: TVec, strength: number): void {
+    if (this.#preferences.screenShake) {
+      this.#post.wave(at, strength);
+    }
+  }
+
+  /**
+   * Splits the screen's colors at its edges for a moment, if the player doesn't mind the screen
+   * moving.
+   *
+   * @param amount How far, from 0 to 1
+   */
+  #split(amount: number): void {
+    if (this.#preferences.screenShake) {
+      this.#post.aberrate(amount);
     }
   }
 
@@ -904,24 +1370,42 @@ export class Feedback {
 
   /**
    * Advances everything on real time, so hit-stop ends and music fades even while the world is
-   * slowed or paused, and ages blood and numbers on game time.
+   * slowed or paused, and ages blood and numbers on game time. Heats the fight up or cools it,
+   * and beats the heart when the player is badly hurt.
    *
    * @param real The real time passed
    * @param game The game time passed
-   * @param mood The music's mood
-   * @param alive How many zombies are alive, who groan now and then, and how many of them are
-   * hounds, who bark instead
-   * @param alive.zombies Every one alive
-   * @param alive.hounds The hounds among them
-   * @param listener Where the player stands, who hears everything from there
-   * @param health The share of health the player has left, which the screen shows when low
+   * @param scene What the scene tells the feedback
    */
-  update(real: number, game: number, mood: TMood, alive: { readonly zombies: number; readonly hounds: number }, listener: TVec, health: number): void {
-    this.#listener = { x: listener.x, y: listener.y };
-    this.#post.update(real, health);
+  update(real: number, game: number, scene: TFeedbackScene): void {
+    const { heat: rules } = SETTINGS.feel;
+    const { wounded } = SETTINGS.post;
+    const hurt = woundedness(scene.health, wounded.from, wounded.to);
+
+    this.#listener = { x: scene.listener.x, y: scene.listener.y };
     this.#clock += real;
-    this.#hold = Math.max(0, this.#hold - real);
+    this.#warps = stepWarps(this.#warps, real);
+    this.#bars = Math.max(0, this.#bars - real);
+    this.#jolt();
     this.#trauma = decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay);
+    this.#recent = fadeKills(this.#recent, real, rules.memory);
+    this.#heat = easeHeat(this.#heat, scene.fighting ? heatOf({ kills: this.#recent, combo: scene.combo, near: scene.near, danger: hurt, boss: scene.boss }, rules) : 0, real, rules);
+
+    // Slow motion lets go with a sweep back up.
+    if (this.#release > 0) {
+      this.#release -= real;
+
+      if (this.#release <= 0) {
+        this.#mixer.synth?.whoosh(true, 0.35, 0.6);
+      }
+    }
+
+    const slowed = Math.max(warpDepth(this.#warps), this.#falling ? 0.7 : 0);
+    const beat = this.#post.clock;
+
+    this.#post.update(real, { health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, dark: scene.modifier?.dark ?? 0, light: scene.light });
+    // The dead's heart is still.
+    this.#heartbeat(beat, this.#post.clock, this.#falling ? 0 : hurt);
 
     const kick = smoothDampVec(this.#kick, ZERO, this.#kickVelocity, SETTINGS.feel.kickReturn, real);
     const punch = smoothDamp(this.#punch, 0, this.#punchVelocity, SETTINGS.feel.punchReturn, real);
@@ -930,7 +1414,7 @@ export class Feedback {
     this.#kickVelocity = kick.velocity;
     this.#punch = this.#preferences.screenShake ? punch.value : 0;
     this.#punchVelocity = punch.velocity;
-    this.#mixer.update(mood, real);
+    this.#mixer.update(scene.mood, real, { heat: this.#heat, wounded: hurt, slowed });
     this.#fx.update(game);
 
     if (isDefined(this.#call)) {
@@ -946,12 +1430,44 @@ export class Feedback {
     if (this.#groan <= 0) {
       this.#groan = SETTINGS.audio.groanEvery * (1 + this.#random());
 
-      if (alive.zombies > 0) {
-        this.#mixer.play(this.#random() * alive.zombies < alive.hounds ? "houndBark" : "zombieGroan");
+      if (scene.alive.zombies > 0) {
+        this.#mixer.play(this.#random() * scene.alive.zombies < scene.alive.hounds ? "houndBark" : "zombieGroan");
       }
     }
 
-    this.#hearTown(real, mood);
+    this.#hearTown(real, scene.mood);
+  }
+
+  /**
+   * Lands the jolts whose beat has come.
+   */
+  #jolt(): void {
+    for (const jolt of this.#jolts) {
+      if (jolt.at <= this.#clock) {
+        this.#trauma = addTrauma(this.#trauma, jolt.trauma);
+      }
+    }
+
+    this.#jolts = this.#jolts.filter(jolt => jolt.at > this.#clock);
+  }
+
+  /**
+   * Beats the heart in the speakers on each beat the screen pulses to, harder the worse the
+   * player is hurt, and not at all while they're well.
+   *
+   * @param from The screen's heartbeat clock before this frame
+   * @param to Its clock now
+   * @param hurt How badly the player is hurt, from 0 to 1
+   */
+  #heartbeat(from: number, to: number, hurt: number): void {
+    // The clock wraps now and then; a beat lost there isn't missed.
+    if (hurt <= 0 || to < from) {
+      return;
+    }
+
+    for (const beat of beatsBetween(SETTINGS.post.heartbeat, from, to)) {
+      this.#mixer.synth?.heartbeat(beat > 0, hurt);
+    }
   }
 
   /**
@@ -1011,9 +1527,17 @@ export class Feedback {
     this.#fx.reset();
     this.#post.reset();
     this.settle();
-    this.#hold = 0;
+    this.#warps = [];
+    this.#release = 0;
+    this.#bars = 0;
+    this.#falling = false;
     this.#call = null;
-    this.#kills = [];
+    this.#jolts = [];
+    this.#saying = { weight: 0, until: -Infinity };
+    this.#blooded = false;
+    this.#burst = QUIET;
+    this.#recent = 0;
+    this.#heat = 0;
     this.#combo = 0;
     this.#coinRung = 0;
   }

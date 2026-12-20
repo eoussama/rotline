@@ -58,6 +58,10 @@ export class Zombie extends Character {
   unseen = 0;
   /** Seconds left of its fading in, where it appeared in sight */
   emerging = 0;
+  /** How much of it has faded in, from 0 to 1 */
+  #emerged = 1;
+  /** How much of it the player's light shows, from 0 to 1: all of it but in the dark */
+  #lit = 1;
 
   /**
    * Creates a zombie.
@@ -102,7 +106,10 @@ export class Zombie extends Character {
     this.pose = "move";
     this.unseen = 0;
     this.emerging = 0;
-    this.graphics.opacity = 1;
+    this.#emerged = 1;
+    this.#lit = 1;
+    this.#showOpacity();
+    this.unsquash();
   }
 
   /**
@@ -112,7 +119,8 @@ export class Zombie extends Character {
    */
   emerge(seconds: number): void {
     this.emerging = seconds;
-    this.graphics.opacity = 0;
+    this.#emerged = 0;
+    this.#showOpacity();
   }
 
   /**
@@ -124,8 +132,37 @@ export class Zombie extends Character {
   stepEmerging(seconds: number, total: number): void {
     if (this.emerging > 0) {
       this.emerging = Math.max(0, this.emerging - seconds);
-      this.graphics.opacity = 1 - this.emerging / total;
+      this.#emerged = 1 - this.emerging / total;
+      this.#showOpacity();
     }
+  }
+
+  /**
+   * How much of it the player's light shows, from 0 to 1: all of it but in the dark.
+   *
+   * @returns The share
+   */
+  get lit(): number {
+    return this.#lit;
+  }
+
+  /**
+   * Shows as much of it as the player's light reaches, in the dark.
+   *
+   * @param share How much shows, from 0 to 1
+   */
+  set lit(share: number) {
+    if (share !== this.#lit) {
+      this.#lit = share;
+      this.#showOpacity();
+    }
+  }
+
+  /**
+   * Shows as much of it as has faded in and the light shows.
+   */
+  #showOpacity(): void {
+    this.graphics.opacity = this.#emerged * this.#lit;
   }
 
   /**

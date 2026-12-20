@@ -1,9 +1,13 @@
+import type { TNullable } from "@eoussama/core";
+import type { Engine, Vector } from "excalibur";
 import type { TCharacterSkin, TPose } from "../../art/skin";
 import type { TVec } from "../../core/vec";
 
-import { Actor } from "excalibur";
+import { Actor, vec } from "excalibur";
 
 import { depthAt } from "../../art/depth";
+import { squash } from "../../core/feel";
+import { SETTINGS } from "../../settings";
 
 
 
@@ -16,6 +20,10 @@ export class Character extends Actor {
   protected facing: TVec = { x: 0, y: 1 };
 
   readonly #skin: TCharacterSkin;
+  /** The scale it's drawn at when nothing squashes it, once its skin is attached */
+  #rest: TNullable<Vector> = null;
+  /** Seconds since a blow last squashed it, and how far */
+  #squash = { age: Infinity, amount: 0 };
 
   /**
    * Creates a character.
@@ -50,15 +58,65 @@ export class Character extends Actor {
    */
   override onInitialize(): void {
     this.#skin.attach(this);
+    this.#rest = this.scale.clone();
     this.#skin.show(this, this.pose, this.facing);
   }
 
   /**
-   * Shows the graphic for the current pose and facing, and sorts the character by depth.
+   * Squashes the character as a blow lands, springing back to its shape. Only its look changes, never
+   * where it stands or what it touches.
+   *
+   * @param amount How far, as a share of its size
    */
-  override onPostUpdate(): void {
+  squash(amount: number): void {
+    this.#squash = { age: 0, amount };
+  }
+
+  /**
+   * Puts the character back in its own shape at once, such as when it's reused.
+   */
+  unsquash(): void {
+    this.#squash = { age: Infinity, amount: 0 };
+
+    if (this.#rest) {
+      this.scale = this.#rest.clone();
+    }
+  }
+
+  /**
+   * Shows the graphic for the current pose and facing, springs a squash back, and sorts the
+   * character by depth.
+   *
+   * @param _engine The engine
+   * @param elapsed The frame time, in milliseconds, which slows with the world
+   */
+  override onPostUpdate(_engine: Engine, elapsed: number): void {
     this.#skin.show(this, this.pose, this.facing);
     this.z = depthAt(this.pos.y);
+    this.#spring(elapsed / 1000);
+  }
+
+  /**
+   * Springs a squash on toward the character's own shape, landing on it exactly once it's over.
+   *
+   * @param seconds The frame time
+   */
+  #spring(seconds: number): void {
+    const { seconds: length } = SETTINGS.feel.squash;
+
+    if (!this.#rest || this.#squash.age > length) {
+      return;
+    }
+
+    this.#squash.age += seconds;
+
+    const shape = squash(this.#squash.age, length, this.#squash.amount);
+
+    this.scale = vec(this.#rest.x * shape.x, this.#rest.y * shape.y);
+
+    if (this.#squash.age >= length) {
+      this.#squash.age = Infinity;
+    }
   }
 
   /**

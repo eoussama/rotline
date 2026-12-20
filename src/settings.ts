@@ -9,8 +9,6 @@ export const SETTINGS = {
     radius: 10,
     speed: 150,
     health: 100,
-    regenDelay: 3,
-    regenRate: 25,
     /** A hit at least this hard makes the player reel, for this many seconds */
     reelDamage: 8,
     reelSeconds: 0.22,
@@ -42,6 +40,11 @@ export const SETTINGS = {
     /** Walking speed at round 1; rounds speed zombies up */
     speed: 55,
     speedVariance: 12,
+    /**
+     * The fastest a zombie walks, as a share of the player's own speed, however late the round:
+     * every regular kind, and hounds
+     */
+    fastest: { regular: 0.92, hound: 1.12 },
     damage: 10,
     /** Seconds of contact before a zombie's first hit */
     windUp: 0.5,
@@ -176,6 +179,8 @@ export const SETTINGS = {
     comboStep: 0.1,
     maxMultiplier: 5,
     roundBonus: 50,
+    /** How many times the usual bonus clearing each special round pays: they have fewer zombies to earn from */
+    specialBonus: { hounds: 3, butcher: 2, boss: 2 },
     earlyBonus: 5,
   },
   drops: {
@@ -191,6 +196,14 @@ export const SETTINGS = {
       { value: 1000, weight: 0, perRound: 0, minWorth: 4, perWorth: 0.02 },
     ],
     ammoChance: 0.25,
+    /**
+     * Healing drops: the chance any kill drops a syringe, the chance a medkit drops for each point
+     * a zombie is worth from bloaters up, so a brute drops one now and then and a boss always does,
+     * and how many times likelier both are while the player is badly hurt
+     */
+    heals: { syringe: 0.03, medkit: { from: 1.5, perWorth: 0.04 }, wounded: 2 },
+    /** How much of the player's most health each heals, and the share of it under which they count as badly hurt */
+    healing: { syringe: 0.25, medkit: 0.6, wounded: 0.35 },
     /** Seconds before an uncollected pickup disappears, and a Butcher's cache, which lasts longer */
     life: 20,
     cacheLife: 60,
@@ -234,12 +247,20 @@ export const SETTINGS = {
     /** How close to a thing a shooter stands, from the muzzle or the feet, to shoot over it rather than into it */
     shootOver: 24,
     setDown: 22,
+    /**
+     * How strongly the tile a carried thing is set down on is drawn into line, against how far it
+     * is from the tile ahead, in tiles: onto a tile beside what the player set down before, more
+     * when it carries their row on, and a tile against a wall holds
+     */
+    magnet: { placed: 1.25, row: 0.35, wall: 0.9 },
     slow: 0.8,
     throwSpeed: 300,
     throwLift: 170,
   },
   /** The dash on Shift: how long it lasts, how much faster than walking, how long from its start nothing can hurt, and the wait before the next */
   dash: { seconds: 0.3, speed: 3, untouchable: 0.24, cooldown: 1.5 },
+  /** The burst every zombie gives as it dies in a volatile round: how far it reaches, its damage to zombies, in pistol hits, and none to the player */
+  volatile: { radius: 56, damage: 1.5, playerDamage: 0 },
   /** How gory kills and wounds are */
   gore: {
     /** Chunks thrown by a kill, at least and at most: heavier hits throw more */
@@ -278,8 +299,29 @@ export const SETTINGS = {
     hurt: { base: 0.35, perPoint: 0.02, fade: 2.2 },
     /** The share of health where the screen starts draining of color and pulsing red, and where it does fully */
     wounded: { from: 0.45, to: 0.15 },
+    /**
+     * The heartbeat the screen pulses to and the speakers beat with while badly hurt: cycles a
+     * second, and where each beat falls in the cycle
+     */
+    heartbeat: { rate: 1.1, beats: [0, 0.18] },
     /** The white flash over the screen on a blast: how bright, and how fast it fades per second */
     flash: { blast: 0.45, fade: 5 },
+    /** How far colors split apart at the screen's edges at most, as a share of the screen, and how fast a split fades per second */
+    aberration: { most: 0.012, fade: 2.4 },
+    /**
+     * Shockwaves rippling out over the screen from blasts: seconds one takes to spread and fade,
+     * how far it spreads, as a share of the screen's height, how wide its ring is, and how far it
+     * bends what's under it at most, as a share of the screen
+     */
+    wave: { seconds: 0.6, reach: 0.55, width: 0.06, bend: 0.035 },
+    /** The black bars over the top and bottom for cinematic moments: how tall each is at full, as a share of the screen, and how fast they slide, in full slides a second */
+    bars: { size: 0.085, speed: 3.5 },
+    /**
+     * The player's light when the town goes dark, as shares of the screen's height from the
+     * player: where it starts to fall off, where the dark is deepest, and where zombies start to
+     * fade from sight, gone by the deepest dark.
+     */
+    light: { lit: 0.17, dark: 0.42, sight: 0.26 },
   },
   /** How the camera follows the player */
   camera: {
@@ -296,21 +338,23 @@ export const SETTINGS = {
   feel: {
     /**
      * How each gun's shots move the camera: how far a shot kicks it back against the aim, in world
-     * units, and how much it punches in, as a share of the zoom, for the heavy hitters
+     * units, and how much it punches in, as a share of the zoom, for the heavy hitters; and how its
+     * kills land: how heavy their crunch is, from 0 to 1, and the hit-stop each brings, in seconds,
+     * for the guns that hit hard enough to deserve one
      */
     guns: {
-      pistol: { kick: 2.5, punch: 0 },
-      smg: { kick: 1.6, punch: 0 },
-      shotgun: { kick: 6, punch: 0.012 },
-      rifle: { kick: 2.8, punch: 0 },
-      revolver: { kick: 5, punch: 0.008 },
-      sawedOff: { kick: 8, punch: 0.018 },
-      nailGun: { kick: 0.8, punch: 0 },
-      crossbow: { kick: 2, punch: 0.004 },
-      machineGun: { kick: 1.8, punch: 0 },
-      launcher: { kick: 4, punch: 0.008 },
-      flamethrower: { kick: 0.3, punch: 0 },
-      railGun: { kick: 12, punch: 0.03 },
+      pistol: { kick: 2.5, punch: 0, weight: 0.45, stop: 0.012 },
+      smg: { kick: 1.6, punch: 0, weight: 0.3, stop: 0 },
+      shotgun: { kick: 6, punch: 0.012, weight: 0.85, stop: 0.03 },
+      rifle: { kick: 2.8, punch: 0, weight: 0.5, stop: 0.012 },
+      revolver: { kick: 5, punch: 0.008, weight: 0.8, stop: 0.035 },
+      sawedOff: { kick: 8, punch: 0.018, weight: 1, stop: 0.04 },
+      nailGun: { kick: 0.8, punch: 0, weight: 0.3, stop: 0 },
+      crossbow: { kick: 2, punch: 0.004, weight: 0.7, stop: 0.025 },
+      machineGun: { kick: 1.8, punch: 0, weight: 0.4, stop: 0 },
+      launcher: { kick: 4, punch: 0.008, weight: 0.7, stop: 0 },
+      flamethrower: { kick: 0.3, punch: 0, weight: 0.35, stop: 0 },
+      railGun: { kick: 12, punch: 0.03, weight: 1, stop: 0.05 },
     },
     /** Roughly how many seconds a kick takes to spring back */
     kickReturn: 0.07,
@@ -335,19 +379,68 @@ export const SETTINGS = {
     hold: { blast: 0.05, slam: 0, bigKill: 0.06, bossKill: 0.35, pulse: 0, thud: 0 },
     /** How fast the world runs during a hit-stop */
     holdSlow: 0.05,
+    /**
+     * Blows that land in person: a melee swing's hit-stop and trauma, and a kill that bursts the
+     * whole body's
+     */
+    strike: { stop: 0.045, trauma: 0.14 },
+    overkill: { stop: 0.035, trauma: 0.12 },
+    /** The least seconds between two ticks of hits landing, and between two kills' crunches */
+    tickGap: 0.05,
+    crunchGap: 0.025,
+    /** How a hit squashes a zombie: seconds it springs for, and how far, the least and the most, as a share of its size */
+    squash: { seconds: 0.2, least: 0.06, most: 0.2 },
+    /**
+     * Slow motion for the run's big moments: how fast the world runs at its deepest, how many real
+     * seconds it holds there, and how long it takes to ease back. The last kill of a round, a boss
+     * felled, a second wind, a nuke.
+     */
+    slowMotion: {
+      lastKill: { speed: 0.15, hold: 0.55, ease: 0.5 },
+      bossKill: { speed: 0.1, hold: 1, ease: 0.8 },
+      secondWind: { speed: 0.2, hold: 0.45, ease: 0.5 },
+      nuke: { speed: 0.2, hold: 0.4, ease: 0.45 },
+    },
+    /** Seconds the black bars stay over the screen for cinematic moments: the last kill, a boss felled, a boss arriving */
+    bars: { lastKill: 1.1, bossKill: 1.8, arrival: 2.4 },
+    /** Seconds kills count toward a burst: those this close together make a multi-kill */
+    multiKillWindow: 0.5,
+    /**
+     * How hot the fight runs, which drives the music and the screen: seconds a kill takes to fade
+     * from the count of kills lately, the count and the zombies close by (within `nearRadius`) that
+     * count as all of it, each signal's share, and how fast heat rises and cools, per second
+     */
+    heat: {
+      memory: 2.5,
+      fullKills: 7,
+      fullNear: 12,
+      nearRadius: 160,
+      weights: { kills: 0.55, combo: 0.3, near: 0.3, danger: 0.25, boss: 0.25 },
+      rise: 1.6,
+      fall: 0.22,
+    },
+    /**
+     * Blasts near the player: how far out, in blast radii, they still ring the ears and dull the
+     * sound, and how close, as a share of that, they must be to ring
+     */
+    blastNear: { radii: 2.5, ring: 0.45 },
     /** What a pistol hit shows as in damage numbers */
     damageScale: 10,
     /** Seconds a damage number floats */
     numberSeconds: 0.7,
     /** Seconds a zombie's name and health bar stay up after it's hurt or the mouse leaves it */
     tagSeconds: 2,
+    /** How much of a zombie the dark must leave showing for a hit on it to show its number */
+    litNumbers: 0.35,
     /** Seconds after a hit that the next adds to its number */
     stackWindow: 0.3,
     maxNumbers: 48,
     /** Seconds a mark on the ground lasts before fading */
     decalLife: 30,
     /** Seconds a combo call stays on screen */
-    callSeconds: 1.6,
+    callSeconds: 1.8,
+    /** Trauma each drum beating a round in adds, at full strength */
+    drumTrauma: 0.28,
   },
   /** Particles, debris, marks and corpses */
   fx: {
@@ -386,6 +479,47 @@ export const SETTINGS = {
     echoReturn: 0.5,
     /** The low thump under heavy sounds: the pitch it drops from and to, in hertz, and its length */
     thump: { from: 120, to: 42, seconds: 0.18 },
+    /** How much slow motion at its deepest lowers the pitch of what's heard through it, as a share */
+    slowedPitch: 0.4,
+    /** The announcer: about how many seconds a line takes to say, and how far the ambiance dips under it */
+    voice: { seconds: 1.6, duck: 0.6 },
+    /**
+     * How the mix is driven. The muffle: the highest pitch let through when everything's dull and
+     * when it's clear, in hertz, how fast it clears per second after a blast, and how dull a bad
+     * wound and slow motion leave it at their worst. The duck: how far big moments dip the ambiance
+     * at most, and how fast it comes back per second. The fight's track while the fight runs cold:
+     * the highest pitch let through, and how loud it plays, as a share of hot.
+     */
+    mix: {
+      muffle: { closed: 280, open: 20000, recover: 0.9, wounded: 0.55, slowed: 0.75 },
+      duck: { depth: 0.65, recover: 0.8 },
+      heat: { cold: 2200, coldLevel: 0.72 },
+    },
+    /**
+     * The synthesized voices. A boom: its sub's pitch from and to, in hertz, its length, and how
+     * loud the rumble under it is. A hit's tick: how loud, and its ring's pitch. A kill's crunch: how
+     * loud, its ping's pitch, and how hard its thump. A whoosh: how loud, and the lowest and highest
+     * of its sweep. A heartbeat: how hard, and its pitch. The ring in the ears: how loud, its pitch,
+     * and how long it takes to fade.
+     */
+    synth: {
+      boom: { from: 78, to: 26, seconds: 1.1, rumble: 0.5 },
+      tick: { level: 0.16, tone: 2300 },
+      crunch: { level: 0.32, ping: 1760, thump: 0.45 },
+      whoosh: { level: 0.32, low: 160, high: 3200 },
+      heartbeat: { level: 0.85, pitch: 62 },
+      ring: { level: 0.05, pitch: 3900, seconds: 2.2 },
+      /**
+       * A war drum: its skin's pitch from and to, in hertz, how long it booms, and how loud the
+       * stick's slap is. The drums that beat a round in: when each hit lands, in seconds, and how hard.
+       */
+      drum: { from: 150, to: 44, seconds: 0.5, slap: 0.35 },
+      warDrums: [{ at: 0, strength: 0.75 }, { at: 0.42, strength: 0.8 }, { at: 0.84, strength: 0.95 }, { at: 0.98, strength: 1 }],
+      /** A call's hit: its chord's root, in hertz, how loud the chord is, how long it rings, and how loud the steel over it */
+      hype: { root: 82, level: 0.2, ring: 0.85, clang: 0.07 },
+      /** Healing's chime: how loud, and its first bell's pitch, in hertz */
+      heal: { level: 0.16, root: 784 },
+    },
   },
   aimAssist: {
     /** The widest correction, in radians, for touch aiming at full strength */

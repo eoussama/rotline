@@ -1,17 +1,20 @@
 import type { TNullable } from "@eoussama/core";
 import type { TExplosive } from "../content/explosives";
-import type { TGunId, TMeleeId } from "../content/weapons";
+import type { TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
+import type { TCallout } from "../core/feel";
 import type { THealth } from "../core/health";
 import type { TStatChange } from "../core/loadout";
 import type { TBlockReason, TOffer } from "../core/stations";
 import type { TAction, TDevice } from "../input/player-input";
 
-import { isDefined } from "@eoussama/core";
 
+import { isDefined } from "@eoussama/core";
 import { explosiveIcon } from "../art/explosives";
+import { rollToward } from "../core/feel";
 import { points } from "../core/format";
 import { IconUrls } from "../resources";
 import { button, element, replay, setText } from "./dom";
+
 
 import "./theme.css";
 import "./hud.css";
@@ -37,21 +40,21 @@ const USE_KEYS: Readonly<Record<TDevice, string>> = {
 };
 
 /**
- * The button that uses a station by holding it, as shown for each device.
- */
-const HOLD_KEYS: Readonly<Record<TDevice, string>> = {
-  keyboard: "Hold E",
-  gamepad: "Hold A",
-  touch: "Hold",
-};
-
-/**
  * The button that throws what the player carries, as shown for each device.
  */
 const THROW_KEYS: Readonly<Record<TDevice, string>> = {
   keyboard: "Click",
   gamepad: "RT",
   touch: "Shoot",
+};
+
+/**
+ * The button that turns what the player carries, as shown for each device: the reload button.
+ */
+const TURN_KEYS: Readonly<Record<TDevice, string>> = {
+  keyboard: "R",
+  gamepad: "X",
+  touch: "Reload",
 };
 
 /**
@@ -64,9 +67,30 @@ const EARLY_KEYS: Readonly<Record<TDevice, string>> = {
 };
 
 /**
+ * How the score rolls up to what was earned: how fast, and how long points coming in close
+ * together count as one gain under it, in seconds.
+ */
+const SCORE_ROLL = { rate: 11, merge: 0.6 } as const;
+
+/**
+ * The biggest call's tier: bigger calls are shown as this one.
+ */
+const CALL_TIERS = 4;
+
+/**
+ * How hot the fight must run for the combo multiplier to burn.
+ */
+const BLAZING = 0.75;
+
+/**
  * How the prompt reacts when used: a gold pop when it works, a red shake when it's refused.
  */
 export type TPromptReaction = "success" | "fail";
+
+/**
+ * How far over a prompt what was paid for it starts floating up, in pixels.
+ */
+const SPENT_RISE = 24;
 
 /**
  * The classes that play each reaction.
@@ -92,7 +116,7 @@ function chip(className: string, text: string): HTMLSpanElement {
  * Why a station can't be used, as the prompt says it.
  */
 const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
-  locked: offer => `Opens at ${points(offer.scoreGate)} score`,
+  locked: offer => `Opens at ${points(offer.scoreGate)} earned`,
   points: offer => `Needs ${points(offer.price)} points`,
   owned: () => "Already yours",
   full: () => "Ammo full",
@@ -103,6 +127,53 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
 };
 
 /**
+ * Fills a prompt: the key to press in a big gold cap, what it does in large type, and under that a
+ * line of what goes with it, such as its price.
+ *
+ * @param prompt The prompt
+ * @param key The key to press, or `null` when there's none to show
+ * @param action What it does
+ * @param details What goes under it, if anything
+ * @param color The color its action is shown in, if not the usual
+ */
+function fillPrompt(prompt: HTMLElement, key: TNullable<string>, action: string, details: readonly HTMLElement[], color?: string): void {
+  const body = element("span", "hud__prompt-body");
+  const title = chip("hud__action", action);
+
+  if (isDefined(color)) {
+    title.style.color = color;
+  }
+
+  body.append(title);
+
+  if (details.length > 0) {
+    const line = element("span", "hud__prompt-line");
+
+    line.append(...details);
+    body.append(line);
+  }
+
+  prompt.replaceChildren(...(isDefined(key) ? [chip("hud__key hud__key--big", key)] : []), body);
+}
+
+/**
+ * Builds a locked station's progress toward opening: how much of its score has been earned.
+ *
+ * @param earned The points earned this run
+ * @param gate The points it opens at
+ * @returns The bar
+ */
+function progressOf(earned: number, gate: number): HTMLSpanElement {
+  const bar = element("span", "hud__unlock");
+  const fill = element("span", "hud__unlock-fill");
+
+  fill.style.width = `${Math.min(100, (earned / Math.max(gate, 1)) * 100)}%`;
+  bar.append(fill);
+
+  return bar;
+}
+
+/**
  * A short message in the middle of the screen, such as a round starting.
  */
 export interface TBanner {
@@ -110,6 +181,19 @@ export interface TBanner {
   readonly subtitle?: string;
   /** During a break, the points for starting the next round now */
   readonly early?: number;
+  /** The modifier the round comes with, named in its color with what it changes */
+  readonly twist?: TTwist;
+}
+
+/**
+ * A round's modifier, as the HUD names it.
+ */
+export interface TTwist {
+  readonly name: string;
+  /** What it changes, in a line */
+  readonly description: string;
+  /** Its color, as CSS */
+  readonly color: string;
 }
 
 /**
@@ -127,13 +211,29 @@ export interface TBossBar {
  * @param kind The explosive
  * @returns The slot and its count
  */
-function explosiveSlot(kind: TExplosive): { readonly slot: HTMLElement; readonly count: HTMLElement } {
+function explosiveSlot(kind: TExplosive): { readonly slot: HTMLElement; readonly count: HTMLElement; readonly key: HTMLElement } {
   const slot = withExplosiveIcon(element("span", `hud__slot hud__explosive frame`), kind);
   const count = element("span", "hud__explosive-count");
+  const key = element("span", "hud__slot-key");
 
-  slot.append(count);
+  slot.append(count, key);
 
-  return { slot, count };
+  return { slot, count, key };
+}
+
+/**
+ * Builds a weapon's slot over the weapon panel: its picture, and the key that uses it.
+ *
+ * @returns The slot, its picture and its key
+ */
+function weaponSlot(): { readonly slot: HTMLElement; readonly picture: HTMLImageElement; readonly key: HTMLElement } {
+  const slot = element("span", "hud__slot hud__weapon-slot frame");
+  const picture = icon("hud__icon hud__slot-picture");
+  const key = element("span", "hud__slot-key");
+
+  slot.append(picture, key);
+
+  return { slot, picture, key };
 }
 
 /**
@@ -172,15 +272,46 @@ export interface THudWeapons {
 const EXPLOSIVE_SLOTS: readonly TExplosive[] = ["grenade", "mine"];
 
 /**
+ * The slots over the weapon panel, each with the key that uses it.
+ */
+type TSlot = TExplosive | "other" | "melee";
+
+/**
+ * The key that uses each slot, as shown for each device; touch has its own buttons.
+ */
+const SLOT_KEYS: Readonly<Record<TDevice, Readonly<Record<TSlot, string>>>> = {
+  keyboard: { grenade: "G", mine: "F", other: "Q", melee: "V" },
+  gamepad: { grenade: "LB", mine: "LT", other: "Y", melee: "RB" },
+  touch: { grenade: "", mine: "", other: "", melee: "" },
+};
+
+/**
+ * Magazines up to this many rounds show each round under the count; bigger ones show a bar.
+ */
+const MOST_ROUNDS_SHOWN = 40;
+
+/**
+ * The share of a magazine left at which the count turns to a warning.
+ */
+const LOW_AMMO = 0.25;
+
+/**
  * The upgrade picker's contents.
  */
 export interface TPicker {
   /** The gun's name */
   readonly gun: string;
+  /** The gun, for its picture */
+  readonly gunId: TGunId;
+  /** What cancelling gives back, or `null` when the pick can't be cancelled, being free */
+  readonly refund: TNullable<number>;
   /** The level the gun reaches with the pick */
   readonly level: number;
-  /** The tier at that level, and whether this level is the first of it */
-  readonly tier: { readonly name: string; readonly color: string; readonly up: boolean };
+  /**
+   * The tier at that level, whether this level is the first of it, and what reaching it brings,
+   * if it is
+   */
+  readonly tier: { readonly name: string; readonly color: string; readonly up: boolean; readonly brings: TNullable<string> };
   readonly choices: readonly TPickerChoice[];
   /** The choice a gamepad or the arrow keys would pick */
   readonly highlighted: number;
@@ -200,6 +331,7 @@ export type TPickerChoice = TPickerUpgrade | TPickerMod | TPickerEvolution;
  */
 export interface TPickerUpgrade {
   readonly kind: "upgrade";
+  readonly id: TUpgradeId;
   readonly name: string;
   readonly description: string;
   /** Its rank once picked */
@@ -229,9 +361,39 @@ export interface TPickerEvolution {
 }
 
 /**
- * The badge on a card that isn't a stat upgrade, and the class it adds.
+ * What the game hears from the upgrade picker's cards.
+ */
+export interface TPickerListeners {
+  /** A card was clicked or tapped, to take it */
+  readonly take: (index: number) => void;
+  /** The mouse moved onto a card, or focus did, which moves the highlight there */
+  readonly point: (index: number) => void;
+}
+
+/**
+ * What a card that isn't a stat upgrade is badged as, and the class it adds.
  */
 const PICK_BADGES = { mod: { text: "Mod", modifier: "picker__choice--mod" }, evolution: { text: "Evolve", modifier: "picker__choice--evolution" } } as const;
+
+/**
+ * What the picker's foot says to do with each device.
+ */
+const PICK_HINTS: Readonly<Record<TDevice, string>> = {
+  keyboard: "Press 1, 2 or 3, or choose with the arrows and press Enter",
+  gamepad: "Choose with the D-pad and press A",
+  touch: "Tap a card to take it",
+};
+
+/**
+ * What cancelling is pressed with, on each device.
+ */
+const CANCEL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: "Esc", gamepad: "B", touch: "" };
+
+/**
+ * How long the picker takes to close once a card is taken or the pick cancelled, in milliseconds:
+ * the card taken flares and flies off as the rest fall away.
+ */
+const PICKER_CLOSE_MS = 420;
 
 /**
  * Builds the rank an upgrade reaches: pips out of its top rank, or the rank's number when it has
@@ -255,22 +417,29 @@ function rankOf(choice: TPickerUpgrade): HTMLElement {
 }
 
 /**
- * Builds the line showing the stat an upgrade changes, such as "Damage 1.20 → 1.40".
+ * Builds the stat an upgrade changes: its name over before and after, the after standing out, and
+ * how much it changes.
  *
  * @param stat The stat, before and after
- * @returns The line's element
+ * @returns The stat's element
  */
 function statOf(stat: TStatChange): HTMLElement {
-  const line = element("span", "picker__stat");
+  const box = element("span", "picker__stat");
+  const values = element("span", "picker__values");
 
-  line.append(chip("picker__label", stat.label), chip("picker__before", stat.before), chip("picker__arrow", "→"), chip("picker__after", stat.after));
+  values.append(chip("picker__before", stat.before), chip("picker__arrow", "→"), chip("picker__after", stat.after));
 
-  return line;
+  if (isDefined(stat.gain)) {
+    values.append(chip("picker__gain", stat.gain));
+  }
+
+  box.append(chip("picker__stat-label", stat.label), values);
+
+  return box;
 }
 
 /**
- * Builds the line showing what a gun can evolve into, and what that still needs, each ticked once
- * it's had.
+ * Builds what the gun can evolve into, and what that still needs, each ticked once it's had.
  *
  * @param evolution The evolution and its needs
  * @param evolution.name What the gun becomes
@@ -280,9 +449,41 @@ function statOf(stat: TStatChange): HTMLElement {
 function evolutionOf(evolution: NonNullable<TPicker["evolution"]>): HTMLElement {
   const line = element("span", "picker__evolution");
 
-  line.append(chip("picker__label", `Evolves into ${evolution.name}:`), ...evolution.needs.map(need => chip(need.owned ? "picker__need picker__need--owned" : "picker__need", need.name)));
+  line.append(chip("picker__extra-label", `Evolves into ${evolution.name}`), ...evolution.needs.map(need => chip(need.owned ? "picker__need picker__need--owned" : "picker__need", need.name)));
 
   return line;
+}
+
+/**
+ * Builds a card the picker deals: its key and name, its rank or badge, the stat it changes, and
+ * what it does.
+ *
+ * @param choice What it offers
+ * @param index Its place among the cards
+ * @param on What the game hears from it
+ * @returns The card
+ */
+function cardOf(choice: TPickerChoice, index: number, on: TPickerListeners): HTMLButtonElement {
+  // A mod or an evolution changes how the gun plays, so its card says what it does rather than a
+  // stat.
+  const badge = choice.kind === "upgrade" ? null : PICK_BADGES[choice.kind];
+  const card = button(`picker__choice plate--steel ${badge?.modifier ?? ""}`.trim(), choice.name, () => on.take(index));
+  const head = element("span", "picker__card-head");
+
+  // The mouse and the keys share one highlight: pointing at a card moves it there.
+  for (const type of ["pointermove", "focusin"] as const) {
+    card.addEventListener(type, () => on.point(index));
+  }
+
+  card.style.setProperty("--index", String(index));
+  head.append(chip("hud__key picker__key", String(index + 1)), chip("picker__name", choice.name));
+  card.append(
+    head,
+    ...(choice.kind === "upgrade" ? [rankOf(choice), statOf(choice.stat)] : [chip("picker__badge", badge?.text ?? "")]),
+    chip("picker__text", choice.description),
+  );
+
+  return card;
 }
 
 /**
@@ -291,15 +492,25 @@ function evolutionOf(evolution: NonNullable<TPicker["evolution"]>): HTMLElement 
 export interface THudState {
   readonly health: THealth;
   readonly score: number;
+  /** Every point earned this run, spent or not, which opens stations */
+  readonly earned: number;
   readonly multiplier: number;
+  /** How much of the combo's window is left before it ends, from 0 to 1 */
+  readonly comboLeft: number;
+  /** How hot the fight runs, from 0 to 1, which the multiplier burns with */
+  readonly heat: number;
   /** The round number, or `null` in the endless testing mode */
   readonly round: TNullable<number>;
   /** What the run's mode asks beside the round, such as the time left, or `null` */
   readonly goal: TNullable<string>;
+  /** The modifier of the round being fought, or `null` */
+  readonly twist: TNullable<TTwist>;
   /** The survivor's close-up */
   readonly portrait: string;
   readonly ammo: {
     readonly magazine: number;
+    /** How many rounds a full magazine holds */
+    readonly capacity: number;
     readonly reserve: number;
     /** Reload progress from 0 to 1, or `null` when not reloading */
     readonly reload: TNullable<number>;
@@ -308,8 +519,8 @@ export interface THudState {
   /** What the station in reach offers, or `null` */
   readonly prompt: TNullable<TOffer>;
   readonly banner: TNullable<TBanner>;
-  /** A combo being called out, such as "Rampage" */
-  readonly call: TNullable<string>;
+  /** Something being called out, such as a long kill streak */
+  readonly call: TNullable<TCallout>;
   /** The boss's health, while one is alive */
   readonly boss: TNullable<TBossBar>;
   /** The perks bought this run */
@@ -394,23 +605,48 @@ export class Hud {
   readonly sticks: HTMLElement;
   readonly #healthFill: HTMLElement;
   readonly #round: HTMLElement;
+  readonly #twist: HTMLElement;
   readonly #portrait: HTMLImageElement;
   readonly #tally: HTMLElement;
   readonly #cooldowns: HTMLElement;
   readonly #score: HTMLElement;
   readonly #multiplier: HTMLElement;
+  readonly #multiplierText: HTMLElement;
+  /** The points just earned, rising under the score */
+  readonly #gain: HTMLElement;
+  /** The score shown, rolling up to the real one; the real one last frame; and when it last rolled, on the page's clock, in seconds */
+  #rolled = 0;
+  #lastScore = 0;
+  #rolledAt = 0;
+  /** Whether the score shows as it is next frame, without rolling, such as when the HUD comes back */
+  #snapScore = true;
+  /** The points earned lately, shown as one gain, and when the last came */
+  #gained = { amount: 0, at: -Infinity };
+  /** The fuse under the multiplier, burning down until the combo ends */
+  readonly #fuse: HTMLElement;
   /** The multiplier shown now, to bump it as it climbs */
   #shownMultiplier = 1;
+  /** The fuse and heat shown now, in steps, so styles only change when they show a change */
+  #shownFuse = -1;
+  #shownHeat = -1;
   readonly #boss: HTMLElement;
   readonly #perks: HTMLElement;
   readonly #buffs: HTMLElement;
   readonly #bossName: HTMLElement;
   readonly #bossFill: HTMLElement;
   readonly #gunIcon: HTMLImageElement;
-  readonly #otherIcon: HTMLImageElement;
-  readonly #meleeIcon: HTMLImageElement;
-  /** Each explosive's slot and the count on it */
-  readonly #explosives: Readonly<Record<TExplosive, { readonly slot: HTMLElement; readonly count: HTMLElement }>>;
+  readonly #other: ReturnType<typeof weaponSlot>;
+  readonly #melee: ReturnType<typeof weaponSlot>;
+  /** Each explosive's slot, the count on it and its key */
+  readonly #explosives: Readonly<Record<TExplosive, ReturnType<typeof explosiveSlot>>>;
+  /** How many of each explosive the slots showed, to pop one as it fills */
+  #shownExplosives: TNullable<Readonly<Record<TExplosive, number>>> = null;
+  /** Each round in the magazine, or a bar for a big one */
+  readonly #rounds: HTMLElement;
+  /** What the rounds show now, so they're redrawn only when that changes */
+  #roundsKey = "";
+  /** The magazine shown last, to kick the count on each shot */
+  #lastMagazine = 0;
   readonly #weaponPlate: HTMLElement;
   readonly #gunName: HTMLElement;
   readonly #gunLevel: HTMLElement;
@@ -420,27 +656,47 @@ export class Hud {
   readonly #reserve: HTMLElement;
   readonly #reloadRow: HTMLElement;
   readonly #ammoStatus: HTMLElement;
-  readonly #reloadFill: HTMLElement;
   readonly #prompt: HTMLButtonElement;
+  /** Where the prompts stand, which what was paid floats up from */
+  readonly #prompts: HTMLElement;
   readonly #banner: HTMLElement;
   readonly #bannerTitle: HTMLElement;
   readonly #bannerSubtitle: HTMLElement;
+  readonly #bannerTwist: HTMLElement;
+  readonly #bannerTwistName: HTMLElement;
+  readonly #bannerTwistText: HTMLElement;
   /** Starts the next round early, for the bonus it shows */
-  readonly #bannerEarly: HTMLButtonElement;
+  readonly #early: HTMLButtonElement;
   /** What the early start shows, to skip rebuilding it when nothing changed */
   #earlyKey = "";
   readonly #call: HTMLElement;
+  readonly #callName: HTMLElement;
+  readonly #callDetail: HTMLElement;
+  /** The call shown now, by its count, so a new one plays its entrance */
+  #shownCall = 0;
   readonly #stats: HTMLElement;
   readonly #hint: HTMLElement;
   readonly #picker: HTMLElement;
   readonly #pickerPanel: HTMLElement;
+  readonly #pickerGun: HTMLImageElement;
   readonly #pickerTitle: HTMLElement;
   readonly #pickerLevel: HTMLElement;
+  readonly #pickerRibbon: HTMLElement;
+  readonly #pickerExtras: HTMLElement;
   readonly #pickerChoices: HTMLElement;
-  readonly #onPick: (index: number) => void;
+  readonly #pickerHint: HTMLElement;
+  readonly #pickerCancel: HTMLButtonElement;
+  /** Whether the picker is playing out its close, and the timer that ends it */
+  #pickerClosing = false;
+  #pickerTimer = 0;
+  /** What the cancel button shows now, so it's rebuilt only when that changes */
+  #pickerCancelKey = "";
+  readonly #picking: TPickerListeners;
   #device: TNullable<TDevice> = null;
   /** What the prompt shows now, so it's rebuilt only when that changes */
   #promptKey = "";
+  /** What the prompt shown costs, which floats up off it when it's bought */
+  #promptPrice = 0;
   #pickerKey = "";
   #promptHeld = false;
 
@@ -449,12 +705,12 @@ export class Hud {
    *
    * @param container The element the HUD fills
    * @param onAction Called when an on-screen button is pressed, with the action it stands for
-   * @param onPick Called when an upgrade is clicked or tapped in the picker, with its index
+   * @param picking What the game hears from the upgrade picker's cards
    */
-  constructor(container: HTMLElement, onAction: (action: TAction) => void, onPick: (index: number) => void) {
+  constructor(container: HTMLElement, onAction: (action: TAction) => void, picking: TPickerListeners) {
     this.root = element("div", "hud");
     this.sticks = element("div", "hud__sticks");
-    this.#onPick = onPick;
+    this.#picking = picking;
 
     const left = element("div", "hud__left");
     const portrait = element("img", "hud__portrait frame");
@@ -469,13 +725,14 @@ export class Hud {
     health.append(this.#healthFill);
     this.#perks = element("div", "hud__perks");
     this.#round = element("div", "hud__round stencil");
+    this.#twist = element("div", "hud__twist stencil");
     this.#tally = element("div", "hud__tally legible");
     this.#cooldowns = element("div", "hud__cooldowns");
 
-    // Under the health, the cooldowns; then the round, with kills and zombies up beside it.
+    // Under the health, the cooldowns; then the round, with its modifier beside it.
     const standing = element("div", "hud__standing");
 
-    standing.append(this.#round, this.#tally);
+    standing.append(this.#round, this.#twist);
     left.append(portrait, health, this.#cooldowns, standing, this.#perks);
 
     const center = element("div", "hud__center");
@@ -484,8 +741,13 @@ export class Hud {
 
     this.#score = element("span", "hud__score");
     this.#multiplier = element("span", "hud__multiplier");
+    this.#multiplierText = element("span", "hud__multiplier-text");
+    this.#fuse = element("span", "hud__fuse");
+    this.#multiplier.append(this.#multiplierText, this.#fuse);
     this.#multiplier.hidden = true;
-    scorePlate.append(this.#score, this.#multiplier);
+    this.#gain = element("span", "hud__gain stencil");
+    this.#gain.hidden = true;
+    scorePlate.append(this.#score, this.#multiplier, this.#gain);
     this.#boss = element("div", "hud__boss");
     this.#bossName = element("div", "hud__boss-name stencil");
     this.#bossFill = element("div", "hud__boss-fill");
@@ -497,37 +759,38 @@ export class Hud {
     this.#buffs = element("div", "hud__buffs");
     center.append(scorePlate, this.#boss, this.#buffs);
 
-    // The gun in hand on a plate: its icon, ammo, name and level, and the reload under them; the
-    // other gun and the melee weapon wait in slots above.
+    // The gun in hand on a plate: its picture on a glow in its tier's color, the ammo with each
+    // round under it, its name and level, and why it won't fire; the explosives, the other gun and
+    // the melee weapon wait in slots above, each with its key.
     const weapon = element("div", "hud__weapon");
     const slots = element("div", "hud__slots");
     const plate = element("div", "hud__weapon-plate plate--steel");
+    const art = element("div", "hud__gun-art");
     const ammo = element("div", "hud__ammo");
     const name = element("div", "hud__gun");
-    const reload = element("div", "hud__reload");
 
     this.#weaponPlate = plate;
 
     this.#gunIcon = icon("hud__icon hud__icon--gun");
-    this.#otherIcon = icon("hud__icon hud__slot frame");
-    this.#meleeIcon = icon("hud__icon hud__slot frame");
+    art.append(this.#gunIcon);
+    this.#other = weaponSlot();
+    this.#melee = weaponSlot();
     this.#explosives = {
       grenade: explosiveSlot("grenade"),
       mine: explosiveSlot("mine"),
     };
-    slots.append(...EXPLOSIVE_SLOTS.map(kind => this.#explosives[kind].slot), this.#otherIcon, this.#meleeIcon);
+    slots.append(...EXPLOSIVE_SLOTS.map(kind => this.#explosives[kind].slot), this.#other.slot, this.#melee.slot);
     this.#gunName = element("span", "hud__gun-name");
     this.#gunLevel = element("span", "hud__gun-level");
     name.append(this.#gunName, this.#gunLevel);
     this.#magazine = element("span", "hud__magazine stencil");
     this.#reserve = element("span", "hud__reserve");
     ammo.append(this.#magazine, this.#reserve);
+    this.#rounds = element("div", "hud__rounds");
     this.#reloadRow = element("div", "hud__reload-row");
     this.#ammoStatus = element("span", "hud__ammo-status");
-    this.#reloadFill = element("div", "hud__reload-fill");
-    reload.append(this.#reloadFill);
-    this.#reloadRow.append(this.#ammoStatus, reload);
-    plate.append(this.#gunIcon, ammo, name, this.#reloadRow);
+    this.#reloadRow.append(this.#ammoStatus);
+    plate.append(art, ammo, this.#rounds, name, this.#reloadRow);
     weapon.append(slots, plate);
 
     this.#prompt = button("hud__prompt plate--steel", "Use", () => onAction("interact"));
@@ -545,30 +808,63 @@ export class Hud {
     this.#banner = element("div", "hud__banner");
     this.#bannerTitle = element("div", "hud__banner-title stencil");
     this.#bannerSubtitle = element("div", "hud__banner-subtitle legible");
-    this.#bannerEarly = button("hud__banner-early", "Start the next round now", () => onAction("nextRound"));
-    this.#banner.append(this.#bannerTitle, this.#bannerSubtitle, this.#bannerEarly);
-    this.#call = element("div", "hud__call stencil");
+    this.#bannerTwist = element("div", "hud__banner-twist");
+    this.#bannerTwistName = element("div", "hud__banner-twist-name stencil");
+    this.#bannerTwistText = element("div", "hud__banner-twist-text legible");
+    this.#bannerTwist.append(this.#bannerTwistName, this.#bannerTwistText);
+    this.#banner.append(this.#bannerTitle, this.#bannerSubtitle, this.#bannerTwist);
+    // Starting the next round early is offered with the other prompts, over the station's.
+    this.#early = button("hud__prompt plate--steel", "Start the next round now", () => onAction("nextRound"));
+
+    const prompts = element("div", "hud__prompts");
+
+    this.#prompts = prompts;
+    prompts.append(this.#early, this.#prompt);
+    this.#call = element("div", "hud__call");
+    this.#callName = element("div", "hud__call-name stencil");
+    this.#callDetail = element("div", "hud__call-detail legible");
+    this.#call.append(this.#callName, this.#callDetail);
     this.#call.hidden = true;
 
     this.#stats = element("div", "hud__stats legible");
     this.#hint = element("div", "hud__hint legible");
 
+    // Top right, by the pause button: the frame rate when shown, and under it kills and zombies up.
+    const corner = element("div", "hud__corner");
+
+    corner.append(this.#stats, this.#tally);
+
     this.#picker = element("div", "overlay picker");
     this.#picker.hidden = true;
 
-    // The gun and the level it reaches over the cards, in its tier's color.
-    this.#pickerPanel = element("div", "overlay__panel plate");
-    this.#pickerTitle = element("h2", "overlay__title");
+    // The gun and the level it reaches over the cards, in its tier's color; a new tier's ribbon,
+    // the mods it has and what it can evolve into; the cards; and how to choose, or cancel.
+    const head = element("div", "picker__head");
+    const heading = element("div", "picker__heading");
+    const foot = element("div", "picker__foot");
+
+    this.#pickerPanel = element("div", "overlay__panel picker__panel plate");
+    this.#pickerGun = element("img", "picker__gun");
+    this.#pickerGun.alt = "";
+    this.#pickerGun.draggable = false;
+    this.#pickerTitle = element("h2", "picker__title");
     this.#pickerLevel = element("div", "picker__level");
+    this.#pickerRibbon = element("div", "picker__ribbon");
+    this.#pickerExtras = element("div", "picker__extras");
     this.#pickerChoices = element("div", "picker__choices");
-    this.#pickerPanel.append(this.#pickerTitle, this.#pickerLevel, this.#pickerChoices);
+    this.#pickerHint = element("span", "picker__hint");
+    this.#pickerCancel = button("picker__cancel plate--steel", "Cancel", () => onAction("back"));
+    heading.append(this.#pickerTitle);
+    head.append(this.#pickerGun, heading, this.#pickerLevel);
+    foot.append(this.#pickerHint, this.#pickerCancel);
+    this.#pickerPanel.append(head, this.#pickerRibbon, this.#pickerExtras, this.#pickerChoices, foot);
     this.#picker.append(this.#pickerPanel);
 
     this.root.append(
       this.sticks,
       left,
       center,
-      this.#stats,
+      corner,
       button("hud__pause plate--steel", "Pause", () => onAction("pause")),
       weapon,
       button("hud__touch hud__touch--reload", "Reload", () => onAction("reload")),
@@ -577,7 +873,7 @@ export class Hud {
       button("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
       withExplosiveIcon(button("hud__touch hud__touch--grenade", "Throw a grenade", () => onAction("grenade")), "grenade"),
       withExplosiveIcon(button("hud__touch hud__touch--plant", "Plant a sensor bomb", () => onAction("plant")), "mine"),
-      this.#prompt,
+      prompts,
       this.#banner,
       this.#call,
       this.#hint,
@@ -593,6 +889,7 @@ export class Hud {
    */
   show(visible: boolean): void {
     this.root.hidden = !visible;
+    this.#snapScore = true;
   }
 
   /**
@@ -615,16 +912,18 @@ export class Hud {
     this.#healthFill.style.width = `${healthShare * 100}%`;
     this.#healthFill.classList.toggle("hud__health-fill--low", healthShare < 0.35);
     setText(this.#round, isDefined(state.round) ? `Round ${state.round}${isDefined(state.goal) ? ` · ${state.goal}` : ""}` : "Endless");
+    this.#showTwist(this.#twist, this.#twist, state.twist);
 
     if (this.#portrait.getAttribute("src") !== state.portrait) {
       this.#portrait.src = state.portrait;
     }
-    setText(this.#score, points(state.score));
+    this.#rollScore(state.score);
     this.#showMultiplier(state.multiplier);
+    this.#burn(state.comboLeft, state.heat);
 
     this.#showWeapons(state.weapons);
 
-    const { magazine, reserve, reload } = state.ammo;
+    const { magazine, capacity, reserve, reload } = state.ammo;
 
     const status = isDefined(reload) ? "Reloading" : magazine === 0 ? (reserve === 0 ? "No ammo" : "Reload!") : "";
 
@@ -632,7 +931,17 @@ export class Hud {
     setText(this.#reserve, `/ ${reserve}`);
     setText(this.#ammoStatus, status);
     this.#magazine.classList.toggle("hud__magazine--empty", magazine === 0);
-    // The reload row only shows while reloading or out of ammo; its bar only while reloading.
+    this.#weaponPlate.classList.toggle("hud__weapon-plate--low", magazine > 0 && magazine <= capacity * LOW_AMMO && !isDefined(reload));
+
+    // Each shot kicks the count.
+    if (magazine < this.#lastMagazine) {
+      replay(this.#magazine, "hud__magazine--kick");
+    }
+
+    this.#lastMagazine = magazine;
+    this.#showRounds(magazine, capacity, reload);
+
+    // The reload row only shows while reloading or out of ammo.
     const idle = status === "";
 
     if (this.#reloadRow.hidden !== idle) {
@@ -640,9 +949,8 @@ export class Hud {
     }
 
     this.#reloadRow.classList.toggle("hud__reload-row--reloading", isDefined(reload));
-    this.#reloadFill.style.width = `${(reload ?? 0) * 100}%`;
 
-    this.#showPrompt(state.prompt, state.device);
+    this.#showPrompt(state.prompt, state.device, state.score, state.earned);
 
     showChips(this.#perks, state.perks.map(perk => ({ text: perk.name, color: perk.color })));
     showChips(this.#buffs, state.buffs.map(buff => ({ text: `${buff.name} ${Math.ceil(buff.seconds)}`, color: buff.color })));
@@ -654,9 +962,11 @@ export class Hud {
     this.#banner.hidden = !isDefined(state.banner);
     setText(this.#bannerTitle, state.banner?.title ?? "");
     setText(this.#bannerSubtitle, state.banner?.subtitle ?? "");
+    this.#showTwist(this.#bannerTwist, this.#bannerTwistName, state.banner?.twist ?? null, this.#bannerTwistText);
     this.#showEarly(state.banner?.early, state.device);
 
     this.#showCall(state.call);
+    this.#call.classList.toggle("hud__call--under", isDefined(state.banner));
     setText(this.#tally, `${points(state.kills)} kills · ${points(state.alive)} alive`);
     this.#showCooldowns(state.cooldowns);
     this.#stats.hidden = !isDefined(state.fps);
@@ -668,50 +978,108 @@ export class Hud {
       this.#device = state.device;
       this.#hint.textContent = HINTS[state.device];
       this.root.dataset.device = state.device;
+      this.#showSlotKeys(state.device);
     }
   }
 
   /**
-   * Shows the upgrade picker, or hides it.
+   * Shows the upgrade picker, or hides it, unless it's playing out its close.
    *
    * @param picker What it offers, or `null` to hide it
    */
   showPicker(picker: TNullable<TPicker>): void {
-    this.#picker.hidden = !isDefined(picker);
-
     if (!isDefined(picker)) {
-      this.#pickerKey = "";
+      if (!this.#pickerClosing) {
+        this.#picker.hidden = true;
+        this.#pickerKey = "";
+      }
 
       return;
     }
+
+    if (this.#pickerClosing) {
+      this.#finishClosing();
+    }
+
+    this.#picker.hidden = false;
 
     const key = `${picker.gun}|${picker.level}|${picker.choices.map(choice => choice.name).join("|")}|${picker.evolution?.needs.map(need => need.owned).join() ?? ""}`;
 
     if (key !== this.#pickerKey) {
       this.#pickerKey = key;
-      this.#pickerPanel.style.setProperty("--tier", picker.tier.color);
-      this.#pickerTitle.textContent = picker.choices.every(choice => choice.kind === "mod") ? `Mod ${picker.gun}` : `Upgrade ${picker.gun}`;
-      this.#pickerLevel.replaceChildren(
-        chip("picker__levels", `Lv ${picker.level - 1} → ${picker.level}`),
-        chip(picker.tier.up ? "picker__tier picker__tier--up" : "picker__tier", picker.tier.up ? `New tier: ${picker.tier.name}` : picker.tier.name),
-        ...(picker.mods.length > 0 ? [chip("picker__mods", picker.mods.join(" · "))] : []),
-        ...(isDefined(picker.evolution) ? [evolutionOf(picker.evolution)] : []),
-      );
-      this.#pickerChoices.replaceChildren(...picker.choices.map((choice, index) => {
-        // A mod or an evolution changes how the gun plays, so its card says what it does rather
-        // than a stat.
-        const badge = choice.kind === "upgrade" ? null : PICK_BADGES[choice.kind];
-        const card = button(`picker__choice plate--steel ${badge?.modifier ?? ""}`.trim(), choice.name, () => this.#onPick(index));
-
-        card.append(chip("picker__name", `${index + 1}. ${choice.name}`), ...(choice.kind === "upgrade"
-          ? [rankOf(choice), statOf(choice.stat)]
-          : [chip("picker__badge", badge?.text ?? "")]), chip("picker__text", choice.description));
-
-        return card;
-      }));
+      this.#fillPicker(picker);
     }
 
+    const device = this.#device ?? "keyboard";
+    const cancelKey = CANCEL_KEYS[device];
+    const cancelShown = `${cancelKey}|${picker.refund ?? ""}`;
+
+    setText(this.#pickerHint, PICK_HINTS[device]);
+    this.#pickerCancel.hidden = !isDefined(picker.refund);
+
+    // Cancel, with its key, gives back what the bench took.
+    if (isDefined(picker.refund) && cancelShown !== this.#pickerCancelKey) {
+      this.#pickerCancelKey = cancelShown;
+      this.#pickerCancel.replaceChildren(...(cancelKey === "" ? [] : [chip("hud__key", cancelKey)]), chip("picker__cancel-label", "Cancel"), chip("hud__cost", points(picker.refund)));
+    }
     [...this.#pickerChoices.children].forEach((card, index) => card.classList.toggle("picker__choice--highlighted", index === picker.highlighted));
+  }
+
+  /**
+   * Plays out the picker's close: the card taken flares and flies off as the rest fall away, or on
+   * a cancel they all fall away, while the game carries on under it.
+   *
+   * @param taken The card taken, or `null` for a cancel
+   */
+  closePicker(taken: TNullable<number>): void {
+    if (this.#picker.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    this.#pickerClosing = true;
+    this.#picker.classList.add("picker--closing");
+
+    if (isDefined(taken)) {
+      this.#pickerChoices.children[taken]?.classList.add("picker__choice--taken");
+    }
+
+    window.clearTimeout(this.#pickerTimer);
+    this.#pickerTimer = window.setTimeout(() => this.#finishClosing(), PICKER_CLOSE_MS);
+  }
+
+  /**
+   * Ends the picker's close, hiding it.
+   */
+  #finishClosing(): void {
+    window.clearTimeout(this.#pickerTimer);
+    this.#pickerClosing = false;
+    this.#picker.hidden = true;
+    this.#picker.classList.remove("picker--closing");
+    this.#pickerKey = "";
+  }
+
+  /**
+   * Fills the picker for what it offers: the gun's picture, name and level in its tier's color,
+   * what a new tier brings, its mods and what it can evolve into, and the cards.
+   *
+   * @param picker What it offers
+   */
+  #fillPicker(picker: TPicker): void {
+    const kinds = new Set(picker.choices.map(choice => choice.kind));
+    const verb = kinds.has("evolution") ? "Evolve" : kinds.size === 1 && kinds.has("mod") ? "Mod" : "Upgrade";
+
+    this.#pickerPanel.style.setProperty("--tier", picker.tier.color);
+    this.#pickerGun.src = IconUrls[picker.gunId];
+    setText(this.#pickerTitle, `${verb} ${picker.gun}`);
+    this.#pickerLevel.replaceChildren(chip("picker__lv", `Lv ${picker.level - 1}`), chip("picker__lv-arrow", "→"), chip("picker__lv picker__lv--next", `Lv ${picker.level}`), chip("picker__tier", picker.tier.name));
+    this.#pickerRibbon.hidden = !picker.tier.up;
+    this.#pickerRibbon.replaceChildren(chip("picker__ribbon-title", `New tier: ${picker.tier.name}`), ...(isDefined(picker.tier.brings) ? [chip("picker__ribbon-text", picker.tier.brings)] : []));
+
+    const mods = picker.mods.length > 0 ? [chip("picker__mods", `Fitted with ${picker.mods.join(", ")}`)] : [];
+
+    this.#pickerExtras.replaceChildren(...mods, ...(isDefined(picker.evolution) ? [evolutionOf(picker.evolution)] : []));
+    this.#pickerExtras.hidden = this.#pickerExtras.childElementCount === 0;
+    this.#pickerChoices.replaceChildren(...picker.choices.map((choice, index) => cardOf(choice, index, this.#picking)));
   }
 
   /**
@@ -721,8 +1089,9 @@ export class Hud {
    */
   #showWeapons(weapons: THudWeapons): void {
     setIcon(this.#gunIcon, weapons.gun);
-    setIcon(this.#otherIcon, weapons.other);
-    setIcon(this.#meleeIcon, weapons.melee);
+    setIcon(this.#other.picture, weapons.other);
+    setIcon(this.#melee.picture, weapons.melee);
+    this.#other.slot.hidden = !isDefined(weapons.other);
 
     for (const kind of EXPLOSIVE_SLOTS) {
       const { slot, count } = this.#explosives[kind];
@@ -730,6 +1099,19 @@ export class Hud {
 
       setText(count, String(carried));
       slot.classList.toggle("hud__explosive--empty", carried === 0);
+
+      // A slot filling up pops.
+      if (isDefined(this.#shownExplosives) && carried > this.#shownExplosives[kind]) {
+        replay(slot, "hud__slot--pop");
+      }
+    }
+
+    this.#shownExplosives = weapons.explosives;
+
+    // Swapping guns slides the new one in.
+    if (isDefined(this.#shownGun) && weapons.gun !== this.#shownGun.gun) {
+      replay(this.#weaponPlate, "hud__weapon-plate--swap");
+      this.#lastMagazine = 0;
     }
     setText(this.#gunName, weapons.gunName);
     setText(this.#gunLevel, weapons.level > 0 ? `Lv ${weapons.level}` : "");
@@ -748,28 +1130,85 @@ export class Hud {
   }
 
   /**
-   * Calls out a combo, replaying its entrance each time a new one is called.
+   * Shows each round in the magazine under the count, spent ones dark, or for a big magazine a bar
+   * of what's left; while reloading they fill back up in the hazard color as the reload goes.
    *
-   * @param call The call, or `null` to hide it
+   * @param magazine The rounds in the magazine
+   * @param capacity How many it holds
+   * @param reload How far the reload is, from 0 to 1, or `null` when not reloading
    */
-  #showCall(call: TNullable<string>): void {
-    const text = call ?? "";
+  #showRounds(magazine: number, capacity: number, reload: TNullable<number>): void {
+    const loaded = isDefined(reload) ? Math.max(magazine, Math.floor(capacity * reload)) : magazine;
+    const each = capacity <= MOST_ROUNDS_SHOWN;
+    const key = `${capacity}|${loaded}|${isDefined(reload)}`;
 
-    if (this.#call.textContent === text) {
+    if (key === this.#roundsKey) {
       return;
     }
 
-    // Showing it again replays its entrance; one call replacing another restarts it by hand.
-    const replacing = !this.#call.hidden && isDefined(call);
+    const rebuilt = this.#roundsKey.split("|")[0] !== String(capacity);
 
-    this.#call.hidden = !isDefined(call);
-    this.#call.textContent = text;
+    this.#roundsKey = key;
+    this.#rounds.classList.toggle("hud__rounds--bar", !each);
+    this.#rounds.classList.toggle("hud__rounds--reloading", isDefined(reload));
 
-    if (replacing) {
-      this.#call.style.animation = "none";
-      void this.#call.offsetWidth;
-      this.#call.style.animation = "";
+    if (rebuilt) {
+      this.#rounds.replaceChildren(...(each ? Array.from({ length: capacity }, () => element("span", "hud__bullet")) : [element("span", "hud__rounds-fill")]));
     }
+
+    if (each) {
+      [...this.#rounds.children].forEach((round, index) => round.classList.toggle("hud__bullet--spent", index >= loaded));
+    }
+    else if (this.#rounds.firstElementChild instanceof HTMLElement) {
+      this.#rounds.firstElementChild.style.width = `${(loaded / Math.max(capacity, 1)) * 100}%`;
+    }
+  }
+
+  /**
+   * Shows each slot's key for the device used last; touch has its own buttons, so none show.
+   *
+   * @param device The device
+   */
+  #showSlotKeys(device: TDevice): void {
+    const keys = SLOT_KEYS[device];
+
+    for (const kind of EXPLOSIVE_SLOTS) {
+      setText(this.#explosives[kind].key, keys[kind]);
+    }
+
+    setText(this.#other.key, keys.other);
+    setText(this.#melee.key, keys.melee);
+  }
+
+  /**
+   * Calls something out: it slams in over a dark band, hotter and bigger the bigger the moment,
+   * with what it counts under it, then flies off as its time runs out. Each new call plays its
+   * entrance afresh, even over one still showing.
+   *
+   * @param call The call, or `null` to hide it
+   */
+  #showCall(call: TNullable<TCallout>): void {
+    this.#call.hidden = !isDefined(call);
+
+    if (!isDefined(call)) {
+      this.#shownCall = 0;
+
+      return;
+    }
+
+    this.#call.classList.toggle("hud__call--leaving", call.leaving);
+
+    if (call.id === this.#shownCall) {
+      return;
+    }
+
+    this.#shownCall = call.id;
+    setText(this.#callName, call.name);
+    setText(this.#callDetail, call.detail ?? "");
+    this.#callDetail.hidden = !isDefined(call.detail);
+    this.#call.dataset.tier = String(Math.min(call.tier, CALL_TIERS));
+    this.#call.style.setProperty("--tier", String(Math.min(call.tier, CALL_TIERS)));
+    replay(this.#call, "hud__call--in", ["hud__call--leaving"]);
   }
 
   /**
@@ -807,6 +1246,76 @@ export class Hud {
    */
   react(reaction: TPromptReaction): void {
     replay(this.#prompt, `hud__prompt--${reaction}`, PROMPT_REACTIONS);
+
+    // What was paid floats up from over the price and fades. It stands beside the prompt rather
+    // than in it, as the prompt is rebuilt once what it offers changes.
+    if (reaction === "success" && this.#promptPrice > 0) {
+      const spent = chip("hud__spent", `-${points(this.#promptPrice)}`);
+      const price = (this.#prompt.querySelector(".hud__cost") ?? this.#prompt).getBoundingClientRect();
+      const top = this.#prompt.getBoundingClientRect().top;
+      const box = this.#prompts.getBoundingClientRect();
+
+      spent.style.left = `${price.left - box.left}px`;
+      spent.style.top = `${top - box.top - SPENT_RISE}px`;
+      spent.addEventListener("animationend", () => spent.remove());
+      this.#prompts.append(spent);
+    }
+  }
+
+  /**
+   * Rolls the score up to what was earned, the plate bumping as points come in, and shows what came
+   * in lately rising under it. Spending drops it straight to what's left.
+   *
+   * @param score The score now
+   */
+  #rollScore(score: number): void {
+    const now = performance.now() / 1000;
+    const seconds = Math.min(0.1, now - this.#rolledAt);
+
+    this.#rolledAt = now;
+
+    if (this.#snapScore) {
+      this.#snapScore = false;
+      this.#rolled = score;
+      this.#lastScore = score;
+    }
+
+    if (score > this.#lastScore) {
+      const merged = now - this.#gained.at <= SCORE_ROLL.merge;
+
+      this.#gained = { amount: (merged ? this.#gained.amount : 0) + score - this.#lastScore, at: now };
+      this.#gain.hidden = false;
+      setText(this.#gain, `+${points(this.#gained.amount)}`);
+      replay(this.#gain, "hud__gain--in");
+      replay(this.#score, "hud__score--bump");
+    }
+
+    this.#lastScore = score;
+    this.#rolled = score < this.#rolled ? score : rollToward(this.#rolled, score, seconds, SCORE_ROLL.rate);
+    setText(this.#score, points(Math.round(this.#rolled)));
+  }
+
+  /**
+   * Burns the combo's fuse down as its window runs out, and sets the multiplier glowing as the
+   * fight heats up.
+   *
+   * @param left How much of the combo's window is left, from 0 to 1
+   * @param heat How hot the fight runs, from 0 to 1
+   */
+  #burn(left: number, heat: number): void {
+    const fuse = Math.round(left * 100);
+    const hot = Math.round(heat * 20);
+
+    if (fuse !== this.#shownFuse) {
+      this.#shownFuse = fuse;
+      this.#fuse.style.setProperty("--fuse", String(fuse / 100));
+    }
+
+    if (hot !== this.#shownHeat) {
+      this.#shownHeat = hot;
+      this.#multiplier.style.setProperty("--heat", String(hot / 20));
+      this.#multiplier.classList.toggle("hud__multiplier--blazing", hot >= BLAZING * 20);
+    }
   }
 
   /**
@@ -823,7 +1332,7 @@ export class Hud {
     }
 
     this.#multiplier.hidden = shown <= 1;
-    setText(this.#multiplier, `×${shown.toFixed(1)}`);
+    setText(this.#multiplierText, `×${shown.toFixed(1)}`);
 
     if (shown > this.#shownMultiplier) {
       replay(this.#multiplier, "hud__multiplier--bump");
@@ -833,13 +1342,38 @@ export class Hud {
   }
 
   /**
+   * Shows a round's modifier in its color, or hides it.
+   *
+   * @param box What holds it
+   * @param name What shows its name
+   * @param twist The modifier, or `null` to hide it
+   * @param text What shows what it changes, if anything does
+   */
+  #showTwist(box: HTMLElement, name: HTMLElement, twist: TNullable<TTwist>, text?: HTMLElement): void {
+    if (box.hidden !== !isDefined(twist)) {
+      box.hidden = !isDefined(twist);
+    }
+
+    if (!isDefined(twist)) {
+      return;
+    }
+
+    setText(name, twist.name);
+    box.style.setProperty("--twist", twist.color);
+
+    if (text) {
+      setText(text, twist.description);
+    }
+  }
+
+  /**
    * Shows the button that starts the next round early, with its bonus, or hides it.
    *
    * @param bonus The points for starting now, or nothing outside a break
    * @param device The device used last, which names the button to press
    */
   #showEarly(bonus: number | undefined, device: TDevice): void {
-    this.#bannerEarly.hidden = !isDefined(bonus);
+    this.#early.hidden = !isDefined(bonus);
 
     const key = EARLY_KEYS[device];
     const shown = isDefined(bonus) ? `${key}|${bonus}` : "";
@@ -849,8 +1383,8 @@ export class Hud {
     }
 
     this.#earlyKey = shown;
-    this.#bannerEarly.setAttribute("aria-label", `${key}: start the next round now, for ${points(bonus)} points`);
-    this.#bannerEarly.replaceChildren(chip("hud__key", key), chip("hud__action", "Start now"), chip("hud__cost", `+${points(bonus)}`));
+    this.#early.setAttribute("aria-label", `${key}: start the next round now, for ${points(bonus)} points`);
+    fillPrompt(this.#early, device === "touch" ? null : key, "Start now", [chip("hud__detail", "Bonus"), chip("hud__cost", `+${points(bonus)}`)]);
   }
 
   /**
@@ -858,40 +1392,56 @@ export class Hud {
    *
    * @param offer The offer, or `null`
    * @param device The device used last, which names the button to press
+   * @param score The points to spend, to say how many more a price needs
+   * @param earned The points earned this run, to show how near a locked station is to opening
    */
-  #showPrompt(offer: TNullable<TOffer>, device: TDevice): void {
+  #showPrompt(offer: TNullable<TOffer>, device: TDevice, score: number, earned: number): void {
     this.#prompt.hidden = !isDefined(offer);
 
     if (!isDefined(offer)) {
       // Shown again later, it pops in afresh.
       this.#prompt.classList.remove(...PROMPT_REACTIONS);
+      this.#promptKey = "";
 
       return;
     }
 
-    const key = (offer.hold ? HOLD_KEYS : USE_KEYS)[device];
-    // Short on points shows the price in red; any other reason is spelled out.
+    const key = USE_KEYS[device];
+    // Short on points shows the price in red, and how many more it needs; locked shows how near it
+    // is to opening; any other reason is spelled out.
     const short = offer.blocked === "points";
+    const locked = offer.blocked === "locked";
     const why = isDefined(offer.blocked) && !short ? BLOCKED[offer.blocked](offer) : null;
     const price = !isDefined(why) && offer.price > 0 ? points(offer.price) : null;
+    const missing = short ? Math.max(0, offer.price - score) : 0;
+    const progress = locked ? Math.round((earned / Math.max(offer.scoreGate, 1)) * 50) : 0;
     const thrown = offer.throws === true ? THROW_KEYS[device] : null;
-    const shown = [key, offer.label, why, price, short, thrown].join("|");
+    const turned = offer.turns === true ? TURN_KEYS[device] : null;
+    const shown = [key, offer.label, offer.detail, offer.color, why, price, missing, progress, thrown, turned].join("|");
 
     if (shown === this.#promptKey) {
       return;
     }
 
     this.#promptKey = shown;
-    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked) ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}` : `${key}: ${offer.label}${isDefined(price) ? `, ${price} points` : ""}${isDefined(thrown) ? `; ${thrown}: throw` : ""}`);
+    this.#promptPrice = isDefined(offer.blocked) ? 0 : offer.price;
+    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked) ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}` : `${key}: ${offer.label}${isDefined(price) ? `, ${price} points` : ""}${isDefined(thrown) ? `; ${thrown}: throw` : ""}${isDefined(turned) ? `; ${turned}: turn` : ""}`);
     this.#prompt.classList.toggle("hud__prompt--blocked", isDefined(offer.blocked));
-    // The key to press, what it does, then its price (red when short), or why it can't be done
-    // yet; then the key that throws, for what's carried.
-    this.#prompt.replaceChildren(
-      ...(isDefined(offer.blocked) ? [] : [chip("hud__key", key)]),
-      chip("hud__action", offer.label),
-      ...(isDefined(thrown) ? [chip("hud__key", thrown), chip("hud__action", "Throw")] : []),
+
+    // Under what it does: what it does in more words, then its price (red when short, with how
+    // many more it needs), or why it can't be done yet, with how near a locked station is to
+    // opening; then the keys that throw and turn, for what's carried.
+    const details = [
+      ...(isDefined(offer.detail) ? [chip("hud__detail", offer.detail)] : []),
+      ...(offer.hold === true && !isDefined(offer.blocked) ? [chip("hud__tag", "Hold")] : []),
       ...(isDefined(price) ? [chip(short ? "hud__cost hud__cost--short" : "hud__cost", price)] : []),
-      ...(isDefined(why) ? [chip("hud__why", why)] : []),
-    );
+      ...(short ? [chip("hud__short", `${points(missing)} more`)] : []),
+      ...(isDefined(why) ? [chip(locked ? "hud__why hud__why--locked" : "hud__why", why)] : []),
+      ...(locked ? [progressOf(earned, offer.scoreGate)] : []),
+      ...(isDefined(thrown) ? [chip("hud__key", thrown), chip("hud__detail", "Throw")] : []),
+      ...(isDefined(turned) ? [chip("hud__key", turned), chip("hud__detail", "Turn")] : []),
+    ];
+
+    fillPrompt(this.#prompt, isDefined(offer.blocked) || device === "touch" ? null : key, offer.label, details, offer.color);
   }
 }

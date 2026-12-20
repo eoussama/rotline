@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { Scene, Sprite } from "excalibur";
 import type { TDrop, TDropKind } from "../core/drops";
 import type { TVec } from "../core/vec";
@@ -8,7 +9,7 @@ import { Pickup } from "../actors/pickup";
 import { artScale, propSprite, spinAnimation } from "../art/map-art";
 import { tierTint } from "../art/tiers";
 import { launch, stepDebris } from "../core/debris";
-import { coinTierOf, magnetStep } from "../core/drops";
+import { coinTierOf, isHeal, magnetStep } from "../core/drops";
 import { distance } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -40,9 +41,10 @@ function scaled(sprite: Sprite, scale: number): Sprite {
 }
 
 /**
- * Called when the player collects a pickup.
+ * Called when the player collects a pickup: what, how much, where, and its tint, such as a coin's
+ * tier, or `null` for its own.
  */
-export type TCollectListener = (kind: TDropKind, amount: number) => void;
+export type TCollectListener = (kind: TDropKind, amount: number, at: TVec, tint: TNullable<Color>) => void;
 
 /**
  * How far apart drops from one kill land, so they don't stack.
@@ -53,6 +55,12 @@ const SCATTER = 10;
  * How a Butcher's cache looks: the ammo crate, gilded, and bigger.
  */
 const CACHE_LOOK = { tint: Color.fromHex("#ffd84a"), size: 1.7 } as const;
+
+/**
+ * How healing pickups look: drawn bigger than ammo and breathing gently, so they're found at a
+ * glance, and faded while the player is at full health and they wait.
+ */
+const HEAL_LOOK = { size: 1.6, breathe: 0.08, rate: 5, waiting: 0.5 } as const;
 
 /**
  * Drops pickups, pulls them toward the player, collects them and clears the old ones.
@@ -74,7 +82,13 @@ export class Pickups {
 
     this.#onCollect = onCollect;
     // Each pickup spins on its own, so each gets its own coin animation.
-    this.#pickups = new ActorPool<Pickup>(scene, () => new Pickup({ coin: spinAnimation("coin", scale * COIN_SCALE, COIN_FRAME_MS), ammo: scaled(propSprite("ammo-box"), scale), cache: scaled(propSprite("ammo-box"), scale) }));
+    this.#pickups = new ActorPool<Pickup>(scene, () => new Pickup({
+      coin: spinAnimation("coin", scale * COIN_SCALE, COIN_FRAME_MS),
+      ammo: scaled(propSprite("ammo-box"), scale),
+      cache: scaled(propSprite("ammo-box"), scale),
+      syringe: scaled(propSprite("syringe"), scale),
+      medkit: scaled(propSprite("medkit"), scale),
+    }));
   }
 
   /**
@@ -107,6 +121,10 @@ export class Pickups {
       if (item.kind === "cache") {
         pickup.dress(CACHE_LOOK.tint, CACHE_LOOK.size);
       }
+
+      if (isHeal(item.kind)) {
+        pickup.dress(null, HEAL_LOOK.size);
+      }
     });
   }
 
@@ -127,15 +145,18 @@ export class Pickups {
   }
 
   /**
-   * Ages, pulls and collects pickups for one frame.
+   * Ages, pulls and collects pickups for one frame. Something that heals stays where it lies while
+   * the player is at full health, rather than being wasted, until they're hurt or it fades.
    *
    * @param player Where the player stands
    * @param seconds The frame time
+   * @param hurt Whether the player is hurt, which healing pickups wait for
    */
-  update(player: TVec, seconds: number): void {
+  update(player: TVec, seconds: number, hurt: boolean): void {
     const { blink, collectRadius, magnetSpeed } = SETTINGS.drops;
     // Once a round is cleared, everything left flies to the player wherever it lies.
     const magnetRadius = this.#gathering ? Infinity : SETTINGS.drops.magnetRadius;
+    const wanted = (kind: TDropKind): boolean => hurt || !isHeal(kind);
 
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
@@ -150,23 +171,33 @@ export class Pickups {
 
       pickup.graphics.offset.y = 0;
 
-      const position = magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds);
+      const position = wanted(pickup.kind) ? magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds) : pickup.pos;
 
       pickup.pos.setTo(position.x, position.y);
 
-      if (distance(player, position) <= collectRadius) {
-        this.#onCollect(pickup.kind, pickup.amount);
+      if (wanted(pickup.kind) && distance(player, position) <= collectRadius) {
+        this.#onCollect(pickup.kind, pickup.amount, position, pickup.tint);
 
         return false;
       }
 
+      // Healing breathes, and fades while it waits for the player to be hurt.
+      if (isHeal(pickup.kind)) {
+        const size = HEAL_LOOK.size * (1 + HEAL_LOOK.breathe * Math.sin(pickup.life * HEAL_LOOK.rate));
+
+        pickup.scale = vec(size, size);
+      }
+
       // Blink while about to disappear.
-      pickup.graphics.opacity = pickup.life < blink && Math.floor(pickup.life * 6) % 2 === 0 ? 0.3 : 1;
+      const shown = wanted(pickup.kind) ? 1 : HEAL_LOOK.waiting;
+
+      pickup.graphics.opacity = pickup.life < blink && Math.floor(pickup.life * 6) % 2 === 0 ? 0.3 : shown;
 
       return pickup.life > 0;
     });
 
-    if (this.#pickups.active.length === 0) {
+    // Gathering ends once everything wanted is in; healing left for later doesn't hold it open.
+    if (!this.#pickups.active.some(pickup => wanted(pickup.kind))) {
       this.#gathering = false;
     }
   }

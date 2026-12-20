@@ -82,6 +82,7 @@ const TINTS = {
   hazard: Color.fromHex("#e8b923"),
   charge: Color.fromHex("#6fe8ff"),
   arc: Color.fromHex("#8fe3ff"),
+  kill: Color.fromHex("#ff6a3a"),
 } as const;
 
 /**
@@ -234,11 +235,11 @@ export class Fx {
   /**
    * A bullet stopped: its smoke trail lingers.
    *
-   * @param from Where it was fired
+   * @param path Where it was fired, then each point it turned at
    * @param to Where it stopped
    */
-  trail(from: TVec, to: TVec): void {
-    this.#gunfire.trail(from, to);
+  trail(path: readonly TVec[], to: TVec): void {
+    this.#gunfire.trail(path, to);
   }
 
   /**
@@ -271,7 +272,8 @@ export class Fx {
     const angle = travel ? Math.atan2(travel.y, travel.x) : this.#random() * Math.PI * 2;
     const radius = ZOMBIES[zombie.kind].radius;
 
-    if (numbers && dealt > 0) {
+    // A hit on a zombie the dark hides shows no number, so as not to give it away.
+    if (numbers && dealt > 0 && zombie.lit > SETTINGS.feel.litNumbers) {
       this.#numbers.show(zombie, { x: body.x, y: body.y - radius }, dealt, killed);
     }
 
@@ -542,6 +544,37 @@ export class Fx {
     this.#blasts.ring(at, 40, color, 0.4);
     this.#blasts.light(at, 80, color, 0.5);
     this.#particles.burst("sparks", at, 24);
+  }
+
+  /**
+   * A kill lands: a flare of hot light on the ground under the body, bigger for the big ones.
+   *
+   * @param at The body
+   * @param big Whether it was a big one, such as a brute
+   */
+  flare(at: TVec, big: boolean): void {
+    this.#blasts.light(at, big ? 70 : 34, TINTS.kill, big ? 0.22 : 0.12);
+  }
+
+  /**
+   * Something was collected: a glint and a flash of its color where it was.
+   *
+   * @param at Where
+   * @param tint Its color
+   */
+  collect(at: TVec, tint: Color): void {
+    this.#gunfire.glint(at, 0.55, this.#random());
+    this.#blasts.light(at, 22, tint, 0.18);
+  }
+
+  /**
+   * A body burst under a killing blow: a quick ring of air and a spray of sparks.
+   *
+   * @param at The body
+   */
+  pop(at: TVec): void {
+    this.#blasts.ring(at, 34, TINTS.white, 0.18);
+    this.#particles.burst("sparks", at, 6);
   }
 
   /**

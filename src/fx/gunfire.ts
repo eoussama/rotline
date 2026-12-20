@@ -3,6 +3,8 @@ import type { TVec } from "../core/vec";
 
 import { Color, vec } from "excalibur";
 
+import { pathLength, slicePath, tailOf } from "../core/path";
+
 import { stamp } from "./draw-layer";
 import { fxTextures } from "./textures";
 
@@ -41,7 +43,8 @@ const FLASH_GLOW = Color.fromHex("#fff2b8");
  * A flying bullet, as gunfire draws it.
  */
 export interface TTracer {
-  readonly origin: TVec;
+  /** Where it was fired from, then each point it glanced off a wall at */
+  readonly path: readonly TVec[];
   readonly pos: TVec;
   readonly streak: Color;
   /** A bullet, drawn as a streak, or a tongue of flame, drawn as fire swelling as it flies */
@@ -82,13 +85,9 @@ interface TFlash {
  * The tail a bullet leaves where it stopped, fading.
  */
 interface TTrail {
-  /** Where the bullet stopped */
-  readonly x: number;
-  readonly y: number;
-  /** The way it flew */
-  readonly dx: number;
-  readonly dy: number;
-  /** How long the tail was */
+  /** The tail's points, from where the bullet stopped back along the way it flew, through its turns */
+  readonly points: readonly TVec[];
+  /** How long the tail is */
   readonly length: number;
   life: number;
 }
@@ -144,14 +143,15 @@ export class Gunfire {
   /**
    * Leaves a bullet's trail fading where it stopped.
    *
-   * @param from Where it was fired
+   * @param path Where it was fired, then each point it turned at
    * @param to Where it stopped
    */
-  trail(from: TVec, to: TVec): void {
-    const span = Math.hypot(to.x - from.x, to.y - from.y);
+  trail(path: readonly TVec[], to: TVec): void {
+    const points = tailOf(path, to, TAIL);
+    const length = pathLength(points);
 
-    if (span > 0) {
-      this.#trails.push({ x: to.x, y: to.y, dx: (to.x - from.x) / span, dy: (to.y - from.y) / span, length: Math.min(TAIL, span), life: TRAIL_SECONDS });
+    if (length > 0) {
+      this.#trails.push({ points, length, life: TRAIL_SECONDS });
     }
   }
 
@@ -184,7 +184,7 @@ export class Gunfire {
    */
   draw(context: ExcaliburGraphicsContext, tracers: Iterable<TTracer>): void {
     for (const trail of this.#trails) {
-      this.#tail(context, trail.x, trail.y, trail.dx, trail.dy, trail.length, trail.life / TRAIL_SECONDS);
+      this.#tail(context, trail.points, trail.length, trail.life / TRAIL_SECONDS);
     }
 
     for (const beam of this.#beams) {
@@ -200,23 +200,20 @@ export class Gunfire {
         continue;
       }
 
-      const dx = tracer.pos.x - tracer.origin.x;
-      const dy = tracer.pos.y - tracer.origin.y;
-      const span = Math.hypot(dx, dy);
+      // The tail and slug follow the way the bullet really flew, turning where it glanced off a
+      // wall rather than pointing back at the gun.
+      const tail = tailOf(tracer.path, tracer.pos, TAIL);
+      const length = pathLength(tail);
 
-      if (span === 0) {
+      if (length === 0) {
         continue;
       }
 
-      const ux = dx / span;
-      const uy = dy / span;
-      const slug = Math.min(SLUG, span);
-      const back = { x: tracer.pos.x - ux * slug, y: tracer.pos.y - uy * slug };
-      const core = { x: tracer.pos.x - ux * slug * 0.55, y: tracer.pos.y - uy * slug * 0.55 };
+      const slug = Math.min(SLUG, length);
 
-      this.#tail(context, tracer.pos.x, tracer.pos.y, ux, uy, Math.min(TAIL, span), 1);
-      this.#line(context, back, tracer.pos, tracer.streak, 1, 3.6);
-      this.#line(context, core, tracer.pos, CORE, 0.85, 1.4);
+      this.#tail(context, tail, length, 1);
+      this.#lines(context, slicePath(tail, 0, slug), tracer.streak, 1, 3.6);
+      this.#lines(context, slicePath(tail, 0, slug * 0.55), CORE, 0.85, 1.4);
     }
 
     const glow = fxTextures().glow;
@@ -238,22 +235,40 @@ export class Gunfire {
   }
 
   /**
-   * Draws the faint trail behind a bullet: pieces fading out the farther back they are.
+   * Draws the faint trail behind a bullet: pieces fading out the farther back they are, each
+   * turning with the bullet's path.
    *
    * @param context The graphics context
-   * @param x Where the bullet is, across
-   * @param y Where the bullet is, down
-   * @param dx The way it flies, across
-   * @param dy The way it flies, down
+   * @param points The trail's points, from the bullet back
    * @param length How long the trail is
    * @param strength How strong it is, fading to 0 after the bullet stops
    */
-  #tail(context: ExcaliburGraphicsContext, x: number, y: number, dx: number, dy: number, length: number, strength: number): void {
+  #tail(context: ExcaliburGraphicsContext, points: readonly TVec[], length: number, strength: number): void {
     for (let piece = 0; piece < TAIL_PIECES; piece++) {
       const near = (length * piece) / TAIL_PIECES;
       const far = (length * (piece + 1)) / TAIL_PIECES;
 
-      this.#line(context, { x: x - dx * near, y: y - dy * near }, { x: x - dx * far, y: y - dy * far }, SMOKE, 0.55 * strength * (1 - piece / TAIL_PIECES), 2.6 - piece * 0.3);
+      this.#lines(context, slicePath(points, near, far), SMOKE, 0.55 * strength * (1 - piece / TAIL_PIECES), 2.6 - piece * 0.3);
+    }
+  }
+
+  /**
+   * Draws a faded line through points.
+   *
+   * @param context The graphics context
+   * @param points The points, in order
+   * @param color Its color
+   * @param alpha Its opacity
+   * @param thickness Its width
+   */
+  #lines(context: ExcaliburGraphicsContext, points: readonly TVec[], color: Color, alpha: number, thickness: number): void {
+    for (let index = 1; index < points.length; index++) {
+      const from = points[index - 1];
+      const to = points[index];
+
+      if (from && to) {
+        this.#line(context, from, to, color, alpha, thickness);
+      }
     }
   }
 
