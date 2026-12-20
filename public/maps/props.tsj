@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 385,
+  "tilecount": 393,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -14268,6 +14268,290 @@
           "name": "shadowof",
           "type": "string",
           "value": "rack-railGun"
+        }
+      ]
+    },
+    {
+      "id": 456,
+      "image": "art/props/perk-bloodthirst.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-bloodthirst"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 457,
+      "image": "art/props/perk-afterburner.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-afterburner"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 458,
+      "image": "art/props/perk-kickback.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-kickback"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 459,
+      "image": "art/props/perk-secondWind.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-secondWind"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 460,
+      "image": "art/props/perk-bloodthirst-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-bloodthirst"
+        }
+      ]
+    },
+    {
+      "id": 461,
+      "image": "art/props/perk-afterburner-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-afterburner"
+        }
+      ]
+    },
+    {
+      "id": 462,
+      "image": "art/props/perk-kickback-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-kickback"
+        }
+      ]
+    },
+    {
+      "id": 463,
+      "image": "art/props/perk-secondWind-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-secondWind"
         }
       ]
     }

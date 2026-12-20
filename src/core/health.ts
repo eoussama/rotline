@@ -59,6 +59,44 @@ export function tick(health: THealth, seconds: number): THealth {
 }
 
 /**
+ * Heals, up to the most health. Healing doesn't stop the regeneration delay, and the dead stay dead.
+ *
+ * @param health The health
+ * @param amount The health regained
+ * @returns The healed health
+ */
+export function heal(health: THealth, amount: number): THealth {
+  if (amount <= 0 || isDead(health)) {
+    return health;
+  }
+
+  return { ...health, current: Math.min(health.max, health.current + amount) };
+}
+
+/**
+ * Checks whether a hit would take all that's left.
+ *
+ * @param health The health
+ * @param amount The damage
+ * @returns Whether it kills
+ */
+export function isFatal(health: THealth, amount: number): boolean {
+  return !isDead(health) && amount > 0 && health.current - amount <= 0;
+}
+
+/**
+ * Picks the player back up after a killing blow they were spared: a share of their most health,
+ * with the regeneration delay started afresh.
+ *
+ * @param health The health
+ * @param share The share of the most health left
+ * @returns The health
+ */
+export function spare(health: THealth, share: number): THealth {
+  return { ...health, current: Math.max(health.max * share, 1), sinceDamage: 0 };
+}
+
+/**
  * Checks whether health has run out.
  *
  * @param health The health

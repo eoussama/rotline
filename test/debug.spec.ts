@@ -7,16 +7,20 @@ import { SETTINGS } from "../src/settings";
 
 describe("readDebugSwitches", () => {
   it("plays rounds without switches", () => {
-    expect(readDebugSwitches("")).toEqual({ zombies: null, invincible: false, rich: false, round: 1, seed: null, gun: null });
+    expect(readDebugSwitches("")).toEqual({ zombies: null, invincible: false, rich: false, round: 1, seed: null, gun: null, perks: [] });
   });
 
   it("reads the endless zombie count, invincibility and riches", () => {
-    expect(readDebugSwitches("?zombies=200&invincible&rich&round=10&seed=rot")).toEqual({ zombies: 200, invincible: true, rich: true, round: 10, seed: "rot", gun: null });
+    expect(readDebugSwitches("?zombies=200&invincible&rich&round=10&seed=rot")).toEqual({ zombies: 200, invincible: true, rich: true, round: 10, seed: "rot", gun: null, perks: [] });
   });
 
   it("starts with a gun by its id, and ignores one that isn't a gun", () => {
     expect(readDebugSwitches("?gun=railGun").gun).toBe("railGun");
     expect(readDebugSwitches("?gun=bazooka").gun).toBeNull();
+  });
+
+  it("starts with perks by their ids, leaving out any that aren't perks", () => {
+    expect(readDebugSwitches("?perks=kickback,flying,secondWind").perks).toEqual(["kickback", "secondWind"]);
   });
 
   it("keeps the zombie count within limits and ignores nonsense", () => {

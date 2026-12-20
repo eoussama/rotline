@@ -940,7 +940,7 @@ export function ammoPiece(): TPieceBuilder {
 /**
  * The emblems perk machines show on their screens.
  */
-export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst";
+export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise";
 
 /**
  * Paints a perk machine's screen: dark glass with a soft wash of the perk's color, scan lines,
@@ -1027,6 +1027,65 @@ function perkScreen(color: string, emblem: TPerkEmblem): CanvasTexture {
         context.fill();
         break;
       }
+
+      case "drop":
+        // A drop of blood: a point on top, round at the bottom.
+        context.beginPath();
+        context.moveTo(64, 16);
+        context.bezierCurveTo(78, 44, 100, 62, 100, 82);
+        context.arc(64, 82, 36, 0, Math.PI);
+        context.bezierCurveTo(28, 62, 50, 44, 64, 16);
+        context.fill();
+        break;
+
+      case "flame":
+        // A flame with a dark tongue at its heart.
+        context.beginPath();
+        context.moveTo(64, 14);
+        context.bezierCurveTo(80, 40, 104, 56, 96, 86);
+        context.bezierCurveTo(90, 106, 74, 112, 64, 112);
+        context.bezierCurveTo(54, 112, 38, 106, 32, 86);
+        context.bezierCurveTo(26, 64, 44, 56, 46, 40);
+        context.bezierCurveTo(54, 52, 56, 60, 58, 66);
+        context.bezierCurveTo(62, 48, 58, 30, 64, 14);
+        context.fill();
+        context.fillStyle = glass;
+        context.beginPath();
+        context.moveTo(64, 62);
+        context.bezierCurveTo(74, 76, 80, 86, 76, 96);
+        context.bezierCurveTo(72, 104, 56, 104, 52, 96);
+        context.bezierCurveTo(48, 86, 58, 78, 64, 62);
+        context.fill();
+        break;
+
+      case "rings":
+        // A shockwave: a core and two rings racing out, the outer one fading.
+        context.lineWidth = 9;
+        context.beginPath();
+        context.arc(64, 64, 12, 0, Math.PI * 2);
+        context.fill();
+        context.beginPath();
+        context.arc(64, 64, 30, 0, Math.PI * 2);
+        context.stroke();
+        context.globalAlpha = 0.55;
+        context.beginPath();
+        context.arc(64, 64, 48, 0, Math.PI * 2);
+        context.stroke();
+        context.globalAlpha = 1;
+        break;
+
+      case "rise":
+        // Back on your feet: an arrow rising off the ground.
+        context.lineWidth = 14;
+        context.beginPath();
+        context.moveTo(34, 62);
+        context.lineTo(64, 32);
+        context.lineTo(94, 62);
+        context.moveTo(64, 36);
+        context.lineTo(64, 86);
+        context.stroke();
+        context.fillRect(30, 96, 68, 12);
+        break;
     }
 
     // Scan lines over everything.

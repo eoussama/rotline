@@ -1,6 +1,8 @@
 import type { TNullable } from "@eoussama/core";
+import type { TPerkId } from "./content/perks";
 import type { TGunId } from "./content/weapons";
 
+import { PERKS } from "./content/perks";
 import { GUNS } from "./content/weapons";
 import { SETTINGS } from "./settings";
 
@@ -8,7 +10,8 @@ import { SETTINGS } from "./settings";
 
 /**
  * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`,
- * the town's seed, such as `?seed=rot`, and a gun to start with, such as `?gun=launcher`.
+ * the town's seed, such as `?seed=rot`, a gun to start with, such as `?gun=launcher`, and perks to
+ * start with, such as `?perks=kickback,secondWind`.
  */
 export interface TDebugSwitches {
   /**
@@ -25,6 +28,8 @@ export interface TDebugSwitches {
   readonly seed: TNullable<string>;
   /** A gun every run starts with in hand, such as `?gun=railGun`, or `null` for the pistol alone */
   readonly gun: TNullable<TGunId>;
+  /** Perks every run starts with, such as `?perks=kickback,secondWind` */
+  readonly perks: readonly TPerkId[];
 }
 
 /**
@@ -44,6 +49,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     round: Math.max(1, Number.parseInt(params.get("round") ?? "", 10) || 1),
     seed: params.get("seed")?.trim() || null,
     gun: Object.keys(GUNS).find(id => id === params.get("gun")) as TGunId | undefined ?? null,
+    perks: (Object.keys(PERKS) as TPerkId[]).filter(id => params.get("perks")?.split(",").includes(id)),
   };
 }
 

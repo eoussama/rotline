@@ -15,6 +15,7 @@ import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
 
 import { COMBO_CALLS } from "../content/combos";
+import { PERKS } from "../content/perks";
 import { DISTANT } from "../content/sounds";
 import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, smoothDamp, smoothDampVec } from "../core/feel";
 import { falloff, strides } from "../core/mix";
@@ -30,14 +31,14 @@ import { Mixer } from "./mixer";
 /**
  * The big moments that shake the screen and hold the world still for an instant.
  */
-export type TImpact = "blast" | "slam" | "bigKill" | "bossKill";
+export type TImpact = "blast" | "slam" | "bigKill" | "bossKill" | "pulse";
 
 /**
  * How big each moment's stinger is, in steps up from the lowest: a gun's level, a multi-kill, a new
  * tier and a boss felled, and the fall when the run is lost. Combo calls step up by their place in
  * the list.
  */
-const STING_STEPS = { level: 1, reveal: 2, multiKill: 3, tierUp: 5, boss: 7, fall: -2 } as const;
+const STING_STEPS = { level: 1, reveal: 2, multiKill: 3, secondWind: 4, tierUp: 5, boss: 7, fall: -2 } as const;
 
 /**
  * How many kills in how few seconds make a multi-kill.
@@ -507,6 +508,41 @@ export class Feedback {
     if (zombie.kind === "hound") {
       this.#playAt("houndBite", zombie.pos);
     }
+  }
+
+  /**
+   * A reload blasted the zombies around back: a ring in the perk's color and a punchy pop.
+   *
+   * @param at Where the blast went off
+   * @param radius How far it reached
+   */
+  kickback(at: TVec, radius: number): void {
+    this.#fx.pulse(at, radius, Color.fromHex(PERKS.kickback.color));
+    this.#mixer.play("explosion", 0.35, 1.8);
+    this.impact("pulse");
+  }
+
+  /**
+   * A killing blow was spared: a bright ring that throws the zombies back, a sting, and the call.
+   *
+   * @param at Where the player stands
+   * @param radius How far the blast reached
+   */
+  spared(at: TVec, radius: number): void {
+    this.#fx.pulse(at, radius, Color.fromHex(PERKS.secondWind.color));
+    this.#mixer.sting(STING_STEPS.secondWind);
+    this.#mixer.play("explosion", 0.5, 1.4);
+    this.#announce("Second wind");
+    this.impact("bigKill");
+  }
+
+  /**
+   * A dash went by in flames: fire licks off the ground behind it.
+   *
+   * @param at Where the player is
+   */
+  scorch(at: TVec): void {
+    this.#fx.fireTrail(at);
   }
 
   /**

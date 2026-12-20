@@ -306,9 +306,9 @@ export const SETTINGS = {
     /** Trauma the player's wounds add per point of damage */
     hurtTrauma: 0.035,
     /** Trauma explosions and big moments add */
-    trauma: { blast: 0.8, slam: 0.85, bigKill: 0.55, bossKill: 1 },
+    trauma: { blast: 0.8, slam: 0.85, bigKill: 0.55, bossKill: 1, pulse: 0.3 },
     /** Seconds of hit-stop for big moments */
-    hold: { blast: 0.05, slam: 0, bigKill: 0.06, bossKill: 0.35 },
+    hold: { blast: 0.05, slam: 0, bigKill: 0.06, bossKill: 0.35, pulse: 0 },
     /** How fast the world runs during a hit-stop */
     holdSlow: 0.05,
     /** What a pistol hit shows as in damage numbers */

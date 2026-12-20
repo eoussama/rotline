@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { afterHit, createHealth, damage, isDead, tick } from "../src/core/health";
+import { afterHit, createHealth, damage, heal, isDead, isFatal, spare, tick } from "../src/core/health";
 
 
 
@@ -56,5 +56,36 @@ describe("afterHit", () => {
     }
 
     expect(hitPoints).toBe(0);
+  });
+});
+
+describe("heal", () => {
+  it("heals up to the most health, without restarting regeneration", () => {
+    const hurt = damage(createHealth(100, 3, 25), 30);
+
+    expect(heal(hurt, 10)).toMatchObject({ current: 80, sinceDamage: 0 });
+    expect(heal(hurt, 500).current).toBe(100);
+  });
+
+  it("leaves the dead dead", () => {
+    const dead = damage(createHealth(100, 3, 25), 100);
+
+    expect(heal(dead, 50).current).toBe(0);
+  });
+});
+
+describe("second wind", () => {
+  it("knows a killing blow from one that isn't", () => {
+    const health = damage(createHealth(100, 3, 25), 80);
+
+    expect(isFatal(health, 20)).toBe(true);
+    expect(isFatal(health, 19)).toBe(false);
+    expect(isFatal(damage(health, 20), 5)).toBe(false);
+  });
+
+  it("picks the player back up at a share of their most health", () => {
+    const health = damage(createHealth(150, 3, 25), 149);
+
+    expect(spare(health, 0.35)).toMatchObject({ current: 52.5, sinceDamage: 0 });
   });
 });

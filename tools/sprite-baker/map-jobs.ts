@@ -194,6 +194,10 @@ const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
   fleetFoot: "chevrons",
   packMule: "pack",
   heavyHitter: "burst",
+  bloodthirst: "drop",
+  afterburner: "flame",
+  kickback: "rings",
+  secondWind: "rise",
 };
 
 /**

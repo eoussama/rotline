@@ -6,10 +6,11 @@ import type { THealth } from "../../core/health";
 import type { TPush } from "../../core/knockback";
 import type { TBox, TVec } from "../../core/vec";
 
+import { PERK_EFFECTS } from "../../content/perks";
 import { resolveCircle } from "../../core/collision";
 import { dashLeft, dashReadiness, READY, startDash, stepDash, untouchable } from "../../core/dash";
 import { tileCenter } from "../../core/grid";
-import { createHealth, damage, isDead, tick } from "../../core/health";
+import { createHealth, damage, heal, isDead, isFatal, spare, tick } from "../../core/health";
 import { addPush, stepPush } from "../../core/knockback";
 import { add, scale } from "../../core/vec";
 import { DEBUG } from "../../debug";
@@ -24,12 +25,22 @@ import { Character } from "./character";
 const HURT_FLASH = 0.15;
 
 /**
+ * What the game hears from the player.
+ */
+export interface TPlayerListeners {
+  /** The player was hurt, by this much, for sound and screen shake */
+  readonly hurt: (amount: number) => void;
+  /** A killing blow was spared by a second wind */
+  readonly spared: () => void;
+}
+
+/**
  * The character the player controls. Its logic is driven by the game scene through
  * {@link step}, not by the engine's physics.
  */
 export class Player extends Character {
   readonly #skin: SurvivorSkin;
-  readonly #onHurt: (amount: number) => void;
+  readonly #on: TPlayerListeners;
   #health: THealth = createHealth(SETTINGS.player.health, SETTINGS.player.regenDelay, SETTINGS.player.regenRate);
   #flash = 0;
   /** The dash under way, and its cooldown */
@@ -46,17 +57,21 @@ export class Player extends Character {
   burden = 1;
   /** Whether something is held overhead, which slows the player and raises their arms */
   #carrying = false;
+  /** Whether the next killing blow is spared, once, such as with a perk */
+  secondWind = false;
+  /** Seconds left that nothing can touch the player, after a second wind */
+  #guard = 0;
 
   /**
    * Creates the player.
    *
    * @param skin How the player is drawn; the player keeps its gear on it
-   * @param onHurt Called with the damage whenever the player is hurt, for sound and screen shake
+   * @param on What the game hears from the player
    */
-  constructor(skin: SurvivorSkin, onHurt: (amount: number) => void) {
+  constructor(skin: SurvivorSkin, on: TPlayerListeners) {
     super(skin);
     this.#skin = skin;
-    this.#onHurt = onHurt;
+    this.#on = on;
   }
 
   /**
@@ -182,6 +197,8 @@ export class Player extends Character {
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;
+    this.secondWind = false;
+    this.#guard = 0;
     this.#push.x = 0;
     this.#push.y = 0;
     this.#dash = READY;
@@ -226,6 +243,7 @@ export class Player extends Character {
 
     this.#health = tick(this.#health, seconds);
     this.#flash = Math.max(0, this.#flash - seconds);
+    this.#guard = Math.max(0, this.#guard - seconds);
     this.#swing = Math.max(0, this.#swing - seconds);
     this.#showGear();
     // Half there while nothing can touch them, so the dodge reads.
@@ -247,12 +265,12 @@ export class Player extends Character {
   }
 
   /**
-   * Whether the dash has the player out of harm's way.
+   * Whether the player is out of harm's way: early in a dash, or just after a second wind.
    *
    * @returns Whether nothing can hurt them
    */
   get untouchable(): boolean {
-    return untouchable(this.#dash, SETTINGS.dash);
+    return this.#guard > 0 || untouchable(this.#dash, SETTINGS.dash);
   }
 
   /**
@@ -297,6 +315,19 @@ export class Player extends Character {
       return;
     }
 
+    // A second wind spares a killing blow once, leaving the player up and untouchable a moment.
+    if (this.secondWind && isFatal(this.#health, amount)) {
+      const { keep, guard } = PERK_EFFECTS.secondWind;
+
+      this.secondWind = false;
+      this.#health = spare(this.#health, keep);
+      this.#guard = guard;
+      this.#flash = HURT_FLASH;
+      this.#on.spared();
+
+      return;
+    }
+
     this.#health = damage(this.#health, amount);
     this.#flash = HURT_FLASH;
 
@@ -304,6 +335,15 @@ export class Player extends Character {
       this.#reel = SETTINGS.player.reelSeconds;
     }
 
-    this.#onHurt(amount);
+    this.#on.hurt(amount);
+  }
+
+  /**
+   * Heals the player, such as for a kill with a perk.
+   *
+   * @param amount The health regained
+   */
+  heal(amount: number): void {
+    this.#health = heal(this.#health, amount);
   }
 }

@@ -3,7 +3,7 @@ import type { Engine, Vector } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TPerkId } from "../content/perks";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TBlast, TMeleeId, TUpgradeId } from "../content/weapons";
+import type { TBlast, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
@@ -316,7 +316,7 @@ export class GameScene extends Scene {
 
     // Feedback rolls its own dice, so sounds and blood don't shift the run's rolls.
     this.#feedback = new Feedback(engine, this, Math.random, preferences, () => this.#bullets.flying);
-    this.#player = new Player(createSurvivorSkin(), amount => this.#feedback.hurt(amount));
+    this.#player = new Player(createSurvivorSkin(), { hurt: amount => this.#feedback.hurt(amount), spared: () => this.#onSpared() });
     this.add(this.#player);
 
     this.#horde = new Horde(this, this.#level, {
@@ -350,7 +350,7 @@ export class GameScene extends Scene {
         this.#crosshair.shot();
       },
       dry: () => this.#feedback.sound("dryFire"),
-      reload: gun => this.#feedback.reload(gun),
+      reload: gun => this.#onReload(gun),
       reloadEnd: () => this.#feedback.reloadEnd(),
       swing: (melee, origin, angle, caught) => {
         this.#feedback.swing(melee, origin, angle);
@@ -601,6 +601,10 @@ export class GameScene extends Scene {
     this.#player.burden = this.#arsenal.burden;
     this.#player.step(this.#level.grid("player"), input.move, input.aim, seconds, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
 
+    if (this.#owns("afterburner") && this.#player.dashing.left > 0) {
+      this.#scorch();
+    }
+
     if (!this.#player.dead) {
       this.#feedback.walk(before, this.#player.pos);
     }
@@ -819,7 +823,68 @@ export class GameScene extends Scene {
       case "heavyHitter":
         this.#arsenal.knockbackBoost = PERK_EFFECTS.knockback;
         break;
+
+      case "secondWind":
+        this.#player.secondWind = true;
+        break;
+
+      // The rest work as they happen: on kills, dashes and reloads.
+      case "bloodthirst":
+
+      case "afterburner":
+
+      case "kickback":
+        break;
     }
+  }
+
+  /**
+   * Checks whether a perk was bought this run.
+   *
+   * @param perk The perk
+   * @returns Whether the player has it
+   */
+  #owns(perk: TPerkId): boolean {
+    return this.#world.perks.owned.has(perk);
+  }
+
+  /**
+   * A reload began: its sound, and with Kickback, a blast that throws the zombies around back.
+   *
+   * @param gun The gun reloading
+   */
+  #onReload(gun: TGunId): void {
+    this.#feedback.reload(gun);
+
+    if (this.#owns("kickback")) {
+      const { radius, damage, push } = PERK_EFFECTS.kickback;
+
+      this.#shockwave(this.#player.pos, radius, damage, push);
+      this.#feedback.kickback(this.#player.pos, radius);
+    }
+  }
+
+  /**
+   * A second wind spared a killing blow: it throws the zombies around back, to give room to run.
+   */
+  #onSpared(): void {
+    const { radius, damage, push } = PERK_EFFECTS.secondWind;
+
+    this.#shockwave(this.#player.pos, radius, damage, push);
+    this.#feedback.spared(this.#player.pos, radius);
+  }
+
+  /**
+   * With Afterburner, a dash sets alight every zombie it passes, and leaves fire behind.
+   */
+  #scorch(): void {
+    const { radius, burn } = PERK_EFFECTS.afterburner;
+
+    for (const zombie of this.#horde.bodiesWithin(this.#player.bodyCenter, radius)) {
+      this.#horde.ignite(zombie, burn);
+    }
+
+    this.#feedback.scorch(this.#player.pos);
   }
 
   /**
@@ -939,24 +1004,41 @@ export class GameScene extends Scene {
     this.#feedback.explode("barrel", center, radius);
     this.#blastAround(center, radius, playerDamage);
 
-    for (const zombie of this.#horde.bodiesWithin(center, radius)) {
-      const away = sub(zombie.pos, center);
-      const reach = distance(zombie.pos, center);
-
-      this.#horde.hit(zombie, blastDamage(reach, radius, damage), length(away) > 0 ? normalize(away) : null, blastDamage(reach, radius, SETTINGS.knockback.blast));
-    }
-
+    this.#shockwave(center, radius, damage, SETTINGS.knockback.blast);
     // Explosives in reach go up with it.
     this.#setOffBarrels(center, radius);
     this.#explosives.setOff(center, radius);
   }
 
   /**
-   * Arms the player for a fresh run: the testing switch can put a gun in their hand from the start.
+   * Hits every zombie in reach of a blast, harder and farther back the nearer it stands.
+   *
+   * @param center Where it went off
+   * @param radius How far it reaches
+   * @param damage Its damage at its middle, in pistol hits
+   * @param push How hard it shoves at its middle
+   */
+  #shockwave(center: TVec, radius: number, damage: number, push: number): void {
+    for (const zombie of this.#horde.bodiesWithin(center, radius)) {
+      const away = sub(zombie.pos, center);
+      const reach = distance(zombie.pos, center);
+
+      this.#horde.hit(zombie, blastDamage(reach, radius, damage), length(away) > 0 ? normalize(away) : null, blastDamage(reach, radius, push));
+    }
+  }
+
+  /**
+   * Arms the player for a fresh run: the testing switches can put a gun in their hand and perks on
+   * them from the start.
    */
   #arm(): void {
     if (DEBUG.gun) {
       this.#arsenal.loadout = takeGun(this.#arsenal.loadout, DEBUG.gun);
+    }
+
+    for (const perk of DEBUG.perks) {
+      this.#world.perks.buy(perk);
+      this.#applyPerk(perk);
     }
   }
 
@@ -1153,8 +1235,9 @@ export class GameScene extends Scene {
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
       this.#feedback.sound("roundStart");
-      // Every round opens a fresh allowance of power-ups.
+      // Every round opens a fresh allowance of power-ups, and a fresh second wind.
       this.#powerUps.newRound();
+      this.#player.secondWind ||= this.#owns("secondWind");
 
       // A boss round opens with the boss itself, ahead of its smaller wave.
       if (plan.special === "boss") {
@@ -1229,6 +1312,10 @@ export class GameScene extends Scene {
 
     this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * this.#pointsFactor);
     this.#feedback.combo(combo, this.#run.score.combo);
+
+    if (this.#owns("bloodthirst")) {
+      this.#player.heal(PERK_EFFECTS.lifesteal);
+    }
   }
 
   /**
@@ -1565,9 +1652,8 @@ export class GameScene extends Scene {
     this.#feedback.reset();
     this.#powerUps.reset();
     this.#arsenal.reset();
-    this.#arm();
-
     this.#player.reset(grid, playerSpawn);
+    this.#arm();
     this.#rig.track(this.#player.pos, ZERO);
     this.#rig.snap();
     this.#run = createRun();

@@ -247,8 +247,9 @@ describe("a seed's landmarks", () => {
   it.each(SEEDS)("puts every outer perk machine and box spot within two rings, for seed %s", (text) => {
     const level = grow(text, crossingsWithin(2));
 
-    // Every perk at least once; finds farther out may bring another machine into the lots grown.
-    expect(new Set(level.perks.map(({ perk }) => perk))).toEqual(new Set(["fleetFoot", "heavyHitter", "packMule", "quickHands", "toughSkin"]));
+    // The start's and the rings' perks at least once; finds farther out may bring other machines
+    // into the lots grown.
+    expect([...new Set(level.perks.map(({ perk }) => perk))]).toEqual(expect.arrayContaining(["fleetFoot", "heavyHitter", "packMule", "quickHands", "toughSkin"]));
     expect(level.boxes.length).toBeGreaterThanOrEqual(3);
   });
 

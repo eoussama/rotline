@@ -436,6 +436,29 @@ export class Fx {
   }
 
   /**
+   * A shockwave: a ring racing out to its reach, light, and sparks.
+   *
+   * @param at Where it starts
+   * @param radius How far it reaches
+   * @param color Its color
+   */
+  pulse(at: TVec, radius: number, color: Color): void {
+    this.#blasts.ring(at, radius, color, 0.35);
+    this.#blasts.light(at, radius * 1.2, color, 0.3);
+    this.#particles.burst("sparks", at, 14);
+  }
+
+  /**
+   * Fire left behind on the ground, such as by a burning dash.
+   *
+   * @param at Where
+   */
+  fireTrail(at: TVec): void {
+    this.#particles.burst("fire", at, 2);
+    this.#particles.burst("embers", at, 1);
+  }
+
+  /**
    * A burning zombie flares up: flames and embers lick off its body.
    *
    * @param zombie The zombie
