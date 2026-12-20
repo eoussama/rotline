@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { CameraStrategy, Color, Engine, Scene } from "excalibur";
+import type { CameraStrategy, Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TSoundId } from "../content/sounds";
 import type { TGunId, TMeleeId } from "../content/weapons";
@@ -11,7 +11,7 @@ import type { TExplosion } from "../fx/fx";
 import type { TTracer } from "../fx/gunfire";
 
 import { isDefined } from "@eoussama/core";
-import { vec } from "excalibur";
+import { Color, vec } from "excalibur";
 
 import { COMBO_CALLS } from "../content/combos";
 import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, smoothDamp, smoothDampVec } from "../core/feel";
@@ -394,6 +394,26 @@ export class Feedback {
     if (isDefined(call)) {
       this.#announce(call.name);
     }
+  }
+
+  /**
+   * A prop broke apart.
+   *
+   * @param position Its middle
+   * @param chips The color of its bits, as CSS
+   */
+  shatter(position: TVec, chips: string): void {
+    this.#playAt("boardTear", position);
+    this.#fx.shatter(position, Color.fromHex(chips));
+  }
+
+  /**
+   * A prop was struck, and held.
+   *
+   * @param position Its middle
+   */
+  knock(position: TVec): void {
+    this.#playAt("board", position);
   }
 
   /**

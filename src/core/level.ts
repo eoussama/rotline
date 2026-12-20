@@ -611,14 +611,3 @@ export function explodeBarrel(state: TLevelState, barrel: number): TLevelState {
 
   return { ...state, barrels };
 }
-
-/**
- * Stands every barrel up again, such as at the start of a round.
- *
- * @param level The level
- * @param state The level state
- * @returns The new state
- */
-export function restoreBarrels(level: TLevel, state: TLevelState): TLevelState {
-  return { ...state, barrels: new Set(level.barrels.keys()) };
-}

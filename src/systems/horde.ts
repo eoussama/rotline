@@ -7,6 +7,7 @@ import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TPowerTarget } from "../core/powers";
 import type { TBox, TVec } from "../core/vec";
+import type { Carrying } from "./carrying";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
@@ -27,7 +28,7 @@ import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
 import { traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
-import { add, distance, inBox, length, normalize, scale, sub } from "../core/vec";
+import { add, boxMiddle, distance, dot, inBox, length, normalize, scale, sub } from "../core/vec";
 import { shaderMaterial } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -65,6 +66,11 @@ const SIGHT_STEP = 8;
  * How close a zombie's body must come to a window, past touching it, to tear at its boards.
  */
 const TEAR_REACH = 4;
+
+/**
+ * The props the player set down, which zombies break through when they're held up against them.
+ */
+export type TBreakables = Pick<Carrying, "blocking" | "hit">;
 
 /**
  * How far past a charging zombie's body a barrel's base middle can be and still be run into: about
@@ -462,8 +468,9 @@ export class Horde {
    * @param player The player everything chases
    * @param seconds The frame time
    * @param view What the camera shows, in world units
+   * @param breakables The props zombies break through when they're in the way
    */
-  update(player: Player, seconds: number, view: TBox): void {
+  update(player: Player, seconds: number, view: TBox, breakables: TBreakables): void {
     const path = this.#level.grid("path");
     const playerTile = tileAt(path, player.pos);
     const hidden = this.#hiddenSpawns(view);
@@ -489,7 +496,7 @@ export class Horde {
         continue;
       }
 
-      this.#move(zombie, player.pos, this.#field, seconds);
+      this.#move(zombie, player.pos, this.#field, seconds, breakables);
       this.#attack(zombie, player, seconds);
     }
   }
@@ -667,14 +674,16 @@ export class Horde {
 
   /**
    * Walks a zombie toward the player, pushed apart from its neighbors and out of walls. A zombie
-   * whose path leads into a boarded window stops there and tears the boards off one by one.
+   * whose path leads into a boarded window stops there and tears the boards off one by one, and
+   * one held up against a prop strikes it until it breaks.
    *
    * @param zombie The zombie
    * @param target The player's position
    * @param field The flow field toward the player
    * @param seconds The frame time
+   * @param breakables The props it can break through
    */
-  #move(zombie: Zombie, target: TVec, field: TFlowField, seconds: number): void {
+  #move(zombie: Zombie, target: TVec, field: TFlowField, seconds: number, breakables: TBreakables): void {
     const position = zombie.pos;
     const path = this.#level.grid("path");
     const tile = tileAt(path, position);
@@ -684,11 +693,11 @@ export class Horde {
 
     // A zombie walks right up to a boarded window before it tears at the boards, swinging.
     if (window && inWindow(this.#level.data.grid, window, position, radius + TEAR_REACH)) {
-      zombie.tearing += seconds;
+      zombie.striking += seconds;
       zombie.strike(route);
 
-      if (zombie.tearing >= SETTINGS.windows.tearSeconds) {
-        zombie.tearing = 0;
+      if (zombie.striking >= SETTINGS.windows.tearSeconds) {
+        zombie.striking = 0;
         this.#level.changeBoards(window, -1);
         this.#on.tear(window, zombie);
       }
@@ -696,11 +705,15 @@ export class Horde {
       return;
     }
 
-    zombie.tearing = 0;
-
     const heading = flowDistance(path, field, tile) <= DIRECT_CHASE_TILES
       ? normalize({ x: target.x - position.x, y: target.y - position.y })
       : route;
+
+    if (this.#smash(zombie, heading, breakables, seconds)) {
+      return;
+    }
+
+    zombie.striking = 0;
     let pushX = 0;
     let pushY = 0;
 
@@ -741,6 +754,8 @@ export class Horde {
     const walked = strides(zombie.stride, distance(position, next), SETTINGS.audio.zombieStride);
 
     zombie.stride = walked.carry;
+    // Held up is getting nowhere the way it heads, however much the crowd jostles it aside.
+    zombie.stalled = dot(sub(next, position), heading) < step * SETTINGS.zombie.smash.stallShare ? zombie.stalled + seconds : 0;
 
     if (walked.steps > 0) {
       this.#on.step(zombie);
@@ -748,6 +763,44 @@ export class Horde {
 
     zombie.pos.setTo(next.x, next.y);
     zombie.walk(heading);
+  }
+
+  /**
+   * Has a zombie held up a while against a prop the player set down ahead strike it, a blow at a
+   * time for its kind's damage, until it breaks. Held up by anything else, it walks on.
+   *
+   * @param zombie The zombie
+   * @param heading The way it heads, a unit vector
+   * @param breakables The props it can break through
+   * @param seconds The frame time
+   * @returns Whether it's striking a prop
+   */
+  #smash(zombie: Zombie, heading: TVec, breakables: TBreakables, seconds: number): boolean {
+    const { stallSeconds, reach, blowSeconds } = SETTINGS.zombie.smash;
+
+    if (zombie.stalled < stallSeconds) {
+      return false;
+    }
+
+    const { radius, damage } = ZOMBIES[zombie.kind];
+    const prop = breakables.blocking(zombie.pos, heading, radius + reach);
+
+    // Held up by the crowd or a wall: it checks again only once it's been stuck a while longer.
+    if (!prop) {
+      zombie.stalled = 0;
+
+      return false;
+    }
+
+    zombie.striking += seconds;
+    zombie.strike(normalize(sub(boxMiddle(prop.base), zombie.pos)));
+
+    if (zombie.striking >= blowSeconds) {
+      zombie.striking = 0;
+      breakables.hit(prop, damage);
+    }
+
+    return true;
   }
 
   /**

@@ -407,6 +407,17 @@ export class Fx {
   }
 
   /**
+   * A prop broke apart: chunks of it fly off in a puff of dust.
+   *
+   * @param position Its middle
+   * @param tint The color of its bits
+   */
+  shatter(position: TVec, tint: Color): void {
+    this.#particles.burst("dust", position, 10);
+    this.#scatter(position, 7, tint, 0.55);
+  }
+
+  /**
    * A gun levels up in the player's hands: a ring of its tier's color and a spray of sparks.
    *
    * @param position The player's middle

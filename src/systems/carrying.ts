@@ -10,14 +10,17 @@ import type { Horde } from "./horde";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
-import { vec } from "excalibur";
+import { Sprite, vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
+import { WEAR_STAGES, wornSprite } from "../art/wear";
 import { BoxIndex } from "../core/box-index";
-import { setDownSpots } from "../core/carry";
+import { blockingAhead, setDownSpots, wearOf, wearStage } from "../core/carry";
 import { launch, stepDebris } from "../core/debris";
-import { isSolid } from "../core/grid";
-import { boxAround, boxesOverlap, boxMiddle, circleTouchesBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
+import { isSolid, tileAt, tileCenter, tilesBox } from "../core/grid";
+import { blastDamage } from "../core/hazards";
+import { inSwing } from "../core/melee";
+import { boxAround, boxesOverlap, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
@@ -44,12 +47,32 @@ const WALL_BOUNCE = 0.25;
 const REACH_BUCKET = 128;
 
 /**
- * A kind of thing that can be carried: what the prompt calls it, and how hard it hits when thrown.
+ * How far inside a box's right and bottom edges to look for the tiles under it, so a box that ends
+ * right on a tile's edge doesn't count the tile past it.
+ */
+const EDGE = 0.001;
+
+/**
+ * How far around a point to look for things a shot could strike there: their drawn bodies stand
+ * up to a barrel's height above their base.
+ */
+const SHOT_REACH = 40;
+
+/**
+ * How long a struck thing shakes, in seconds, and how far either way at first, in world units.
+ */
+const SHAKE = { seconds: 0.25, distance: 1.5, rate: 70 } as const;
+
+/**
+ * A kind of thing that can be carried: what the prompt calls it, how hard it hits when thrown,
+ * how much it takes to break, and the color of its broken bits.
  */
 interface TCarriedThing {
   readonly name: string;
   readonly damage: number;
   readonly knockback: number;
+  readonly health: number;
+  readonly chips: string;
 }
 
 /**
@@ -66,8 +89,16 @@ interface TCarryable {
   /** Where its base lies now, and its body as drawn, in world units */
   base: TBox;
   top: TBox;
-  /** Where the map first stood it, for a fresh run */
-  readonly home: { readonly base: TBox; readonly top: TBox };
+  /** The ground it blocks: its base, or once the player sets it down, the whole tile under it */
+  blocks: TBox;
+  /** Whether the player set it down, as part of a wall zombies have to break through */
+  placed: boolean;
+  /** How much it has left before it breaks */
+  health: number;
+  /** Its sprite whole, which its battered looks are painted from, if it's drawn with one */
+  readonly look: TNullable<Sprite>;
+  /** How battered it looks now, 0 for whole */
+  stage: number;
   /** How far its actor and its shadow sit from the middle of its base */
   readonly bodyOffset: TVec;
   readonly shadowOffset: TNullable<TVec>;
@@ -79,8 +110,14 @@ interface TCarryable {
 export interface TCarryListeners {
   /** A thrown explosive barrel blew up */
   readonly blast: (center: TVec) => void;
+  /** A standing explosive barrel was broken, and blows up where it stands */
+  readonly detonate: (barrel: number) => void;
   /** A thrown or set-down thing came to rest on the ground */
   readonly land: (at: TVec) => void;
+  /** A thing was struck, and held */
+  readonly struck: (at: TVec) => void;
+  /** A thing broke apart, its bits that color */
+  readonly broke: (at: TVec, chips: string) => void;
 }
 
 /**
@@ -96,7 +133,8 @@ export interface TCarryInReach {
 /**
  * Picking up small props and explosive barrels, carrying them over the head, setting them down
  * in the nearest clear spot, and throwing them: a thrown prop knocks down the first zombie it hits,
- * and an explosive barrel blows up where it hits or lands.
+ * and an explosive barrel blows up where it hits or lands. Each wears down with every throw, blast
+ * and zombie's blow, and breaks for good once it has nothing left.
  */
 export class Carrying {
   readonly #stage: Stage;
@@ -111,7 +149,9 @@ export class Carrying {
   #held: TNullable<TCarryable> = null;
   /** How high the carried thing is held, from the last frame, for where a throw starts */
   #lift = 0;
-  #flying: TNullable<{ readonly item: TCarryable; readonly debris: TDebris; readonly hit: Set<unknown> }> = null;
+  #flying: TNullable<{ readonly item: TCarryable; readonly debris: TDebris; readonly hit: Set<unknown>; readonly wear: number }> = null;
+  /** The things shaking from a blow, and the seconds each has left */
+  readonly #shaking = new Map<TCarryable, number>();
 
   /**
    * Starts with nothing to carry; the town adds what can be as it's built.
@@ -161,7 +201,7 @@ export class Carrying {
     this.#items.push(...added);
 
     for (const item of added) {
-      this.#standing.add(item.base, item);
+      this.#standing.add(item.blocks, item);
     }
 
     return added.map(item => item.body);
@@ -197,22 +237,12 @@ export class Carrying {
       return null;
     }
 
-    if (this.#moved) {
-      this.#moved = false;
-      this.#standing.clear();
-
-      for (const item of this.#items) {
-        this.#standing.add(item.base, item);
-      }
-    }
-
     let best: TNullable<TCarryInReach> = null;
 
-    for (const item of this.#standing.itemsNear(boxAround(feet, range))) {
+    for (const item of this.near(feet, range)) {
       const gap = distance(feet, boxMiddle(item.base));
-      const standing = isDefined(item.barrel) ? this.#level.state.barrels.has(item.barrel) : true;
 
-      if (standing && gap <= range && (!best || gap < best.distance)) {
+      if (gap <= range && (!best || gap < best.distance)) {
         best = { offer: offer("pickUp", `Pick up ${item.thing.name}`), distance: gap, view: item.body, item };
       }
     }
@@ -221,11 +251,135 @@ export class Carrying {
   }
 
   /**
+   * Finds the things standing on the ground around a point: not carried, not flying, and for an
+   * explosive barrel, not blown up.
+   *
+   * @param point The point
+   * @param reach How far around it to look
+   * @returns The things, which may lie a little farther
+   */
+  near(point: TVec, reach: number): TCarryable[] {
+    if (this.#moved) {
+      this.#moved = false;
+      this.#standing.clear();
+
+      for (const item of this.#items) {
+        this.#standing.add(item.blocks, item);
+      }
+    }
+
+    return this.#standing.itemsNear(boxAround(point, reach)).filter(item => item !== this.#held && item !== this.#flying?.item && (!isDefined(item.barrel) || this.#level.state.barrels.has(item.barrel)));
+  }
+
+  /**
+   * Finds the thing the player set down standing in a walker's way, to break through. What lies
+   * about the town is left be: walkers find their way around it.
+   *
+   * @param position The walker's middle
+   * @param heading The way it heads, a unit vector
+   * @param reach How far from its middle a thing can be, to its nearest edge
+   * @returns The thing, or `null`
+   */
+  blocking(position: TVec, heading: TVec, reach: number): TNullable<TCarryable> {
+    return blockingAhead(position, heading, reach, this.near(position, reach).filter(item => item.placed), item => item.blocks);
+  }
+
+  /**
+   * Wears a standing thing down by a blow: it shakes, and once it has nothing left it breaks.
+   *
+   * @param item The thing
+   * @param amount How much the blow takes
+   */
+  hit(item: TCarryable, amount: number): void {
+    // Already broken, such as by another blow the same moment.
+    if (item.health <= 0) {
+      return;
+    }
+
+    const worn = wearOf(item.health, amount);
+
+    item.health = worn.health;
+
+    if (worn.broken) {
+      this.#break(item);
+
+      return;
+    }
+
+    this.#batter(item);
+    this.#shaking.set(item, SHAKE.seconds);
+    this.#on.struck(boxMiddle(item.base));
+  }
+
+  /**
+   * Finds the standing thing a shot strikes at a point, over its drawn body, leaving explosive
+   * barrels to blow up the way they do.
+   *
+   * @param point The point
+   * @param over Things the shot flies over, fired from right beside them
+   * @returns The thing, or `null`
+   */
+  bodyAt(point: TVec, over: ReadonlySet<unknown>): TNullable<TCarryable> {
+    return this.near(point, SHOT_REACH).find(item => !isDefined(item.barrel) && !over.has(item) && inBox(point, item.top)) ?? null;
+  }
+
+  /**
+   * Swings at the things in a melee weapon's reach and arc, explosive barrels aside: each takes the
+   * weapon's damage where the swing touches it.
+   *
+   * @param origin Where the swing comes from
+   * @param aim The way it swings, a unit vector
+   * @param reach How far it reaches
+   * @param arc How wide it sweeps, in radians
+   * @param damage How much each blow takes
+   */
+  swingAt(origin: TVec, aim: TVec, reach: number, arc: number, damage: number): void {
+    for (const item of this.near(origin, reach)) {
+      if (!isDefined(item.barrel) && inSwing(origin, aim, closestInBox(origin, item.base), reach, arc)) {
+        this.hit(item, damage);
+      }
+    }
+  }
+
+  /**
+   * Shows a thing as battered as the health it has left.
+   *
+   * @param item The thing
+   */
+  #batter(item: TCarryable): void {
+    const stage = wearStage(item.health, item.thing.health, WEAR_STAGES);
+
+    if (item.look && stage !== item.stage) {
+      item.stage = stage;
+      item.body.graphics.use(wornSprite(item.look, stage));
+    }
+  }
+
+  /**
+   * Wears down every thing a blast reaches, more the nearer it stands. Explosive barrels are left
+   * to the blast's own chain.
+   *
+   * @param center Where the blast is
+   * @param radius How far it reaches
+   */
+  blast(center: TVec, radius: number): void {
+    for (const item of this.near(center, radius)) {
+      const wear = blastDamage(distance(center, boxMiddle(item.base)), radius, SETTINGS.carry.blastWear);
+
+      if (!isDefined(item.barrel) && wear > 0) {
+        this.hit(item, wear);
+      }
+    }
+  }
+
+  /**
    * Picks a thing up: it leaves the ground and rides over the player's head.
    *
    * @param item The thing
    */
   pickUp(item: TCarryable): void {
+    this.#shaking.delete(item);
+
     if (item.prop) {
       this.#level.liftProp(item.prop.id);
     }
@@ -256,15 +410,18 @@ export class Carrying {
       return false;
     }
 
-    const spot = setDownSpots(feet, facing, SETTINGS.carry.setDown).find(at => this.#clear(item, at, feet, others));
+    // It goes in the middle of a tile and blocks all of it, so things set down in a row close it
+    // off, with no gap between them for a zombie to slip through.
+    const { grid } = this.#level.data;
+    const tile = setDownSpots(feet, facing, SETTINGS.carry.setDown).map(at => tileAt(grid, at)).find(at => this.#clear(tilesBox(grid, [at]), feet, others));
 
-    if (!spot) {
+    if (!tile) {
       return false;
     }
 
     this.#held = null;
     item.body.graphics.opacity = 1;
-    this.#settle(item, spot);
+    this.#settle(item, tileCenter(grid, tile), tilesBox(grid, [tile]));
 
     return true;
   }
@@ -276,9 +433,9 @@ export class Carrying {
    * @param aim The way they aim, a unit vector
    */
   throw(feet: TVec, aim: TVec): void {
-    const { throwSpeed, throwLift } = SETTINGS.carry;
+    const { throwSpeed, throwLift, wear } = SETTINGS.carry;
 
-    this.#launch(feet, Math.atan2(aim.y, aim.x), throwSpeed, throwLift);
+    this.#launch(feet, Math.atan2(aim.y, aim.x), throwSpeed, throwLift, wear);
   }
 
   /**
@@ -287,7 +444,7 @@ export class Carrying {
    * @param feet Where the player stands
    */
   drop(feet: TVec): void {
-    this.#launch(feet, 0, 0, 0);
+    this.#launch(feet, 0, 0, 0, 0);
   }
 
   /**
@@ -309,6 +466,8 @@ export class Carrying {
       show(held, { x: hands.x, y: feet.y }, this.#lift);
       held.body.z = depth + 0.001;
     }
+
+    this.#shake(seconds);
 
     const flying = this.#flying;
 
@@ -361,10 +520,75 @@ export class Carrying {
 
       // Where it stops, or the nearest clear spot around; with none, back where it last stood.
       const near = { x: debris.x, y: debris.y };
-      const spot = [near, ...setDownSpots(near, { x: 1, y: 0 }, SETTINGS.carry.setDown)].find(at => this.#clear(item, at, null, others)) ?? boxMiddle(item.base);
+      const spot = [near, ...setDownSpots(near, { x: 1, y: 0 }, SETTINGS.carry.setDown)].find(at => this.#clear(baseAt(item, at), null, others)) ?? boxMiddle(item.base);
 
       this.#flying = null;
       this.#settle(item, spot);
+
+      // Every throw takes its toll once it lands.
+      if (flying.wear > 0) {
+        this.hit(item, flying.wear);
+      }
+    }
+  }
+
+  /**
+   * Shakes the things struck lately, less as it fades, and settles them back once it's done.
+   *
+   * @param seconds The frame time
+   */
+  #shake(seconds: number): void {
+    for (const [item, left] of this.#shaking) {
+      const remaining = Math.max(0, left - seconds);
+      const middle = boxMiddle(item.base);
+      const sway = Math.sin(remaining * SHAKE.rate) * SHAKE.distance * (remaining / SHAKE.seconds);
+
+      show(item, { x: middle.x + sway, y: middle.y }, 0);
+
+      if (remaining > 0) {
+        this.#shaking.set(item, remaining);
+      }
+      else {
+        this.#shaking.delete(item);
+      }
+    }
+  }
+
+  /**
+   * Breaks a thing for good: it bursts into bits and leaves the ground it blocked. An explosive
+   * barrel blows up where it stands instead.
+   *
+   * @param item The thing
+   */
+  #break(item: TCarryable): void {
+    this.#shaking.delete(item);
+
+    if (isDefined(item.barrel)) {
+      this.#on.detonate(item.barrel);
+
+      return;
+    }
+
+    if (item.prop) {
+      this.#level.liftProp(item.prop.id);
+    }
+
+    this.#discard(item);
+    this.#on.broke(boxMiddle(item.base), item.thing.chips);
+  }
+
+  /**
+   * Takes a thing out of the town for the rest of the run.
+   *
+   * @param item The thing
+   */
+  #discard(item: TCarryable): void {
+    this.#items.splice(this.#items.indexOf(item), 1);
+    this.#moved = true;
+    this.#stage.remove(item.body);
+
+    if (item.shadow) {
+      this.#stage.remove(item.shadow);
     }
   }
 
@@ -375,8 +599,9 @@ export class Carrying {
    * @param angle The way it flies
    * @param speed How fast it flies along the ground
    * @param lift How fast it rises
+   * @param wear How much it wears down once it lands
    */
-  #launch(feet: TVec, angle: number, speed: number, lift: number): void {
+  #launch(feet: TVec, angle: number, speed: number, lift: number, wear: number): void {
     const item = this.#held;
 
     if (!item) {
@@ -385,12 +610,11 @@ export class Carrying {
 
     this.#held = null;
     item.body.graphics.opacity = 1;
-    this.#flying = { item, debris: launch(feet.x, feet.y, angle, speed, lift, 0, this.#lift), hit: new Set() };
+    this.#flying = { item, debris: launch(feet.x, feet.y, angle, speed, lift, 0, this.#lift), hit: new Set(), wear };
   }
 
   /**
-   * Blows a thrown explosive barrel up where it is, and puts it back where it last stood, hidden
-   * until barrels stand again.
+   * Blows a thrown explosive barrel up where it is, gone for the rest of the run.
    *
    * @param item The barrel
    */
@@ -403,7 +627,7 @@ export class Carrying {
       this.#level.dropBarrel(item.barrel);
     }
 
-    this.#put(item, boxMiddle(item.base));
+    this.#discard(item);
     this.#on.blast({ x: at.x, y: at.y });
   }
 
@@ -430,19 +654,22 @@ export class Carrying {
    *
    * @param item The thing
    * @param middle Where its base's middle goes
+   * @param blocks The ground it blocks there, if more than its base
    */
-  #settle(item: TCarryable, middle: TVec): void {
+  #settle(item: TCarryable, middle: TVec, blocks?: TBox): void {
     const by = sub(middle, boxMiddle(item.base));
 
     item.base = moveBox(item.base, by);
     item.top = moveBox(item.top, by);
+    item.blocks = blocks ?? item.base;
+    item.placed = isDefined(blocks);
     this.#put(item, middle);
 
     if (item.prop) {
-      this.#level.setProp({ ...item.prop, box: item.base, body: item.top });
+      this.#level.setProp({ ...item.prop, box: item.blocks, body: item.top });
     }
     else if (isDefined(item.barrel)) {
-      this.#level.setBarrel(item.barrel, { box: item.base, body: item.top });
+      this.#level.setBarrel(item.barrel, { box: item.blocks, body: item.top });
     }
 
     this.#on.land(middle);
@@ -463,22 +690,20 @@ export class Carrying {
   }
 
   /**
-   * Checks whether a thing fits with its base's middle at a spot: no wall, window, prop or other
-   * ground under it, for the player or for zombies, and clear of the player.
+   * Checks whether a thing fits on some ground: no wall, window, prop or other ground under it,
+   * for the player or for zombies, and clear of the player.
    *
-   * @param item The thing
-   * @param middle Where its base's middle would go
+   * @param box The ground it would take
    * @param feet Where the player stands, or `null` to leave them out
    * @param others Other ground it mustn't land on
    * @returns Whether it fits
    */
-  #clear(item: TCarryable, middle: TVec, feet: TNullable<TVec>, others: readonly TBox[]): boolean {
-    const box = moveBox(item.base, sub(middle, boxMiddle(item.base)));
+  #clear(box: TBox, feet: TNullable<TVec>, others: readonly TBox[]): boolean {
     const grids = [this.#level.grid("player"), this.#level.grid("zombie")];
     const { tileSize } = this.#level.data.grid;
 
-    for (let y = Math.floor(box.top / tileSize); y <= Math.floor(box.bottom / tileSize); y++) {
-      for (let x = Math.floor(box.left / tileSize); x <= Math.floor(box.right / tileSize); x++) {
+    for (let y = Math.floor(box.top / tileSize); y <= Math.floor((box.bottom - EDGE) / tileSize); y++) {
+      for (let x = Math.floor(box.left / tileSize); x <= Math.floor((box.right - EDGE) / tileSize); x++) {
         if (grids.some(grid => isSolid(grid, x, y))) {
           return false;
         }
@@ -513,10 +738,25 @@ function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, 
     barrel,
     base,
     top,
-    home: { base, top },
+    blocks: base,
+    placed: false,
+    health: thing.health,
+    look: body.graphics.current instanceof Sprite ? body.graphics.current : null,
+    stage: 0,
     bodyOffset: sub(body.pos, middle),
     shadowOffset: shadow ? sub(shadow.pos, middle) : null,
   };
+}
+
+/**
+ * Finds where a thing's base would lie with its middle at a spot.
+ *
+ * @param item The thing
+ * @param middle Where its base's middle would go
+ * @returns The base there
+ */
+function baseAt(item: TCarryable, middle: TVec): TBox {
+  return moveBox(item.base, sub(middle, boxMiddle(item.base)));
 }
 
 /**

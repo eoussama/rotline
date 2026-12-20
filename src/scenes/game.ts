@@ -326,7 +326,7 @@ export class GameScene extends Scene {
       wall: (position, direction) => this.#onBulletWall(position, direction),
       struck: killed => this.#crosshair.hit(killed),
       ended: (origin, end) => this.#feedback.trail(origin, end),
-    });
+    }, () => this.#world.carrying);
     this.#world = this.#buildWorld();
     this.#player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
     this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
@@ -338,9 +338,17 @@ export class GameScene extends Scene {
       dry: () => this.#feedback.sound("dryFire"),
       reload: gun => this.#feedback.reload(gun),
       reloadEnd: () => this.#feedback.reloadEnd(),
-      swing: (melee, origin, angle) => {
+      swing: (melee, origin, angle, caught) => {
         this.#feedback.swing(melee, origin, angle);
         this.#swingAtBarrels(melee, origin, angle);
+
+        // A swing that catches a zombie spares the things around it, so fighting over a wall of
+        // them doesn't knock it down.
+        if (!caught) {
+          const { reach, arc, damage } = MELEE[melee];
+
+          this.#world.carrying.swingAt(origin, { x: Math.cos(angle), y: Math.sin(angle) }, reach, arc, damage);
+        }
       },
       strike: () => this.#feedback.strike(),
     });
@@ -598,7 +606,7 @@ export class GameScene extends Scene {
     }, seconds);
     this.#world.carrying.update(this.#player.pos, this.#player.hands, this.#player.z, seconds, this.#world.fixtures);
     this.#spawn(seconds);
-    this.#horde.update(this.#player, seconds, this.camera.viewport);
+    this.#horde.update(this.#player, seconds, this.camera.viewport, this.#world.carrying);
     this.#effects.update(this.#horde.zombies, this.#player, seconds);
     this.#world.traps.update(this.#horde, this.#player, seconds, kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth));
     this.#world.box.update(seconds);
@@ -876,7 +884,7 @@ export class GameScene extends Scene {
     const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
 
     this.#feedback.explode("barrel", center, radius);
-    this.#hurtByBlast(center, radius, playerDamage);
+    this.#blastAround(center, radius, playerDamage);
 
     for (const zombie of this.#horde.bodiesWithin(center, radius)) {
       const away = sub(zombie.pos, center);
@@ -1054,8 +1062,6 @@ export class GameScene extends Scene {
     if (isDefined(step.cleared)) {
       this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring);
       this.#feedback.sound("roundCleared");
-      // Clearing a round sets the barrels up again, so one blown up in a break stays down a round.
-      this.#level.restoreBarrels();
 
       // Surviving the hounds refills every gun.
       if (specialRound(step.cleared) === "hounds") {
@@ -1089,7 +1095,7 @@ export class GameScene extends Scene {
 
       this.#feedback.explode("bloater", position, blastRadius);
       this.#effects.spill(position);
-      this.#hurtByBlast(position, blastRadius, damage);
+      this.#blastAround(position, blastRadius, damage);
       this.#setOffBarrels(position, blastRadius);
     }
   }
@@ -1115,22 +1121,24 @@ export class GameScene extends Scene {
     const { slamRadius, slamDamage } = SETTINGS.powers;
 
     this.#feedback.explode("slam", position, slamRadius);
-    this.#hurtByBlast(position, slamRadius, slamDamage);
+    this.#blastAround(position, slamRadius, slamDamage);
   }
 
   /**
-   * Hurts the player by a blast, harder the closer they stand.
+   * Lands a blast on the player and the props around: both take more the closer they stand.
    *
    * @param position The blast's center
    * @param radius How far it reaches
-   * @param damage Its damage at the center
+   * @param damage Its damage to the player at the center
    */
-  #hurtByBlast(position: TVec, radius: number, damage: number): void {
+  #blastAround(position: TVec, radius: number, damage: number): void {
     const hurt = blastDamage(distance(this.#player.pos, position), radius, damage);
 
     if (hurt > 0) {
       this.#player.hurt(hurt);
     }
+
+    this.#world.carrying.blast(position, radius);
   }
 
   /**
@@ -1360,7 +1368,10 @@ export class GameScene extends Scene {
       random: this.#random,
       carry: {
         blast: center => this.#blowUp(center),
+        detonate: barrel => this.#detonate(barrel),
         land: () => this.#feedback.sound("board"),
+        struck: at => this.#feedback.knock(at),
+        broke: (at, chips) => this.#feedback.shatter(at, chips),
       },
     });
 

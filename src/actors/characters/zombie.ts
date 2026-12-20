@@ -21,8 +21,10 @@ export class Zombie extends Character {
   maxHealth = 0;
   speed: number = SETTINGS.zombie.speed;
   attackCooldown = 0;
-  /** Seconds spent on the board it's tearing off a window */
-  tearing = 0;
+  /** Seconds into its blow at what's in its way: a board on a window, or a prop */
+  striking = 0;
+  /** Seconds it has barely moved, held up by something in its way */
+  stalled = 0;
   /** Its charge and slam, for the kinds that have them */
   powers: TPowerState = createPowers(0);
   /** How fast a hit is shoving it, fading */
@@ -62,7 +64,8 @@ export class Zombie extends Character {
     this.maxHealth = health;
     this.speed = speed;
     this.attackCooldown = SETTINGS.zombie.windUp;
-    this.tearing = 0;
+    this.striking = 0;
+    this.stalled = 0;
     this.powers = createPowers(SETTINGS.powers.firstCooldown);
     this.push.x = 0;
     this.push.y = 0;
@@ -107,7 +110,8 @@ export class Zombie extends Character {
     this.pos.setTo(position.x, position.y);
     this.push.x = 0;
     this.push.y = 0;
-    this.tearing = 0;
+    this.striking = 0;
+    this.stalled = 0;
     this.attackCooldown = SETTINGS.zombie.windUp;
     this.unseen = 0;
   }

@@ -52,6 +52,12 @@ export const SETTINGS = {
     /** Seconds a zombie flashes white when hit */
     hitFlash: 0.06,
     /**
+     * How zombies break through props the player set down in their way: stalled this many seconds,
+     * getting under this share of their stride the way they head, pressed this close against one
+     * ahead, they strike it once per blow for their kind's damage.
+     */
+    smash: { stallSeconds: 0.3, stallShare: 0.4, reach: 2, blowSeconds: 0.8 },
+    /**
      * How zombies break down under wounds: a walker hit under about half its health can burst into
      * the skeleton runner, a badly hurt runner into the crawler. One roll each, rare in round 1 and
      * likelier every round, capped well under the odds of simply dying.
@@ -195,19 +201,26 @@ export const SETTINGS = {
   /** Carrying small props: how far ahead they're set down, how much they slow the player, and how a throw flies */
   carry: {
     /**
-     * What can be picked up, by prop: what the prompt calls it, and how hard it hits a zombie when
-     * thrown. Light things mostly knock a zombie back and stagger it; heavy ones hurt. A zombie's
-     * health and weight take their share, so a brute shrugs off what fells a walker.
+     * What can be picked up, by prop: what the prompt calls it, how hard it hits a zombie when
+     * thrown, how much it takes to break, in a walker's blows, and the color of its broken bits.
+     * Light things mostly knock a zombie back and stagger it; heavy ones hurt. A zombie's health
+     * and weight take their share, so a brute shrugs off what fells a walker.
      */
     things: {
-      "cone-short": { name: "cone", damage: 0.2, knockback: 220 },
-      "cone": { name: "cone", damage: 0.4, knockback: 280 },
-      "wheel": { name: "tire", damage: 0.8, knockback: 340 },
-      "wheels": { name: "tires", damage: 1.5, knockback: 400 },
-      "barrel": { name: "barrel", damage: 2, knockback: 420 },
+      "cone-short": { name: "cone", damage: 0.2, knockback: 220, health: 1.5, chips: "#e0662e" },
+      "cone": { name: "cone", damage: 0.4, knockback: 280, health: 2, chips: "#e0662e" },
+      "wheel": { name: "tire", damage: 0.8, knockback: 340, health: 3, chips: "#2b2622" },
+      "wheels": { name: "tires", damage: 1.5, knockback: 400, health: 6, chips: "#2b2622" },
+      "barrel": { name: "barrel", damage: 2, knockback: 420, health: 8, chips: "#3d5f86" },
     },
-    /** An explosive barrel, which blows up where it hits instead */
-    barrel: { name: "explosive barrel", damage: 0, knockback: 0 },
+    /** An explosive barrel, which blows up where it hits instead, or once it's broken */
+    barrel: { name: "explosive barrel", damage: 0, knockback: 0, health: 2, chips: "#6e2219" },
+    /** How much a throw wears off what's thrown, once it comes to rest */
+    wear: 1,
+    /** How much a blast wears off things at its middle, less the farther they stand */
+    blastWear: 6,
+    /** How close to a thing a shooter stands, from the muzzle or the feet, to shoot over it rather than into it */
+    shootOver: 24,
     setDown: 22,
     slow: 0.8,
     throwSpeed: 300,

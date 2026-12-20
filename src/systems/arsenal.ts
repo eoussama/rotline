@@ -41,8 +41,8 @@ export interface TArsenalListeners {
   readonly reload: (gun: TGunId) => void;
   /** A reload finished, or stopped when the gun was put away */
   readonly reloadEnd: () => void;
-  /** A melee weapon swung: which, from where and which way (in radians) */
-  readonly swing: (melee: TMeleeId, origin: TVec, angle: number) => void;
+  /** A melee weapon swung: which, from where, which way (in radians), and whether it caught a zombie */
+  readonly swing: (melee: TMeleeId, origin: TVec, angle: number, caught: boolean) => void;
   /** A swing landed on at least one zombie */
   readonly strike: () => void;
 }
@@ -247,13 +247,13 @@ export class Arsenal {
 
     player.swing(melee.id);
     this.#meleeCooldown = melee.cooldown;
-    this.#on.swing(melee.id, origin, Math.atan2(aim.y, aim.x));
-
     const struck = this.#horde.bodiesWithin(origin, melee.reach).filter(zombie => inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc));
 
     for (const zombie of struck) {
       this.#horde.hit(zombie, melee.damage, aim, melee.knockback * this.knockbackBoost);
     }
+
+    this.#on.swing(melee.id, origin, Math.atan2(aim.y, aim.x), struck.length > 0);
 
     if (struck.length > 0) {
       this.#on.strike();

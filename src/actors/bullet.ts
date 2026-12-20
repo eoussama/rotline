@@ -35,6 +35,8 @@ export class Bullet extends Actor {
   readonly origin = { x: 0, y: 0 };
   /** The tall props it was fired from behind, which it flies past rather than into */
   readonly behind = new Set<number>();
+  /** The breakable things it was fired from right beside, which it flies over */
+  readonly over = new Set<unknown>();
   knockback = 0;
   /** Its streak's color, by the gun's level */
   streak: Color = Color.White;
@@ -53,8 +55,9 @@ export class Bullet extends Actor {
    * @param direction Its unit direction
    * @param shot What it carries
    * @param behind The tall props it's fired from behind
+   * @param over The breakable things it's fired from right beside
    */
-  launch(position: TVec, direction: TVec, shot: TShot, behind: Iterable<number> = []): void {
+  launch(position: TVec, direction: TVec, shot: TShot, behind: Iterable<number> = [], over: Iterable<unknown> = []): void {
     this.pos.setTo(position.x, position.y);
     this.direction = direction;
     this.damage = shot.damage;
@@ -70,6 +73,12 @@ export class Bullet extends Actor {
 
     for (const id of behind) {
       this.behind.add(id);
+    }
+
+    this.over.clear();
+
+    for (const thing of over) {
+      this.over.add(thing);
     }
   }
 }

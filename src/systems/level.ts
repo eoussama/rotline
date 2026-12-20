@@ -5,7 +5,7 @@ import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../c
 import type { TBox, TVec } from "../core/vec";
 
 import { BoxIndex } from "../core/box-index";
-import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, restoreBarrels, spawnsByReach, standBarrel, standingBases } from "../core/level";
+import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
 import { boxAround } from "../core/vec";
 
@@ -402,15 +402,6 @@ export class Level {
    */
   explode(barrel: number): void {
     this.#state = explodeBarrel(this.#state, barrel);
-    this.#stale = true;
-  }
-
-  /**
-   * Stands every explosive barrel up again.
-   */
-  restoreBarrels(): void {
-    // One still being carried stays in the player's hands.
-    this.#state = [...this.#lifted].reduce(explodeBarrel, restoreBarrels(this.data, this.#state));
     this.#stale = true;
   }
 

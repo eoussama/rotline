@@ -1,6 +1,7 @@
 import type { Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
 import type { TVec } from "../core/vec";
+import type { Carrying } from "./carrying";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
 
@@ -8,6 +9,7 @@ import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
 import { traceShot } from "../core/shot";
+import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
 
@@ -17,6 +19,11 @@ import { ActorPool } from "./actor-pool";
  * a zombie between frames.
  */
 const MAX_STEP = 6;
+
+/**
+ * The breakable things bullets strike: props lying about and those the player set down.
+ */
+export type TShootables = Pick<Carrying, "bodyAt" | "hit" | "near">;
 
 /**
  * What the bullet system reports as bullets fly.
@@ -37,6 +44,7 @@ export class Bullets {
   readonly #level: Level;
   readonly #on: TBulletListeners;
   readonly #bullets: ActorPool<Bullet>;
+  readonly #things: () => TShootables;
 
   /**
    * Creates the bullet system.
@@ -44,10 +52,12 @@ export class Bullets {
    * @param scene The scene bullets are added to
    * @param level The level, whose walls and closed doors stop bullets
    * @param on What to call as bullets strike walls and stop
+   * @param things Gets the breakable things bullets strike, in the town as it is now
    */
-  constructor(scene: Scene, level: Level, on: TBulletListeners) {
+  constructor(scene: Scene, level: Level, on: TBulletListeners, things: () => TShootables) {
     this.#level = level;
     this.#on = on;
+    this.#things = things;
     this.#bullets = new ActorPool<Bullet>(scene, () => new Bullet());
   }
 
@@ -60,10 +70,13 @@ export class Bullets {
    */
   fire(position: TVec, direction: TVec, shot: TShot): void {
     const { tileSize } = this.#level.data.grid;
-    // A shooter standing behind a tall prop shoots past it, from the muzzle or from the feet below.
-    const behind = [...this.#coversAt(position), ...this.#coversAt({ x: position.x, y: position.y + tileSize / 2 })];
+    // A shooter standing behind a tall prop shoots past it, from the muzzle or from the feet below,
+    // and one standing right at breakable things, such as a wall of them, shoots over them.
+    const feet = { x: position.x, y: position.y + tileSize / 2 };
+    const behind = [...this.#coversAt(position), ...this.#coversAt(feet)];
+    const over = [position, feet].flatMap(point => this.#things().near(point, SETTINGS.carry.shootOver));
 
-    this.#bullets.acquire().launch(position, direction, shot, behind);
+    this.#bullets.acquire().launch(position, direction, shot, behind, over);
   }
 
   /**
@@ -112,7 +125,8 @@ export class Bullets {
   }
 
   /**
-   * Moves one bullet in small steps, checking for hits along the way.
+   * Moves one bullet in small steps, checking for hits along the way: a breakable thing it flies
+   * into takes its damage and stops it.
    *
    * @param bullet The bullet
    * @param horde The horde it can hit
@@ -126,6 +140,7 @@ export class Bullets {
       return false;
     }
 
+    const things = this.#things();
     const result = traceShot(
       this.#level.grid("bullet"),
       bullet.pos,
@@ -137,10 +152,19 @@ export class Bullets {
       // Small props stop bullets too, unless they're low.
       position => this.#level.coversAt(position).some(index => !bullet.behind.has(index))
         || this.#level.stopsShots(position)
-        || isDefined(this.#level.barrelAt(position)),
+        || isDefined(this.#level.barrelAt(position))
+        || isDefined(things.bodyAt(position, bullet.over)),
     );
 
     bullet.pos.setTo(result.position.x, result.position.y);
+
+    const thing = result.blocked ? things.bodyAt(result.position, bullet.over) : null;
+
+    if (thing) {
+      things.hit(thing, bullet.damage);
+
+      return false;
+    }
 
     if (result.blocked) {
       // Where it struck: the first point along its path inside what stopped it.

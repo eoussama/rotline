@@ -62,9 +62,18 @@ export function boxesOverlap(a: TBox, b: TBox): boolean {
  * @returns Whether they touch
  */
 export function circleTouchesBox(center: TVec, radius: number, box: TBox): boolean {
-  const nearest = { x: Math.max(box.left, Math.min(center.x, box.right)), y: Math.max(box.top, Math.min(center.y, box.bottom)) };
+  return distance(center, closestInBox(center, box)) < radius;
+}
 
-  return distance(center, nearest) < radius;
+/**
+ * Finds the point in a box nearest a point: the point itself when it's inside.
+ *
+ * @param point The point
+ * @param box The box
+ * @returns The nearest point in the box
+ */
+export function closestInBox(point: TVec, box: TBox): TVec {
+  return { x: Math.max(box.left, Math.min(point.x, box.right)), y: Math.max(box.top, Math.min(point.y, box.bottom)) };
 }
 
 /**

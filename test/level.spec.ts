@@ -3,7 +3,7 @@ import type { TTiledMap, TTiledObject } from "../src/core/tiled";
 import { describe, expect, it } from "vitest";
 
 import { isSolid } from "../src/core/grid";
-import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, restoreBarrels, standingBases, windowAt, windowOffer } from "../src/core/level";
+import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, standingBases, windowAt, windowOffer } from "../src/core/level";
 import { footprintTiles } from "../src/core/props";
 import { createScore } from "../src/core/scoring";
 import { parseTiledMap, TILED } from "../src/core/tiled";
@@ -409,11 +409,11 @@ describe("explosive barrels", () => {
     expect(barrelsWithin(barrels, explodeBarrel(state, 0), { x: 140, y: 111 }, 30)).toEqual([]);
   });
 
-  it("block nothing once blown up, until restored", () => {
+  it("block nothing once blown up", () => {
     const blown = explodeBarrel(createLevelState(level), 0);
 
+    expect(standingBases(barrels, createLevelState(level))).toEqual([base]);
     expect(standingBases(barrels, blown)).toEqual([]);
     expect(barrelAt(barrels, blown, { x: 112, y: 110 })).toBeNull();
-    expect(standingBases(barrels, restoreBarrels(level, blown))).toEqual([base]);
   });
 });
