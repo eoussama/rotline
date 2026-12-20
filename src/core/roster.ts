@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TEliteKind } from "../content/elites";
 import type { TZombieKind, TZombieSpec } from "../content/zombies";
 import type { TRandom } from "./random";
 import type { TVec } from "./vec";
@@ -11,15 +12,34 @@ import { dot, length, normalize } from "./vec";
 
 
 /**
- * A round out of the ordinary: a pack of hounds, or a boss with a smaller wave.
+ * A round out of the ordinary: a pack of hounds, a boss with a smaller wave, or the Butcher with a
+ * full one.
  */
-export type TSpecialRound = "hounds" | "boss";
+export type TSpecialRound = "hounds" | "boss" | "butcher";
 
 /**
- * How often the special rounds come: hounds every 5th round, the boss every 10th instead.
+ * How often the special rounds come: hounds every 5th round, a boss every 10th instead, and the
+ * Butcher on the 7th of every ten.
  */
 const HOUND_EVERY = 5;
 const BOSS_EVERY = 10;
+const BUTCHER_ROUND = 7;
+
+/**
+ * The bosses, taking turns: the Hulk on the 10th round, the Matriarch on the 20th, and so on.
+ */
+const BOSSES: readonly TZombieKind[] = ["boss", "matriarch"];
+
+/**
+ * How often a regular zombie comes as an elite: none before this round, then more each round, up
+ * to the most.
+ */
+const ELITE_CHANCE = { from: 6, perRound: 0.012, most: 0.18 } as const;
+
+/**
+ * The elites, in the order a roll picks among them.
+ */
+const ELITE_KINDS: readonly TEliteKind[] = ["armored", "fast", "explosive", "splitting"];
 
 /**
  * How far either side of straight ahead still counts as hitting a zombie from the front.
@@ -37,7 +57,39 @@ export function specialRound(round: number): TNullable<TSpecialRound> {
     return "boss";
   }
 
+  if (round % BOSS_EVERY === BUTCHER_ROUND) {
+    return "butcher";
+  }
+
   return round % HOUND_EVERY === 0 ? "hounds" : null;
+}
+
+/**
+ * Picks which boss a boss round brings: they take turns.
+ *
+ * @param round The round number, a boss round
+ * @returns The boss's kind
+ */
+export function bossFor(round: number): TZombieKind {
+  return BOSSES[(Math.max(1, Math.floor(round / BOSS_EVERY)) - 1) % BOSSES.length] ?? "boss";
+}
+
+/**
+ * Rolls whether a regular zombie comes as an elite, and which: more often the later the round.
+ *
+ * @param round The round number
+ * @param random The random generator
+ * @returns The elite, or `null` for a plain zombie
+ */
+export function rollElite(round: number, random: TRandom): TNullable<TEliteKind> {
+  const { from, perRound, most } = ELITE_CHANCE;
+  const chance = Math.min(most, Math.max(0, (round - from + 1) * perRound));
+
+  if (random() >= chance) {
+    return null;
+  }
+
+  return ELITE_KINDS[Math.floor(random() * ELITE_KINDS.length)] ?? null;
 }
 
 /**

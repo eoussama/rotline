@@ -42,6 +42,11 @@ export type TSoundId
     | "houndHit"
     | "houndBite"
     | "houndDeath"
+    | "spit"
+    | "splat"
+    | "scream"
+    | "roar"
+    | "cache"
     | "farCrow"
     | "farMoan"
     | "farThunder"
@@ -152,6 +157,13 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   houndHit: sound({ volume: 0.4, maxVoices: 3, minGap: 0.08, pitchSpread: 0.1 }, numbered("hounds/hit", 3)),
   houndBite: sound({ volume: 0.55, maxVoices: 2, minGap: 0.3, pitchSpread: 0.08 }, numbered("hounds/bite", 1)),
   houndDeath: sound({ volume: 0.55, maxVoices: 3, minGap: 0.1, pitchSpread: 0.1 }, numbered("hounds/death", 2)),
+  // A spitter's hawk, the wet slap of acid landing, a screamer's shriek, and a boss's roar.
+  spit: sound({ volume: 0.55, maxVoices: 3, minGap: 0.1, pitchSpread: 0.1 }, numbered("zombies/spit", 2)),
+  splat: sound({ volume: 0.5, maxVoices: 3, minGap: 0.05, pitchSpread: 0.12 }, numbered("zombies/splat", 2)),
+  scream: sound({ volume: 0.75, maxVoices: 2, minGap: 0.5, pitchSpread: 0.08, rate: 0.85, echo: 0.4 }, numbered("zombies/scream", 2)),
+  roar: sound({ volume: 0.9, maxVoices: 1, minGap: 1, pitchSpread: 0.05, rate: 0.7, echo: 0.5, thump: 0.6 }, numbered("zombies/roar", 3)),
+  // The power-up chime, deeper and with weight under it, as a cache is opened.
+  cache: sound({ volume: 0.9, maxVoices: 1, minGap: 0.3, pitchSpread: 0, rate: 0.75, thump: 0.5 }, numbered("pickups/power-up", 1)),
   // The town around, far off: crows, the dead moaning, thunder, sirens, a blast, creaking and a
   // helicopter that never lands.
   farCrow: sound({ volume: 0.4, maxVoices: 1, minGap: 2, pitchSpread: 0.1, distant: true }, numbered("ambience/crow", 3)),

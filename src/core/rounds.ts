@@ -25,8 +25,8 @@ export interface TRoundPlan {
 
 /**
  * Gets the plan for a round. Every value grows with the round; the first rounds come quickly, so
- * a run gets going without a wait. A hound round sends a smaller pack, and a boss round half the
- * usual wave besides the boss.
+ * a run gets going without a wait. A hound round sends a smaller pack, a boss round half the
+ * usual wave besides the boss, and the Butcher comes with a full one.
  *
  * @param round The round number, from 1
  * @returns The plan
@@ -39,6 +39,7 @@ export function roundPlan(round: number): TRoundPlan {
     regular,
     hounds: Math.round(4 + 0.8 * round),
     boss: Math.round(regular / 2),
+    butcher: regular,
   };
 
   return {

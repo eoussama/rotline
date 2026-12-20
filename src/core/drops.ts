@@ -8,7 +8,7 @@ import { add, distance, normalize, scale, sub } from "./vec";
 /**
  * The kinds of things a kill can drop.
  */
-export type TDropKind = "coin" | "ammo";
+export type TDropKind = "coin" | "ammo" | "cache";
 
 /**
  * A tier of coin: what it's worth, and how often it drops.

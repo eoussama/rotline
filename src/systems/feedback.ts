@@ -3,6 +3,7 @@ import type { CameraStrategy, Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TSoundId } from "../content/sounds";
 import type { TGunId, TMeleeId } from "../content/weapons";
+import type { TProjectile } from "../content/zombies";
 import type { TDropKind } from "../core/drops";
 import type { TMood } from "../core/mix";
 import type { TPreferences } from "../core/preferences";
@@ -39,6 +40,12 @@ export type TImpact = "blast" | "slam" | "bigKill" | "bossKill" | "pulse";
  * the list.
  */
 const STING_STEPS = { level: 1, reveal: 2, multiKill: 3, secondWind: 4, tierUp: 5, boss: 7, fall: -2 } as const;
+
+/**
+ * How far a scream's ring races out, and its color.
+ */
+const SCREAM_RING = 220;
+const SCREAM_TINT = Color.fromHex("#d9e6f2");
 
 /**
  * How many kills in how few seconds make a multi-kill.
@@ -427,6 +434,59 @@ export class Feedback {
   arc(from: TVec, to: TVec): void {
     this.#fx.arc(from, to);
     this.#mixer.zap();
+  }
+
+  /**
+   * A zombie spat or threw: a spitter's hawk, or the whoosh of hurled rubble.
+   *
+   * @param projectile What it threw
+   * @param from Where from
+   * @param boss Whether a boss threw it, which roars as it does
+   */
+  hurl(projectile: TProjectile, from: TVec, boss: boolean): void {
+    this.#playAt(projectile === "acid" ? "spit" : "swing", from, projectile === "acid" ? 1 : 0.6);
+
+    if (boss) {
+      this.roar();
+    }
+  }
+
+  /**
+   * What a zombie threw came down: acid splashes and hisses, rubble crashes in a cloud of dust.
+   *
+   * @param projectile What it was
+   * @param at Where
+   * @param radius How far it reaches
+   */
+  splash(projectile: TProjectile, at: TVec, radius: number): void {
+    if (projectile === "acid") {
+      this.#fx.splash(at, radius);
+      this.#playAt("splat", at);
+
+      return;
+    }
+
+    this.#fx.explode("slam", at, radius);
+    this.#playAt("explosion", at, 0.6);
+    this.impact("pulse");
+  }
+
+  /**
+   * A screamer screamed: a shriek, and a pale ring racing out over the zombies it rouses.
+   *
+   * @param at Its body
+   */
+  scream(at: TVec): void {
+    this.#playAt("scream", at);
+    this.#fx.pulse(at, SCREAM_RING, SCREAM_TINT);
+  }
+
+  /**
+   * A boss arrived or called for more: a roar, and the ground shakes.
+   */
+  roar(): void {
+    this.#mixer.play("roar");
+    this.impact("pulse");
   }
 
   /**

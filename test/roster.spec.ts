@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ZOMBIES } from "../src/content/zombies";
 import { seededRandom } from "../src/core/random";
-import { armoredDamage, kindHealth, kindsFor, pickKind, specialRound } from "../src/core/roster";
+import { armoredDamage, bossFor, kindHealth, kindsFor, pickKind, rollElite, specialRound } from "../src/core/roster";
 
 
 
@@ -15,8 +15,13 @@ describe("specialRound", () => {
 describe("kindsFor", () => {
   it("brings in new kinds as the rounds go on, never the special ones", () => {
     expect(kindsFor(1).map(spec => spec.kind)).toEqual(["walker"]);
-    expect(kindsFor(7).map(spec => spec.kind)).toEqual(["walker", "runner", "crawler", "bloater", "brute"]);
-    expect(kindsFor(99).map(spec => spec.kind)).not.toContain("hound");
+    expect(kindsFor(7).map(spec => spec.kind)).toEqual(["walker", "runner", "crawler", "bloater", "brute", "spitter"]);
+    expect(kindsFor(8).map(spec => spec.kind)).toContain("screamer");
+    expect(kindsFor(99).map(spec => spec.kind)).not.toEqual(expect.arrayContaining(["hound"]));
+
+    for (const special of ["hound", "butcher", "boss", "matriarch"]) {
+      expect(kindsFor(99).map(spec => spec.kind)).not.toContain(special);
+    }
   });
 });
 
@@ -63,5 +68,33 @@ describe("armoredDamage", () => {
 
   it("leaves unarmored kinds alone", () => {
     expect(armoredDamage("walker", facingRight, { x: -1, y: 0 }, 10)).toBe(10);
+  });
+});
+
+describe("special rounds", () => {
+  it("brings the Butcher on the 7th of every ten, and the bosses in turn on every 10th", () => {
+    expect([7, 17, 27].map(specialRound)).toEqual(["butcher", "butcher", "butcher"]);
+    expect([10, 20, 30, 40].map(bossFor)).toEqual(["boss", "matriarch", "boss", "matriarch"]);
+  });
+});
+
+describe("rollElite", () => {
+  it("never makes an elite in the early rounds", () => {
+    expect(rollElite(5, () => 0)).toBeNull();
+  });
+
+  it("makes elites more often as the rounds go on, up to a limit", () => {
+    const random = seededRandom(5);
+    const share = (round: number): number => Array.from({ length: 4000 }, () => rollElite(round, random)).filter(elite => elite !== null).length / 4000;
+
+    expect(share(8)).toBeLessThan(share(16));
+    expect(share(60)).toBeLessThanOrEqual(0.2);
+  });
+
+  it("picks every kind of elite", () => {
+    const random = seededRandom(9);
+    const kinds = new Set(Array.from({ length: 2000 }, () => rollElite(40, random)).filter(elite => elite !== null));
+
+    expect(kinds.size).toBe(4);
   });
 });

@@ -2,7 +2,7 @@ import type { Scene, Sprite } from "excalibur";
 import type { TDrop, TDropKind } from "../core/drops";
 import type { TVec } from "../core/vec";
 
-import { vec } from "excalibur";
+import { Color, vec } from "excalibur";
 
 import { Pickup } from "../actors/pickup";
 import { artScale, propSprite, spinAnimation } from "../art/map-art";
@@ -50,6 +50,11 @@ export type TCollectListener = (kind: TDropKind, amount: number) => void;
 const SCATTER = 10;
 
 /**
+ * How a Butcher's cache looks: the ammo crate, gilded, and bigger.
+ */
+const CACHE_LOOK = { tint: Color.fromHex("#ffd84a"), size: 1.7 } as const;
+
+/**
  * Drops pickups, pulls them toward the player, collects them and clears the old ones.
  */
 export class Pickups {
@@ -69,7 +74,7 @@ export class Pickups {
 
     this.#onCollect = onCollect;
     // Each pickup spins on its own, so each gets its own coin animation.
-    this.#pickups = new ActorPool<Pickup>(scene, () => new Pickup({ coin: spinAnimation("coin", scale * COIN_SCALE, COIN_FRAME_MS), ammo: scaled(propSprite("ammo-box"), scale) }));
+    this.#pickups = new ActorPool<Pickup>(scene, () => new Pickup({ coin: spinAnimation("coin", scale * COIN_SCALE, COIN_FRAME_MS), ammo: scaled(propSprite("ammo-box"), scale), cache: scaled(propSprite("ammo-box"), scale) }));
   }
 
   /**
@@ -89,13 +94,18 @@ export class Pickups {
 
       const pickup = this.#pickups.acquire();
 
-      pickup.drop(item.kind, item.amount, from, SETTINGS.drops.life, hop);
+      pickup.drop(item.kind, item.amount, from, item.kind === "cache" ? SETTINGS.drops.cacheLife : SETTINGS.drops.life, hop);
 
       // Coins come in tiers, tinted like the gun tiers: bronze, silver, gold, then rot.
       if (item.kind === "coin") {
         const tier = coinTierOf(item.amount, SETTINGS.drops.coins);
 
         pickup.dress(tierTint(tier + 1), COIN_SIZES[tier] ?? 1);
+      }
+
+      // A cache is a crate gilded and bigger than an ammo drop, so it reads as a prize.
+      if (item.kind === "cache") {
+        pickup.dress(CACHE_LOOK.tint, CACHE_LOOK.size);
       }
     });
   }

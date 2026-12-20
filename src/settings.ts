@@ -191,8 +191,9 @@ export const SETTINGS = {
       { value: 1000, weight: 0, perRound: 0, minWorth: 4, perWorth: 0.02 },
     ],
     ammoChance: 0.25,
-    /** Seconds before an uncollected pickup disappears */
+    /** Seconds before an uncollected pickup disappears, and a Butcher's cache, which lasts longer */
     life: 20,
+    cacheLife: 60,
     /** Pickups blink for this long before disappearing */
     blink: 4,
     magnetRadius: 72,

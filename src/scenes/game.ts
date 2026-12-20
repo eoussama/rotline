@@ -19,6 +19,7 @@ import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBarricadeInReach } from "../systems/barricades";
 import type { TCarryInReach } from "../systems/carrying";
+import type { TChargeKind } from "../systems/explosives";
 import type { TBoxInReach } from "../systems/mystery-box";
 import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
@@ -31,6 +32,7 @@ import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 import { Player } from "../actors/characters/player";
 import { tierGlow } from "../art/tiers";
 import { createSurvivorSkin } from "../art/wardrobe";
+import { ELITES } from "../content/elites";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
 import { MODS } from "../content/mods";
@@ -38,7 +40,7 @@ import { PERK_EFFECTS, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { lookOf, tierAt, tierColor, tierFor } from "../content/tiers";
 import { MELEE, UPGRADES } from "../content/weapons";
-import { ZOMBIES } from "../content/zombies";
+import { PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { takePrize } from "../core/box";
 import { rollDrops } from "../core/drops";
@@ -53,7 +55,7 @@ import { musicMood } from "../core/mix";
 import { perkLoadout } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
 import { seededRandom } from "../core/random";
-import { kindHealth, pickKind, specialRound } from "../core/roster";
+import { bossFor, kindHealth, pickKind, rollElite, specialRound } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
 import { createScore, earlyBonus, multiplier, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
@@ -111,6 +113,11 @@ const PORTRAIT_TOUCH = "(orientation: portrait) and (pointer: coarse)";
 const ROUND_BANNER_SECONDS = 2.5;
 
 /**
+ * How far from a boss the zombies it calls appear.
+ */
+const SUMMON_REACH = 40;
+
+/**
  * How much of a full blast's shove a small burst gives, such as an explosive tip's.
  */
 const POP_PUSH = 0.35;
@@ -165,7 +172,7 @@ const BARREL_REACH = 10;
  * @returns Its name, such as "Round 4" or "Hound round"
  */
 function roundName(round: number): string {
-  const names = { hounds: "Hound round", boss: "Boss round" } as const;
+  const names = { hounds: "Hound round", boss: "Boss round", butcher: "Butcher round" } as const;
   const special = specialRound(round);
 
   return isDefined(special) ? names[special] : `Round ${round}`;
@@ -344,6 +351,10 @@ export class GameScene extends Scene {
       rammed: barrel => this.#detonate(barrel),
       burning: zombie => this.#feedback.burning(zombie),
       struck: zombie => this.#feedback.bite(zombie),
+      hurl: (zombie, targets) => this.#hurl(zombie, targets),
+      scream: zombie => this.#feedback.scream(zombie.bodyCenter),
+      summon: (zombie, count) => this.#summon(zombie, count),
+      erupt: (at, blast) => this.#explode(at, blast),
     });
     this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level, {
@@ -356,7 +367,7 @@ export class GameScene extends Scene {
       refund: gun => this.#arsenal.refund(gun),
     }, () => this.#world.carrying);
     this.#explosives = new Explosives(this, this.#level, {
-      burst: (at, blast) => this.#explode(at, blast),
+      burst: (at, blast, kind) => this.#landed(at, blast, kind),
       landed: at => this.#feedback.clink(at),
       armed: at => this.#feedback.armed(at),
     });
@@ -1040,6 +1051,71 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Something lobbed came down: an explosive blows up, a glob of acid splashes into a pool, and a
+   * chunk of rubble crashes down.
+   *
+   * @param at Where
+   * @param blast Its burst
+   * @param kind What it was
+   */
+  #landed(at: TVec, blast: TBlast, kind: TChargeKind): void {
+    if (kind !== "acid" && kind !== "rock") {
+      this.#explode(at, blast);
+
+      return;
+    }
+
+    const hurt = blastDamage(distance(this.#player.pos, at), blast.radius, blast.playerDamage);
+
+    if (hurt > 0) {
+      this.#player.hurt(hurt);
+    }
+
+    if (kind === "acid") {
+      this.#effects.spill(at);
+    }
+
+    this.#feedback.splash(kind, at, blast.radius);
+  }
+
+  /**
+   * A zombie spat or threw at the player: what it throws flies in an arc to each spot.
+   *
+   * @param zombie The zombie
+   * @param targets Where each lands
+   */
+  #hurl(zombie: Zombie, targets: readonly TVec[]): void {
+    const projectile = ZOMBIES[zombie.kind].projectile ?? "acid";
+    const { blast, speed, peak } = PROJECTILES[projectile];
+    const from = { x: zombie.pos.x, y: zombie.pos.y };
+
+    for (const to of targets) {
+      this.#explosives.lob(projectile, from, to, Math.max(0.25, distance(from, to) / speed), peak, blast);
+    }
+
+    this.#feedback.hurl(projectile, from, ZOMBIES[zombie.kind].boss === true);
+  }
+
+  /**
+   * A boss called zombies to it: bloaters step out around it.
+   *
+   * @param zombie The boss
+   * @param count How many
+   */
+  #summon(zombie: Zombie, count: number): void {
+    const plan = roundPlan(this.#roundNumber);
+
+    for (let index = 0; index < count; index++) {
+      const angle = (index / count) * Math.PI * 2 + this.#random();
+      const at = { x: zombie.pos.x + Math.cos(angle) * SUMMON_REACH, y: zombie.pos.y + Math.sin(angle) * SUMMON_REACH };
+
+      this.#horde.spawnAt("bloater", kindHealth("bloater", plan.zombieHealth), plan.speedFactor, at);
+    }
+
+    this.#feedback.roar();
+  }
+
+  /**
    * Scatters a cluster shell's bomblets around its burst, each lobbed a short way to go off as a
    * smaller burst of its own.
    *
@@ -1293,8 +1369,10 @@ export class GameScene extends Scene {
 
     for (let count = 0; count < step.spawn; count++) {
       const kind = pickKind(step.state.round, this.#random);
+      // Hounds run as a pack of equals; anything else can come as an elite.
+      const elite = plan.special === "hounds" ? null : rollElite(step.state.round, this.#random);
 
-      this.#horde.spawn(kind, kindHealth(kind, plan.zombieHealth), plan.speedFactor);
+      this.#horde.spawn(kind, kindHealth(kind, plan.zombieHealth), plan.speedFactor, elite);
     }
 
     if (isDefined(step.started)) {
@@ -1304,9 +1382,13 @@ export class GameScene extends Scene {
       this.#powerUps.newRound();
       this.#player.secondWind ||= this.#owns("secondWind");
 
-      // A boss round opens with the boss itself, ahead of its smaller wave.
-      if (plan.special === "boss") {
-        this.#horde.spawn("boss", kindHealth("boss", plan.zombieHealth), plan.speedFactor);
+      // A boss round opens with the boss of its turn, ahead of its smaller wave, and the Butcher's
+      // round with the Butcher, ahead of a full one.
+      const leader = plan.special === "boss" ? bossFor(step.started) : plan.special === "butcher" ? "butcher" : null;
+
+      if (isDefined(leader)) {
+        this.#horde.spawn(leader, kindHealth(leader, plan.zombieHealth), plan.speedFactor);
+        this.#feedback.roar();
       }
     }
 
@@ -1357,6 +1439,11 @@ export class GameScene extends Scene {
 
     this.#pickups.drop(rollDrops(this.#roundNumber, ZOMBIES[zombie.kind].points, SETTINGS.drops, isLow(this.#arsenal.gun.ammo), this.#random), position);
 
+    // The Butcher leaves a cache behind: a free pick at the bench, wherever the player is.
+    if (zombie.kind === "butcher") {
+      this.#pickups.drop([{ kind: "cache", amount: 1 }], position);
+    }
+
     if (zombie.kind === "bloater") {
       const { blastRadius, blastDamage: damage } = SETTINGS.bloater;
 
@@ -1375,7 +1462,9 @@ export class GameScene extends Scene {
   #scoreKill(zombie: Zombie): void {
     const combo = this.#run.score.combo;
 
-    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * this.#pointsFactor);
+    const elite = isDefined(zombie.elite) ? ELITES[zombie.elite].points : 1;
+
+    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * elite * this.#pointsFactor);
     this.#feedback.combo(combo, this.#run.score.combo);
 
     if (this.#owns("bloodthirst")) {
@@ -1421,11 +1510,21 @@ export class GameScene extends Scene {
   #onCollect(kind: TDropKind, amount: number): void {
     this.#feedback.collect(kind);
 
-    if (kind === "coin") {
-      this.#run.score = scorePickup(this.#run.score, amount * this.#pointsFactor);
-    }
-    else {
-      this.#arsenal.collectAmmo(amount);
+    switch (kind) {
+      case "coin":
+        this.#run.score = scorePickup(this.#run.score, amount * this.#pointsFactor);
+        break;
+
+      case "ammo":
+        this.#arsenal.collectAmmo(amount);
+        break;
+
+      // A cache opens the bench's picker where the player stands, already paid for.
+      case "cache":
+        this.#run.choices = this.#arsenal.rollBench(this.#world.perks.owned);
+        this.#run.highlighted = 0;
+        this.#setPhase(this.engine, "picking");
+        break;
     }
   }
 
@@ -1435,9 +1534,9 @@ export class GameScene extends Scene {
    * @returns Its name and health from 0 to 1, or `null`
    */
   #bossBar(): TNullable<TBossBar> {
-    const boss = this.#horde.zombies.find(zombie => zombie.kind === "boss");
+    const boss = this.#horde.zombies.find(zombie => ZOMBIES[zombie.kind].boss === true);
 
-    return boss ? { name: ZOMBIES.boss.name, health: boss.health / boss.maxHealth } : null;
+    return boss ? { name: ZOMBIES[boss.kind].name, health: boss.health / boss.maxHealth } : null;
   }
 
   /**
@@ -1468,7 +1567,7 @@ export class GameScene extends Scene {
     }
 
     const special = specialRound(round);
-    const subtitles = { hounds: "The hounds are loose", boss: `${ZOMBIES.boss.name} is coming` } as const;
+    const subtitles = { hounds: "The hounds are loose", boss: `The ${ZOMBIES[bossFor(round)].name} is coming`, butcher: "The Butcher is here" } as const;
 
     return isDefined(special) ? { title: `Round ${round}`, subtitle: subtitles[special] } : { title: `Round ${round}` };
   }

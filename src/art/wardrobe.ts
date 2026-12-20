@@ -30,8 +30,15 @@ const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number;
   bloater: { sheet: "zombie-chubby", size: 1.1, poses: WALKING },
   brute: { sheet: "zombie-brute", size: 1, poses: WALKING },
   hound: { sheet: "dog-shepherd", size: 1, poses: { ...WALKING, move: "run" } },
+  // A bloater gone sick and green, swollen with acid.
+  spitter: { sheet: "zombie-chubby", size: 0.9, poses: WALKING, tint: "#a9cf72" },
+  // A walker drained of color, so it stands out in a crowd.
+  screamer: { sheet: "zombie-basic", size: 0.95, poses: { ...WALKING, move: "run" }, tint: "#c3cfdc" },
+  butcher: { sheet: "zombie-chubby", size: 1.5, poses: WALKING, tint: "#a88b6e" },
   // The brute's sheet, bigger and steeped in blood, so the boss never reads as a brute.
   boss: { sheet: "zombie-brute", size: 1.6, poses: WALKING, tint: "#c26b6b" },
+  // The spitters' vast mother, in their toxic green.
+  matriarch: { sheet: "zombie-chubby", size: 1.9, poses: WALKING, tint: "#8fd16a" },
 };
 
 /**

@@ -28,7 +28,7 @@ function run(state: TPowerState, distance: number, times: number): { state: TPow
     const next = stepPowers(state, MOVES, { direction: right, distance }, 0.1);
 
     state = next.state;
-    slammed ||= next.slams;
+    slammed ||= next.lands === "slam";
   }
 
   return { state, slammed };
@@ -63,6 +63,28 @@ describe("stepPowers", () => {
   it("leaves a player out of sight or out of range alone", () => {
     expect(stepPowers(createPowers(0), MOVES, null, 0.1).state.phase).toBe("ready");
     expect(run(createPowers(0), 500, 3).state.phase).toBe("ready");
+  });
+
+  it("lands a spit the moment its warning ends", () => {
+    const spitting: TMoveSet = { spit: { range: 300, minRange: 50, windup: 0.3, duration: 0, recover: 0.2, cooldown: 2 } };
+    let state = createPowers(0);
+    const landed: unknown[] = [];
+
+    for (let step = 0; step < 6; step++) {
+      const next = stepPowers(state, spitting, { direction: right, distance: 150 }, 0.1);
+
+      state = next.state;
+      landed.push(next.lands);
+    }
+
+    expect(landed.filter(move => move === "spit")).toHaveLength(1);
+  });
+
+  it("picks among the moves in range at random, beyond a slam up close", () => {
+    const both: TMoveSet = { charge: MOVES.charge, volley: { range: 300, minRange: 60, windup: 1, duration: 0, recover: 1, cooldown: 3, count: 3, spread: 0.6 } };
+    const picks = [0.1, 0.9].map(roll => stepPowers(createPowers(0), both, { direction: right, distance: 120 }, 0.1, () => roll).state.move);
+
+    expect(new Set(picks)).toEqual(new Set(["charge", "volley"]));
   });
 
   it("stops a charge that hits something", () => {

@@ -9,9 +9,9 @@ import { paintCanvas } from "./canvas";
 
 /**
  * What's drawn for an explosive: a launcher's shell, a grenade, or a sensor bomb, dark or with
- * its light on.
+ * its light on; or for what zombies throw, a glob of acid or a chunk of rubble.
  */
-export type TExplosiveLook = "shell" | TExplosive | "mineLit";
+export type TExplosiveLook = "shell" | TExplosive | "mineLit" | "acid" | "rock";
 
 /**
  * How many image pixels each explosive is painted with, drawn at half size, so a grenade is a
@@ -31,6 +31,12 @@ const COLORS = {
   red: "#c8352b",
   redLit: "#ff5a40",
   outline: "rgba(26, 20, 16, 0.92)",
+  acid: "#9be04a",
+  acidLight: "#d8ff8a",
+  acidDark: "#3f7a14",
+  rock: "#7d766c",
+  rockLight: "#a39b8e",
+  rockDark: "#4a453f",
 } as const;
 
 /**
@@ -91,6 +97,20 @@ const PAINTERS: Readonly<Record<TExplosiveLook, (context: CanvasRenderingContext
     PAINTERS.mine(context);
     facet(context, 14, 12, 9, 7, "rgba(255, 90, 64, 0.45)");
     facet(context, 14, 12, 5, 4, COLORS.redLit);
+  },
+  // A glistening glob, dark at its edge and bright where the light catches it.
+  acid: (context) => {
+    facet(context, 14, 14, 20, 18, "rgba(40, 70, 10, 0.55)");
+    facet(context, 14, 14, 16, 14, COLORS.acidDark);
+    facet(context, 13, 13, 12, 10, COLORS.acid);
+    facet(context, 11, 11, 5, 4, COLORS.acidLight);
+  },
+  // A jagged chunk of broken road.
+  rock: (context) => {
+    facet(context, 14, 15, 24, 20, COLORS.outline);
+    facet(context, 14, 15, 21, 17, COLORS.rockDark);
+    facet(context, 13, 13, 15, 12, COLORS.rock);
+    facet(context, 11, 11, 7, 6, COLORS.rockLight);
   },
 };
 

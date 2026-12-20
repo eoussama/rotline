@@ -1,4 +1,7 @@
+import type { TNullable } from "@eoussama/core";
+import type { Material } from "excalibur";
 import type { TCharacterSkin } from "../../art/skin";
+import type { TEliteKind } from "../../content/elites";
 import type { TZombieKind } from "../../content/zombies";
 import type { TBurn } from "../../core/burn";
 import type { TPush } from "../../core/knockback";
@@ -41,6 +44,12 @@ export class Zombie extends Character {
   /** Seconds left chilled, and the share of its speed it keeps meanwhile */
   chill = 0;
   slow = 1;
+  /** Seconds left in a frenzy, such as from a screamer's scream */
+  rage = 0;
+  /** What makes it an elite, if it is one */
+  elite: TNullable<TEliteKind> = null;
+  /** Its own material, such as an elite's glowing outline, which a hit's flash gives way to and back */
+  look: TNullable<Material> = null;
   /** Seconds left flashing white from a hit */
   blink = 0;
   /** How far into its next stride it is, for footsteps */
@@ -85,6 +94,9 @@ export class Zombie extends Character {
     this.flinch = 0;
     this.chill = 0;
     this.slow = 1;
+    this.rage = 0;
+    this.elite = null;
+    this.look = null;
     this.blink = 0;
     this.graphics.material = null;
     this.pose = "move";

@@ -1,21 +1,24 @@
 import type { TNullable } from "@eoussama/core";
 import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
-import type { TChill } from "../content/weapons";
+import type { TEliteKind } from "../content/elites";
+import type { TBlast, TChill } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TBurn } from "../core/burn";
 import type { TFlowField } from "../core/flow-field";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
-import type { TPowerTarget } from "../core/powers";
+import type { TPowerMove, TPowerTarget } from "../core/powers";
 import type { TBox, TVec } from "../core/vec";
 import type { Carrying } from "./carrying";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
+import { Color } from "excalibur";
 
 import { Zombie } from "../actors/characters/zombie";
 import { zombieSkin } from "../art/wardrobe";
+import { ELITE_BLAST, ELITE_SPLIT, ELITES } from "../content/elites";
 import { ZOMBIES } from "../content/zombies";
 import { breakDown } from "../core/breakdown";
 import { ignite, stepBurn } from "../core/burn";
@@ -31,7 +34,7 @@ import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
 import { traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
-import { add, boxMiddle, distance, dot, inBox, length, normalize, scale, sub } from "../core/vec";
+import { add, boxMiddle, distance, dot, inBox, length, normalize, rotate, scale, sub } from "../core/vec";
 import { shaderMaterial } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -95,6 +98,14 @@ export interface THordeListeners {
   readonly kill: (zombie: Zombie) => void;
   /** A boss slammed the ground */
   readonly slam: (position: TVec) => void;
+  /** A zombie spat or threw what it throws: from where, and where each lands */
+  readonly hurl: (zombie: Zombie, targets: readonly TVec[]) => void;
+  /** A screamer screamed, sending the zombies around into a frenzy */
+  readonly scream: (zombie: Zombie) => void;
+  /** A boss called more zombies to it: how many */
+  readonly summon: (zombie: Zombie, count: number) => void;
+  /** An explosive elite burst as it died: where, and its burst */
+  readonly erupt: (at: TVec, blast: TBlast) => void;
   /** A zombie tore a board off a window, pulling it the way it faces */
   readonly tear: (window: TWindow, zombie: Zombie) => void;
   /** A zombie took a step */
@@ -121,6 +132,22 @@ const BURN_TICK = 0.25;
 const WILDFIRE_REACH = 60;
 
 /**
+ * How far a scream carries, and the frenzy it sends zombies into: how many seconds, and how much
+ * faster they go.
+ */
+const SCREAM = { reach: 220, seconds: 5, haste: 1.5 } as const;
+
+/**
+ * The frenzied's outline.
+ */
+const RAGE_COLOR = Color.fromHex("#ff3b2a");
+
+/**
+ * How far apart the zombies a splitting elite splits into appear.
+ */
+const SPLIT_GAP = 10;
+
+/**
  * Spawns zombies of every kind at the level's active spawns, walks them to the player along a
  * shared flow field, keeps them from stacking up and lets them attack. Big ones also charge and
  * slam, after a warning.
@@ -142,7 +169,11 @@ export class Horde {
   #fieldVersion = -1;
   #zombies: readonly Zombie[] = [];
   /** Zombies sent but not yet appeared, waiting for a spawn out of the player's sight */
-  #waiting: { readonly kind: TZombieKind; readonly health: number; readonly speed: number }[] = [];
+  #waiting: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly elite: TNullable<TEliteKind> }[] = [];
+  /** Zombies to appear at a given spot on the next frame, such as those a splitting elite splits into */
+  #arrivals: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly at: TVec }[] = [];
+  /** The outlines elites and the frenzied glow in, made once each, by color and the sprite's tint */
+  readonly #looks = new Map<string, TNullable<Material>>();
 
   /**
    * Creates the horde.
@@ -173,7 +204,7 @@ export class Horde {
    * @returns The count
    */
   get count(): number {
-    return this.#zombies.length + this.#waiting.length;
+    return this.#zombies.length + this.#waiting.length + this.#arrivals.length;
   }
 
   /**
@@ -210,6 +241,7 @@ export class Horde {
 
     this.#gather();
     this.#waiting = [];
+    this.#arrivals = [];
     this.#hash.clear();
     this.#field = null;
   }
@@ -373,7 +405,8 @@ export class Horde {
     const dealt = this.instakill && zombie.kind !== "boss" ? zombie.health : amount;
 
     const before = zombie.health;
-    const landed = isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, dealt) : dealt;
+    // An armored elite takes less from every hit.
+    const landed = (isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, dealt) : dealt) * (isDefined(zombie.elite) ? ELITES[zombie.elite].armor : 1);
 
     zombie.health = afterHit(zombie.health, landed);
 
@@ -405,6 +438,8 @@ export class Horde {
         this.ignite(near, zombie.burn);
       }
     }
+
+    this.#fallElite(zombie);
 
     this.#pool(zombie.kind).release(zombie);
     this.#gather();
@@ -440,11 +475,81 @@ export class Horde {
    * @param kind The kind
    * @param health Its health, in pistol hits
    * @param speedFactor Multiplies its walking speed
+   * @param elite What makes it an elite, if it is one, which toughens and speeds it as it says
    */
-  spawn(kind: TZombieKind, health: number, speedFactor: number): void {
+  spawn(kind: TZombieKind, health: number, speedFactor: number, elite: TNullable<TEliteKind> = null): void {
+    const boost = isDefined(elite) ? ELITES[elite] : { health: 1, speed: 1 };
+
+    this.#waiting.push({ kind, health: health * boost.health, speed: this.#pace(kind, speedFactor) * boost.speed, elite });
+  }
+
+  /**
+   * Sends a zombie of a kind to a spot on the next frame, such as one a boss calls to it.
+   *
+   * @param kind The kind
+   * @param health Its health, in pistol hits
+   * @param speedFactor Multiplies its walking speed
+   * @param at Where it appears
+   */
+  spawnAt(kind: TZombieKind, health: number, speedFactor: number, at: TVec): void {
+    this.#arrivals.push({ kind, health, speed: this.#pace(kind, speedFactor), at: { x: at.x, y: at.y } });
+  }
+
+  /**
+   * Gets a new zombie's walking speed: the round's, a little faster or slower than the rest.
+   *
+   * @param kind The kind
+   * @param speedFactor Multiplies its walking speed
+   * @returns The speed
+   */
+  #pace(kind: TZombieKind, speedFactor: number): number {
     const walking = SETTINGS.zombie.speed + (Math.random() - 0.5) * 2 * SETTINGS.zombie.speedVariance;
 
-    this.#waiting.push({ kind, health, speed: walking * speedFactor * ZOMBIES[kind].speed });
+    return walking * speedFactor * ZOMBIES[kind].speed;
+  }
+
+  /**
+   * Brings in the zombies sent to a spot: each appears there, stepping out of the shadows.
+   */
+  #arrive(): void {
+    for (const { kind, health, speed, at } of this.#arrivals.splice(0)) {
+      const zombie = this.#pool(kind).acquire();
+
+      zombie.revive(at, speed, health);
+      zombie.emerge(SETTINGS.zombie.emergeSeconds);
+    }
+
+    this.#gather();
+  }
+
+  /**
+   * Makes a zombie an elite: it glows in its elite's color.
+   *
+   * @param zombie The zombie
+   * @param elite Its elite, or `null` for a plain zombie
+   */
+  #crown(zombie: Zombie, elite: TNullable<TEliteKind>): void {
+    zombie.elite = elite;
+    zombie.look = isDefined(elite) ? this.#outline(Color.fromHex(ELITES[elite].color), zombie) : null;
+    zombie.graphics.material = zombie.look;
+  }
+
+  /**
+   * Gets the glowing outline in a color, for a zombie's sprite, made the first time it's needed.
+   *
+   * @param color Its color
+   * @param zombie The zombie, whose sprite's tint it keeps
+   * @returns The material, or `null` without WebGL
+   */
+  #outline(color: Color, zombie: Zombie): TNullable<Material> {
+    const tint = zombie.graphics.current?.tint ?? Color.White;
+    const key = `${color.toHex()}|${tint.toHex()}`;
+
+    if (!this.#looks.has(key)) {
+      this.#looks.set(key, shaderMaterial(this.#scene, "outline", { u_tone: color, u_strength: 1, u_tint: tint }));
+    }
+
+    return this.#looks.get(key) ?? null;
   }
 
   /**
@@ -505,6 +610,7 @@ export class Horde {
       const zombie = this.#pool(next.kind).acquire();
 
       zombie.revive(spot, next.speed, next.health);
+      this.#crown(zombie, next.elite);
 
       if (!unseen) {
         zombie.emerge(SETTINGS.zombie.emergeSeconds);
@@ -572,6 +678,7 @@ export class Horde {
     const hidden = this.#hiddenSpawns(view);
 
     this.#appear(player.pos, hidden);
+    this.#arrive();
 
     // Routes change when the player moves to another tile, or a door opens.
     if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== playerTile.x || this.#field.target.y !== playerTile.y) {
@@ -587,6 +694,7 @@ export class Horde {
       zombie.stepEmerging(seconds, SETTINGS.zombie.emergeSeconds);
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
       zombie.chill = Math.max(0, zombie.chill - seconds);
+      this.#calm(zombie, seconds);
       this.#fadeFlash(zombie, seconds);
       this.#shove(zombie, seconds);
 
@@ -594,7 +702,11 @@ export class Horde {
         continue;
       }
 
-      this.#move(zombie, player.pos, this.#field, seconds, breakables);
+      // One that fights from afar holds its ground once it has the player in its sights.
+      if (!this.#holds(zombie, player)) {
+        this.#move(zombie, player.pos, this.#field, seconds, breakables);
+      }
+
       this.#attack(zombie, player, seconds);
     }
   }
@@ -617,6 +729,95 @@ export class Horde {
   }
 
   /**
+   * What an elite does as it dies: an explosive one bursts, and a splitting one splits in two.
+   *
+   * @param zombie The elite, as it dies
+   */
+  #fallElite(zombie: Zombie): void {
+    if (zombie.elite === "explosive") {
+      this.#on.erupt({ x: zombie.pos.x, y: zombie.pos.y }, ELITE_BLAST);
+    }
+
+    if (zombie.elite === "splitting") {
+      const { count, health } = ELITE_SPLIT;
+      const speed = zombie.speed / ELITES.splitting.speed;
+
+      for (let index = 0; index < count; index++) {
+        const side = rotate({ x: SPLIT_GAP, y: 0 }, (index / count) * Math.PI * 2);
+
+        this.#arrivals.push({ kind: zombie.kind, health: Math.max(1, Math.round(zombie.maxHealth * health)), speed, at: add(zombie.pos, side) });
+      }
+    }
+  }
+
+  /**
+   * Sends the zombies around a screamer into a frenzy: they rush, glowing red, a while.
+   *
+   * @param screamer The zombie that screamed
+   */
+  #enrage(screamer: Zombie): void {
+    for (const zombie of this.bodiesWithin(screamer.bodyCenter, SCREAM.reach)) {
+      if (zombie === screamer) {
+        continue;
+      }
+
+      zombie.rage = SCREAM.seconds;
+
+      // An elite keeps its own glow.
+      if (!isDefined(zombie.elite)) {
+        zombie.look = this.#outline(RAGE_COLOR, zombie);
+        zombie.graphics.material = zombie.look;
+      }
+    }
+  }
+
+  /**
+   * Counts down a zombie's frenzy, and takes its red glow away as it ends.
+   *
+   * @param zombie The zombie
+   * @param seconds The frame time
+   */
+  #calm(zombie: Zombie, seconds: number): void {
+    if (zombie.rage <= 0) {
+      return;
+    }
+
+    zombie.rage -= seconds;
+
+    if (zombie.rage <= 0 && !isDefined(zombie.elite)) {
+      zombie.look = null;
+
+      if (zombie.blink <= 0) {
+        zombie.graphics.material = null;
+      }
+    }
+  }
+
+  /**
+   * Checks whether a zombie that fights from afar holds its ground: it has the player in its
+   * sights, near enough. It faces them as it waits for its next spit.
+   *
+   * @param zombie The zombie
+   * @param player The player
+   * @returns Whether it holds
+   */
+  #holds(zombie: Zombie, player: Player): boolean {
+    const { keepAway } = ZOMBIES[zombie.kind];
+
+    if (!isDefined(keepAway) || distance(zombie.pos, player.pos) > keepAway) {
+      return false;
+    }
+
+    const sight = this.#sight(zombie, player);
+
+    if (sight) {
+      zombie.brace(sight.direction);
+    }
+
+    return isDefined(sight);
+  }
+
+  /**
    * Ends a zombie's hit flash once its time is up.
    *
    * @param zombie The zombie
@@ -630,7 +831,7 @@ export class Horde {
     zombie.blink -= seconds;
 
     if (zombie.blink <= 0) {
-      zombie.graphics.material = null;
+      zombie.graphics.material = zombie.look;
     }
   }
 
@@ -720,16 +921,17 @@ export class Horde {
   #usePowers(zombie: Zombie, player: Player, seconds: number): boolean {
     const { moves, damage, radius } = ZOMBIES[zombie.kind];
 
-    if (!isDefined(moves.charge) && !isDefined(moves.slam)) {
+    if (Object.keys(moves).length === 0) {
       return false;
     }
 
-    const step = stepPowers(zombie.powers, moves, this.#sight(zombie, player), seconds);
+    const sight = this.#sight(zombie, player);
+    const step = stepPowers(zombie.powers, moves, sight, seconds);
 
     zombie.powers = step.state;
 
-    if (step.slams) {
-      this.#on.slam(zombie.pos.clone());
+    if (isDefined(step.lands)) {
+      this.#land(zombie, step.lands, player, sight);
     }
 
     const { phase, move, direction } = zombie.powers;
@@ -768,6 +970,53 @@ export class Horde {
     }
 
     return true;
+  }
+
+  /**
+   * Lands a move the moment its warning ends: a slam shakes the ground, a spit or volley flies at
+   * the player, a scream rouses the zombies around, and a summons calls more.
+   *
+   * @param zombie The zombie
+   * @param move The move
+   * @param player The player
+   * @param sight The player, as the zombie sees them, if it does
+   */
+  #land(zombie: Zombie, move: TPowerMove, player: Player, sight: TNullable<TPowerTarget>): void {
+    const rules = ZOMBIES[zombie.kind].moves[move];
+
+    switch (move) {
+      case "slam":
+        this.#on.slam(zombie.pos.clone());
+        break;
+
+      case "spit":
+        this.#on.hurl(zombie, [{ x: player.pos.x, y: player.pos.y }]);
+        break;
+
+      case "volley": {
+        // A fan around the way to the player, as far as the player stands.
+        const count = rules?.count ?? 1;
+        const spread = rules?.spread ?? 0;
+        const way = sight?.direction ?? zombie.facingTo;
+        const reach = sight?.distance ?? distance(zombie.pos, player.pos);
+        const targets = Array.from({ length: count }, (_, index) => add(zombie.pos, scale(rotate(way, count > 1 ? (index / (count - 1) - 0.5) * spread : 0), reach)));
+
+        this.#on.hurl(zombie, targets);
+        break;
+      }
+
+      case "scream":
+        this.#enrage(zombie);
+        this.#on.scream(zombie);
+        break;
+
+      case "summon":
+        this.#on.summon(zombie, rules?.count ?? 1);
+        break;
+
+      case "charge":
+        break;
+    }
   }
 
   /**
@@ -840,8 +1089,9 @@ export class Horde {
       pushY += (dy / gap) * overlap * SEPARATION;
     });
 
-    // A reeling zombie staggers forward slower, and a chilled one drags its feet.
-    const step = zombie.speed * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1);
+    // A reeling zombie staggers forward slower, a chilled one drags its feet, and a frenzied one
+    // rushes.
+    const step = zombie.speed * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1) * (zombie.rage > 0 ? SCREAM.haste : 1);
     const moved = {
       x: position.x + heading.x * step + pushX,
       y: position.y + heading.y * step + pushY,

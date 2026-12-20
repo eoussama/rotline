@@ -17,9 +17,15 @@ import { distance } from "../core/vec";
 
 /**
  * What's waiting to go off: a launcher's shell bursting where it lands, a grenade lying on its
- * fuse, or a sensor bomb waiting for a zombie to step near.
+ * fuse, or a sensor bomb waiting for a zombie to step near; or what a zombie throws, a glob of
+ * acid or a chunk of rubble, bursting where it lands too.
  */
-export type TChargeKind = "shell" | "grenade" | "mine";
+export type TChargeKind = "shell" | "grenade" | "mine" | "acid" | "rock";
+
+/**
+ * What can be lobbed: everything but a sensor bomb, which is planted.
+ */
+export type TLobbed = Exclude<TChargeKind, "mine">;
 
 /**
  * An explosive in the town, in the air or on the ground.
@@ -47,8 +53,8 @@ interface TCharge {
  * What explosives tell the scene, for blasts and sound.
  */
 export interface TExplosivesListeners {
-  /** Something blew up */
-  readonly burst: (at: TVec, blast: TBlast) => void;
+  /** Something blew up or splashed down: where, its burst, and what it was */
+  readonly burst: (at: TVec, blast: TBlast, kind: TChargeKind) => void;
   /** A grenade or sensor bomb came to rest on the ground */
   readonly landed: (at: TVec) => void;
   /** A sensor bomb armed */
@@ -97,14 +103,15 @@ export class Explosives {
   /**
    * Lobs a shell or a grenade toward a point.
    *
-   * @param kind A shell, which bursts where it lands, or a grenade, which lies on its fuse first
+   * @param kind A grenade, which lies on its fuse first, or what bursts where it lands: a shell, a
+   * glob of acid or a chunk of rubble
    * @param from Where it's thrown from
    * @param to Where it lands, if nothing stops it
    * @param seconds How long it flies
    * @param peak How high it arcs
    * @param blast Its burst
    */
-  lob(kind: "shell" | "grenade", from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast): void {
+  lob(kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast): void {
     this.#add({ kind, blast, from, to, flight: seconds, peak, elapsed: 0, fuse: kind === "grenade" ? GRENADE_THROW.fuse : 0, armed: false, chained: false });
   }
 
@@ -289,7 +296,7 @@ export class Explosives {
   #burst(charge: TCharge): false {
     charge.body.kill();
     charge.shadow.kill();
-    this.#on.burst(this.#ground(charge), charge.blast);
+    this.#on.burst(this.#ground(charge), charge.blast, charge.kind);
 
     return false;
   }

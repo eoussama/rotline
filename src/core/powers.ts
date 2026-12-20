@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TRandom } from "./random";
 import type { TVec } from "./vec";
 
 import { isDefined } from "@eoussama/core";
@@ -8,9 +9,16 @@ import { ZERO } from "./vec";
 
 
 /**
- * A big zombie's special attacks: a charge in a straight line, and a slam around itself.
+ * A zombie's special attacks: a charge in a straight line, a slam around itself, a glob spat or a
+ * volley thrown at the player, a scream that rouses the zombies around, and a call that brings
+ * more.
  */
-export type TPowerMove = "charge" | "slam";
+export type TPowerMove = "charge" | "slam" | "spit" | "volley" | "scream" | "summon";
+
+/**
+ * The moves that land the moment their warning ends; a charge starts dashing instead.
+ */
+const LANDING: ReadonlySet<TPowerMove> = new Set(["slam", "spit", "volley", "scream", "summon"]);
 
 /**
  * Time left below this counts as none, so phases end on time despite rounding.
@@ -33,6 +41,10 @@ export interface TMoveRules {
   readonly recover: number;
   /** Seconds before any move can start again */
   readonly cooldown: number;
+  /** How many it throws in a volley, or calls in a summon */
+  readonly count?: number;
+  /** How wide a volley fans out, in radians */
+  readonly spread?: number;
 }
 
 /**
@@ -75,33 +87,37 @@ export function createPowers(cooldown: number): TPowerState {
 }
 
 /**
- * Picks the move a zombie would start, if the player stands where one can begin. The slam is
- * preferred up close.
+ * Picks the move a zombie would start, if the player stands where one can begin: the slam up
+ * close, or else any other in range, at random, so a boss's attacks come in no set order.
  *
  * @param moves The zombie's moves
  * @param target The player, or `null` when out of sight
+ * @param random The random generator
  * @returns The move, or `null`
  */
-function chooseMove(moves: TMoveSet, target: TPowerTarget): TNullable<TPowerMove> {
+function chooseMove(moves: TMoveSet, target: TPowerTarget, random: TRandom): TNullable<TPowerMove> {
   const inRange = (rules: TMoveRules | undefined): boolean => isDefined(rules) && target.distance <= rules.range && target.distance >= rules.minRange;
 
   if (inRange(moves.slam)) {
     return "slam";
   }
 
-  return inRange(moves.charge) ? "charge" : null;
+  const ready = (Object.keys(moves) as TPowerMove[]).filter(move => move !== "slam" && inRange(moves[move]));
+
+  return ready[Math.floor(random() * ready.length)] ?? null;
 }
 
 /**
- * Advances a big zombie's special attacks.
+ * Advances a zombie's special attacks.
  *
  * @param state The state
  * @param moves The zombie's moves
  * @param target The player, or `null` when out of sight
  * @param seconds The time passed
- * @returns The new state, and whether a slam lands now
+ * @param random The random generator, which picks among the moves in range
+ * @returns The new state, and the move that lands now, if one does
  */
-export function stepPowers(state: TPowerState, moves: TMoveSet, target: TNullable<TPowerTarget>, seconds: number): { state: TPowerState; slams: boolean } {
+export function stepPowers(state: TPowerState, moves: TMoveSet, target: TNullable<TPowerTarget>, seconds: number, random: TRandom = Math.random): { state: TPowerState; lands: TNullable<TPowerMove> } {
   const timer = state.timer - seconds;
   const running = timer > EPSILON;
   const rules = moves[state.move];
@@ -109,30 +125,30 @@ export function stepPowers(state: TPowerState, moves: TMoveSet, target: TNullabl
   switch (state.phase) {
     case "ready": {
       const cooldown = Math.max(0, state.cooldown - seconds);
-      const move = cooldown === 0 && isDefined(target) ? chooseMove(moves, target) : null;
+      const move = cooldown === 0 && isDefined(target) ? chooseMove(moves, target, random) : null;
 
       if (!isDefined(move) || !isDefined(target)) {
-        return { state: { ...state, cooldown }, slams: false };
+        return { state: { ...state, cooldown }, lands: null };
       }
 
-      return { state: { phase: "windup", move, timer: moves[move]?.windup ?? 0, cooldown: 0, direction: target.direction }, slams: false };
+      return { state: { phase: "windup", move, timer: moves[move]?.windup ?? 0, cooldown: 0, direction: target.direction }, lands: null };
     }
 
     case "windup":
       if (running) {
-        return { state: { ...state, timer }, slams: false };
+        return { state: { ...state, timer }, lands: null };
       }
 
-      // A slam lands the moment its warning ends; a charge starts dashing.
-      return { state: { ...state, phase: "active", timer: rules?.duration ?? 0 }, slams: state.move === "slam" };
+      // Most moves land the moment their warning ends; a charge starts dashing.
+      return { state: { ...state, phase: "active", timer: rules?.duration ?? 0 }, lands: LANDING.has(state.move) ? state.move : null };
 
     case "active":
-      return running ? { state: { ...state, timer }, slams: false } : { state: { ...state, phase: "recover", timer: rules?.recover ?? 0 }, slams: false };
+      return running ? { state: { ...state, timer }, lands: null } : { state: { ...state, phase: "recover", timer: rules?.recover ?? 0 }, lands: null };
 
     case "recover":
       return running
-        ? { state: { ...state, timer }, slams: false }
-        : { state: { ...state, phase: "ready", timer: 0, cooldown: rules?.cooldown ?? 0 }, slams: false };
+        ? { state: { ...state, timer }, lands: null }
+        : { state: { ...state, phase: "ready", timer: 0, cooldown: rules?.cooldown ?? 0 }, lands: null };
   }
 }
 

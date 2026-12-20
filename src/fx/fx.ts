@@ -608,6 +608,17 @@ export class Fx {
   }
 
   /**
+   * A glob of acid splashed down: a green splash and droplets.
+   *
+   * @param at Where
+   * @param radius How far it splashes
+   */
+  splash(at: TVec, radius: number): void {
+    this.#particles.burst("acid", at, 18);
+    this.#blasts.splash(at, radius, TINTS.acid, 0.3);
+  }
+
+  /**
    * Cold took hold of a zombie: ice flakes off its body.
    *
    * @param at Its body
