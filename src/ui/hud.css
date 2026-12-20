@@ -372,15 +372,7 @@
 .hud__explosive {
   position: relative;
   box-sizing: border-box;
-  background: center / 64% no-repeat var(--icon);
-}
-
-.hud__explosive--grenade {
-  --icon: url("../../assets/ui/icon-grenade.svg");
-}
-
-.hud__explosive--mine {
-  --icon: url("../../assets/ui/icon-mine.svg");
+  background: center / 84% no-repeat var(--icon);
 }
 
 .hud__explosive--empty {
@@ -544,7 +536,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--icon) center / 28px no-repeat;
+  background: var(--icon) center / var(--icon-size, 28px) no-repeat;
   filter: drop-shadow(0 1px 0 rgb(0 0 0 / 70%));
 }
 
@@ -562,13 +554,17 @@
   right: max(82px, calc(env(safe-area-inset-right) + 68px));
 }
 
+/* The grenade and the bomb are the game's own sprites, which leave room around them. */
+.hud__touch--grenade,
+.hud__touch--plant {
+  --icon-size: 40px;
+}
+
 .hud__touch--grenade {
-  --icon: url("../../assets/ui/icon-grenade.svg");
   right: max(150px, calc(env(safe-area-inset-right) + 136px));
 }
 
 .hud__touch--plant {
-  --icon: url("../../assets/ui/icon-mine.svg");
   right: max(150px, calc(env(safe-area-inset-right) + 136px));
   bottom: calc(var(--weapon-top) + 66px + env(safe-area-inset-bottom));
 }

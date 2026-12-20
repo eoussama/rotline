@@ -1,6 +1,7 @@
 import type { Sprite } from "excalibur";
 
 import type { TExplosive } from "../content/explosives";
+import { isDefined } from "@eoussama/core";
 import { ImageSource } from "excalibur";
 
 import { paintCanvas } from "./canvas";
@@ -135,6 +136,38 @@ export function explosiveSprite(look: TExplosiveLook): Sprite {
   }
 
   return sprite;
+}
+
+/**
+ * How many times sharper an explosive is painted for the HUD than in the world, so its icon stays
+ * crisp at a slot's size on any screen.
+ */
+const ICON_SHARPNESS = 4;
+
+/**
+ * Each explosive's HUD icon, painted the first time it's asked for.
+ */
+const icons = new Map<TExplosive, string>();
+
+/**
+ * Gets an explosive's HUD icon: the same grenade or bomb the player throws and plants, painted
+ * sharper.
+ *
+ * @param explosive Which
+ * @returns The icon, as an image address
+ */
+export function explosiveIcon(explosive: TExplosive): string {
+  let icon = icons.get(explosive);
+
+  if (!isDefined(icon)) {
+    icon = paintCanvas(SIZE * ICON_SHARPNESS, SIZE * ICON_SHARPNESS, (context) => {
+      context.scale(ICON_SHARPNESS, ICON_SHARPNESS);
+      PAINTERS[explosive](context);
+    }).toDataURL();
+    icons.set(explosive, icon);
+  }
+
+  return icon;
 }
 
 /**

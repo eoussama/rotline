@@ -8,6 +8,7 @@ import type { TAction, TDevice } from "../input/player-input";
 
 import { isDefined } from "@eoussama/core";
 
+import { explosiveIcon } from "../art/explosives";
 import { points } from "../core/format";
 import { IconUrls } from "../resources";
 import { button, element, replay, setText } from "./dom";
@@ -127,12 +128,25 @@ export interface TBossBar {
  * @returns The slot and its count
  */
 function explosiveSlot(kind: TExplosive): { readonly slot: HTMLElement; readonly count: HTMLElement } {
-  const slot = element("span", `hud__slot hud__explosive hud__explosive--${kind} frame`);
+  const slot = withExplosiveIcon(element("span", `hud__slot hud__explosive frame`), kind);
   const count = element("span", "hud__explosive-count");
 
   slot.append(count);
 
   return { slot, count };
+}
+
+/**
+ * Shows an explosive's own look as an element's icon: the grenade or bomb as the game draws it.
+ *
+ * @param target The element, whose styles draw its `--icon`
+ * @param kind The explosive
+ * @returns The element
+ */
+function withExplosiveIcon<T extends HTMLElement>(target: T, kind: TExplosive): T {
+  target.style.setProperty("--icon", `url("${explosiveIcon(kind)}")`);
+
+  return target;
 }
 
 /**
@@ -561,8 +575,8 @@ export class Hud {
       button("hud__touch hud__touch--swap", "Swap guns", () => onAction("swap")),
       button("hud__touch hud__touch--melee", "Swing melee weapon", () => onAction("melee")),
       button("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
-      button("hud__touch hud__touch--grenade", "Throw a grenade", () => onAction("grenade")),
-      button("hud__touch hud__touch--plant", "Plant a sensor bomb", () => onAction("plant")),
+      withExplosiveIcon(button("hud__touch hud__touch--grenade", "Throw a grenade", () => onAction("grenade")), "grenade"),
+      withExplosiveIcon(button("hud__touch hud__touch--plant", "Plant a sensor bomb", () => onAction("plant")), "mine"),
       this.#prompt,
       this.#banner,
       this.#call,
