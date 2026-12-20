@@ -339,6 +339,8 @@ export const SETTINGS = {
     damageScale: 10,
     /** Seconds a damage number floats */
     numberSeconds: 0.7,
+    /** Seconds a zombie's name and health bar stay up after it's hurt or the mouse leaves it */
+    tagSeconds: 2,
     /** Seconds after a hit that the next adds to its number */
     stackWindow: 0.3,
     maxNumbers: 48,

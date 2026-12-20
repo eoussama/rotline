@@ -557,6 +557,15 @@ export class Feedback {
   }
 
   /**
+   * Shows the name and health of the zombie under the mouse.
+   *
+   * @param zombie The zombie, or `null` with none under it
+   */
+  hover(zombie: TNullable<Zombie>): void {
+    this.#fx.hover(zombie);
+  }
+
+  /**
    * A zombie died.
    *
    * @param zombie The zombie

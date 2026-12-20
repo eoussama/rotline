@@ -676,6 +676,7 @@ export class GameScene extends Scene {
     }
 
     this.#rig.track(this.#player.pos, this.#run.aim);
+    this.#feedback.hover(isDefined(input.target) ? this.#horde.bodyAt(input.target) : null);
 
     const alive = !this.#player.dead;
 

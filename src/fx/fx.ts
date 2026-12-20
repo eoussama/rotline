@@ -24,6 +24,7 @@ import { DebrisField } from "./debris-field";
 import { Decals } from "./decals";
 import { DrawLayer } from "./draw-layer";
 import { Gunfire } from "./gunfire";
+import { HealthBars } from "./health-bars";
 import { Particles } from "./particles";
 import { Swipes } from "./swipes";
 import { fxTextures } from "./textures";
@@ -36,12 +37,13 @@ import { fxTextures } from "./textures";
 export type TExplosion = "barrel" | "bloater" | "nuke" | "slam" | "pop";
 
 /**
- * The layers effects draw on: the ground, just under everyone; the air, over everyone; and the
- * numbers, over the air.
+ * The layers effects draw on: the ground, just under everyone; the air, over everyone; zombies'
+ * name tags, over the air; and the numbers, over the tags.
  */
 const GROUND_DEPTH = -0.46;
 const AIR_DEPTH = 8.45;
 const NUMBERS_DEPTH = 9.6;
+const TAGS_DEPTH = 9.55;
 
 /**
  * How big each gun's muzzle flash is, how much smoke it puffs, and what its spent casings look
@@ -113,6 +115,7 @@ export class Fx {
   /** Bodies a kill just burst, which leave no corpse as they fall */
   readonly #burstBodies = new Set<Zombie>();
   readonly #numbers = new DamageNumbers();
+  readonly #tags = new HealthBars();
 
   /**
    * Creates the effects and their layers.
@@ -148,6 +151,7 @@ export class Fx {
       this.#swipes.draw(context);
       this.#debris.drawAir(context);
     }));
+    scene.add(new DrawLayer(TAGS_DEPTH, context => this.#tags.draw(context)));
     scene.add(new DrawLayer(NUMBERS_DEPTH, context => this.#numbers.draw(context)));
   }
 
@@ -271,6 +275,13 @@ export class Fx {
       this.#numbers.show(zombie, { x: body.x, y: body.y - radius }, dealt, killed);
     }
 
+    if (killed) {
+      this.#tags.forget(zombie);
+    }
+    else {
+      this.#tags.hurt(zombie);
+    }
+
     this.#particles.burst("blood", body, killed ? 26 : 10, angle, 1.2);
 
     for (let drop = 0; drop < (killed ? 7 : 3); drop++) {
@@ -313,6 +324,9 @@ export class Fx {
   burst(zombie: Zombie, crippled: boolean): void {
     const body = zombie.bodyCenter;
     const gore = goreOf(zombie.kind);
+
+    // What it broke down into comes in as a zombie of its own.
+    this.#tags.forget(zombie);
 
     this.#particles.burst("blood", body, 30);
 
@@ -452,6 +466,8 @@ export class Fx {
     // A bloater bursts, and so does a body hit far past its health: neither leaves a corpse. A
     // corpse pools its blood once the blow that killed it stops throwing it.
     const burst = zombie.kind === "bloater" || this.#burstBodies.delete(zombie);
+
+    this.#tags.forget(zombie);
 
     if (burst || !this.#corpses.lay(zombie)) {
       this.#pool(zombie.pos, zombie.kind);
@@ -758,6 +774,16 @@ export class Fx {
     this.#swipes.update(seconds);
     this.#corpses.update(seconds);
     this.#numbers.update(seconds);
+    this.#tags.update(seconds);
+  }
+
+  /**
+   * Shows the name and health of the zombie under the mouse.
+   *
+   * @param zombie The zombie, or `null` with none under it
+   */
+  hover(zombie: TNullable<Zombie>): void {
+    this.#tags.hover(zombie);
   }
 
   /**
@@ -772,6 +798,7 @@ export class Fx {
     this.#swipes.reset();
     this.#corpses.reset();
     this.#numbers.reset();
+    this.#tags.reset();
   }
 
   /**
