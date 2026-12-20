@@ -77,7 +77,7 @@ Survive rounds of zombies in a walled-off town. Each round brings more of them, 
 
 The title screen and the pause menu open the settings, which the browser remembers between visits:
 
-- **Ambiance and effects volume.**
+- **Ambiance and effects volume:** the ambiance is the town around you: a calm or tense track, the wind gusting through the streets, and now and then something far off (crows, the dead moaning, thunder, a siren, a blast, a helicopter that never lands).
 - **Touch aim assist:** how hard aiming with a thumb is pulled onto zombies, or off.
 - **Screen shake:** shake, each shot's kick and the camera's punch on big blasts; off by default when the device asks for reduced motion.
 - **Damage numbers:** the numbers that float up from zombies as they are hit.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { crossfade, falloff, impulseResponse, loudness, musicMood, SILENT, strides, voiceStart } from "../src/core/mix";
+import { crossfade, falloff, gustLevel, impulseResponse, loudness, musicMood, SILENT, strides, voiceStart } from "../src/core/mix";
 
 
 
@@ -81,5 +81,28 @@ describe("echo", () => {
     const loudness = (from: number, to: number): number => samples.slice(from, to).reduce((sum, sample) => sum + Math.abs(sample), 0);
 
     expect(loudness(800, 1000)).toBeLessThan(loudness(100, 300));
+  });
+});
+
+describe("wind", () => {
+  const gusts = { level: 0.6, gust: 0.5, gustSeconds: 10 };
+
+  it("blows between its level less the gust and its full level", () => {
+    for (let time = 0; time < 120; time += 0.37) {
+      const level = gustLevel(time, gusts);
+
+      expect(level).toBeGreaterThanOrEqual(0.6 * 0.5 - 1e-9);
+      expect(level).toBeLessThanOrEqual(0.6 + 1e-9);
+    }
+  });
+
+  it("swells and drops over time rather than holding still", () => {
+    const levels = Array.from({ length: 40 }, (_, index) => gustLevel(index * 0.5, gusts));
+
+    expect(Math.max(...levels) - Math.min(...levels)).toBeGreaterThan(0.15);
+  });
+
+  it("holds steady with no gusts", () => {
+    expect(gustLevel(3, { ...gusts, gust: 0 })).toBeCloseTo(0.6);
   });
 });

@@ -41,6 +41,31 @@ export function crossfade(levels: TMusicLevels, mood: TMood, seconds: number, fa
 }
 
 /**
+ * How the wind blows: its loudness, how much of that it swells and drops in gusts, and the
+ * seconds a gust takes to come and go.
+ */
+export interface TGusts {
+  readonly level: number;
+  readonly gust: number;
+  readonly gustSeconds: number;
+}
+
+/**
+ * Gets the wind's loudness at a moment: two slow swells out of step with each other, so the gusts
+ * never fall into an obvious rhythm. It stays between its level less the gust and its full level.
+ *
+ * @param time The seconds since the wind started
+ * @param gusts How it blows
+ * @returns Its loudness
+ */
+export function gustLevel(time: number, gusts: TGusts): number {
+  const { level, gust, gustSeconds } = gusts;
+  const swell = 0.5 + 0.3 * Math.sin((2 * Math.PI * time) / gustSeconds) + 0.2 * Math.sin((2 * Math.PI * time) / (gustSeconds * 0.37) + 1.3);
+
+  return level * (1 - gust + gust * swell);
+}
+
+/**
  * Turns a volume setting into a gain. Ears hear loudness on a curve, so a slider at half sounds
  * about half as loud only when squared.
  *

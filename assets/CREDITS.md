@@ -25,7 +25,7 @@ The Zombie Apocalypse Kit's `License.txt` is headed "Ultimate Platformer Pack", 
 
 ## Sound and music
 
-Every sound and track is public domain (CC0 1.0), as stated on its download page. Credit isn't required, but it's given gladly. Sound effects are trimmed and mixed to mono WAV, at 44,100 Hz for gunshots and 22,050 Hz for the rest; the music is unchanged.
+Every sound and track is public domain (CC0 1.0), as stated on its download page. Credit isn't required, but it's given gladly. Sound effects are trimmed and mixed to mono WAV, at 44,100 Hz for gunshots, 11,025 Hz for the deep far-off thunder, blast and helicopter, and 22,050 Hz for the rest; the music and the wind are unchanged.
 
 | Files | Source | Author | License |
 | ----- | ------ | ------ | ------- |
@@ -47,6 +47,17 @@ Every sound and track is public domain (CC0 1.0), as stated on its download page
 | `../public/audio/ui/`, `pickups/` (coins, power-ups) | [Interface Sounds](https://kenney.nl/assets/interface-sounds): `glass_001`, `002` (coins), `confirmation_001`, `002`, `004` (buying, power-ups, round cleared), `error_006` (refused), `bong_001` (round start), `select_001`, `click_001` (menus) | [Kenney](https://kenney.nl) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/music/ambient-horror-track-01.ogg` | [Ambient Horror Track 01](https://opengameart.org/content/ambient-horror-track-01), unchanged | [Cleyton Kauffman](https://soundcloud.com/cleytonkauffman) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/music/insistent.ogg` | [Insistent: background loop](https://opengameart.org/content/insistent-background-loop), unchanged | yd | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/wind.ogg` | [wind whoosh loop](https://opengameart.org/content/wind-whoosh-loop), unchanged | SketchMan3 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/crow-1.wav` | [Crow](https://opengameart.org/content/crow) | fvcalderan | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/crow-2.wav` | [Crow caw](https://opengameart.org/content/crow-caw) | zeroisnotnull | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/crow-3.wav` | [Crows singing](https://opengameart.org/content/crows-singing): its first few seconds | IgnasD | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/moan-*` | [Undead Moans](https://opengameart.org/content/undead-moans): `undead-1` and `undead-3` | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/creak-1.wav` | [Tree Creaking](https://opengameart.org/content/tree-creaking): its first seconds | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/thunder-1.wav` | [Rain + Long Thunder](https://opengameart.org/content/rain-long-thunder): the thunder, cut from the rain | WuxiaScrub | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/helicopter-1.wav` | [Helicopter SFX](https://opengameart.org/content/helicopter-sfx): the middle of its fly-by | WuxiaScrub | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/siren-1.wav` | [Sirens and Alarm Noise](https://opengameart.org/content/sirens-and-alarm-noise): its first wail | aquinn | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/siren-2.wav` | [Storm & Siren](https://opengameart.org/content/storm-siren): a stretch of the siren | TinyWorlds | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/ambience/blast-1.wav` | [Muffled Distant Explosion](https://opengameart.org/content/muffled-distant-explosion) | NenadSimic | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/player/voice-*` | [Hurt Sound Effects](https://opengameart.org/content/hurt-sound-effects): `hurt_01` to `hurt_06` (your grunts when hurt) | EZduzziteh | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 ## Rebaking

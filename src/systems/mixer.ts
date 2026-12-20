@@ -5,8 +5,8 @@ import type { TRandom } from "../core/random";
 
 import { isDefined, tryCatch } from "@eoussama/core";
 
-import { MUSIC, SOUNDS } from "../content/sounds";
-import { crossfade, impulseResponse, loudness, SILENT, voiceStart } from "../core/mix";
+import { BED, MUSIC, SOUNDS } from "../content/sounds";
+import { crossfade, gustLevel, impulseResponse, loudness, SILENT, voiceStart } from "../core/mix";
 import { pickOne } from "../core/random";
 import { SETTINGS } from "../settings";
 
@@ -94,14 +94,17 @@ interface TGraph {
   readonly context: AudioContext;
   readonly effects: GainNode;
   readonly music: GainNode;
+  /** The wind's loudness, swelling and dropping in gusts */
+  readonly bed: GainNode;
   /** Each sound's own loudness, feeding the effects, and the street's echo for those that echo */
   readonly sounds: ReadonlyMap<TSoundId, GainNode>;
   readonly tracks: Readonly<Record<TMood, TTrack>>;
 }
 
 /**
- * Plays sound effects and the music. Effects and music each have a volume; the music crossfades
- * between a calm and a tense track. Sounds play only once their files are loaded, and a sound
+ * Plays sound effects and the ambiance: the music, the wind under it and far-off sounds of the
+ * town. Effects and ambiance each have a volume; the music crossfades between a calm and a tense
+ * track, and the wind gusts. Sounds play only once their files are loaded, and a sound
  * without a file, or whose file fails to load, stays silent.
  */
 export class Mixer {
@@ -112,6 +115,8 @@ export class Mixer {
   readonly #voices = new Map<TSoundId, TVoices>();
   #graph: TNullable<TGraph> = null;
   #levels: TMusicLevels = SILENT;
+  /** Seconds since sound started, which the wind's gusts follow */
+  #clock = 0;
   #musicVolume = 0;
   #effectsVolume = 0;
 
@@ -163,12 +168,14 @@ export class Mixer {
   play(id: TSoundId, volume = 1, rate = 1): void {
     const graph = this.#graph;
     const output = graph?.sounds.get(id);
+    const sound = SOUNDS[id];
+    // Far-off sounds belong to the ambiance, so its volume governs them rather than the effects'.
+    const governing = sound.distant ? this.#musicVolume : this.#effectsVolume;
 
-    if (!isDefined(graph) || !isDefined(output) || this.#effectsVolume === 0 || volume <= 0) {
+    if (!isDefined(graph) || !isDefined(output) || governing === 0 || volume <= 0) {
       return;
     }
 
-    const sound = SOUNDS[id];
     const now = graph.context.currentTime;
     const voices = this.#voices.get(id) ?? { playing: [], lastStarted: -Infinity };
     const start = voiceStart(voices.playing.length, voices.lastStarted, now, sound);
@@ -196,7 +203,17 @@ export class Mixer {
     source.buffer = buffer;
     source.playbackRate.value = (sound.rate ?? 1) * rate * (1 + (this.#random() * 2 - 1) * sound.pitchSpread);
     gain.gain.value = volume;
-    source.connect(gain).connect(output);
+    source.connect(gain);
+
+    // Each far-off sound comes from somewhere off to one side.
+    if (sound.distant) {
+      const { spread } = SETTINGS.audio.distant;
+
+      gain.connect(new StereoPannerNode(graph.context, { pan: (this.#random() * 2 - 1) * spread })).connect(output);
+    }
+    else {
+      gain.connect(output);
+    }
     source.addEventListener("ended", () => {
       const index = voices.playing.indexOf(voice);
 
@@ -230,8 +247,8 @@ export class Mixer {
   }
 
   /**
-   * Crossfades the music toward a mood, streaming only the tracks that can be heard. Runs on real
-   * time, so it keeps going while paused.
+   * Crossfades the music toward a mood, streaming only the tracks that can be heard, and gusts
+   * the wind. Runs on real time, so it keeps going while paused.
    *
    * @param mood The mood to play
    * @param seconds The real time passed
@@ -240,7 +257,14 @@ export class Mixer {
     const graph = this.#graph;
     const levels = crossfade(this.#levels, mood, seconds, SETTINGS.audio.fadeSeconds);
 
-    if (!isDefined(graph) || (levels.calm === this.#levels.calm && levels.tense === this.#levels.tense)) {
+    if (!isDefined(graph)) {
+      return;
+    }
+
+    this.#clock += seconds;
+    graph.bed.gain.value = gustLevel(this.#clock, SETTINGS.audio.bed);
+
+    if (levels.calm === this.#levels.calm && levels.tense === this.#levels.tense) {
       return;
     }
 
@@ -281,9 +305,11 @@ export class Mixer {
     const music = gain(context.destination, 1);
     // The street's echo comes back into the effects, so their volume governs it too.
     const echo = new ConvolverNode(context, { buffer: this.#echo(context) });
+    // Far-off sounds come muffled, on the ambiance volume.
+    const far = new BiquadFilterNode(context, { type: "lowpass", frequency: SETTINGS.audio.distant.muffle, Q: 0.5 });
     const sound = (id: TSoundId): GainNode => {
-      const { volume, echo: send = 0 } = SOUNDS[id];
-      const node = gain(effects, volume);
+      const { volume, echo: send = 0, distant = false } = SOUNDS[id];
+      const node = gain(distant ? far : effects, volume);
 
       if (send > 0) {
         node.connect(gain(echo, send));
@@ -293,6 +319,7 @@ export class Mixer {
     };
 
     compressor.connect(context.destination);
+    far.connect(music);
     echo.connect(gain(effects, SETTINGS.audio.echoReturn));
     const track = (mood: TMood): TTrack => {
       const file = MUSIC[mood];
@@ -315,6 +342,7 @@ export class Mixer {
       context,
       effects,
       music,
+      bed: gain(music, 0),
       sounds: new Map((Object.keys(SOUNDS) as TSoundId[]).map(id => [id, sound(id)])),
       tracks: { calm: track("calm"), tense: track("tense") },
     };
@@ -326,6 +354,25 @@ export class Mixer {
     for (const file of new Set(Object.values(SOUNDS).flatMap(sound => sound.files))) {
       void this.#load(context, file);
     }
+
+    void this.#load(context, BED).then(() => this.#blow());
+  }
+
+  /**
+   * Starts the wind, looping for good once its file has loaded. A file that failed leaves it still.
+   */
+  #blow(): void {
+    const graph = this.#graph;
+    const buffer = this.#buffers.get(BED);
+
+    if (!isDefined(graph) || !isDefined(buffer)) {
+      return;
+    }
+
+    const source = new AudioBufferSourceNode(graph.context, { buffer, loop: true });
+
+    source.connect(graph.bed);
+    source.start();
   }
 
   /**

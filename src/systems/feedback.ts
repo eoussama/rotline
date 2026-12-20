@@ -15,8 +15,10 @@ import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
 
 import { COMBO_CALLS } from "../content/combos";
+import { DISTANT } from "../content/sounds";
 import { addTrauma, comboCall, decayTrauma, holdFor, kickTrauma, shakeOffset, shotTrauma, smoothDamp, smoothDampVec } from "../core/feel";
 import { falloff, strides } from "../core/mix";
+import { pickWeighted } from "../core/random";
 import { add, distance, ZERO } from "../core/vec";
 import { Fx } from "../fx/fx";
 import { PostFx } from "../fx/post";
@@ -109,6 +111,8 @@ export class Feedback {
   #coinRung = 0;
   #lastCoin = -Infinity;
   #groan: number = SETTINGS.audio.groanEvery;
+  /** Seconds until the next far-off sound of the town */
+  #distant: number = SETTINGS.audio.distant.every;
   /** Where the player stands, who hears everything from there */
   #listener: TVec = { x: 0, y: 0 };
   /** How far into the player's next stride they are */
@@ -722,6 +726,33 @@ export class Feedback {
       if (alive.zombies > 0) {
         this.#mixer.play(this.#random() * alive.zombies < alive.hounds ? "houndBark" : "zombieGroan");
       }
+    }
+
+    this.#hearTown(real, mood);
+  }
+
+  /**
+   * Now and then, a far-off sound of the town around, picked to suit the mood. Runs on real time,
+   * so the town goes on even while the game is paused.
+   *
+   * @param real The real time passed
+   * @param mood The music's mood
+   */
+  #hearTown(real: number, mood: TMood): void {
+    this.#distant -= real;
+
+    if (this.#distant > 0) {
+      return;
+    }
+
+    const { every } = SETTINGS.audio.distant;
+    const picked = pickWeighted(DISTANT.map(sound => sound.weight[mood]), this.#random);
+    const sound = isDefined(picked) ? DISTANT[picked] : undefined;
+
+    this.#distant = every * (1 + this.#random());
+
+    if (isDefined(sound)) {
+      this.#mixer.play(sound.id);
     }
   }
 

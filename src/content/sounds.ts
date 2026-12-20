@@ -41,7 +41,14 @@ export type TSoundId
     | "houndBark"
     | "houndHit"
     | "houndBite"
-    | "houndDeath";
+    | "houndDeath"
+    | "farCrow"
+    | "farMoan"
+    | "farThunder"
+    | "farSiren"
+    | "farBlast"
+    | "farCreak"
+    | "farHelicopter";
 
 /**
  * How a sound effect plays.
@@ -59,6 +66,11 @@ export interface TSound extends TVoiceRules {
   readonly echo?: number;
   /** How hard a low thump hits under it, from 0 to 1, for weight */
   readonly thump?: number;
+  /**
+   * Whether it's a far-off sound of the town around, which plays on the ambiance volume, muffled
+   * and off to one side, rather than with the effects
+   */
+  readonly distant?: boolean;
 }
 
 /**
@@ -140,7 +152,36 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   houndHit: sound({ volume: 0.4, maxVoices: 3, minGap: 0.08, pitchSpread: 0.1 }, numbered("hounds/hit", 3)),
   houndBite: sound({ volume: 0.55, maxVoices: 2, minGap: 0.3, pitchSpread: 0.08 }, numbered("hounds/bite", 1)),
   houndDeath: sound({ volume: 0.55, maxVoices: 3, minGap: 0.1, pitchSpread: 0.1 }, numbered("hounds/death", 2)),
+  // The town around, far off: crows, the dead moaning, thunder, sirens, a blast, creaking and a
+  // helicopter that never lands.
+  farCrow: sound({ volume: 0.4, maxVoices: 1, minGap: 2, pitchSpread: 0.1, distant: true }, numbered("ambience/crow", 3)),
+  farMoan: sound({ volume: 0.35, maxVoices: 1, minGap: 3, pitchSpread: 0.15, rate: 0.85, distant: true }, numbered("ambience/moan", 2)),
+  farThunder: sound({ volume: 0.55, maxVoices: 1, minGap: 10, pitchSpread: 0.08, distant: true }, numbered("ambience/thunder", 1)),
+  farSiren: sound({ volume: 0.3, maxVoices: 1, minGap: 10, pitchSpread: 0.04, distant: true }, numbered("ambience/siren", 2)),
+  farBlast: sound({ volume: 0.5, maxVoices: 1, minGap: 10, pitchSpread: 0.1, distant: true }, numbered("ambience/blast", 1)),
+  farCreak: sound({ volume: 0.35, maxVoices: 1, minGap: 5, pitchSpread: 0.1, rate: 0.8, distant: true }, numbered("ambience/creak", 1)),
+  farHelicopter: sound({ volume: 0.45, maxVoices: 1, minGap: 30, pitchSpread: 0.03, distant: true }, numbered("ambience/helicopter", 1)),
 };
+
+/**
+ * The wind that blows through the town the whole time, under the music, on the ambiance volume.
+ * It loops seamlessly, so it plays from memory rather than streaming.
+ */
+export const BED = "ambience/wind.ogg";
+
+/**
+ * How likely each far-off sound is to be the next one heard, between rounds and while fighting:
+ * crows and creaks in the quiet, the dead and the blasts of others' fights in the thick of it.
+ */
+export const DISTANT: readonly { readonly id: TSoundId; readonly weight: Readonly<Record<TMood, number>> }[] = [
+  { id: "farCrow", weight: { calm: 4, tense: 1 } },
+  { id: "farMoan", weight: { calm: 2, tense: 3 } },
+  { id: "farThunder", weight: { calm: 2, tense: 2 } },
+  { id: "farSiren", weight: { calm: 1.5, tense: 1 } },
+  { id: "farBlast", weight: { calm: 0.5, tense: 2 } },
+  { id: "farCreak", weight: { calm: 2, tense: 0.5 } },
+  { id: "farHelicopter", weight: { calm: 0.6, tense: 0.3 } },
+];
 
 /**
  * The music track for each mood, under `public/audio`, or `null` for silence.

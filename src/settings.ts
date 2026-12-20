@@ -339,6 +339,14 @@ export const SETTINGS = {
   audio: {
     /** Seconds the music takes to crossfade between moods */
     fadeSeconds: 2.5,
+    /** The wind under everything: how loud it blows, how much of that it swells and drops in gusts, and over how many seconds */
+    bed: { level: 0.55, gust: 0.45, gustSeconds: 11 },
+    /**
+     * Far-off sounds of the town: seconds between them, at random up to twice this; how muffled
+     * they come, as the highest pitch let through, in hertz; and how far to either side they can
+     * sound, from 0 for straight ahead to 1 for all the way
+     */
+    distant: { every: 9, muffle: 1800, spread: 0.85 },
     /** Seconds between groans from the horde, at random up to twice this */
     groanEvery: 4,
     /** How far apart footsteps fall, for the player and for zombies */
