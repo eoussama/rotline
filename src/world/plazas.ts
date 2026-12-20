@@ -21,8 +21,8 @@ import { hangStand } from "./stands";
  * for each cell, and whether explosive barrels stand there, out in the open.
  */
 const DRESSING: Readonly<Record<TPlazaKind, { readonly ground: number; readonly loose: readonly string[]; readonly perCell: number; readonly barrels: boolean }>> = {
-  parking: { ground: PIECES.asphalt, loose: ["cone", "cone", "hydrant", "trash-bag", "blood-1"], perCell: 1, barrels: false },
-  square: { ground: PIECES.lot, loose: ["hydrant", "trash-bags", "trash-bag", "cone", "blood-1", "wheels"], perCell: 3, barrels: true },
+  parking: { ground: PIECES.asphalt, loose: ["cone", "cone", "trash-bag", "blood-1"], perCell: 1, barrels: false },
+  square: { ground: PIECES.lot, loose: ["trash-bags", "trash-bag", "cone", "blood-1", "wheels"], perCell: 3, barrels: true },
   depot: { ground: PIECES.asphalt, loose: ["barrier-striped-0", "barrier-plastic-0", "barrier-plastic-1", "cone", "cone-short", "pipes-1", "cinder-block", "pallet"], perCell: 4, barrels: false },
   camp: { ground: PIECES.lot, loose: ["couch-0", "couch-1", "trash-bags", "trash-bags", "pallet", "pallet-broken", "blood-0", "blood-1", "blood-2", "wheels"], perCell: 4, barrels: true },
   yard: { ground: PIECES.asphalt, loose: ["pallet", "pallet-broken", "wheel", "wheels", "cinder-block", "pipes-1"], perCell: 2, barrels: false },

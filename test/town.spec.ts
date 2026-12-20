@@ -126,6 +126,52 @@ function besideFloor(grid: TGrid, tile: TTile): boolean {
   return [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => !isSolid(grid, tile.x + dx, tile.y + dy));
 }
 
+/**
+ * Checks that everything usable in a town stands against something solid, with open ground on
+ * both sides and in front.
+ *
+ * @param level The town
+ */
+function expectStandsAgainstWalls(level: TLevel): void {
+  const grid = moverGrid(level, createLevelState(level), "zombie");
+  const passages = new Set([...level.doors, ...level.windows].flatMap(opening => opening.tiles).map(tile => `${tile.x},${tile.y}`));
+  const explosive = new Set(level.barrels.map(tile => `${tile.x},${tile.y}`));
+  const backing = (x: number, y: number): boolean => isSolid(grid, x, y) && !passages.has(`${x},${y}`) && !explosive.has(`${x},${y}`);
+  const clear = (x: number, y: number): boolean => !isSolid(grid, x, y) && !passages.has(`${x},${y}`);
+  const spots = [
+    ...level.perks.map(perk => ({ name: perk.perk, row: perk.tile.y, columns: columnsAt(standMiddle(level, perk.tile, true)) })),
+    ...level.boxes.map((tile, index) => ({ name: `box spot ${index}`, row: tile.y, columns: columnsAt(standMiddle(level, tile, true)) })),
+    ...level.traps.map(trap => ({ name: `trap ${trap.id} terminal`, row: trap.terminal.y, columns: columnsAt(standMiddle(level, trap.terminal, false)) })),
+    ...level.stations.map(placed => ({ name: `${placed.station.kind} station`, row: placed.tile.y + 1, columns: [placed.tile.x] })),
+  ];
+
+  for (const { name, row, columns } of spots) {
+    const first = Math.min(...columns);
+    const last = Math.max(...columns);
+
+    expect({
+      name,
+      behind: columns.every(x => backing(x, row - 1)),
+      // Nothing takes a tile of its own: the ground it's drawn over stays walkable.
+      open: columns.every(x => clear(x, row)),
+      sides: clear(first - 1, row) && clear(last + 1, row),
+      front: columns.every(x => clear(x, row + 1)),
+    }).toEqual({ name, behind: true, open: true, sides: true, front: true });
+  }
+}
+
+/**
+ * Checks that every station hangs on a wall the player can walk up to.
+ *
+ * @param level The town
+ */
+function expectStationsReachable(level: TLevel): void {
+  for (const { tile } of level.stations) {
+    expect(isSolid(level.grid, tile.x, tile.y)).toBe(true);
+    expect(besideFloor(level.grid, tile)).toBe(true);
+  }
+}
+
 describe.each(SEEDS)("the town grown from seed %s", (text) => {
   const level = grow(text, crossingsWithin(1));
 
@@ -149,10 +195,7 @@ describe.each(SEEDS)("the town grown from seed %s", (text) => {
   });
 
   it("hangs every station on a wall the player can walk up to", () => {
-    for (const { tile } of level.stations) {
-      expect(isSolid(level.grid, tile.x, tile.y)).toBe(true);
-      expect(besideFloor(level.grid, tile)).toBe(true);
-    }
+    expectStationsReachable(level);
   });
 
   it("starts with zombies coming only through windows into the start", () => {
@@ -163,31 +206,7 @@ describe.each(SEEDS)("the town grown from seed %s", (text) => {
   });
 
   it("stands everything usable against something solid, with open ground on both sides", () => {
-    const grid = moverGrid(level, createLevelState(level), "zombie");
-    const passages = new Set([...level.doors, ...level.windows].flatMap(opening => opening.tiles).map(tile => `${tile.x},${tile.y}`));
-    const explosive = new Set(level.barrels.map(tile => `${tile.x},${tile.y}`));
-    const backing = (x: number, y: number): boolean => isSolid(grid, x, y) && !passages.has(`${x},${y}`) && !explosive.has(`${x},${y}`);
-    const clear = (x: number, y: number): boolean => !isSolid(grid, x, y) && !passages.has(`${x},${y}`);
-    const spots = [
-      ...level.perks.map(perk => ({ name: perk.perk, row: perk.tile.y, columns: columnsAt(standMiddle(level, perk.tile, true)) })),
-      ...level.boxes.map((tile, index) => ({ name: `box spot ${index}`, row: tile.y, columns: columnsAt(standMiddle(level, tile, true)) })),
-      ...level.traps.map(trap => ({ name: `trap ${trap.id} terminal`, row: trap.terminal.y, columns: columnsAt(standMiddle(level, trap.terminal, false)) })),
-      ...level.stations.map(placed => ({ name: `${placed.station.kind} station`, row: placed.tile.y + 1, columns: [placed.tile.x] })),
-    ];
-
-    for (const { name, row, columns } of spots) {
-      const first = Math.min(...columns);
-      const last = Math.max(...columns);
-
-      expect({
-        name,
-        behind: columns.every(x => backing(x, row - 1)),
-        // Nothing takes a tile of its own: the ground it's drawn over stays walkable.
-        open: columns.every(x => clear(x, row)),
-        sides: clear(first - 1, row) && clear(last + 1, row),
-        front: columns.every(x => clear(x, row + 1)),
-      }).toEqual({ name, behind: true, open: true, sides: true, front: true });
-    }
+    expectStandsAgainstWalls(level);
   });
 
   it("keeps every explosive barrel in sight, clear of what tall props hide", () => {
@@ -207,11 +226,29 @@ describe.each(SEEDS)("the town grown from seed %s", (text) => {
   });
 });
 
+describe.each(SEEDS.slice(0, 4))("the town grown far out from seed %s", (text) => {
+  const level = grow(text, crossingsWithin(5));
+
+  it("finds more perk machines, benches and box spots out past the start's", () => {
+    expect(level.perks.length).toBeGreaterThan(5);
+    expect(level.stations.filter(({ station }) => station.kind === "bench").length + level.boxes.length).toBeGreaterThan(4);
+  });
+
+  it("stands every find out there against something solid, with open ground on both sides", () => {
+    expectStandsAgainstWalls(level);
+  });
+
+  it("hangs every station out there on a wall the player can walk up to", () => {
+    expectStationsReachable(level);
+  });
+});
+
 describe("a seed's landmarks", () => {
   it.each(SEEDS)("puts every outer perk machine and box spot within two rings, for seed %s", (text) => {
     const level = grow(text, crossingsWithin(2));
 
-    expect(level.perks.map(({ perk }) => perk).sort()).toEqual(["fleetFoot", "heavyHitter", "packMule", "quickHands", "toughSkin"]);
+    // Every perk at least once; finds farther out may bring another machine into the lots grown.
+    expect(new Set(level.perks.map(({ perk }) => perk))).toEqual(new Set(["fleetFoot", "heavyHitter", "packMule", "quickHands", "toughSkin"]));
     expect(level.boxes.length).toBeGreaterThanOrEqual(3);
   });
 

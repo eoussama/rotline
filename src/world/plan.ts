@@ -1,17 +1,20 @@
+import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
+import type { TLandmark } from "./landmarks";
 import type { TBlock, TNode, TStreets } from "./lattice";
 import type { TBlockLayout, TLotLayout } from "./lots";
-import type { TLandmark } from "./roads";
 
+import { PERKS } from "../content/perks";
+import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
 import { buildingsFragment } from "./buildings";
-import { DISTRICTS } from "./districts";
+import { byWeight, DISTRICTS } from "./districts";
 import { blocksAround, insideWorld, keyOf, nodesAround, ringOf } from "./lattice";
-import { generatedLot, lotFragment } from "./lots";
+import { findSpots, generatedLot, lotFragment } from "./lots";
 import { plazaFragment } from "./plazas";
 import { crossingFragment, roomFor } from "./roads";
 import { START_LOTS, START_NODE, startFragment, startLot } from "./start";
@@ -25,6 +28,25 @@ import { Streets } from "./streets";
 const LANDMARK_SALT = 3;
 const INSIDE_SALT = 4;
 const BUILT_SALT = 5;
+const SECTOR_SALT = 6;
+
+/**
+ * The rings around the start whose landmarks the seed places by hand-picked rules; sectors find
+ * room for everything beyond.
+ */
+const NEAR_RINGS = 3;
+
+/**
+ * How many crossings each way a sector of the town spans. Past the rings around the start, each
+ * holds one find, so finds lie spread out however far the town grows.
+ */
+const SECTOR = 3;
+
+/**
+ * How likely a sector's find is each kind: a perk machine, an upgrade bench, a spot for the box,
+ * or a weapon stand.
+ */
+const SECTOR_FINDS: Readonly<Record<TLandmark["kind"], number>> = { perk: 0.35, bench: 0.25, box: 0.25, stand: 0.15 };
 
 /**
  * The perk machines the seed places around the start; the start keeps the last one.
@@ -114,6 +136,73 @@ export function landmarksOf(seed: number, room: (node: TNode) => number): Readon
 }
 
 /**
+ * Finds the sector a crossing lies in. The start's sector spans the first ring.
+ *
+ * @param node The crossing
+ * @returns The sector
+ */
+export function sectorOf(node: TNode): TTile {
+  return { x: Math.floor((node.x + 1) / SECTOR), y: Math.floor((node.y + 1) / SECTOR) };
+}
+
+/**
+ * Where a sector's find stands: at a crossing, against a lot's wall, or inside a lot.
+ */
+export type TFindPlace
+  = | { readonly kind: "crossing"; readonly node: TNode }
+    | { readonly kind: "lot"; readonly block: TBlock };
+
+/**
+ * A sector's find, and where it stands.
+ */
+export interface TSectorFind {
+  readonly landmark: TLandmark;
+  readonly place: TFindPlace;
+}
+
+/**
+ * What a sector's finds have room for.
+ */
+export interface TFindRoom {
+  /** How many things a crossing has room for against walls */
+  readonly crossing: (node: TNode) => number;
+  /** Whether a block is a lot with a spot for a find inside */
+  readonly lot: (block: TBlock) => boolean;
+}
+
+/**
+ * Picks a sector's find, and where it stands: a crossing with room for it past the rings around
+ * the start, on the sector's middle row or column, by the sector's parity, so neighbors' finds lie
+ * two crossings apart; or with no room there, a lot of the sector's beside one of those crossings.
+ *
+ * @param seed The run's seed
+ * @param sector The sector
+ * @param room What crossings and lots have room for
+ * @returns The find, or `null` when the sector has no room for one
+ */
+export function sectorFind(seed: number, sector: TTile, room: TFindRoom): TNullable<TSectorFind> {
+  const random = diceFor(seed, SECTOR_SALT, sector.x, sector.y);
+  const kind = byWeight(SECTOR_FINDS, random());
+  const perk = pickOne(Object.keys(PERKS) as TPerkId[], random) ?? "quickHands";
+  const landmark: TLandmark = kind === "perk" ? { kind, perk } : { kind };
+  const middle = { x: sector.x * SECTOR, y: sector.y * SECTOR };
+  const sideways = (sector.x + sector.y) % 2 === 0;
+  const line = shuffled([-1, 0, 1], random)
+    .map(offset => (sideways ? { x: middle.x + offset, y: middle.y } : { x: middle.x, y: middle.y + offset }))
+    .filter(found => ringOf(found) > NEAR_RINGS && insideWorld(found));
+  const node = line.find(found => room.crossing(found) > 0);
+
+  if (node) {
+    return { landmark, place: { kind: "crossing", node } };
+  }
+
+  // A lot belongs to the sector its top left crossing lies in, so no two sectors share one.
+  const block = line.flatMap(blocksAround).find(found => keyOf(sectorOf(found)) === keyOf(sector) && room.lot(found));
+
+  return block ? { landmark, place: { kind: "lot", block } } : null;
+}
+
+/**
  * A seeded town that grows: which crossings and blocks are built, which crossings the player has
  * reached, and the fragments each step adds. The same seed always builds the same town, in whatever
  * order its doors are opened or the camera shows it.
@@ -123,6 +212,8 @@ export class TownPlan {
   readonly streets: Streets;
   readonly #catalog: TPropCatalog;
   readonly #landmarks: ReadonlyMap<string, readonly TLandmark[]>;
+  /** Each sector's find, worked out the first time one of its crossings or lots is built */
+  readonly #finds = new Map<string, TNullable<TSectorFind>>();
   readonly #built = new Set<string>();
   readonly #blocks = new Set<string>();
   readonly #reached = new Set<string>();
@@ -138,7 +229,7 @@ export class TownPlan {
     this.seed = seed;
     this.streets = new Streets(seed);
     this.#catalog = catalog;
-    this.#landmarks = landmarksOf(seed, node => roomFor(node, this.#streetsOf(node), cell => this.lotAt(cell)));
+    this.#landmarks = landmarksOf(seed, node => this.#roomAt(node));
   }
 
   /**
@@ -196,7 +287,72 @@ export class TownPlan {
       return this.#fragmentOf(layout, random);
     });
 
-    return [...blocks, crossingFragment(this.seed, node, this.#catalog, cell => this.lotAt(cell), this.#landmarks.get(keyOf(node)) ?? [], this.#streetsOf(node), this.streets.district(node))];
+    return [...blocks, crossingFragment(this.seed, node, this.#catalog, cell => this.lotAt(cell), this.landmarksAt(node), this.#streetsOf(node), this.streets.district(node))];
+  }
+
+  /**
+   * Gets what the seed puts at a crossing: the landmarks around the start, or out past them, its
+   * sector's find if it stands there.
+   *
+   * @param node The crossing
+   * @returns Its landmarks
+   */
+  landmarksAt(node: TNode): readonly TLandmark[] {
+    const near = this.#landmarks.get(keyOf(node));
+
+    if (near || ringOf(node) <= NEAR_RINGS) {
+      return near ?? [];
+    }
+
+    const { place, landmark } = this.find(sectorOf(node)) ?? {};
+
+    return place?.kind === "crossing" && keyOf(place.node) === keyOf(node) && landmark ? [landmark] : [];
+  }
+
+  /**
+   * Gets the find the seed puts inside a lot, if it gave the lot one.
+   *
+   * @param block The lot's block
+   * @returns The find, or `null`
+   */
+  #lotFind(block: TBlock): TNullable<TLandmark> {
+    const found = this.find(sectorOf(block));
+
+    return found?.place.kind === "lot" && keyOf(found.place.block) === keyOf(block) ? found.landmark : null;
+  }
+
+  /**
+   * Gets a sector's find, and where it stands.
+   *
+   * @param sector The sector
+   * @returns The find, or `null` when it has none
+   */
+  find(sector: TTile): TNullable<TSectorFind> {
+    let found = this.#finds.get(keyOf(sector));
+
+    if (found === undefined) {
+      found = sectorFind(this.seed, sector, {
+        crossing: node => this.#roomAt(node),
+        lot: (block) => {
+          const layout = this.layoutOf(block);
+
+          return layout.kind === "lot" && findSpots(layout).length > 0;
+        },
+      });
+      this.#finds.set(keyOf(sector), found);
+    }
+
+    return found;
+  }
+
+  /**
+   * Counts how many things a crossing has room for against lots' walls.
+   *
+   * @param node The crossing
+   * @returns How many
+   */
+  #roomAt(node: TNode): number {
+    return roomFor(node, this.#streetsOf(node), cell => this.lotAt(cell));
   }
 
   /**
@@ -246,7 +402,7 @@ export class TownPlan {
   #fragmentOf(layout: TBlockLayout, random: TRandom): TFragment {
     switch (layout.kind) {
       case "lot":
-        return lotFragment(layout, this.#catalog, random);
+        return lotFragment(layout, this.#catalog, random, this.#lotFind(layout.block));
 
       case "plaza":
         return plazaFragment(layout, this.#catalog, random, cell => this.lotAt(cell));

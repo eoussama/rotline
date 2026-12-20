@@ -1,9 +1,9 @@
-import type { TPerkId } from "../content/perks";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TDistrict, TTheme } from "./districts";
+import type { TLandmark } from "./landmarks";
 import type { TNode, TRoadCell, TStreets } from "./lattice";
 import type { TLotLayout } from "./lots";
 
@@ -12,19 +12,13 @@ import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
 import { FragmentBuilder } from "./builder";
 import { byWeight, DISTRICTS } from "./districts";
+import { placeLandmark } from "./landmarks";
 import { areaCells, barricadesOf, insideWorld, keyOf, ringOf } from "./lattice";
 import { beforeOpenings, columnsOf, coveredBy, openingsOf, wallTiles } from "./lots";
 import { PIECES } from "./pieces";
 import { hangStand } from "./stands";
 
 
-
-/**
- * Something a seed puts at a chosen crossing, so it's always found within a few rings of the start.
- */
-export type TLandmark
-  = | { readonly kind: "perk"; readonly perk: TPerkId }
-    | { readonly kind: "box" };
 
 /**
  * What a barricade between crossings costs, in the first ring and more for each ring beyond.
@@ -52,8 +46,8 @@ const CHANCES = { stand: 0.3, trap: 0.3, extraBox: 0.08 } as const;
  * things are small enough never to close a road.
  */
 const THEMES: Readonly<Record<TTheme, { readonly clutter: readonly string[]; readonly loose: readonly [number, number]; readonly cars: number; readonly armored: boolean; readonly barrels: number }>> = {
-  quiet: { clutter: ["cone", "cone-short", "wheels", "barrel", "hydrant", "trash-bag", "trash-bags", "cinder-block", "blood-1"], loose: [2, 4], cars: 0.35, armored: false, barrels: 1 },
-  parking: { clutter: ["hydrant", "cone", "trash-bag"], loose: [1, 3], cars: 1, armored: false, barrels: 1 },
+  quiet: { clutter: ["cone", "cone-short", "wheels", "barrel", "trash-bag", "trash-bags", "cinder-block", "blood-1"], loose: [2, 4], cars: 0.35, armored: false, barrels: 1 },
+  parking: { clutter: ["cone", "cone", "trash-bag"], loose: [1, 3], cars: 1, armored: false, barrels: 1 },
   roadwork: { clutter: ["cone", "cone", "cone-short", "barrier-plastic-0", "barrier-plastic-1", "cinder-block", "pipes-1", "pallet"], loose: [5, 8], cars: 0.15, armored: true, barrels: 1 },
   wreck: { clutter: ["blood-0", "blood-1", "blood-2", "wheel", "wheels", "trash-bags", "barrel", "pallet-broken"], loose: [4, 7], cars: 0.8, armored: true, barrels: 2 },
   camp: { clutter: ["couch-0", "trash-bags", "trash-bags", "pallet", "pallet-broken", "blood-0", "blood-1", "barrel"], loose: [4, 7], cars: 0.3, armored: false, barrels: 1 },
@@ -62,14 +56,15 @@ const THEMES: Readonly<Record<TTheme, { readonly clutter: readonly string[]; rea
 
 /**
  * Street furniture by district: how likely a street across has a lamp post on its top curb, a
- * crossing traffic lights at its corners, and a street across a sign gantry over it.
+ * crossing traffic lights at its corners, a street across a sign gantry over it, and any street
+ * a hydrant on one of its curbs.
  */
-const FURNITURE: Readonly<Record<TDistrict, { readonly lamps: number; readonly signals: number; readonly gantry: number }>> = {
-  downtown: { lamps: 0.7, signals: 0.6, gantry: 0.25 },
-  roadworks: { lamps: 0.35, signals: 0.2, gantry: 0.15 },
-  wreck: { lamps: 0.25, signals: 0.15, gantry: 0 },
-  slum: { lamps: 0.1, signals: 0, gantry: 0 },
-  industrial: { lamps: 0.3, signals: 0, gantry: 0 },
+const FURNITURE: Readonly<Record<TDistrict, { readonly lamps: number; readonly signals: number; readonly gantry: number; readonly hydrants: number }>> = {
+  downtown: { lamps: 0.7, signals: 0.6, gantry: 0.25, hydrants: 0.35 },
+  roadworks: { lamps: 0.35, signals: 0.2, gantry: 0.15, hydrants: 0.25 },
+  wreck: { lamps: 0.25, signals: 0.15, gantry: 0, hydrants: 0.2 },
+  slum: { lamps: 0.1, signals: 0, gantry: 0, hydrants: 0.25 },
+  industrial: { lamps: 0.3, signals: 0, gantry: 0, hydrants: 0.3 },
 };
 
 /**
@@ -284,18 +279,15 @@ export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalo
     return slot;
   };
 
+  const ring = ringOf(node);
+
   for (const landmark of landmarks) {
     const slot = takeSlot(true);
 
-    if (slot && landmark.kind === "perk") {
-      builder.perk(landmark.perk, slot);
-    }
-    else if (slot) {
-      builder.box(slot);
+    if (slot) {
+      placeLandmark(builder, landmark, slot, ring, random);
     }
   }
-
-  const ring = ringOf(node);
 
   if (random() < CHANCES.extraBox && ring >= 3) {
     const slot = takeSlot();
@@ -396,9 +388,10 @@ function layTrap(builder: FragmentBuilder, across: readonly TRoad[], random: TRa
 
 /**
  * Stands street furniture: lamp posts on the top curb of streets across, their arms over the road,
- * traffic lights at the corners of a crossing where three or four streets meet, and now and then
- * a sign gantry over a free street across, its post on the bottom curb, out past the first ring.
- * Each stands on its own post, clear of everything kept clear.
+ * traffic lights at the corners of a crossing where three or four streets meet, now and then a
+ * sign gantry over a free street across, its post on the bottom curb, out past the first ring, and
+ * hydrants on the curbs, never out in the road. Each stands on its own post, clear of everything
+ * kept clear.
  *
  * @param builder The fragment
  * @param roads The crossing's road cells
@@ -436,6 +429,15 @@ function furnish(builder: FragmentBuilder, roads: readonly TRoad[], random: TRan
     }
   }
 
+  for (const road of roads.filter(found => found.kind !== "crossing" && random() < furniture.hydrants)) {
+    const tile = pickOne(curbTiles(road), random);
+
+    if (tile && clear(tile.x, tile.y)) {
+      builder.placeOn("hydrant", tile);
+      keep(tile.x, tile.y);
+    }
+  }
+
   const crossing = roads.find(road => road.kind === "crossing");
   const meeting = roads.filter(road => road.kind !== "crossing").length;
 
@@ -446,6 +448,24 @@ function furnish(builder: FragmentBuilder, roads: readonly TRoad[], random: TRan
       post("traffic-light", { x: corner.x + dx, y: corner.y + dy });
     }
   }
+}
+
+/**
+ * Lists a street cell's curb tiles, along the sidewalk either side of its road: the top and bottom
+ * rows of a street across, the outer columns of one running north to south, away from the cell's
+ * corners, where the curbs meet the crossing's and the lots'.
+ *
+ * @param road The street cell
+ * @param road.kind Which way it runs
+ * @param road.corner Its top left tile
+ * @returns Its curb tiles
+ */
+export function curbTiles(road: { readonly kind: TRoadCell["kind"]; readonly corner: TTile }): TTile[] {
+  const { kind, corner } = road;
+
+  return [0, CELL_TILES - 1].flatMap(side => Array.from({ length: CELL_TILES - 2 }, (_, index) => (kind === "across"
+    ? { x: corner.x + 1 + index, y: corner.y + side }
+    : { x: corner.x + side, y: corner.y + 1 + index })));
 }
 
 /**

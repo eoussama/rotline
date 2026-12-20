@@ -15,6 +15,7 @@ import { blocksAround, keyOf, WORLD_CELLS } from "../src/world/lattice";
 import { cellsBox } from "../src/world/lots";
 import { PIECES } from "../src/world/pieces";
 import { TownPlan } from "../src/world/plan";
+import { curbTiles } from "../src/world/roads";
 
 
 
@@ -119,5 +120,28 @@ describe("buildings and parks across seeds", () => {
 
     expect(parks.length).toBeGreaterThan(0);
     expect(parks.some(park => park.props.some(placement => /^(?:tree|park-tree)/.test(placement.name)))).toBe(true);
+  });
+});
+
+describe.each(SEEDS)("the streets of seed %s", (text) => {
+  const { fragments } = grown(text);
+
+  it("stands every hydrant on a curb, never out in the road", () => {
+    const pieces = new Map(fragments.flatMap(fragment => fragment.ground).map(({ cell, piece }) => [keyOf(cell), piece]));
+    const across: readonly number[] = [PIECES.ew, PIECES.ewCracked, PIECES.ewCracked2];
+    const down: readonly number[] = [PIECES.ns, PIECES.nsCracked, PIECES.nsCracked2];
+    const hydrants = fragments.flatMap(fragment => fragment.props).filter(placement => placement.name === "hydrant");
+
+    expect(hydrants.length).toBeGreaterThan(0);
+
+    for (const { image } of hydrants) {
+      const base = propBase(catalog.get("hydrant")!, image)!;
+      const tile = { x: Math.floor((base.left + base.right) / 2), y: Math.floor((base.top + base.bottom) / 2) };
+      const cell = { x: Math.floor(tile.x / CELL_TILES), y: Math.floor(tile.y / CELL_TILES) };
+      const piece = pieces.get(keyOf(cell)) ?? -1;
+      const curbs = across.includes(piece) ? [curbTiles({ kind: "across", corner: { x: cell.x * CELL_TILES, y: cell.y * CELL_TILES } })] : down.includes(piece) ? [curbTiles({ kind: "down", corner: { x: cell.x * CELL_TILES, y: cell.y * CELL_TILES } })] : [];
+
+      expect(curbs.flat().some(curb => curb.x === tile.x && curb.y === tile.y)).toBe(true);
+    }
   });
 });

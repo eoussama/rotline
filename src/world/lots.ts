@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
@@ -5,6 +6,7 @@ import type { TRandom } from "../core/random";
 import type { TBox } from "../core/vec";
 import type { TWallColor } from "./builder";
 import type { TDistrict, TDistrictStyle, TInside } from "./districts";
+import type { TLandmark } from "./landmarks";
 import type { TBlock } from "./lattice";
 import type { TOpenGround } from "./streets";
 
@@ -15,6 +17,7 @@ import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
 import { FragmentBuilder } from "./builder";
 import { DISTRICTS, wallColor } from "./districts";
+import { placeLandmark } from "./landmarks";
 import { keyOf, ringOf } from "./lattice";
 import { PIECES } from "./pieces";
 import { hangStand } from "./stands";
@@ -509,16 +512,50 @@ export function beforeOpenings(lot: TLotLayout): Set<string> {
 }
 
 /**
- * Builds a generated lot: its ground, walls, openings and spawns, now and then a weapon stand or a
- * box spot against the inside of its top wall, and what it's been left with inside, kept clear of
- * the spawns, the walls and the ground in front of every opening.
+ * Lists the tiles kept clear inside a lot from the start: before every opening, and around every
+ * spawn.
+ *
+ * @param lot The lot
+ * @returns Their keys
+ */
+function keptInside(lot: TLotLayout): Set<string> {
+  return new Set([...beforeOpenings(lot), ...lot.spawns.flatMap(spawn => [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => keyOf({ x: spawn.x + dx, y: spawn.y + dy }))))]);
+}
+
+/**
+ * Lists the spots inside a lot where a find can stand against its top wall: solid wall of its own
+ * for two tiles either side, so it centers the same whatever is built beside the lot, and open
+ * ground in front.
+ *
+ * @param lot The lot
+ * @returns The spots, each the ground right before the wall
+ */
+export function findSpots(lot: TLotLayout): TTile[] {
+  const covered = coveredBy(lot.cells);
+  const walls = wallTiles(lot.walls);
+  const gaps = new Set(openingsOf(lot).flatMap(opening => columnsOf(opening).map(x => keyOf({ x, y: opening.row }))));
+  const kept = keptInside(lot);
+  const free = (x: number, y: number): boolean => covered(x, y) && !walls.has(keyOf({ x, y })) && !kept.has(keyOf({ x, y }));
+
+  return lot.walls.along.filter(run => !covered(run.from, run.line - 1)).flatMap(run => rowsOf(run)
+    .filter(x => [-2, -1, 0, 1, 2].every(dx => walls.has(keyOf({ x: x + dx, y: run.line })) && !gaps.has(keyOf({ x: x + dx, y: run.line })))
+      && [-1, 0, 1].every(dx => free(x + dx, run.line + 1) && free(x + dx, run.line + 2)))
+    .map(x => ({ x, y: run.line + 1 })));
+}
+
+/**
+ * Builds a generated lot: its ground, walls, openings and spawns, against the inside of its top
+ * wall the find the seed gave it, or else now and then a weapon stand or a box spot, and what it's
+ * been left with inside, kept clear of the spawns, the walls and the ground in front of every
+ * opening.
  *
  * @param lot The lot
  * @param catalog Every baked prop, by name
  * @param random The lot's dice
+ * @param find What the seed puts in it, if anything
  * @returns The fragment
  */
-export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRandom): TFragment {
+export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRandom, find: TNullable<TLandmark> = null): TFragment {
   const builder = new FragmentBuilder(catalog);
 
   for (const cell of lot.cells) {
@@ -531,21 +568,17 @@ export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRan
   const covered = coveredBy(lot.cells);
   const walls = wallTiles(lot.walls);
   const openings = openingsOf(lot);
-  const gaps = new Set(openings.flatMap(opening => columnsOf(opening).map(x => keyOf({ x, y: opening.row }))));
-  const kept = new Set([...beforeOpenings(lot), ...lot.spawns.flatMap(spawn => [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => keyOf({ x: spawn.x + dx, y: spawn.y + dy }))))]);
+  const kept = keptInside(lot);
   const free = (x: number, y: number): boolean => covered(x, y) && !walls.has(keyOf({ x, y })) && !kept.has(keyOf({ x, y }));
   const keepAround = (spot: TTile): void => [-1, 0, 1].forEach(dx => [0, 1].forEach(dy => kept.add(keyOf({ x: spot.x + dx, y: spot.y + dy }))));
   const ring = blockRing(lot.block);
+  const spot = pickOne(findSpots(lot), random);
 
-  // Against the inside of its top wall: solid wall of its own for two tiles either side, so it
-  // centers the same whatever is built beside the lot, and open ground in front.
-  const spots = lot.walls.along.filter(run => !covered(run.from, run.line - 1)).flatMap(run => rowsOf(run)
-    .filter(x => [-2, -1, 0, 1, 2].every(dx => walls.has(keyOf({ x: x + dx, y: run.line })) && !gaps.has(keyOf({ x: x + dx, y: run.line })))
-      && [-1, 0, 1].every(dx => free(x + dx, run.line + 1) && free(x + dx, run.line + 2)))
-    .map(x => ({ x, y: run.line + 1 })));
-  const spot = pickOne(spots, random);
-
-  if (spot && random() < FINDS.stand) {
+  if (spot && find) {
+    placeLandmark(builder, find, spot, ring, random);
+    keepAround(spot);
+  }
+  else if (spot && random() < FINDS.stand) {
     hangStand(builder, { x: spot.x, y: spot.y - 1 }, ring, random);
     keepAround(spot);
   }
