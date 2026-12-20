@@ -394,12 +394,15 @@ export class Horde {
    * @param travel The way the hit travels, for armor and knockback, or `null` to ignore both
    * @param knockback How hard the hit shoves a zombie of mass 1
    * @param steady Whether it keeps coming without reeling, such as through a trap's shocks
+   * @param by The seat of the player who struck it, if one did, whose kill it is if it falls
    * @returns Whether the zombie died
    */
-  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null, knockback = 0, steady = false): boolean {
+  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null, knockback = 0, steady = false, by: TNullable<number> = null): boolean {
     if (zombie.health <= 0) {
       return false;
     }
+
+    zombie.lastHitBy = by ?? zombie.lastHitBy;
 
     // Instakill fells anything but a boss in one hit.
     const dealt = this.instakill && !isBoss(zombie.kind) ? zombie.health : amount;

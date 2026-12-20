@@ -38,6 +38,8 @@ export interface TShot {
   readonly chill: TNullable<TChill>;
   /** Whether a kill puts a round back in its gun's magazine */
   readonly refund: boolean;
+  /** The seat of the player who fired it, or `null` for a turret's */
+  readonly owner: TNullable<number>;
 }
 
 /**
@@ -59,6 +61,7 @@ const BLANK: TShot = {
   chain: null,
   chill: null,
   refund: false,
+  owner: null,
 };
 
 /**

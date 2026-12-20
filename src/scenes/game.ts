@@ -398,7 +398,7 @@ export class GameScene extends Scene {
       lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast),
       beam: (from, to, color) => this.#feedback.beam(from, to, color),
       charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
-    });
+    }, this.#seats.length);
 
     Object.assign(seat, { player, arsenal });
     freshen(seat);
@@ -472,7 +472,7 @@ export class GameScene extends Scene {
       burst: (at, blast) => this.#explode(at, blast, "pop"),
       arc: (from, to) => this.#feedback.arc(from, to),
       chilled: at => this.#feedback.chilled(at),
-      refund: gun => this.#lead.arsenal.refund(gun),
+      refund: (gun, owner) => this.#seats[owner]?.arsenal.refund(gun),
     }, () => this.#world.carrying);
     this.#explosives = new Explosives(this, this.#level, {
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
@@ -1613,8 +1613,9 @@ export class GameScene extends Scene {
     this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * elite * this.#pointsFactor);
     this.#feedback.combo(combo, this.#run.score.combo);
 
+    // Bloodthirst heals whoever made the kill: the lead, for kills no one made, such as a trap's.
     if (this.#owns("bloodthirst")) {
-      this.#lead.player.heal(PERK_EFFECTS.lifesteal);
+      (this.#seats[zombie.lastHitBy ?? 0] ?? this.#lead).player.heal(PERK_EFFECTS.lifesteal);
     }
   }
 

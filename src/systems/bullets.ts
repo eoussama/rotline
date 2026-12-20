@@ -51,8 +51,8 @@ export interface TBulletListeners {
   readonly arc: (from: TVec, to: TVec) => void;
   /** A shot slowed a zombie with cold, at its body */
   readonly chilled: (at: TVec) => void;
-  /** A kill gave a round back to the gun that fired it */
-  readonly refund: (gun: TGunId) => void;
+  /** A kill gave a round back to the gun that fired it, in its owner's hands */
+  readonly refund: (gun: TGunId, owner: number) => void;
 }
 
 /**
@@ -270,7 +270,7 @@ export class Bullets {
       this.#on.chilled(body);
     }
 
-    const killed = horde.hit(zombie, shot.damage, direction, shot.knockback);
+    const killed = horde.hit(zombie, shot.damage, direction, shot.knockback, false, shot.owner);
 
     this.#on.struck(killed);
 
@@ -280,14 +280,14 @@ export class Bullets {
 
       for (const next of chainTargets(body, near, count, reach)) {
         this.#on.arc(body, next.bodyCenter);
-        this.#on.struck(horde.hit(next, shot.damage * share, null));
+        this.#on.struck(horde.hit(next, shot.damage * share, null, 0, false, shot.owner));
       }
     }
 
     this.#burst(feet, shot);
 
-    if (killed && shot.refund) {
-      this.#on.refund(shot.gun);
+    if (killed && shot.refund && isDefined(shot.owner)) {
+      this.#on.refund(shot.gun, shot.owner);
     }
 
     return killed;
