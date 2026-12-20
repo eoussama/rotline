@@ -1,12 +1,18 @@
 import type { TNullable } from "@eoussama/core";
+import type { TModeId } from "../content/modes";
+import type { TSurvivorId } from "../content/survivors";
+import type { TOutcome } from "../core/modes";
 import type { TLevelPreference, TPreferences, TTogglePreference } from "../core/preferences";
 
 import { isDefined } from "@eoussama/core";
 
 import { version } from "../../package.json";
+import { MODES } from "../content/modes";
+import { SURVIVORS } from "../content/survivors";
 import { clock, points } from "../core/format";
 import { adjustLevel, clampLevel, LEVEL_STEPS, toggle } from "../core/preferences";
 import { TYPED_SEED_LENGTH } from "../core/seed";
+import { PortraitUrls } from "../resources";
 import { button, element, setText } from "./dom";
 
 import "./theme.css";
@@ -17,16 +23,24 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "seed" | "paused" | "settings" | "over";
+export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "over";
+
+/**
+ * What the player picks before a run: who they play, and how.
+ */
+export interface TRunChoice {
+  readonly survivor: TSurvivorId;
+  readonly mode: TModeId;
+}
 
 /**
  * What the menu asks the game to do.
  */
 export interface TMenuActions {
-  /** Plays a random town */
-  readonly play: () => void;
-  /** Plays the town a seed grows, or a random one for blank text */
-  readonly playSeed: (text: string) => void;
+  /** Plays a random town, as the survivor and in the mode picked */
+  readonly play: (choice: TRunChoice) => void;
+  /** Plays the town a seed grows, or a random one for blank text, as the survivor and in the mode picked */
+  readonly playSeed: (text: string, choice: TRunChoice) => void;
   readonly resume: () => void;
   /** Starts a fresh run after dying */
   readonly retry: () => void;
@@ -62,6 +76,8 @@ export interface TRunSummary {
   readonly kills: number;
   readonly bestCombo: number;
   readonly seconds: number;
+  /** How the run ended */
+  readonly outcome: TOutcome;
 }
 
 /**
@@ -71,7 +87,38 @@ type TItem
   = | { readonly kind: "button"; readonly label: string; readonly use: () => void }
     | { readonly kind: "level"; readonly label: string; readonly key: TLevelPreference }
     | { readonly kind: "toggle"; readonly label: string; readonly key: TTogglePreference }
-    | { readonly kind: "seed" };
+    | { readonly kind: "seed" }
+    | TChoiceItem;
+
+/**
+ * A line that picks one of several, stepped through with left and right, or by pressing it: its
+ * name, then the one picked, what it means, and its picture, if any.
+ */
+interface TChoiceItem {
+  readonly kind: "choice";
+  readonly label: string;
+  readonly count: number;
+  readonly picked: () => number;
+  readonly pick: (index: number) => void;
+  readonly name: (index: number) => string;
+  readonly describe: (index: number) => string;
+  readonly picture?: (index: number) => string;
+}
+
+/**
+ * Every survivor and mode, in the order they're stepped through.
+ */
+const SURVIVOR_IDS = Object.keys(SURVIVORS) as readonly TSurvivorId[];
+const MODE_IDS = Object.keys(MODES) as readonly TModeId[];
+
+/**
+ * What the game-over screen says for each way a run ends.
+ */
+const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagline: string }>> = {
+  fell: { title: "You died", tagline: "The line broke." },
+  timeUp: { title: "Time's up", tagline: "You held the line to the end." },
+  held: { title: "You made it", tagline: "The line held." },
+};
 
 /**
  * Keys whose native action inside the menu would repeat what the game's own menu controls do,
@@ -79,11 +126,12 @@ type TItem
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", paused: "Paused", settings: "Settings", over: "You died" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", over: "You died" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
   seed: "",
+  setup: "",
   paused: "",
   settings: "",
   over: "The line broke.",
@@ -150,6 +198,10 @@ export class Menu {
   #items: readonly TItem[] = [];
   #rows: HTMLElement[] = [];
   #highlighted = 0;
+  /** Who the next run is played as, and how */
+  #choice: TRunChoice = { survivor: "sam", mode: "survival" };
+  /** The seed typed before picking, which the run then grows its town from, or `null` for a random town */
+  #pendingSeed: TNullable<string> = null;
 
   /**
    * Builds the menu inside a container, hidden.
@@ -206,7 +258,7 @@ export class Menu {
 
     // The screens before a run keep the title's look, its logo over the dark veil, so moving
     // between them only changes what's listed.
-    const front = screen === "title" || screen === "seed" || (screen === "settings" && this.#returnTo === "title");
+    const front = screen === "title" || screen === "seed" || screen === "setup" || (screen === "settings" && this.#returnTo === "title");
 
     this.#root.toggleAttribute("data-front", front);
     setText(this.#title, front ? TITLES.title : TITLES[screen]);
@@ -231,6 +283,8 @@ export class Menu {
    * @param summary The run
    */
   showSummary(summary: TRunSummary): void {
+    const ending = ENDINGS[summary.outcome];
+
     this.#summary.replaceChildren(...summaryRows(summary).flatMap(([name, value]) => {
       const term = element("dt", "menu__summary-name");
       const detail = element("dd", `menu__summary-value stencil${name === "Score" ? " menu__summary-value--score" : ""}`);
@@ -241,6 +295,8 @@ export class Menu {
       return [term, detail];
     }));
     this.show("over");
+    setText(this.#title, ending.title);
+    setText(this.#tagline, ending.tagline);
   }
 
   /**
@@ -289,6 +345,11 @@ export class Menu {
       this.#actions.moved();
     }
 
+    if (item?.kind === "choice" && controls.adjust !== 0) {
+      this.#step(item, controls.adjust);
+      this.#actions.moved();
+    }
+
     if (isDefined(item) && controls.confirm) {
       this.#use(item);
     }
@@ -327,15 +388,40 @@ export class Menu {
     switch (screen) {
       case "title":
         return [
-          { kind: "button", label: "Play", use: this.#actions.play },
+          { kind: "button", label: "Play", use: () => this.#setUp(null) },
           { kind: "button", label: "Load seed", use: () => this.show("seed") },
           settings,
+        ];
+
+      case "setup":
+        return [
+          {
+            kind: "choice",
+            label: "Survivor",
+            count: SURVIVOR_IDS.length,
+            picked: () => SURVIVOR_IDS.indexOf(this.#choice.survivor),
+            pick: index => (this.#choice = { ...this.#choice, survivor: SURVIVOR_IDS[index] ?? "sam" }),
+            name: index => SURVIVORS[SURVIVOR_IDS[index] ?? "sam"].name,
+            describe: index => SURVIVORS[SURVIVOR_IDS[index] ?? "sam"].benefit,
+            picture: index => PortraitUrls[SURVIVOR_IDS[index] ?? "sam"],
+          },
+          {
+            kind: "choice",
+            label: "Mode",
+            count: MODE_IDS.length,
+            picked: () => MODE_IDS.indexOf(this.#choice.mode),
+            pick: index => (this.#choice = { ...this.#choice, mode: MODE_IDS[index] ?? "survival" }),
+            name: index => MODES[MODE_IDS[index] ?? "survival"].name,
+            describe: index => MODES[MODE_IDS[index] ?? "survival"].description,
+          },
+          { kind: "button", label: "Start", use: () => this.#start() },
+          { kind: "button", label: "Return", use: () => this.#back() },
         ];
 
       case "seed":
         return [
           { kind: "seed" },
-          { kind: "button", label: "Play", use: () => this.#playSeed() },
+          { kind: "button", label: "Play", use: () => this.#setUp(this.#seedInput()?.value ?? "") },
           { kind: "button", label: "Return", use: () => this.#back() },
         ];
 
@@ -380,6 +466,15 @@ export class Menu {
         ? this.#seedField()
         : button(`menu__item menu__item--${item.kind} plate--steel`, item.label, () => this.#use(item));
 
+    if (item.kind === "choice") {
+      const picture = element("img", "menu__picture");
+
+      picture.alt = "";
+      picture.draggable = false;
+      picture.hidden = !isDefined(item.picture);
+      row.append(picture, label(item.label), element("span", "menu__value"), element("span", "menu__detail"));
+    }
+
     if (item.kind === "toggle") {
       row.append(label(item.label), element("span", "menu__value"));
     }
@@ -421,7 +516,7 @@ export class Menu {
       event.stopPropagation();
 
       if (event.key === "Enter") {
-        this.#playSeed();
+        this.#setUp(field.value);
       }
       else if (event.key === "Escape") {
         this.#back();
@@ -446,11 +541,37 @@ export class Menu {
   }
 
   /**
-   * Plays the seed typed on the seed screen.
+   * Goes on to pick who to play as, and how, before a run.
+   *
+   * @param seed The seed typed, or `null` for a random town
    */
-  #playSeed(): void {
+  #setUp(seed: TNullable<string>): void {
     this.#actions.used();
-    this.#actions.playSeed(this.#seedInput()?.value ?? "");
+    this.#pendingSeed = seed;
+    this.show("setup");
+  }
+
+  /**
+   * Starts the run as picked: in the seed's town, if one was typed.
+   */
+  #start(): void {
+    if (isDefined(this.#pendingSeed)) {
+      this.#actions.playSeed(this.#pendingSeed, this.#choice);
+    }
+    else {
+      this.#actions.play(this.#choice);
+    }
+  }
+
+  /**
+   * Steps a choice to the next or previous option, round and round.
+   *
+   * @param item The choice
+   * @param step Back (-1) or on (1)
+   */
+  #step(item: TChoiceItem, step: number): void {
+    item.pick((item.picked() + step + item.count) % item.count);
+    this.#refresh();
   }
 
   /**
@@ -512,6 +633,9 @@ export class Menu {
       // A keyboard or gamepad lands in the field, to type a seed.
       this.#seedInput()?.focus();
     }
+    else if (item.kind === "choice") {
+      this.#step(item, 1);
+    }
   }
 
   /**
@@ -522,6 +646,10 @@ export class Menu {
     if (this.#screen === "seed") {
       this.#actions.used();
       this.show("title");
+    }
+    else if (this.#screen === "setup") {
+      this.#actions.used();
+      this.show(isDefined(this.#pendingSeed) ? "seed" : "title");
     }
     else if (this.#screen === "settings") {
       this.#actions.used();
@@ -588,6 +716,25 @@ export class Menu {
         if (value) {
           setText(value, on ? "On" : "Off");
         }
+      }
+      else if (item.kind === "choice") {
+        const index = item.picked();
+        const detail = row.querySelector<HTMLElement>(".menu__detail");
+        const picture = row.querySelector<HTMLImageElement>(".menu__picture");
+
+        if (value) {
+          setText(value, `‹ ${item.name(index)} ›`);
+        }
+
+        if (detail) {
+          setText(detail, item.describe(index));
+        }
+
+        if (picture && item.picture && picture.getAttribute("src") !== item.picture(index)) {
+          picture.src = item.picture(index);
+        }
+
+        row.setAttribute("aria-label", `${item.label}: ${item.name(index)}. ${item.describe(index)}`);
       }
     });
   }

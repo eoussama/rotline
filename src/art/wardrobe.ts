@@ -1,3 +1,4 @@
+import type { TSurvivorId } from "../content/survivors";
 import type { TZombieKind } from "../content/zombies";
 import type { TCreatureSheet } from "../resources";
 import type { TPoseAnimations } from "./baked-skin";
@@ -5,7 +6,7 @@ import type { TCharacterSkin } from "./skin";
 
 import { Color } from "excalibur";
 
-import { perWeapon, Resources, Sheets } from "../resources";
+import { perWeapon, Resources, Sheets, SurvivorBodies, SurvivorSheets } from "../resources";
 import { BakedSkin, WALKING } from "./baked-skin";
 import { SheetFrames } from "./sheet-frames";
 import { SurvivorSkin } from "./survivor-skin";
@@ -64,10 +65,32 @@ const zombies = new Map<TZombieKind, TCharacterSkin>();
  */
 export function createSurvivorSkin(): SurvivorSkin {
   return new SurvivorSkin(
-    new SheetFrames(Resources.survivorBody, Sheets.survivorBody),
+    survivorBody("sam"),
     perWeapon(id => new SheetFrames(Resources.weaponLayers[id], Sheets.weaponLayers[id])),
     SCALE,
   );
+}
+
+/**
+ * The survivors' bodies made so far.
+ */
+const bodies = new Map<TSurvivorId, SheetFrames>();
+
+/**
+ * Gets a survivor's body, once their sheet has loaded.
+ *
+ * @param id The survivor
+ * @returns Their body's frames
+ */
+export function survivorBody(id: TSurvivorId): SheetFrames {
+  let body = bodies.get(id);
+
+  if (!body) {
+    body = new SheetFrames(SurvivorBodies[id], SurvivorSheets[id]);
+    bodies.set(id, body);
+  }
+
+  return body;
 }
 
 /**

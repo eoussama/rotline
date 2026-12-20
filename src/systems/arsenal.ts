@@ -78,6 +78,8 @@ export class Arsenal {
   reloadSpeed = 1;
   /** Multiplies every weapon's knockback, such as with a perk */
   knockbackBoost = 1;
+  /** Multiplies melee damage, such as for a survivor who hits harder */
+  meleeBoost = 1;
   readonly #bullets: Bullets;
   readonly #horde: Horde;
   readonly #random: TRandom;
@@ -154,6 +156,7 @@ export class Arsenal {
   reset(): void {
     this.reloadSpeed = 1;
     this.knockbackBoost = 1;
+    this.meleeBoost = 1;
     this.#loadout = createLoadout();
     this.#fireCooldown = 0;
     this.#meleeCooldown = 0;
@@ -382,7 +385,7 @@ export class Arsenal {
     const struck = this.#horde.bodiesWithin(origin, melee.reach).filter(zombie => inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc));
 
     for (const zombie of struck) {
-      this.#horde.hit(zombie, melee.damage, aim, melee.knockback * this.knockbackBoost);
+      this.#horde.hit(zombie, melee.damage * this.meleeBoost, aim, melee.knockback * this.knockbackBoost);
     }
 
     this.#on.swing(melee.id, origin, Math.atan2(aim.y, aim.x), struck.length > 0);

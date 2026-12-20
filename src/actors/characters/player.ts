@@ -1,3 +1,4 @@
+import type { SheetFrames } from "../../art/sheet-frames";
 import type { SurvivorSkin, TGear } from "../../art/survivor-skin";
 import type { TGunId } from "../../content/weapons";
 import type { TDash } from "../../core/dash";
@@ -53,6 +54,9 @@ export class Player extends Character {
   #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", level: 0, evolved: false, melee: "knife" };
   /** Multiplies walking speed, such as with a perk */
   #speedFactor = 1;
+  /** Multiplies the most health and the walking speed for the survivor played, which perks build on */
+  #hardiness = 1;
+  #pace = 1;
   /** Multiplies walking speed for now, such as while firing a heavy gun */
   burden = 1;
   /** Whether something is held overhead, which slows the player and raises their arms */
@@ -134,21 +138,41 @@ export class Player extends Character {
   }
 
   /**
+   * Plays the run as a survivor: their health and pace are the player's own, which perks then
+   * build on, and they look the part.
+   *
+   * @param survivor The survivor's health and speed
+   * @param survivor.health Multiplies the base health
+   * @param survivor.speed Multiplies the base walking speed
+   * @param body Their body sheet, which the weapon layers sit over
+   */
+  become(survivor: { readonly health: number; readonly speed: number }, body: SheetFrames): void {
+    this.#hardiness = survivor.health;
+    this.#pace = survivor.speed;
+    this.#speedFactor = survivor.speed;
+    this.#health = { ...this.#health, max: SETTINGS.player.health * survivor.health, current: SETTINGS.player.health * survivor.health };
+    this.#skin.wear(body);
+    this.#skin.attach(this);
+  }
+
+  /**
    * Raises the player's most health, and heals them to it.
    *
-   * @param factor Multiplies the base health
+   * @param factor Multiplies the survivor's health
    */
   toughen(factor: number): void {
-    this.#health = { ...this.#health, max: SETTINGS.player.health * factor, current: SETTINGS.player.health * factor };
+    const max = SETTINGS.player.health * this.#hardiness * factor;
+
+    this.#health = { ...this.#health, max, current: max };
   }
 
   /**
    * Speeds the player up.
    *
-   * @param factor Multiplies the base walking speed
+   * @param factor Multiplies the survivor's walking speed
    */
   quicken(factor: number): void {
-    this.#speedFactor = factor;
+    this.#speedFactor = this.#pace * factor;
   }
 
   /**

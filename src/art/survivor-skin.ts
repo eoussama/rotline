@@ -67,8 +67,8 @@ const BODY_ONLY: ReadonlySet<string> = new Set(["hit", "death", "carryIdle", "ca
  * during a swing. It keeps the survivor's gear, so each survivor needs its own skin.
  */
 export class SurvivorSkin implements TCharacterSkin {
-  readonly bodyOffset: TVec;
-  readonly #body: SheetFrames;
+  bodyOffset: TVec;
+  #body: SheetFrames;
   readonly #weapons: Readonly<Record<TGunId | TMeleeId, SheetFrames>>;
   readonly #scale: number;
   #gear: TGear = { gun: "pistol", level: 0, evolved: false, melee: "knife", swinging: false, carrying: false };
@@ -90,6 +90,23 @@ export class SurvivorSkin implements TCharacterSkin {
     this.#weapons = weapons;
     this.#scale = scale;
     this.bodyOffset = body.bodyOffset(scale);
+  }
+
+  /**
+   * Puts on another survivor's body. The weapon layers, baked on the same rig, sit over it alike.
+   *
+   * @param body The body sheet
+   */
+  wear(body: SheetFrames): void {
+    if (body === this.#body) {
+      return;
+    }
+
+    this.#body = body;
+    this.bodyOffset = body.bodyOffset(this.#scale);
+    this.#hands.clear();
+    this.#muzzles.clear();
+    this.#shown = "";
   }
 
   /**

@@ -8,7 +8,6 @@ import type { TAction, TDevice } from "../input/player-input";
 
 import { isDefined } from "@eoussama/core";
 
-import portraitUrl from "../../assets/baked/portrait-survivor.png";
 import { points } from "../core/format";
 import { IconUrls } from "../resources";
 import { button, element, replay, setText } from "./dom";
@@ -280,6 +279,10 @@ export interface THudState {
   readonly multiplier: number;
   /** The round number, or `null` in the endless testing mode */
   readonly round: TNullable<number>;
+  /** What the run's mode asks beside the round, such as the time left, or `null` */
+  readonly goal: TNullable<string>;
+  /** The survivor's close-up */
+  readonly portrait: string;
   readonly ammo: {
     readonly magazine: number;
     readonly reserve: number;
@@ -376,6 +379,7 @@ export class Hud {
   readonly sticks: HTMLElement;
   readonly #healthFill: HTMLElement;
   readonly #round: HTMLElement;
+  readonly #portrait: HTMLImageElement;
   readonly #tally: HTMLElement;
   readonly #cooldowns: HTMLElement;
   readonly #score: HTMLElement;
@@ -439,9 +443,10 @@ export class Hud {
 
     const left = element("div", "hud__left");
     const portrait = element("img", "hud__portrait frame");
+
+    this.#portrait = portrait;
     const health = element("div", "hud__health frame");
 
-    portrait.src = portraitUrl;
     portrait.alt = "";
     portrait.draggable = false;
 
@@ -594,7 +599,11 @@ export class Hud {
 
     this.#healthFill.style.width = `${healthShare * 100}%`;
     this.#healthFill.classList.toggle("hud__health-fill--low", healthShare < 0.35);
-    setText(this.#round, isDefined(state.round) ? `Round ${state.round}` : "Endless");
+    setText(this.#round, isDefined(state.round) ? `Round ${state.round}${isDefined(state.goal) ? ` · ${state.goal}` : ""}` : "Endless");
+
+    if (this.#portrait.getAttribute("src") !== state.portrait) {
+      this.#portrait.src = state.portrait;
+    }
     setText(this.#score, points(state.score));
     this.#showMultiplier(state.multiplier);
 

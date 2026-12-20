@@ -206,6 +206,44 @@
   text-align: right;
 }
 
+/* A choice: its picture, if any, then its name and the one picked on a line, and what that means
+   under them. Left and right step through, as does pressing it. */
+.menu__item--choice {
+  display: grid;
+  grid-template: "picture label value" auto "picture detail detail" auto / auto 1fr auto;
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 6px 8px;
+}
+
+.menu__item--choice .menu__picture {
+  grid-area: picture;
+  width: 52px;
+  height: 52px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 30%);
+}
+
+.menu__item--choice .menu__picture[hidden] {
+  display: none;
+}
+
+.menu__item--choice .menu__label {
+  grid-area: label;
+}
+
+.menu__item--choice .menu__value {
+  grid-area: value;
+  min-width: 9em;
+}
+
+.menu__detail {
+  grid-area: detail;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
 /* A toggle's value sits beside a lamp: lit green when on, dark when off. */
 .menu__item--toggle .menu__value {
   display: inline-flex;

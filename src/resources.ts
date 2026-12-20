@@ -2,6 +2,7 @@ import type { Loadable } from "excalibur";
 import type { TGoreSheet } from "./art/gore";
 import type { TSheetData } from "./art/sheet";
 
+import type { TSurvivorId } from "./content/survivors";
 import type { TGunId, TMeleeId } from "./content/weapons";
 import type { LoadingScreen } from "./ui/loading";
 import { invariant } from "@eoussama/core";
@@ -14,6 +15,7 @@ import survivorBodySheet from "../assets/baked/survivor-body.json";
 import survivorBodyUrl from "../assets/baked/survivor-body.webp";
 import { Atlas } from "./art/atlas";
 import { DISPLAY_FAMILY } from "./art/plaque";
+import { SURVIVORS } from "./content/survivors";
 import { GUNS, MELEE } from "./content/weapons";
 import { recordOf } from "./core/record";
 import { ScreenLoader } from "./ui/loading";
@@ -38,6 +40,9 @@ const layerImages = import.meta.glob<string>("../assets/baked/weapon-*.webp", { 
 const layerSheets = import.meta.glob<TSheetData>("../assets/baked/weapon-*.json", { eager: true, import: "default" });
 const creatureImages = import.meta.glob<string>(["../assets/baked/zombie-*.webp", "../assets/baked/dog-*.webp"], { eager: true, query: "?url", import: "default" });
 const creatureSheets = import.meta.glob<TSheetData>(["../assets/baked/zombie-*.json", "../assets/baked/dog-*.json"], { eager: true, import: "default" });
+const survivorImages = import.meta.glob<string>("../assets/baked/survivor-body-*.webp", { eager: true, query: "?url", import: "default" });
+const survivorSheets = import.meta.glob<TSheetData>("../assets/baked/survivor-body-*.json", { eager: true, import: "default" });
+const portraitImages = import.meta.glob<string>("../assets/baked/portrait-*.png", { eager: true, query: "?url", import: "default" });
 const iconImages = import.meta.glob<string>(["../assets/baked/icon-*.png", "!../assets/baked/icon-portrait.png"], { eager: true, query: "?url", import: "default" });
 const fxFiles = import.meta.glob<string>("../assets/fx/*.png", { eager: true, query: "?url", import: "default" });
 
@@ -139,6 +144,41 @@ export const Resources = {
     scorches: fxSet("scorch", 3),
   },
 } as const;
+
+/**
+ * Every survivor, in the order they're shown.
+ */
+const SURVIVOR_IDS = Object.keys(SURVIVORS) as readonly TSurvivorId[];
+
+/**
+ * Each survivor's body sheet. Sam's loads with everything else; the others only once picked, so
+ * the game starts no heavier for them.
+ */
+export const SurvivorBodies: Readonly<Record<TSurvivorId, ImageSource>> = recordOf(SURVIVOR_IDS, id => (id === "sam" ? Resources.survivorBody : new ImageSource(baked(survivorImages, `survivor-body-${id}.webp`))));
+
+/**
+ * The layouts of each survivor's body sheet.
+ */
+export const SurvivorSheets: Readonly<Record<TSurvivorId, TSheetData>> = recordOf(SURVIVOR_IDS, id => (id === "sam" ? survivorBodySheet as TSheetData : baked(survivorSheets, `survivor-body-${id}.json`)));
+
+/**
+ * Each survivor's close-up, for the HUD and the screen they're picked on.
+ */
+export const PortraitUrls: Readonly<Record<TSurvivorId, string>> = recordOf(SURVIVOR_IDS, id => baked(portraitImages, id === "sam" ? "portrait-survivor.png" : `portrait-${id}.png`));
+
+/**
+ * Loads a survivor's body sheet, if it isn't already.
+ *
+ * @param id The survivor
+ * @returns When it's ready
+ */
+export async function loadSurvivor(id: TSurvivorId): Promise<void> {
+  const image = SurvivorBodies[id];
+
+  if (!image.isLoaded) {
+    await image.load();
+  }
+}
 
 /**
  * The layouts of the baked sprite sheets, saved by the sprite baker next to their images.

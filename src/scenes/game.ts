@@ -9,6 +9,7 @@ import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TBenchPick, TOwnedGun } from "../core/loadout";
+import type { TOutcome } from "../core/modes";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
 import type { TRoundState } from "../core/rounds";
@@ -27,18 +28,21 @@ import type { TStationInReach } from "../systems/stations";
 import type { TTrapInReach } from "../systems/traps";
 
 import type { TBanner, TBossBar, TPicker, TPickerChoice } from "../ui/hud";
+import type { TRunChoice } from "../ui/menu";
 import { invariant, isDefined } from "@eoussama/core";
 
 import { BoundingBox, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 import { Player } from "../actors/characters/player";
 import { tierGlow } from "../art/tiers";
-import { createSurvivorSkin } from "../art/wardrobe";
+import { createSurvivorSkin, survivorBody } from "../art/wardrobe";
 import { ELITES } from "../content/elites";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
+import { MODE_RULES } from "../content/modes";
 import { MODS } from "../content/mods";
 import { PERK_EFFECTS, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
+import { SURVIVORS } from "../content/survivors";
 import { lookOf, tierAt, tierColor, tierFor } from "../content/tiers";
 import { MELEE, UPGRADES } from "../content/weapons";
 import { PROJECTILES, ZOMBIES } from "../content/zombies";
@@ -47,13 +51,15 @@ import { takePrize } from "../core/box";
 import { setDownSpots } from "../core/carry";
 import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
+import { clock } from "../core/format";
 import { createLevel } from "../core/fragment";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { gunName, levelOf, modActiveGun, previewUpgrade, ranksOf, refillAll, spendExplosive, takeGun } from "../core/loadout";
+import { gunName, levelOf, modActiveGun, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
+import { modeOutcome, timeLeft } from "../core/modes";
 import { perkLoadout } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
 import { seededRandom } from "../core/random";
@@ -70,6 +76,7 @@ import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
+import { loadSurvivor, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
 import { Arsenal } from "../systems/arsenal";
 import { Bullets } from "../systems/bullets";
@@ -220,6 +227,10 @@ interface TRun {
   dying: number;
   /** Whether the player's fall has been marked, so it sounds once */
   fallen: boolean;
+  /** The last round cleared, for a target run */
+  cleared: number;
+  /** How the run ended, once it has */
+  outcome: TOutcome;
 }
 
 /**
@@ -242,6 +253,8 @@ function createRun(): TRun {
     endlessTimer: 0,
     dying: SETTINGS.player.deathSeconds,
     fallen: false,
+    cleared: 0,
+    outcome: "fell",
   };
 }
 
@@ -254,6 +267,8 @@ export class GameScene extends Scene {
   #seed: TSeed = randomSeed();
   /** The seed the player loaded, which every run replays until they play a random town again */
   #loaded: TSeed | null = null;
+  /** Who the run is played as, and how, as picked before it */
+  #choice: TRunChoice = { survivor: "sam", mode: "survival" };
   /** The seed the player chose for the town standing, or `null` for a random one */
   #chosen: TSeed | null = null;
   /** This run's dice, rolled afresh from each run's seed */
@@ -429,8 +444,8 @@ export class GameScene extends Scene {
     this.#input = new PlayerInput(engine, new TouchSticks(engine.canvas, this.#hud.sticks));
     this.#input.assist = preferences.aimAssist;
     this.#menu = new Menu(container, preferences, {
-      play: () => this.#play(engine, null),
-      playSeed: text => this.#play(engine, seedOf(text)),
+      play: choice => this.#choose(engine, choice, null),
+      playSeed: (text, choice) => this.#choose(engine, choice, seedOf(text)),
       resume: () => this.#setPhase(engine, "playing"),
       retry: () => this.#restart(engine),
       quit: () => this.#restart(engine, "title"),
@@ -718,6 +733,17 @@ export class GameScene extends Scene {
       if (this.#run.dying <= 0) {
         this.#setPhase(engine, "over");
       }
+
+      return;
+    }
+
+    // Against the clock or to a target round, the mode itself can end the run.
+    const outcome = this.#endless ? null : modeOutcome(this.#choice.mode, this.#run.seconds, this.#run.cleared);
+
+    if (isDefined(outcome)) {
+      this.#run.outcome = outcome;
+      this.#feedback.ended();
+      this.#setPhase(engine, "over");
     }
   }
 
@@ -851,7 +877,7 @@ export class GameScene extends Scene {
   #applyPerk(perk: TPerkId): void {
     switch (perk) {
       case "quickHands":
-        this.#arsenal.reloadSpeed = 1 / PERK_EFFECTS.reload;
+        this.#arsenal.reloadSpeed /= PERK_EFFECTS.reload;
         break;
 
       case "toughSkin":
@@ -1169,10 +1195,27 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Arms the player for a fresh run: the testing switches can put a gun in their hand, mods on it,
-   * perks on them and defenses around them from the start.
+   * Arms the player for a fresh run: as the survivor picked, with their benefits and what they
+   * start with; then the testing switches can put a gun in their hand, mods on it, perks on them
+   * and defenses around them.
    */
   #arm(): void {
+    const survivor = SURVIVORS[this.#choice.survivor];
+    const { gun, melee, grenades, points } = survivor.start;
+    let loadout = this.#arsenal.loadout;
+
+    this.#player.become(survivor, survivorBody(survivor.id));
+    this.#arsenal.reloadSpeed = survivor.reload;
+    this.#arsenal.meleeBoost = survivor.melee;
+    loadout = isDefined(gun) ? takeGun(loadout, gun) : loadout;
+    loadout = isDefined(melee) ? { ...loadout, melee } : loadout;
+    loadout = isDefined(grenades) ? stockExplosive(loadout, "grenade", grenades) : loadout;
+    this.#arsenal.loadout = loadout;
+
+    if (isDefined(points)) {
+      this.#run.score = scorePickup(this.#run.score, points);
+    }
+
     if (DEBUG.gun) {
       this.#arsenal.loadout = takeGun(this.#arsenal.loadout, DEBUG.gun);
     }
@@ -1433,6 +1476,7 @@ export class GameScene extends Scene {
     }
 
     if (isDefined(step.cleared)) {
+      this.#run.cleared = step.cleared;
       this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring);
       this.#feedback.roundCleared();
       this.#pickups.gather();
@@ -1566,6 +1610,22 @@ export class GameScene extends Scene {
         this.#setPhase(this.engine, "picking");
         break;
     }
+  }
+
+  /**
+   * Gets what the run's mode asks, beside the round: the time left against the clock, or the
+   * round to reach.
+   *
+   * @returns The text, or `null` in survival
+   */
+  #goal(): TNullable<string> {
+    const left = timeLeft(this.#choice.mode, this.#run.seconds);
+
+    if (isDefined(left)) {
+      return `${clock(left)} left`;
+    }
+
+    return this.#choice.mode === "target" ? `of ${MODE_RULES.targetRound}` : null;
   }
 
   /**
@@ -1726,6 +1786,8 @@ export class GameScene extends Scene {
       score: this.#run.score.score,
       multiplier: multiplier(this.#run.score, SETTINGS.scoring),
       round: this.#endless ? null : this.#roundNumber,
+      goal: this.#endless ? null : this.#goal(),
+      portrait: PortraitUrls[this.#choice.survivor],
       ammo: {
         magazine: ammo.magazine,
         reserve: ammo.reserve,
@@ -1778,7 +1840,7 @@ export class GameScene extends Scene {
       const { earned, kills, bestCombo } = this.#run.score;
 
       // The run is ranked by everything earned, not what was left unspent.
-      this.#menu.showSummary({ round: this.#endless ? null : this.#roundNumber, score: earned, kills, bestCombo, seconds: this.#run.seconds });
+      this.#menu.showSummary({ round: this.#endless ? null : this.#roundNumber, score: earned, kills, bestCombo, seconds: this.#run.seconds, outcome: this.#run.outcome });
     }
     else {
       this.#menu.show(phase === "title" || phase === "paused" ? phase : null);
@@ -1836,21 +1898,41 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Starts playing from the title or seed screen: on the town behind the menu, unless it isn't
-   * the one wanted, which is built first.
+   * Starts a run as the player picked, once the survivor's body has loaded: on the town behind the
+   * menu, refitted for that survivor, unless it isn't the town wanted, which is built first.
    *
    * @param engine The engine object
+   * @param choice Who to play as, and how
    * @param loaded The seed loaded, or `null` for a random town
    */
-  #play(engine: Engine, loaded: TSeed | null): void {
+  #choose(engine: Engine, choice: TRunChoice, loaded: TSeed | null): void {
+    this.#choice = choice;
     this.#loaded = loaded;
 
-    if (this.#chosenSeed()?.value !== this.#chosen?.value) {
-      this.#restart(engine);
+    void loadSurvivor(choice.survivor).then(() => {
+      if (this.#chosenSeed()?.value !== this.#chosen?.value) {
+        this.#restart(engine);
+      }
+      else {
+        this.#refit(engine);
+      }
+    });
+  }
 
-      return;
-    }
+  /**
+   * Readies a fresh run on the town as it stands, for the survivor picked: the player, their
+   * weapons and the run's score start over, and the survivor's benefits apply once.
+   *
+   * @param engine The engine object
+   */
+  #refit(engine: Engine): void {
+    const { grid, playerSpawn } = this.#level.data;
 
+    this.#defenses.reset();
+    this.#arsenal.reset();
+    this.#player.reset(grid, playerSpawn);
+    this.#run = createRun();
+    this.#arm();
     this.#setPhase(engine, "playing");
   }
 
@@ -1886,10 +1968,10 @@ export class GameScene extends Scene {
     this.#powerUps.reset();
     this.#arsenal.reset();
     this.#player.reset(grid, playerSpawn);
-    this.#arm();
     this.#rig.track(this.#player.pos, ZERO);
     this.#rig.snap();
     this.#run = createRun();
+    this.#arm();
     this.#inReach = null;
     this.#setPhase(engine, phase);
   }

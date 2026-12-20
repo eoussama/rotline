@@ -45,6 +45,11 @@ In settings, left and right turn the highlighted volume or aim assist down or up
 
 ## How to play
 
+Before a run, pick who to play and how:
+
+- **Survivors:** Sam starts with 500 points and an extra grenade; Lis moves 15% faster and starts with an SMG; Matt has 40% more health, swings 50% harder and starts with a bat; Shaun reloads 30% faster and starts with a shotgun. Perks build on what a survivor has.
+- **Modes:** Survival, holding the line as long as you can; Against the clock, scoring all you can in 12 minutes; and Target round, clearing round 15 to win. The round line shows the time left or the round to reach.
+
 Survive rounds of zombies in a walled-off town. Each round brings more of them, and tougher ones, with a short break in between. The first rounds come quickly, and you can cut any break short to start the next round now, for a bonus that grows with the time skipped and the round.
 
 - **The town:** you start at the central crossing. Barricades close off the four roads and the four container lots around it; pay to open them, but zombies then come from those parts too. Past the start, the town is generated as you go and never ends: open downtown blocks where streets loop round squares and parking lots, roadworks and wreck-strewn strips, and slums and industrial yards whose streets close into alleys, bends and dead ends. Lamp posts, traffic lights, sign gantries and water towers mark the districts. Lots come walled or fenced, small or as wide yards, with one way in or several: barricades to pay for, or gaps left open, the first always on the side you come from. Some blocks are built up instead, shops and offices downtown, houses with fenced backyards, factories by the yards, fronting the street with every gap fenced off; and some squares are parks of lawns, trees, hedges, benches and a dry fountain. Perk machines, upgrade benches, box spots and weapon stands turn up all over the town, spread out at crossings and inside lots, so there's always something worth finding farther out.
@@ -73,7 +78,7 @@ Survive rounds of zombies in a walled-off town. Each round brings more of them, 
 - **Traps and barrels:** pay at a roadside terminal to make the cut power cables across a road live; they shock zombies that cross them, burning the weak ones down while brutes stagger through hurt, and burn you too. Shoot or hit a red explosive barrel to blow up the zombies around it; a charging brute or a bursting bloater sets one off too, and one barrel's blast sets off the next. A barrel that blows up is gone for the rest of the run.
 - **Ammo:** kills sometimes drop a magazine for the gun in hand, and always do while that gun carries less than a magazine.
 - **Combos:** long kill streaks are called out on screen with a stinger that climbs with them, from Rampage at 10 kills up to Rotline legend at 200; four kills almost at once call a multi-kill. Gun levels, new tiers, boss kills and your fall each have their own sting.
-- **Game over:** the run's round, score earned, kills, best combo and time survived, then try again or quit to the title.
+- **Game over:** how the run ended (you died, time ran out, or you held the target round), then its round, score earned, kills, best combo and time survived; try again as the same survivor in the same mode, or quit to the title.
 
 ### Settings
 

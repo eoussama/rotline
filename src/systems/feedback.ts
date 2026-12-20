@@ -591,6 +591,14 @@ export class Feedback {
   }
 
   /**
+   * The run's mode ended it, the line held: the round's sting, and the biggest stinger.
+   */
+  ended(): void {
+    this.#mixer.play("roundCleared");
+    this.#mixer.sting(STING_STEPS.boss);
+  }
+
+  /**
    * A round was cleared: its sting, and a beat of slow motion on the last kill.
    */
   roundCleared(): void {
