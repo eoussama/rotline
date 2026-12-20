@@ -27,3 +27,8 @@ Thumbs.db
 
 # Downloaded art packs, unpacked locally; only baked output is committed
 art-sources/
+
+# Agent skills, installed locally
+.agents/
+.claude/skills/
+skills-lock.json
