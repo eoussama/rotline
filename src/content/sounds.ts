@@ -19,6 +19,7 @@ export type TSoundId
     | "step"
     | "zombieStep"
     | "boardTear"
+    | "bodySlam"
     | "doorOpen"
     | "swing"
     | "zombieHit"
@@ -135,6 +136,8 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   doorOpen: sound({ volume: 0.8, maxVoices: 1, minGap: 0.5, pitchSpread: 0 }, numbered("world/door", 2)),
   swing: sound({ volume: 0.5, maxVoices: 2, minGap: 0.08, pitchSpread: 0.08 }, numbered("weapons/swing", 4)),
   zombieHit: sound({ volume: 0.35, maxVoices: 4, minGap: 0.06, pitchSpread: 0.12 }, numbered("zombies/hit", 5)),
+  // A body thrown into a wall: a heavy, low thud.
+  bodySlam: sound({ volume: 0.6, maxVoices: 3, minGap: 0.06, pitchSpread: 0.12, rate: 0.6, thump: 0.55 }, numbered("zombies/hit", 5)),
   zombieDeath: sound({ volume: 0.55, maxVoices: 4, minGap: 0.08, pitchSpread: 0.1 }, numbered("zombies/death", 4)),
   zombieGroan: sound({ volume: 0.3, maxVoices: 3, minGap: 0.6, pitchSpread: 0.15 }, numbered("zombies/groan", 6)),
   playerHurt: sound({ volume: 0.7, maxVoices: 1, minGap: 0.25, pitchSpread: 0.05 }, numbered("player/hurt", 3)),

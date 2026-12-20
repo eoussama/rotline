@@ -247,6 +247,15 @@ export const SETTINGS = {
     linger: 8,
     /** Zombies hurt below this share of their health drip blood as they walk */
     bleedingBelow: 0.6,
+    /**
+     * How the killing blow throws a body: its shove times `boost`, at most `most` world units a
+     * second. It slides to a stop, keeping `e^-1` of its speed after `fade` seconds, its edge
+     * `radius` from its middle; it slams into a wall at `slam` or faster, coming back off it with
+     * `bounce` of its speed, and smears the ground every `smearEvery` world units it slides.
+     */
+    fling: { boost: 1.25, most: 640, fade: 0.18, radius: 6, bounce: 0.18, slam: 110, smearEvery: 14 },
+    /** A body slamming into a wall this fast or faster shakes the screen */
+    hardSlam: 360,
   },
   /** How guns aim and kick */
   aim: {
@@ -315,9 +324,9 @@ export const SETTINGS = {
     /** Trauma the player's wounds add per point of damage */
     hurtTrauma: 0.035,
     /** Trauma explosions and big moments add */
-    trauma: { blast: 0.8, slam: 0.85, bigKill: 0.55, bossKill: 1, pulse: 0.3 },
+    trauma: { blast: 0.8, slam: 0.85, bigKill: 0.55, bossKill: 1, pulse: 0.3, thud: 0.14 },
     /** Seconds of hit-stop for big moments */
-    hold: { blast: 0.05, slam: 0, bigKill: 0.06, bossKill: 0.35, pulse: 0 },
+    hold: { blast: 0.05, slam: 0, bigKill: 0.06, bossKill: 0.35, pulse: 0, thud: 0 },
     /** How fast the world runs during a hit-stop */
     holdSlow: 0.05,
     /** What a pistol hit shows as in damage numbers */

@@ -3,6 +3,7 @@ import type { Engine, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TGore } from "../art/gore";
 import type { TGunId, TMeleeId } from "../content/weapons";
+import type { TZombieKind } from "../content/zombies";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
 import type { TTracer } from "./gunfire";
@@ -82,6 +83,18 @@ const TINTS = {
 } as const;
 
 /**
+ * What the effects ask of the world, and tell it, for sounds.
+ */
+export interface TFxListeners {
+  /** Whether a point is in a wall, which stops a thrown body */
+  readonly blocked: (point: TVec) => boolean;
+  /** A spent casing landed */
+  readonly casing: (position: TVec) => void;
+  /** A thrown body slammed into a wall, this fast */
+  readonly slam: (at: TVec, speed: number) => void;
+}
+
+/**
  * Everything the fight leaves on screen besides the fighters: muzzle flashes and bullet trails,
  * sparks and dust where bullets strike, blood sprays, pools and drops, casings, corpses, damage
  * numbers, and explosions with their fire, smoke, shockwaves, debris and scorch marks.
@@ -108,14 +121,22 @@ export class Fx {
    * @param scene The scene they're drawn in
    * @param random The random generator for looks
    * @param tracers The bullets in flight, for their streaks
-   * @param onCasing Called where a spent casing lands, for its clink
+   * @param on What to ask of the world and tell it, for sounds
    */
-  constructor(engine: Engine, scene: Scene, random: TRandom, tracers: () => Iterable<TTracer>, onCasing: (position: TVec) => void) {
+  constructor(engine: Engine, scene: Scene, random: TRandom, tracers: () => Iterable<TTracer>, on: TFxListeners) {
     this.#random = random;
-    this.#onCasing = onCasing;
+    this.#onCasing = on.casing;
     this.#particles = new Particles(engine, scene);
     this.#blasts = new Blasts(scene);
-    this.#corpses = new Corpses(scene, SETTINGS.fx.most.high.corpses);
+    this.#corpses = new Corpses(scene, SETTINGS.fx.most.high.corpses, {
+      blocked: on.blocked,
+      slam: (at, speed, way) => {
+        this.#slam(at, speed, way);
+        on.slam(at, speed);
+      },
+      smear: (at, way) => this.#smear(at, way),
+      rest: (at, kind) => this.#pool(at, kind),
+    });
 
     scene.add(new DrawLayer(GROUND_DEPTH, (context) => {
       this.#decals.draw(context);
@@ -428,24 +449,70 @@ export class Fx {
    * @param zombie The zombie, its state intact
    */
   fall(zombie: Zombie): void {
-    const radius = ZOMBIES[zombie.kind].radius;
-    const pool = pickOne(Resources.blood, this.#random);
+    // A bloater bursts, and so does a body hit far past its health: neither leaves a corpse. A
+    // corpse pools its blood once the blow that killed it stops throwing it.
+    const burst = zombie.kind === "bloater" || this.#burstBodies.delete(zombie);
 
-    // A bloater bursts, and so does a body hit far past its health: neither leaves a corpse.
-    if (zombie.kind !== "bloater" && !this.#burstBodies.delete(zombie)) {
-      this.#corpses.lay(zombie);
+    if (burst || !this.#corpses.lay(zombie)) {
+      this.#pool(zombie.pos, zombie.kind);
     }
+  }
+
+  /**
+   * A pool of blood spreading where a zombie lies, darker under the big ones.
+   *
+   * @param at Where
+   * @param kind What kind of zombie it was
+   */
+  #pool(at: TVec, kind: TZombieKind): void {
+    const pool = pickOne(Resources.blood, this.#random);
 
     if (pool) {
       this.#decals.add(pool.image, {
-        x: zombie.pos.x,
-        y: zombie.pos.y,
+        x: at.x,
+        y: at.y,
         rotation: (this.#random() - 0.5) * 0.6,
-        scale: 0.7 * (radius / 9) * (0.8 + this.#random() * 0.4),
+        scale: 0.7 * (ZOMBIES[kind].radius / 9) * (0.8 + this.#random() * 0.4),
         opacity: 0.9,
         life: SETTINGS.feel.decalLife,
-        tint: zombie.kind === "brute" || isBoss(zombie.kind) ? TINTS.bloodDark : null,
+        tint: kind === "brute" || isBoss(kind) ? TINTS.bloodDark : null,
       });
+    }
+  }
+
+  /**
+   * A thrown body slammed into a wall: a puff of dust off it and blood splashed at its foot,
+   * more the harder it struck.
+   *
+   * @param at Where the body lies, against the wall
+   * @param speed How fast it struck
+   * @param way The way it went
+   */
+  #slam(at: TVec, speed: number, way: TVec): void {
+    const hard = Math.min(1, speed / SETTINGS.gore.fling.most);
+    const wall = { x: at.x + way.x * SETTINGS.gore.fling.radius, y: at.y + way.y * SETTINGS.gore.fling.radius };
+    const back = Math.atan2(-way.y, -way.x);
+    const spatter = pickOne(fxTextures().spatters, this.#random);
+
+    this.#particles.burst("dust", wall, 3 + Math.round(hard * 6), back, 1.6);
+    this.#particles.burst("blood", wall, 6 + Math.round(hard * 14), back, 1.4);
+
+    if (spatter) {
+      this.#decals.add(spatter, { x: wall.x, y: wall.y, rotation: Math.atan2(way.y, way.x), scale: 0.35 + hard * 0.4, opacity: 0.85, life: SETTINGS.feel.decalLife });
+    }
+  }
+
+  /**
+   * A thrown body dragged along the ground, leaving a streak of blood behind.
+   *
+   * @param at Where
+   * @param way The way it slides
+   */
+  #smear(at: TVec, way: TVec): void {
+    const spatter = pickOne(fxTextures().spatters, this.#random);
+
+    if (spatter) {
+      this.#decals.add(spatter, { x: at.x, y: at.y, rotation: Math.atan2(way.y, way.x), scale: 0.22 + this.#random() * 0.1, opacity: 0.6, life: SETTINGS.feel.decalLife, stretch: 2.2 });
     }
   }
 

@@ -363,7 +363,7 @@ export class GameScene extends Scene {
     this.#showFps = preferences.showFps;
 
     // Feedback rolls its own dice, so sounds and blood don't shift the run's rolls.
-    this.#feedback = new Feedback(engine, this, Math.random, preferences, () => this.#bullets.flying);
+    this.#feedback = new Feedback(engine, this, Math.random, preferences, () => this.#bullets.flying, point => this.#level.solidAt(point));
     this.#player = new Player(createSurvivorSkin(), { hurt: amount => this.#feedback.hurt(amount), spared: () => this.#onSpared() });
     this.add(this.#player);
 

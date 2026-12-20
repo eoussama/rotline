@@ -684,9 +684,7 @@ export class Carrying {
    * @returns Whether it is
    */
   #walled(point: TVec, others: readonly TBox[]): boolean {
-    const grid = this.#level.grid("player");
-
-    return isSolid(grid, Math.floor(point.x / grid.tileSize), Math.floor(point.y / grid.tileSize)) || [...this.#level.data.bases, ...others].some(box => inBox(point, box));
+    return this.#level.solidAt(point) || others.some(box => inBox(point, box));
   }
 
   /**

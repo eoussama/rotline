@@ -432,6 +432,11 @@ export class Horde {
       return false;
     }
 
+    // The killing blow throws the body along its way, the lighter the farther.
+    if (isDefined(travel) && knockback > 0) {
+      addPush(zombie.push, normalize(travel), shove(knockback, 1, ZOMBIES[zombie.kind].mass), SETTINGS.knockback.most);
+    }
+
     // A zombie burning with wildfire passes its flames to those around it as it falls.
     if (zombie.burn.seconds > 0 && zombie.burn.spreads) {
       for (const near of this.bodiesWithin(zombie.bodyCenter, WILDFIRE_REACH)) {

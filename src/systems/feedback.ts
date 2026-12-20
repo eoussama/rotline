@@ -33,7 +33,7 @@ import { Mixer } from "./mixer";
 /**
  * The big moments that shake the screen and hold the world still for an instant.
  */
-export type TImpact = "blast" | "slam" | "bigKill" | "bossKill" | "pulse";
+export type TImpact = "blast" | "slam" | "bigKill" | "bossKill" | "pulse" | "thud";
 
 /**
  * How big each moment's stinger is, in steps up from the lowest: a gun's level, a multi-kill, a new
@@ -142,11 +142,16 @@ export class Feedback {
    * @param random The random generator
    * @param preferences The player's preferences
    * @param tracers The bullets in flight, for their streaks
+   * @param blocked Whether a point is in a wall, which stops a thrown body
    */
-  constructor(engine: Engine, scene: Scene, random: TRandom, preferences: TPreferences, tracers: () => Iterable<TTracer>) {
+  constructor(engine: Engine, scene: Scene, random: TRandom, preferences: TPreferences, tracers: () => Iterable<TTracer>, blocked: (point: TVec) => boolean) {
     this.#random = random;
     this.#mixer = new Mixer(random);
-    this.#fx = new Fx(engine, scene, random, tracers, position => this.#playAt("casing", position));
+    this.#fx = new Fx(engine, scene, random, tracers, {
+      blocked,
+      casing: position => this.#playAt("casing", position),
+      slam: (at, speed) => this.#slam(at, speed),
+    });
     this.#post = new PostFx(engine);
     this.#preferences = preferences;
     this.usePreferences(preferences);
@@ -782,6 +787,20 @@ export class Feedback {
   shatter(position: TVec, chips: string): void {
     this.#playAt("boardTear", position);
     this.#fx.shatter(position, Color.fromHex(chips));
+  }
+
+  /**
+   * A thrown body slammed into a wall: a thud, and a jolt when it struck hard.
+   *
+   * @param at Where
+   * @param speed How fast it struck
+   */
+  #slam(at: TVec, speed: number): void {
+    this.#playAt("bodySlam", at, 1 + (this.#random() - 0.5) * 0.1);
+
+    if (speed >= SETTINGS.gore.hardSlam) {
+      this.impact("thud");
+    }
   }
 
   /**

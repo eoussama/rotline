@@ -5,9 +5,10 @@ import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../c
 import type { TBox, TVec } from "../core/vec";
 
 import { BoxIndex } from "../core/box-index";
+import { isSolid } from "../core/grid";
 import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
-import { boxAround } from "../core/vec";
+import { boxAround, inBox } from "../core/vec";
 
 
 
@@ -253,6 +254,19 @@ export class Level {
     const area = boxAround(center, radius);
 
     return [...this.#walkers.near(area), ...this.#bases.near(area)];
+  }
+
+  /**
+   * Checks whether a point is somewhere nothing thrown passes: a wall, a window, a closed door or a
+   * bigger prop's base.
+   *
+   * @param point The point
+   * @returns Whether it is
+   */
+  solidAt(point: TVec): boolean {
+    const grid = this.grid("player");
+
+    return isSolid(grid, Math.floor(point.x / grid.tileSize), Math.floor(point.y / grid.tileSize)) || this.#bases.near(boxAround(point, 1)).some(box => inBox(point, box));
   }
 
   /**
