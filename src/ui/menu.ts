@@ -19,6 +19,7 @@ import { NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { PortraitUrls } from "../resources";
 import { button, element, setText } from "./dom";
+import { TITLE_BUTTONS } from "./title";
 
 import "./theme.css";
 import "./menu.css";
@@ -540,13 +541,16 @@ export class Menu {
     const settings: TItem = { kind: "button", label: "Settings", use: () => this.show("settings") };
 
     switch (screen) {
-      case "title":
-        return [
-          { kind: "button", label: "Play", use: () => this.#setUp(null) },
-          { kind: "button", label: "Load seed", use: () => this.show("seed") },
-          { kind: "button", label: "Records", use: () => this.show("records") },
-          settings,
-        ];
+      case "title": {
+        const uses: Readonly<Record<(typeof TITLE_BUTTONS)[number], () => void>> = {
+          "Play": () => this.#setUp(null),
+          "Load seed": () => this.show("seed"),
+          "Records": () => this.show("records"),
+          "Settings": () => this.show("settings"),
+        };
+
+        return TITLE_BUTTONS.map(label => ({ kind: "button", label, use: uses[label] }));
+      }
 
       case "records":
         return [

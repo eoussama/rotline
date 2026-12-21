@@ -40,6 +40,11 @@ export class Atlas implements Loadable<Atlas> {
   readonly #images = new Map<string, ImageSource>();
   #streets: TNullable<{ readonly source: ImageSource; readonly tile: number; readonly columns: number }> = null;
   #loaded = false;
+  /** How many of its images have loaded, and how many it has */
+  #done = 0;
+  #total = 0;
+  /** Called as each of its images loads, such as for the loading screen */
+  onProgress: TNullable<() => void> = null;
 
   /**
    * Creates the atlas.
@@ -60,7 +65,16 @@ export class Atlas implements Loadable<Atlas> {
   }
 
   /**
-   * Loads both tilesets, then every image they name.
+   * How far its images have loaded, from 0 to 1.
+   *
+   * @returns The share
+   */
+  get progress(): number {
+    return this.#loaded ? 1 : this.#total > 0 ? this.#done / this.#total : 0;
+  }
+
+  /**
+   * Loads both tilesets, then every image they name, telling as each one loads.
    *
    * @returns The atlas
    */
@@ -83,7 +97,15 @@ export class Atlas implements Loadable<Atlas> {
     const source = new ImageSource(`${this.#folder}${streets.image}`);
 
     this.#streets = { source, tile: streets.tilewidth, columns: streets.columns };
-    await Promise.all([source, ...this.#images.values()].map(image => image.load()));
+
+    const images = [source, ...this.#images.values()];
+
+    this.#total = images.length;
+    await Promise.all(images.map(async (image) => {
+      await image.load();
+      this.#done += 1;
+      this.onProgress?.();
+    }));
     this.#loaded = true;
 
     return this;

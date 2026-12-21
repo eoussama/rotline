@@ -42,11 +42,12 @@
   overflow-y: auto;
 }
 
-/* The title screen's logo stands on its own, wider than the buttons, with no plate behind it. */
+/* The title screen's logo stands on its own, wider than the buttons, with no plate behind it.
+   The plate goes by its source: the build's minifier drops a `border-image: none` shorthand. */
 .menu[data-front] .menu__panel {
   width: min(640px, 100%);
   overflow: visible;
-  border-image: none;
+  border-image-source: none;
   filter: none;
 }
 

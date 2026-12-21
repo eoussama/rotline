@@ -239,5 +239,5 @@ export function createLoader(screen: LoadingScreen): ScreenLoader {
     ...Resources.fx.scorches,
     Art,
     new FontReady(),
-  ], screen);
+  ], Art, screen);
 }
