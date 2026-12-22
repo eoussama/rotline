@@ -11,9 +11,9 @@ import { describe, expect, it } from "vitest";
 import { BoxIndex } from "../src/core/box-index";
 import { resolveCircle } from "../src/core/collision";
 import { addFragment, createLevel } from "../src/core/fragment";
-import { CELL_TILES, isSolid } from "../src/core/grid";
+import { CELL_TILES, isSolid, tileAt } from "../src/core/grid";
 import { activeSpawns, backingMiddle, columnsAt, createLevelState, moverGrid, openDoor, regionOf, standMiddle } from "../src/core/level";
-import { propCatalog } from "../src/core/props";
+import { imageForBase, isSmall, propBase, propCatalog, struckPart } from "../src/core/props";
 import { seedOf } from "../src/core/seed";
 import { inBox } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
@@ -323,31 +323,31 @@ describe("growing the town", () => {
     }
   });
 
-  it.each(SEEDS.slice(0, 3))("keeps a survivor-sized body out of the lots, though it walks right up to every prop's edge, for seed %s", (text) => {
+  it.each(SEEDS.slice(0, 3))("keeps a survivor-sized body out of the lots, though it walks right up to every prop's edge, where zombies can still come at it, for seed %s", (text) => {
     const level = grow(text, crossingsWithin(1));
+    const town = new Level(level);
+
     // Every door open: the whole town is the player's, all but what the boarded windows shut off.
-    const state = level.doors.reduce(openDoor, createLevelState(level));
-    const grid = moverGrid(level, state, "player");
-    const boxes = new BoxIndex<number>(64);
+    level.doors.forEach(door => town.open(door));
 
-    [...level.blockers.map(blocker => blocker.box), ...level.bases].forEach((box, index) => boxes.add(box, index));
-
+    const grid = town.grid("player");
     const step = 4;
     const radius = SETTINGS.player.radius;
     const columns = (grid.width * grid.tileSize) / step;
     // Where the body's middle can be: clear of every solid tile and every base.
     const free = (column: number, row: number): boolean => {
       const at = { x: column * step + step / 2, y: row * step + step / 2 };
-      const near = boxes.near({ left: at.x - radius, top: at.y - radius, right: at.x + radius, bottom: at.y + radius });
-      const resolved = resolveCircle(grid, at, radius, near);
+      const resolved = resolveCircle(grid, at, radius, town.playerBlockersNear(at, radius));
 
       return resolved.x === at.x && resolved.y === at.y;
     };
-    const tiles = regionOf(moverGrid(level, state, "zombie"), level.playerSpawn);
+    const tiles = regionOf(town.grid("zombie"), level.playerSpawn);
     const start = { column: Math.floor(((level.playerSpawn.x + 0.5) * grid.tileSize) / step), row: Math.floor(((level.playerSpawn.y + 0.5) * grid.tileSize) / step) };
     const seen = new Set([start.row * columns + start.column]);
     const queue = [start];
     let escaped = 0;
+    let against = 0;
+    let lost = 0;
 
     while (queue.length > 0) {
       const { column, row } = queue.pop()!;
@@ -356,6 +356,14 @@ describe("growing the town", () => {
       // Every spot the body reaches lies in the ground the walls' tiles close off, or the edges of
       // props it walks right up to.
       escaped += tiles.has(tile) || level.margins.has(tile) ? 0 : 1;
+
+      // Up against a prop, such as a parked car, zombies still have ground to come at it from.
+      if (level.margins.has(tile)) {
+        const ground = tileAt(grid, town.groundNear({ x: column * step + step / 2, y: row * step + step / 2 }));
+
+        against += 1;
+        lost += tiles.has(ground.y * grid.width + ground.x) ? 0 : 1;
+      }
 
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
         const next = { column: column + dx, row: row + dy };
@@ -370,6 +378,24 @@ describe("growing the town", () => {
 
     expect(seen.size).toBeGreaterThan(1000);
     expect(escaped).toBe(0);
+    expect(against).toBeGreaterThan(0);
+    expect(lost).toBe(0);
+  });
+});
+
+describe("small props", () => {
+  it("stop shots over all they're drawn over, but for poles, which go on overhead", () => {
+    const small = [...catalog.values()].flatMap((spec) => {
+      const image = imageForBase(spec, 0, 0);
+      const base = spec.solid && !spec.low ? propBase(spec, image) : null;
+
+      return base && isSmall(base) ? [{ name: spec.name, cut: struckPart(base, image.top).top > image.top }] : [];
+    });
+    const cut = small.filter(prop => prop.cut).map(({ name }) => name);
+
+    expect(small.length).toBeGreaterThan(cut.length);
+    expect(cut.length).toBeGreaterThan(0);
+    expect(cut.filter(name => !/^(?:street-light|traffic-light|traffic-arm|town-sign)/.test(name))).toEqual([]);
   });
 });
 

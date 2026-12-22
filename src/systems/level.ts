@@ -5,10 +5,12 @@ import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../c
 import type { TBox, TVec } from "../core/vec";
 
 import { BoxIndex } from "../core/box-index";
-import { isSolid } from "../core/grid";
+import { hitsWall } from "../core/collision";
+import { isSolid, tileAt, tilesBox } from "../core/grid";
 import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
-import { boxAround, boxesOverlap, inBox } from "../core/vec";
+import { traceShot } from "../core/shot";
+import { boxAround, boxesOverlap, closestInBox, distance, inBox, length, normalize, sub } from "../core/vec";
 
 
 
@@ -34,6 +36,16 @@ const NOWHERE: TBox = { left: -1, top: -1, right: -1, bottom: -1 };
 const EDGE = 0.001;
 
 /**
+ * How many tiles around a point zombies can't stand on to look for ground they can.
+ */
+const GROUND_REACH = 2;
+
+/**
+ * The step the way between two points is checked in, finer than any bigger prop's base.
+ */
+const CLEAR_STEP = 4;
+
+/**
  * A level in play: its doors and windows as they stand this run, the grid each kind of mover
  * sees, and the spawns that send zombies at the player. Everything derived is rebuilt only when
  * something that blocks movement changes, such as a door opening or a window losing its last
@@ -51,10 +63,11 @@ export class Level {
   readonly #props = new Map<number, TBlocker>();
   /** The bases of props smaller than a tile and of standing barrels, which block walkers on their own */
   #blockers: readonly TBox[] = [];
-  /** The covers tall props cast, by index, and the bigger props' bases, filed as the town grows */
+  /** The covers tall props cast, by index, the bigger props' bases, and those that stop bullets, filed as the town grows */
   readonly #covers = new BoxIndex<number>(BUCKET);
   readonly #bases = new BoxIndex<number>(BUCKET);
-  #filed = { covers: 0, bases: 0 };
+  readonly #shields = new BoxIndex<number>(BUCKET);
+  #filed = { covers: 0, bases: 0, shields: 0 };
   /** The blockers, and the small props that stop shots, filed afresh whenever they change */
   readonly #walkers = new BoxIndex<number>(BUCKET);
   readonly #shots = new BoxIndex<number>(BUCKET);
@@ -98,7 +111,8 @@ export class Level {
     this.#data = data;
     this.#covers.clear();
     this.#bases.clear();
-    this.#filed = { covers: 0, bases: 0 };
+    this.#shields.clear();
+    this.#filed = { covers: 0, bases: 0, shields: 0 };
     this.#homeBarrels.length = 0;
     this.#barrels.length = 0;
     this.#lifted.clear();
@@ -299,6 +313,51 @@ export class Level {
   }
 
   /**
+   * Finds the ground zombies walk nearest a point: the point itself, unless a prop's base partly
+   * covers its tile, such as a parked car's edge, which the player steps into and zombies don't.
+   * Then it's the nearest open ground around, on the point's own side of the prop.
+   *
+   * @param point The point, such as where the player stands
+   * @returns The nearest ground, or the point itself when there's none around
+   */
+  groundNear(point: TVec): TVec {
+    const grid = this.grid("path");
+    const { x, y } = tileAt(grid, point);
+
+    if (!isSolid(grid, x, y)) {
+      return point;
+    }
+
+    const around: TVec[] = [];
+
+    for (let row = y - GROUND_REACH; row <= y + GROUND_REACH; row++) {
+      for (let column = x - GROUND_REACH; column <= x + GROUND_REACH; column++) {
+        if (!isSolid(grid, column, row)) {
+          const { left, top, right, bottom } = tilesBox(grid, [{ x: column, y: row }]);
+
+          around.push(closestInBox(point, { left, top, right: right - EDGE, bottom: bottom - EDGE }));
+        }
+      }
+    }
+
+    return around.sort((a, b) => distance(a, point) - distance(b, point)).find(at => this.clearBetween(point, at)) ?? point;
+  }
+
+  /**
+   * Checks whether nothing big stands between two points: no wall, window, closed door or bigger
+   * prop's base, however thin, such as a bench's.
+   *
+   * @param from The first point
+   * @param to The second point
+   * @returns Whether the way is clear
+   */
+  clearBetween(from: TVec, to: TVec): boolean {
+    const gap = sub(to, from);
+
+    return !traceShot(this.grid("player"), from, normalize(gap), length(gap), CLEAR_STEP, () => null, at => this.#bases.at(at).length > 0).blocked;
+  }
+
+  /**
    * Finds the covers tall props cast over a point.
    *
    * @param point The point
@@ -311,7 +370,19 @@ export class Level {
   }
 
   /**
-   * Checks whether a small prop that bullets don't fly over stands over a point, as drawn.
+   * Checks whether something big stops shots at a point: a wall, a closed door or a bigger prop's
+   * base, right up to its edge.
+   *
+   * @param point The point
+   * @returns Whether it does
+   */
+  solidToShots(point: TVec): boolean {
+    return hitsWall(this.grid("bullet"), point) || this.#shields.at(point).length > 0;
+  }
+
+  /**
+   * Checks whether a small prop that bullets don't fly over stops them at a point: its body, not the
+   * top of a pole over their heads.
    *
    * @param point The point
    * @returns Whether one does
@@ -453,7 +524,7 @@ export class Level {
    * shot-stopping prop afresh, since those move.
    */
   #fileBoxes(): void {
-    const { covers, bases } = this.#data;
+    const { covers, bases, shields } = this.#data;
 
     for (; this.#filed.covers < covers.length; this.#filed.covers++) {
       this.#covers.add(covers[this.#filed.covers] ?? NOWHERE, this.#filed.covers);
@@ -461,6 +532,10 @@ export class Level {
 
     for (; this.#filed.bases < bases.length; this.#filed.bases++) {
       this.#bases.add(bases[this.#filed.bases] ?? NOWHERE, this.#filed.bases);
+    }
+
+    for (; this.#filed.shields < shields.length; this.#filed.shields++) {
+      this.#shields.add(shields[this.#filed.shields] ?? NOWHERE, this.#filed.shields);
     }
 
     this.#walkers.clear();

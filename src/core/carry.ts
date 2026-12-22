@@ -13,6 +13,21 @@ import { add, closestInBox, dot, length, scale, sub } from "./vec";
 const AHEAD = 0.3;
 
 /**
+ * How long a struck thing shakes, in seconds, and how far either way at first, in world units.
+ */
+export const SHAKE = { seconds: 0.25, distance: 1.5, rate: 70 } as const;
+
+/**
+ * Finds how far to one side a struck thing is as it shakes, less as it settles.
+ *
+ * @param left How many seconds it still shakes
+ * @returns How far from where it stands, in world units
+ */
+export function shakeSway(left: number): number {
+  return Math.sin(left * SHAKE.rate) * SHAKE.distance * (left / SHAKE.seconds);
+}
+
+/**
  * Lists where to try setting a carried prop down, best first: straight ahead at arm's length, then
  * twice as far, for when the tile right ahead is too close, then closer in, then the same turned a
  * little to either side, then more, then behind, so it lands in the nearest clear spot the way the

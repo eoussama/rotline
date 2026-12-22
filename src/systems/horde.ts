@@ -11,6 +11,7 @@ import type { TWindow } from "../core/level";
 import type { TPowerMove, TPowerTarget } from "../core/powers";
 import type { TBox, TVec } from "../core/vec";
 import type { Carrying } from "./carrying";
+import type { Defenses, TDevice } from "./defenses";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
@@ -18,11 +19,14 @@ import { Color } from "excalibur";
 
 import { Zombie } from "../actors/characters/zombie";
 import { zombieSkin } from "../art/wardrobe";
+import { DEFENSES } from "../content/defenses";
 import { ELITE_BLAST, ELITE_SPLIT, ELITES } from "../content/elites";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { breakDown } from "../core/breakdown";
 import { ignite, stepBurn } from "../core/burn";
-import { keepAway, resolveCircle } from "../core/collision";
+import { blockingAhead } from "../core/carry";
+import { keepAway, resolveCircle, slideCircle } from "../core/collision";
+import { findDetour } from "../core/detour";
 import { litShare } from "../core/feel";
 import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
 import { nearestTiles, tileAt, tileCenter } from "../core/grid";
@@ -35,7 +39,7 @@ import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
 import { traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
-import { add, boxMiddle, distance, dot, inBox, length, normalize, rotate, scale, sub } from "../core/vec";
+import { add, boxMiddle, closest, distance, dot, inBox, length, normalize, rotate, scale, sub, ZERO } from "../core/vec";
 import { shaderMaterial } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -46,6 +50,17 @@ import { ActorPool } from "./actor-pool";
  * Within this many tiles of the player, zombies walk straight at them instead of following tiles.
  */
 const DIRECT_CHASE_TILES = 1.5;
+
+/**
+ * How far past touching a zombie's blow still lands.
+ */
+const STRIKE_REACH = 2;
+
+/**
+ * How much farther a zombie reaches for a player up against a prop, such as a car, that it can't get
+ * any nearer to: about a barrel's width.
+ */
+const PROP_REACH = 16;
 
 /**
  * How strongly overlapping zombies push each other apart.
@@ -77,7 +92,34 @@ const TEAR_REACH = 4;
 /**
  * The props the player set down, which zombies break through when they're held up against them.
  */
-export type TBreakables = Pick<Carrying, "blocking" | "hit">;
+export type TBreakables = Pick<Carrying, "blocking" | "hit" | "near">;
+
+/**
+ * The machines the player set down, which zombies strike and charges run over.
+ */
+export type TMachines = Pick<Defenses, "near" | "strike">;
+
+/**
+ * How far a machine's body reaches from its middle, for a zombie walking up to strike it.
+ */
+const MACHINE_RADIUS = 9;
+
+/**
+ * How far a zombie must walk to be getting anywhere: less, back and forth, is being held up.
+ */
+const FOOTHOLD = 6;
+
+/**
+ * How many tiles nearer the player a way round a prop must bring a zombie, so its route never leads
+ * it back to where it was held up.
+ */
+const DETOUR_GAIN = 2;
+
+/**
+ * How much tighter than its body a way round may be, which it slides past, so a gap that just fits
+ * it isn't missed between two cells.
+ */
+const DETOUR_SLIP = 1;
 
 /**
  * How far past a charging zombie's body a barrel's base middle can be and still be run into: about
@@ -158,6 +200,8 @@ export class Horde {
   instakill = false;
   /** The round being fought, from 1: later rounds break zombies down more often */
   round = 1;
+  /** Multiplies how hard zombies' blows land on the player, but not their charges, which hit hard already */
+  might = 1;
   /**
    * In the dark, how far from the player zombies start fading from sight and are gone by, in
    * world units, or `null` when the town is lit
@@ -173,11 +217,17 @@ export class Horde {
   #field: TNullable<TFlowField> = null;
   /** The level version the field was built for */
   #fieldVersion = -1;
+  /** The ground nearest the player that zombies can walk: where the player stands, unless up against a prop such as a car */
+  #ground: TVec = ZERO;
   #zombies: readonly Zombie[] = [];
   /** Zombies sent but not yet appeared, waiting for a spawn out of the player's sight */
   #waiting: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly elite: TNullable<TEliteKind> }[] = [];
   /** Zombies to appear at a given spot on the next frame, such as those a splitting elite splits into */
   #arrivals: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly at: TVec }[] = [];
+  /** Whether a zombie looked for a way round this frame: one does at a time, so a crowd held up at once never slows a frame */
+  #sought = false;
+  /** How many zombies turned on each machine this frame */
+  readonly #attackers = new Map<TDevice, number>();
   /** The outlines elites and the frenzied glow in, made once each, by color and the sprite's tint */
   readonly #looks = new Map<string, TNullable<Material>>();
 
@@ -581,22 +631,39 @@ export class Horde {
   }
 
   /**
-   * Picks where a zombie appears: one of the spawns out of sight nearest the player, a little off
-   * the spawn's middle so a crowd doesn't stack.
+   * Picks where a zombie appears: one of the spawns out of sight nearest the player.
    *
    * @param near Where the player is
    * @param hidden The spawns out of sight
    * @returns Where it appears, or `null` while every spawn is in sight
    */
   #spotNear(near: TVec, hidden: readonly TTile[]): TNullable<TVec> {
-    const grid = this.#level.grid("path");
-    const tile = pickOne(nearestTiles(hidden, tileAt(grid, near), SETTINGS.zombie.nearestSpawns), Math.random);
+    const tile = pickOne(nearestTiles(hidden, tileAt(this.#level.grid("path"), near), SETTINGS.zombie.nearestSpawns), Math.random);
 
-    if (!tile) {
-      return null;
-    }
+    return tile ? this.#spotAt(tile) : null;
+  }
 
-    const center = tileCenter(grid, tile);
+  /**
+   * Finds the spot at the spawn farthest from the player, for when they see every one there is.
+   *
+   * @param near Where the player is
+   * @returns Where a zombie appears, or `null` with no spawn at all
+   */
+  #spotAfar(near: TVec): TNullable<TVec> {
+    const { spawns } = this.#level;
+    const tile = nearestTiles(spawns, tileAt(this.#level.grid("path"), near), spawns.length).at(-1);
+
+    return tile ? this.#spotAt(tile) : null;
+  }
+
+  /**
+   * Picks a spot at a spawn, a little off its middle so a crowd doesn't stack.
+   *
+   * @param tile The spawn
+   * @returns The spot
+   */
+  #spotAt(tile: TTile): TVec {
+    const center = tileCenter(this.#level.grid("path"), tile);
     const jitter = SETTINGS.tileSize * 0.25;
 
     return { x: center.x + (Math.random() - 0.5) * jitter, y: center.y + (Math.random() - 0.5) * jitter };
@@ -604,8 +671,8 @@ export class Horde {
 
   /**
    * Brings in the zombies waiting, each at a spawn out of sight near the player, or while every
-   * spawn is in sight, behind a window, fading in as if stepping out of the shadows: never out in
-   * the open in front of the player.
+   * spawn is in sight, in a room behind a window, fading in as if stepping out of the shadows. With
+   * no such room either, they step out as far from the player as can be, so a wave always comes.
    *
    * @param near Where the player is
    * @param hidden The spawns out of sight
@@ -615,7 +682,7 @@ export class Horde {
 
     for (let next = this.#waiting[0]; next; next = this.#waiting[0]) {
       const unseen = this.#spotNear(near, hidden);
-      const spot = unseen ?? this.#spotNear(near, this.#level.spawnsBehind);
+      const spot = unseen ?? this.#spotNear(near, this.#level.spawnsBehind) ?? this.#spotAfar(near);
 
       if (!spot) {
         break;
@@ -685,24 +752,31 @@ export class Horde {
    * @param seconds The frame time
    * @param view What the camera shows, in world units
    * @param breakables The props zombies break through when they're in the way
+   * @param machines The machines zombies turn on when they're near
    */
-  update(player: Player, seconds: number, view: TBox, breakables: TBreakables): void {
+  update(player: Player, seconds: number, view: TBox, breakables: TBreakables, machines: TMachines): void {
     const path = this.#level.grid("path");
-    const playerTile = tileAt(path, player.pos);
     const hidden = this.#hiddenSpawns(view);
+
+    this.#ground = this.#level.groundNear(player.pos);
+
+    const goal = tileAt(path, this.#ground);
 
     this.#appear(player.pos, hidden);
     this.#arrive();
 
     // Routes change when the player moves to another tile, or a door opens.
-    if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== playerTile.x || this.#field.target.y !== playerTile.y) {
-      this.#field = computeFlowField(path, playerTile, this.#field ?? undefined, SETTINGS.zombie.pathReach);
+    if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== goal.x || this.#field.target.y !== goal.y) {
+      this.#field = computeFlowField(path, goal, this.#field ?? undefined, SETTINGS.zombie.pathReach);
       this.#fieldVersion = this.#level.version;
     }
 
     this.#regroup(player.pos, view, hidden, this.#field, seconds);
     this.#burnAll(seconds);
     this.#rebuildHash();
+
+    this.#sought = false;
+    this.#attackers.clear();
 
     const { sight } = this;
     const eyes = player.bodyCenter;
@@ -716,13 +790,19 @@ export class Horde {
       this.#fadeFlash(zombie, seconds);
       this.#shove(zombie, seconds);
 
-      if (this.#usePowers(zombie, player, seconds)) {
+      if (this.#usePowers(zombie, player, seconds, machines)) {
+        continue;
+      }
+
+      const machine = this.#machineFor(zombie, player, machines);
+
+      if (machine && this.#batter(zombie, machine, machines, seconds)) {
         continue;
       }
 
       // One that fights from afar holds its ground once it has the player in its sights.
       if (!this.#holds(zombie, player)) {
-        this.#move(zombie, player.pos, this.#field, seconds, breakables);
+        this.#move(zombie, player.pos, machine?.at ?? null, this.#field, seconds, breakables);
       }
 
       this.#attack(zombie, player, seconds);
@@ -813,16 +893,18 @@ export class Horde {
 
   /**
    * Checks whether a zombie that fights from afar holds its ground: it has the player in its
-   * sights, near enough. It faces them as it waits for its next spit.
+   * sights, near enough, but not too near to spit at them. It faces them as it waits for its next
+   * spit.
    *
    * @param zombie The zombie
    * @param player The player
    * @returns Whether it holds
    */
   #holds(zombie: Zombie, player: Player): boolean {
-    const { keepAway } = ZOMBIES[zombie.kind];
+    const { keepAway, moves } = ZOMBIES[zombie.kind];
+    const gap = distance(zombie.pos, player.pos);
 
-    if (!isDefined(keepAway) || distance(zombie.pos, player.pos) > keepAway) {
+    if (!isDefined(keepAway) || gap > keepAway || gap < ((moves.spit ?? moves.volley)?.minRange ?? 0)) {
       return false;
     }
 
@@ -887,11 +969,23 @@ export class Horde {
     }
 
     const moved = stepPush(zombie.push, seconds, SETTINGS.knockback.fade);
-    const radius = ZOMBIES[zombie.kind].radius;
     const shoved = { x: zombie.pos.x + moved.x, y: zombie.pos.y + moved.y };
-    const next = resolveCircle(this.#level.grid("zombie"), shoved, radius, this.#level.blockersNear(shoved, radius));
+    const next = this.#slide(zombie, shoved);
 
     zombie.pos.setTo(next.x, next.y);
+  }
+
+  /**
+   * Finds where a zombie ends up on its way somewhere, stopped by walls and the bases of props.
+   *
+   * @param zombie The zombie
+   * @param to Where it would end with nothing in the way
+   * @returns Where it ends
+   */
+  #slide(zombie: Zombie, to: TVec): TVec {
+    const radius = girth(zombie.kind);
+
+    return slideCircle(this.#level.grid("zombie"), zombie.pos, to, radius, this.#level.blockersNear(zombie.pos, radius + distance(zombie.pos, to)));
   }
 
   /**
@@ -922,9 +1016,73 @@ export class Horde {
     }
 
     const direction = normalize(gap);
-    const blocked = traceShot(this.#level.grid("zombie"), zombie.pos, direction, span, SIGHT_STEP, () => null).blocked;
+    const grid = this.#level.grid("zombie");
+    const { blocked, position } = traceShot(grid, zombie.pos, direction, span, SIGHT_STEP, () => null);
+    const reached = tileAt(grid, position);
+    const own = tileAt(grid, player.pos);
 
-    return blocked ? null : { direction, distance: span };
+    // Up against a prop, such as a car, the player stands on a tile zombies can't: seeing as far as
+    // that tile is seeing them, unless the prop itself is in between.
+    const seen = !blocked || (reached.x === own.x && reached.y === own.y && this.#level.clearBetween(zombie.pos, player.pos));
+
+    return seen ? { direction, distance: span } : null;
+  }
+
+  /**
+   * Picks the machine a zombie turns on: the nearest one standing in its reach, if it's nearer than
+   * the player, and not so many are at it already. Those that fight from afar pay machines no mind.
+   *
+   * @param zombie The zombie
+   * @param player The player
+   * @param machines The machines
+   * @returns The machine, or `null`
+   */
+  #machineFor(zombie: Zombie, player: Player, machines: TMachines): TNullable<TDevice> {
+    const { reach, attackers } = SETTINGS.zombie.batter;
+
+    if (isDefined(ZOMBIES[zombie.kind].keepAway)) {
+      return null;
+    }
+
+    const free = machines.near(zombie.pos, Math.min(reach, distance(zombie.pos, player.pos)))
+      .filter(device => !DEFENSES[device.id].flat && (this.#attackers.get(device) ?? 0) < attackers);
+    const nearest = closest(free, device => distance(device.at, zombie.pos), Infinity)?.item ?? null;
+
+    if (!nearest || !this.#level.clearBetween(zombie.pos, nearest.at)) {
+      return null;
+    }
+
+    this.#attackers.set(nearest, (this.#attackers.get(nearest) ?? 0) + 1);
+
+    return nearest;
+  }
+
+  /**
+   * Has a zombie that reached a machine strike it, a blow at a time for its kind's damage.
+   *
+   * @param zombie The zombie
+   * @param machine The machine it turned on
+   * @param machines The machines
+   * @param seconds The frame time
+   * @returns Whether it's close enough to
+   */
+  #batter(zombie: Zombie, machine: TDevice, machines: TMachines, seconds: number): boolean {
+    const { radius, damage } = ZOMBIES[zombie.kind];
+
+    if (distance(zombie.pos, machine.at) > radius + MACHINE_RADIUS + STRIKE_REACH) {
+      return false;
+    }
+
+    zombie.stalled = 0;
+    zombie.striking += seconds;
+    zombie.strike(normalize(sub(machine.at, zombie.pos)));
+
+    if (zombie.striking >= SETTINGS.zombie.batter.blowSeconds) {
+      zombie.striking = 0;
+      machines.strike(machine, damage);
+    }
+
+    return true;
   }
 
   /**
@@ -934,9 +1092,10 @@ export class Horde {
    * @param zombie The zombie
    * @param player The player
    * @param seconds The frame time
+   * @param machines The machines a charge runs over
    * @returns Whether a move took the zombie's turn
    */
-  #usePowers(zombie: Zombie, player: Player, seconds: number): boolean {
+  #usePowers(zombie: Zombie, player: Player, seconds: number, machines: TMachines): boolean {
     const { moves, damage, radius } = ZOMBIES[zombie.kind];
 
     if (Object.keys(moves).length === 0) {
@@ -959,6 +1118,7 @@ export class Horde {
     }
 
     if (phase !== "active" || move !== "charge") {
+      zombie.trampled.clear();
       zombie.brace(phase === "windup" ? direction : normalize(sub(player.pos, zombie.pos)));
 
       return true;
@@ -967,7 +1127,7 @@ export class Horde {
     // Charging: a straight dash, stopped by walls or by running into the player.
     const dash = zombie.speed * SETTINGS.powers.chargeSpeed * seconds;
     const ahead = add(zombie.pos, scale(direction, dash));
-    const next = resolveCircle(this.#level.grid("zombie"), ahead, radius, this.#level.blockersNear(ahead, radius));
+    const next = this.#slide(zombie, ahead);
     const moved = distance(next, zombie.pos);
 
     zombie.pos.setTo(next.x, next.y);
@@ -976,6 +1136,14 @@ export class Horde {
     // Running into an explosive barrel sets it off.
     for (const barrel of this.#level.barrelsWithin(zombie.pos, radius + RAM_REACH)) {
       this.#on.rammed(barrel);
+    }
+
+    // A machine in its path is run over, once a charge, whether it stands or lies flat.
+    for (const machine of machines.near(zombie.pos, radius + RAM_REACH)) {
+      if (!zombie.trampled.has(machine)) {
+        zombie.trampled.add(machine);
+        machines.strike(machine, damage * SETTINGS.zombie.batter.chargeBlows);
+      }
     }
 
     if (distance(zombie.pos, player.pos) <= radius + SETTINGS.player.radius + SETTINGS.powers.chargeGrace) {
@@ -1038,17 +1206,19 @@ export class Horde {
   }
 
   /**
-   * Walks a zombie toward the player, pushed apart from its neighbors and out of walls. A zombie
-   * whose path leads into a boarded window stops there and tears the boards off one by one, and
-   * one held up against a prop strikes it until it breaks.
+   * Walks a zombie toward the player, or the machine it turned on, pushed apart from its neighbors
+   * and out of walls. A zombie whose path leads into a boarded window stops there and tears the
+   * boards off one by one, and one held up against a prop strikes it until it breaks, or finds a way
+   * round it.
    *
    * @param zombie The zombie
    * @param target The player's position
+   * @param machine Where the machine it turned on is, or `null`
    * @param field The flow field toward the player
    * @param seconds The frame time
    * @param breakables The props it can break through
    */
-  #move(zombie: Zombie, target: TVec, field: TFlowField, seconds: number, breakables: TBreakables): void {
+  #move(zombie: Zombie, target: TVec, machine: TNullable<TVec>, field: TFlowField, seconds: number, breakables: TBreakables): void {
     const position = zombie.pos;
     const path = this.#level.grid("path");
     const tile = tileAt(path, position);
@@ -1070,15 +1240,18 @@ export class Horde {
       return;
     }
 
-    const heading = flowDistance(path, field, tile) <= DIRECT_CHASE_TILES
-      ? normalize({ x: target.x - position.x, y: target.y - position.y })
-      : route;
+    // A reeling zombie staggers forward slower, a chilled one drags its feet, and a frenzied one
+    // rushes.
+    const step = zombie.speed * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1) * (zombie.rage > 0 ? SCREAM.haste : 1);
+    const goal = this.#nextTurn(zombie, step) ?? machine ?? (flowDistance(path, field, tile) <= DIRECT_CHASE_TILES ? this.#ground : null);
+    const heading = goal ? normalize(sub(goal, position)) : route;
 
-    if (this.#smash(zombie, heading, breakables, seconds)) {
+    if (this.#smash(zombie, heading, target, field, breakables, seconds)) {
       return;
     }
 
     zombie.striking = 0;
+
     let pushX = 0;
     let pushY = 0;
 
@@ -1107,21 +1280,27 @@ export class Horde {
       pushY += (dy / gap) * overlap * SEPARATION;
     });
 
-    // A reeling zombie staggers forward slower, a chilled one drags its feet, and a frenzied one
-    // rushes.
-    const step = zombie.speed * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1) * (zombie.rage > 0 ? SCREAM.haste : 1);
     const moved = {
       x: position.x + heading.x * step + pushX,
       y: position.y + heading.y * step + pushY,
     };
     const kept = keepAway(moved, target, radius + SETTINGS.player.radius);
-    const next = resolveCircle(this.#level.grid("zombie"), kept, radius, this.#level.blockersNear(kept, radius));
+    const next = this.#slide(zombie, kept);
 
     const walked = strides(zombie.stride, distance(position, next), SETTINGS.audio.zombieStride);
 
     zombie.stride = walked.carry;
-    // Held up is getting nowhere the way it heads, however much the crowd jostles it aside.
-    zombie.stalled = dot(sub(next, position), heading) < step * SETTINGS.zombie.smash.stallShare ? zombie.stalled + seconds : 0;
+
+    // Held up is getting nowhere the way it heads, however much the crowd jostles it aside, or
+    // shuffling back and forth on the spot, as its route turns one way and back at a tile's edge.
+    if (dot(sub(next, position), heading) >= step * SETTINGS.zombie.smash.stallShare && distance(next, zombie.foothold) > FOOTHOLD) {
+      zombie.stalled = 0;
+      zombie.foothold.x = next.x;
+      zombie.foothold.y = next.y;
+    }
+    else {
+      zombie.stalled += seconds;
+    }
 
     if (walked.steps > 0) {
       this.#on.step(zombie);
@@ -1133,15 +1312,17 @@ export class Horde {
 
   /**
    * Has a zombie held up a while against a prop the player set down ahead strike it, a blow at a
-   * time for its kind's damage, until it breaks. Held up by anything else, it walks on.
+   * time for its kind's damage, until it breaks. Held up by anything else, it looks for a way round.
    *
    * @param zombie The zombie
    * @param heading The way it heads, a unit vector
+   * @param target The player's position
+   * @param field The flow field toward the player
    * @param breakables The props it can break through
    * @param seconds The frame time
    * @returns Whether it's striking a prop
    */
-  #smash(zombie: Zombie, heading: TVec, breakables: TBreakables, seconds: number): boolean {
+  #smash(zombie: Zombie, heading: TVec, target: TVec, field: TFlowField, breakables: TBreakables, seconds: number): boolean {
     const { stallSeconds, reach, blowSeconds } = SETTINGS.zombie.smash;
 
     if (zombie.stalled < stallSeconds) {
@@ -1151,9 +1332,13 @@ export class Horde {
     const { radius, damage } = ZOMBIES[zombie.kind];
     const prop = breakables.blocking(zombie.pos, heading, radius + reach);
 
-    // Held up by the crowd or a wall: it checks again only once it's been stuck a while longer.
     if (!prop) {
-      zombie.stalled = 0;
+      if (this.#touches(zombie, target)) {
+        zombie.stalled = 0;
+      }
+      else {
+        this.#goRound(zombie, field, breakables);
+      }
 
       return false;
     }
@@ -1170,7 +1355,135 @@ export class Horde {
   }
 
   /**
-   * Lets a zombie hit the player while touching them: a wind-up after first contact, then one
+   * Has a zombie held up look for a way round what's in its way, since routes pass over small props.
+   * Shut in by things the player set down, it heads for one to break through instead. Held up by
+   * the crowd alone, it waits its turn.
+   *
+   * @param zombie The zombie
+   * @param field The flow field toward the player
+   * @param breakables The props it can break through
+   */
+  #goRound(zombie: Zombie, field: TFlowField, breakables: TBreakables): void {
+    const { looks, retrySeconds } = SETTINGS.zombie.detour;
+    const radius = girth(zombie.kind);
+
+    if (this.#level.blockersNear(zombie.pos, radius + SETTINGS.zombie.smash.reach).length === 0) {
+      zombie.stalled = 0;
+      zombie.detour = [];
+
+      return;
+    }
+
+    if (this.#sought) {
+      return;
+    }
+
+    const reach = Math.max(...looks.map(look => look.reach)) + radius;
+    const around = this.#level.blockersNear(zombie.pos, reach);
+    const placed = new Set(breakables.near(zombie.pos, reach).filter(item => item.placed).map(item => item.blocks));
+    const standing = around.filter(box => !placed.has(box));
+
+    this.#sought = true;
+    zombie.detour = this.#wayRound(zombie, field, around) ?? (standing.length < around.length ? this.#wayRound(zombie, field, standing) : null) ?? [];
+    zombie.stalled = zombie.detour.length > 0 ? 0 : -retrySeconds;
+  }
+
+  /**
+   * Finds a way for a zombie round the small props about it, on to ground well nearer the player, or
+   * right up to them.
+   *
+   * @param zombie The zombie
+   * @param field The flow field toward the player
+   * @param boxes The bases it can't walk through
+   * @returns Where it turns along the way, or `null` with no way round near
+   */
+  #wayRound(zombie: Zombie, field: TFlowField, boxes: readonly TBox[]): TNullable<TVec[]> {
+    const { radius } = ZOMBIES[zombie.kind];
+    const grid = this.#level.grid("zombie");
+    const path = this.#level.grid("path");
+    const from = { x: zombie.pos.x, y: zombie.pos.y };
+    const walk = (at: TVec): number => flowDistance(path, field, tileAt(path, at));
+    const near = walk(from) - DETOUR_GAIN;
+    const touching = radius + SETTINGS.player.radius;
+    const fits = (at: TVec): boolean => resolveCircle(grid, at, girth(zombie.kind) - DETOUR_SLIP, boxes) === at;
+
+    for (const { cell, reach } of SETTINGS.zombie.detour.looks) {
+      const way = findDetour(from, cell, reach, fits, (at) => {
+        const left = walk(at);
+
+        // Beside the player, with nothing left to hold it off the last step.
+        return (left < Infinity && left <= near)
+          || (distance(at, this.#ground) <= touching + cell && fits(add(this.#ground, scale(normalize(sub(at, this.#ground)), touching))) && this.#level.clearBetween(at, this.#ground));
+      });
+
+      if (way) {
+        return way;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Gets where a zombie taking a way round heads next, dropping the turns it has reached.
+   *
+   * @param zombie The zombie
+   * @param step How far it walks this frame
+   * @returns The next turn, or `null` when it's on no way round
+   */
+  #nextTurn(zombie: Zombie, step: number): TNullable<TVec> {
+    while (zombie.detour[0] && distance(zombie.detour[0], zombie.pos) <= Math.max(step, STRIKE_REACH)) {
+      zombie.detour.shift();
+    }
+
+    return zombie.detour[0] ?? null;
+  }
+
+  /**
+   * Checks whether a zombie is close enough to hit the player: touching them, as near as it can get
+   * to a player up against a prop, or reaching past a small one that keeps it from them.
+   *
+   * @param zombie The zombie
+   * @param target The player's position
+   * @returns Whether it is
+   */
+  #touches(zombie: Zombie, target: TVec): boolean {
+    const { radius } = ZOMBIES[zombie.kind];
+    const past = distance(target, zombie.pos) - radius - SETTINGS.player.radius - STRIKE_REACH;
+
+    if (past <= 0) {
+      return true;
+    }
+
+    if (past > PROP_REACH) {
+      return false;
+    }
+
+    // In a corner, walls either side hold its body off the nearest ground by its radius both ways.
+    if (distance(this.#ground, target) > 0 && distance(this.#ground, zombie.pos) <= radius * Math.SQRT2 + STRIKE_REACH) {
+      return true;
+    }
+
+    // Past the prop in its way, or, with no way round, out of whatever gap it's wedged in.
+    return (zombie.stalled < 0 || isDefined(this.#smallPropAhead(zombie, normalize(sub(target, zombie.pos))))) && this.#level.clearBetween(zombie.pos, target);
+  }
+
+  /**
+   * Finds the small prop a zombie is pressed against the way it heads, such as a barrel or a street
+   * light.
+   *
+   * @param zombie The zombie
+   * @param heading The way it heads, a unit vector
+   * @returns The prop's base, or `null`
+   */
+  #smallPropAhead(zombie: Zombie, heading: TVec): TNullable<TBox> {
+    const reach = ZOMBIES[zombie.kind].radius + SETTINGS.zombie.smash.reach;
+
+    return blockingAhead(zombie.pos, heading, reach, this.#level.blockersNear(zombie.pos, reach), box => box);
+  }
+
+  /**
+   * Lets a zombie hit the player while it touches them: a wind-up after first contact, then one
    * hit per cooldown. Losing contact resets the wind-up.
    *
    * @param zombie The zombie
@@ -1178,9 +1491,7 @@ export class Horde {
    * @param seconds The frame time
    */
   #attack(zombie: Zombie, player: Player, seconds: number): void {
-    const { radius, damage } = ZOMBIES[zombie.kind];
-
-    if (player.pos.distance(zombie.pos) > radius + SETTINGS.player.radius + 2) {
+    if (!this.#touches(zombie, player.pos)) {
       zombie.attackCooldown = SETTINGS.zombie.windUp;
 
       return;
@@ -1193,8 +1504,19 @@ export class Horde {
       return;
     }
 
-    player.hurt(SETTINGS.zombie.damage * damage);
+    player.hurt(SETTINGS.zombie.damage * ZOMBIES[zombie.kind].damage * this.might);
     this.#on.struck(zombie);
     zombie.attackCooldown = SETTINGS.zombie.attackCooldown;
   }
+}
+
+/**
+ * Gets how far a kind of zombie keeps from walls and props: its body's radius, or for the biggest,
+ * just short of half a tile, so it squeezes through every gap its route leads through.
+ *
+ * @param kind The kind
+ * @returns The radius
+ */
+function girth(kind: TZombieKind): number {
+  return Math.min(ZOMBIES[kind].radius, SETTINGS.tileSize / 2 - 0.5);
 }

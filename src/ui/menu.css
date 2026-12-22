@@ -110,16 +110,20 @@
 
 /* How the run went: a row of tiles, each a stenciled number over its name, the score in gold. */
 .menu__summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 0 0 12px;
 }
 
+/* As wide as each other, unless one's figure needs more room, such as a score in the millions. */
 .menu__summary .menu__pair {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column-reverse;
   align-items: center;
+  box-sizing: border-box;
+  min-width: max-content;
   gap: 2px;
   padding: 8px 6px 6px;
   border-radius: 4px;
@@ -220,6 +224,7 @@
 
 .menu__details .menu__summary-value {
   font-size: 15px;
+  text-align: right;
   -webkit-text-stroke-width: 2px;
 }
 

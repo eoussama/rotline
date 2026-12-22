@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFENSE_RULES, DEFENSES } from "../src/content/defenses";
+import { DEFENSE_RULES, defensePrice, DEFENSES } from "../src/content/defenses";
 import { footprint, pickTarget, spikesReach, wornStage } from "../src/core/defenses";
 
 
@@ -39,6 +39,22 @@ describe("defenses", () => {
 
     expect(all.every(defense => defense.wear > 0)).toBe(true);
     expect(DEFENSES.spikes.scoreGate).toBe(Math.min(...all.map(defense => defense.scoreGate)));
+  });
+});
+
+describe("defensePrice", () => {
+  it("starts at the crate's price, and rises with each one bought", () => {
+    expect(defensePrice("turret", 0)).toBe(DEFENSES.turret.price);
+    expect([0, 1, 2, 3, 4].map(bought => defensePrice("turret", bought))).toEqual([2000, 2800, 3900, 5500, 7700]);
+  });
+
+  it("asks round prices, always dearer than the last, for every kind", () => {
+    for (const { id } of Object.values(DEFENSES)) {
+      for (let bought = 0; bought < 12; bought++) {
+        expect(defensePrice(id, bought) % 50).toBe(0);
+        expect(defensePrice(id, bought + 1)).toBeGreaterThan(defensePrice(id, bought));
+      }
+    }
   });
 });
 

@@ -18,7 +18,7 @@ import { propLook } from "../art/map-art";
 import { markerSprite, paintMarkers } from "../art/markers";
 import { WEAR_STAGES, wornSprite } from "../art/wear";
 import { BoxIndex } from "../core/box-index";
-import { blockingAhead, setDownSpots, snapTile, wearOf, wearStage } from "../core/carry";
+import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
 import { flyStep, launch, restingPoint } from "../core/debris";
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
@@ -44,11 +44,6 @@ const REACH_BUCKET = 128;
  * up to a barrel's height above their base.
  */
 const SHOT_REACH = 40;
-
-/**
- * How long a struck thing shakes, in seconds, and how far either way at first, in world units.
- */
-const SHAKE = { seconds: 0.25, distance: 1.5, rate: 70 } as const;
 
 /**
  * The marks shown while carrying: how opaque the faint copy where it would go is, how the tile
@@ -712,9 +707,8 @@ export class Carrying {
     for (const [item, left] of this.#shaking) {
       const remaining = Math.max(0, left - seconds);
       const middle = boxMiddle(item.base);
-      const sway = Math.sin(remaining * SHAKE.rate) * SHAKE.distance * (remaining / SHAKE.seconds);
 
-      show(item, { x: middle.x + sway, y: middle.y }, 0);
+      show(item, { x: middle.x + shakeSway(remaining), y: middle.y }, 0);
 
       if (remaining > 0) {
         this.#shaking.set(item, remaining);

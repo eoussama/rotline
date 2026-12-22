@@ -60,7 +60,7 @@ export interface TBlocker {
   readonly prop: string;
   /** Its base, which walkers can't step into */
   readonly box: TBox;
-  /** Its body as drawn, over its base, which bullets strike */
+  /** Its body over its base, no higher than shots fly, which bullets strike */
   readonly body: TBox;
   /** Whether bullets fly over it */
   readonly low: boolean;
@@ -90,9 +90,11 @@ export interface TLevel extends TParsedMap {
   readonly blockers: readonly TBlocker[];
   /** The bases of the bigger solid props, in world units, which the player walks right up to */
   readonly bases: readonly TBox[];
+  /** Of those bases, the ones that stop bullets: all but the low props' */
+  readonly shields: readonly TBox[];
   /**
-   * Tiles those bases only partly cover, by index: solid for zombies and bullets, but open to the
-   * player, whom the bases stop instead, so nothing blocks where nothing is drawn.
+   * Tiles those bases only partly cover, by index: solid for zombies, but open to the player and
+   * to bullets, which the bases stop instead, so nothing blocks where nothing is drawn.
    */
   readonly margins: ReadonlySet<number>;
   readonly stations: readonly TPlacedStation[];
@@ -125,6 +127,8 @@ export interface TLevelState {
  * - `zombie`: moving, blocked by walls, closed doors and windows with boards left;
  * - `path`: zombie pathing, blocked by walls and closed doors only, so routes lead through windows;
  * - `bullet`: blocked by walls and closed doors; bullets fly over boards.
+ *
+ * Bigger props' bases stop the player and bullets on their own where they only partly cover a tile.
  */
 export type TMover = "player" | "zombie" | "path" | "bullet";
 
@@ -166,7 +170,7 @@ export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGr
     }
   }
 
-  if (mover === "player") {
+  if (mover === "player" || mover === "bullet") {
     for (const index of level.margins) {
       solid[index] = false;
     }
@@ -282,6 +286,23 @@ export function regionOf(grid: TGrid, start: TTile): Set<number> {
 }
 
 /**
+ * Shuts every window of a grid, boards or not.
+ *
+ * @param grid The grid
+ * @param windows The windows
+ * @returns The grid with them all solid
+ */
+function shutWindows(grid: TGrid, windows: readonly TWindow[]): TGrid {
+  const solid = grid.solid.slice();
+
+  for (const tile of windows.flatMap(window => window.tiles)) {
+    solid[tile.y * grid.width + tile.x] = true;
+  }
+
+  return { ...grid, solid };
+}
+
+/**
  * Lists the open tiles beside a window's tiles.
  *
  * @param grid The grid
@@ -295,9 +316,9 @@ function besideWindow(grid: TGrid, window: TWindow): number[] {
 }
 
 /**
- * Sorts the spawns that send zombies at the player: those inside the area the player can walk,
- * and those behind windows, in a pocket with a window straight into it. Spawns farther away, or
- * behind closed doors, stay quiet until doors open.
+ * Sorts the spawns that send zombies at the player: those out in the open the player walks, and
+ * those behind windows, in a room with a window straight into it, boarded or broken in. Spawns
+ * farther away, or behind closed doors, stay quiet until doors open.
  *
  * @param level The level
  * @param state The level state
@@ -319,11 +340,14 @@ export function spawnsByReach(level: TLevel, state: TLevelState, player: TTile):
     }
   }
 
+  // A room zombies broke into the open from is still a room: only what's reached without climbing
+  // through any window is out in the open.
+  const open = level.windows.some(window => boardsLeft(state, window) === 0) ? regionOf(shutWindows(grid, level.windows), player) : playerArea;
   const at = (spawn: TTile): number => spawn.y * grid.width + spawn.x;
 
   return {
-    open: level.enemySpawns.filter(spawn => playerArea.has(at(spawn))),
-    behind: level.enemySpawns.filter(spawn => !playerArea.has(at(spawn)) && pockets.has(at(spawn))),
+    open: level.enemySpawns.filter(spawn => open.has(at(spawn))),
+    behind: level.enemySpawns.filter(spawn => !open.has(at(spawn)) && (playerArea.has(at(spawn)) || pockets.has(at(spawn)))),
   };
 }
 

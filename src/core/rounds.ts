@@ -21,6 +21,8 @@ export interface TRoundPlan {
   readonly zombieHealth: number;
   /** Multiplies the zombies' walking speed */
   readonly speedFactor: number;
+  /** Multiplies how hard the zombies' blows land on the player */
+  readonly blowFactor: number;
 }
 
 /**
@@ -35,20 +37,29 @@ export interface TRoundPlan {
  * - **Spawns:** seconds between arrivals, from round 1's, shrinking to the quickest.
  * - **Speed:** how much faster zombies get each round, to a cap that keeps every regular kind slower
  *   than the player, a runner included, so a dash or a sprint always gets them clear.
+ * - **Blows:** how much harder zombies' blows land each round past the `knee` round, to a cap, by
+ *   when perks and upgrades have made the player tougher too. Charges, slams, acid and blasts, which
+ *   come with a warning and hit hard already, stay as they are.
  */
 const GROWTH = {
   zombies: { first: 10, perRound: 3.5, curve: 0.38 },
-  hounds: { first: 5, perRound: 1 },
+  hounds: { first: 4, perRound: 2 },
   health: { first: 2, early: 1.15, late: 1.1, knee: 15 },
   alive: { first: 24, perRound: 2, most: 70 },
   spawns: { first: 0.7, perRound: 0.05, least: 0.25 },
   speed: { perRound: 0.04, most: 1.45 },
+  blows: { knee: 10, perRound: 0.05, most: 1.75 },
 } as const;
 
 /**
+ * How much of a regular wave comes along with a boss, and with the Butcher.
+ */
+const ESCORT = { boss: 0.5, butcher: 0.75 } as const;
+
+/**
  * Gets the plan for a round. Every value grows with the round; the first rounds come quickly, so
- * a run gets going without a wait. A hound round sends a pack, a boss round half the usual wave
- * besides the boss, and the Butcher comes with a full one.
+ * a run gets going without a wait. A hound round sends a pack, and a boss and the Butcher come
+ * with a part of the usual wave.
  *
  * @param round The round number, from 1
  * @returns The plan
@@ -56,13 +67,13 @@ const GROWTH = {
 export function roundPlan(round: number): TRoundPlan {
   const step = round - 1;
   const special = specialRound(round);
-  const { zombies, hounds, health, alive, spawns, speed } = GROWTH;
+  const { zombies, hounds, health, alive, spawns, speed, blows } = GROWTH;
   const regular = Math.round(zombies.first + zombies.perRound * step + zombies.curve * step * step);
   const totals: Readonly<Record<TSpecialRound | "regular", number>> = {
     regular,
     hounds: Math.round(hounds.first + hounds.perRound * round),
-    boss: Math.round(regular / 2),
-    butcher: regular,
+    boss: Math.round(regular * ESCORT.boss),
+    butcher: Math.round(regular * ESCORT.butcher),
   };
   const early = Math.min(step, health.knee - 1);
   const late = Math.max(0, step - (health.knee - 1));
@@ -74,6 +85,7 @@ export function roundPlan(round: number): TRoundPlan {
     spawnInterval: Math.max(spawns.least, spawns.first - spawns.perRound * step),
     zombieHealth: Math.round(health.first * health.early ** early * health.late ** late),
     speedFactor: Math.min(1 + speed.perRound * step, speed.most),
+    blowFactor: Math.min(1 + blows.perRound * Math.max(0, round - blows.knee), blows.most),
   };
 }
 

@@ -118,6 +118,11 @@ type TPhase = "title" | "playing" | "picking" | "paused" | "over";
 const TOUCH_SCREEN = "(pointer: coarse)";
 
 /**
+ * Matches a phone, held either way: a touch screen too short one way or the other to be a tablet's.
+ */
+const PHONE_SCREEN = "(pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 500px)";
+
+/**
  * The longest frame simulated at once, so a stall (such as a background tab) cannot teleport anything.
  */
 const MAX_FRAME_SECONDS = 0.05;
@@ -389,8 +394,10 @@ export class GameScene extends Scene {
 
     // Small touch screens start closer in, so the survivor reads at a glance.
     if (window.matchMedia(TOUCH_SCREEN).matches) {
-      this.#zoom.target = SETTINGS.camera.touchZoom;
-      this.#zoom.current = SETTINGS.camera.touchZoom;
+      const { phone, tablet } = SETTINGS.camera.touchZoom;
+
+      this.#zoom.target = window.matchMedia(PHONE_SCREEN).matches ? phone : tablet;
+      this.#zoom.current = this.#zoom.target;
     }
     const preferences = loadPreferences();
 
@@ -420,7 +427,10 @@ export class GameScene extends Scene {
       hurl: (zombie, targets) => this.#hurl(zombie, targets),
       scream: zombie => this.#feedback.scream(zombie.bodyCenter),
       summon: (zombie, count) => this.#summon(zombie, count),
-      erupt: (at, blast) => this.#explode(at, blast),
+      erupt: (at, blast) => {
+        this.#explode(at, blast);
+        this.#defenses.blast(at, blast.radius, blast.playerDamage);
+      },
     });
     this.#effects = new Effects(this);
     this.#bullets = new Bullets(this, this.#level, {
@@ -445,7 +455,7 @@ export class GameScene extends Scene {
       armed: at => this.#feedback.armed(at),
     });
     this.#defenses = new Defenses(this, this.#level, {
-      fire: (from, direction, shot) => this.#bullets.fire(from, direction, shot),
+      fire: (from, direction, shot, feet) => this.#bullets.fire(from, direction, shot, feet),
       vent: (at, radius) => this.#feedback.vent(at, radius),
       bite: at => this.#feedback.shred(at),
       dented: at => this.#feedback.dent(at),
@@ -477,7 +487,7 @@ export class GameScene extends Scene {
         }
       },
       strike: () => this.#feedback.strike(),
-      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast),
+      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast, this.#player.pos),
       beam: (from, to, color) => this.#feedback.beam(from, to, color),
       charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
     });
@@ -790,7 +800,7 @@ export class GameScene extends Scene {
     this.#defenses.carry(this.#player.pos, this.#player.hands, this.#player.z, this.#run.aim, this.#world.fixtures);
     this.#spawn(seconds);
     this.#horde.sight = this.#sight;
-    this.#horde.update(this.#player, seconds, this.camera.viewport, this.#world.carrying);
+    this.#horde.update(this.#player, seconds, this.camera.viewport, this.#world.carrying, this.#defenses);
     this.#effects.update(this.#horde.zombies, this.#player, seconds);
     this.#world.traps.update(this.#horde, this.#player, seconds, kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth));
     this.#world.box.round = this.#roundNumber;
@@ -798,6 +808,7 @@ export class GameScene extends Scene {
     this.#powerUps.update(this.#player.pos, seconds);
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
     this.#horde.round = this.#roundNumber;
+    this.#horde.might = roundPlan(this.#roundNumber).blowFactor;
     this.#world.barrels.update();
     this.#bullets.update(this.#horde, seconds);
     this.#explosives.update(this.#horde, seconds);
@@ -1232,6 +1243,8 @@ export class GameScene extends Scene {
       this.#player.hurt(hurt);
     }
 
+    this.#defenses.blast(at, blast.radius, blast.playerDamage);
+
     if (kind === "acid") {
       this.#effects.spill(at);
     }
@@ -1390,7 +1403,7 @@ export class GameScene extends Scene {
     const flight = shellFlight(from, this.#run.aim, input.target, range, speed);
 
     this.#arsenal.loadout = spent;
-    this.#explosives.lob("grenade", from, flight.to, flight.seconds, peak, EXPLOSIVES.grenade.blast);
+    this.#explosives.lob("grenade", from, flight.to, flight.seconds, peak, EXPLOSIVES.grenade.blast, this.#player.pos);
     this.#feedback.toss(from);
     this.#count({ kind: "explosive", explosive: "grenade" });
   }
@@ -1812,8 +1825,8 @@ export class GameScene extends Scene {
       this.#powerUps.newRound();
       this.#player.secondWind ||= this.#owns("secondWind");
 
-      // A boss round opens with the boss of its turn, ahead of its smaller wave, and the Butcher's
-      // round with the Butcher, ahead of a full one.
+      // A boss round opens with the boss of its turn, and the Butcher's round with the
+      // Butcher, each ahead of a smaller wave.
       const leader = plan.special === "boss" ? bossFor(step.started) : plan.special === "butcher" ? "butcher" : null;
 
       if (isDefined(leader)) {
@@ -1906,6 +1919,7 @@ export class GameScene extends Scene {
       this.#feedback.explode("bloater", position, blastRadius);
       this.#effects.spill(position);
       this.#blastAround(position, blastRadius, damage);
+      this.#defenses.blast(position, blastRadius, damage);
       this.#setOffBarrels(position, blastRadius);
     }
   }
@@ -1930,7 +1944,7 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Lands a boss's slam: a shockwave that hurts the player nearby.
+   * Lands a boss's slam: a shockwave that hurts the player and wears the defenses nearby.
    *
    * @param position Where the boss slammed
    */
@@ -1939,6 +1953,7 @@ export class GameScene extends Scene {
 
     this.#feedback.explode("slam", position, slamRadius);
     this.#blastAround(position, slamRadius, slamDamage);
+    this.#defenses.blast(position, slamRadius, slamDamage);
   }
 
   /**

@@ -15,13 +15,20 @@ describe("specialRound", () => {
 describe("kindsFor", () => {
   it("brings in new kinds as the rounds go on, never the special ones", () => {
     expect(kindsFor(1).map(spec => spec.kind)).toEqual(["walker"]);
-    expect(kindsFor(7).map(spec => spec.kind)).toEqual(["walker", "runner", "crawler", "bloater", "brute", "spitter"]);
-    expect(kindsFor(8).map(spec => spec.kind)).toContain("screamer");
+    expect(kindsFor(6).map(spec => spec.kind)).toEqual(["walker", "runner", "crawler", "bloater", "spitter"]);
+    expect(kindsFor(9).map(spec => spec.kind)).toEqual(expect.arrayContaining(["brute", "screamer"]));
     expect(kindsFor(99).map(spec => spec.kind)).not.toEqual(expect.arrayContaining(["hound"]));
 
     for (const special of ["hound", "butcher", "boss", "matriarch"]) {
       expect(kindsFor(99).map(spec => spec.kind)).not.toContain(special);
     }
+  });
+
+  it("brings in one new kind a round at most, and only in regular rounds", () => {
+    const rounds = Object.values(ZOMBIES).map(spec => spec.firstRound).filter(round => round !== null);
+
+    expect(new Set(rounds).size).toBe(rounds.length);
+    expect(rounds.map(specialRound).every(special => special === null)).toBe(true);
   });
 });
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseMap } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
-import { aimFrom, bounceDirection, chainTargets, kickRecoil, settleRecoil, shellFlight, shellHeight, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
+import { aimFrom, bounceDirection, chainTargets, kickRecoil, settleRecoil, shellFlight, shellHeight, ShotPath, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
 import { distance } from "../src/core/vec";
 
 
@@ -69,6 +69,56 @@ describe("traceShot", () => {
     const result = traceShot(grid, start, right, 200, 6, circles([{ x: 100, y: 60 }], 8));
 
     expect(result.hit).toBeUndefined();
+  });
+});
+
+describe("shotPath", () => {
+  // A car: a base 40 deep and 100 long, and nothing else.
+  const solid = ({ x, y }: TVec): boolean => x >= 0 && x <= 100 && y >= 0 && y <= 40;
+
+  /**
+   * Flies a shot in small steps until it's stopped.
+   *
+   * @param from Where it's fired from, as drawn
+   * @param feet Where the shooter stands
+   * @param way The way it's fired
+   * @param stops Whether something stops shots at a point
+   * @returns How far it flew, at most 200
+   */
+  function fly(from: TVec, feet: TVec, way: TVec, stops = solid): number {
+    const path = new ShotPath(from, feet, stops);
+    let flown = 0;
+
+    while (flown < 200 && !path.reach({ x: from.x + way.x * (flown + 5), y: from.y + way.y * (flown + 5) })) {
+      flown += 5;
+    }
+
+    return flown;
+  }
+
+  it("flies along a car it's fired from right beside, with its muzzle drawn over it", () => {
+    expect(fly({ x: 50, y: 30 }, { x: 50, y: 50 }, { x: 1, y: 0 })).toBe(200);
+    expect(fly({ x: 50, y: 30 }, { x: 50, y: 50 }, { x: 0, y: 1 })).toBe(200);
+  });
+
+  it("is still stopped by that car when it's fired into it", () => {
+    expect(fly({ x: 50, y: 30 }, { x: 50, y: 50 }, { x: 0, y: -1 })).toBeLessThanOrEqual(10);
+  });
+
+  it("is stopped where it's drawn once it's clear of what it was fired over", () => {
+    const next = (at: TVec): boolean => solid(at) || (at.x >= 160 && at.y <= 40);
+
+    expect(fly({ x: 50, y: 30 }, { x: 50, y: 50 }, { x: 1, y: 0 }, next)).toBe(105);
+  });
+
+  it("never slips through a thin wall it's fired up into from right below it", () => {
+    const wall = ({ y }: TVec): boolean => y >= 0 && y <= 32;
+
+    expect(fly({ x: 0, y: 4 }, { x: 0, y: 42 }, { x: 0, y: -1 }, wall)).toBeLessThanOrEqual(10);
+  });
+
+  it("is stopped where it's drawn when it's fired in the open", () => {
+    expect(fly({ x: -20, y: 30 }, { x: -20, y: 50 }, { x: 1, y: 0 })).toBe(15);
   });
 });
 

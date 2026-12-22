@@ -9,11 +9,11 @@ import type { TVec } from "./vec";
 
 import { isDefined } from "@eoussama/core";
 
-import { DEFENSES } from "../content/defenses";
+import { defensePrice, DEFENSES } from "../content/defenses";
 import { EXPLOSIVES } from "../content/explosives";
 import { GUNS, MELEE, upgradePrice } from "../content/weapons";
 import { isSolid, tileCenter } from "./grid";
-import { activeGun, gunName, levelOf, owns, refillGun, statsOf, stockExplosive, takeGun } from "./loadout";
+import { activeGun, countDefense, gunName, levelOf, owns, refillGun, statsOf, stockExplosive, takeGun } from "./loadout";
 
 
 
@@ -139,7 +139,8 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
     }
 
     case "defense": {
-      const { name, price, scoreGate } = DEFENSES[station.defense];
+      const { name, scoreGate } = DEFENSES[station.defense];
+      const price = defensePrice(station.defense, loadout.defenses[station.defense]);
 
       return offer({ action: "buyDefense", label: `Set down a ${name}`, price, scoreGate }, score);
     }
@@ -188,7 +189,7 @@ export function useStation(station: TStation, loadout: TLoadout, score: TScore):
       return { loadout, price, pick: true };
 
     case "defense":
-      return { loadout, price, pick: false, deploy: station.defense };
+      return { loadout: countDefense(loadout, station.defense), price, pick: false, deploy: station.defense };
   }
 }
 

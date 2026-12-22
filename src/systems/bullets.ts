@@ -10,8 +10,7 @@ import type { Level } from "./level";
 import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
-import { hitsWall } from "../core/collision";
-import { bounceDirection, chainTargets, traceBeam, traceShot } from "../core/shot";
+import { bounceDirection, chainTargets, ShotPath, traceBeam, traceShot } from "../core/shot";
 import { rotate } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -85,17 +84,14 @@ export class Bullets {
    * @param position Where it starts
    * @param direction Its unit direction
    * @param shot What it carries
+   * @param feet Where whoever fires it stands
    * @param skip Zombies it passes without striking
    */
-  fire(position: TVec, direction: TVec, shot: TShot, skip: Iterable<unknown> = []): void {
-    const { tileSize } = this.#level.data.grid;
-    // A shooter standing behind a tall prop shoots past it, from the muzzle or from the feet below,
-    // and one standing right at breakable things, such as a wall of them, shoots over them.
-    const feet = { x: position.x, y: position.y + tileSize / 2 };
-    const behind = [...this.#coversAt(position), ...this.#coversAt(feet)];
-    const over = [position, feet].flatMap(point => this.#things().near(point, SETTINGS.carry.shootOver));
+  fire(position: TVec, direction: TVec, shot: TShot, feet: TVec = below(position), skip: Iterable<unknown> = []): void {
+    // One standing right at breakable things, such as a wall of them, shoots over them.
+    const over = [position, below(position)].flatMap(point => this.#things().near(point, SETTINGS.carry.shootOver));
 
-    this.#bullets.acquire().launch(position, direction, shot, behind, over, skip);
+    this.#bullets.acquire().launch(position, direction, shot, this.#path(position, feet), over, skip);
   }
 
   /**
@@ -106,11 +102,12 @@ export class Bullets {
    * @param reach How far it reaches
    * @param shot What it carries
    * @param horde The horde it strikes
+   * @param feet Where whoever fires it stands
    * @returns Where it ended
    */
-  beam(from: TVec, direction: TVec, reach: number, shot: TShot, horde: Horde): TVec {
-    const grid = this.#level.grid("bullet");
-    const { end, hits } = traceBeam(from, direction, reach, MAX_STEP, position => horde.bodiesAt(position), position => hitsWall(grid, position));
+  beam(from: TVec, direction: TVec, reach: number, shot: TShot, horde: Horde, feet: TVec): TVec {
+    const path = new ShotPath(from, feet, position => this.#level.solidToShots(position));
+    const { end, hits } = traceBeam(from, direction, reach, MAX_STEP, position => horde.bodiesAt(position), position => path.reach(position));
 
     for (const zombie of hits) {
       this.#strike(zombie, shot, direction, horde);
@@ -157,13 +154,18 @@ export class Bullets {
   }
 
   /**
-   * Finds the tall props hiding the ground at a point.
+   * Works out what a bullet flies into: walls, bigger props, and the ground a tall prop hides, which
+   * is out of sight, so out of reach. One fired from behind a tall prop, from the muzzle or from the
+   * ground below it, flies past that prop.
    *
-   * @param position The point
-   * @returns Their indices in the level's list of covers
+   * @param from Where it's fired from
+   * @param feet Where whoever fires it stands
+   * @returns Its path
    */
-  #coversAt(position: TVec): number[] {
-    return this.#level.coversAt(position);
+  #path(from: TVec, feet: TVec): ShotPath {
+    const behind = new Set([from, below(from), feet].flatMap(point => this.#level.coversAt(point)));
+
+    return new ShotPath(from, feet, position => this.#level.solidToShots(position) || this.#level.coversAt(position).some(index => !behind.has(index)));
   }
 
   /**
@@ -183,16 +185,14 @@ export class Bullets {
     }
 
     const things = this.#things();
-    const grid = this.#level.grid("bullet");
     // Flames lick past breakable things rather than wearing them down.
     const strikes = (position: TVec): boolean => bullet.kind === "bullet" && isDefined(things.bodyAt(position, bullet.over));
-    // Ground a tall prop hides is out of sight, so out of reach, unless fired from behind that prop.
     // Small props stop bullets too, unless they're low.
-    const stops = (position: TVec): boolean => this.#level.coversAt(position).some(index => !bullet.behind.has(index))
-      || this.#level.stopsShots(position)
+    const struckAt = (position: TVec): boolean => this.#level.stopsShots(position)
       || isDefined(this.#level.barrelAt(position))
       || strikes(position);
-    const result = traceShot(grid, bullet.pos, bullet.direction, bullet.speed * seconds, MAX_STEP, position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)), stops);
+    const stops = (position: TVec): boolean => bullet.flight?.reach(position) === true || struckAt(position);
+    const result = traceShot(null, bullet.pos, bullet.direction, bullet.speed * seconds, MAX_STEP, position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)), stops);
 
     bullet.pos.setTo(result.position.x, result.position.y);
 
@@ -213,7 +213,7 @@ export class Bullets {
     // turns sharply where it struck, its sparks flying off the way it glances.
     if (result.blocked && bullet.bounces > 0 && !isDefined(this.#level.barrelAt(result.position))) {
       const back = { x: result.position.x - bullet.direction.x * MAX_STEP, y: result.position.y - bullet.direction.y * MAX_STEP };
-      const glance = bounceDirection(bullet.direction, back, result.position, point => hitsWall(grid, point) || stops(point));
+      const glance = bounceDirection(bullet.direction, back, result.position, point => bullet.flight?.blockedAt(point) === true || struckAt(point));
 
       this.#on.wall(result.position, { x: -glance.x, y: -glance.y });
       bullet.turn(back, glance);
@@ -319,7 +319,17 @@ export class Bullets {
     const shot = { ...bullet.shot, damage: bullet.damage * SPLINTER.damage, life: bullet.shot.life * SPLINTER.life, pierce: 0, split: 0 };
 
     for (let index = 0; index < split; index++) {
-      this.fire(at, rotate(bullet.direction, (index - (split - 1) / 2) * SPLINTER.gap), shot, [body]);
+      this.fire(at, rotate(bullet.direction, (index - (split - 1) / 2) * SPLINTER.gap), shot, undefined, [body]);
     }
   }
+}
+
+/**
+ * Finds the ground about under a point a shot is fired from.
+ *
+ * @param position The point
+ * @returns The ground, half a tile down
+ */
+function below(position: TVec): TVec {
+  return { x: position.x, y: position.y + SETTINGS.tileSize / 2 };
 }

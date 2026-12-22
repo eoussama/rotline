@@ -70,10 +70,10 @@ const BRUTE_CHARGE = { range: 220, minRange: 60, windup: 0.8, duration: 0.9, rec
  */
 export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
   walker: { kind: "walker", name: "Walker", health: 1, speed: 1, damage: 1, radius: 9, hitRadius: 13, points: 1, firstRound: 1, weight: 10, frontArmor: 1, mass: 1, moves: {} },
-  runner: { kind: "runner", name: "Runner", health: 0.6, speed: 1.75, damage: 0.8, radius: 8, hitRadius: 11, points: 1.2, firstRound: 3, weight: 4, frontArmor: 1, mass: 0.8, moves: {} },
-  crawler: { kind: "crawler", name: "Crawler", health: 0.8, speed: 0.75, damage: 0.8, radius: 8, hitRadius: 9, points: 1.3, firstRound: 4, weight: 3, frontArmor: 1, mass: 1.3, moves: {} },
-  bloater: { kind: "bloater", name: "Bloater", health: 2, speed: 0.75, damage: 1.2, radius: 11, hitRadius: 16, points: 1.5, firstRound: 5, weight: 2, frontArmor: 1, mass: 2.4, moves: {} },
-  brute: { kind: "brute", name: "Brute", health: 6, speed: 0.85, damage: 2.5, radius: 13, hitRadius: 19, points: 4, firstRound: 7, weight: 1, frontArmor: 0.35, mass: 3.5, moves: { charge: BRUTE_CHARGE } },
+  runner: { kind: "runner", name: "Runner", health: 0.6, speed: 1.75, damage: 0.8, radius: 8, hitRadius: 11, points: 1.2, firstRound: 2, weight: 4, frontArmor: 1, mass: 0.8, moves: {} },
+  crawler: { kind: "crawler", name: "Crawler", health: 0.8, speed: 0.75, damage: 0.8, radius: 8, hitRadius: 9, points: 1.3, firstRound: 3, weight: 3, frontArmor: 1, mass: 1.3, moves: {} },
+  bloater: { kind: "bloater", name: "Bloater", health: 2, speed: 0.75, damage: 1.2, radius: 11, hitRadius: 16, points: 1.5, firstRound: 4, weight: 2, frontArmor: 1, mass: 2.4, moves: {} },
+  brute: { kind: "brute", name: "Brute", health: 6, speed: 0.85, damage: 2.5, radius: 13, hitRadius: 19, points: 4, firstRound: 8, weight: 1, frontArmor: 0.35, mass: 3.5, moves: { charge: BRUTE_CHARGE } },
   // Hangs back and spits acid that burns where it lands.
   spitter: {
     kind: "spitter",
@@ -102,7 +102,7 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
     radius: 8,
     hitRadius: 12,
     points: 2,
-    firstRound: 8,
+    firstRound: 9,
     weight: 1,
     frontArmor: 1,
     mass: 0.8,

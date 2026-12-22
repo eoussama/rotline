@@ -286,7 +286,7 @@ export class Arsenal {
         const toward = aimFrom(muzzle, aim, input.target, SETTINGS.aim.closest);
 
         this.#charge = 0;
-        this.#shoot(gun, stats, muzzle, toward, input.target, ammo.magazine === 0);
+        this.#shoot(gun, stats, { muzzle, feet: player.pos }, toward, input.target, ammo.magazine === 0);
         this.#recoil = kickRecoil(this.#recoil, stats.recoil, stats.maxRecoil);
         this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), hitDamage(stats), stats.pellets);
       }
@@ -322,12 +322,14 @@ export class Arsenal {
    *
    * @param gun The gun, whose level and evolution color its shots
    * @param stats The gun's stats
-   * @param muzzle Where the shot leaves the barrel
+   * @param from Where it's fired from
+   * @param from.muzzle Where the shot leaves the barrel
+   * @param from.feet Where the player stands
    * @param toward The way it's fired, a unit vector
    * @param target The point aimed at, if known
    * @param last Whether it's the magazine's last round, which can hit harder
    */
-  #shoot(gun: TOwnedGun, stats: TGunStats, muzzle: TVec, toward: TVec, target: TNullable<TVec>, last: boolean): void {
+  #shoot(gun: TOwnedGun, stats: TGunStats, { muzzle, feet }: { readonly muzzle: TVec; readonly feet: TVec }, toward: TVec, target: TNullable<TVec>, last: boolean): void {
     const { fire: firing } = stats;
     const reach = stats.bulletSpeed * stats.bulletLife;
 
@@ -361,13 +363,13 @@ export class Arsenal {
     };
 
     if (firing.kind === "beam") {
-      this.#on.beam(muzzle, this.#bullets.beam(muzzle, toward, reach, bullet, this.#horde), bullet.color);
+      this.#on.beam(muzzle, this.#bullets.beam(muzzle, toward, reach, bullet, this.#horde, feet), bullet.color);
 
       return;
     }
 
     for (const direction of spreadShot(toward, stats.pellets, stats.spread + this.#recoil, this.#random)) {
-      this.#bullets.fire(muzzle, direction, bullet);
+      this.#bullets.fire(muzzle, direction, bullet, feet);
     }
   }
 

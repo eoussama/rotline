@@ -28,8 +28,14 @@ export class Zombie extends Character {
   attackCooldown = 0;
   /** Seconds into its blow at what's in its way: a board on a window, or a prop */
   striking = 0;
-  /** Seconds it has barely moved, held up by something in its way */
+  /** Seconds it has got nowhere, held up by something in its way; below zero for as long as it knows no way round */
   stalled = 0;
+  /** Where it last got anywhere, which it must leave behind to count as moving */
+  readonly foothold: { x: number; y: number } = { x: 0, y: 0 };
+  /** The way it's taking round what held it up: where it turns next, and on to where it ends */
+  detour: TVec[] = [];
+  /** The machines its charge has already run over */
+  readonly trampled = new Set<unknown>();
   /** How it's burning, if at all */
   burn: TBurn = UNBURNT;
   /** The burn damage gathered since its last tick, and the seconds since that tick */
@@ -89,6 +95,8 @@ export class Zombie extends Character {
     this.attackCooldown = SETTINGS.zombie.windUp;
     this.striking = 0;
     this.stalled = 0;
+    this.detour = [];
+    this.trampled.clear();
     this.burn = UNBURNT;
     this.scorch = 0;
     this.sinceScorch = 0;
@@ -176,6 +184,7 @@ export class Zombie extends Character {
     this.push.y = 0;
     this.striking = 0;
     this.stalled = 0;
+    this.detour = [];
     this.attackCooldown = SETTINGS.zombie.windUp;
     this.unseen = 0;
   }

@@ -12,8 +12,7 @@ import { dot, length, normalize } from "./vec";
 
 
 /**
- * A round out of the ordinary: a pack of hounds, a boss with a smaller wave, or the Butcher with a
- * full one.
+ * A round out of the ordinary: a pack of hounds, or a boss or the Butcher with a smaller wave.
  */
 export type TSpecialRound = "hounds" | "boss" | "butcher";
 
@@ -35,7 +34,7 @@ const BOSSES: readonly TZombieKind[] = ["boss", "matriarch"];
  * to the most. Late rounds lean on elites, rather than ever tougher zombies, for their danger. A
  * round that calls for more has at least some, and more, up to a higher most.
  */
-const ELITE_CHANCE = { from: 6, perRound: 0.014, most: 0.28, boosted: { least: 0.35, most: 0.6 } } as const;
+const ELITE_CHANCE = { from: 8, perRound: 0.016, most: 0.28, boosted: { least: 0.35, most: 0.6 } } as const;
 
 /**
  * The elites, in the order a roll picks among them.

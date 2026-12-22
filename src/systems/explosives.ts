@@ -9,7 +9,6 @@ import { Actor, vec } from "excalibur";
 import { depthAt } from "../art/depth";
 import { explosiveShadow, explosiveSprite } from "../art/explosives";
 import { GRENADE_THROW, MINE_SENSOR } from "../content/explosives";
-import { hitsWall } from "../core/collision";
 import { shellHeight, traceShot } from "../core/shot";
 import { distance } from "../core/vec";
 
@@ -38,6 +37,8 @@ interface TCharge {
   /** Where it flies from and lands, how many seconds that takes, and how high it arcs */
   readonly from: TVec;
   to: TVec;
+  /** How far over the ground it starts, such as in a raised hand, coming down as it flies */
+  readonly raised: number;
   readonly flight: number;
   readonly peak: number;
   elapsed: number;
@@ -105,14 +106,18 @@ export class Explosives {
    *
    * @param kind A grenade, which lies on its fuse first, or what bursts where it lands: a shell, a
    * glob of acid or a chunk of rubble
-   * @param from Where it's thrown from
+   * @param from Where it's thrown from, as drawn
    * @param to Where it lands, if nothing stops it
    * @param seconds How long it flies
    * @param peak How high it arcs
    * @param blast Its burst
+   * @param feet Where whoever throws it stands: right up against a car or a wall, their hands are
+   * drawn over it, so it flies from the ground under them instead of from inside it
    */
-  lob(kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast): void {
-    this.#add({ kind, blast, from, to, flight: seconds, peak, elapsed: 0, fuse: kind === "grenade" ? GRENADE_THROW.fuse : 0, armed: false, chained: false });
+  lob(kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast, feet: TVec = from): void {
+    const raised = this.#level.solidToShots(from) ? Math.max(0, feet.y - from.y) : 0;
+
+    this.#add({ kind, blast, from: { x: from.x, y: from.y + raised }, to, raised, flight: seconds, peak, elapsed: 0, fuse: kind === "grenade" ? GRENADE_THROW.fuse : 0, armed: false, chained: false });
   }
 
   /**
@@ -122,7 +127,7 @@ export class Explosives {
    * @param blast Its burst
    */
   plant(at: TVec, blast: TBlast): void {
-    this.#add({ kind: "mine", blast, from: at, to: at, flight: 0, peak: 0, elapsed: 0, fuse: MINE_SENSOR.arm, armed: false, chained: false });
+    this.#add({ kind: "mine", blast, from: at, to: at, raised: 0, flight: 0, peak: 0, elapsed: 0, fuse: MINE_SENSOR.arm, armed: false, chained: false });
     this.#on.landed(at);
   }
 
@@ -242,9 +247,8 @@ export class Explosives {
     const span = distance(before, after);
 
     if (span > 0) {
-      const grid = this.#level.grid("bullet");
       const way = { x: (after.x - before.x) / span, y: (after.y - before.y) / span };
-      const path = traceShot(grid, before, way, span, MAX_STEP, () => null, position => hitsWall(grid, position));
+      const path = traceShot(null, before, way, span, MAX_STEP, () => null, position => this.#level.solidToShots(position));
 
       // It strikes the wall and drops just short of it.
       if (path.blocked) {
@@ -279,7 +283,8 @@ export class Explosives {
    */
   #show(charge: TCharge): void {
     const ground = this.#ground(charge);
-    const height = shellHeight(charge.flight > 0 ? charge.elapsed / charge.flight : 1, charge.peak);
+    const progress = charge.flight > 0 ? charge.elapsed / charge.flight : 1;
+    const height = shellHeight(progress, charge.peak) + charge.raised * (1 - progress);
 
     charge.body.pos = vec(ground.x, ground.y - height);
     charge.body.z = depthAt(ground.y) + 0.002;

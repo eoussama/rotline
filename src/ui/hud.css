@@ -1112,7 +1112,8 @@
   width: min(740px, 94vw);
   max-height: 100%;
   padding: 14px 18px 12px;
-  overflow-y: auto;
+  /* Only ever scrolls down: the cards tilt past the edges as they're dealt and taken. */
+  overflow: hidden auto;
 }
 
 .picker__head {
@@ -1509,8 +1510,8 @@
   }
 
   .picker__ribbon {
-    margin-bottom: 6px;
-    padding: 3px 18px;
+    margin: 0 -12px 6px;
+    padding: 3px 12px;
   }
 
   .picker__ribbon-title {
@@ -1519,6 +1520,11 @@
 
   .picker__extras {
     margin-bottom: 10px;
+  }
+
+  .picker__choices {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
   }
 
   .picker__choice {
@@ -1704,19 +1710,30 @@
   transition: width 0.12s linear;
 }
 
-.hud__perks,
+/* Three perks to a row, so a full set stacks up under the health bar rather than running across the screen. */
+.hud__perks {
+  display: grid;
+  grid-column: 2;
+  grid-template-columns: repeat(3, max-content);
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-shadow: inherit;
+}
+
+.hud__perks:empty {
+  display: none;
+}
+
 .hud__buffs {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-}
-
-.hud__perks {
-  grid-column: 2;
-  margin-top: 2px;
-}
-
-.hud__buffs {
   justify-content: center;
   margin-top: 6px;
 }
@@ -1932,6 +1949,37 @@
 
   .hud__action {
     font-size: 16px;
+  }
+}
+
+/* On a phone the perks are dots of their colors, out of the way, until a tap names them for a moment. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .hud__perks {
+    pointer-events: auto;
+    /* A quick second tap closes it, rather than counting as a double tap. */
+    touch-action: manipulation;
+  }
+
+  .hud__perks:not(.hud__perks--open) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-self: start;
+    max-width: 230px;
+    /* Room for a thumb around dots this small, without pushing anything aside. */
+    margin: -8px -12px -16px;
+    padding: 12px 12px 16px;
+  }
+
+  .hud__perks:not(.hud__perks--open) .hud__chip {
+    width: 11px;
+    height: 11px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: currentcolor;
+    box-shadow: 0 0 0 2px rgb(0 0 0 / 65%);
+    font-size: 0;
   }
 }
 

@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TBlast, TChain, TChill, TGunId } from "../content/weapons";
 import type { TBurn } from "../core/burn";
+import type { ShotPath } from "../core/shot";
 import type { TVec } from "../core/vec";
 
 import { Actor, Color } from "excalibur";
@@ -83,8 +84,8 @@ export class Bullet extends Actor {
   readonly hits = new Set<unknown>();
   /** Where it was fired from, then each point it glanced off a wall at, for its trail */
   readonly path: TVec[] = [];
-  /** The tall props it was fired from behind, which it flies past rather than into */
-  readonly behind = new Set<number>();
+  /** What it flies into: walls and bigger props, but for those it was fired from behind or over */
+  flight: TNullable<ShotPath> = null;
   /** The breakable things it was fired from right beside, which it flies over */
   readonly over = new Set<unknown>();
   knockback = 0;
@@ -111,11 +112,11 @@ export class Bullet extends Actor {
    * @param position Where it starts
    * @param direction Its unit direction
    * @param shot What it carries
-   * @param behind The tall props it's fired from behind
+   * @param flight What it flies into
    * @param over The breakable things it's fired from right beside
    * @param skip Zombies it passes without striking, such as the one a splinter split from
    */
-  launch(position: TVec, direction: TVec, shot: TShot, behind: Iterable<number> = [], over: Iterable<unknown> = [], skip: Iterable<unknown> = []): void {
+  launch(position: TVec, direction: TVec, shot: TShot, flight: TNullable<ShotPath> = null, over: Iterable<unknown> = [], skip: Iterable<unknown> = []): void {
     this.pos.setTo(position.x, position.y);
     this.direction = direction;
     this.damage = shot.damage;
@@ -137,11 +138,7 @@ export class Bullet extends Actor {
       this.hits.add(zombie);
     }
 
-    this.behind.clear();
-
-    for (const id of behind) {
-      this.behind.add(id);
-    }
+    this.flight = flight;
 
     this.over.clear();
 

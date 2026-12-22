@@ -11,7 +11,7 @@ import { invariant, isDefined } from "@eoussama/core";
 
 import { CELL_TILES } from "./grid";
 import { backingMiddle } from "./level";
-import { footprintTiles, isSmall, propBase } from "./props";
+import { footprintTiles, isSmall, propBase, struckPart } from "./props";
 import { standSpot } from "./stations";
 import { withTerminals } from "./traps";
 
@@ -112,6 +112,7 @@ type TDraft = { -readonly [K in keyof TLevel]: TLevel[K] } & {
   readonly covers: TBox[];
   readonly blockers: TBlocker[];
   readonly bases: TBox[];
+  readonly shields: TBox[];
   readonly stations: TPlacedStation[];
   readonly doors: TDoor[];
   readonly windows: TWindow[];
@@ -140,6 +141,7 @@ export function createLevel(width: number, height: number, tileSize: number, ope
     covers: [],
     blockers: [],
     bases: [],
+    shields: [],
     margins: new Set(),
     playerSpawn: { x: 0, y: 0 },
     enemySpawns: [],
@@ -217,18 +219,20 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
     const base = spec.solid ? propBase(spec, placement.image) : null;
 
     if (base && isSmall(base)) {
-      // Struck where it's drawn, over the base's width.
-      level.blockers.push({ id, prop: spec.name, box: inWorld(base, tileSize), body: inWorld({ ...base, top: placement.image.top }, tileSize), low: spec.low });
+      level.blockers.push({ id, prop: spec.name, box: inWorld(base, tileSize), body: inWorld(struckPart(base, placement.image.top), tileSize), low: spec.low });
 
       return { id, spec, image: placement.image, base };
     }
 
-    if (base && !spec.low) {
-      level.covers.push(inWorld({ ...placement.image, bottom: base.top }, tileSize));
-    }
-
     if (base) {
-      level.bases.push(inWorld(base, tileSize));
+      const box = inWorld(base, tileSize);
+
+      level.bases.push(box);
+
+      if (!spec.low) {
+        level.covers.push(inWorld({ ...placement.image, bottom: base.top }, tileSize));
+        level.shields.push(box);
+      }
     }
 
     for (const tile of base ? footprintTiles(base).filter(inside) : []) {

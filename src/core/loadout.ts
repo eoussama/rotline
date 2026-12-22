@@ -1,4 +1,5 @@
 import type { TNonEmptyArray, TNullable } from "@eoussama/core";
+import type { TDefenseId } from "../content/defenses";
 import type { TExplosive } from "../content/explosives";
 import type { TModId } from "../content/mods";
 import type { TPerkId } from "../content/perks";
@@ -56,6 +57,8 @@ export interface TLoadout {
   readonly slots: number;
   /** Explosives carried: grenades to throw, and sensor bombs to plant */
   readonly explosives: Readonly<Record<TExplosive, number>>;
+  /** How many defenses of each kind the player bought this run, each making the next dearer */
+  readonly defenses: Readonly<Record<TDefenseId, number>>;
 }
 
 
@@ -199,7 +202,18 @@ export function newGun(id: TGunId): TOwnedGun {
  * @returns The loadout
  */
 export function createLoadout(): TLoadout {
-  return { guns: [newGun("pistol")], active: 0, melee: "knife", slots: GUN_SLOTS, explosives: { grenade: EXPLOSIVES.grenade.start, mine: EXPLOSIVES.mine.start } };
+  return { guns: [newGun("pistol")], active: 0, melee: "knife", slots: GUN_SLOTS, explosives: { grenade: EXPLOSIVES.grenade.start, mine: EXPLOSIVES.mine.start }, defenses: { turret: 0, spikes: 0, vent: 0, blades: 0 } };
+}
+
+/**
+ * Counts a defense the player bought.
+ *
+ * @param loadout The loadout
+ * @param id Which
+ * @returns The new loadout
+ */
+export function countDefense(loadout: TLoadout, id: TDefenseId): TLoadout {
+  return { ...loadout, defenses: { ...loadout.defenses, [id]: loadout.defenses[id] + 1 } };
 }
 
 /**

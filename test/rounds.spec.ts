@@ -48,11 +48,29 @@ describe("roundPlan", () => {
     expect(roundPlan(1).spawnInterval).toBeLessThan(0.75);
   });
 
-  it("sends a smaller pack in hound rounds, and half a wave beside the boss", () => {
-    expect(roundPlan(5)).toMatchObject({ special: "hounds", total: 10 });
+  it("sends a pack in hound rounds, smaller than a wave and growing with the rounds", () => {
+    expect(roundPlan(5)).toMatchObject({ special: "hounds", total: 14 });
+    expect(roundPlan(15).total).toBe(34);
+
+    for (const round of [5, 15, 25, 35]) {
+      expect(roundPlan(round).total).toBeLessThan(roundPlan(round + 1).total);
+    }
+  });
+
+  it("sends half a wave beside a boss, and three quarters of one beside the Butcher", () => {
     expect(roundPlan(10).special).toBe("boss");
     expect(roundPlan(10).total).toBeLessThan(roundPlan(11).total / 2);
     expect(roundPlan(11).special).toBeNull();
+    expect(roundPlan(7).special).toBe("butcher");
+    expect(roundPlan(7).total).toBeLessThan(roundPlan(6).total);
+    expect(roundPlan(17).total).toBeLessThan(roundPlan(16).total);
+  });
+
+  it("lands zombies' blows harder only once the player has had time to toughen up, to a cap", () => {
+    expect([1, 6, 10].map(round => roundPlan(round).blowFactor)).toEqual([1, 1, 1]);
+    expect(roundPlan(15).blowFactor).toBeCloseTo(1.25);
+    expect(roundPlan(20).blowFactor).toBeGreaterThan(roundPlan(15).blowFactor);
+    expect(roundPlan(100).blowFactor).toBe(1.75);
   });
 
   it("keeps the live cap and speed within limits", () => {

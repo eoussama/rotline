@@ -172,6 +172,24 @@ export function propBase(spec: Pick<TPropSpec, "foot">, image: TTileRect): TNull
 }
 
 /**
+ * How high above its base a prop stops shots, in tiles: about as high as a gun is held. Barrels,
+ * barriers and crates are all lower, but a street light's pole goes on far over anyone's head.
+ */
+const SHOT_HEIGHT = 0.75;
+
+/**
+ * Gets the part of a small prop that shots strike: over its base's width, as high as it's drawn,
+ * but no higher than shots fly, so they pass under the top of a pole.
+ *
+ * @param base Its base, in tiles
+ * @param top Its image's top edge, in tiles
+ * @returns The part, in tiles
+ */
+export function struckPart(base: TTileRect, top: number): TTileRect {
+  return { ...base, top: Math.max(top, base.top - SHOT_HEIGHT) };
+}
+
+/**
  * Gets where a prop's image goes so its base's top-left corner lands on a point.
  *
  * @param spec The prop
@@ -189,9 +207,9 @@ export function imageForBase(spec: TPropSpec, left: number, top: number): TTileR
 }
 
 /**
- * Where a prop stands with its base's middle on a point, in world units: its base, its body as
- * drawn over the base, where its image's bottom-left corner goes, and where its shadow's top-left
- * corner goes, for a prop that casts one.
+ * Where a prop stands with its base's middle on a point, in world units: its base, the part of its
+ * body that shots strike, where its image's bottom-left corner goes, and where its shadow's
+ * top-left corner goes, for a prop that casts one.
  */
 export interface TPropFrame {
   readonly base: TBox;
@@ -223,7 +241,7 @@ export function propFrame(spec: TPropSpec, middle: TVec, tileSize: number): TNul
 
   return {
     base: world(base),
-    body: world({ ...base, top: image.top }),
+    body: world(struckPart(base, image.top)),
     image: { x: image.left * tileSize, y: image.bottom * tileSize },
     shadow: spec.shadowOffset ? { x: image.left * tileSize + spec.shadowOffset.x * scale, y: image.top * tileSize + spec.shadowOffset.y * scale } : null,
   };

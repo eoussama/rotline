@@ -16,9 +16,10 @@ import { defenseHeight, defenseSprite, paintDefenses } from "../art/defenses";
 import { depthAt } from "../art/depth";
 import { WEAR_STAGES } from "../art/wear";
 import { DEFENSE_RULES, DEFENSES } from "../content/defenses";
-import { setDownSpots } from "../core/carry";
+import { setDownSpots, SHAKE, shakeSway } from "../core/carry";
 import { footprint, pickTarget, spikesReach, wornStage } from "../core/defenses";
-import { traceShot } from "../core/shot";
+import { blastDamage } from "../core/hazards";
+import { ShotPath, traceShot } from "../core/shot";
 import { boxesOverlap, distance, normalize, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 
@@ -28,13 +29,13 @@ import { SETTINGS } from "../settings";
  * What defenses tell the scene, for shots, sound and effects.
  */
 export interface TDefenseListeners {
-  /** A turret fired: from where, which way, and what its shot carries */
-  readonly fire: (from: TVec, direction: TVec, shot: TShot) => void;
+  /** A turret fired: from where, which way, what its shot carries, and where it stands */
+  readonly fire: (from: TVec, direction: TVec, shot: TShot, feet: TVec) => void;
   /** A flame vent burst: where, and how far its flames reach */
   readonly vent: (at: TVec, radius: number) => void;
   /** A spike strip or blade trap bit into the zombies in reach */
   readonly bite: (at: TVec) => void;
-  /** A defense took a turn for the worse, and looks it */
+  /** A defense took a blow, or a turn for the worse */
   readonly dented: (at: TVec) => void;
   /** A defense wore out and fell apart */
   readonly worn: (at: TVec, id: TDefenseId) => void;
@@ -75,6 +76,8 @@ export interface TDevice extends TParts {
   cooldown: number;
   /** Seconds a vent burns on, lit */
   lit: number;
+  /** Seconds it still shakes from a blow */
+  shaking: number;
   /** Whether it was set down turned a quarter turn */
   readonly turned: boolean;
 }
@@ -165,8 +168,8 @@ const TRACER = Color.fromHex("#ffc75a");
  * Defenses the player sets down: sentry turrets that shoot what they see, spike strips that shred
  * and slow, flame vents that burst when stepped on, and blade traps that shred all around. Bought
  * at a supply crate, each comes into the player's hands to set down where they like, and can be
- * picked up and moved again. Each works on its own, wearing down with what it deals, until it
- * breaks.
+ * picked up and moved again. Each works on its own, wearing down with what it deals and with the
+ * blows zombies land on it, until it breaks.
  */
 export class Defenses {
   readonly #scene: Scene;
@@ -357,7 +360,45 @@ export class Defenses {
     const parts = this.#parts(id, stage, 1, turned);
 
     show(parts, at, standingDepth(id, at));
-    this.#devices.push({ ...parts, id, at: { x: at.x, y: at.y }, strength, wear, stage, cooldown: 0, lit: 0, turned });
+    this.#devices.push({ ...parts, id, at: { x: at.x, y: at.y }, strength, wear, stage, cooldown: 0, lit: 0, shaking: 0, turned });
+  }
+
+  /**
+   * Lists the defenses set down around a point, such as for a zombie to turn on.
+   *
+   * @param at The point
+   * @param reach How far from it a defense's middle can be
+   * @returns The defenses
+   */
+  near(at: TVec, reach: number): TDevice[] {
+    return this.#devices.filter(device => device.wear > 0 && distance(device.at, at) <= reach);
+  }
+
+  /**
+   * Lands a zombie's blows on a defense: it shakes, and wears down toward breaking.
+   *
+   * @param device The defense
+   * @param blows How hard, in a walker's blows
+   */
+  strike(device: TDevice, blows: number): void {
+    const { wear, toughness } = DEFENSES[device.id];
+
+    device.wear -= wear * blows / toughness;
+    device.shaking = SHAKE.seconds;
+    this.#on.dented(device.at);
+  }
+
+  /**
+   * Lands a zombie's blast on every defense it reaches, harder the nearer it stands.
+   *
+   * @param center Where the blast is
+   * @param radius How far it reaches
+   * @param damage What it does to the player at its middle, in health
+   */
+  blast(center: TVec, radius: number, damage: number): void {
+    for (const device of this.near(center, radius)) {
+      this.strike(device, blastDamage(distance(device.at, center), radius, damage) / SETTINGS.zombie.damage);
+    }
   }
 
   /**
@@ -381,6 +422,12 @@ export class Defenses {
   update(horde: Horde, seconds: number): void {
     this.#devices = this.#devices.filter((device) => {
       device.cooldown = Math.max(0, device.cooldown - seconds);
+
+      if (device.shaking > 0) {
+        device.shaking = Math.max(0, device.shaking - seconds);
+        show(device, { x: device.at.x + shakeSway(device.shaking), y: device.at.y }, standingDepth(device.id, device.at));
+      }
+
       this.#work(device, horde, seconds);
 
       if (device.wear > 0) {
@@ -490,8 +537,11 @@ export class Defenses {
     }
 
     const from = { x: device.at.x, y: device.at.y - GUN.lift };
-    const grid = this.#level.grid("bullet");
-    const sees = (zombie: Zombie): boolean => !traceShot(grid, from, normalize(sub(zombie.bodyCenter, from)), distance(from, zombie.bodyCenter), SIGHT_STEP, () => null).blocked;
+    const sees = (zombie: Zombie): boolean => {
+      const path = new ShotPath(from, device.at, position => this.#level.solidToShots(position));
+
+      return !traceShot(null, from, normalize(sub(zombie.bodyCenter, from)), distance(from, zombie.bodyCenter), SIGHT_STEP, () => null, position => path.reach(position)).blocked;
+    };
     const target = pickTarget(from, horde.bodiesWithin(from, range), sees);
 
     if (!target) {
@@ -524,7 +574,7 @@ export class Defenses {
       chill: null,
       refund: false,
       sentry: true,
-    });
+    }, device.at);
   }
 
   /**
@@ -723,7 +773,7 @@ function visible(parts: TParts, shown: boolean): void {
  * @returns Its depth
  */
 function standingDepth(id: TDefenseId, at: TVec): number {
-  return id === "spikes" || id === "vent" ? -0.3 : depthAt(at.y);
+  return DEFENSES[id].flat ? -0.3 : depthAt(at.y);
 }
 
 /**

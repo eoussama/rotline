@@ -390,6 +390,13 @@ const PICK_HINTS: Readonly<Record<TDevice, string>> = {
 const CANCEL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: "Esc", gamepad: "B", touch: "" };
 
 /**
+ * The class that names the perks on a phone, where they're dots until tapped, and how long they stay
+ * named, in milliseconds.
+ */
+const PERKS_OPEN = "hud__perks--open";
+const PERKS_OPEN_MS = 3000;
+
+/**
  * How long the picker takes to close once a card is taken or the pick cancelled, in milliseconds:
  * the card taken flares and flies off as the rest fall away.
  */
@@ -630,7 +637,9 @@ export class Hud {
   #shownFuse = -1;
   #shownHeat = -1;
   readonly #boss: HTMLElement;
-  readonly #perks: HTMLElement;
+  /** The perks owned, by name, or on a phone as dots a tap names, and the timer that turns them back */
+  readonly #perks: HTMLButtonElement;
+  #perksTimer = 0;
   readonly #buffs: HTMLElement;
   readonly #bossName: HTMLElement;
   readonly #bossFill: HTMLElement;
@@ -723,7 +732,9 @@ export class Hud {
 
     this.#healthFill = element("div", "hud__health-fill");
     health.append(this.#healthFill);
-    this.#perks = element("div", "hud__perks");
+    this.#perks = button("hud__perks", "Perks owned", () => this.#openPerks(!this.#perks.classList.contains(PERKS_OPEN)));
+    // Only a tap opens it, on a phone: anywhere else the perks are always named.
+    this.#perks.tabIndex = -1;
     this.#round = element("div", "hud__round stencil");
     this.#twist = element("div", "hud__twist stencil");
     this.#tally = element("div", "hud__tally legible");
@@ -880,6 +891,20 @@ export class Hud {
       this.#picker,
     );
     container.append(this.root);
+  }
+
+  /**
+   * Names the perks owned for a moment, or turns them back to dots, on a phone.
+   *
+   * @param open Whether they're named
+   */
+  #openPerks(open: boolean): void {
+    window.clearTimeout(this.#perksTimer);
+    this.#perks.classList.toggle(PERKS_OPEN, open);
+
+    if (open) {
+      this.#perksTimer = window.setTimeout(() => this.#openPerks(false), PERKS_OPEN_MS);
+    }
   }
 
   /**

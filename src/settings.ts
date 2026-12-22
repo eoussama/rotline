@@ -61,6 +61,18 @@ export const SETTINGS = {
      */
     smash: { stallSeconds: 0.3, stallShare: 0.4, reach: 2, blowSeconds: 0.8 },
     /**
+     * How zombies get round a small prop that holds them up, such as a barrel or a street light: they
+     * look for a way over cells this wide, this far either way, wide and coarse first, then close and
+     * fine for a tight gap, and with none, look again after so many seconds.
+     */
+    detour: { looks: [{ cell: 8, reach: 160 }, { cell: 4, reach: 80 }], retrySeconds: 2 },
+    /**
+     * How zombies turn on the machines the player set down: one standing within this reach, and
+     * nearer than the player, up to so many zombies at a time, a blow at a time. A charge runs a
+     * machine over for as many blows at once.
+     */
+    batter: { reach: 60, attackers: 3, blowSeconds: 1, chargeBlows: 4 },
+    /**
      * How zombies break down under wounds: a walker hit under about half its health can burst into
      * the skeleton runner, a badly hurt runner into the crawler. One roll each, rare in round 1 and
      * likelier every round, capped well under the odds of simply dying.
@@ -330,9 +342,9 @@ export const SETTINGS = {
     /** How far ahead the camera looks the way the player aims, in world units */
     aimLead: 40,
     /** Zooming with Ctrl and the wheel: how much each pixel scrolled zooms, the limits either way, and roughly how many seconds the camera takes to get there */
-    zoom: { perPixel: 0.0015, least: 0.75, most: 1.6, smoothTime: 0.12 },
-    /** How far in phones and tablets start, so the survivor isn't tiny on a small screen */
-    touchZoom: 1.45,
+    zoom: { perPixel: 0.0015, least: 0.75, most: 2, smoothTime: 0.12 },
+    /** How far in tablets and phones start, so the survivor isn't tiny on a small screen: phones, the smallest, the closest */
+    touchZoom: { tablet: 1.45, phone: 1.9 },
   },
   /** Screen shake, hit-stop, damage numbers and blood */
   feel: {

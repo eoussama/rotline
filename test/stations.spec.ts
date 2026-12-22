@@ -2,6 +2,7 @@ import type { TScore } from "../src/core/scoring";
 
 import { describe, expect, it } from "vitest";
 
+import { defensePrice, DEFENSES } from "../src/content/defenses";
 import { EXPLOSIVES } from "../src/content/explosives";
 import { GUNS, MELEE, upgradePrice } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
@@ -139,6 +140,35 @@ describe("the test room's stations", () => {
       expect(isSolid(room.grid, tile.x, tile.y)).toBe(true);
       expect(besideFloor).toBe(true);
     }
+  });
+});
+
+describe("buying defenses", () => {
+  const turret = { kind: "defense", defense: "turret" } as const;
+  const spikes = { kind: "defense", defense: "spikes" } as const;
+
+  it("puts one in the player's hands, and asks more for the next of its kind alone", () => {
+    const first = useStation(turret, createLoadout(), wallet(RICH, RICH));
+
+    expect(first).toMatchObject({ price: DEFENSES.turret.price, deploy: "turret" });
+    expect(stationOffer(turret, first!.loadout, wallet(RICH, RICH)).price).toBe(defensePrice("turret", 1));
+    expect(stationOffer(spikes, first!.loadout, wallet(RICH, RICH)).price).toBe(DEFENSES.spikes.price);
+
+    const second = useStation(turret, first!.loadout, wallet(RICH, RICH));
+
+    expect(second?.price).toBe(defensePrice("turret", 1));
+    expect(stationOffer(turret, second!.loadout, wallet(RICH, RICH)).price).toBe(defensePrice("turret", 2));
+  });
+
+  it("goes by the dearer price, so what paid for the first may not pay for the next", () => {
+    const { loadout } = useStation(turret, createLoadout(), wallet(RICH, RICH))!;
+
+    expect(stationOffer(turret, loadout, wallet(RICH, DEFENSES.turret.price)).blocked).toBe("points");
+    expect(useStation(turret, loadout, wallet(RICH, DEFENSES.turret.price))).toBeNull();
+  });
+
+  it("starts every run's prices over", () => {
+    expect(stationOffer(turret, createLoadout(), wallet(RICH, RICH)).price).toBe(DEFENSES.turret.price);
   });
 });
 

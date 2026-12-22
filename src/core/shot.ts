@@ -25,7 +25,7 @@ export interface TShotResult<T> {
  * Moves a shot along a straight line in small steps, stopping at the first wall or target, so
  * fast shots cannot skip past thin targets between frames.
  *
- * @param grid The map grid, whose walls stop shots
+ * @param grid The map grid, whose walls stop shots, or `null` to go by `stops` alone
  * @param from Where the shot is
  * @param direction Its unit direction
  * @param distance How far it travels this frame
@@ -35,7 +35,7 @@ export interface TShotResult<T> {
  * @returns Where the shot ended up and what stopped it
  */
 export function traceShot<T>(
-  grid: TGrid,
+  grid: TNullable<TGrid>,
   from: TVec,
   direction: TVec,
   distance: number,
@@ -50,7 +50,7 @@ export function traceShot<T>(
   for (let count = 1; count <= steps; count++) {
     position = { x: from.x + direction.x * step * count, y: from.y + direction.y * step * count };
 
-    if (hitsWall(grid, position) || stops(position)) {
+    if ((isDefined(grid) && hitsWall(grid, position)) || stops(position)) {
       return { position, blocked: true };
     }
 
@@ -62,6 +62,77 @@ export function traceShot<T>(
   }
 
   return { position, blocked: false };
+}
+
+/**
+ * How far apart the ground under a shot is checked, up to where it's drawn: less than anything big
+ * is deep.
+ */
+const COLUMN_STEP = 8;
+
+/**
+ * What a shot flies into, from the ground up. A gun is drawn held up over its shooter's feet, so
+ * right up against a car or a wall its muzzle is drawn over it. A shot fired from there flies out
+ * over it, stopped only where the ground under the shot is solid, until it's clear of it; from then
+ * on, like any other shot, it's stopped where it's drawn.
+ */
+export class ShotPath {
+  readonly #solid: (position: TVec) => boolean;
+  /** How far the ground under the shot is below where it's drawn, while it flies out over something */
+  #lift: number;
+
+  /**
+   * Starts a shot's path.
+   *
+   * @param from Where it's fired from, as drawn
+   * @param feet Where whoever fires it stands
+   * @param solid Whether something stops shots at a point
+   */
+  constructor(from: TVec, feet: TVec, solid: (position: TVec) => boolean) {
+    this.#solid = solid;
+    this.#lift = solid(from) ? Math.max(0, feet.y - from.y) : 0;
+  }
+
+  /**
+   * Checks whether the shot would be stopped at a point, as high as it flies now.
+   *
+   * @param position The point, as drawn
+   * @returns Whether it would
+   */
+  blockedAt(position: TVec): boolean {
+    return this.#solid({ x: position.x, y: position.y + this.#lift });
+  }
+
+  /**
+   * Takes the shot on to a point.
+   *
+   * @param position The point, as drawn
+   * @returns Whether it's stopped there
+   */
+  reach(position: TVec): boolean {
+    if (this.#lift > 0 && !this.#over(position)) {
+      this.#lift = 0;
+    }
+
+    return this.blockedAt(position);
+  }
+
+  /**
+   * Checks whether the shot is still over something: anything solid between where it's drawn and
+   * the ground under it.
+   *
+   * @param position Where it's drawn
+   * @returns Whether it is
+   */
+  #over(position: TVec): boolean {
+    for (let down = 0; down < this.#lift; down += COLUMN_STEP) {
+      if (this.#solid({ x: position.x, y: position.y + down })) {
+        return true;
+      }
+    }
+
+    return false;
+  }
 }
 
 /**

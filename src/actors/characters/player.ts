@@ -8,7 +8,7 @@ import type { TPush } from "../../core/knockback";
 import type { TBox, TVec } from "../../core/vec";
 
 import { perkEffect } from "../../content/perks";
-import { resolveCircle } from "../../core/collision";
+import { slideCircle } from "../../core/collision";
 import { dashLeft, dashReadiness, READY, startDash, stepDash, untouchable } from "../../core/dash";
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, heal, isDead, isFatal, spare, tick } from "../../core/health";
@@ -282,7 +282,7 @@ export class Player extends Character {
     const going = dashing ? scale(this.#dash.direction, SETTINGS.dash.speed) : move;
     const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * this.burden * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
     const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
-    const resolved = resolveCircle(grid, next, SETTINGS.player.radius, blockers);
+    const resolved = slideCircle(grid, this.pos, next, SETTINGS.player.radius, blockers);
 
     this.#dash = stepDash(this.#dash, seconds, SETTINGS.dash, this.#dashes);
     this.#reel = Math.max(0, this.#reel - seconds);

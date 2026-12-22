@@ -78,6 +78,31 @@ export function resolveCircle(grid: TGrid, position: TVec, radius: number, boxes
 }
 
 /**
+ * Moves a circle from one spot to another against walls and boxes, sliding along what it meets. It
+ * goes in steps shorter than its radius, so however far it's thrown in one frame, such as by a
+ * charge, it never ends up inside a wall or comes out on its far side.
+ *
+ * @param grid The grid
+ * @param from Where its center starts
+ * @param to Where its center would end with nothing in the way
+ * @param radius The circle's radius, smaller than half a tile
+ * @param boxes Other boxes that block, in world units
+ * @returns Where its center ends
+ */
+export function slideCircle(grid: TGrid, from: TVec, to: TVec, radius: number, boxes: readonly TBox[] = []): TVec {
+  const way = sub(to, from);
+  const steps = Math.max(1, Math.ceil(length(way) / (radius / 2)));
+  const step = scale(way, 1 / steps);
+  let at = from;
+
+  for (let index = 0; index < steps; index++) {
+    at = resolveCircle(grid, add(at, step), radius, boxes);
+  }
+
+  return at;
+}
+
+/**
  * Keeps a position at least a minimum distance from a point, pushing it straight away when
  * closer, such as a zombie stopping at the edge of the player's body instead of walking into it.
  *

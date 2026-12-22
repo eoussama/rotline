@@ -3,10 +3,11 @@ import type { TTiledMap, TTiledObject } from "../src/core/tiled";
 import { describe, expect, it } from "vitest";
 
 import { isSolid } from "../src/core/grid";
-import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, standingBases, windowAt, windowOffer } from "../src/core/level";
+import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, spawnsByReach, standingBases, windowAt, windowOffer } from "../src/core/level";
 import { footprintTiles } from "../src/core/props";
 import { createScore } from "../src/core/scoring";
 import { parseTiledMap, TILED } from "../src/core/tiled";
+import { Level } from "../src/systems/level";
 
 
 
@@ -85,6 +86,19 @@ const ROOMS = [
   "############",
 ];
 
+/**
+ * Stands props on a sketch's map.
+ *
+ * @param objects The props, as Tiled objects
+ * @param rows The sketch
+ * @returns The map JSON
+ */
+function withProps(objects: readonly TTiledObject[], rows: readonly string[] = ROOMS): TTiledMap {
+  const map = sketch(rows);
+
+  return { ...map, layers: [...map.layers, { name: TILED.props, type: "objectgroup", objects }] };
+}
+
 describe("parseTiledMap", () => {
   const level = parseTiledMap(sketch(ROOMS), 32);
 
@@ -125,11 +139,6 @@ describe("props", () => {
       { id: 2, properties: [{ name: "solid", value: true }, { name: "low", value: true }, { name: "footx", value: 0 }, { name: "footy", value: 0 }, { name: "footw", value: 1 }, { name: "footh", value: 1 }] },
     ],
   }];
-  const withProps = (objects: TTiledObject[]): TTiledMap => {
-    const map = sketch(ROOMS);
-
-    return { ...map, layers: [...map.layers, { name: TILED.props, type: "objectgroup", objects }] };
-  };
 
   it("makes solid props walls where their base stands", () => {
     // A barrel two tiles wide, standing on the bottom edge of row 3, its base in row 2.
@@ -175,6 +184,16 @@ describe("props", () => {
     expect(level.covers).toEqual([]);
   });
 
+  it("stops bullets at a pole's foot, but not at the rest of it overhead", () => {
+    // A pole four tiles tall in column 7, its base a quarter tile across at the bottom of row 6.
+    const pole = [{ firstgid: 100, tiles: [{ id: 0, properties: [{ name: "solid", value: true }, { name: "footx", value: 0.375 }, { name: "footy", value: 0.95 }, { name: "footw", value: 0.25 }, { name: "footh", value: 0.05 }] }] }];
+    const level = new Level(parseTiledMap(withProps([{ id: 97, gid: 100, x: 7 * TILED_TILE, y: 7 * TILED_TILE, width: TILED_TILE, height: 4 * TILED_TILE }]), 32, pole));
+    const stops = (up: number): boolean => level.stopsShots({ x: 7.5 * 32, y: 7 * 32 - up });
+
+    expect([2, 10, 20, 28].map(stops)).toEqual([true, true, true, true]);
+    expect([36, 60, 90, 120].map(stops)).toEqual([false, false, false, false]);
+  });
+
   it("hides the ground a tall prop's image is drawn over, above its base, from shots", () => {
     // The barrel two tiles wide and tall, its base the lower half: its image's upper half hides row 1.
     const level = parseTiledMap(withProps([{ id: 96, gid: 100, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: 2 * TILED_TILE, height: 2 * TILED_TILE }]), 32, tilesets);
@@ -191,6 +210,81 @@ describe("props", () => {
     const level = parseTiledMap(withProps([{ id: 91, gid: 101, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: TILED_TILE, height: TILED_TILE }]), 32, tilesets);
 
     expect(isSolid(level.grid, 7, 2)).toBe(false);
+  });
+});
+
+describe("groundNear", () => {
+  // Two props as wide as their image: a car whose base fills all of its lower tile and the bottom
+  // 0.4 of the one above, and a bench whose base is a thin strip across the middle of its tile.
+  const base = (id: number, footy: number, footh: number) => ({ id, properties: [{ name: "solid", value: true }, { name: "footx", value: 0 }, { name: "footy", value: footy }, { name: "footw", value: 1 }, { name: "footh", value: footh }] });
+  const tilesets = [{ firstgid: 100, tiles: [base(0, 0.3, 0.7), base(1, 0.33, 0.34)] }];
+  const standing = (gid: number, tilesHigh: number, bottom: number, tilesWide = 2, rows = ROOMS): Level => new Level(parseTiledMap(
+    withProps([{ id: 90, gid, x: 2 * TILED_TILE, y: bottom * TILED_TILE, width: tilesWide * TILED_TILE, height: tilesHigh * TILED_TILE }], rows),
+    32,
+    tilesets,
+  ));
+
+  it("is the point itself where zombies can walk", () => {
+    const at = { x: 40, y: 40 };
+
+    expect(standing(100, 2, 4).groundNear(at)).toBe(at);
+  });
+
+  it("is the open ground beside a car the player stands right against", () => {
+    const level = standing(100, 2, 4);
+    // Inside the tile the car's base partly covers, clear of the base.
+    const at = { x: 80, y: 2 * 32 + 8 };
+
+    expect(isSolid(level.grid("player"), 2, 2)).toBe(false);
+    expect(isSolid(level.grid("path"), 2, 2)).toBe(true);
+
+    const ground = level.groundNear(at);
+
+    expect(ground.x).toBe(80);
+    expect(ground.y).toBeCloseTo(2 * 32, 1);
+    expect(isSolid(level.grid("path"), 2, Math.floor(ground.y / 32))).toBe(false);
+  });
+
+  it("stays on the player's side of a thin prop", () => {
+    const level = standing(101, 1, 3);
+
+    expect(level.groundNear({ x: 96, y: 2 * 32 + 6 }).y).toBeLessThan(2 * 32);
+    expect(level.groundNear({ x: 96, y: 3 * 32 - 6 }).y).toBeGreaterThanOrEqual(3 * 32);
+  });
+
+  it("goes along a thin prop rather than through it, with a wall behind the player", () => {
+    const level = standing(101, 1, 4.3, 4, ["#########", "#P..s...#", "#########", "#.......#", "#.......#", "#########"]);
+
+    // The far side is the nearest ground, but the bench is in the way.
+    expect(level.groundNear({ x: 128, y: 106 })).toEqual({ x: 192, y: 106 });
+  });
+});
+
+describe("solidToShots", () => {
+  // A car whose base covers its lower tile and the bottom 0.4 of the one above, and the same low.
+  const base = (id: number, low: boolean) => ({ id, properties: [{ name: "solid", value: true }, { name: "low", value: low }, { name: "footx", value: 0 }, { name: "footy", value: 0.3 }, { name: "footw", value: 1 }, { name: "footh", value: 0.7 }] });
+  const level = (gid: number): Level => new Level(parseTiledMap(
+    withProps([{ id: 90, gid, x: 2 * TILED_TILE, y: 4 * TILED_TILE, width: 2 * TILED_TILE, height: 2 * TILED_TILE }]),
+    32,
+    [{ firstgid: 100, tiles: [base(0, false), base(1, true)] }],
+  ));
+  const top = 2 * 32 + 0.3 * 64;
+
+  it("stops shots right at a car's edge, not at the tile it partly covers", () => {
+    const car = level(100);
+
+    expect(isSolid(car.grid("zombie"), 2, 2)).toBe(true);
+    expect(car.solidToShots({ x: 80, y: top - 2 })).toBe(false);
+    expect(car.solidToShots({ x: 80, y: top + 2 })).toBe(true);
+    expect(car.solidToShots({ x: 80, y: 3 * 32 + 10 })).toBe(true);
+  });
+
+  it("lets shots over a low prop, and stops them at walls", () => {
+    const low = level(101);
+
+    expect(low.solidToShots({ x: 80, y: top + 2 })).toBe(false);
+    expect(low.solidToShots({ x: 80, y: 3 * 32 + 10 })).toBe(false);
+    expect(low.solidToShots({ x: 10, y: 10 })).toBe(true);
   });
 });
 
@@ -243,6 +337,15 @@ describe("activeSpawns", () => {
 
   it("keeps spawns behind closed doors quiet, but not those outside windows", () => {
     expect(active(createLevelState(level))).toEqual([{ x: 7, y: 5 }]);
+  });
+
+  it("still counts a room as behind its window once zombies broke in from it", () => {
+    const [window] = level.windows;
+    const whole = createLevelState(level);
+    const torn = changeBoards(whole, window!, -4);
+
+    expect(spawnsByReach(level, whole, level.playerSpawn)).toEqual({ open: [], behind: [{ x: 7, y: 5 }] });
+    expect(spawnsByReach(level, torn, level.playerSpawn)).toEqual({ open: [], behind: [{ x: 7, y: 5 }] });
   });
 
   it("wakes spawns once their door opens", () => {
