@@ -83,10 +83,15 @@ class Stick {
    * @param pointer The touch's pointer id
    */
   end(pointer: number): void {
-    if (pointer !== this.#pointer) {
-      return;
+    if (pointer === this.#pointer) {
+      this.release();
     }
+  }
 
+  /**
+   * Lets go of the stick, whatever touch is driving it, until another lands.
+   */
+  release(): void {
     this.#pointer = null;
     this.value = ZERO;
     this.#base.classList.remove("stick--held");
@@ -152,6 +157,12 @@ export class TouchSticks {
         this.#aim.end(event.pointerId);
       });
     }
+
+    // Turning the device moves the page under a thumb still down, so where it landed means nothing now.
+    window.matchMedia("(orientation: portrait)").addEventListener("change", () => {
+      this.#move.release();
+      this.#aim.release();
+    });
   }
 
   /**

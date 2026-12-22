@@ -2,7 +2,7 @@
  * Tuning values for the game, in world units (pixels at 1× zoom) and seconds.
  */
 export const SETTINGS = {
-  /** The area of the world every screen shows at least, in world units; larger screens zoom in */
+  /** The area of the world every screen shows at least, in world units, turned on its side on an upright one; larger screens zoom in */
   resolution: { width: 960, height: 540 },
   tileSize: 32,
   player: {
@@ -322,15 +322,15 @@ export const SETTINGS = {
     aberration: { most: 0.012, fade: 2.4 },
     /**
      * Shockwaves rippling out over the screen from blasts: seconds one takes to spread and fade,
-     * how far it spreads, as a share of the screen's height, how wide its ring is, and how far it
-     * bends what's under it at most, as a share of the screen
+     * and as shares of the screen's short side, how far it spreads, how wide its ring is, and how
+     * far it bends what's under it at most
      */
     wave: { seconds: 0.6, reach: 0.55, width: 0.06, bend: 0.035 },
-    /** The black bars over the top and bottom for cinematic moments: how tall each is at full, as a share of the screen, and how fast they slide, in full slides a second */
+    /** The black bars over the top and bottom for cinematic moments: how tall each is at full, as a share of the screen's short side, and how fast they slide, in full slides a second */
     bars: { size: 0.085, speed: 3.5 },
     /**
-     * The player's light when the town goes dark, as shares of the screen's height from the
-     * player: where it starts to fall off, where the dark is deepest, and where zombies start to
+     * The player's light when the town goes dark, as shares of the screen's short side from
+     * the player: where it starts to fall off, where the dark is deepest, and where zombies start to
      * fade from sight, gone by the deepest dark.
      */
     light: { lit: 0.17, dark: 0.42, sight: 0.26 },
@@ -341,6 +341,8 @@ export const SETTINGS = {
     smoothTime: 0.16,
     /** How far ahead the camera looks the way the player aims, in world units */
     aimLead: 40,
+    /** How far over the middle the survivor stands on an upright screen, as a share of its height, clear of the thumbs and buttons along the bottom */
+    uprightLift: 0.07,
     /** Zooming with Ctrl and the wheel: how much each pixel scrolled zooms, the limits either way, and roughly how many seconds the camera takes to get there */
     zoom: { perPixel: 0.0015, least: 0.75, most: 2, smoothTime: 0.12 },
     /** How far in tablets and phones start, so the survivor isn't tiny on a small screen: phones, the smallest, the closest */

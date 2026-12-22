@@ -25,15 +25,62 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
  * @param onPress Called when pressed
  * @returns The button
  */
-export function button(className: string, label: string, onPress: () => void): HTMLButtonElement {
+export function button(className: string, label: string, onPress: (click: MouseEvent) => void): HTMLButtonElement {
   const created = element("button", className);
 
   created.type = "button";
   created.setAttribute("aria-label", label);
-  created.addEventListener("click", () => {
+  created.addEventListener("click", (event) => {
     created.blur();
-    onPress();
+    onPress(event);
   });
+
+  return created;
+}
+
+/**
+ * Creates a button for use while playing, which acts as it's pressed rather than once let go: a
+ * browser sends no click for a finger while another is down, such as a thumb on a stick. While
+ * it's down it carries `data-held`.
+ *
+ * @param className The class name
+ * @param label The accessible name
+ * @param onPress Called as it's pressed
+ * @returns The button
+ */
+export function playButton(className: string, label: string, onPress: () => void): HTMLButtonElement {
+  const created = button(className, label, (click) => {
+    // A pointer has pressed it by now. A click of its own comes from the likes of a screen reader.
+    if (click.detail === 0) {
+      onPress();
+    }
+  });
+
+  // With another mouse button already down, the left one comes and goes as a move.
+  for (const change of ["pointerdown", "pointermove"] as const) {
+    created.addEventListener(change, (event) => {
+      if (event.button !== 0) {
+        return;
+      }
+
+      const down = (event.buttons & 1) !== 0;
+
+      created.toggleAttribute("data-held", down);
+
+      if (down) {
+        onPress();
+      }
+    });
+  }
+
+  for (const release of ["pointerup", "pointercancel", "pointerleave"] as const) {
+    created.addEventListener(release, () => created.toggleAttribute("data-held", false));
+  }
+
+  // It never takes focus, or the next Space (fire) could press it again.
+  created.addEventListener("mousedown", event => event.preventDefault());
+  // A touch goes no further: no click on what the press opened under the finger, nor a long press's menu.
+  created.addEventListener("touchstart", event => event.preventDefault(), { passive: false });
 
   return created;
 }

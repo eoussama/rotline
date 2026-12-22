@@ -1,5 +1,5 @@
 import type { TGunId, TUpgradeId } from "../src/content/weapons";
-import type { TOwnedGun } from "../src/core/loadout";
+import type { TLoadout, TOwnedGun } from "../src/core/loadout";
 
 import { isDefined } from "@eoussama/core";
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ import { modsFor } from "../src/content/mods";
 import { TIER_POWER, tierPower } from "../src/content/tiers";
 import { GUNS, upgradePrice, UPGRADES } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
-import { activeGun, canEvolve, collectAmmo, createLoadout, evolveActiveGun, gunName, gunStats, hitDamage, isMaxed, levelOf, modActiveGun, modsEarned, newGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, refundRound, rollBench, rollUpgrades, spendExplosive, statGain, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
+import { activeGun, canEvolve, collectAmmo, createLoadout, evolveActiveGun, gunName, gunStats, hitDamage, isMaxed, levelOf, modActiveGun, modsEarned, newGun, otherGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, refundRound, rollBench, rollUpgrades, spendExplosive, statGain, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { seededRandom } from "../src/core/random";
 
 
@@ -76,6 +76,18 @@ describe("loadout", () => {
     const refilled = activeGun(refillGun(spent, "pistol")).ammo;
 
     expect(refilled).toMatchObject({ magazine: 12, reserve: GUNS.pistol.maxReserve });
+  });
+
+  it("tells which gun a swap brings to hand, also with three carried", () => {
+    const pistol = createLoadout();
+
+    expect(otherGun(pistol)).toBeNull();
+
+    for (const active of [0, 1, 2]) {
+      const loadout: TLoadout = { ...pistol, guns: [...pistol.guns, newGun("smg"), newGun("shotgun")], active };
+
+      expect(otherGun(loadout)?.id).toBe(activeGun(swapGun(loadout)).id);
+    }
   });
 
   it("cancels the reload of a gun put away", () => {

@@ -39,7 +39,8 @@
   width: min(440px, 100%);
   max-height: 100%;
   padding: 6px 14px 10px;
-  overflow-y: auto;
+  /* Only ever scrolls down. */
+  overflow: hidden auto;
 }
 
 /* The title screen's logo stands on its own, wider than the buttons, with no plate behind it.
@@ -56,10 +57,12 @@
   margin: 0 auto;
 }
 
-/* Settings opened from the title are a long list under the logo: they scroll where they must. */
-.menu[data-front][data-screen="settings"] .menu__panel {
+/* Settings opened from the title and the records are long lists under the logo: they scroll where they
+   must. */
+.menu[data-front][data-screen="settings"] .menu__panel,
+.menu[data-screen="records"] .menu__panel {
   padding-top: 16px;
-  overflow-y: auto;
+  overflow: hidden auto;
 }
 
 .menu__title {
@@ -210,11 +213,13 @@
   text-align: left;
 }
 
+/* A figure too long for the name's line goes under it. */
 .menu__details .menu__pair {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 0 10px;
   padding: 2px 0;
 }
 
@@ -223,6 +228,7 @@
 }
 
 .menu__details .menu__summary-value {
+  margin-left: auto;
   font-size: 15px;
   text-align: right;
   -webkit-text-stroke-width: 2px;
@@ -236,8 +242,6 @@
    room, under a smaller logo. */
 .menu[data-screen="records"] .menu__panel {
   width: min(820px, 100%);
-  padding-top: 16px;
-  overflow-y: auto;
 }
 
 .menu[data-screen="records"] .menu__title {
@@ -368,8 +372,10 @@
   font-size: 11px;
 }
 
+/* One column no wider than the panel, however long a line's text. */
 .menu__list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -411,10 +417,12 @@
 
 .menu__label {
   flex: 1;
+  grid-area: label;
   white-space: nowrap;
 }
 
 .menu__value {
+  grid-area: value;
   min-width: 3.5em;
   font-family: var(--display);
   font-size: 15px;
@@ -445,12 +453,7 @@
   display: none;
 }
 
-.menu__item--choice .menu__label {
-  grid-area: label;
-}
-
 .menu__item--choice .menu__value {
-  grid-area: value;
   min-width: 9em;
 }
 
@@ -586,7 +589,20 @@
   opacity: 0.6;
 }
 
-/* Short screens, such as a phone on its side: tighter screens, with settings in two columns. */
+/* Short screens held either way: less room between things. The version stays on the title screen,
+   where there's room. */
+@media (max-height: 500px), (orientation: portrait) and (max-height: 760px) {
+  .menu__tagline,
+  .menu__summary {
+    margin-bottom: 8px;
+  }
+
+  .menu:not([data-front]) .menu__version {
+    display: none;
+  }
+}
+
+/* Short screens, such as a phone on its side: smaller still. */
 @media (max-height: 500px) {
   .menu__panel {
     border-width: 10px;
@@ -611,12 +627,7 @@
   }
 
   .menu__tagline {
-    margin-bottom: 8px;
     font-size: 13px;
-  }
-
-  .menu__summary {
-    margin-bottom: 8px;
   }
 
   .menu__summary .menu__pair {
@@ -630,12 +641,10 @@
   .menu__item {
     min-height: 40px;
   }
+}
 
-  /* The version stays on the title screen, where there's room. */
-  .menu:not([data-front]) .menu__version {
-    display: none;
-  }
-
+/* A phone on its side: settings in two columns. */
+@media (max-height: 500px) and (orientation: landscape) {
   .menu[data-screen="settings"] .menu__panel {
     width: min(760px, 100%);
   }
@@ -647,6 +656,104 @@
 
   .menu[data-screen="settings"] .menu__item--button {
     grid-column: 1 / -1;
+  }
+}
+
+/* Upright screens, such as a phone held that way: the logo runs as wide as the buttons, or smaller over
+   the long lists, and how a run went keeps to two rows. */
+@media (orientation: portrait) {
+  .menu[data-front] .menu__title {
+    font-size: clamp(28px, 20vw - 7px, 96px);
+  }
+
+  .menu[data-front][data-screen="settings"] .menu__title,
+  .menu[data-screen="records"] .menu__title {
+    font-size: clamp(28px, 11vw, 64px);
+  }
+
+  .menu[data-screen="settings"] .menu__version,
+  .menu[data-screen="records"] .menu__version {
+    display: none;
+  }
+
+  .menu__panel {
+    padding-inline: 6px;
+  }
+
+  /* With no plate behind them, the logo and buttons have the panel's whole width. */
+  .menu[data-front] .menu__panel {
+    padding-inline: 0;
+    border-inline-width: 0;
+  }
+
+  .menu__title {
+    font-size: min(34px, 10vw);
+  }
+
+  .menu[data-screen="over"] .menu__title {
+    font-size: min(42px, 12vw);
+  }
+
+  .menu__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A value takes only the room it needs, leaving the rest to its name. */
+  .menu__value,
+  .menu__item--choice .menu__value {
+    min-width: 0;
+  }
+
+  .menu__summary-value {
+    font-size: clamp(18px, 6vw, 24px);
+  }
+
+  .menu__summary-name {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+}
+
+/* As narrow as a phone, a level's slider goes under its name, for room to slide. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .menu__item--level {
+    display: grid;
+    grid-template: "label value" auto "slider slider" auto / minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding-block: 2px 4px;
+  }
+
+  .menu__slider {
+    grid-area: slider;
+  }
+}
+
+/* Upright but not tall: less room between things, so a run's end needs little scrolling, if any. */
+@media (orientation: portrait) and (max-height: 760px) {
+  .menu {
+    padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
+  }
+
+  .menu[data-screen="over"] .menu__title {
+    margin-bottom: 0;
+    font-size: min(34px, 12vw);
+  }
+
+  .menu[data-front][data-screen="settings"] .menu__tape {
+    margin-bottom: 20px;
+  }
+
+  .menu__details {
+    margin-bottom: 8px;
+  }
+
+  .menu__summary .menu__pair {
+    padding-block: 5px 4px;
+  }
+
+  .menu__seed-line {
+    margin-top: 6px;
   }
 }
 

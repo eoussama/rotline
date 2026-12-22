@@ -13,7 +13,7 @@ import { explosiveIcon } from "../art/explosives";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
 import { IconUrls } from "../resources";
-import { button, element, replay, setText } from "./dom";
+import { button, element, playButton, replay, setText } from "./dom";
 
 
 import "./theme.css";
@@ -212,10 +212,12 @@ export interface TBossBar {
  * @returns The slot and its count
  */
 function explosiveSlot(kind: TExplosive): { readonly slot: HTMLElement; readonly count: HTMLElement; readonly key: HTMLElement } {
-  const slot = withExplosiveIcon(element("span", `hud__slot hud__explosive frame`), kind);
+  const slot = element("span", "hud__slot hud__explosive frame");
   const count = element("span", "hud__explosive-count");
   const key = element("span", "hud__slot-key");
 
+  // The grenade or bomb as the game draws it.
+  slot.style.setProperty("--icon", `url("${explosiveIcon(kind)}")`);
   slot.append(count, key);
 
   return { slot, count, key };
@@ -237,16 +239,21 @@ function weaponSlot(): { readonly slot: HTMLElement; readonly picture: HTMLImage
 }
 
 /**
- * Shows an explosive's own look as an element's icon: the grenade or bomb as the game draws it.
+ * Builds a touch button for something carried: a picture of it and, for explosives, how many are left.
  *
- * @param target The element, whose styles draw its `--icon`
- * @param kind The explosive
- * @returns The element
+ * @param name Its class's modifier
+ * @param label What it does, for screen readers
+ * @param use Called when it's pressed
+ * @returns The button, its picture and its count
  */
-function withExplosiveIcon<T extends HTMLElement>(target: T, kind: TExplosive): T {
-  target.style.setProperty("--icon", `url("${explosiveIcon(kind)}")`);
+function carriedButton(name: string, label: string, use: () => void): { readonly root: HTMLButtonElement; readonly picture: HTMLImageElement; readonly count: HTMLElement } {
+  const root = playButton(`hud__touch hud__touch--${name}`, label, use);
+  const picture = icon("hud__icon hud__touch-picture");
+  const count = element("span", "hud__explosive-count");
 
-  return target;
+  root.append(picture, count);
+
+  return { root, picture, count };
 }
 
 /**
@@ -390,8 +397,8 @@ const PICK_HINTS: Readonly<Record<TDevice, string>> = {
 const CANCEL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: "Esc", gamepad: "B", touch: "" };
 
 /**
- * The class that names the perks on a phone, where they're dots until tapped, and how long they stay
- * named, in milliseconds.
+ * The class that names the perks where there's only room for dots, such as a phone, once tapped, and how
+ * long they stay named, in milliseconds.
  */
 const PERKS_OPEN = "hud__perks--open";
 const PERKS_OPEN_MS = 3000;
@@ -614,7 +621,8 @@ export class Hud {
   readonly #round: HTMLElement;
   readonly #twist: HTMLElement;
   readonly #portrait: HTMLImageElement;
-  readonly #tally: HTMLElement;
+  readonly #kills: HTMLElement;
+  readonly #alive: HTMLElement;
   readonly #cooldowns: HTMLElement;
   readonly #score: HTMLElement;
   readonly #multiplier: HTMLElement;
@@ -637,7 +645,7 @@ export class Hud {
   #shownFuse = -1;
   #shownHeat = -1;
   readonly #boss: HTMLElement;
-  /** The perks owned, by name, or on a phone as dots a tap names, and the timer that turns them back */
+  /** The perks owned, by name, or where there's no room as dots a tap names, and the timer that turns them back */
   readonly #perks: HTMLButtonElement;
   #perksTimer = 0;
   readonly #buffs: HTMLElement;
@@ -648,6 +656,8 @@ export class Hud {
   readonly #melee: ReturnType<typeof weaponSlot>;
   /** Each explosive's slot, the count on it and its key */
   readonly #explosives: Readonly<Record<TExplosive, ReturnType<typeof explosiveSlot>>>;
+  /** The touch buttons for what's carried, which stand in for the slots: each shows what it uses, and goes when there's none */
+  readonly #carried: Readonly<Record<TSlot, ReturnType<typeof carriedButton>>>;
   /** How many of each explosive the slots showed, to pop one as it fills */
   #shownExplosives: TNullable<Readonly<Record<TExplosive, number>>> = null;
   /** Each round in the magazine, or a bar for a big one */
@@ -707,7 +717,6 @@ export class Hud {
   /** What the prompt shown costs, which floats up off it when it's bought */
   #promptPrice = 0;
   #pickerKey = "";
-  #promptHeld = false;
 
   /**
    * Builds the HUD inside a container.
@@ -732,12 +741,13 @@ export class Hud {
 
     this.#healthFill = element("div", "hud__health-fill");
     health.append(this.#healthFill);
-    this.#perks = button("hud__perks", "Perks owned", () => this.#openPerks(!this.#perks.classList.contains(PERKS_OPEN)));
-    // Only a tap opens it, on a phone: anywhere else the perks are always named.
+    this.#perks = playButton("hud__perks", "Perks owned", () => this.#openPerks(!this.#perks.classList.contains(PERKS_OPEN)));
+    // Only a tap or a click opens it, where the perks are dots: anywhere else they're always named.
     this.#perks.tabIndex = -1;
     this.#round = element("div", "hud__round stencil");
     this.#twist = element("div", "hud__twist stencil");
-    this.#tally = element("div", "hud__tally legible");
+    this.#kills = element("span", "hud__count");
+    this.#alive = element("span", "hud__count");
     this.#cooldowns = element("div", "hud__cooldowns");
 
     // Under the health, the cooldowns; then the round, with its modifier beside it.
@@ -804,17 +814,18 @@ export class Hud {
     plate.append(art, ammo, this.#rounds, name, this.#reloadRow);
     weapon.append(slots, plate);
 
-    this.#prompt = button("hud__prompt plate--steel", "Use", () => onAction("interact"));
-    // Some prompts are used by holding, such as rebuilding a window.
-    this.#prompt.addEventListener("pointerdown", () => {
-      this.#promptHeld = true;
-    });
+    this.#carried = {
+      grenade: carriedButton("grenade", "Throw a grenade", () => onAction("grenade")),
+      mine: carriedButton("plant", "Plant a sensor bomb", () => onAction("plant")),
+      other: carriedButton("swap", "Swap guns", () => onAction("swap")),
+      melee: carriedButton("melee", "Swing melee weapon", () => onAction("melee")),
+    };
 
-    for (const release of ["pointerup", "pointercancel", "pointerleave"] as const) {
-      this.#prompt.addEventListener(release, () => {
-        this.#promptHeld = false;
-      });
+    for (const kind of EXPLOSIVE_SLOTS) {
+      this.#carried[kind].picture.src = explosiveIcon(kind);
     }
+
+    this.#prompt = playButton("hud__prompt plate--steel", "Use", () => onAction("interact"));
 
     this.#banner = element("div", "hud__banner");
     this.#bannerTitle = element("div", "hud__banner-title stencil");
@@ -825,7 +836,7 @@ export class Hud {
     this.#bannerTwist.append(this.#bannerTwistName, this.#bannerTwistText);
     this.#banner.append(this.#bannerTitle, this.#bannerSubtitle, this.#bannerTwist);
     // Starting the next round early is offered with the other prompts, over the station's.
-    this.#early = button("hud__prompt plate--steel", "Start the next round now", () => onAction("nextRound"));
+    this.#early = playButton("hud__prompt plate--steel", "Start the next round now", () => onAction("nextRound"));
 
     const prompts = element("div", "hud__prompts");
 
@@ -843,7 +854,10 @@ export class Hud {
     // Top right, by the pause button: the frame rate when shown, and under it kills and zombies up.
     const corner = element("div", "hud__corner");
 
-    corner.append(this.#stats, this.#tally);
+    const tally = element("div", "hud__tally legible");
+
+    tally.append(this.#kills, this.#alive);
+    corner.append(this.#stats, tally);
 
     this.#picker = element("div", "overlay picker");
     this.#picker.hidden = true;
@@ -873,17 +887,15 @@ export class Hud {
 
     this.root.append(
       this.sticks,
-      left,
       center,
       corner,
-      button("hud__pause plate--steel", "Pause", () => onAction("pause")),
+      // Over the score and the tally: on an upright screen the perks' names open out across them.
+      left,
+      playButton("hud__pause plate--steel", "Pause", () => onAction("pause")),
       weapon,
-      button("hud__touch hud__touch--reload", "Reload", () => onAction("reload")),
-      button("hud__touch hud__touch--swap", "Swap guns", () => onAction("swap")),
-      button("hud__touch hud__touch--melee", "Swing melee weapon", () => onAction("melee")),
-      button("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
-      withExplosiveIcon(button("hud__touch hud__touch--grenade", "Throw a grenade", () => onAction("grenade")), "grenade"),
-      withExplosiveIcon(button("hud__touch hud__touch--plant", "Plant a sensor bomb", () => onAction("plant")), "mine"),
+      playButton("hud__touch hud__touch--reload", "Reload", () => onAction("reload")),
+      playButton("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
+      ...Object.values(this.#carried).map(({ root }) => root),
       prompts,
       this.#banner,
       this.#call,
@@ -894,7 +906,7 @@ export class Hud {
   }
 
   /**
-   * Names the perks owned for a moment, or turns them back to dots, on a phone.
+   * Names the perks owned for a moment, or turns them back to dots, where that's all there's room for.
    *
    * @param open Whether they're named
    */
@@ -923,7 +935,7 @@ export class Hud {
    * @returns Whether it is held
    */
   get promptHeld(): boolean {
-    return this.#promptHeld && !this.#prompt.hidden;
+    return "held" in this.#prompt.dataset && !this.#prompt.hidden;
   }
 
   /**
@@ -992,7 +1004,8 @@ export class Hud {
 
     this.#showCall(state.call);
     this.#call.classList.toggle("hud__call--under", isDefined(state.banner));
-    setText(this.#tally, `${points(state.kills)} kills · ${points(state.alive)} alive`);
+    setText(this.#kills, `${points(state.kills)} kills`);
+    setText(this.#alive, `${points(state.alive)} alive`);
     this.#showCooldowns(state.cooldowns);
     this.#stats.hidden = !isDefined(state.fps);
     setText(this.#stats, isDefined(state.fps) ? `${Math.round(state.fps)} FPS` : "");
@@ -1116,18 +1129,25 @@ export class Hud {
     setIcon(this.#gunIcon, weapons.gun);
     setIcon(this.#other.picture, weapons.other);
     setIcon(this.#melee.picture, weapons.melee);
+    setIcon(this.#carried.other.picture, weapons.other);
+    setIcon(this.#carried.melee.picture, weapons.melee);
     this.#other.slot.hidden = !isDefined(weapons.other);
+    this.#carried.other.root.hidden = !isDefined(weapons.other);
 
     for (const kind of EXPLOSIVE_SLOTS) {
       const { slot, count } = this.#explosives[kind];
+      const { root, count: left } = this.#carried[kind];
       const carried = weapons.explosives[kind];
 
       setText(count, String(carried));
+      setText(left, String(carried));
       slot.classList.toggle("hud__explosive--empty", carried === 0);
+      root.hidden = carried === 0;
 
-      // A slot filling up pops.
+      // One filling up pops.
       if (isDefined(this.#shownExplosives) && carried > this.#shownExplosives[kind]) {
         replay(slot, "hud__slot--pop");
+        replay(root, "hud__slot--pop");
       }
     }
 

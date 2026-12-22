@@ -276,6 +276,26 @@ export function updateActiveGun(loadout: TLoadout, update: (gun: TOwnedGun) => T
 }
 
 /**
+ * Finds the slot after the gun in hand, back around to the first.
+ *
+ * @param loadout The loadout
+ * @returns The slot
+ */
+function nextSlot(loadout: TLoadout): number {
+  return (loadout.active + 1) % loadout.guns.length;
+}
+
+/**
+ * Finds the gun swapping would bring to hand.
+ *
+ * @param loadout The loadout
+ * @returns The gun, or `null` with only one carried
+ */
+export function otherGun(loadout: TLoadout): TNullable<TOwnedGun> {
+  return loadout.guns.length < 2 ? null : loadout.guns[nextSlot(loadout)] ?? null;
+}
+
+/**
  * Switches to the other gun, if two are carried. Putting a gun away cancels its reload.
  *
  * @param loadout The loadout
@@ -288,7 +308,7 @@ export function swapGun(loadout: TLoadout): TLoadout {
 
   const holstered = updateActiveGun(loadout, gun => ({ ...gun, ammo: { ...gun.ammo, reloading: 0 } }));
 
-  return { ...holstered, active: (loadout.active + 1) % loadout.guns.length };
+  return { ...holstered, active: nextSlot(loadout) };
 }
 
 /**

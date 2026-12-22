@@ -43,6 +43,8 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 
 In settings, left and right turn the highlighted volume or aim assist down or up.
 
+Phones and tablets play either way up, and turning one mid-run carries on where it was. Held upright, the thumbs have the bottom corners, with the gun between them and three buttons over each. The buttons show the grenades, bombs, other gun and melee weapon you carry, and how many are left; one with nothing to use goes away.
+
 ## How to play
 
 Before a run, pick who to play and how:

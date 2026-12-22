@@ -62,7 +62,7 @@ import { createLevel } from "../core/fragment";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { gunName, levelOf, modActiveGun, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
+import { gunName, levelOf, modActiveGun, otherGun, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
 import { modeOutcome, timeLeft } from "../core/modes";
@@ -79,6 +79,7 @@ import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
 import { useStation } from "../core/stations";
 import { distance, length, normalize, sub, ZERO } from "../core/vec";
+import { shortSide, viewScale } from "../core/view";
 import { DEBUG } from "../debug";
 import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
@@ -126,11 +127,6 @@ const PHONE_SCREEN = "(pointer: coarse) and (max-height: 500px), (pointer: coars
  * The longest frame simulated at once, so a stall (such as a background tab) cannot teleport anything.
  */
 const MAX_FRAME_SECONDS = 0.05;
-
-/**
- * Matches a phone or tablet held upright, when the rotate notice covers the game.
- */
-const PORTRAIT_TOUCH = "(orientation: portrait) and (pointer: coarse)";
 
 /**
  * Says what reaching a new tier brings a gun: every hit lands that much harder.
@@ -531,11 +527,10 @@ export class GameScene extends Scene {
     this.camera.addStrategy(this.#bounds);
     this.#fitCamera();
 
-    // Pause whenever the game can't be seen or played: another tab or window, or a phone turned upright.
+    // Pause whenever the game can't be seen or played: another tab or window.
     const interrupt = (): void => {
       this.#interrupted = true;
     };
-    const portrait = window.matchMedia(PORTRAIT_TOUCH);
 
     window.addEventListener("blur", interrupt);
     document.addEventListener("visibilitychange", () => {
@@ -543,15 +538,6 @@ export class GameScene extends Scene {
         interrupt();
       }
     });
-    portrait.addEventListener("change", () => {
-      if (portrait.matches) {
-        interrupt();
-      }
-    });
-
-    if (portrait.matches) {
-      interrupt();
-    }
 
     this.#setPhase(engine, "title");
   }
@@ -583,7 +569,7 @@ export class GameScene extends Scene {
     // screen resolution: the engine's draw size already divides by the zoom, so using it would make
     // the zoom flip between two values on alternate frames.
     const screen = engine.screen.resolution;
-    const base = Math.min(screen.width / SETTINGS.resolution.width, screen.height / SETTINGS.resolution.height);
+    const base = viewScale(screen, SETTINGS.resolution);
     const { grid, bounds } = this.#level.data;
 
     // Zoomed out no farther than the town fills the screen, so its edge never shows.
@@ -1460,10 +1446,10 @@ export class GameScene extends Scene {
    */
   get #sight(): TNullable<{ readonly from: number; readonly to: number }> {
     const dark = this.#fighting && !this.#endless && (this.#modifier?.dark ?? 0) > 0;
-    const { height } = this.camera.viewport;
+    const reach = shortSide(this.camera.viewport);
     const { sight, dark: deepest } = SETTINGS.post.light;
 
-    return dark ? { from: sight * height, to: deepest * height } : null;
+    return dark ? { from: sight * reach, to: deepest * reach } : null;
   }
 
   /**
@@ -2221,7 +2207,7 @@ export class GameScene extends Scene {
         gunName: gunName(gun),
         level,
         tierColor: tierColor(tier),
-        other: loadout.guns.find((_, index) => index !== loadout.active)?.id ?? null,
+        other: otherGun(loadout)?.id ?? null,
         melee: loadout.melee,
         explosives: loadout.explosives,
       },

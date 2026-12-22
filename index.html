@@ -23,31 +23,11 @@
       canvas {
         touch-action: none;
       }
-
-      #rotate {
-        position: fixed;
-        inset: 0;
-        z-index: 10;
-        display: none;
-        place-items: center;
-        padding: 24px;
-        background: #20140f;
-        color: #f3efe2;
-        font: 600 18px/1.4 system-ui, sans-serif;
-        text-align: center;
-      }
-
-      @media (orientation: portrait) and (pointer: coarse) {
-        #rotate {
-          display: grid;
-        }
-      }
     </style>
   </head>
 
   <body>
     <div id="ui"></div>
-    <div id="rotate">Turn your device sideways to play.</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

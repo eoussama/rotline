@@ -1,6 +1,21 @@
 .hud {
   /* How far up the weapon plate reaches, for the touch buttons stacked over it. */
-  --weapon-top: 196px;
+  --weapon-top: calc(150px + env(safe-area-inset-bottom));
+  /* How big the survivor's portrait is, frame aside. */
+  --face: 56px;
+  /* The room the weapon plate takes at the side, for the prompts beside it on a narrow screen. */
+  --beside: 298px;
+  /* How wide the pause button is, and the room it takes at the side. */
+  --pause: 50px;
+  --clear: calc(max(10px, env(safe-area-inset-right)) + var(--pause) + 8px);
+  /* How far up the weapons stand. */
+  --edge-bottom: max(30px, calc(env(safe-area-inset-bottom) + 20px));
+  /* How wide the health bar and the dashes under it are. */
+  --gauge: clamp(70px, 50vw - 190px - max(10px, env(safe-area-inset-left)), 230px);
+  /* The touch buttons: how big, how far apart, and how far from the screen's edge. */
+  --knob: 58px;
+  --knob-gap: 8px;
+  --knob-edge: 14px;
   position: fixed;
   inset: 0;
   pointer-events: none;
@@ -25,15 +40,16 @@
 
 .hud__portrait {
   grid-row: span 4;
-  width: 56px;
-  height: 56px;
+  width: var(--face);
+  height: var(--face);
   background: radial-gradient(circle at 50% 35%, #5a534b, #1d1a17);
   object-fit: cover;
 }
 
+/* As wide as leaves the score its room in the middle. */
 .hud__health {
   position: relative;
-  width: min(230px, 32vw);
+  width: var(--gauge);
   height: 22px;
   overflow: hidden;
 }
@@ -73,7 +89,7 @@
 .hud__corner {
   position: absolute;
   top: max(6px, env(safe-area-inset-top));
-  right: max(70px, env(safe-area-inset-right));
+  right: var(--clear);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -108,7 +124,7 @@
   position: absolute;
   top: max(6px, env(safe-area-inset-top));
   right: max(10px, env(safe-area-inset-right));
-  width: 50px;
+  width: var(--pause);
   height: 46px;
   pointer-events: auto;
   cursor: var(--cursor-hand);
@@ -237,7 +253,7 @@
   text-transform: uppercase;
 }
 
-/* The round, and beside it kills this run and zombies still up. */
+/* The round, and beside it what modifies it. */
 .hud__standing {
   display: flex;
   gap: 8px;
@@ -259,10 +275,15 @@
 }
 
 .hud__tally {
+  display: flex;
   color: var(--ink-dim);
   font-size: 12px;
   letter-spacing: 0.02em;
   white-space: nowrap;
+}
+
+.hud__count + .hud__count::before {
+  content: "\00a0·\00a0";
 }
 
 /* The dashes, the whole width under the health: one slim meter per dash, side by side, each
@@ -270,8 +291,7 @@
 .hud__cooldowns {
   display: flex;
   gap: 3px;
-  justify-self: start;
-  width: min(230px, 32vw);
+  width: var(--gauge);
   height: 5px;
   margin-top: 1px;
 }
@@ -462,7 +482,7 @@
 .hud__weapon {
   position: absolute;
   right: max(10px, env(safe-area-inset-right));
-  bottom: max(30px, calc(env(safe-area-inset-bottom) + 20px));
+  bottom: var(--edge-bottom);
   display: grid;
   justify-items: end;
   gap: 8px;
@@ -471,6 +491,11 @@
 .hud__slots {
   display: flex;
   gap: 7px;
+}
+
+/* By touch the buttons show what they use themselves. */
+.hud[data-device="touch"] .hud__slots {
+  display: none;
 }
 
 .hud__icon {
@@ -516,10 +541,6 @@
   text-shadow: none;
 }
 
-.hud__slot-key:empty {
-  display: none;
-}
-
 /* Grenades and sensor bombs carried: their icon, and how many on its corner. */
 .hud__explosive {
   background: center / 84% no-repeat var(--icon);
@@ -539,7 +560,7 @@
   text-shadow: var(--shadow);
 }
 
-/* A slot filling up pops. */
+/* A slot or button filling up pops. */
 .hud__slot--pop {
   animation: slot-pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1);
 }
@@ -680,7 +701,7 @@
 
 .hud__bullet {
   flex: 0 1 7px;
-  min-width: 2px;
+  min-width: 1px;
   border-radius: 1px;
   background: var(--gold);
   box-shadow: inset 0 -2px 0 rgb(0 0 0 / 25%);
@@ -793,23 +814,25 @@
   }
 }
 
-/* Touch-only buttons, stacked above the weapon panel. */
+/* Touch-only buttons, in columns from the right edge and rows up from the weapon panel. */
 .hud__touch {
+  --step: calc(var(--knob) + var(--knob-gap));
   display: none;
   position: absolute;
-  right: max(14px, env(safe-area-inset-right));
-  bottom: calc(var(--weapon-top) + env(safe-area-inset-bottom));
-  width: 58px;
-  height: 58px;
+  right: calc(max(var(--knob-edge), env(safe-area-inset-right)) + var(--column, 0) * var(--step));
+  bottom: calc(var(--weapon-top) + var(--row, 0) * var(--step));
+  width: var(--knob);
+  height: var(--knob);
   border: 3px solid rgb(0 0 0 / 60%);
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #6c665e, #2e2a26);
   box-shadow: inset 0 2px 0 rgb(255 255 255 / 20%), 0 3px 8px rgb(0 0 0 / 50%);
+  color: inherit;
   pointer-events: auto;
   cursor: var(--cursor-hand);
 }
 
-.hud[data-device="touch"] .hud__touch {
+.hud[data-device="touch"] .hud__touch:not([hidden]) {
   display: block;
 }
 
@@ -826,35 +849,45 @@
   --icon: url("../../assets/ui/icon-reload.svg");
 }
 
+/* What's carried is shown as it is, filling its button, with how many are left on its corner. */
+.hud__touch-picture {
+  position: absolute;
+  inset: 12%;
+  width: 76%;
+  height: 76%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+/* The other gun, with the swap's arrows on its corner. */
 .hud__touch--swap {
-  --icon: url("../../assets/ui/icon-swap.svg");
-  bottom: calc(var(--weapon-top) + 66px + env(safe-area-inset-bottom));
+  --row: 1;
+}
+
+.hud__touch--swap::before {
+  inset: auto -2px -2px auto;
+  width: 18px;
+  height: 18px;
+  background: url("../../assets/ui/icon-swap.svg") center / contain no-repeat;
 }
 
 .hud__touch--melee {
-  --icon: url("../../assets/ui/icon-melee.svg");
-  right: max(82px, calc(env(safe-area-inset-right) + 68px));
+  --column: 1;
 }
 
-/* The grenade and the bomb are the game's own sprites, which leave room around them. */
 .hud__touch--grenade,
 .hud__touch--plant {
-  --icon-size: 40px;
-}
-
-.hud__touch--grenade {
-  right: max(150px, calc(env(safe-area-inset-right) + 136px));
+  --column: 2;
 }
 
 .hud__touch--plant {
-  right: max(150px, calc(env(safe-area-inset-right) + 136px));
-  bottom: calc(var(--weapon-top) + 66px + env(safe-area-inset-bottom));
+  --row: 1;
 }
 
 .hud__touch--dash {
   --icon: url("../../assets/ui/icon-dash.svg");
-  right: max(82px, calc(env(safe-area-inset-right) + 68px));
-  bottom: calc(var(--weapon-top) + 66px + env(safe-area-inset-bottom));
+  --column: 1;
+  --row: 1;
 }
 
 /* The prompts, low in the middle: what's in reach at the bottom, starting the next round over it. */
@@ -867,7 +900,8 @@
   flex-direction: column;
   gap: 10px;
   align-items: center;
-  max-width: 90vw;
+  width: max-content;
+  max-width: 94vw;
   pointer-events: none;
 }
 
@@ -1488,8 +1522,20 @@
   animation: picker-take 0.42s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
 }
 
-/* Short screens, such as a phone on its side: a tighter picker that fits without scrolling. The
-   stat cards drop their line of text, which the gain beside the stat already says. */
+/* Short screens held either way: the stat cards drop their line of text, which the gain beside the stat
+   already says, and the foot only cancels. */
+@media (max-height: 500px), (orientation: portrait) and (max-height: 760px) {
+  .picker__choice:not(.picker__choice--mod, .picker__choice--evolution) .picker__text,
+  .picker__hint {
+    display: none;
+  }
+
+  .picker__foot {
+    margin-top: 8px;
+  }
+}
+
+/* Short screens, such as a phone on its side: a tighter picker that fits without scrolling. */
 @media (max-height: 500px) {
   .picker__panel {
     padding: 6px 12px 8px;
@@ -1533,11 +1579,6 @@
     padding: 9px 10px;
   }
 
-  .picker__choice:not(.picker__choice--mod, .picker__choice--evolution) .picker__text,
-  .picker__hint {
-    display: none;
-  }
-
   .picker__name {
     font-size: 15px;
   }
@@ -1550,12 +1591,86 @@
     font-size: 19px;
   }
 
-  .picker__foot {
-    margin-top: 8px;
-  }
-
   .picker__cancel {
     min-height: 30px;
+  }
+}
+
+/* Upright screens: the cards stack, each only as tall as what it says, under a head whose level sits
+   below the gun's name. */
+@media (orientation: portrait) {
+  .picker__panel {
+    padding: 6px 8px 8px;
+  }
+
+  .picker__head {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 12px;
+  }
+
+  .picker__gun {
+    grid-row: span 2;
+    width: min(88px, 19vw);
+    height: 56px;
+  }
+
+  .picker__title {
+    font-size: clamp(18px, 5.6vw, 28px);
+  }
+
+  .picker__level {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 5px;
+    white-space: nowrap;
+  }
+
+  .picker__evolution {
+    justify-content: center;
+  }
+
+  .picker__ribbon {
+    margin-inline: -8px;
+  }
+
+  .picker__choices {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  /* The rank or the badge goes beside the name. */
+  .picker__choice {
+    grid-template: auto / minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 10px;
+    min-height: 0;
+    padding: 6px 8px;
+  }
+
+  .picker__stat,
+  .picker__text {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Upright but not tall: less room between things. */
+@media (orientation: portrait) and (max-height: 760px) {
+  .picker__panel {
+    padding-block: 0 2px;
+  }
+
+  .picker__head,
+  .picker__ribbon,
+  .picker__extras {
+    margin-bottom: 7px;
+  }
+
+  .picker__choices {
+    gap: 6px;
+  }
+
+  .picker__choice {
+    padding: 2px 8px;
   }
 }
 
@@ -1620,8 +1735,12 @@
   top: 24%;
   left: 50%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 6px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100vw;
   padding: 10px min(120px, 14vw);
   background: radial-gradient(closest-side, rgb(10 8 6 / 55%), transparent);
   translate: -50% 0;
@@ -1676,9 +1795,10 @@
   }
 }
 
-/* The boss's health: a name plate over a taped bar. */
+/* The boss's health: a name plate over a taped bar, under the score and no wider than leaves three perks'
+   names their row beside it. */
 .hud__boss {
-  width: min(340px, 52vw);
+  width: clamp(180px, 100vw - 828px, 340px);
   margin: 6px auto 0;
 }
 
@@ -1768,8 +1888,12 @@
   display: grid;
   justify-items: center;
   gap: 4px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100vw;
   padding: 12px 64px 14px;
-  white-space: nowrap;
+  text-align: center;
+  text-wrap: balance;
   rotate: -3deg;
   pointer-events: none;
 }
@@ -1912,10 +2036,12 @@
   }
 }
 
-/* Short screens, such as a phone on its side: a slimmer weapon plate. */
-@media (max-height: 500px) {
+/* Narrow and upright screens: a slimmer weapon plate, with the gun's name under its picture too, and why
+   it won't fire in the name's place, so the plate keeps its height. */
+@media (max-width: 760px), (orientation: portrait) {
   .hud {
-    --weapon-top: 164px;
+    --weapon-top: calc(126px + env(safe-area-inset-bottom));
+    --beside: 226px;
   }
 
   .hud__slot {
@@ -1933,6 +2059,7 @@
   }
 
   .hud__rounds {
+    gap: 1px;
     width: 110px;
     height: 7px;
   }
@@ -1950,22 +2077,568 @@
   .hud__action {
     font-size: 16px;
   }
-}
 
-/* On a phone the perks are dots of their colors, out of the way, until a tap names them for a moment. */
-@media (pointer: coarse) and (max-height: 500px) {
-  .hud__perks {
-    pointer-events: auto;
-    /* A quick second tap closes it, rather than counting as a double tap. */
-    touch-action: manipulation;
+  .hud__weapon-plate {
+    grid-template-areas: "art ammo" "art rounds" "name name";
+    gap: 2px 8px;
   }
 
-  .hud__perks:not(.hud__perks--open) {
+  .hud__gun,
+  .hud__reload-row {
+    justify-content: center;
+  }
+
+  .hud__gun {
+    white-space: nowrap;
+  }
+
+  .hud__reload-row {
+    grid-area: name;
+  }
+
+  .hud__gun:has(+ .hud__reload-row:not([hidden])) {
+    visibility: hidden;
+  }
+
+  /* A prompt too long for the screen goes on to more lines. */
+  .hud__action,
+  .hud__detail {
+    white-space: normal;
+  }
+
+  .hud__prompt-line {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+}
+
+/* On a narrow screen on its side the prompts stand in the middle of what the weapon plate leaves. */
+@media (orientation: landscape) and (max-width: 900px) {
+  .hud__prompts {
+    right: calc(var(--beside) + env(safe-area-inset-right));
+    left: max(10px, env(safe-area-inset-left));
+    width: auto;
+    translate: none;
+  }
+}
+
+/* Held upright, such as a phone: the health runs the width of the screen up to the pause button, and
+   under it stand the perks, the score and the tally, side by side. Along the bottom the thumbs have
+   the corners, with the weapons between them and the touch buttons in a row above, three to a thumb;
+   the prompts stand over those. */
+@media (orientation: portrait) {
+  .hud {
+    --edge-top: max(8px, env(safe-area-inset-top));
+    --edge-bottom: max(10px, env(safe-area-inset-bottom));
+    /* How far down the portrait beside the health reaches, for all that stands under it. */
+    --head: calc(var(--edge-top) + var(--face) + 10px);
+    --weapon-top: calc(var(--edge-bottom) + clamp(136px, 22vh, 190px));
+    --knob: 56px;
+    --knob-edge: 10px;
+    /* How far up the prompts stand: over the weapons, or by touch this far over the buttons. */
+    --prompts: calc(var(--edge-bottom) + 142px);
+    --prompt-gap: 14px;
+    /* How tall the prompts stack: what's in reach, and over it the early start. */
+    --stack: 146px;
+    /* How far down the banners and calls stand. */
+    --banner: max(20%, calc(var(--head) + 84px));
+    /* As much of a row as the perks have beside the score, with the room around them. */
+    --dots: max(52px, 50vw - 96px);
+  }
+
+  .hud[data-device="touch"] {
+    --prompts: calc(var(--weapon-top) + var(--knob) + var(--prompt-gap));
+  }
+
+  .hud__left {
+    top: var(--edge-top);
+    right: var(--clear);
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .hud__health,
+  .hud__cooldowns {
+    width: auto;
+    max-width: 480px;
+  }
+
+  /* The modifier goes under the round where there's no room beside it. */
+  .hud__standing {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  .hud__round {
+    white-space: nowrap;
+  }
+
+  .hud__score {
+    font-size: min(5.2vw, 28px);
+  }
+
+  .hud__center {
+    top: var(--head);
+    width: max-content;
+  }
+
+  .hud__corner {
+    top: calc(var(--head) + 2px);
+    right: max(10px, env(safe-area-inset-right));
+  }
+
+  .hud__tally {
+    flex-direction: column;
+    align-items: flex-end;
+    padding-inline: 6px;
+    line-height: 1.25;
+  }
+
+  .hud__boss {
+    width: 340px;
+  }
+
+  .hud__count + .hud__count::before {
+    content: none;
+  }
+
+  .hud__perks {
+    grid-column: 1 / -1;
+  }
+
+  /* Named, they open out over the score, on a dark band of their own. */
+  .hud__perks--open {
+    margin: 0 -4px;
+    padding: 6px;
+    border-radius: 4px;
+    background: rgb(10 8 6 / 88%);
+  }
+
+  .hud__banner,
+  .hud__call {
+    top: var(--banner);
+  }
+
+  /* Under the survivor, over the prompts. */
+  .hud__call--under {
+    top: auto;
+    bottom: calc(var(--prompts) + var(--stack));
+  }
+
+  .hud__banner {
+    padding-inline: 4vw;
+  }
+
+  /* Sized for their longest: a round over a hundred cleared, and the last man standing. */
+  .hud__banner-title {
+    font-size: min(8.2vw, 58px);
+  }
+
+  .hud__call {
+    padding-inline: min(64px, 5vw);
+  }
+
+  .hud__call-name {
+    font-size: calc(min(6.2vw, 46px) * (1 + var(--tier) * 0.06));
+  }
+
+  /* The controls, at the start of a run, over the play rather than the weapons. */
+  .hud__hint {
+    top: calc(var(--head) + 46px);
+    bottom: auto;
+  }
+
+  .hud__weapon {
+    right: auto;
+    left: 50%;
+    justify-items: center;
+    translate: -50% 0;
+  }
+
+  .hud__prompts {
+    bottom: var(--prompts);
+  }
+
+  /* One row: from the right edge the dash, the blade and the reload, from the left one the rest. */
+  .hud__touch {
+    --column: 0;
+    --row: 0;
+  }
+
+  .hud__touch--melee,
+  .hud__touch--plant {
+    --column: 1;
+  }
+
+  .hud__touch--reload,
+  .hud__touch--swap {
+    --column: 2;
+  }
+
+  .hud__touch--grenade,
+  .hud__touch--plant,
+  .hud__touch--swap {
+    right: auto;
+    left: calc(max(var(--knob-edge), env(safe-area-inset-left)) + var(--column) * var(--step));
+  }
+}
+
+/* A phone, held either way, or a screen as small: the play comes first. The bars, plates and buttons
+   shrink, and stand on a see-through dark rather than on steel. */
+@media (max-height: 500px), (max-width: 500px) {
+  .hud {
+    --face: 36px;
+    --gauge: clamp(70px, 50vw - 146px - max(10px, env(safe-area-inset-left)), 160px);
+    --glass: rgb(10 8 6 / 45%);
+    --weapon-top: calc(64px + env(safe-area-inset-bottom));
+    --beside: 176px;
+    --pause: 40px;
+    --edge-bottom: max(8px, env(safe-area-inset-bottom));
+    --knob: min(44px, 13.4vw);
+    --knob-gap: min(8px, 1.6vw);
+    --knob-edge: 10px;
+  }
+
+  .hud__left {
+    gap: 3px 6px;
+  }
+
+  .hud__portrait,
+  .hud__health {
+    border-width: 2px;
+  }
+
+  .hud__health {
+    height: 12px;
+  }
+
+  .hud__cooldowns {
+    height: 4px;
+    margin: 0;
+  }
+
+  .hud__round {
+    font-size: min(12px, 4.4vw);
+  }
+
+  .hud__twist {
+    font-size: 10px;
+  }
+
+  .hud__round,
+  .hud__twist {
+    -webkit-text-stroke-width: 3px;
+  }
+
+  .hud__stats,
+  .hud__tally {
+    padding: 0;
+    background: none;
+    font-size: 10px;
+  }
+
+  .hud__pause {
+    height: 38px;
+    opacity: 0.8;
+  }
+
+  .hud__pause::before {
+    left: 3px;
+  }
+
+  .hud__pause::after {
+    right: 3px;
+  }
+
+  .hud__pause::before,
+  .hud__pause::after {
+    top: 1px;
+    height: 16px;
+  }
+
+  .hud__score-plate,
+  .hud__weapon-plate {
+    border-width: 0;
+    border-image-source: none;
+    border-radius: 5px;
+    background: var(--glass);
+  }
+
+  .hud__score-plate {
+    gap: 6px;
+    margin-top: 0;
+    padding: 3px 10px;
+  }
+
+  .hud__score {
+    gap: 5px;
+    font-size: 16px;
+  }
+
+  .hud__multiplier {
+    padding: 1px 5px;
+    font-size: 12px;
+  }
+
+  .hud__gain {
+    font-size: 12px;
+  }
+
+  .hud__boss {
+    /* Clear of the perks' dots at the side. */
+    width: min(220px, 36vmax, 100vw - 116px);
+    margin-top: 4px;
+  }
+
+  .hud__boss-name {
+    font-size: 11px;
+  }
+
+  .hud__boss-bar {
+    height: 8px;
+    margin-top: 1px;
+    padding: 1px;
+    border-block-width: 2px;
+  }
+
+  .hud__buffs {
+    margin-top: 4px;
+  }
+
+  .hud__buffs .hud__chip {
+    font-size: 10px;
+  }
+
+  /* The gun, its magazine and each round in it, its level on the picture's corner. Why it won't fire
+     stands in for the rounds, which only then are all spent. */
+  .hud__weapon {
+    gap: 5px;
+  }
+
+  .hud__slot {
+    width: 32px;
+    height: 32px;
+  }
+
+  .hud__weapon-plate {
+    grid-template-areas: "art ammo" "art rounds";
+    gap: 3px 8px;
+    padding: 4px 8px;
+  }
+
+  .hud__icon--gun {
+    width: 38px;
+    height: 38px;
+  }
+
+  .hud__magazine {
+    font-size: 20px;
+  }
+
+  .hud__reserve {
+    font-size: 12px;
+  }
+
+  .hud__rounds {
+    gap: 1px;
+    width: 84px;
+    height: 5px;
+  }
+
+  .hud__gun {
+    grid-area: art;
+    align-self: end;
+    justify-self: start;
+    font-size: 9px;
+  }
+
+  /* Even while why it won't fire hides the rest. */
+  .hud__gun-level {
+    visibility: visible;
+  }
+
+  .hud__gun-name,
+  .hud__reload-row--reloading {
+    display: none;
+  }
+
+  .hud__reload-row {
+    grid-area: rounds;
+    justify-content: flex-end;
+    margin: 0;
+  }
+
+  .hud__ammo-status {
+    font-size: 10px;
+    line-height: 5px;
+  }
+
+  .hud__rounds:has(~ .hud__reload-row:not([hidden], .hud__reload-row--reloading)) {
+    visibility: hidden;
+  }
+
+  .hud__touch {
+    --icon-size: 22px;
+    border: 2px solid rgb(243 239 226 / 26%);
+    background: var(--glass);
+    box-shadow: none;
+  }
+
+  .hud__touch[data-held] {
+    background: rgb(185 83 29 / 70%);
+  }
+
+  .hud__prompts {
+    gap: 6px;
+  }
+
+  .hud__prompt {
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 8px;
+    border-width: 6px;
+    border-image-width: 6px;
+  }
+
+  .hud__action {
+    font-size: 14px;
+  }
+
+  .hud__prompt-line,
+  .hud__detail,
+  .hud__short,
+  .hud__why {
+    font-size: 11px;
+  }
+
+  .hud__cost {
+    padding-left: 15px;
+    background-size: 12px;
+    font-size: 13px;
+  }
+
+  .hud__key--big {
+    min-width: 24px;
+    height: 24px;
+    font-size: 14px;
+  }
+
+  .hud__banner {
+    gap: 3px;
+    padding-block: 4px;
+  }
+
+  .hud__banner-title {
+    font-size: 7.6vmin;
+  }
+
+  .hud__banner-subtitle {
+    font-size: 12px;
+  }
+
+  .hud__banner-twist-name {
+    font-size: 15px;
+  }
+
+  .hud__banner-twist-text {
+    font-size: 11px;
+  }
+
+  .hud__call {
+    gap: 3px;
+    padding: 8px 24px 9px;
+  }
+
+  .hud__call-name {
+    font-size: calc(5.6vmin * (1 + var(--tier) * 0.06));
+  }
+
+  .hud__call-detail {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+  }
+
+  .hud__hint {
+    top: 48px;
+    bottom: auto;
+    max-width: min(90vw, 56vmax);
+    font-size: 11px;
+  }
+}
+
+/* The same held upright, where they stand under the score and over the thumbs. */
+@media (orientation: portrait) and (max-width: 500px) {
+  .hud {
+    --weapon-top: calc(var(--edge-bottom) + min(17vh, 150px));
+    --prompts: calc(var(--edge-bottom) + 92px);
+    --prompt-gap: 10px;
+    --stack: 100px;
+    --banner: max(16%, calc(var(--head) + 62px));
+  }
+
+  .hud__hint {
+    top: calc(var(--head) + 32px);
+  }
+}
+
+/* A small square screen: the slots go beside the plate rather than over it, and everything over them
+   comes down. */
+@media (orientation: portrait) and (max-height: 480px) {
+  .hud {
+    --weapon-top: calc(var(--edge-bottom) + 54px);
+    --prompts: calc(var(--edge-bottom) + 82px);
+    --prompt-gap: 4px;
+    --stack: 62px;
+    --banner: calc(var(--head) + 30px);
+  }
+
+  .hud__weapon {
+    grid-auto-flow: column;
+    align-items: end;
+  }
+
+  .hud__slots {
+    display: grid;
+    grid-template-columns: auto auto;
+  }
+
+  .hud__hint {
+    display: none;
+  }
+}
+
+/* The narrowest phones only fit two perks' names to a row, and the slimmest screens one. */
+@media (max-width: 350px) {
+  .hud__perks {
+    grid-template-columns: repeat(2, max-content);
+  }
+}
+
+@media (max-width: 270px) {
+  .hud__perks {
+    grid-template-columns: max-content;
+  }
+}
+
+/* And upright, the tally goes under the score, which takes all the room beside it. */
+@media (orientation: portrait) and (max-width: 270px) {
+  .hud__corner {
+    top: calc(var(--head) + 26px);
+  }
+}
+
+/* With no room for their names, on a phone or a narrow screen, the perks are dots of their colors, until
+   a tap names them for a moment. */
+@media (pointer: coarse) and (max-height: 500px), (max-width: 900px) {
+  .hud__perks {
+    justify-self: start;
+    pointer-events: auto;
+  }
+
+  .hud__perks:not(.hud__perks--open, :empty) {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    justify-self: start;
-    max-width: 230px;
+    max-width: var(--dots, 230px);
     /* Room for a thumb around dots this small, without pushing anything aside. */
     margin: -8px -12px -16px;
     padding: 12px 12px 16px;

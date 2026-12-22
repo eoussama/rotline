@@ -49,22 +49,23 @@ uniform vec4 u_wave2;
 out vec4 fragColor;
 
 // Bends the screen around a shockwave's ring: pushed out ahead of it, pulled in behind.
-vec2 ripple(vec2 uv, vec4 wave, float aspect) {
+vec2 ripple(vec2 uv, vec4 wave, vec2 shape) {
   if (wave.w <= 0.0) {
     return vec2(0.0);
   }
 
-  vec2 away = (uv - wave.xy) * vec2(aspect, 1.0);
+  vec2 away = (uv - wave.xy) * shape;
   float reach = length(away);
   float across = (reach - wave.z) / u_waveWidth;
   vec2 way = reach > 0.0001 ? away / reach : vec2(0.0);
 
-  return way * across * exp(-across * across) * wave.w / vec2(aspect, 1.0);
+  return way * across * exp(-across * across) * wave.w / shape;
 }
 
 void main() {
-  float aspect = u_resolution.x / u_resolution.y;
-  vec2 uv = v_uv + ripple(v_uv, u_wave0, aspect) + ripple(v_uv, u_wave1, aspect) + ripple(v_uv, u_wave2, aspect);
+  // The screen's sides, its short one being 1, so distances across it are the same held either way.
+  vec2 shape = u_resolution / min(u_resolution.x, u_resolution.y);
+  vec2 uv = v_uv + ripple(v_uv, u_wave0, shape) + ripple(v_uv, u_wave1, shape) + ripple(v_uv, u_wave2, shape);
   vec4 color = texture(u_image, uv);
 
   // Colors split apart toward the edges, more the farther out.
@@ -82,14 +83,14 @@ void main() {
   tone = (tone - 0.5) * (1.07 + 0.08 * u_heat + 0.12 * u_slow) + 0.5;
   tone *= mix(vec3(0.93, 1.0, 0.97), vec3(1.04, 1.0, 0.95), smoothstep(0.1, 0.9, luma));
 
-  vec2 point = (v_uv - 0.5) * vec2(aspect, 1.0);
+  vec2 point = (v_uv - 0.5) * shape;
   float distance = length(point);
 
   // A round's modifier tints the town its color.
   tone = mix(tone, tone * u_mood * 1.25, u_moodAmount);
 
   // With the lights out the town falls dark past the player's light.
-  tone *= 1.0 - u_dark * smoothstep(u_lightSize.x, u_lightSize.y, length((v_uv - u_light) * vec2(aspect, 1.0)));
+  tone *= 1.0 - u_dark * smoothstep(u_lightSize.x, u_lightSize.y, length((v_uv - u_light) * shape));
 
   // Slow motion closes the frame in.
   tone *= 1.0 - (0.42 + 0.3 * u_slow) * smoothstep(0.42 - 0.12 * u_slow, 1.05, distance);
@@ -110,7 +111,7 @@ void main() {
   tone = mix(tone, vec3(1.0, 0.96, 0.88), u_flash);
 
   // Black bars over the top and bottom, once they slide in at all.
-  tone *= 1.0 - step(min(v_uv.y, 1.0 - v_uv.y), u_bars) * step(0.0001, u_bars);
+  tone *= 1.0 - step(min(v_uv.y, 1.0 - v_uv.y) * shape.y, u_bars) * step(0.0001, u_bars);
   fragColor = vec4(clamp(tone, 0.0, 1.0), color.a);
 }`;
 

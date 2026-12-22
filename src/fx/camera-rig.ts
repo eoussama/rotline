@@ -6,6 +6,7 @@ import { vec } from "excalibur";
 
 import { smoothDampVec } from "../core/feel";
 import { add, clampLength, scale, ZERO } from "../core/vec";
+import { isUpright } from "../core/view";
 import { SETTINGS } from "../settings";
 
 
@@ -22,17 +23,19 @@ export class CameraRig {
 
   /**
    * A camera strategy that eases the camera toward the target. It goes first, before shake and
-   * the map's bounds, and keeps its own focus so their offsets never feed back into it.
+   * the map's bounds, and keeps its own focus so their offsets never feed back into it. On an
+   * upright screen it looks lower, so the player stands higher, clear of the thumbs.
    *
    * @returns The strategy
    */
   get follow(): CameraStrategy<CameraRig> {
     return {
       target: this,
-      action: (rig, _camera, _engine, elapsed) => {
+      action: (rig, camera, _engine, elapsed) => {
         const focus = rig.#ease(elapsed / 1000);
+        const lift = isUpright(camera.viewport) ? camera.viewport.height * SETTINGS.camera.uprightLift : 0;
 
-        return vec(focus.x, focus.y);
+        return vec(focus.x, focus.y + lift);
       },
     };
   }
