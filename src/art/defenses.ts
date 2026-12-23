@@ -114,7 +114,7 @@ export function defenseFoot(look: TDefenseLook): number {
 }
 
 /**
- * Paints every defense at every stage of wear ahead of time, so none shows blank as it's worn down.
+ * Paints every defense at every stage of wear ahead of time, so each shows its wear as soon as it's worn down.
  *
  * @returns When they're all painted
  */

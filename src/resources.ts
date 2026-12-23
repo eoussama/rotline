@@ -249,11 +249,6 @@ const COMMON_IMAGES: readonly ImageSource[] = [
 ];
 
 /**
- * What guns have turned into since the last run started.
- */
-const looks = new Set<ImageSource>();
-
-/**
  * How many late files load at once, how many times one is tried before it's given up on, and how
  * long to wait between tries, in milliseconds, longer each time.
  */
@@ -337,8 +332,7 @@ export async function loadRun(id: TSurvivorId, companion: TNullable<TCompanionId
   tell();
   await Promise.all([...own.map(image => insist(image).then(tell)), loadLate(tell)]);
   await Promise.all(shown.map(image => shelf.put(image).then(tell)));
-  shelf.clear([...Object.values(SurvivorBodies), ...Object.values(CompanionArt).map(({ image }) => image), ...Object.values(Resources.weaponLayers), ...looks].filter(image => !shown.includes(image)));
-  looks.clear();
+  shelf.keepOnly(shown);
 
   return { survivor: SurvivorBodies[id].isLoaded, horde: CREATURE_SHEETS.every(name => Resources.creatures[name].isLoaded) };
 }
@@ -352,6 +346,11 @@ export async function loadRun(id: TSurvivorId, companion: TNullable<TCompanionId
  * @returns When all of it that loads is ready
  */
 export async function loadLate(arrived?: () => void): Promise<void> {
+  // What came with the title is there to be sent already.
+  for (const image of COMMON_IMAGES) {
+    void shelf.put(image);
+  }
+
   const waiting = LATE_IMAGES.filter(image => !image.isLoaded);
   const next = async (): Promise<void> => {
     for (let image = waiting.shift(); image; image = waiting.shift()) {
@@ -385,8 +384,6 @@ export interface TLoadedSheet {
 export async function loadLook(id: TGunId, look: TLookName): Promise<TNullable<TLoadedSheet>> {
   const image = new ImageSource(baked(lookImages, `look-${id}-${look}.webp`));
   const [[error, sheet]] = await Promise.all([tryCatch(baked(lookSheets, `look-${id}-${look}.json`)()), insist(image)]);
-
-  looks.add(image);
 
   return error || !image.isLoaded ? null : { image, sheet };
 }

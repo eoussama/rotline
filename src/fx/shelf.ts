@@ -53,8 +53,14 @@ class Shelf {
   attach(context: ExcaliburGraphicsContextWebGL): void {
     const { textureLoader } = context;
     const load = textureLoader.load.bind(textureLoader);
+    const drop = textureLoader.delete.bind(textureLoader);
 
     textureLoader.load = (image, options, fresh) => this.#kept.get(image) ?? load(image, options, fresh);
+    textureLoader.delete = (image) => {
+      if (!this.#kept.has(image)) {
+        drop(image);
+      }
+    };
     this.#context = context;
   }
 
@@ -75,7 +81,7 @@ class Shelf {
    * @returns When it's there
    */
   async put(source: ImageSource): Promise<void> {
-    if (this.has(source) || !source.isLoaded) {
+    if (this.has(source) || !source.isLoaded || this.#adopt(source.image)) {
       return;
     }
 
@@ -91,19 +97,76 @@ class Shelf {
   }
 
   /**
-   * Clears images away, to make room.
+   * Asks for an image that's about to be drawn, any number of times, such as every frame until it's there.
    *
-   * @param sources The images, on the shelf or not
+   * @param source The image
+   * @returns Whether it's there already
    */
-  clear(sources: readonly ImageSource[]): void {
-    for (const { image } of sources) {
-      const texture = this.#kept.get(image);
+  want(source: ImageSource): boolean {
+    const ready = this.has(source);
 
-      if (texture) {
-        this.#context?.__gl.deleteTexture(texture);
-        this.#kept.delete(image);
+    if (!ready) {
+      void this.put(source);
+    }
+
+    return ready;
+  }
+
+  /**
+   * Clears an image away, to make room.
+   *
+   * @param source The image, on the shelf or not
+   */
+  clear(source: ImageSource): void {
+    this.#drop(source.image);
+  }
+
+  /**
+   * Clears away all but some images.
+   *
+   * @param sources The images to keep, on the shelf or not
+   */
+  keepOnly(sources: readonly ImageSource[]): void {
+    const wanted = new Set<HTMLImageSource>(sources.map(({ image }) => image));
+
+    for (const image of this.#kept.keys()) {
+      if (!wanted.has(image)) {
+        this.#drop(image);
       }
     }
+  }
+
+  /**
+   * Takes an image off the shelf and off the graphics card.
+   *
+   * @param image The image, on the shelf or not
+   */
+  #drop(image: HTMLImageSource): void {
+    const texture = this.#kept.get(image);
+
+    if (texture) {
+      this.#kept.delete(image);
+      // The engine forgets it too, if it was the one to send it.
+      this.#context?.textureLoader.delete(image);
+      this.#context?.__gl.deleteTexture(texture);
+    }
+  }
+
+  /**
+   * Keeps an image the engine has sent to the graphics card already, such as one drawn behind the title,
+   * so it isn't sent twice.
+   *
+   * @param image The image
+   * @returns Whether it had
+   */
+  #adopt(image: HTMLImageSource): boolean {
+    const texture = this.#context?.textureLoader.get(image);
+
+    if (texture) {
+      this.#kept.set(image, texture);
+    }
+
+    return texture !== undefined;
   }
 
   /**
@@ -118,7 +181,8 @@ class Shelf {
     await new Promise(requestAnimationFrame);
 
     const gl = this.#context?.__gl;
-    const texture = gl?.createTexture();
+    // The engine may have drawn it in the meantime.
+    const texture = this.#adopt(image) ? null : gl?.createTexture();
 
     if (gl && texture) {
       gl.bindTexture(gl.TEXTURE_2D, texture);

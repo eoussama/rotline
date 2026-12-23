@@ -9,7 +9,7 @@ import type { TCharacterSkin, TPose } from "./skin";
 
 import { tierAt } from "../content/tiers";
 import { MELEE } from "../content/weapons";
-import { clampLength, offset } from "../core/vec";
+import { clampLength, offset, scale } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { FrameAnimation } from "./frame-animation";
 import { gunFrames } from "./gun-looks";
@@ -81,8 +81,8 @@ export class SurvivorSkin implements TCharacterSkin {
   #shown = "";
   /** The weapon layer shown last, which changes as a gun turns into another */
   #layer: TNullable<SheetFrames> = null;
-  /** The gun's layer last ready to draw */
-  #held: TNullable<SheetFrames> = null;
+  /** The gun's layer last ready to draw, and which gun it's of */
+  #held: TNullable<{ readonly gun: TGunId; readonly layer: SheetFrames }> = null;
 
   /**
    * Creates the skin.
@@ -178,12 +178,13 @@ export class SurvivorSkin implements TCharacterSkin {
     const layer = gun === this.#gear.gun ? this.#gunLayer : this.#weapons[gun];
     const tip = layer.sheet.tips?.[layer.facing(facing)];
 
-    return tip ? { x: tip.x * this.#scale, y: tip.y * this.#scale } : this.bodyOffset;
+    return tip ? scale(tip, this.#scale) : this.bodyOffset;
   }
 
   /**
    * The gun in hand's layer, as it looks at its level. For the few frames a new one takes to get to the
-   * graphics card, the one before it stays in hand.
+   * graphics card, the one before it stays in hand, as it does if the new one's image never loads: better
+   * than empty hands. What the gun looked like until then makes room.
    *
    * @returns The layer
    */
@@ -191,11 +192,17 @@ export class SurvivorSkin implements TCharacterSkin {
     const { gun, level, evolved } = this.#gear;
     const layer = gunFrames(gun, level, evolved) ?? this.#weapons[gun];
 
-    if (layer.prepare() || !this.#held) {
-      this.#held = layer;
+    const ready = layer.prepare();
+
+    if (!this.#held || (ready && layer !== this.#held.layer)) {
+      if (this.#held?.gun === gun) {
+        this.#held.layer.putAway();
+      }
+
+      this.#held = { gun, layer };
     }
 
-    return this.#held;
+    return this.#held.layer;
   }
 
   /**
@@ -207,7 +214,7 @@ export class SurvivorSkin implements TCharacterSkin {
   hands(facing: TVec): TVec {
     const hands = this.#body.sheet.hands?.[this.#body.facing(facing)];
 
-    return hands ? { x: hands.x * this.#scale, y: hands.y * this.#scale } : { x: 0, y: this.bodyOffset.y * 2 };
+    return hands ? scale(hands, this.#scale) : { x: 0, y: this.bodyOffset.y * 2 };
   }
 
   /**

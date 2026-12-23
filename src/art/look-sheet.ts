@@ -1,7 +1,8 @@
+import type { TNullable } from "@eoussama/core";
 import type { Actor, Sprite } from "excalibur";
 import type { TVec } from "../core/vec";
 
-import { invariant, wait } from "@eoussama/core";
+import { invariant, tryCatch, wait } from "@eoussama/core";
 import { ImageSource, SpriteSheet, vec } from "excalibur";
 
 import { seedOf } from "../core/seed";
@@ -55,8 +56,8 @@ const PAINT_PAUSE = 400;
 export class LookSheet<L extends string> {
   readonly #source: ImageSource;
   readonly #data: TLookSheet<L>;
-  /** The sheet at each stage of wear, painted the first time it's asked for */
-  readonly #worn = new Map<number, ImageSource>();
+  /** The sheet at each stage of wear painted so far, from the first */
+  readonly #worn: ImageSource[] = [];
   /** Each frame's sprite at each stage of wear */
   readonly #sprites = new Map<string, Sprite>();
 
@@ -116,24 +117,26 @@ export class LookSheet<L extends string> {
    */
   draw(actor: Actor, look: L, stage = 0, index = 0): void {
     const frame = this.frame(look, index);
-    const key = `${look}|${index % this.count(look)}|${stage}`;
+    // A stage still being painted looks like the one before it.
+    const painted = Math.min(stage, this.#worn.length);
+    const key = `${look}|${index % this.count(look)}|${painted}`;
     const { scale } = this;
     let sprite = this.#sprites.get(key);
 
     if (!sprite) {
       const { x, y, width, height } = frame;
 
-      sprite = SpriteSheet.fromImageSourceWithSourceViews({ image: this.#at(stage), sourceViews: [{ x, y, width, height }] }).sprites[0];
+      sprite = SpriteSheet.fromImageSourceWithSourceViews({ image: this.#worn[painted - 1] ?? this.#source, sourceViews: [{ x, y, width, height }] }).sprites[0];
       invariant(sprite, `Could not cut "${look}" out of its sheet`);
       sprite.scale = vec(scale, scale);
       this.#sprites.set(key, sprite);
+    }
 
-      // How it looks once it wears further is on hand by the time it does.
-      const next = this.#worn.get(stage + 1);
+    const next = this.#worn[painted];
 
-      if (next) {
-        void shelf.put(next);
-      }
+    // How it looks once it wears further is on hand by the time it does.
+    if (next) {
+      shelf.want(next);
     }
 
     actor.graphics.anchor = vec(0, 0);
@@ -164,47 +167,56 @@ export class LookSheet<L extends string> {
 
   /**
    * Paints every look at every stage of wear ahead of time, a stage at a time with a pause between, so
-   * the page never freezes for it: a painted sheet takes a moment to load, so painted only when first
-   * needed, what it shows would go blank for that moment as it's worn down.
+   * the page never freezes for it. One the browser can't make ends it, and what stands in the town wears
+   * no further than the last.
    *
    * @returns When they're all painted
    */
   async paint(): Promise<void> {
     for (let stage = 1; stage <= WEAR_STAGES; stage++) {
       await wait(PAINT_PAUSE);
-      this.#at(stage);
+
+      const file = await new Promise<TNullable<Blob>>((resolve) => {
+        this.#paintAt(stage).toBlob(resolve);
+      });
+
+      if (!file) {
+        return;
+      }
+
+      // Not the engine's own way from a canvas, which leaves no file to unpack it from on the side.
+      const url = URL.createObjectURL(file);
+      const sheet = new ImageSource(url);
+
+      await tryCatch(sheet.load());
+      URL.revokeObjectURL(url);
+
+      if (!sheet.isLoaded) {
+        return;
+      }
+
+      this.#worn.push(sheet);
     }
   }
 
   /**
-   * Gets the whole sheet as worn as a stage, painted once, each frame on its own: grimier, cracked and
-   * chipped the more it's been through.
+   * Paints the whole sheet as worn as a stage, each frame on its own: grimier, cracked and chipped the
+   * more it's been through.
    *
-   * @param stage How worn, 0 for new up to the last of the wear stages
-   * @returns The sheet
+   * @param stage How worn, from 1 up to the last of the wear stages
+   * @returns The painted sheet
    */
-  #at(stage: number): ImageSource {
-    if (stage <= 0) {
-      return this.#source;
-    }
+  #paintAt(stage: number): HTMLCanvasElement {
+    const { image } = this.#source;
 
-    let sheet = this.#worn.get(stage);
+    return paintCanvas(image.naturalWidth, image.naturalHeight, (context) => {
+      for (const [look, frames] of Object.entries<readonly TLookFrame[]>(this.#data.looks)) {
+        for (const { x, y, width, height } of frames) {
+          const whole = paintCanvas(width, height, canvas => canvas.drawImage(image, x, y, width, height, 0, 0, width, height), true);
 
-    if (!sheet) {
-      const { image } = this.#source;
-
-      sheet = ImageSource.fromHtmlCanvasElement(paintCanvas(image.naturalWidth, image.naturalHeight, (context) => {
-        for (const [look, frames] of Object.entries<readonly TLookFrame[]>(this.#data.looks)) {
-          for (const { x, y, width, height } of frames) {
-            const whole = paintCanvas(width, height, canvas => canvas.drawImage(image, x, y, width, height, 0, 0, width, height), true);
-
-            context.drawImage(paintWorn(whole, width, height, stage, seedOf(look)?.value ?? 1, Math.min(width, height)), x, y);
-          }
+          context.drawImage(paintWorn(whole, width, height, stage, seedOf(look)?.value ?? 1, Math.min(width, height)), x, y);
         }
-      }));
-      this.#worn.set(stage, sheet);
-    }
-
-    return sheet;
+      }
+    });
   }
 }

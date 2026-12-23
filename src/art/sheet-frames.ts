@@ -37,9 +37,14 @@ export class SheetFrames {
    * @returns Whether it's there
    */
   prepare(): boolean {
-    void shelf.put(this.#image);
+    return shelf.want(this.#image);
+  }
 
-    return shelf.has(this.#image);
+  /**
+   * Clears the sheet off the graphics card, once it's no longer drawn.
+   */
+  putAway(): void {
+    shelf.clear(this.#image);
   }
 
   /**
