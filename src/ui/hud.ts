@@ -184,10 +184,18 @@ function progressOf(earned: number, gate: number): HTMLSpanElement {
 export interface TBanner {
   readonly title: string;
   readonly subtitle?: string;
-  /** During a break, the points for starting the next round now */
-  readonly early?: number;
-  /** The modifier the round comes with, named in its color with what it changes */
+  /** The modifier the round comes with, named in its color */
   readonly twist?: TTwist;
+}
+
+/**
+ * What the button that starts the next round early says: the round, the seconds until it starts by
+ * itself, and the points for starting it now.
+ */
+export interface TEarlyStart {
+  readonly round: string;
+  readonly seconds: number;
+  readonly bonus: number;
 }
 
 /**
@@ -195,8 +203,6 @@ export interface TBanner {
  */
 export interface TTwist {
   readonly name: string;
-  /** What it changes, in a line */
-  readonly description: string;
   /** Its color, as CSS */
   readonly color: string;
 }
@@ -554,6 +560,8 @@ export interface THudState {
   /** What the station in reach offers, or `null` */
   readonly prompt: TNullable<TOffer>;
   readonly banner: TNullable<TBanner>;
+  /** During a break, what starting the next round now pays, or `null` */
+  readonly early: TNullable<TEarlyStart>;
   /** Something being called out, such as a long kill streak */
   readonly call: TNullable<TCallout>;
   /** The boss's health, while one is alive */
@@ -719,10 +727,12 @@ export class Hud {
   readonly #bannerSubtitle: HTMLElement;
   readonly #bannerTwist: HTMLElement;
   readonly #bannerTwistName: HTMLElement;
-  readonly #bannerTwistText: HTMLElement;
   /** Starts the next round early, for the bonus it shows */
   readonly #early: HTMLButtonElement;
-  /** What the early start shows, to skip rebuilding it when nothing changed */
+  /** What it counts down to, and what it pays */
+  readonly #earlyRound = chip("hud__detail", "");
+  readonly #earlyBonus = chip("hud__cost", "");
+  /** The key the early start names, to skip rebuilding it when nothing changed */
   #earlyKey = "";
   readonly #call: HTMLElement;
   readonly #callName: HTMLElement;
@@ -884,8 +894,7 @@ export class Hud {
     this.#bannerSubtitle = element("div", "hud__banner-subtitle legible");
     this.#bannerTwist = element("div", "hud__banner-twist");
     this.#bannerTwistName = element("div", "hud__banner-twist-name stencil");
-    this.#bannerTwistText = element("div", "hud__banner-twist-text legible");
-    this.#bannerTwist.append(this.#bannerTwistName, this.#bannerTwistText);
+    this.#bannerTwist.append(this.#bannerTwistName);
     this.#banner.append(this.#bannerTitle, this.#bannerSubtitle, this.#bannerTwist);
     // Starting the next round early is offered with the other prompts, over the station's.
     this.#early = playButton("hud__prompt plate--steel", "Start the next round now", () => onAction("nextRound"));
@@ -1064,11 +1073,10 @@ export class Hud {
     this.#banner.hidden = !isDefined(state.banner);
     setText(this.#bannerTitle, state.banner?.title ?? "");
     setText(this.#bannerSubtitle, state.banner?.subtitle ?? "");
-    this.#showTwist(this.#bannerTwist, this.#bannerTwistName, state.banner?.twist ?? null, this.#bannerTwistText);
-    this.#showEarly(state.banner?.early, state.device);
+    this.#showTwist(this.#bannerTwist, this.#bannerTwistName, state.banner?.twist ?? null);
+    this.#showEarly(state.early, state.device);
 
     this.#showCall(state.call);
-    this.#call.classList.toggle("hud__call--under", isDefined(state.banner));
     setText(this.#kills, `${points(state.kills)} kills`);
     setText(this.#alive, `${points(state.alive)} alive`);
     this.#showCooldowns(state.cooldowns);
@@ -1399,6 +1407,14 @@ export class Hud {
     this.#callDetail.hidden = !isDefined(call.detail);
     this.#call.dataset.tier = String(Math.min(call.tier, CALL_TIERS));
     this.#call.style.setProperty("--tier", String(Math.min(call.tier, CALL_TIERS)));
+
+    if (isDefined(call.color)) {
+      this.#call.style.setProperty("--call", call.color);
+    }
+    else {
+      this.#call.style.removeProperty("--call");
+    }
+
     replay(this.#call, "hud__call--in", ["hud__call--leaving"]);
   }
 
@@ -1538,9 +1554,8 @@ export class Hud {
    * @param box What holds it
    * @param name What shows its name
    * @param twist The modifier, or `null` to hide it
-   * @param text What shows what it changes, if anything does
    */
-  #showTwist(box: HTMLElement, name: HTMLElement, twist: TNullable<TTwist>, text?: HTMLElement): void {
+  #showTwist(box: HTMLElement, name: HTMLElement, twist: TNullable<TTwist>): void {
     if (box.hidden !== !isDefined(twist)) {
       box.hidden = !isDefined(twist);
     }
@@ -1551,31 +1566,37 @@ export class Hud {
 
     setText(name, twist.name);
     box.style.setProperty("--twist", twist.color);
-
-    if (text) {
-      setText(text, twist.description);
-    }
   }
 
   /**
-   * Shows the button that starts the next round early, with its bonus, or hides it.
+   * Shows the button that starts the next round early, counting down to it with its bonus, or hides it.
    *
-   * @param bonus The points for starting now, or nothing outside a break
+   * @param early The next round and what starting it now pays, or `null` outside a break
    * @param device The device used last, which names the button to press
    */
-  #showEarly(bonus: number | undefined, device: TDevice): void {
-    this.#early.hidden = !isDefined(bonus);
+  #showEarly(early: TNullable<TEarlyStart>, device: TDevice): void {
+    this.#early.hidden = !isDefined(early);
 
-    const key = EARLY_KEYS[device];
-    const shown = isDefined(bonus) ? `${key}|${bonus}` : "";
-
-    if (!isDefined(bonus) || shown === this.#earlyKey) {
+    if (!isDefined(early)) {
       return;
     }
 
-    this.#earlyKey = shown;
-    this.#early.setAttribute("aria-label", `${key}: start the next round now, for ${points(bonus)} points`);
-    fillPrompt(this.#early, device === "touch" ? null : key, "Start now", [chip("hud__detail", "Bonus"), chip("hud__cost", `+${points(bonus)}`)]);
+    const key = EARLY_KEYS[device];
+
+    // Its parts stay as it counts down, so a press that spans a second still lands on it.
+    if (key !== this.#earlyKey) {
+      this.#earlyKey = key;
+      fillPrompt(this.#early, device === "touch" ? null : key, "Start now", [this.#earlyRound, this.#earlyBonus]);
+    }
+
+    const bonus = `+${points(early.bonus)}`;
+
+    if (bonus !== this.#earlyBonus.textContent) {
+      this.#early.setAttribute("aria-label", `${key}: start the next round now, for ${points(early.bonus)} points`);
+    }
+
+    setText(this.#earlyRound, `${early.round} in ${early.seconds}`);
+    setText(this.#earlyBonus, bonus);
   }
 
   /**

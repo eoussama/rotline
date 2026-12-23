@@ -87,6 +87,8 @@ export interface TCallout {
   readonly name: string;
   readonly detail: TNullable<string>;
   readonly tier: number;
+  /** Its color, as CSS, or `null` for its tier's */
+  readonly color: TNullable<string>;
   readonly id: number;
   /** Whether it's on its way off the screen */
   readonly leaving: boolean;

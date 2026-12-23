@@ -1945,7 +1945,7 @@
   letter-spacing: 0.08em;
 }
 
-/* A round's modifier under the banner: its name in its color, and what it changes under it. */
+/* A round's modifier under the banner: its name in its color. */
 .hud__banner-twist {
   display: grid;
   justify-items: center;
@@ -1961,11 +1961,6 @@
   color: var(--twist);
   font-size: clamp(18px, 3vw, 26px);
   text-transform: uppercase;
-}
-
-.hud__banner-twist-text {
-  color: var(--ink-dim);
-  font-size: clamp(12px, 1.8vw, 14px);
 }
 
 @keyframes hud-slam {
@@ -2080,11 +2075,6 @@
 
 .hud__call[hidden] {
   display: none;
-}
-
-/* Over the player when a round's banner already holds the top, it goes under them instead. */
-.hud__call--under {
-  top: 60%;
 }
 
 .hud__call[data-tier="1"] {
@@ -2318,8 +2308,6 @@
     /* How far up the prompts stand: over the weapons, or by touch this far over the buttons. */
     --prompts: calc(var(--edge-bottom) + 142px);
     --prompt-gap: 14px;
-    /* How tall the prompts stack: what's in reach, and over it the early start. */
-    --stack: 146px;
     /* How far down the banners and calls stand. */
     --banner: max(20%, calc(var(--head) + 84px));
     /* As much of a row as the perks have beside the score, with the room around them. */
@@ -2406,12 +2394,6 @@
   .hud__banner,
   .hud__call {
     top: var(--banner);
-  }
-
-  /* Under the survivor, over the prompts. */
-  .hud__call--under {
-    top: auto;
-    bottom: calc(var(--prompts) + var(--stack));
   }
 
   .hud__banner {
@@ -2751,10 +2733,6 @@
     font-size: 15px;
   }
 
-  .hud__banner-twist-text {
-    font-size: 11px;
-  }
-
   .hud__call {
     gap: 3px;
     padding: 8px 24px 9px;
@@ -2783,7 +2761,6 @@
     --weapon-top: calc(var(--edge-bottom) + min(17vh, 150px));
     --prompts: calc(var(--edge-bottom) + 92px);
     --prompt-gap: 10px;
-    --stack: 100px;
     --banner: max(16%, calc(var(--head) + 62px));
   }
 
@@ -2799,7 +2776,6 @@
     --weapon-top: calc(var(--edge-bottom) + 54px);
     --prompts: calc(var(--edge-bottom) + 82px);
     --prompt-gap: 4px;
-    --stack: 62px;
     --banner: calc(var(--head) + 30px);
   }
 

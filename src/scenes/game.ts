@@ -35,7 +35,7 @@ import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
 import type { TTrapInReach } from "../systems/traps";
 
-import type { TBanner, TBossBar, TPicker, TPickerChoice, TTwist } from "../ui/hud";
+import type { TBanner, TBossBar, TEarlyStart, TPicker, TPickerChoice, TTwist } from "../ui/hud";
 import type { TRunChoice } from "../ui/menu";
 import { invariant, isDefined } from "@eoussama/core";
 
@@ -162,9 +162,10 @@ function levelBrings(was: TOwnedGun, level: number, evolved: boolean): TNullable
 }
 
 /**
- * Seconds a new round's banner stays up.
+ * Seconds the title of a round starting or cleared stays up, before what else there is to say takes its
+ * turn.
  */
-const ROUND_BANNER_SECONDS = 2.5;
+const TITLE_SECONDS = 2.2;
 
 /**
  * How far from a boss the zombies it calls appear.
@@ -278,6 +279,8 @@ interface TRun {
   seconds: number;
   rounds: TRoundState;
   roundStartedAt: number;
+  /** When the title in the middle of the screen, such as a round's, came up */
+  titledAt: number;
   /** The score, which is also what everything is bought with */
   score: TScore;
   /** What the bench rolled, while picking one */
@@ -333,6 +336,7 @@ function createRun(): TRun {
     seconds: 0,
     rounds: createRounds(SETTINGS.rounds.firstBreak, DEBUG.round - 1),
     roundStartedAt: -Infinity,
+    titledAt: 0,
     score: DEBUG.rich ? scorePickup(createScore(), SETTINGS.rich.score) : createScore(),
     choices: [],
     highlighted: 0,
@@ -815,6 +819,8 @@ export class GameScene extends Scene {
       near: this.#player.dead ? 0 : this.#horde.bodiesWithin(this.#player.bodyCenter, SETTINGS.feel.heat.nearRadius).length,
       boss: zombies.some(zombie => isBoss(zombie.kind)),
       combo: (multiplier(this.#run.score, SETTINGS.scoring) - 1) / (maxMultiplier - 1),
+      calling: this.#phase === "playing",
+      titled: isDefined(this.#banner()),
       view: this.camera.viewport,
       // The town takes on a modifier's look only while its round is fought.
       modifier: this.#fighting && !this.#endless ? this.#modifier : null,
@@ -2203,6 +2209,7 @@ export class GameScene extends Scene {
 
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
+      this.#run.titledAt = this.#run.seconds;
       this.#feedback.roundStarted(step.started === Math.max(DEBUG.round, 1), modifier);
       this.#count({ kind: "round", round: step.started });
       // Every round opens a fresh allowance of power-ups, and a fresh second wind.
@@ -2234,6 +2241,7 @@ export class GameScene extends Scene {
     if (isDefined(step.cleared)) {
       this.#goals.end();
       this.#run.cleared = step.cleared;
+      this.#run.titledAt = this.#run.seconds;
       const special = specialRound(step.cleared);
       const times = (isDefined(special) ? SETTINGS.scoring.specialBonus[special] : 1) * (modifier?.bonus ?? 1);
 
@@ -2242,6 +2250,7 @@ export class GameScene extends Scene {
       this.#pickups.gather();
       // The next round's modifier is rolled now, so the break can tell what's coming.
       this.#castRound(step.cleared + 1);
+      this.#feedback.roundAhead(this.#modifier);
 
       // Surviving the hounds refills every gun.
       if (specialRound(step.cleared) === "hounds") {
@@ -2447,32 +2456,21 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Gets the message to show mid-screen, if any.
+   * Gets the title to show mid-screen, for a moment as a round starts or is cleared. It says little,
+   * as calls take their turns after it with the rest.
    *
    * @returns The banner, or `null`
    */
   #banner(): TNullable<TBanner> {
-    if (this.#endless) {
+    if (this.#endless || this.#run.seconds - this.#run.titledAt >= TITLE_SECONDS) {
       return null;
     }
 
-    const { round, phase, timer } = this.#run.rounds;
+    const { round, phase } = this.#run.rounds;
 
     if (phase === "break") {
-      const countdown = `${roundName(round + 1)} in ${Math.ceil(timer)}`;
       // Clearing a hound round refilled every gun.
-      const reward = specialRound(round) === "hounds" ? "Ammo refilled · " : "";
-
-      // Starting now pays for what's left of the break.
-      const early = timer > 0 ? earlyBonus(round + 1, timer, SETTINGS.scoring) : undefined;
-
-      const twist = this.#twist ?? undefined;
-
-      return round < DEBUG.round ? { title: "Get ready", subtitle: countdown, early, twist } : { title: `Round ${round} cleared`, subtitle: `${reward}${countdown}`, early, twist };
-    }
-
-    if (this.#run.seconds - this.#run.roundStartedAt >= ROUND_BANNER_SECONDS) {
-      return null;
+      return round < DEBUG.round ? { title: "Get ready" } : { title: `Round ${round} cleared`, subtitle: specialRound(round) === "hounds" ? "Ammo refilled" : undefined };
     }
 
     const special = specialRound(round);
@@ -2484,6 +2482,19 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Gets what the button that starts the next round now says, during a break.
+   *
+   * @returns The next round, the seconds until it starts by itself and the points for starting it now,
+   *   or `null` outside a break
+   */
+  #early(): TNullable<TEarlyStart> {
+    const { round, phase, timer } = this.#run.rounds;
+
+    // Starting now pays for what's left of the break.
+    return this.#endless || phase !== "break" || timer <= 0 ? null : { round: roundName(round + 1), seconds: Math.ceil(timer), bonus: earlyBonus(round + 1, timer, SETTINGS.scoring) };
+  }
+
+  /**
    * Gets the modifier of the round being fought, or during a break the next round's, as the HUD
    * names it.
    *
@@ -2492,7 +2503,7 @@ export class GameScene extends Scene {
   get #twist(): TNullable<TTwist> {
     const modifier = this.#endless ? null : this.#modifier;
 
-    return modifier ? { name: modifier.name, description: modifier.description, color: modifier.color } : null;
+    return modifier ? { name: modifier.name, color: modifier.color } : null;
   }
 
   /**
@@ -2644,6 +2655,7 @@ export class GameScene extends Scene {
       contract: this.#endless || this.#run.rounds.phase !== "fighting" ? null : this.#goals.view,
       prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
+      early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,
       boss: this.#bossBar(),
       perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perkName(perk, this.#world.perks.rank(perk)) })),
@@ -2842,7 +2854,7 @@ export class GameScene extends Scene {
     this.#run = createRun();
     this.#arm();
     this.#setPhase(engine, "playing");
-    this.#feedback.deployed();
+    this.#feedback.deployed(this.#modifier);
   }
 
   /**
@@ -2885,7 +2897,7 @@ export class GameScene extends Scene {
     this.#setPhase(engine, phase);
 
     if (phase === "playing") {
-      this.#feedback.deployed();
+      this.#feedback.deployed(this.#modifier);
     }
   }
 }

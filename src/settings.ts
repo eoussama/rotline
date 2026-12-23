@@ -347,6 +347,24 @@ export const SETTINGS = {
     /** How far in tablets and phones start, so the survivor isn't tiny on a small screen: phones, the smallest, the closest */
     touchZoom: { tablet: 1.45, phone: 1.9 },
   },
+  /** How what's called out in the middle of the screen takes turns, one at a time, in seconds */
+  calls: {
+    /** How long each stays up: the least, more for every letter to read, and the most */
+    least: 1.3,
+    letter: 0.032,
+    most: 3.6,
+    /** How long a kill streak stays up, and how soon what matters more takes over from it */
+    hype: 1.4,
+    glance: 0.7,
+    /** The rest between two */
+    rest: 0.4,
+    /** Before a kill streak or burst no bigger than the last is called again */
+    repeat: 12,
+    /** How long each kind may wait before it's too late to say */
+    fresh: { hype: 0.5, news: 90, word: 14, reply: 4, alarm: 1 },
+    /** The heat of the fight from which news waits for it to cool */
+    hot: 0.35,
+  },
   /** Screen shake, hit-stop, damage numbers and blood */
   feel: {
     /**
@@ -469,8 +487,6 @@ export const SETTINGS = {
     maxNumbers: 48,
     /** Seconds a mark on the ground lasts before fading */
     decalLife: 30,
-    /** Seconds a combo call stays on screen */
-    callSeconds: 1.8,
     /** Trauma each drum beating a round in adds, at full strength */
     drumTrauma: 0.28,
   },

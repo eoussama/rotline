@@ -9,6 +9,7 @@ import type { TTrapKind } from "../content/traps";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
 import type { TProjectile, TZombieKind } from "../content/zombies";
+import type { TCall, TCallKind } from "../core/callouts";
 import type { TDropKind, THealKind } from "../core/drops";
 import type { TBurst, TCallout } from "../core/feel";
 import type { TMood } from "../core/mix";
@@ -30,6 +31,7 @@ import { BOUNTY_REWARD } from "../content/elites";
 import { PERKS } from "../content/perks";
 import { ANNOUNCER, DISTANT } from "../content/sounds";
 import { isBoss, ZOMBIES } from "../content/zombies";
+import { addCall, callSeconds, hypeDue, NO_CALLS, stepCalls } from "../core/callouts";
 import { isHeal } from "../core/drops";
 import { addTrauma, beatsBetween, comboCall, countBurst, decayTrauma, kickTrauma, QUIET, shakeOffset, shotTrauma, smoothDamp, smoothDampVec, woundedness } from "../core/feel";
 import { points } from "../core/format";
@@ -241,6 +243,9 @@ export interface TFeedbackScene {
   readonly boss: boolean;
   /** How far the combo multiplier has climbed toward its most, from 0 to 1 */
   readonly combo: number;
+  /** Whether the game runs on, so what's called out can be read, and whether a round's title is up instead */
+  readonly calling: boolean;
+  readonly titled: boolean;
   /** What the camera sees, in world units */
   readonly view: BoundingBox;
   /** The modifier the round being fought comes with, which tints and darkens the town, or `null` */
@@ -276,9 +281,8 @@ export class Feedback {
   #bars = 0;
   /** Whether the player is falling, which holds the world slow and the bars over it */
   #falling = false;
-  #call: TNullable<Omit<TCallout, "leaving"> & { seconds: number }> = null;
-  /** How many calls were made, each call's own count */
-  #calls = 0;
+  /** What's called out in the middle of the screen, one thing at a time */
+  #calls = NO_CALLS;
   /** How much the announcer's line being said matters, and until when it's said, on the real clock */
   #saying = { weight: 0, until: -Infinity };
   /** Whether this run has had its first kill, which the announcer calls */
@@ -375,9 +379,9 @@ export class Feedback {
    * @returns The call, or `null`
    */
   get call(): TNullable<TCallout> {
-    const call = this.#call;
+    const { up } = this.#calls;
 
-    return call ? { name: call.name, detail: call.detail, tier: call.tier, id: call.id, leaving: call.seconds <= CALL_EXIT } : null;
+    return up ? { name: up.call.name, detail: up.call.detail, tier: up.call.tier, color: up.call.color, id: up.id, leaving: up.seconds >= callSeconds(up.call, SETTINGS.calls) - CALL_EXIT } : null;
   }
 
   /**
@@ -777,7 +781,7 @@ export class Feedback {
     const tint = Color.fromHex(color);
     const reach = effect.kind === "heal" || effect.kind === "fire" || effect.kind === "stun" ? effect.radius : 110;
 
-    this.#announce(name, 3);
+    this.#announce("hype", name, 3);
     this.#mixer.synth?.boom(0.9);
     this.#mixer.synth?.sting(STABS.ability);
     this.#mixer.duck(0.7);
@@ -835,8 +839,7 @@ export class Feedback {
    * @param inRow How many were met in a row with it
    */
   goalMet(goal: string, pay: number, inRow: number): void {
-    this.#announce(`Goal met: +${points(pay)}`, Math.min(4, 1 + inRow), inRow > 1 ? `${goal} · ${inRow} in a row` : goal);
-    this.#mixer.synth?.cheer(CHEERS.goal);
+    this.#announce("word", `Goal met: +${points(pay)}`, Math.min(4, 1 + inRow), inRow > 1 ? `${goal} · ${inRow} in a row` : goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.goal) });
   }
 
   /**
@@ -855,8 +858,7 @@ export class Feedback {
   newcomer(kind: TZombieKind): void {
     const { name, tip } = ZOMBIES[kind];
 
-    this.#announce(`New threat: ${name}`, 2, tip ?? null);
-    this.#mixer.synth?.sting(STABS.twist, true);
+    this.#announce("word", `New threat: ${name}`, 2, tip ?? null, { shown: () => this.#mixer.synth?.sting(STABS.twist, true) });
   }
 
   /**
@@ -1108,10 +1110,13 @@ export class Feedback {
   /**
    * A run began and the player dropped in: they rack their gun as air rushes in, then a deep hit lands
    * under a rising chord.
+   *
+   * @param modifier What the first round comes with, if anything
    */
-  deployed(): void {
+  deployed(modifier: TNullable<TModifierSpec>): void {
     this.#mixer.play("rack");
     this.#mixer.synth?.deploy();
+    this.roundAhead(modifier);
   }
 
   /**
@@ -1140,6 +1145,18 @@ export class Feedback {
     this.#mixer.synth?.warDrums();
     this.#jolts = SETTINGS.audio.synth.warDrums.map(({ at, strength }) => ({ at: this.#clock + at, trauma: strength * SETTINGS.feel.drumTrauma }));
     this.#split(0.45);
+  }
+
+  /**
+   * The break tells what the next round comes with: its modifier is called in its color, with what it
+   * changes, while there's time to read it.
+   *
+   * @param modifier The modifier, if it has one
+   */
+  roundAhead(modifier: TNullable<TModifierSpec>): void {
+    if (modifier) {
+      this.#announce("word", modifier.name, 2, modifier.description, { color: modifier.color });
+    }
   }
 
   /**
@@ -1271,9 +1288,13 @@ export class Feedback {
       return;
     }
 
-    this.#announce(call.name, call.tier, `${call.kills} kills at once`);
-    this.#mixer.synth?.hype(call.tier);
-    this.#say(call.line);
+    // Late rounds burst like this all the time: only a bigger burst, or one after a while, is called.
+    if (hypeDue(this.#calls, call.tier, SETTINGS.calls)) {
+      this.#announce("hype", call.name, call.tier, `${call.kills} kills at once`, { counts: "burst" });
+      this.#mixer.synth?.hype(call.tier);
+      this.#say(call.line);
+    }
+
     this.impact("bigKill");
     this.#punchIn(SETTINGS.feel.punch.blast * (0.6 + MULTI_KILLS.indexOf(call) * 0.4));
     this.#slow(call.slow);
@@ -1294,7 +1315,7 @@ export class Feedback {
     if (isDefined(call)) {
       const tier = COMBO_CALLS.indexOf(call);
 
-      this.#announce(call.name, tier, `${call.kills} kill streak`);
+      this.#announce("hype", call.name, tier, `${call.kills} kill streak`, { counts: "streak" });
       this.#mixer.synth?.hype(tier);
       this.#say(call.line);
     }
@@ -1375,8 +1396,7 @@ export class Feedback {
    * @param goal What was reached, such as "Reach round 10"
    */
   unlocked(name: string, goal: string): void {
-    this.#mixer.synth?.cheer(CHEERS.unlock);
-    this.#announce(`Unlocked: ${name}`, 4, goal);
+    this.#announce("news", `Unlocked: ${name}`, 4, goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.unlock) });
   }
 
   /**
@@ -1385,8 +1405,7 @@ export class Feedback {
    * @param name What it is, such as "SMG"
    */
   inReach(name: string): void {
-    this.#mixer.synth?.cheer(CHEERS.goal);
-    this.#announce(`In reach: ${name}`, 2, "Unlock it in the Armory after this run");
+    this.#announce("news", `In reach: ${name}`, 2, "Unlock it in the Armory after this run", { shown: () => this.#mixer.synth?.cheer(CHEERS.goal) });
   }
 
   /**
@@ -1397,7 +1416,7 @@ export class Feedback {
   bounty(at: TVec): void {
     this.#fx.pulse(at, 70, BOUNTY_GOLD);
     this.#mixer.synth?.hype(3);
-    this.#announce("Bounty claimed", 3, `${points(BOUNTY_REWARD.coins)} points and a medkit`);
+    this.#announce("word", "Bounty claimed", 3, `${points(BOUNTY_REWARD.coins)} points and a medkit`);
   }
 
   /**
@@ -1464,7 +1483,7 @@ export class Feedback {
     this.#mixer.synth?.cheer(CHEERS.secondWind);
     this.#mixer.synth?.boom(0.8);
     this.#mixer.play("explosion", 0.5, 1.4);
-    this.#announce("Second wind", 2);
+    this.#announce("alarm", "Second wind", 2);
     this.#say("payback");
     this.impact("bigKill");
     this.#moment("secondWind");
@@ -1622,7 +1641,7 @@ export class Feedback {
     this.#mixer.play("upgrade");
     this.#mixer.synth?.cheer(tierUp ? CHEERS.tierUp : CHEERS.level);
     this.#fx.upgrade(position, tone);
-    this.#announce(call, tierUp ? 1 : 0, detail);
+    this.#announce("reply", call, tierUp ? 1 : 0, detail);
   }
 
   /**
@@ -1648,15 +1667,16 @@ export class Feedback {
   }
 
   /**
-   * Calls something out over the game for a moment.
+   * Has something called out over the game, once it's its turn.
    *
+   * @param kind What it's about, which tells how much it matters
    * @param name What to call
    * @param tier How big a moment it is, from 0 up
    * @param detail A line under it, if any
+   * @param more Its color, what it counts and what sounds with it, if any
    */
-  #announce(name: string, tier = 0, detail: TNullable<string> = null): void {
-    this.#calls += 1;
-    this.#call = { name, detail, tier, id: this.#calls, seconds: SETTINGS.feel.callSeconds };
+  #announce(kind: TCallKind, name: string, tier = 0, detail: TNullable<string> = null, more: Partial<Pick<TCall, "color" | "counts" | "shown">> = {}): void {
+    this.#calls = addCall(this.#calls, { kind, name, tier, detail, color: null, counts: null, shown: null, ...more });
   }
 
   /**
@@ -1825,12 +1845,9 @@ export class Feedback {
     this.#mixer.synth?.whir(scene.spin);
     this.#mixer.synth?.motor(scene.sawing, this.#clock - this.#lastBite < BITE_SECONDS);
 
-    if (isDefined(this.#call)) {
-      this.#call.seconds -= real;
-
-      if (this.#call.seconds <= 0) {
-        this.#call = null;
-      }
+    // Calls wait while the game does, so none is missed behind a menu or the picker.
+    if (scene.calling) {
+      this.#calls = stepCalls(this.#calls, real, { taken: scene.titled, hot: this.#heat >= SETTINGS.calls.hot }, SETTINGS.calls);
     }
 
     this.#groan -= game;
@@ -1977,7 +1994,7 @@ export class Feedback {
     this.#release = 0;
     this.#bars = 0;
     this.#falling = false;
-    this.#call = null;
+    this.#calls = NO_CALLS;
     this.#jolts = [];
     this.#saying = { weight: 0, until: -Infinity };
     this.#blooded = false;
