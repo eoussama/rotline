@@ -1,3 +1,7 @@
+import { wholeNumber } from "./words";
+
+
+
 /**
  * Formats seconds as minutes and seconds.
  *
@@ -17,7 +21,7 @@ export function clock(seconds: number): string {
  * @returns The formatted number, such as `12,480`
  */
 export function points(value: number): string {
-  return Math.floor(value).toLocaleString("en-US");
+  return wholeNumber(value);
 }
 
 /**
