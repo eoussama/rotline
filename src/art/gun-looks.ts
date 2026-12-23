@@ -29,7 +29,10 @@ function framesOf(id: TGunId, look: TGunLook): TNullable<SheetFrames> {
     frames.set(look, null);
     void loadLook(id, look.name).then((loaded) => {
       if (loaded) {
-        frames.set(look, new SheetFrames(loaded.image, loaded.sheet));
+        const sheet = new SheetFrames(loaded.image, loaded.sheet);
+
+        sheet.prepare();
+        frames.set(look, sheet);
       }
     });
   }

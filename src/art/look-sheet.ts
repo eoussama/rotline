@@ -5,6 +5,7 @@ import { invariant, wait } from "@eoussama/core";
 import { ImageSource, SpriteSheet, vec } from "excalibur";
 
 import { seedOf } from "../core/seed";
+import { shelf } from "../fx/shelf";
 import { paintCanvas } from "./canvas";
 import { CHARACTER_SCALE } from "./wardrobe";
 import { paintWorn, WEAR_STAGES } from "./wear";
@@ -126,6 +127,13 @@ export class LookSheet<L extends string> {
       invariant(sprite, `Could not cut "${look}" out of its sheet`);
       sprite.scale = vec(scale, scale);
       this.#sprites.set(key, sprite);
+
+      // How it looks once it wears further is on hand by the time it does.
+      const next = this.#worn.get(stage + 1);
+
+      if (next) {
+        void shelf.put(next);
+      }
     }
 
     actor.graphics.anchor = vec(0, 0);

@@ -81,6 +81,8 @@ export class SurvivorSkin implements TCharacterSkin {
   #shown = "";
   /** The weapon layer shown last, which changes as a gun turns into another */
   #layer: TNullable<SheetFrames> = null;
+  /** The gun's layer last ready to draw */
+  #held: TNullable<SheetFrames> = null;
 
   /**
    * Creates the skin.
@@ -130,6 +132,7 @@ export class SurvivorSkin implements TCharacterSkin {
    */
   setGear(gear: TGear): void {
     this.#gear = gear;
+    this.#weapons[gear.melee].prepare();
   }
 
   /**
@@ -179,14 +182,20 @@ export class SurvivorSkin implements TCharacterSkin {
   }
 
   /**
-   * The gun in hand's layer, as it looks at its level.
+   * The gun in hand's layer, as it looks at its level. For the few frames a new one takes to get to the
+   * graphics card, the one before it stays in hand.
    *
    * @returns The layer
    */
   get #gunLayer(): SheetFrames {
     const { gun, level, evolved } = this.#gear;
+    const layer = gunFrames(gun, level, evolved) ?? this.#weapons[gun];
 
-    return gunFrames(gun, level, evolved) ?? this.#weapons[gun];
+    if (layer.prepare() || !this.#held) {
+      this.#held = layer;
+    }
+
+    return this.#held;
   }
 
   /**

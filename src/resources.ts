@@ -31,6 +31,7 @@ import { gunLook } from "./content/gun-looks";
 import { SURVIVORS } from "./content/survivors";
 import { GUNS, MELEE } from "./content/weapons";
 import { recordOf } from "./core/record";
+import { shelf } from "./fx/shelf";
 import { ScreenLoader } from "./ui/loading";
 
 
@@ -237,6 +238,22 @@ const LATE_IMAGES: readonly ImageSource[] = [
 ];
 
 /**
+ * The art any run shows sooner or later, whoever plays it.
+ */
+const COMMON_IMAGES: readonly ImageSource[] = [
+  ...CREATURE_SHEETS.map(name => Resources.creatures[name]),
+  Resources.defenses,
+  Resources.building,
+  Resources.parts,
+  ...Resources.blood,
+];
+
+/**
+ * What guns have turned into since the last run started.
+ */
+const looks = new Set<ImageSource>();
+
+/**
  * How many late files load at once, how many times one is tried before it's given up on, and how
  * long to wait between tries, in milliseconds, longer each time.
  */
@@ -301,27 +318,35 @@ export interface TRunArt {
 
 /**
  * Loads what a run needs past what the title does: the survivor's body, the companion coming along,
- * and the art that comes late. A companion that won't load stays home.
+ * and the art that comes late. A companion that won't load stays home. What the run is sure to show
+ * then goes on the graphics card, so nothing freezes the first time it turns up, and what only the last
+ * run showed makes room for it.
  *
  * @param id The survivor
  * @param companion The companion coming along, if any
- * @param progress Told how much of it is in, from 0 to 1, at first and as each file arrives
+ * @param progress Told how much of it is ready, from 0 to 1, at first and as each file is
  * @returns What of it loaded, once all of it has or was given up on
  */
 export async function loadRun(id: TSurvivorId, companion: TNullable<TCompanionId>, progress: (share: number) => void): Promise<TRunArt> {
   const own = [SurvivorBodies[id], ...(companion ? [CompanionArt[companion].image] : [])];
-  const needed = [...own, ...LATE_IMAGES];
-  const tell = (): void => progress(needed.filter(image => image.isLoaded).length / needed.length);
+  const { gun = "pistol", melee = "knife" } = SURVIVORS[id].start;
+  const files = [...own, ...LATE_IMAGES];
+  const shown = [...new Set([...own, ...(["pistol", "knife", gun, melee] as const).map(weapon => Resources.weaponLayers[weapon]), ...COMMON_IMAGES])];
+  const tell = (): void => progress((files.filter(image => image.isLoaded).length + shown.filter(image => shelf.has(image)).length) / (files.length + shown.length));
 
   tell();
   await Promise.all([...own.map(image => insist(image).then(tell)), loadLate(tell)]);
+  await Promise.all(shown.map(image => shelf.put(image).then(tell)));
+  shelf.clear([...Object.values(SurvivorBodies), ...Object.values(CompanionArt).map(({ image }) => image), ...Object.values(Resources.weaponLayers), ...looks].filter(image => !shown.includes(image)));
+  looks.clear();
 
   return { survivor: SurvivorBodies[id].isLoaded, horde: CREATURE_SHEETS.every(name => Resources.creatures[name].isLoaded) };
 }
 
 /**
- * Loads the art the title does without, a few files at a time so nothing else waits on it. One that
- * won't load is left out, and tried again for the next run.
+ * Loads the art the title does without, a few files at a time so nothing else waits on it, and gets what
+ * any run shows onto the graphics card behind the title. One that won't load is left out, and tried
+ * again for the next run.
  *
  * @param arrived Called as each file is done
  * @returns When all of it that loads is ready
@@ -332,6 +357,10 @@ export async function loadLate(arrived?: () => void): Promise<void> {
     for (let image = waiting.shift(); image; image = waiting.shift()) {
       await insist(image);
       arrived?.();
+
+      if (COMMON_IMAGES.includes(image)) {
+        void shelf.put(image);
+      }
     }
   };
 
@@ -356,6 +385,8 @@ export interface TLoadedSheet {
 export async function loadLook(id: TGunId, look: TLookName): Promise<TNullable<TLoadedSheet>> {
   const image = new ImageSource(baked(lookImages, `look-${id}-${look}.webp`));
   const [[error, sheet]] = await Promise.all([tryCatch(baked(lookSheets, `look-${id}-${look}.json`)()), insist(image)]);
+
+  looks.add(image);
 
   return error || !image.isLoaded ? null : { image, sheet };
 }

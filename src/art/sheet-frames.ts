@@ -7,6 +7,7 @@ import type { TSheetAnimation, TSheetData } from "./sheet";
 import { invariant } from "@eoussama/core";
 import { vec } from "excalibur";
 
+import { shelf } from "../fx/shelf";
 import { FrameAnimation } from "./frame-animation";
 import { DEFAULT_DIRECTIONS, facingIndex, sheetFrame } from "./sheet";
 
@@ -28,6 +29,17 @@ export class SheetFrames {
   constructor(image: ImageSource, sheet: TSheetData) {
     this.#image = image;
     this.sheet = sheet;
+  }
+
+  /**
+   * Has the sheet sent to the graphics card, unless it's there, so drawing it doesn't freeze the game.
+   *
+   * @returns Whether it's there
+   */
+  prepare(): boolean {
+    void shelf.put(this.#image);
+
+    return shelf.has(this.#image);
   }
 
   /**

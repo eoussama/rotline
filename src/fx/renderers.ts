@@ -4,14 +4,15 @@ import { ExcaliburGraphicsContextWebGL, Plugin } from "excalibur";
 
 import { MATERIALS, RoomyMaterials } from "./roomy-materials";
 import { shareShaders } from "./shared-shaders";
+import { shelf } from "./shelf";
 import { IMAGES, SmoothImages } from "./smooth-images";
 
 
 
 /**
  * Has the engine draw images and materials with the game's own renderers, which look the same and take
- * a fraction of the time, and with shaders shared: from the start, and again whenever the browser takes
- * the graphics card away and gives it back.
+ * a fraction of the time, from the game's own shelf of pictures and with shaders shared: from the start,
+ * and again whenever the browser takes the graphics card away and gives it back.
  */
 export class Renderers extends Plugin {
   /**
@@ -31,6 +32,7 @@ export class Renderers extends Plugin {
       return;
     }
 
+    shelf.attach(context);
     shareShaders(context);
 
     // The engine only readies these once something draws with them, which would stop the game then.
