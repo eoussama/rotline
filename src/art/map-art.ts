@@ -394,6 +394,20 @@ export function paintNextGround(): boolean {
 }
 
 /**
+ * Finds where a street piece lies in the streets tileset.
+ *
+ * @param piece The street piece, by its index
+ * @returns Its corner and how large it is, in pixels
+ */
+function pieceBox(piece: number): { readonly x: number; readonly y: number; readonly size: number } {
+  const { tile, columns } = Art.streets;
+  const size = CELL_TILES * tile;
+  const perRow = columns / CELL_TILES;
+
+  return { x: (piece % perRow) * size, y: Math.floor(piece / perRow) * size, size };
+}
+
+/**
  * Gets a street piece's pixels, read once and kept: reading them back off each cell's canvas would make
  * the game wait for the graphics card.
  *
@@ -404,10 +418,8 @@ function piecePixels(piece: number): Uint8ClampedArray {
   let pixels = PIECE_PIXELS.get(piece);
 
   if (!pixels) {
-    const { image, tile, columns } = Art.streets;
-    const size = CELL_TILES * tile;
-    const perRow = columns / CELL_TILES;
-    const canvas = paintCanvas(size, size, context => context.drawImage(image, (piece % perRow) * size, Math.floor(piece / perRow) * size, size, size, 0, 0, size, size), true);
+    const { x, y, size } = pieceBox(piece);
+    const canvas = paintCanvas(size, size, context => context.drawImage(Art.streets.image, x, y, size, size, 0, 0, size, size), true);
 
     pixels = canvas.getContext("2d")?.getImageData(0, 0, size, size).data ?? new Uint8ClampedArray(size * size * 4);
     PIECE_PIXELS.set(piece, pixels);
@@ -439,11 +451,8 @@ function paintedGround({ cell, piece, grass, shores }: TGround): Canvas {
     return kept;
   }
 
-  const { image, tile, columns } = Art.streets;
-  const size = CELL_TILES * tile;
-  const perRow = columns / CELL_TILES;
-  const sourceX = (piece % perRow) * size;
-  const sourceY = Math.floor(piece / perRow) * size;
+  const { image, tile } = Art.streets;
+  const { x: sourceX, y: sourceY, size } = pieceBox(piece);
   const ground = new Canvas({
     width: size + SKIRT * 2,
     height: size + SKIRT * 2,

@@ -429,7 +429,7 @@ async function bake(job: TBakeJob): Promise<void> {
   });
 
   // Where a gun shoots from, and where what a survivor carries rests, in each direction.
-  const points = <T>(pose: string, find: (crop: TCrop, angle: number) => T): T[] | undefined => {
+  const points = (pose: string, find: (crop: TCrop, angle: number) => TFramePoint): TFramePoint[] | undefined => {
     const placed = animations[pose];
 
     return placed && Array.from({ length: job.directions }, (_, direction) => {

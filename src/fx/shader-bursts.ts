@@ -16,7 +16,7 @@ import { shaderMaterial, useShader } from "./materials";
 const SIZE = 128;
 
 /**
- * How many bursts are made before play, each compiling its shader then, rather than mid-fight.
+ * How many bursts are made before play, rather than mid-fight.
  */
 const BURSTS_STOCKED = 4;
 

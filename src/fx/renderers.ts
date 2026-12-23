@@ -2,7 +2,7 @@ import type { ExcaliburGraphicsContext, RendererPlugin } from "excalibur";
 
 import { ExcaliburGraphicsContextWebGL, Plugin } from "excalibur";
 
-import { MATERIALS, RoomyMaterials } from "./roomy-materials";
+import { makeRoom } from "./roomy-materials";
 import { shareShaders } from "./shared-shaders";
 import { shelf } from "./shelf";
 import { SmoothImages } from "./smooth-images";
@@ -46,14 +46,9 @@ export class Renderers extends Plugin {
     if (context instanceof ExcaliburGraphicsContextWebGL) {
       shelf.attach(context);
       shareShaders(context);
+      makeRoom(context);
       // The engine only readies its particles once something draws them, which would stop the game then.
       context.get("ex.particle");
-
-      const materials = context.get(MATERIALS);
-
-      if (materials) {
-        context.register(new RoomyMaterials(context, materials));
-      }
     }
   }
 

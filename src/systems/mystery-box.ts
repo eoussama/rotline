@@ -20,7 +20,7 @@ import { isDefined } from "@eoussama/core";
 import { Actor, vec } from "excalibur";
 import { Sign } from "../actors/sign";
 import { explosivePrize } from "../art/explosives";
-import { placeLit, prepareGlows } from "../art/lit-piece";
+import { placeLit } from "../art/lit-piece";
 import { propPiece, showPiece } from "../art/map-art";
 import { EXPLOSIVE_KINDS } from "../content/explosives";
 import { inStock } from "../core/armory";
@@ -164,7 +164,6 @@ export class MysteryBox {
     this.#on = on;
     this.#stock = stock;
     this.#reel = [...boxWeapons(stock).guns, ...boxWeapons(stock).melee, ...EXPLOSIVE_KINDS.filter(kind => inStock(stock, "explosive", kind))];
-    prepareGlows(stage.scene, [BOX_COLOR]);
     // The sign and the weapon over it move with the box, so they stay in the scene wherever it is.
     this.#sign = stage.add(new Sign(), true);
     this.#icon = stage.add(new Actor({ z: ICON_DEPTH, scale: vec(ICON_SCALE, ICON_SCALE) }), true);

@@ -48,8 +48,7 @@ const LANE_WIDTH = 16;
 const ZONE_SIZE = 128;
 
 /**
- * How many warnings are made before play, each compiling its shader then, rather than when a
- * crowd of big zombies warms up at once.
+ * How many warnings are made before play, rather than when a crowd of big zombies warms up at once.
  */
 const WARNINGS_STOCKED = 8;
 

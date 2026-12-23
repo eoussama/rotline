@@ -52,7 +52,7 @@ export class ActorPool<T> {
 
   /**
    * Makes items ahead of time, idle, until the pool owns at least a number of them: for items slow
-   * to make, such as those that compile a shader, so none is made in the middle of a fight.
+   * to make, such as those that paint something, so none is made in the middle of a fight.
    *
    * @param count How many items the pool should own
    * @returns The pool

@@ -57,8 +57,7 @@ export function placeLit(stage: Stage, level: TLevel, tile: TTile, piece: TPropP
 const GLOWS = new Map<string, TNullable<Material>>();
 
 /**
- * Gets the glow material of a color: one per color, made once, since making one compiles its
- * shader.
+ * Gets the glow material of a color: one per color, made once.
  *
  * @param scene The scene, whose engine draws it
  * @param color The color
@@ -70,19 +69,6 @@ function glowOf(scene: Scene, color: string): TNullable<Material> {
   }
 
   return GLOWS.get(color) ?? null;
-}
-
-/**
- * Makes the glow materials of colors ahead of time, before play, so the town growing a machine of
- * a new color never stops to compile its shader.
- *
- * @param scene The scene, whose engine draws them
- * @param colors The colors
- */
-export function prepareGlows(scene: Scene, colors: Iterable<string>): void {
-  for (const color of colors) {
-    glowOf(scene, color);
-  }
 }
 
 /**

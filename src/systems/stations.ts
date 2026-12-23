@@ -11,7 +11,7 @@ import { isDefined } from "@eoussama/core";
 import { vec } from "excalibur";
 
 import { StationView } from "../actors/station-view";
-import { groundGlow, prepareGlows } from "../art/lit-piece";
+import { groundGlow } from "../art/lit-piece";
 import { artScale, frontAgainst, pieceTop, placePiece, propPiece, standPiece } from "../art/map-art";
 import { stationOffer } from "../core/stations";
 import { nearestTo } from "../core/vec";
@@ -103,7 +103,6 @@ export class Stations {
   constructor(stage: Stage, tileSize: number) {
     this.#stage = stage;
     this.#tileSize = tileSize;
-    prepareGlows(stage.scene, Object.values(GLOWS));
   }
 
   /**

@@ -5,7 +5,7 @@ import { Shader } from "excalibur";
 
 
 /**
- * The first shader compiled from each source, which the others like it draw with.
+ * The first shader compiled from each pair of sources, which the others like it draw with.
  */
 const compiled = new Map<string, Shader>();
 
@@ -16,20 +16,21 @@ const drawing = new WeakMap<WebGLProgram, Shader>();
 
 /**
  * A material's shader, with values of its own but drawn by the same program as every other from the same
- * source. The engine compiles one for each material, and each one stops the game for as long as that
+ * sources. The engine compiles one for each material, and each one stops the game for as long as that
  * takes, such as whenever a zombie first glows in another color.
  */
 class SharedShader extends Shader {
   /**
-   * Readies the shader: compiled if it's the first from its source, and otherwise sharing the first's program.
+   * Readies the shader: compiled if it's the first from its sources, and otherwise sharing the first's program.
    *
    * @returns The program
    */
   override compile(): WebGLProgram {
-    const first = compiled.get(this.fragmentSource);
+    const source = `${this.vertexSource}${this.fragmentSource}`;
+    const first = compiled.get(source);
 
     if (!first) {
-      compiled.set(this.fragmentSource, this);
+      compiled.set(source, this);
 
       return super.compile();
     }

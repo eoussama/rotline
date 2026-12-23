@@ -11,7 +11,7 @@ import type { TBox, TVec } from "../core/vec";
 import { isDefined } from "@eoussama/core";
 
 import { Sign } from "../actors/sign";
-import { placeLit, prepareGlows } from "../art/lit-piece";
+import { placeLit } from "../art/lit-piece";
 import { artScale, propPiece } from "../art/map-art";
 import { PERKS } from "../content/perks";
 import { points, roman } from "../core/format";
@@ -79,7 +79,6 @@ export class PerkMachines {
   constructor(stage: Stage, level: TLevel) {
     this.#stage = stage;
     this.#level = level;
-    prepareGlows(stage.scene, Object.values(PERKS).map(perk => perk.color));
   }
 
   /**

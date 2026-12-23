@@ -35,8 +35,7 @@ const PICKUP_DEPTH = 7.5;
 const REACH = 18;
 
 /**
- * How many power-ups are made before play, each compiling its glow's shader then, rather than as
- * one drops.
+ * How many power-ups are made before play, rather than as one drops.
  */
 const PICKUPS_STOCKED = 3;
 

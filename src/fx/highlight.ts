@@ -22,11 +22,6 @@ const BLOCKED = Color.fromHex("#e2604f");
 const FADE = { in: 0.18, out: 0.25 } as const;
 
 /**
- * How many outlines are made before play: one fading in while another fades out.
- */
-const OUTLINES_STOCKED = 2;
-
-/**
  * Something outlined, fading in or out.
  */
 interface TLit {
@@ -53,16 +48,6 @@ export class Highlight {
    */
   constructor(scene: Scene) {
     this.#scene = scene;
-
-    // Made before play, each compiling its shader then, rather than as the player walks up to
-    // something.
-    for (let count = 0; count < OUTLINES_STOCKED; count++) {
-      const material = this.#outline();
-
-      if (material) {
-        this.#spare.push(material);
-      }
-    }
   }
 
   /**
