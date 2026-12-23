@@ -58,6 +58,16 @@ export class BoxIndex<T> {
   }
 
   /**
+   * Checks whether any box holds a point, without listing them, for lookups made by the thousand.
+   *
+   * @param point The point
+   * @returns Whether one does
+   */
+  holds(point: TVec): boolean {
+    return this.#buckets.get(this.#key(Math.floor(point.x / this.#size), Math.floor(point.y / this.#size)))?.some(entry => inBox(point, entry.box)) ?? false;
+  }
+
+  /**
    * Lists the boxes overlapping a box, each once.
    *
    * @param area The box

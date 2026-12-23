@@ -90,8 +90,24 @@ vec3 weatherAir(vec3 tone, vec2 world, float away) {
   return tone;
 }
 
+// What a lamp's light does on its way: it glows in fog, and a little in rain and ash, and shines off
+// the pools on wet ground.
+vec3 weatherGlow(vec3 tone, vec2 world, vec3 light) {
+  float thick = u_weather.y * 0.6 + u_weather.x * 0.07 + u_weather.z * 0.1;
+
+  tone += light * thick * (0.55 + 0.45 * cloud(world / 46.0 - u_clock * 0.05)) * (1.0 - tone);
+
+  if (u_weather.x > 0.0) {
+    float pool = smoothstep(0.52, 0.66, cloud(world * vec2(0.045, 0.075)) * 0.7 + cloud(world * vec2(0.13, 0.21)) * 0.3);
+
+    tone += light * pool * u_weather.x * 0.32 * (1.0 - tone);
+  }
+
+  return tone;
+}
+
 // What falls through the air, over everything, catching the light there.
-vec3 weatherFall(vec3 tone, vec2 world, float bright) {
+vec3 weatherFall(vec3 tone, vec2 world, vec3 bright) {
   if (u_weather.x > 0.0) {
     float drops = streaks(world, vec2(6.0, 74.0), 9.5) * 0.65 + streaks(world * 1.35 + 40.0, vec2(5.0, 58.0), 7.5) * 0.35;
 

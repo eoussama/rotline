@@ -5,8 +5,10 @@ import type { TGore } from "../art/gore";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TRandom } from "../core/random";
+import type { TShade } from "../core/shade";
 import type { TBox, TVec } from "../core/vec";
 import type { THit } from "../systems/horde";
+import type { TFlashHeat, TFlashShape } from "./flashes";
 import type { TTracer } from "./gunfire";
 import type { Lamps } from "./lamps";
 
@@ -17,6 +19,7 @@ import { goreOf } from "../art/gore";
 import { MELEE } from "../content/weapons";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { pickOne } from "../core/random";
+import { litAt } from "../core/shade";
 import { offset } from "../core/vec";
 import { Resources } from "../resources";
 import { SETTINGS } from "../settings";
@@ -53,6 +56,7 @@ const TAGS_DEPTH = 9.55;
  */
 const TINTS = {
   fire: Color.fromHex("#ffb347"),
+  powder: Color.fromHex("#ffa65a"),
   acid: Color.fromHex("#9dff5a"),
   white: Color.fromHex("#fff6e0"),
   dust: Color.fromHex("#cfc6b8"),
@@ -73,7 +77,8 @@ const TINTS = {
 } as const;
 
 /**
- * What firing a gun looks like: how big its muzzle flash is, how much smoke it puffs and how many
+ * What firing a gun looks like: how big its muzzle flash is, what shape it comes in, if not a short
+ * star, and what it burns, if not powder, how much smoke it puffs and how many
  * sparks it throws, what its spent casing looks like, if it throws one, and how bright it lights up
  * the town, if not by its flash.
  */
@@ -82,6 +87,8 @@ interface TGunLook {
   readonly smoke: number;
   readonly sparks: number;
   readonly casing: TNullable<{ readonly scale: number; readonly tint: TNullable<Color> }>;
+  readonly shape?: TFlashShape;
+  readonly heat?: TFlashHeat;
   readonly glow?: number;
   /** The color it lights things, for one that isn't powder's warm glow */
   readonly tint?: Color;
@@ -96,30 +103,35 @@ interface TGunLook {
 const GUN_LOOKS: Readonly<Record<TGunId, TGunLook>> = {
   pistol: { flash: 0.95, smoke: 3, sparks: 5, casing: { scale: 0.8, tint: null } },
   smg: { flash: 0.85, smoke: 2, sparks: 3, casing: { scale: 0.75, tint: null } },
-  shotgun: { flash: 1.55, smoke: 9, sparks: 16, casing: { scale: 1.1, tint: Color.fromHex("#9c2b22") } },
-  rifle: { flash: 1.2, smoke: 3, sparks: 6, casing: { scale: 0.95, tint: null } },
-  revolver: { flash: 1.45, smoke: 6, sparks: 11, casing: null },
-  sawedOff: { flash: 1.95, smoke: 13, sparks: 24, casing: { scale: 1.1, tint: Color.fromHex("#9c2b22") } },
+  shotgun: { flash: 1.3, shape: "fan", smoke: 9, sparks: 16, casing: { scale: 1.1, tint: Color.fromHex("#9c2b22") } },
+  rifle: { flash: 1.05, shape: "tongue", smoke: 3, sparks: 6, casing: { scale: 0.95, tint: null } },
+  revolver: { flash: 1, shape: "brake", smoke: 6, sparks: 11, casing: null },
+  sawedOff: { flash: 1.4, shape: "fan", smoke: 13, sparks: 24, casing: { scale: 1.1, tint: Color.fromHex("#9c2b22") } },
   nailGun: { flash: 0.3, smoke: 1, sparks: 1, casing: null },
   crossbow: { flash: 0, smoke: 0, sparks: 0, casing: null },
-  machineGun: { flash: 1.15, smoke: 2, sparks: 5, casing: { scale: 0.9, tint: null } },
-  launcher: { flash: 1.15, smoke: 12, sparks: 8, casing: null },
+  machineGun: { flash: 1.05, shape: "tongue", smoke: 2, sparks: 5, casing: { scale: 0.9, tint: null } },
+  launcher: { flash: 1.1, shape: "burst", smoke: 12, sparks: 8, casing: null },
   flamethrower: { flash: 0, smoke: 0, sparks: 0, casing: null, glow: 0.55 },
-  railGun: { flash: 2, smoke: 6, sparks: 14, casing: null, tint: TINTS.charge },
-  burstRifle: { flash: 1.05, smoke: 2, sparks: 5, casing: { scale: 0.9, tint: null } },
-  sweeper: { flash: 1.4, smoke: 6, sparks: 11, casing: { scale: 1.05, tint: Color.fromHex("#2f6b3a") } },
-  sniper: { flash: 1.8, smoke: 10, sparks: 14, casing: { scale: 1.25, tint: null } },
+  railGun: { flash: 1.25, shape: "brake", heat: "charge", smoke: 6, sparks: 14, casing: null, tint: TINTS.charge },
+  burstRifle: { flash: 1, shape: "tongue", smoke: 2, sparks: 5, casing: { scale: 0.9, tint: null } },
+  sweeper: { flash: 1.2, shape: "fan", smoke: 6, sparks: 11, casing: { scale: 1.05, tint: Color.fromHex("#2f6b3a") } },
+  sniper: { flash: 1.15, shape: "brake", smoke: 10, sparks: 14, casing: { scale: 1.25, tint: null } },
   ripper: { flash: 0.35, smoke: 2, sparks: 8, casing: null },
   cryoGun: { flash: 0, smoke: 0, sparks: 0, casing: null, glow: 0.4, tint: TINTS.cold, steam: 1 },
-  arcCaster: { flash: 0.55, smoke: 0, sparks: 0, casing: null, tint: TINTS.arc },
-  vortex: { flash: 1.2, smoke: 5, sparks: 0, casing: null, tint: TINTS.void },
+  arcCaster: { flash: 0.55, heat: "arc", smoke: 0, sparks: 0, casing: null, tint: TINTS.arc },
+  vortex: { flash: 1.1, shape: "burst", heat: "void", smoke: 5, sparks: 0, casing: null, tint: TINTS.void },
 };
 
 /**
  * How a muzzle lights up the town: how far for a flash of size 1, how bright, the seconds it takes
  * to die away, and how much each flash strays, so held fire flickers.
  */
-const MUZZLE_LAMP = { reach: 175, strength: 1.15, seconds: 0.11, flicker: 0.35 } as const;
+const MUZZLE_LAMP = { reach: 165, strength: 0.85, seconds: 0.1, flicker: 0.3 } as const;
+
+/**
+ * How far behind its muzzle a gun throws out its casings, in world units.
+ */
+const EJECT = 18;
 
 /**
  * The shadows bodies throw from a lamp: how many are drawn, how long for how bright it is, how dark,
@@ -139,6 +151,8 @@ const BARREL = { perPuff: 0.035, most: 1, smokes: 0.12, cooling: 0.55, rest: 0.1
 export interface TFxListeners {
   /** Whether a point is in a wall, which stops a thrown body */
   readonly blocked: (point: TVec) => boolean;
+  /** What light meets at a point */
+  readonly shade: (point: TVec) => TShade;
   /** Where everyone who throws a shadow stands */
   readonly bodies: () => Iterable<{ readonly pos: TVec }>;
   /** A spent casing landed */
@@ -185,7 +199,7 @@ export class Fx {
     this.#onCasing = on.casing;
     this.#bodies = on.bodies;
     this.#particles = new Particles(engine, scene);
-    this.#blasts = new Blasts(scene);
+    this.#blasts = new Blasts(scene, on.shade);
     this.#corpses = new Corpses(scene, SETTINGS.fx.most.high.corpses, {
       blocked: on.blocked,
       slam: (at, speed, way) => {
@@ -237,11 +251,12 @@ export class Fx {
     // Casings fly out of the right side of the gun, a little backward.
     const eject = angle + Math.PI / 2 + (this.#random() - 0.3) * 0.6;
 
-    const tint = look.tint ?? TINTS.fire;
+    const tint = look.tint ?? TINTS.powder;
     const bright = Math.max(look.flash, look.glow ?? 0);
 
     if (look.flash > 0) {
-      this.#gunfire.flash(muzzle, angle, look.flash, this.#random());
+      // The gun has already kicked back by the time it shows, so the flash goes back with it.
+      this.#gunfire.flash(offset(muzzle, angle, -SETTINGS.feel.guns[gun].back), angle, { size: look.flash, shape: look.shape ?? "star", heat: look.heat ?? "powder" }, this.#random());
     }
 
     if (bright > 0) {
@@ -258,8 +273,10 @@ export class Fx {
     this.#barrel.rested = 0;
 
     if (look.casing) {
+      const port = offset(muzzle, angle, -EJECT);
+
       this.#debris.throw(
-        { x: muzzle.x, y: muzzle.y + 8, angle: eject, speed: 50 + this.#random() * 60, lift: 90 + this.#random() * 70, spin: (this.#random() - 0.5) * 40, height: 8 },
+        { x: port.x, y: port.y + 8, angle: eject, speed: 50 + this.#random() * 60, lift: 90 + this.#random() * 70, spin: (this.#random() - 0.5) * 40, height: 8 },
         { image: fxTextures().casing, scale: look.casing.scale, tint: look.casing.tint, linger: 1.6, landed: (x, y) => this.#onCasing({ x, y }) },
       );
     }
@@ -691,7 +708,7 @@ export class Fx {
   }
 
   /**
-   * A beam burned through the air: a bright line, light at both ends and sparks where it stopped.
+   * A beam burned through the air: a bright line, and light and sparks where it stopped.
    *
    * @param from Where it started
    * @param to Where it ended
@@ -699,8 +716,7 @@ export class Fx {
    */
   beam(from: TVec, to: TVec, color: Color): void {
     this.#gunfire.beam(from, to, color);
-    this.#blasts.light(from, 60, color, 0.18);
-    this.#blasts.light(to, 50, color, 0.22);
+    this.#blasts.light(to, 34, color, 0.2);
     this.#particles.burst("sparks", to, 14);
   }
 
@@ -800,8 +816,8 @@ export class Fx {
    * @param angle The way it fired, in radians
    */
   sentry(muzzle: TVec, angle: number): void {
-    this.#gunfire.flash(muzzle, angle, 0.55, this.#random());
-    this.#blasts.lamps.light({ at: muzzle, reach: 110, color: TINTS.fire, strength: 0.6, seconds: 0.07, way: angle });
+    this.#gunfire.flash(muzzle, angle, { size: 0.6, shape: "star", heat: "powder" }, this.#random());
+    this.#blasts.lamps.light({ at: muzzle, reach: 110, color: TINTS.powder, strength: 0.5, seconds: 0.07, way: angle });
     this.#particles.burst("muzzleSmoke", muzzle, 1, angle, 0.8);
   }
 
@@ -918,8 +934,8 @@ export class Fx {
   }
 
   /**
-   * Draws the shadows bodies throw across the ground from the lamps near them, away from the light
-   * and longer the nearer it is.
+   * Draws the shadows bodies throw across the ground from the brightest lamp that reaches them, away
+   * from the light and longer the nearer it is.
    *
    * @param context The graphics context
    * @param view What the camera sees, in world units
@@ -931,7 +947,7 @@ export class Fx {
       return;
     }
 
-    const { lamp, glow } = brightest;
+    const { lamp, glow, walls } = brightest;
     const image = fxTextures().glow;
     let drawn = 0;
 
@@ -940,7 +956,7 @@ export class Fx {
       const span = Math.hypot(away.x, away.y);
       const share = 1 - span / lamp.reach;
 
-      if (share <= 0 || span < 1) {
+      if (share <= 0 || span < 1 || (walls && !litAt(walls, away))) {
         continue;
       }
 

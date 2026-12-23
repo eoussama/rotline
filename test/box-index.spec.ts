@@ -17,6 +17,9 @@ describe("the box index", () => {
     expect(index.at({ x: 20, y: 20 })).toEqual(["crate"]);
     expect(index.at({ x: 250, y: 20 })).toEqual(["container"]);
     expect(index.at({ x: 60, y: 60 })).toEqual([]);
+    expect(index.holds({ x: 20, y: 20 })).toBe(true);
+    expect(index.holds({ x: 60, y: 60 })).toBe(false);
+    expect(index.holds({ x: 9000, y: 9000 })).toBe(false);
   });
 
   it("lists each box overlapping an area once, however many buckets it spans", () => {

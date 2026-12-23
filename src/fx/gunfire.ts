@@ -1,6 +1,7 @@
 import type { ExcaliburGraphicsContext } from "excalibur";
 import type { TBulletKind } from "../actors/bullet";
 import type { TVec } from "../core/vec";
+import type { TFlashHeat, TFlashShape } from "./flashes";
 
 import { Color, vec } from "excalibur";
 
@@ -8,6 +9,7 @@ import { pathLength, slicePath, tailOf } from "../core/path";
 import { length, normalize, sub } from "../core/vec";
 
 import { stamp } from "./draw-layer";
+import { FLASH_ROLLS, FLASH_STAGES, FLASH_UNIT, flashPicture } from "./flashes";
 import { fxTextures } from "./textures";
 
 
@@ -15,7 +17,7 @@ import { fxTextures } from "./textures";
 /**
  * Seconds a muzzle flash shows.
  */
-const FLASH_SECONDS = 0.07;
+const FLASH_SECONDS = 0.075;
 
 /**
  * Seconds a bullet's trail takes to fade once the bullet is gone.
@@ -30,6 +32,12 @@ const TAIL = 90;
 const SLUG = 13;
 
 /**
+ * How far a bullet flies before it's drawn at its full width, in world units, and how wide it starts, as a
+ * share, so a shotgun's pellets don't blend into one white blaze as they leave the barrel.
+ */
+const SPREAD = { over: 80, from: 0.3 } as const;
+
+/**
  * How many pieces the trail is drawn in, each fainter than the one ahead.
  */
 const TAIL_PIECES = 6;
@@ -39,7 +47,6 @@ const TAIL_PIECES = 6;
  */
 const SMOKE = Color.fromHex("#efe7d2");
 const CORE = Color.fromHex("#fffbe8");
-const FLASH_GLOW = Color.fromHex("#fff2b8");
 
 /**
  * A flying bullet, as gunfire draws it.
@@ -82,24 +89,45 @@ const BLADE = { size: 17, spin: 34 } as const;
 const BOLT = { seconds: 0.16, step: 14, stray: 8 } as const;
 
 /**
- * How much larger a muzzle flash bursts out than it settles to.
+ * How far a muzzle flash of size 1 reaches, in world units.
  */
-const FLASH_BURST = 0.5;
+const FLASH_LENGTH = 25;
 
 /**
- * How long a muzzle flash reaches at size 1, in world units.
+ * How large a glint of size 1 is where a bullet strikes, in world units, and the soft light round it.
  */
-const FLASH_LENGTH = 36;
+const GLINT = { size: 26, halo: 0.5, tint: Color.fromHex("#ffd08a") } as const;
 
 /**
- * A muzzle flash, or a glint where a bullet strikes.
+ * What a muzzle flash looks like: how big, bigger for heavier guns, its shape and what it burns.
+ */
+export interface TFlashLook {
+  readonly size: number;
+  readonly shape: TFlashShape;
+  readonly heat: TFlashHeat;
+}
+
+/**
+ * A muzzle flash.
  */
 interface TFlash {
   readonly x: number;
   readonly y: number;
   readonly angle: number;
-  readonly image: HTMLImageElement;
-  readonly scale: number;
+  readonly look: TFlashLook;
+  /** Which of its shape's rolls it is */
+  readonly roll: number;
+  life: number;
+}
+
+/**
+ * A glint of light where a bullet strikes.
+ */
+interface TGlint {
+  readonly x: number;
+  readonly y: number;
+  readonly angle: number;
+  readonly size: number;
   life: number;
 }
 
@@ -120,6 +148,7 @@ interface TTrail {
  */
 export class Gunfire {
   readonly #flashes: TFlash[] = [];
+  readonly #glints: TGlint[] = [];
   readonly #trails: TTrail[] = [];
   readonly #beams: { readonly from: TVec; readonly to: TVec; readonly color: Color; life: number }[] = [];
   readonly #bolts: { readonly points: readonly TVec[]; readonly color: Color; life: number }[] = [];
@@ -163,16 +192,11 @@ export class Gunfire {
    *
    * @param muzzle Where the gun's barrel ends
    * @param angle The way it fires, in radians
-   * @param size How big the flash is, bigger for heavier guns
-   * @param pick Picks one of the flash shapes, from 0 up to 1
+   * @param look What the flash looks like
+   * @param pick Picks one of its shape's rolls, from 0 up to 1
    */
-  flash(muzzle: TVec, angle: number, size: number, pick: number): void {
-    const { flashes } = fxTextures();
-    const image = flashes[Math.floor(pick * flashes.length)] ?? flashes[0];
-
-    if (image) {
-      this.#flashes.push({ x: muzzle.x, y: muzzle.y, angle, image, scale: size, life: FLASH_SECONDS });
-    }
+  flash(muzzle: TVec, angle: number, look: TFlashLook, pick: number): void {
+    this.#flashes.push({ x: muzzle.x, y: muzzle.y, angle, look, roll: Math.floor(pick * FLASH_ROLLS), life: FLASH_SECONDS });
   }
 
   /**
@@ -183,7 +207,7 @@ export class Gunfire {
    * @param turn Turns the glint, from 0 up to 1, so no two look alike
    */
   glint(position: TVec, size: number, turn: number): void {
-    this.#flashes.push({ x: position.x, y: position.y, angle: turn * Math.PI, image: fxTextures().flare, scale: size, life: FLASH_SECONDS });
+    this.#glints.push({ x: position.x, y: position.y, angle: turn * Math.PI, size, life: FLASH_SECONDS });
   }
 
   /**
@@ -207,7 +231,7 @@ export class Gunfire {
    * @param seconds The frame time
    */
   update(seconds: number): void {
-    for (const list of [this.#flashes, this.#trails, this.#beams, this.#bolts]) {
+    for (const list of [this.#flashes, this.#glints, this.#trails, this.#beams, this.#bolts]) {
       let kept = 0;
 
       for (const item of list) {
@@ -274,21 +298,25 @@ export class Gunfire {
       const slug = Math.min(SLUG, length);
 
       this.#tail(context, tail, length, 1);
-      this.#lines(context, slicePath(tail, 0, slug), tracer.streak, 1, 3.6);
-      this.#lines(context, slicePath(tail, 0, slug * 0.55), CORE, 0.85, 1.4);
+      const grown = Math.min(1, SPREAD.from + (1 - SPREAD.from) * (length / SPREAD.over));
+
+      this.#lines(context, slicePath(tail, 0, slug), tracer.streak, 1, 3.6 * grown);
+      this.#lines(context, slicePath(tail, 0, slug * 0.55), CORE, 0.85 * grown, 1.4 * grown);
     }
 
-    const glow = fxTextures().glow;
+    for (const { x, y, angle, look, roll, life } of this.#flashes) {
+      const stage = Math.min(FLASH_STAGES - 1, Math.floor((1 - life / FLASH_SECONDS) * FLASH_STAGES));
 
-    for (const flash of this.#flashes) {
-      const share = flash.life / FLASH_SECONDS;
+      stamp(context, flashPicture(look.shape, look.heat, roll, stage), { x, y, rotation: angle, scale: (look.size * FLASH_LENGTH) / FLASH_UNIT, opacity: 1 });
+    }
 
-      // It bursts out big and white-hot, and shrinks back into the barrel.
-      const burst = 1 + FLASH_BURST * share * share;
+    const { flare, glow } = fxTextures();
 
-      stamp(context, glow, { x: flash.x, y: flash.y, rotation: 0, scale: flash.scale * 1.15 * burst, opacity: 0.5 * share, tint: FLASH_GLOW });
-      stamp(context, flash.image, { x: flash.x, y: flash.y, rotation: flash.angle, scale: (flash.scale * FLASH_LENGTH * burst) / flash.image.width, opacity: Math.min(1, share * 1.8) });
-      stamp(context, glow, { x: flash.x, y: flash.y, rotation: 0, scale: flash.scale * 0.34 * burst, opacity: Math.min(1, share * 1.4), tint: CORE });
+    for (const { x, y, angle, size, life } of this.#glints) {
+      const share = life / FLASH_SECONDS;
+
+      stamp(context, glow, { x, y, rotation: 0, scale: (size * GLINT.size) / glow.width, opacity: GLINT.halo * share, tint: GLINT.tint });
+      stamp(context, flare, { x, y, rotation: angle, scale: (size * GLINT.size) / flare.width, opacity: Math.min(1, share * 1.6) });
     }
   }
 
@@ -297,6 +325,7 @@ export class Gunfire {
    */
   reset(): void {
     this.#flashes.length = 0;
+    this.#glints.length = 0;
     this.#trails.length = 0;
     this.#beams.length = 0;
     this.#bolts.length = 0;

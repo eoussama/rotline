@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TAdded } from "../core/fragment";
 import type { TGrid, TTile } from "../core/grid";
 import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
+import type { TShade } from "../core/shade";
 import type { TBox, TVec } from "../core/vec";
 
 import { BoxIndex } from "../core/box-index";
@@ -315,6 +316,23 @@ export class Level {
     const grid = this.grid("player");
 
     return isSolid(grid, Math.floor(point.x / grid.tileSize), Math.floor(point.y / grid.tileSize)) || this.#bases.near(boxAround(point, 1)).some(box => inBox(point, box));
+  }
+
+  /**
+   * Finds what light meets at a point: it passes over whatever bullets do, and shows no ground a tall prop
+   * is drawn over.
+   *
+   * @param point The point
+   * @returns What it meets
+   */
+  shadeAt(point: TVec): TShade {
+    const grid = this.grid("bullet");
+
+    if (isSolid(grid, Math.floor(point.x / grid.tileSize), Math.floor(point.y / grid.tileSize)) || this.#shields.holds(point)) {
+      return "solid";
+    }
+
+    return this.#covers.holds(point) ? "hidden" : "open";
   }
 
   /**

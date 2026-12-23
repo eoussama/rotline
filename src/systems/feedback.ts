@@ -14,6 +14,7 @@ import type { TBurst, TCallout } from "../core/feel";
 import type { TMood } from "../core/mix";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
+import type { TShade } from "../core/shade";
 import type { TWarp, TWarpShape } from "../core/time-warp";
 import type { TVec } from "../core/vec";
 import type { TLightning } from "../core/weather";
@@ -205,6 +206,8 @@ type TMoment = keyof typeof SETTINGS.feel.slowMotion;
 export interface TFeedbackWorld {
   readonly tracers: () => Iterable<TTracer>;
   readonly blocked: (point: TVec) => boolean;
+  /** What light meets at a point */
+  readonly shade: (point: TVec) => TShade;
   readonly bodies: () => Iterable<{ readonly pos: TVec }>;
 }
 
@@ -321,6 +324,7 @@ export class Feedback {
     this.#mixer = new Mixer(random);
     this.#fx = new Fx(engine, scene, random, world.tracers, {
       blocked: world.blocked,
+      shade: world.shade,
       bodies: world.bodies,
       casing: position => this.#playAt("casing", position),
       slam: (at, speed) => this.#slam(at, speed),

@@ -6,8 +6,9 @@ import type { Lamps } from "./lamps";
 import { BloomEffect, Color, ExcaliburGraphicsContextWebGL, glsl, ShaderPass, ShaderPipelinePostProcessor, Vector, Vector3, Vector4 } from "excalibur";
 
 import { decayTrauma, hurtFlash, woundedness } from "../core/feel";
+import { RAYS } from "../core/shade";
 import { SETTINGS } from "../settings";
-import { LAMPS } from "./lamps";
+import { LAMPS, SHADED_LAMPS } from "./lamps";
 import { WEATHER_GLSL } from "./weather";
 
 
@@ -29,8 +30,9 @@ const WAVES = 3;
  * The weather lies over the town: its air, its fog, and the rain or ash that falls through it.
  *
  * Lamps, such as muzzle flashes and blasts, light the town near them: what's close brightens in its
- * own colors, in the soft steps the baked art is shaded in, the edges that face the light catching
- * more of it, and it cuts through a dark round.
+ * own colors, the edges that face the light catching more of it, until a wall stops it. The weather
+ * shows in it: it glows in fog, catches on the rain and ash falling through it, shines off wet ground,
+ * and goes further the darker it is.
  */
 const GRADE = glsl`#pragma excalibur premultiply(off)
 precision highp float;
@@ -62,6 +64,8 @@ uniform float u_lampCount;
 // way it's thrown, past ALL_ROUND for one that shines every way.
 uniform vec4 u_lamps[${LAMPS}];
 uniform vec4 u_glows[${LAMPS}];
+// How far each of the brightest lamps shines each way before a wall stops it, one after another.
+uniform vec4 u_walls[${SHADED_LAMPS * RAYS / 4}];
 out vec4 fragColor;
 ${WEATHER_GLSL}
 
@@ -71,12 +75,37 @@ float luminance(vec2 uv) {
   return dot(textureLod(u_image, uv, 0.0).rgb, vec3(0.2126, 0.7152, 0.0722));
 }
 
-// The light that falls on a point from every lamp near it.
-vec3 lamplight(vec2 at, vec2 shape) {
+float wallAt(int lamp, int ray) {
+  int slot = lamp * ${RAYS} + ray;
+
+  return u_walls[slot / 4][slot % 4];
+}
+
+// How much of a lamp's light gets this far that way: all of it up to a wall, then a little way over
+// it, further up those whose face the camera sees.
+float past(int lamp, vec2 way, float span) {
+  if (lamp >= ${SHADED_LAMPS}) {
+    return 1.0;
+  }
+
+  // The rays turn toward the screen's down.
+  float turn = fract(atan(-way.y, way.x) / 6.2831853) * ${RAYS}.0;
+  int ray = int(turn);
+  float face = mix(6.0, 30.0, smoothstep(0.2, 0.8, way.y)) / min(u_frame.z, u_frame.w);
+  vec2 over = span - vec2(wallAt(lamp, ray % ${RAYS}), wallAt(lamp, (ray + 1) % ${RAYS}));
+  vec2 gets = 1.0 - smoothstep(vec2(face * 0.35), vec2(face), over);
+
+  return mix(gets.x, gets.y, turn - float(ray));
+}
+
+// The light that falls on a point from every lamp near it, and what hangs in the air there.
+vec3 lamplight(vec2 at, vec2 shape, out vec3 air) {
   vec2 pixel = 1.5 / u_resolution;
   vec2 slope = vec2(0.0);
   bool sloped = false;
   vec3 lit = vec3(0.0);
+
+  air = vec3(0.0);
 
   for (int index = 0; index < int(u_lampCount); index++) {
     vec4 lamp = u_lamps[index];
@@ -88,6 +117,13 @@ vec3 lamplight(vec2 at, vec2 shape) {
       continue;
     }
 
+    vec2 way = span > 0.0001 ? away / span : vec2(0.0);
+    float open = past(index, way, span);
+
+    if (open <= 0.0) {
+      continue;
+    }
+
     // Which way the picture brightens: the lit side of a body rises out of its dark outline. It's only
     // read where a lamp reaches, once.
     if (!sloped) {
@@ -95,20 +131,22 @@ vec3 lamplight(vec2 at, vec2 shape) {
       sloped = true;
     }
 
-    vec2 way = span > 0.0001 ? away / span : vec2(0.0);
     float fall = 1.0 - span / lamp.z;
 
     fall *= fall;
-    // Stepped a little, as the baked art's shading is.
-    fall = mix(fall, floor(fall * 6.0 + 0.5) / 6.0, 0.5);
 
     float thrown = glow.a > ALL_ROUND ? 1.0 : 0.3 + 0.9 * smoothstep(-0.3, 0.95, dot(way, vec2(cos(glow.a), sin(glow.a))));
     float facing = 0.8 + clamp(dot(slope, way) * 2.6, -0.6, 1.5);
+    float strength = fall * thrown * lamp.w * open;
 
-    lit += glow.rgb * (fall * thrown * facing * lamp.w);
+    lit += glow.rgb * (strength * facing);
+    air += glow.rgb * strength;
   }
 
-  return lit;
+  // However many shine on one spot, they never white it out.
+  air /= 1.0 + 0.9 * max(air.r, max(air.g, air.b));
+
+  return lit / (1.0 + 0.45 * max(lit.r, max(lit.g, lit.b)));
 }
 
 // Bends the screen around a shockwave's ring: pushed out ahead of it, pulled in behind.
@@ -156,21 +194,28 @@ void main() {
   vec2 world = townAt(uv);
   float away = length((v_uv - u_light) * shape);
 
+  // What things look like by their own colors, which a lamp brings back out of any weather.
+  vec3 bare = tone;
+
   tone = weatherAir(tone, world, away);
 
   // In the dark the town dims past the player's light, but for what lamps light up, and lightning.
-  vec3 daylit = tone;
   float dim = 1.0 - u_dark * (1.0 - 0.75 * u_weather.w) * smoothstep(u_lightSize.x, u_lightSize.y, away);
 
   tone *= dim;
   tone += (tone * 0.95 + vec3(0.05, 0.07, 0.12)) * u_weather.w;
-  tone = weatherFall(tone, world, 0.35 + 0.65 * dim + u_weather.w);
+
+  vec3 hung = vec3(0.0);
 
   if (u_lampCount > 0.0) {
-    vec3 lamps = lamplight(uv, shape);
+    // Lamps show more the darker it is, and never wash out what's bright already, such as the flash itself.
+    vec3 lamps = lamplight(uv, shape, hung) * (0.85 + 1.3 * u_dark);
 
-    tone += (daylit * 1.5 + 0.03) * lamps;
+    tone += (mix(tone, bare, 0.7) * 1.5 + 0.03) * lamps * (1.0 - 0.75 * smoothstep(0.62, 0.95, max(tone.r, max(tone.g, tone.b))));
+    tone = weatherGlow(tone, world, hung);
   }
+
+  tone = weatherFall(tone, world, vec3(0.35 + 0.65 * dim + u_weather.w) + hung * 2.4);
 
   // Slow motion closes the frame in.
   tone *= 1.0 - (0.42 + 0.3 * u_slow) * smoothstep(0.42 - 0.12 * u_slow, 1.05, distance);
@@ -290,6 +335,8 @@ export class PostFx {
   /** The lamps as the shader takes them, four numbers each: where, reach and brightness; then color and way */
   readonly #lamps = new Float32Array(LAMPS * 4);
   readonly #glows = new Float32Array(LAMPS * 4);
+  /** How far each of the brightest shines each way, as shares of the screen's short side */
+  readonly #walls = new Float32Array(SHADED_LAMPS * RAYS);
 
   /**
    * Builds the passes and puts the grade over the screen.
@@ -338,6 +385,7 @@ export class PostFx {
         "u_lampCount": 0,
         "u_lamps[0]": this.#lamps,
         "u_glows[0]": this.#glows,
+        "u_walls[0]": this.#walls,
       },
     });
 
@@ -511,12 +559,16 @@ export class PostFx {
 
     const brightest = lamps.brightest(view);
 
-    brightest.forEach(({ lamp, glow }, index) => {
+    brightest.forEach(({ lamp, glow, walls }, index) => {
       const at = this.#light(lamp.at, view);
 
       this.#lamps.set([at.x, at.y, lamp.reach / side, glow * glare], index * 4);
       // The screen's up is the world's down, for the way it's thrown too.
       this.#glows.set([lamp.color.r / 255, lamp.color.g / 255, lamp.color.b / 255, lamp.way === null ? EVERY_WAY : -lamp.way], index * 4);
+
+      if (walls) {
+        this.#walls.set(walls.map(far => far / side), index * RAYS);
+      }
     });
 
     return brightest.length;

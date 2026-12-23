@@ -1,4 +1,5 @@
 import type { Color, ExcaliburGraphicsContext, Scene } from "excalibur";
+import type { TShade } from "../core/shade";
 import type { TVec } from "../core/vec";
 
 import { stamp } from "./draw-layer";
@@ -44,14 +45,16 @@ export class Blasts {
   readonly #splashes: ShaderBursts;
   readonly #lights: TLight[] = [];
   /** What lights up the town around each blast */
-  readonly lamps = new Lamps();
+  readonly lamps: Lamps;
 
   /**
    * Creates the blasts.
    *
    * @param scene The scene rings are added to
+   * @param shade What light meets at a point
    */
-  constructor(scene: Scene) {
+  constructor(scene: Scene, shade: (point: TVec) => TShade) {
+    this.lamps = new Lamps(shade);
     this.#rings = new ShaderBursts(scene, "shockwave", RING_DEPTH);
     this.#splashes = new ShaderBursts(scene, "shockwave", SPLASH_DEPTH);
   }

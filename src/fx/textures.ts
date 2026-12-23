@@ -16,8 +16,6 @@ export interface TFxTextures {
   readonly cloud: ImageSource;
   /** A soft ball of flame, white-hot in the middle, for fire particles */
   readonly fireball: ImageSource;
-  /** Muzzle flashes seen from above, pointing right, in a few shapes */
-  readonly flashes: readonly HTMLImageElement[];
   /** A small star of light, for glints */
   readonly flare: HTMLImageElement;
   /** A soft round glow, tinted when drawn */
@@ -119,7 +117,6 @@ export function fxTextures(): TFxTextures {
 
       blob(context, size / 2, size / 2, size * 0.2, ["rgba(255,250,220,0.95)", "rgba(255,210,110,0.6)", "rgba(255,160,60,0)"]);
     })),
-    flashes: Resources.fx.muzzles.map(muzzle => muzzle.image),
     flare: Resources.fx.flare.image,
     glow: canvas(64, (context, size) => blob(context, size / 2, size / 2, size / 2, ["rgba(255,255,255,1)", "rgba(255,255,255,0.35)", "rgba(255,255,255,0)"])),
     casing: canvas(8, (context) => {

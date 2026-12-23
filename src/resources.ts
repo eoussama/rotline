@@ -64,7 +64,7 @@ function fxImage(name: string): ImageSource {
 }
 
 /**
- * Loads a numbered set of effect images, such as `muzzle-1` to `muzzle-5`.
+ * Loads a numbered set of effect images, such as `scorch-1` to `scorch-3`.
  *
  * @param name The name before the number
  * @param count How many there are
@@ -150,7 +150,6 @@ export const Resources = {
     slash: fxImage("slash"),
     thrust: fxImage("thrust"),
     flare: fxImage("flare"),
-    muzzles: fxSet("muzzle", 5),
     smoke: fxImage("smoke"),
     cloud: fxImage("cloud"),
     scorches: fxSet("scorch", 3),
@@ -339,7 +338,6 @@ export function createLoader(screen: LoadingScreen): ScreenLoader {
     Resources.fx.slash,
     Resources.fx.thrust,
     Resources.fx.flare,
-    ...Resources.fx.muzzles,
     Resources.fx.smoke,
     Resources.fx.cloud,
     ...Resources.fx.scorches,

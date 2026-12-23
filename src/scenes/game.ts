@@ -485,6 +485,7 @@ export class GameScene extends Scene {
     this.#feedback = new Feedback(engine, this, Math.random, preferences, {
       tracers: () => this.#bullets.flying,
       blocked: point => this.#level.solidAt(point),
+      shade: point => this.#level.shadeAt(point),
       bodies: () => this.#horde.zombies,
     });
     this.#player = new Player(createSurvivorSkin(), {
