@@ -1,11 +1,12 @@
 import type { TNullable } from "@eoussama/core";
 import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TRandom } from "./random";
+import type { TCast } from "./roster";
 import type { TRoundPlan } from "./rounds";
 
 import { MODIFIERS } from "../content/modifiers";
 import { pickOne } from "./random";
-import { specialRound } from "./roster";
+import { hasDebuted, specialRound } from "./roster";
 
 
 
@@ -34,6 +35,18 @@ export function rollModifier(round: number, unlocked: readonly TModifierId[], pr
   }
 
   return pickOne(unlocked, random);
+}
+
+/**
+ * Leaves out the modifiers that send only kinds the player hasn't met by a round.
+ *
+ * @param modifiers The modifiers
+ * @param round The round
+ * @param cast The run's cast
+ * @returns Those the round can come with
+ */
+export function fairModifiers(modifiers: readonly TModifierId[], round: number, cast: TCast): TModifierId[] {
+  return modifiers.filter(id => MODIFIERS[id].kinds?.every(kind => hasDebuted(kind, round, cast)) ?? true);
 }
 
 /**

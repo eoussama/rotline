@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Keen: a sight on its mark, on a mod's violet plate. -->
+  <path d="M24 2.5L45.5 24 24 45.5 2.5 24z" fill="#2a2233" stroke="#b48cff" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M24 7.5L40.5 24 24 40.5 7.5 24z" fill="#3b2f4c"/>
+  <circle cx="24" cy="24" r="8.5" fill="none" stroke="#e9dcff" stroke-width="2.4"/>
+  <path d="M24 11.5v6M24 30.5v6M11.5 24h6M30.5 24h6" stroke="#e9dcff" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M24 20.5l1.2 2.3 2.3 1.2-2.3 1.2-1.2 2.3-1.2-2.3-2.3-1.2 2.3-1.2z" fill="#ff5a4a"/>
+</svg>

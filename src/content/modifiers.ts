@@ -6,7 +6,7 @@ import type { TZombieKind } from "./zombies";
 /**
  * A rule a round can come with, changing how it plays for its length.
  */
-export type TModifierId = "bloodMoon" | "rushHour" | "stampede" | "heavyweights" | "volatile" | "bounty" | "lightsOut" | "goldenHour";
+export type TModifierId = "bloodMoon" | "rushHour" | "stampede" | "heavyweights" | "volatile" | "bounty" | "lightsOut" | "goldenHour" | "leapfrog" | "inferno";
 
 /**
  * What a round modifier is called, what it says it does, the color it's announced in, and what
@@ -67,4 +67,6 @@ export const MODIFIERS: Readonly<Record<TModifierId, TModifierSpec>> = {
   bounty: modifier({ id: "bounty", name: "Bounty", description: "Fell the gold one for 1,000 points and a medkit", color: "#ffd700", bounty: true }),
   lightsOut: modifier({ id: "lightsOut", name: "Lights Out", description: "Darkness past arm's reach hides them; double points", color: "#7c8cff", dark: 0.82, points: 2, tint: 0.15 }),
   goldenHour: modifier({ id: "goldenHour", name: "Golden Hour", description: "Every coin tripled; zombies a quarter tougher", color: "#ffcf5a", coins: 3, health: 1.25, tint: 0.2 }),
+  leapfrog: modifier({ id: "leapfrog", name: "Leapfrog", description: "Nothing but leapers; half again the points", color: "#a8ff6a", kinds: ["leaper"], points: 1.5, tint: 0.12, starter: true }),
+  inferno: modifier({ id: "inferno", name: "Inferno", description: "Embers in the crowd, and the ground burns; double points", color: "#ff7a2a", kinds: ["ember", "ember", "walker"], points: 2, tint: 0.22 }),
 };

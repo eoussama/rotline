@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
+import type { TZombieGlow } from "../actors/characters/zombie";
 import type { TEliteKind } from "../content/elites";
 import type { TBlast, TChill } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
@@ -34,10 +35,10 @@ import { afterHit } from "../core/health";
 import { addPush, shove, stepPush } from "../core/knockback";
 import { boardedWindowAhead, inWindow } from "../core/level";
 import { strides } from "../core/mix";
-import { endCharge, stepPowers } from "../core/powers";
+import { createPowers, endCharge, stepPowers } from "../core/powers";
 import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
-import { traceShot } from "../core/shot";
+import { chainTargets, traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
 import { add, boxMiddle, closest, distance, dot, inBox, length, normalize, rotate, scale, sub, ZERO } from "../core/vec";
 import { shaderMaterial } from "../fx/materials";
@@ -97,7 +98,7 @@ export type TBreakables = Pick<Carrying, "blocking" | "hit" | "near">;
 /**
  * The machines the player set down, which zombies strike and charges run over.
  */
-export type TMachines = Pick<Defenses, "near" | "strike">;
+export type TMachines = Pick<Defenses, "near" | "strike" | "stands">;
 
 /**
  * How far a machine's body reaches from its middle, for a zombie walking up to strike it.
@@ -129,14 +130,33 @@ const RAM_REACH = 10;
 const STALLED = 0.5;
 
 /**
+ * How a hit landed: the damage it did, whether it killed, the way it went, or `null` for one with
+ * no way to it such as a burn, how hard it was against the health left, whether it was critical, and
+ * whether armor in front took most of it.
+ */
+export interface THit {
+  readonly dealt: number;
+  readonly killed: boolean;
+  readonly travel: TNullable<TVec>;
+  readonly force: number;
+  readonly critical: boolean;
+  readonly armored: boolean;
+}
+
+/**
+ * What a hit is like: critical, or steady, such as a burn's, which makes nothing reel.
+ */
+export interface THitManner {
+  readonly critical?: boolean;
+  readonly steady?: boolean;
+}
+
+/**
  * What the horde reports as it fights.
  */
 export interface THordeListeners {
-  /**
-   * A zombie took damage: how much it lost, whether it died, the way the hit went, and how hard it
-   * was against the health it had left, past 1 for a hit harder than it needed
-   */
-  readonly hit: (zombie: Zombie, dealt: number, killed: boolean, travel: TNullable<TVec>, force: number) => void;
+  /** A zombie took damage, and how */
+  readonly hit: (zombie: Zombie, hit: THit) => void;
   /** A zombie died. It's already gone from the horde, but its state is intact */
   readonly kill: (zombie: Zombie) => void;
   /** A boss slammed the ground */
@@ -145,7 +165,11 @@ export interface THordeListeners {
   readonly hurl: (zombie: Zombie, targets: readonly TVec[]) => void;
   /** A screamer screamed, sending the zombies around into a frenzy */
   readonly scream: (zombie: Zombie) => void;
-  /** A boss called more zombies to it: how many */
+  /** A zombie sprang into the air */
+  readonly leapt: (zombie: Zombie) => void;
+  /** A zombie came down from its leap */
+  readonly landed: (zombie: Zombie) => void;
+  /** A zombie called others up from the ground: how many */
   readonly summon: (zombie: Zombie, count: number) => void;
   /** An explosive elite burst as it died: where, and its burst */
   readonly erupt: (at: TVec, blast: TBlast) => void;
@@ -181,9 +205,25 @@ const WILDFIRE_REACH = 60;
 const SCREAM = { reach: 220, seconds: 5, haste: 1.5 } as const;
 
 /**
- * The frenzied's outline.
+ * The outlines of the frenzied and of the chilled.
  */
-const RAGE_COLOR = Color.fromHex("#ff3b2a");
+const GLOWS = { rage: Color.fromHex("#ff3b2a"), chill: Color.fromHex("#9fe4ff") } as const;
+
+/**
+ * A leap: how high it goes for how far it carries, the least and the most it hits on landing past
+ * its own body, how hard it throws the player, and how much of a blow it lands with.
+ */
+const LEAP = { arc: 0.28, highest: 46, reach: 8, shove: 260, damage: 1.35 } as const;
+
+/**
+ * What a shock does to a boss, which nothing can stun: it slows down.
+ */
+const BOSS_SHOCK = 0.55;
+
+/**
+ * How little a boss is dragged by what drags the rest.
+ */
+const BOSS_DRAG = 0.12;
 
 /**
  * How far apart the zombies a splitting elite splits into appear.
@@ -223,7 +263,7 @@ export class Horde {
   /** Zombies sent but not yet appeared, waiting for a spawn out of the player's sight */
   #waiting: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly elite: TNullable<TEliteKind> }[] = [];
   /** Zombies to appear at a given spot on the next frame, such as those a splitting elite splits into */
-  #arrivals: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly at: TVec }[] = [];
+  #arrivals: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly at: TVec; readonly raised: boolean }[] = [];
   /** Whether a zombie looked for a way round this frame: one does at a time, so a crowd held up at once never slows a frame */
   #sought = false;
   /** How many zombies turned on each machine this frame */
@@ -359,6 +399,10 @@ export class Horde {
    * @param burn How long and how hard the new flames burn
    */
   ignite(zombie: Zombie, burn: TBurn): void {
+    if (ZOMBIES[zombie.kind].fiery) {
+      return;
+    }
+
     zombie.burn = ignite(zombie.burn, burn.seconds, burn.perSecond, burn.spreads);
   }
 
@@ -367,11 +411,126 @@ export class Horde {
    * the two hold.
    *
    * @param zombie The zombie
-   * @param chill How long and how much it slows
+   * @param chill How long and how much it slows, and how brittle it freezes
    */
   chill(zombie: Zombie, chill: TChill): void {
-    zombie.slow = zombie.chill > 0 ? Math.min(zombie.slow, chill.slow) : chill.slow;
+    const going = zombie.chill > 0;
+    const { slow, brittle = 1 } = chill;
+
+    // Nothing freezes a boss still.
+    const least = isBoss(zombie.kind) ? Math.max(slow, BOSS_SHOCK) : slow;
+
+    zombie.slow = going ? Math.min(zombie.slow, least) : least;
+    zombie.brittle = going ? Math.max(zombie.brittle, brittle) : brittle;
     zombie.chill = Math.max(zombie.chill, chill.seconds);
+    this.#dress(zombie);
+
+    // Frozen solid, it doesn't so much as bite.
+    if (least === 0) {
+      this.stun(zombie, chill.seconds);
+    }
+  }
+
+  /**
+   * Stuns a zombie, which stands where it is and does nothing a while, losing whatever move it was
+   * about to make. A boss only slows down, and one in the air comes down first.
+   *
+   * @param zombie The zombie
+   * @param seconds How long
+   */
+  stun(zombie: Zombie, seconds: number): void {
+    if (isBoss(zombie.kind)) {
+      this.chill(zombie, { seconds, slow: BOSS_SHOCK });
+
+      return;
+    }
+
+    zombie.stun = Math.max(zombie.stun, seconds);
+
+    if (zombie.powers.phase === "windup") {
+      zombie.powers = createPowers(SETTINGS.powers.firstCooldown);
+    }
+  }
+
+  /**
+   * Calls every zombie that hears a boombox over to it, for as long as until its next beat or so:
+   * those with a clear way to it, unless one nearer has them already. Bosses and those that fight
+   * from afar pay it no mind.
+   *
+   * @param device The boombox
+   * @param reach How far off it's heard
+   * @param seconds How long they head for it
+   */
+  lure(device: TDevice, reach: number, seconds: number): void {
+    for (const zombie of this.bodiesWithin(device.at, reach)) {
+      const { lure, kind, pos } = zombie;
+      const taken = lure !== null && lure.device !== device && distance(lure.device.at, pos) < distance(device.at, pos);
+
+      if (taken || isBoss(kind) || isDefined(ZOMBIES[kind].keepAway)) {
+        continue;
+      }
+
+      zombie.lure = this.#level.clearBetween(pos, device.at) && this.#openTo(pos, device.at) ? { device, left: seconds } : null;
+    }
+  }
+
+  /**
+   * Sets every zombie around a point burning.
+   *
+   * @param center The point
+   * @param radius How far around it
+   * @param burn How long and how hard they burn
+   */
+  igniteAround(center: TVec, radius: number, burn: TBurn): void {
+    for (const zombie of this.bodiesWithin(center, radius)) {
+      this.ignite(zombie, burn);
+    }
+  }
+
+  /**
+   * Leaps lightning from a zombie struck through those around it, each leap to the nearest one it
+   * hasn't been to.
+   *
+   * @param from The body it leaps from
+   * @param leaps How many zombies it leaps to, and how far each leap reaches
+   * @param leaps.count How many
+   * @param leaps.reach How far
+   * @param struck The zombies it has been to already
+   * @param land Called with each zombie it leaps to, and where the leap starts and ends
+   */
+  chain(from: TVec, { count, reach }: { readonly count: number; readonly reach: number }, struck: readonly Zombie[], land: (zombie: Zombie, from: TVec, to: TVec) => void): void {
+    let last = { x: from.x, y: from.y };
+
+    for (const zombie of chainTargets(last, this.bodiesWithin(last, reach * count).filter(near => !struck.includes(near)), count, reach)) {
+      const to = { x: zombie.bodyCenter.x, y: zombie.bodyCenter.y };
+
+      land(zombie, last, to);
+      last = to;
+    }
+  }
+
+  /**
+   * Drags the zombies around a point toward it, the faster the nearer and the lighter they are.
+   *
+   * @param center The point
+   * @param radius How far it reaches
+   * @param speed How fast it drags a zombie of mass 1 at its edge, in world units per second
+   * @param seconds The frame time
+   */
+  drag(center: TVec, radius: number, speed: number, seconds: number): void {
+    this.near(center, radius, (zombie) => {
+      const gap = sub(center, zombie.pos);
+      const span = length(gap);
+
+      if (zombie.health <= 0 || span > radius || span < 1) {
+        return;
+      }
+
+      const pace = speed * (isBoss(zombie.kind) ? BOSS_DRAG : 1 / Math.sqrt(ZOMBIES[zombie.kind].mass));
+      const next = this.#slide(zombie, add(zombie.pos, scale(gap, Math.min(1, (pace * seconds) / span))));
+
+      zombie.pos.setTo(next.x, next.y);
+    });
   }
 
   /**
@@ -395,7 +554,7 @@ export class Horde {
         zombie.scorch = 0;
         zombie.sinceScorch = 0;
         this.#on.burning(zombie);
-        this.hit(zombie, scorch, null, 0, true);
+        this.hit(zombie, scorch, null, 0, { steady: true });
       }
     }
   }
@@ -449,29 +608,32 @@ export class Horde {
    * @param amount The damage
    * @param travel The way the hit travels, for armor and knockback, or `null` to ignore both
    * @param knockback How hard the hit shoves a zombie of mass 1
-   * @param steady Whether it keeps coming without reeling, such as through a trap's shocks
+   * @param manner Whether it's critical, or steady
    * @returns Whether the zombie died
    */
-  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null, knockback = 0, steady = false): boolean {
+  hit(zombie: Zombie, amount: number, travel: TNullable<TVec> = null, knockback = 0, manner: THitManner = {}): boolean {
     if (zombie.health <= 0) {
       return false;
     }
 
     // Instakill fells anything but a boss in one hit.
-    const dealt = this.instakill && !isBoss(zombie.kind) ? zombie.health : amount;
-
+    const felling = this.instakill && !isBoss(zombie.kind);
+    // What's frozen brittle takes every hit harder.
+    const dealt = amount * (zombie.chill > 0 ? zombie.brittle : 1);
+    const through = isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, dealt) : dealt;
     const before = zombie.health;
     // An armored elite takes less from every hit.
-    const landed = (isDefined(travel) ? armoredDamage(zombie.kind, zombie.facingTo, travel, dealt) : dealt) * (isDefined(zombie.elite) ? ELITES[zombie.elite].armor : 1);
+    const landed = felling ? Math.max(before, dealt) : through * (isDefined(zombie.elite) ? ELITES[zombie.elite].armor : 1);
 
     zombie.health = afterHit(zombie.health, landed);
 
     const killed = zombie.health <= 0;
 
-    this.#on.hit(zombie, before - zombie.health, killed, travel, landed / before);
+    this.#on.hit(zombie, { dealt: before - zombie.health, killed, travel, force: landed / before, critical: manner.critical === true, armored: !felling && through < dealt });
 
     if (!killed) {
-      const into = breakDown(zombie.kind, before, zombie.health, zombie.maxHealth, this.round, SETTINGS.zombie.breakdown, Math.random);
+      // An elite holds together, or what makes it one would be lost.
+      const into = isDefined(zombie.elite) ? null : breakDown(zombie.kind, before, zombie.health, zombie.maxHealth, this.round, SETTINGS.zombie.breakdown, Math.random);
 
       if (isDefined(into)) {
         this.#breakInto(zombie, into);
@@ -481,7 +643,7 @@ export class Horde {
 
       zombie.blink = SETTINGS.zombie.hitFlash;
       zombie.graphics.material = this.#flash;
-      if (!steady) {
+      if (!manner.steady) {
         this.#reel(zombie, travel, knockback);
       }
 
@@ -495,9 +657,7 @@ export class Horde {
 
     // A zombie burning with wildfire passes its flames to those around it as it falls.
     if (zombie.burn.seconds > 0 && zombie.burn.spreads) {
-      for (const near of this.bodiesWithin(zombie.bodyCenter, WILDFIRE_REACH)) {
-        this.ignite(near, zombie.burn);
-      }
+      this.igniteAround(zombie.bodyCenter, WILDFIRE_REACH, zombie.burn);
     }
 
     this.#fallElite(zombie);
@@ -551,9 +711,10 @@ export class Horde {
    * @param health Its health, in pistol hits
    * @param speedFactor Multiplies its walking speed
    * @param at Where it appears
+   * @param raised Whether it's called up from the ground, worth little and carrying nothing
    */
-  spawnAt(kind: TZombieKind, health: number, speedFactor: number, at: TVec): void {
-    this.#arrivals.push({ kind, health, speed: this.#pace(kind, speedFactor), at: { x: at.x, y: at.y } });
+  spawnAt(kind: TZombieKind, health: number, speedFactor: number, at: TVec, raised = false): void {
+    this.#arrivals.push({ kind, health, speed: this.#pace(kind, speedFactor), at: { x: at.x, y: at.y }, raised });
   }
 
   /**
@@ -576,10 +737,11 @@ export class Horde {
    * Brings in the zombies sent to a spot: each appears there, stepping out of the shadows.
    */
   #arrive(): void {
-    for (const { kind, health, speed, at } of this.#arrivals.splice(0)) {
+    for (const { kind, health, speed, at, raised } of this.#arrivals.splice(0)) {
       const zombie = this.#pool(kind).acquire();
 
       zombie.revive(at, speed, health);
+      zombie.raised = raised;
       zombie.emerge(SETTINGS.zombie.emergeSeconds);
     }
 
@@ -594,8 +756,29 @@ export class Horde {
    */
   #crown(zombie: Zombie, elite: TNullable<TEliteKind>): void {
     zombie.elite = elite;
-    zombie.look = isDefined(elite) ? this.#outline(Color.fromHex(ELITES[elite].color), zombie) : null;
-    zombie.graphics.material = zombie.look;
+    this.#dress(zombie);
+  }
+
+  /**
+   * Outlines a zombie by what it is or what's come over it: an elite in its own color, always,
+   * then a frenzy in red, then a chill in ice.
+   *
+   * @param zombie The zombie
+   */
+  #dress(zombie: Zombie): void {
+    const glow: TNullable<TZombieGlow> = isDefined(zombie.elite) ? "elite" : zombie.rage > 0 ? "rage" : zombie.chill > 0 ? "chill" : null;
+
+    if (glow === zombie.glow) {
+      return;
+    }
+
+    zombie.glow = glow;
+    zombie.look = glow === null ? null : this.#outline(glow === "elite" && zombie.elite ? Color.fromHex(ELITES[zombie.elite].color) : GLOWS[glow === "rage" ? "rage" : "chill"], zombie);
+
+    // Mid-flash, it takes its new look as the flash ends.
+    if (zombie.blink <= 0) {
+      zombie.graphics.material = zombie.look;
+    }
   }
 
   /**
@@ -617,17 +800,19 @@ export class Horde {
   }
 
   /**
-   * Lists the active spawns out of the player's sight: past the screen's edges by a margin.
+   * Lists the active spawns out of the player's sight, past the screen's edges by a margin, that
+   * zombies find their way to the player from.
    *
    * @param view What the camera shows, in world units
+   * @param field The flow field toward the player
    * @returns The spawns
    */
-  #hiddenSpawns(view: TBox): TTile[] {
+  #hiddenSpawns(view: TBox, field: TFlowField): TTile[] {
     const margin = SETTINGS.zombie.hiddenMargin * SETTINGS.tileSize;
     const seen = { left: view.left - margin, top: view.top - margin, right: view.right + margin, bottom: view.bottom + margin };
     const grid = this.#level.grid("path");
 
-    return this.#level.spawns.filter(tile => !inBox(tileCenter(grid, tile), seen));
+    return this.#level.spawns.filter(tile => !inBox(tileCenter(grid, tile), seen) && flowDistance(grid, field, tile) < Infinity);
   }
 
   /**
@@ -740,6 +925,16 @@ export class Horde {
       // Only ever nearer: half the way at least.
       if (spot && flowDistance(grid, field, tileAt(grid, spot)) < walk / 2) {
         zombie.relocate(spot);
+        continue;
+      }
+
+      // One with no way to the player would hold the round up for good, so with every spawn near them in
+      // sight, it comes in behind a window instead, as a new one would.
+      const behind = walk === Infinity ? this.#spotNear(near, this.#level.spawnsBehind) : null;
+
+      if (behind) {
+        zombie.relocate(behind);
+        zombie.emerge(SETTINGS.zombie.emergeSeconds);
       }
     }
   }
@@ -756,14 +951,10 @@ export class Horde {
    */
   update(player: Player, seconds: number, view: TBox, breakables: TBreakables, machines: TMachines): void {
     const path = this.#level.grid("path");
-    const hidden = this.#hiddenSpawns(view);
 
     this.#ground = this.#level.groundNear(player.pos);
 
     const goal = tileAt(path, this.#ground);
-
-    this.#appear(player.pos, hidden);
-    this.#arrive();
 
     // Routes change when the player moves to another tile, or a door opens.
     if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== goal.x || this.#field.target.y !== goal.y) {
@@ -771,6 +962,10 @@ export class Horde {
       this.#fieldVersion = this.#level.version;
     }
 
+    const hidden = this.#hiddenSpawns(view, this.#field);
+
+    this.#appear(player.pos, hidden);
+    this.#arrive();
     this.#regroup(player.pos, view, hidden, this.#field, seconds);
     this.#burnAll(seconds);
     this.#rebuildHash();
@@ -786,9 +981,25 @@ export class Horde {
       zombie.lit = sight ? litShare(distance(eyes, zombie.bodyCenter), sight.from, sight.to) : 1;
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
       zombie.chill = Math.max(0, zombie.chill - seconds);
-      this.#calm(zombie, seconds);
+      zombie.rage = Math.max(0, zombie.rage - seconds);
+
+      if (zombie.lure) {
+        zombie.lure.left -= seconds;
+        zombie.lure = zombie.lure.left > 0 ? zombie.lure : null;
+      }
+
+      zombie.swivel = (ZOMBIES[zombie.kind].turning ?? Infinity) * seconds;
+      this.#dress(zombie);
       this.#fadeFlash(zombie, seconds);
       this.#shove(zombie, seconds);
+      this.#smolder(zombie, seconds);
+
+      if (zombie.stun > 0 && !zombie.leap) {
+        zombie.stun = Math.max(0, zombie.stun - seconds);
+        zombie.stagger();
+
+        continue;
+      }
 
       if (this.#usePowers(zombie, player, seconds, machines)) {
         continue;
@@ -821,6 +1032,10 @@ export class Horde {
 
     next.revive({ x: zombie.pos.x, y: zombie.pos.y }, (zombie.speed / ZOMBIES[zombie.kind].speed) * ZOMBIES[kind].speed, zombie.health);
     next.walk(zombie.facingTo);
+    // What was dug up is still worth next to nothing.
+    next.raised = zombie.raised;
+    // Whatever else hits it this frame finds nothing left of it.
+    zombie.health = 0;
     this.#pool(zombie.kind).release(zombie);
     this.#gather();
     this.#on.broke(zombie, kind);
@@ -843,7 +1058,7 @@ export class Horde {
       for (let index = 0; index < count; index++) {
         const side = rotate({ x: SPLIT_GAP, y: 0 }, (index / count) * Math.PI * 2);
 
-        this.#arrivals.push({ kind: zombie.kind, health: Math.max(1, Math.round(zombie.maxHealth * health)), speed, at: add(zombie.pos, side) });
+        this.#arrivals.push({ kind: zombie.kind, health: Math.max(1, Math.round(zombie.maxHealth * health)), speed, at: add(zombie.pos, side), raised: false });
       }
     }
   }
@@ -860,34 +1075,26 @@ export class Horde {
       }
 
       zombie.rage = SCREAM.seconds;
-
-      // An elite keeps its own glow.
-      if (!isDefined(zombie.elite)) {
-        zombie.look = this.#outline(RAGE_COLOR, zombie);
-        zombie.graphics.material = zombie.look;
-      }
+      this.#dress(zombie);
     }
   }
 
   /**
-   * Counts down a zombie's frenzy, and takes its red glow away as it ends.
+   * Keeps the flames up on a zombie that's always alight.
    *
    * @param zombie The zombie
    * @param seconds The frame time
    */
-  #calm(zombie: Zombie, seconds: number): void {
-    if (zombie.rage <= 0) {
+  #smolder(zombie: Zombie, seconds: number): void {
+    if (!ZOMBIES[zombie.kind].fiery) {
       return;
     }
 
-    zombie.rage -= seconds;
+    zombie.sinceScorch += seconds;
 
-    if (zombie.rage <= 0 && !isDefined(zombie.elite)) {
-      zombie.look = null;
-
-      if (zombie.blink <= 0) {
-        zombie.graphics.material = null;
-      }
+    if (zombie.sinceScorch >= BURN_TICK) {
+      zombie.sinceScorch = 0;
+      this.#on.burning(zombie);
     }
   }
 
@@ -944,7 +1151,7 @@ export class Horde {
    * @param knockback How hard the hit shoves a zombie of mass 1
    */
   #reel(zombie: Zombie, travel: TNullable<TVec>, knockback: number): void {
-    if (zombie.powers.phase === "active") {
+    if (zombie.powers.phase === "active" || zombie.leap) {
       return;
     }
 
@@ -1030,7 +1237,8 @@ export class Horde {
 
   /**
    * Picks the machine a zombie turns on: the nearest one standing in its reach, if it's nearer than
-   * the player, and not so many are at it already. Those that fight from afar pay machines no mind.
+   * the player, and not so many are at it already. One that lures them is gone to from afar, by as
+   * many as hear it. Bosses, and those that fight from afar, pay machines no mind.
    *
    * @param zombie The zombie
    * @param player The player
@@ -1040,8 +1248,12 @@ export class Horde {
   #machineFor(zombie: Zombie, player: Player, machines: TMachines): TNullable<TDevice> {
     const { reach, attackers } = SETTINGS.zombie.batter;
 
-    if (isDefined(ZOMBIES[zombie.kind].keepAway)) {
+    if (isBoss(zombie.kind) || isDefined(ZOMBIES[zombie.kind].keepAway)) {
       return null;
+    }
+
+    if (zombie.lure && machines.stands(zombie.lure.device)) {
+      return zombie.lure.device;
     }
 
     const free = machines.near(zombie.pos, Math.min(reach, distance(zombie.pos, player.pos)))
@@ -1086,6 +1298,20 @@ export class Horde {
   }
 
   /**
+   * Checks whether no wall stands between two spots.
+   *
+   * @param from One spot
+   * @param to The other
+   * @returns Whether the way is open
+   */
+  #openTo(from: TVec, to: TVec): boolean {
+    const gap = sub(to, from);
+    const span = length(gap);
+
+    return span === 0 || !traceShot(this.#level.grid("zombie"), from, normalize(gap), span, SIGHT_STEP, () => null).blocked;
+  }
+
+  /**
    * Runs a big zombie's charge and slam. While one is warming up, landing or wearing off, the
    * zombie does nothing else.
    *
@@ -1105,6 +1331,11 @@ export class Horde {
     const sight = this.#sight(zombie, player);
     const step = stepPowers(zombie.powers, moves, sight, seconds);
 
+    if (step.state.move === "leap" && step.state.phase === "active" && zombie.powers.phase === "windup") {
+      zombie.leap = { from: { x: zombie.pos.x, y: zombie.pos.y }, to: { x: player.pos.x, y: player.pos.y } };
+      this.#on.leapt(zombie);
+    }
+
     zombie.powers = step.state;
 
     if (isDefined(step.lands)) {
@@ -1115,6 +1346,12 @@ export class Horde {
 
     if (phase === "ready") {
       return false;
+    }
+
+    if (zombie.leap) {
+      this.#soar(zombie, zombie.leap, 1 - zombie.powers.timer / (moves.leap?.duration ?? 1), seconds);
+
+      return true;
     }
 
     if (phase !== "active" || move !== "charge") {
@@ -1159,8 +1396,32 @@ export class Horde {
   }
 
   /**
+   * Carries a leaping zombie through the air: over the crowd and what lies about, but never through
+   * a wall.
+   *
+   * @param zombie The zombie
+   * @param leap Where it started and where it lands
+   * @param leap.from Where it started
+   * @param leap.to Where it lands
+   * @param share How far through its leap it is, from 0 to 1
+   * @param seconds The frame time
+   */
+  #soar(zombie: Zombie, { from, to }: { readonly from: TVec; readonly to: TVec }, share: number, seconds: number): void {
+    const way = sub(to, from);
+    const at = add(from, scale(way, share));
+    const next = slideCircle(this.#level.grid("zombie"), zombie.pos, at, girth(zombie.kind), []);
+
+    zombie.pos.setTo(next.x, next.y);
+    zombie.hop(Math.sin(share * Math.PI) * Math.min(LEAP.highest, length(way) * LEAP.arc));
+    zombie.swivel = Infinity;
+    zombie.rush(normalize(way));
+    zombie.unseen = Math.max(0, zombie.unseen - seconds);
+  }
+
+  /**
    * Lands a move the moment its warning ends: a slam shakes the ground, a spit or volley flies at
-   * the player, a scream rouses the zombies around, and a summons calls more.
+   * the player, a scream rouses the zombies around, and a summons calls more. A leap lands once it's
+   * through the air, hard on anyone still there.
    *
    * @param zombie The zombie
    * @param move The move
@@ -1199,6 +1460,25 @@ export class Horde {
       case "summon":
         this.#on.summon(zombie, rules?.count ?? 1);
         break;
+
+      case "leap": {
+        const { damage, radius } = ZOMBIES[zombie.kind];
+        const away = sub(player.pos, zombie.pos);
+
+        zombie.leap = null;
+        zombie.hop(0);
+        this.#on.landed(zombie);
+
+        if (length(away) <= radius + SETTINGS.player.radius + LEAP.reach) {
+          // A boss comes down like a slam, which has already hurt whoever's under it.
+          if (!isBoss(zombie.kind)) {
+            player.hurt(SETTINGS.zombie.damage * damage * LEAP.damage * this.might);
+          }
+
+          player.shove(length(away) > 0 ? normalize(away) : zombie.facingTo, LEAP.shove);
+        }
+        break;
+      }
 
       case "charge":
         break;
@@ -1280,9 +1560,12 @@ export class Horde {
       pushY += (dy / gap) * overlap * SEPARATION;
     });
 
+    // One going round something often has to step back first, so the crowd leaning on it from behind
+    // doesn't hold it there: neither would ever move again.
+    const against = zombie.detour.length > 0 ? Math.min(0, pushX * heading.x + pushY * heading.y) : 0;
     const moved = {
-      x: position.x + heading.x * step + pushX,
-      y: position.y + heading.y * step + pushY,
+      x: position.x + heading.x * (step - against) + pushX,
+      y: position.y + heading.y * (step - against) + pushY,
     };
     const kept = keepAway(moved, target, radius + SETTINGS.player.radius);
     const next = this.#slide(zombie, kept);

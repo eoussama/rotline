@@ -19,9 +19,14 @@ const GLYPH_HEIGHT = 24;
 const GLYPH_SCALE = 0.5;
 
 /**
- * Number colors: a hit, and the hit that kills.
+ * Number colors: a hit, the hit that kills, and a critical one.
  */
-const COLORS = ["#f3efe2", "#ffb347"] as const;
+const COLORS = ["#f3efe2", "#ffb347", "#ff4f3a"] as const;
+
+/**
+ * How much bigger a critical hit's number is drawn, and how much harder it pops in.
+ */
+const CRITICAL = { size: 1.45, pop: 2.4 } as const;
 
 /**
  * A number floating over a zombie it hurt.
@@ -34,6 +39,7 @@ interface TNumber {
   x: number;
   y: number;
   killed: boolean;
+  critical: boolean;
 }
 
 /**
@@ -90,12 +96,14 @@ export class DamageNumbers {
    * @param position Where to show it
    * @param amount The damage
    * @param killed Whether the hit killed
+   * @param critical Whether it was critical
    */
-  show(owner: object, position: TVec, amount: number, killed: boolean): void {
+  show(owner: object, position: TVec, amount: number, killed: boolean, critical: boolean): void {
     const { stackWindow, maxNumbers } = SETTINGS.feel;
     const current = this.#byOwner.get(owner);
 
-    if (current && current.age < stackWindow) {
+    // A critical hit stands on its own, so it's never lost in a stream of plain ones.
+    if (current && current.age < stackWindow && current.critical === critical) {
       current.amount += amount;
       current.age = 0;
       current.x = position.x;
@@ -109,7 +117,7 @@ export class DamageNumbers {
       this.#forget(this.#numbers.shift());
     }
 
-    const created = { owner, amount, age: 0, x: position.x, y: position.y, killed };
+    const created = { owner, amount, age: 0, x: position.x, y: position.y, killed, critical };
 
     this.#numbers.push(created);
     this.#byOwner.set(owner, created);
@@ -152,9 +160,9 @@ export class DamageNumbers {
     for (const number of this.#numbers) {
       const text = String(shownDamage(number.amount, damageScale));
       const width = text.length * GLYPH_WIDTH * GLYPH_SCALE;
-      const row = number.killed ? 1 : 0;
+      const row = number.critical ? 2 : number.killed ? 1 : 0;
       // A fresh number pops in big and settles.
-      const pop = 1 + Math.max(0, 0.12 - number.age) * 4;
+      const pop = (1 + Math.max(0, 0.12 - number.age) * 4 * (number.critical ? CRITICAL.pop : 1)) * (number.critical ? CRITICAL.size : 1);
 
       context.save();
       context.translate(number.x, number.y);

@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TDefenseId } from "../content/defenses";
 import type { TPerkId } from "../content/perks";
+import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
@@ -10,16 +11,20 @@ import type { TBlock, TNode, TStreets } from "./lattice";
 import type { TBlockLayout, TLotLayout } from "./lots";
 
 import { DEFENSES } from "../content/defenses";
-import { PERKS } from "../content/perks";
+import { PERKS, TRAP_PERKS } from "../content/perks";
+import { fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
+import { hasBox } from "../core/box";
 import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
+import { distance } from "../core/vec";
 import { buildingsFragment } from "./buildings";
 import { byWeight, DISTRICTS } from "./districts";
+import { isOpen } from "./landmarks";
 import { blocksAround, insideWorld, keyOf, nodesAround, ringOf } from "./lattice";
 import { findSpots, generatedLot, lotFragment } from "./lots";
 import { plazaFragment } from "./plazas";
 import { crossingFragment, roomFor } from "./roads";
-import { START_LOTS, START_NODE, startFragment, startLot } from "./start";
+import { START_LOTS, START_NODE, START_PERK, startFragment, startLot } from "./start";
 import { Streets } from "./streets";
 
 
@@ -48,7 +53,7 @@ const SECTOR = 3;
  * How likely each of a sector's finds is each kind: a perk machine, an upgrade bench, a spot for
  * the box, a weapon stand, or a supply crate.
  */
-const SECTOR_FINDS: Readonly<Record<TLandmark["kind"], number>> = { perk: 0.3, bench: 0.22, box: 0.2, stand: 0.13, defense: 0.15 };
+const SECTOR_FINDS: Readonly<Record<Exclude<TLandmark["kind"], "melee">, number>> = { perk: 0.3, bench: 0.22, box: 0.2, stand: 0.13, defense: 0.15 };
 
 /**
  * The perk machines the seed places around the start; the start keeps the last one.
@@ -56,15 +61,36 @@ const SECTOR_FINDS: Readonly<Record<TLandmark["kind"], number>> = { perk: 0.3, b
 const OUTER_PERKS: readonly TPerkId[] = ["quickHands", "toughSkin", "fleetFoot", "packMule", "lifeline"];
 
 /**
- * The perk the start's own machine sells.
- */
-const START_PERK: TPerkId = "heavyHitter";
-
-/**
  * The perks that change how the player fights, sold farther out than the start's: a few in the
  * rings around it, and every perk machine in the sectors beyond.
  */
 const FAR_PERKS: readonly TPerkId[] = (Object.keys(PERKS) as TPerkId[]).filter(perk => perk !== START_PERK && !OUTER_PERKS.includes(perk));
+
+/**
+ * The perks that each make one kind of defense better, whose machines stand near that defense's
+ * crate.
+ */
+const CRATE_PERKS: ReadonlySet<TPerkId> = new Set(Object.values(TRAP_PERKS));
+
+/**
+ * Lists the defenses a run can bring.
+ *
+ * @param stock What it can bring
+ * @returns The defenses
+ */
+function openDefenses(stock: TStock): TDefenseId[] {
+  return (Object.keys(DEFENSES) as TDefenseId[]).filter(defense => inStock(stock, "defense", defense));
+}
+
+/**
+ * Lists the perks found past the first ones that a run can bring.
+ *
+ * @param stock What it can bring
+ * @returns The perks
+ */
+function openPerks(stock: TStock): TPerkId[] {
+  return FAR_PERKS.filter(perk => inStock(stock, "perk", perk));
+}
 
 /**
  * Shuffles a list with the given dice.
@@ -112,15 +138,19 @@ function ringNodes(ring: number): TNode[] {
  * to a crossing: the box's first spot and two perk machines one barricade from the start, a perk
  * machine and a supply crate of spike strips at the corners of the first ring, and the last perk
  * machine, two more box spots and a crate of sentry turrets in the second ring. Past those, the
- * second ring has a machine of a perk that changes how the player fights, a crate of flame vents,
- * a bench and a weapon stand, and the third two more such machines, a crate of blade traps, a
- * bench and a stand. Where a ring runs out of walls, the rest go a ring farther out.
+ * second ring has a machine of a perk that changes how the player fights, crates of flame vents and
+ * boomboxes, a chainsaw, a bench and a weapon stand, and the third four more such machines, crates
+ * of blade traps, tesla coils and mortars, a bench and a stand. The machine of the perk that makes a
+ * defense better stands near its crate. Where a ring runs out of walls, the rest go a ring farther
+ * out. What the player hasn't unlocked isn't there; a perk of theirs takes a locked one's place
+ * near the start.
  *
  * @param seed The run's seed
  * @param room How many things a crossing has room for against walls
+ * @param stock What the player's runs can bring, everything when left out
  * @returns What each crossing holds, by its key
  */
-export function landmarksOf(seed: number, room: (node: TNode) => number): ReadonlyMap<string, readonly TLandmark[]> {
+export function landmarksOf(seed: number, room: (node: TNode) => number, stock: TStock = FULL_STOCK): ReadonlyMap<string, readonly TLandmark[]> {
   const random = diceFor(seed, LANDMARK_SALT);
   const left = new Map<string, number>();
   const byNode = new Map<string, TLandmark[]>();
@@ -129,41 +159,65 @@ export function landmarksOf(seed: number, room: (node: TNode) => number): Readon
   const corners = shuffled(ringNodes(1).filter(node => node.x !== 0 && node.y !== 0), random);
   const far = shuffled(ringNodes(2), random);
   const farther = shuffled(ringNodes(3), random);
-  const farPerks = shuffled(FAR_PERKS, random);
-  const place = (landmark: TLandmark, ...choices: readonly TNode[][]): void => {
+  // What was just unlocked comes first, so its first run has it for sure.
+  const others = freshFirst(stock, "perk", shuffled(openPerks(stock).filter(perk => !CRATE_PERKS.has(perk)), random));
+  const [quickHands, toughSkin, fleetFoot, packMule, lifeline] = fillIn(stock, "perk", OUTER_PERKS, others);
+  const farPerks = others.filter(perk => ![quickHands, toughSkin, fleetFoot, packMule, lifeline].includes(perk));
+  const place = (landmark: TLandmark, ...choices: readonly TNode[][]): TNullable<TNode> => {
     const roomAt = (node: TNode): number => left.get(keyOf(node)) ?? Math.min(2, room(node));
-    const node = choices.flat().find(found => roomAt(found) > 0);
+    const node = isOpen(landmark, stock) ? choices.flat().find(found => roomAt(found) > 0) : undefined;
 
     if (node) {
       left.set(keyOf(node), roomAt(node) - 1);
       byNode.set(keyOf(node), [...byNode.get(keyOf(node)) ?? [], landmark]);
     }
+
+    return node ?? null;
+  };
+  const machine = (perk: TNullable<TPerkId> | undefined, ...choices: readonly TNode[][]): void => {
+    if (perk) {
+      place({ kind: "perk", perk }, ...choices);
+    }
+  };
+  // A crate, and near it the machine of the perk that makes what it sells better.
+  const crate = (defense: TDefenseId, ...choices: readonly TNode[][]): void => {
+    const node = place({ kind: "defense", defense }, ...choices);
+
+    if (node) {
+      machine(TRAP_PERKS[defense], [...corners, ...far, ...farther].toSorted((a, b) => distance(a, node) - distance(b, node)));
+    }
   };
 
   // The box starts on the first spot built, so the only other spots are a ring farther out.
   place({ kind: "box" }, near, corners, far);
-  place({ kind: "perk", perk: OUTER_PERKS[0] ?? "quickHands" }, near, corners, far);
-  place({ kind: "perk", perk: OUTER_PERKS[1] ?? "toughSkin" }, near, corners, far);
+  machine(quickHands, near, corners, far);
+  machine(toughSkin, near, corners, far);
   // Health only comes back with Lifeline, so its machine is never far.
-  place({ kind: "perk", perk: OUTER_PERKS[4] ?? "lifeline" }, corners, near, far);
-  place({ kind: "perk", perk: OUTER_PERKS[2] ?? "fleetFoot" }, corners, far, farther);
-  place({ kind: "perk", perk: OUTER_PERKS[3] ?? "packMule" }, far, farther);
+  machine(lifeline, corners, near, far);
+  machine(fleetFoot, corners, far, farther);
+  machine(packMule, far, farther);
   place({ kind: "box" }, far, farther);
   place({ kind: "box" }, far, farther);
   // A cheap defense near the start, and a turret a ring farther out.
-  place({ kind: "defense", defense: "spikes" }, corners, far);
-  place({ kind: "defense", defense: "turret" }, far, farther);
+  crate("spikes", corners, far);
+  crate("turret", far, farther);
   // Then something to come on at every few crossings: perks that change how you fight first,
   // then the other crates, benches and stands.
-  place({ kind: "perk", perk: farPerks[0] ?? "bloodthirst" }, far, farther);
-  place({ kind: "perk", perk: farPerks[1] ?? "afterburner" }, farther, far);
-  place({ kind: "perk", perk: farPerks[2] ?? "kickback" }, farther, far);
-  place({ kind: "defense", defense: "vent" }, far, farther);
-  place({ kind: "defense", defense: "blades" }, farther, far);
+  machine(farPerks[0], far, farther);
+  machine(farPerks[1], farther, far);
+  machine(farPerks[2], farther, far);
+  place({ kind: "melee", melee: "chainsaw" }, far, farther);
+  crate("vent", far, farther);
+  crate("blades", farther, far);
+  crate("boombox", far, farther);
+  crate("tesla", farther, far);
+  crate("mortar", farther, far);
   place({ kind: "bench" }, far, farther);
   place({ kind: "bench" }, farther, far);
   place({ kind: "stand" }, far, farther);
   place({ kind: "stand" }, farther, far);
+  machine(farPerks[3], farther, far);
+  machine(farPerks[4], farther, far);
 
   return byNode;
 }
@@ -204,18 +258,32 @@ export interface TFindRoom {
 }
 
 /**
- * Rolls what a find is: its kind by {@link SECTOR_FINDS}, a perk machine selling a perk that
- * changes how the player fights, and a crate of any defense.
+ * Rolls what a find is: its kind by {@link SECTOR_FINDS} among those the player has unlocked
+ * anything for, a perk machine selling a perk that changes how the player fights, and a crate of
+ * any defense.
  *
  * @param random The sector's dice
+ * @param stock What the player's runs can bring
  * @returns The find
  */
-function rollFind(random: TRandom): TLandmark {
-  const kind = byWeight(SECTOR_FINDS, random());
-  const perk = pickOne(FAR_PERKS, random) ?? "bloodthirst";
-  const defense = pickOne(Object.keys(DEFENSES) as TDefenseId[], random) ?? "spikes";
+function rollFind(random: TRandom, stock: TStock): TLandmark {
+  const perks = openPerks(stock);
+  const defenses = openDefenses(stock);
+  const { stand, ...rest } = SECTOR_FINDS;
+  const kind = byWeight({ perk: perks.length > 0 ? rest.perk : 0, bench: inStock(stock, "station", "bench") ? rest.bench : 0, box: hasBox(stock) ? rest.box : 0, stand, defense: defenses.length > 0 ? rest.defense : 0 }, random());
+  const perk = pickOne(perks, random);
+  const defense = pickOne(defenses, random);
 
-  return kind === "perk" ? { kind, perk } : kind === "defense" ? { kind, defense } : { kind };
+  switch (kind) {
+    case "perk":
+      return perk ? { kind, perk } : { kind: "stand" };
+
+    case "defense":
+      return defense ? { kind, defense } : { kind: "stand" };
+
+    default:
+      return { kind };
+  }
 }
 
 /**
@@ -227,9 +295,10 @@ function rollFind(random: TRandom): TLandmark {
  * @param seed The run's seed
  * @param sector The sector
  * @param room What crossings and lots have room for
+ * @param stock What the player's runs can bring, everything when left out
  * @returns The finds, none when the sector has no room
  */
-export function sectorFinds(seed: number, sector: TTile, room: TFindRoom): TSectorFind[] {
+export function sectorFinds(seed: number, sector: TTile, room: TFindRoom, stock: TStock = FULL_STOCK): TSectorFind[] {
   const random = diceFor(seed, SECTOR_SALT, sector.x, sector.y);
   const middle = { x: sector.x * SECTOR, y: sector.y * SECTOR };
   const sideways = (sector.x + sector.y) % 2 === 0;
@@ -237,7 +306,7 @@ export function sectorFinds(seed: number, sector: TTile, room: TFindRoom): TSect
   const ends = [-1, 1].map(offset => (sideways ? { x: middle.x + offset, y: middle.y } : { x: middle.x, y: middle.y + offset })).filter(open);
   // Only the blocks around crossings that are built are ever laid out.
   const beside = (node: TNode): TBlock[] => (open(node) ? blocksAround(node) : []);
-  const rolled = ends.map(end => ({ end, landmark: rollFind(random) }));
+  const rolled = ends.map(end => ({ end, landmark: rollFind(random, stock) }));
   const finds: TSectorFind[] = rolled.filter(({ end }) => room.crossing(end) > 0).map(({ end, landmark }) => ({ landmark, place: { kind: "crossing", node: end } }));
   // A lot is free for a find while no other find stands in it or at one of its corners.
   const free = (block: TBlock): boolean => !finds.some(({ place }) => (place.kind === "lot" ? keyOf(place.block) === keyOf(block) : blocksAround(place.node).some(found => keyOf(found) === keyOf(block))));
@@ -264,6 +333,7 @@ export class TownPlan {
   readonly seed: number;
   readonly streets: Streets;
   readonly #catalog: TPropCatalog;
+  readonly #stock: TStock;
   readonly #landmarks: ReadonlyMap<string, readonly TLandmark[]>;
   /** Each sector's finds, worked out the first time one of its crossings or lots is built */
   readonly #finds = new Map<string, readonly TSectorFind[]>();
@@ -277,12 +347,14 @@ export class TownPlan {
    *
    * @param seed The run's seed
    * @param catalog Every baked prop, by name
+   * @param stock What the player's runs can bring, everything when left out
    */
-  constructor(seed: number, catalog: TPropCatalog) {
+  constructor(seed: number, catalog: TPropCatalog, stock: TStock = FULL_STOCK) {
     this.seed = seed;
     this.streets = new Streets(seed);
     this.#catalog = catalog;
-    this.#landmarks = landmarksOf(seed, node => this.#roomAt(node));
+    this.#stock = stock;
+    this.#landmarks = landmarksOf(seed, node => this.#roomAt(node), stock);
   }
 
   /**
@@ -297,7 +369,7 @@ export class TownPlan {
       this.#blocks.add(keyOf(lot.block));
     }
 
-    return [startFragment(this.#catalog), ...this.reach(START_NODE)];
+    return [startFragment(this.#catalog, this.#stock), ...this.reach(START_NODE)];
   }
 
   /**
@@ -340,7 +412,7 @@ export class TownPlan {
       return this.#fragmentOf(layout, random);
     });
 
-    return [...blocks, crossingFragment(this.seed, node, this.#catalog, cell => this.lotAt(cell), this.landmarksAt(node), this.#streetsOf(node), this.streets.district(node))];
+    return [...blocks, crossingFragment(this.seed, node, this.#catalog, cell => this.lotAt(cell), this.landmarksAt(node), this.#streetsOf(node), this.streets.district(node), this.#stock)];
   }
 
   /**
@@ -387,7 +459,7 @@ export class TownPlan {
 
           return layout.kind === "lot" && findSpots(layout).length > 0;
         },
-      });
+      }, this.#stock);
       this.#finds.set(keyOf(sector), found);
     }
 
@@ -451,10 +523,10 @@ export class TownPlan {
   #fragmentOf(layout: TBlockLayout, random: TRandom): TFragment {
     switch (layout.kind) {
       case "lot":
-        return lotFragment(layout, this.#catalog, random, this.#lotFind(layout.block));
+        return lotFragment(layout, this.#catalog, random, this.#lotFind(layout.block), this.#stock);
 
       case "plaza":
-        return plazaFragment(layout, this.#catalog, random, cell => this.lotAt(cell));
+        return plazaFragment(layout, this.#catalog, random, cell => this.lotAt(cell), this.#stock);
 
       case "buildings":
         return buildingsFragment(layout, this.#catalog, random);

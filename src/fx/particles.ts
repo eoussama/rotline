@@ -10,7 +10,7 @@ import { fxTextures } from "./textures";
 /**
  * The kinds of particle bursts.
  */
-export type TParticleKind = "muzzleSmoke" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "splinters" | "frost" | "arc";
+export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "splinters" | "frost" | "arc" | "void" | "mend";
 
 /**
  * How a kind of particle looks and moves. Sizes are in world units, lives in milliseconds.
@@ -42,10 +42,26 @@ function round(from: string, to: string, options: Omit<GpuParticleConfig, "begin
  */
 const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
   muzzleSmoke: () => ({
-    particle: { graphic: fxTextures().smoke.toSprite(), fade: true, transform: ParticleTransform.Global, life: 650, startSize: 5, endSize: 22, minSpeed: 15, maxSpeed: 55, randomRotation: true, angularVelocity: 1.5 },
+    particle: { graphic: fxTextures().smoke.toSprite(), fade: true, transform: ParticleTransform.Global, life: 800, startSize: 6, endSize: 30, minSpeed: 15, maxSpeed: 55, randomRotation: true, angularVelocity: 1.5 },
     max: 500,
     z: 8.6,
     radius: 2,
+  }),
+  // Curls off a hot barrel once it stops firing, rising slowly.
+  barrelSmoke: () => ({
+    particle: { graphic: fxTextures().smoke.toSprite(), fade: true, transform: ParticleTransform.Global, life: 1300, startSize: 3, endSize: 26, minSpeed: 10, maxSpeed: 30, opacity: 0.5, randomRotation: true, angularVelocity: 0.8 },
+    max: 300,
+    z: 8.6,
+    radius: 1,
+  }),
+  // Burning powder thrown ahead of a muzzle, gone in a blink.
+  muzzleSparks: () => ({ particle: round("#fff8dc", "#ff8a1e", { life: 130, startSize: 2.6, endSize: 0.6, minSpeed: 180, maxSpeed: 520 }), max: 500, z: 8.72, radius: 1 }),
+  // Cold vapor off a cryo gun's stream.
+  steam: () => ({
+    particle: { graphic: fxTextures().smoke.toSprite(), beginColor: Color.fromHex("#dff6ff"), endColor: Color.fromHex("#8fd0ff"), fade: true, transform: ParticleTransform.Global, life: 480, startSize: 6, endSize: 24, minSpeed: 10, maxSpeed: 50, opacity: 0.45, randomRotation: true, angularVelocity: 1 },
+    max: 300,
+    z: 8.6,
+    radius: 3,
   }),
   sparks: () => ({ particle: round("#fff6c8", "#ff6a10", { life: 260, startSize: 2.4, endSize: 0.6, minSpeed: 140, maxSpeed: 340 }), max: 800, z: 8.7, radius: 1 }),
   dust: () => ({ particle: round("#9a9187", "#5e574f", { life: 520, startSize: 4, endSize: 11, minSpeed: 15, maxSpeed: 70, opacity: 0.55 }), max: 500, z: 8.5, radius: 2 }),
@@ -70,6 +86,10 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
   frost: () => ({ particle: round("#effcff", "#5fb6ff", { life: 560, startSize: 3, endSize: 0.8, minSpeed: 20, maxSpeed: 110, opacity: 0.9 }), max: 500, z: 8.7, radius: 8 }),
   // Crackling sparks where an arc lands, quick and electric.
   arc: () => ({ particle: round("#ffffff", "#5ad1ff", { life: 200, startSize: 2.2, endSize: 0.5, minSpeed: 160, maxSpeed: 380 }), max: 600, z: 8.7, radius: 2 }),
+  // Torn off the air by a vortex, sucked in as it fades.
+  void: () => ({ particle: round("#e6d0ff", "#5a1fb8", { life: 420, startSize: 3.4, endSize: 0.8, minSpeed: 90, maxSpeed: 240 }), max: 500, z: 8.7, radius: 3 }),
+  // Healing motes, drifting up.
+  mend: () => ({ particle: round("#eafff0", "#4fd07a", { life: 900, startSize: 3, endSize: 0.8, minSpeed: 14, maxSpeed: 60 }), max: 300, z: 8.7, radius: 12 }),
   // Acid splashes across the ground, under everyone standing in it.
   acid: () => ({ particle: round("#d8ff8a", "#2f7a12", { life: 640, startSize: 9, endSize: 2.5, minSpeed: 40, maxSpeed: 190, opacity: 0.9 }), max: 500, z: -0.35, radius: 8 }),
 };

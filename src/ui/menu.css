@@ -41,6 +41,8 @@
   padding: 6px 14px 10px;
   /* Only ever scrolls down. */
   overflow: hidden auto;
+  scrollbar-color: rgb(255 122 61 / 60%) transparent;
+  scrollbar-width: thin;
 }
 
 /* The title screen's logo stands on its own, wider than the buttons, with no plate behind it.
@@ -57,9 +59,45 @@
   margin: 0 auto;
 }
 
-/* Settings opened from the title and the records are long lists under the logo: they scroll where they
-   must. */
+/* The title's buttons between the first and the last stand in pairs, as do those after a run's first. */
+.menu[data-screen="title"] .menu__list,
+.menu[data-screen="over"] .menu__list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.menu[data-screen="over"] .menu__item:first-child,
+.menu[data-screen="title"] .menu__item:first-child,
+.menu[data-screen="title"] .menu__item:last-child {
+  grid-column: 1 / -1;
+}
+
+/* However long the tale of a run, or the armory's list, what to do next stays in view under it. */
+.menu[data-screen="over"] .menu__list {
+  position: sticky;
+  z-index: 1;
+  bottom: -10px;
+  margin-bottom: -10px;
+  padding: 10px 0;
+  background: linear-gradient(transparent, #2a2521 14px);
+}
+
+/* Its plate's thin edge is clear, so what scrolls under it is hidden by a color of its own. */
+.menu[data-screen="armory"] .menu__item--button {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  border-radius: 5px;
+  background-color: #14100c;
+}
+
+.menu[data-screen="armory"] .menu__panel {
+  padding-bottom: 0;
+}
+
+/* Settings opened from the title, the armory and the records are long lists under the logo: they scroll
+   where they must. */
 .menu[data-front][data-screen="settings"] .menu__panel,
+.menu[data-screen="armory"] .menu__panel,
 .menu[data-screen="records"] .menu__panel {
   padding-top: 16px;
   overflow: hidden auto;
@@ -107,6 +145,9 @@
 }
 
 .menu__tagline[hidden],
+.menu__banked[hidden],
+.menu__counter[hidden],
+.menu__badge[hidden],
 .menu__summary[hidden] {
   display: none;
 }
@@ -154,6 +195,134 @@
 
 .menu__summary-value--score {
   color: var(--gold);
+}
+
+/* The points banked, with their coin. */
+.menu__bank {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 10px;
+  color: var(--gold);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu__bank::before {
+  content: "";
+  width: 0.9em;
+  height: 0.9em;
+  background: var(--coin) center / contain no-repeat;
+}
+
+/* What a run brought: the points banked and the bank after, then the next thing they go toward. */
+.menu__banked {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px 10px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgb(255 210 74 / 16%), rgb(0 0 0 / 30%));
+  text-align: left;
+}
+
+.menu__banked-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  margin: 0;
+}
+
+.menu__banked-points {
+  color: var(--gold);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke-width: 3px;
+  animation: menu-slam 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) 0.25s both;
+}
+
+.menu__banked-text,
+.menu__next-left {
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.menu__banked-line .menu__bank {
+  align-self: center;
+  margin: 0 0 0 auto;
+  font-size: 17px;
+  -webkit-text-stroke-width: 2px;
+}
+
+.menu__next {
+  position: relative;
+  overflow: hidden;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 25%);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-shadow: inherit;
+  cursor: var(--cursor-hand);
+  display: grid;
+  grid-template: "picture name left" auto "picture bar bar" auto / auto 1fr auto;
+  gap: 3px 10px;
+  align-items: center;
+}
+
+.menu__next .menu__picture {
+  grid-area: picture;
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 30%);
+  object-fit: contain;
+}
+
+.menu__next--ready {
+  background: linear-gradient(#5da83f, #37792a 55%, #1c4a17);
+  box-shadow: inset 0 0 0 2px #081406, inset 0 3px 0 rgb(180 240 142 / 60%);
+}
+
+.menu__next--ready .menu__next-left {
+  color: var(--ink);
+}
+
+.menu__next-name {
+  font-family: var(--display);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.menu__next .menu__bar {
+  grid-area: bar;
+}
+
+/* A bar that fills as something nears, sliding there as it's shown. */
+.menu__bar {
+  --share: 0;
+  position: relative;
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 55%);
+  box-shadow: inset 0 0 0 1px rgb(243 239 226 / 18%);
+}
+
+.menu__bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ff9a3d, var(--gold));
+  transform-origin: left;
+  scale: var(--share) 1;
+  animation: menu-fill 0.8s ease-out;
 }
 
 /* Where the run placed among the mode's best, gold when it's the best yet. */
@@ -372,6 +541,50 @@
   font-size: 11px;
 }
 
+/* The armory: a card for each thing it unlocks, as many to a row as fit, under what kind they are. */
+.menu[data-screen="armory"] .menu__panel {
+  width: min(960px, 100%);
+}
+
+.menu[data-screen="armory"] .menu__title {
+  font-size: clamp(34px, 8vw, 60px);
+}
+
+.menu[data-front][data-screen="armory"] .menu__tape {
+  margin-bottom: 26px;
+}
+
+.menu[data-screen="armory"] .menu__list {
+  width: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+
+.menu[data-screen="armory"] .menu__item--button {
+  grid-column: 1 / -1;
+}
+
+/* The bank and the tabs stay in sight as the cards scroll under them. */
+.menu__counter {
+  position: sticky;
+  z-index: 2;
+  top: -16px;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 4px;
+  padding: 6px 0 8px;
+  background: linear-gradient(rgb(16 12 9 / 97%) calc(100% - 8px), transparent);
+}
+
+.menu__counter .menu__bank {
+  margin: 0;
+}
+
+.menu__tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
 /* One column no wider than the panel, however long a line's text. */
 .menu__list {
   display: grid;
@@ -402,11 +615,135 @@
   text-transform: uppercase;
 }
 
-/* The highlighted line glows as a rusted plate. */
-.menu__item--highlighted {
+/* A tab: its shelf's name, over how much of it is unlocked, or can be now. The open one is lit
+   along its foot. */
+.menu__item--tab {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-height: 44px;
+  padding: 0;
+  font-family: var(--display);
+  font-size: min(15px, 4vw);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.menu__item--tab .menu__text,
+.menu__count {
+  margin-block: -3px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.menu__count {
+  font-family: var(--body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0.75;
+}
+
+.menu__item--waiting .menu__count {
+  color: #a5f07c;
+  opacity: 1;
+}
+
+.menu__item--tab.menu__item--open:not(.menu__item--highlighted) {
+  color: var(--gold);
+}
+
+.menu__item--tab.menu__item--open::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -7px;
+  left: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+
+.menu__item--tab.menu__item--highlighted .menu__count {
+  color: inherit;
+  opacity: 1;
+}
+
+/* A little enamel tag riveted over a button's corner, for a run that banks more. It hangs outside what
+   the button says, so every button reads and lines up the same. */
+.menu__item--button {
+  position: relative;
+}
+
+.menu__badge {
+  /* Past the plate's own edge, so its foot stops short of the words. */
+  position: absolute;
+  z-index: 1;
+  top: -21px;
+  right: -17px;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  box-sizing: border-box;
+  height: 21px;
+  padding: 0 5px 0 6px;
+  border: 1.5px solid #14100c;
+  border-radius: 4px;
+  background: linear-gradient(#e2562f, #b8341c 52%, #7c1d10);
+  box-shadow: inset 0 1px 0 rgb(255 205 160 / 65%), inset 0 -1px 0 rgb(0 0 0 / 40%), 0 2px 5px rgb(0 0 0 / 60%);
+  color: #fff3d6;
+  font-size: 14px;
+  letter-spacing: 0;
+  line-height: 1;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 70%);
+  rotate: 4deg;
+  pointer-events: none;
+}
+
+.menu__badge::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: var(--coin) center / contain no-repeat;
+}
+
+/* What the player can afford is a green plate, and a shine runs over it now and then, one after
+   another where there are several. */
+.menu__item.menu__item--ready {
+  position: relative;
+  border-image-source: var(--plate-green);
+  /* The shine stays on the plate, its rim too, and widens nothing it's on. */
+  overflow: clip;
+  overflow-clip-margin: 10px;
+  clip-path: inset(0 round 5px);
+}
+
+.menu__item--ready::after,
+.menu__next--ready::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  background: linear-gradient(105deg, transparent 38%, rgb(235 255 220 / 12%) 44%, rgb(235 255 220 / 50%) 50%, rgb(235 255 220 / 12%) 56%, transparent 62%);
+  pointer-events: none;
+  translate: -100%;
+  animation: menu-shine 3.4s ease-in-out calc(var(--index, 0) * 0.14s) infinite;
+}
+
+/* The highlighted line glows as a rusted plate; what can be afforded stays green, brighter and ringed
+   in gold. */
+.menu__item--highlighted:not(.menu__item--ready) {
   border-image-source: var(--plate-rust);
   color: #1a0d06;
   text-shadow: none;
+}
+
+.menu__item--highlighted.menu__item--ready {
+  outline: 3px solid var(--gold);
+  outline-offset: -3px;
+  filter: brightness(1.22);
 }
 
 .menu__item:focus-visible,
@@ -433,16 +770,19 @@
 
 /* A choice: its picture, if any, then its name and the one picked on a line, and what that means
    under them. Left and right step through, as does pressing it. */
-.menu__item--choice {
+.menu__item--choice,
+.menu__item--unlock {
   display: grid;
-  grid-template: "picture label value" auto "picture detail detail" auto / auto 1fr auto;
+  grid-template: "picture label value" auto "picture detail detail" auto "more more more" auto / auto minmax(0, 1fr) auto;
   column-gap: 12px;
   row-gap: 2px;
   padding: 6px 8px;
 }
 
-.menu__item--choice .menu__picture {
+.menu__item--choice .menu__picture,
+.menu__item--unlock .menu__picture {
   grid-area: picture;
+  object-fit: contain;
   width: 52px;
   height: 52px;
   border-radius: 4px;
@@ -462,6 +802,147 @@
   font-size: 13px;
   font-weight: 600;
   opacity: 0.85;
+}
+
+/* What more there is to a survivor: their ability, and the player's rank with them. */
+.menu__more {
+  display: grid;
+  grid-area: more;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.menu__ability {
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: rgb(10 8 6 / 62%);
+  color: var(--ink);
+  font-size: 12px;
+  text-shadow: var(--shadow);
+}
+
+.menu__ability-name {
+  font-family: var(--display);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.menu__mastery {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.menu__rank {
+  font-family: var(--display);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* A card in the armory: its picture, name and price, and what it does; along the bottom, how near the
+   bank is to it. */
+.menu__item--unlock {
+  position: relative;
+  align-content: start;
+  overflow: hidden;
+}
+
+/* Brought into view, a card stops clear of the tabs over it and the button under it. */
+.menu__item--unlock {
+  scroll-margin: 108px 0 52px;
+}
+
+.menu__item--unlock .menu__label {
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+.menu__item--unlock .menu__value {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  color: var(--gold);
+}
+
+.menu__item--unlock:not(.menu__item--owned) .menu__value::before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  background: var(--coin) center / contain no-repeat;
+}
+
+.menu__item--unlock .menu__detail {
+  font-size: 12px;
+}
+
+/* Where it turns up, or what comes along with it, under what it does. */
+.menu__item--unlock {
+  grid-template-areas: "picture label value" "picture detail detail" "picture more more";
+}
+
+.menu__item--unlock .menu__more {
+  grid-area: more;
+  margin: 0;
+  color: var(--gold);
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.menu__item--unlock .menu__more:empty {
+  display: none;
+}
+
+.menu__toward {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--gold);
+  transform-origin: left;
+  scale: var(--share, 0) 1;
+  opacity: 0.8;
+}
+
+/* What it is glows behind it in its own color. */
+.menu__item--unlock .menu__picture {
+  background: radial-gradient(circle, color-mix(in srgb, var(--glow, transparent) 42%, transparent), transparent 72%), rgb(0 0 0 / 38%);
+}
+
+.menu__item--short .menu__value {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.menu__item--short .menu__picture {
+  filter: brightness(0.45) saturate(0.5);
+}
+
+.menu__item--owned .menu__toward,
+.menu__item--ready .menu__toward {
+  display: none;
+}
+
+.menu__item--owned .menu__value {
+  color: #8fe06a;
+  font-size: 12px;
+}
+
+.menu__item--highlighted.menu__item--unlock:not(.menu__item--ready) .menu__value,
+.menu__item--highlighted.menu__item--unlock:not(.menu__item--ready) .menu__more {
+  color: inherit;
+  opacity: 1;
+}
+
+.menu__item--bought {
+  animation: menu-bought 0.7s cubic-bezier(0.2, 1.6, 0.4, 1);
 }
 
 /* A toggle's value sits beside a lamp: lit green when on, dark when off. */
@@ -630,6 +1111,20 @@
     font-size: 13px;
   }
 
+  /* The armory's cards need the room more than its name. */
+  .menu[data-front][data-screen="armory"] .menu__title {
+    font-size: 30px;
+  }
+
+  .menu[data-front][data-screen="armory"] .menu__tape {
+    height: 8px;
+    margin-bottom: 14px;
+  }
+
+  .menu[data-screen="armory"] .menu__tagline {
+    display: none;
+  }
+
   .menu__summary .menu__pair {
     padding: 4px 6px;
   }
@@ -643,7 +1138,7 @@
   }
 }
 
-/* A phone on its side: settings in two columns. */
+/* A phone on its side: settings, and setting up a run, in two columns. */
 @media (max-height: 500px) and (orientation: landscape) {
   .menu[data-screen="settings"] .menu__panel {
     width: min(760px, 100%);
@@ -657,6 +1152,79 @@
   .menu[data-screen="settings"] .menu__item--button {
     grid-column: 1 / -1;
   }
+
+  /* The bank beside the armory's tabs, on one line. */
+  .menu__counter {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+  }
+
+  .menu__counter .menu__bank {
+    order: 1;
+    font-size: 20px;
+  }
+
+  .menu__item--unlock {
+    scroll-margin-top: 58px;
+  }
+
+  .menu__item--tab {
+    min-height: 38px;
+    font-size: min(13px, 1.9vw);
+  }
+
+  /* Setting up a run, the survivor stands beside everything else. */
+  .menu[data-screen="setup"] .menu__list {
+    width: 100%;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  }
+
+  .menu[data-screen="setup"] .menu__item:first-child {
+    grid-row: span 3;
+  }
+
+  .menu[data-screen="setup"] .menu__value {
+    min-width: 0;
+  }
+}
+
+/* Shorter still, such as a small phone on its side: the title's pairs stand four to a row. */
+@media (max-height: 360px) and (orientation: landscape) {
+  .menu[data-screen="title"] .menu__list {
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .menu[data-screen="title"] .menu__item--button {
+    font-size: min(18px, 2.8vw);
+  }
+
+  .menu[data-front] .menu__tape {
+    margin-bottom: 12px;
+  }
+
+  .menu__item--tab {
+    font-size: min(12px, 1.6vw);
+    letter-spacing: 0;
+  }
+
+  .menu__count {
+    font-size: min(11px, 1.75vw);
+  }
+
+  .menu__counter .menu__bank {
+    font-size: min(18px, 2.8vw);
+  }
+
+  .menu[data-screen="armory"] .menu__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .menu[data-screen="setup"] .menu__item {
+    min-height: 34px;
+    padding-block: 2px;
+  }
 }
 
 /* Upright screens, such as a phone held that way: the logo runs as wide as the buttons, or smaller over
@@ -667,11 +1235,22 @@
   }
 
   .menu[data-front][data-screen="settings"] .menu__title,
+  .menu[data-screen="armory"] .menu__title,
   .menu[data-screen="records"] .menu__title {
     font-size: clamp(28px, 11vw, 64px);
   }
 
+  .menu[data-screen="title"] .menu__item--button {
+    font-size: min(20px, 5vw);
+  }
+
+
+  .menu[data-screen="over"] .menu__item--button {
+    font-size: min(20px, 4.2vw);
+  }
+
   .menu[data-screen="settings"] .menu__version,
+  .menu[data-screen="armory"] .menu__version,
   .menu[data-screen="records"] .menu__version {
     display: none;
   }
@@ -715,8 +1294,17 @@
   }
 }
 
-/* As narrow as a phone, a level's slider goes under its name, for room to slide. */
+/* As narrow as a phone, a level's slider goes under its name, for room to slide, and the armory's tabs
+   stand three to a row. */
 @media (orientation: portrait) and (max-width: 600px) {
+  .menu__tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .menu__item--unlock {
+    scroll-margin-top: 156px;
+  }
+
   .menu__item--level {
     display: grid;
     grid-template: "label value" auto "slider slider" auto / minmax(0, 1fr) auto;
@@ -740,8 +1328,13 @@
     font-size: min(34px, 12vw);
   }
 
-  .menu[data-front][data-screen="settings"] .menu__tape {
+  .menu[data-front][data-screen="settings"] .menu__tape,
+  .menu[data-front][data-screen="armory"] .menu__tape {
     margin-bottom: 20px;
+  }
+
+  .menu[data-screen="armory"] .menu__tagline {
+    display: none;
   }
 
   .menu__details {
@@ -767,6 +1360,27 @@
   }
 }
 
+@keyframes menu-fill {
+  from {
+    scale: 0 1;
+  }
+}
+
+/* A quick sweep across, then a wait. */
+@keyframes menu-shine {
+  40%,
+  100% {
+    translate: 100%;
+  }
+}
+
+@keyframes menu-bought {
+  25% {
+    scale: 1.06;
+    filter: brightness(1.9);
+  }
+}
+
 @keyframes menu-slam {
   from {
     opacity: 0;
@@ -781,7 +1395,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .menu[data-front]::before,
-  .menu[data-front] .menu__title {
+  .menu[data-front] .menu__title,
+  .menu__banked-points,
+  .menu__bar::after,
+  .menu__item--ready::after,
+  .menu__next--ready::after,
+  .menu__item--bought {
     animation: none;
   }
 }

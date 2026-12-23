@@ -8,7 +8,7 @@ import { MODIFIERS } from "./modifiers";
 /**
  * A small lasting boon a milestone unlocks, which every run after starts with.
  */
-export type TBoonId = "deepPockets" | "fieldKit" | "hardened" | "steadyHands";
+export type TBoonId = "deepPockets" | "fieldKit" | "hardened" | "steadyHands" | "sharpEdge" | "keenEye" | "chargedUp" | "wellSupplied";
 
 /**
  * A boon: what it's called and what it does.
@@ -24,9 +24,13 @@ export interface TBoonSpec {
  */
 export const BOONS: Readonly<Record<TBoonId, TBoonSpec>> = {
   deepPockets: { id: "deepPockets", name: "Deep Pockets", description: "Start every run with 250 more points" },
-  fieldKit: { id: "fieldKit", name: "Field Kit", description: "Start every run with a grenade and a sensor bomb more" },
+  fieldKit: { id: "fieldKit", name: "Field Kit", description: "Start every run with one more of each explosive you've unlocked" },
   hardened: { id: "hardened", name: "Hardened", description: "10% more health" },
   steadyHands: { id: "steadyHands", name: "Steady Hands", description: "Reload 10% faster" },
+  sharpEdge: { id: "sharpEdge", name: "Sharp Edge", description: "Melee weapons hit 15% harder" },
+  keenEye: { id: "keenEye", name: "Keen Eye", description: "3% more critical hits" },
+  chargedUp: { id: "chargedUp", name: "Charged Up", description: "Start every run with your ability half charged" },
+  wellSupplied: { id: "wellSupplied", name: "Well Supplied", description: "Start every run with 500 more points" },
 };
 
 /**
@@ -38,6 +42,10 @@ export const BOON_EFFECTS = {
   explosives: { grenade: 1, mine: 1 },
   health: 1.1,
   reload: 1.1,
+  melee: 1.15,
+  crit: 0.03,
+  charge: 0.5,
+  supplies: 500,
 } as const;
 
 /**
@@ -50,7 +58,7 @@ export type TUnlock
 /**
  * A milestone a player can reach in a run.
  */
-export type TMilestoneId = "round5" | "round10" | "round20" | "butcher" | "hulk" | "matriarch" | "evolution" | "streak";
+export type TMilestoneId = "round5" | "round10" | "round20" | "butcher" | "hulk" | "matriarch" | "evolution" | "streak" | "goals" | "felled" | "criticals" | "sawyer" | "round30";
 
 /**
  * A milestone: what it asks, what it unlocks, and whether a run so far has reached it.
@@ -69,12 +77,17 @@ export interface TMilestoneSpec {
 export const MILESTONES: readonly TMilestoneSpec[] = [
   { id: "round5", goal: "Reach round 5", unlock: { kind: "boon", boon: "deepPockets" }, reached: stats => stats.round >= 5 },
   { id: "butcher", goal: "Fell the Butcher", unlock: { kind: "boon", boon: "fieldKit" }, reached: stats => stats.bosses.includes("butcher") },
+  { id: "goals", goal: "Meet 5 round goals in one run", unlock: { kind: "boon", boon: "chargedUp" }, reached: stats => stats.goals >= 5 },
+  { id: "criticals", goal: "Land 60 critical hits in one run", unlock: { kind: "boon", boon: "keenEye" }, reached: stats => stats.criticals >= 60 },
   { id: "round10", goal: "Reach round 10", unlock: { kind: "modifier", modifier: "volatile" }, reached: stats => stats.round >= 10 },
   { id: "hulk", goal: "Fell the Hulk", unlock: { kind: "modifier", modifier: "bounty" }, reached: stats => stats.bosses.includes("boss") },
   { id: "evolution", goal: "Evolve a gun", unlock: { kind: "boon", boon: "steadyHands" }, reached: stats => stats.evolutions > 0 },
   { id: "streak", goal: "Reach a 100 kill streak", unlock: { kind: "modifier", modifier: "goldenHour" }, reached: stats => stats.bestCombo >= 100 },
+  { id: "felled", goal: "Fell 100 with melee in one run", unlock: { kind: "boon", boon: "sharpEdge" }, reached: stats => stats.felled >= 100 },
   { id: "round20", goal: "Reach round 20", unlock: { kind: "modifier", modifier: "lightsOut" }, reached: stats => stats.round >= 20 },
   { id: "matriarch", goal: "Fell the Matriarch", unlock: { kind: "boon", boon: "hardened" }, reached: stats => stats.bosses.includes("matriarch") },
+  { id: "sawyer", goal: "Fell the Sawyer", unlock: { kind: "modifier", modifier: "inferno" }, reached: stats => stats.bosses.includes("sawyer") },
+  { id: "round30", goal: "Reach round 30", unlock: { kind: "boon", boon: "wellSupplied" }, reached: stats => stats.round >= 30 },
 ];
 
 /**

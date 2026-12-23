@@ -5,23 +5,51 @@ import { SETTINGS } from "../settings";
 
 
 /**
- * How a stinger sounds: the root of its chord, how hard its boom lands, how loud its grit is, how
- * bright it starts and how dull it rings out, and the chord itself: each note's ratio to the root,
- * its waveform and its loudness.
+ * How a dark moment's stab sounds: its lowest note, in hertz, and the notes over it, as ratios to it
+ * and how loud each is; how hard the drum under it lands; how bright it opens; and how long it rings,
+ * and rings as it falls.
  */
-const STING = {
-  root: 110,
-  boom: 0.8,
-  grit: 0.3,
-  bright: 3400,
-  dull: 420,
-  chord: [
-    { ratio: 1, type: "sawtooth", level: 0.16 },
-    { ratio: 1.5, type: "triangle", level: 0.22 },
-    { ratio: 2, type: "square", level: 0.07 },
-    { ratio: 3.01, type: "triangle", level: 0.1 },
-  ],
-} as const satisfies { readonly chord: readonly { readonly ratio: number; readonly type: OscillatorType; readonly level: number }[]; readonly [key: string]: unknown };
+const STAB = {
+  root: 73.4,
+  notes: [{ ratio: 1, level: 0.2 }, { ratio: 1.5, level: 0.13 }, { ratio: 2, level: 0.1 }, { ratio: 2.4, level: 0.07 }],
+  drum: 0.75,
+  bright: 1100,
+  seconds: 1.3,
+  falling: 2,
+} as const;
+
+/**
+ * How good news sounds: three muted notes climbing to an open chord over a soft drum. The scale its
+ * lowest note climbs as the news gets bigger, in semitones over its root, in hertz; the notes, as
+ * ratios to the lowest, each a beat after the last; how loud they are and how bright they open; and how
+ * long the last rings.
+ */
+const CHEER = {
+  root: 146.8,
+  scale: [0, 3, 5, 7, 10, 12, 15],
+  notes: [1, 1.5, 2],
+  beat: 0.09,
+  level: 0.2,
+  drum: 0.45,
+  bright: 3200,
+  seconds: 1.9,
+} as const;
+
+/**
+ * How a run's start sounds: air rushing in under a swell for a moment, then a deep hit under a wide
+ * chord, and two notes lifting over it a little later; and how loud, bright and long
+ * they are. Notes and brightness are in hertz, times in seconds.
+ */
+const DEPLOY = {
+  land: 0.44,
+  swell: 73.4,
+  chord: [73.4, 110, 146.8, 220],
+  lift: [220, 293.7],
+  liftAfter: 0.3,
+  level: 0.2,
+  bright: 2400,
+  seconds: 2.8,
+} as const;
 
 /**
  * The quietest a fade reaches before a voice stops, since exponential ramps can't reach zero.
@@ -41,8 +69,25 @@ interface TEnvelope {
 }
 
 /**
- * Makes the game's synthesized sounds, which samples can't give: the weight under heavy sounds,
- * stingers for big moments, the tick of a hit and the crunch of a kill, the sweep of time slowing,
+ * A motor's tones, each by how its pitch compares to the first's: a rough one, one an octave up, and
+ * a slow beat that chops them.
+ */
+const PISTONS = [{ type: "sawtooth", ratio: 1 }, { type: "square", ratio: 2.02 }, { type: "triangle", ratio: 0.25 }] as const;
+
+/**
+ * A brass note's tones: two saws a hair apart, in cents, and a rounder one that carries it, each as a
+ * share of the note's loudness.
+ */
+const REEDS = [{ type: "sawtooth", detune: -7, share: 0.5 }, { type: "sawtooth", detune: 7, share: 0.5 }, { type: "triangle", detune: 0, share: 1 }] as const;
+
+/**
+ * How much of a brass note echoes off the street, from 0 to 1.
+ */
+const HALL_ECHO = 0.55;
+
+/**
+ * Makes the game's synthesized sounds, which samples can't give: the weight under heavy sounds, the
+ * run's start, warm chords for good news and dark ones for bad, the tick of a hit and the crunch of a kill, the sweep of time slowing,
  * a heartbeat, and the ring in the ears after a blast close by. Each voice builds its own nodes and
  * lets them go once it has played.
  */
@@ -52,11 +97,17 @@ export class Synth {
   readonly #output: AudioNode;
   /** Where voices that must stay clear play, past the muffling, such as the ring in the ears */
   readonly #clear: AudioNode;
+  /** Where voices with the street's echo behind them play */
+  readonly #hall: GainNode;
   readonly #random: TRandom;
   /** Noise for grit, crunches and sweeps, made on first use */
   #noise: AudioBuffer | undefined;
   /** The curve that drives gritty voices into distortion, made on first use */
   #drive: Float32Array<ArrayBuffer> | undefined;
+  /** The chainsaw's motor, for as long as it runs */
+  #motor: { readonly pistons: readonly OscillatorNode[]; readonly gain: GainNode; cutting: boolean | null } | undefined;
+  /** When it last zapped, on the audio clock */
+  #zapped = -Infinity;
 
   /**
    * Creates the synth.
@@ -64,12 +115,16 @@ export class Synth {
    * @param context The audio context
    * @param output Where voices play
    * @param clear Where voices that must stay clear play
+   * @param echo The street's echo
    * @param random The random generator for noise
    */
-  constructor(context: AudioContext, output: AudioNode, clear: AudioNode, random: TRandom) {
+  constructor(context: AudioContext, output: AudioNode, clear: AudioNode, echo: AudioNode, random: TRandom) {
     this.#context = context;
     this.#output = output;
     this.#clear = clear;
+    this.#hall = new GainNode(context);
+    this.#hall.connect(output);
+    this.#hall.connect(new GainNode(context, { gain: HALL_ECHO })).connect(echo);
     this.#random = random;
   }
 
@@ -109,6 +164,111 @@ export class Synth {
     const low = new BiquadFilterNode(this.#context, { type: "lowpass", frequency: 160, Q: 0.7 });
 
     this.#voice(noise, { level: strength * rumble, attack: 0.01, decay: seconds }, now, low);
+  }
+
+  /**
+   * The weight under a gun's recording: a punch in the chest, the air it throws, and a sharp crack
+   * ahead of them, so a heavy gun is felt as much as heard.
+   *
+   * @param weight How heavy the gun is, from 0 to 1
+   */
+  gunshot(weight: number): void {
+    const { level, from, to, body, crack } = SETTINGS.audio.synth.gunshot;
+    const now = this.#context.currentTime;
+    const air = new BiquadFilterNode(this.#context, { type: "lowpass", frequency: 1500, Q: 0.6 });
+    const snap = new BiquadFilterNode(this.#context, { type: "highpass", frequency: 4200, Q: 0.7 });
+
+    air.frequency.setValueAtTime(1500 - 600 * weight, now);
+    air.frequency.exponentialRampToValueAtTime(180, now + 0.1 + 0.12 * weight);
+    this.thump(level * weight, { from, to, seconds: 0.07 + 0.1 * weight });
+    this.#voice(this.#noiseSource(0.55 + this.#random() * 0.1), { level: level * body * weight, attack: 0.002, decay: 0.08 + 0.14 * weight }, now, air);
+    this.#voice(this.#noiseSource(1.4), { level: level * crack * (0.4 + 0.6 * weight), attack: 0.001, decay: 0.022 }, now, snap);
+  }
+
+  /**
+   * A critical hit: two glassy bells struck together, bright over the fight.
+   */
+  crit(): void {
+    const { level, pitch } = SETTINGS.audio.synth.crit;
+    const now = this.#context.currentTime;
+
+    for (const [ratio, share] of [[1, 1], [1.5, 0.6], [2.76, 0.3]] as const) {
+      this.#voice(new OscillatorNode(this.#context, { type: "sine", frequency: pitch * ratio }), { level: level * share, attack: 0.001, decay: 0.16 / ratio }, now);
+    }
+
+    this.#voice(this.#noiseSource(1.7), { level: level * 0.9, attack: 0.001, decay: 0.025 }, now, new BiquadFilterNode(this.#context, { type: "highpass", frequency: 5200 }));
+  }
+
+  /**
+   * A shot ringing off armor: struck steel, dull and short.
+   */
+  clang(): void {
+    const { level, pitch } = SETTINGS.audio.synth.crit;
+    const now = this.#context.currentTime;
+
+    for (const [ratio, share] of [[0.27, 1], [0.43, 0.7], [0.81, 0.5]] as const) {
+      this.#voice(new OscillatorNode(this.#context, { type: "triangle", frequency: pitch * ratio * (0.97 + this.#random() * 0.06) }), { level: level * 0.7 * share, attack: 0.001, decay: 0.09 }, now);
+    }
+  }
+
+  /**
+   * Runs a chainsaw's motor, or stops it: it sputters while it idles, and screams as it cuts.
+   *
+   * @param running Whether it runs
+   * @param cutting Whether its teeth are in something
+   */
+  motor(running: boolean, cutting: boolean): void {
+    const { level, idle, cutting: high } = SETTINGS.audio.synth.motor;
+    const now = this.#context.currentTime;
+
+    if (!running) {
+      const motor = this.#motor;
+
+      this.#motor = undefined;
+      motor?.gain.gain.setTargetAtTime(0, now, 0.05);
+      motor?.pistons.forEach(piston => piston.stop(now + 0.35));
+
+      return;
+    }
+
+    this.#motor ??= { ...this.#startMotor(now), cutting: null };
+
+    // It only changes its tune as it starts or stops cutting.
+    if (this.#motor.cutting === cutting) {
+      return;
+    }
+
+    const pitch = cutting ? high : idle;
+
+    this.#motor.cutting = cutting;
+    this.#motor.gain.gain.setTargetAtTime(level * (cutting ? 1.25 : 1), now, 0.04);
+    this.#motor.pistons.forEach((piston, index) => piston.frequency.setTargetAtTime(pitch * (PISTONS[index]?.ratio ?? 1), now, 0.05));
+  }
+
+  /**
+   * Starts a motor: two rough tones and a slow beat that chops them, driven hard.
+   *
+   * @param now When, on the audio clock
+   * @returns Its tones, the beat last, and how loud it is
+   */
+  #startMotor(now: number): { readonly pistons: readonly OscillatorNode[]; readonly gain: GainNode } {
+    const context = this.#context;
+    const { idle } = SETTINGS.audio.synth.motor;
+    const gain = new GainNode(context, { gain: 0 });
+    const chop = new GainNode(context, { gain: 0.65 });
+    const drive = new WaveShaperNode(context, { curve: this.#curve() });
+    const tone = new BiquadFilterNode(context, { type: "lowpass", frequency: 1900, Q: 1.4 });
+    const pistons = PISTONS.map(({ type, ratio }) => new OscillatorNode(context, { type, frequency: idle * ratio }));
+    const [low, high, beat] = pistons;
+
+    low?.connect(chop);
+    high?.connect(new GainNode(context, { gain: 0.35 })).connect(chop);
+    beat?.connect(new GainNode(context, { gain: 0.35 })).connect(chop.gain);
+    chop.connect(drive).connect(tone).connect(gain).connect(this.#output);
+    low?.addEventListener("ended", () => gain.disconnect());
+    pistons.forEach(piston => piston.start(now));
+
+    return { pistons, gain };
   }
 
   /**
@@ -226,14 +386,13 @@ export class Synth {
   }
 
   /**
-   * The hit under a call for a big burst of kills or a long streak: a power chord on gritty saws,
-   * struck steel ringing over it, a crack of noise and a sub that drops away, all pitched up a step
-   * for every step of the moment.
+   * The hit under a call for a big burst of kills or a long streak: a power chord on gritty saws, a
+   * slap and a sub that drops away, all pitched up a step for every step of the moment.
    *
    * @param step How big the moment is: each step pitches it up a whole tone
    */
   hype(step: number): void {
-    const { root, level, ring, clang } = SETTINGS.audio.synth.hype;
+    const { root, level, ring } = SETTINGS.audio.synth.hype;
     const context = this.#context;
     const now = context.currentTime;
     const pitch = root * 2 ** ((step * 2) / 12);
@@ -260,12 +419,7 @@ export class Synth {
       note.stop(end + 0.02);
     }
 
-    // Struck steel: partials that don't line up as a chord's would, the higher dying sooner.
-    for (const [ratio, share] of [[1, 1], [2.76, 0.6], [5.4, 0.35], [8.93, 0.2]] as const) {
-      this.#voice(new OscillatorNode(context, { frequency: pitch * 4 * ratio }), { level: clang * share, attack: 0.002, decay: ring * 1.2 / Math.sqrt(ratio) }, now);
-    }
-
-    this.#voice(this.#noiseSource(1.3), { level: level * 1.4, attack: 0.001, decay: 0.12 }, now, new BiquadFilterNode(context, { type: "highpass", frequency: 1800 }));
+    this.#voice(this.#noiseSource(0.7), { level: level * 1.4, attack: 0.001, decay: 0.1 }, now, new BiquadFilterNode(context, { type: "bandpass", frequency: 750, Q: 0.7 }));
     this.boom(0.55);
   }
 
@@ -298,6 +452,13 @@ export class Synth {
    */
   zap(): void {
     const now = this.#context.currentTime;
+
+    if (now - this.#zapped < SETTINGS.audio.synth.zapGap) {
+      return;
+    }
+
+    this.#zapped = now;
+
     const crackle = this.#noiseSource(1.6);
     const band = new BiquadFilterNode(this.#context, { type: "bandpass", frequency: 3200, Q: 1.4 });
 
@@ -305,38 +466,95 @@ export class Synth {
   }
 
   /**
-   * Plays a stinger for a big moment: a sub boom, a burst of grit, and a struck metal chord that
-   * rings out as its brightness fades, pitched up a step for each step of the moment, or bending
-   * down for a fall.
+   * Plays the stab under a dark moment, such as a new threat or the run lost: low brass over a drum,
+   * a minor chord that closes up as it rings, bending down for a fall.
    *
-   * @param step How big the moment is: each step pitches it up a minor third
-   * @param fall Whether the chord bends down instead, such as when the run is lost
+   * @param step How big the moment is: each step pitches it up a tone
+   * @param fall Whether the chord bends down as it rings
    */
   sting(step: number, fall = false): void {
-    const context = this.#context;
-    const now = context.currentTime;
-    const ring = fall ? 1.8 : 1.1;
-    const root = STING.root * 2 ** ((step * 3) / 12);
+    const now = this.#context.currentTime;
+    const { root, notes, drum, bright, seconds, falling } = STAB;
+    const pitch = root * 2 ** ((step * 2) / 12);
 
-    this.thump(STING.boom);
+    this.drum(drum);
 
-    for (const { ratio, type, level } of STING.chord) {
-      const oscillator = new OscillatorNode(context, { type, frequency: root * ratio });
-      const filter = new BiquadFilterNode(context, { type: "lowpass", frequency: STING.bright, Q: 2 });
+    for (const { ratio, level } of notes) {
+      this.#brass(pitch * ratio, { level, attack: 0.03, decay: fall ? falling : seconds }, bright, now, fall ? 0.6 : 1);
+    }
+  }
 
-      if (fall) {
-        oscillator.frequency.setValueAtTime(root * ratio, now);
-        oscillator.frequency.exponentialRampToValueAtTime(root * ratio * 0.5, now + ring);
-      }
+  /**
+   * Plays good news, such as a goal met or the mystery box's prize: three muted, warm notes climbing to
+   * an open chord over a soft drum, echoing off the street.
+   *
+   * @param step How big the news is, from 0: each step starts it higher up the scale
+   */
+  cheer(step: number): void {
+    const now = this.#context.currentTime;
+    const { root, scale, notes, beat, level, drum, bright, seconds } = CHEER;
+    const pitch = root * 2 ** ((scale[Math.min(step, scale.length - 1)] ?? 0) / 12);
 
-      filter.frequency.setValueAtTime(STING.bright, now);
-      filter.frequency.exponentialRampToValueAtTime(STING.dull, now + ring);
-      this.#voice(oscillator, { level, attack: 0.008, decay: ring }, now, filter);
+    this.thump(drum, { from: 120, to: 46, seconds: 0.3 });
+
+    notes.forEach((ratio, index) => {
+      const last = index === notes.length - 1;
+
+      // The first two hold on quietly under the last, so they end as a chord.
+      this.#brass(pitch * ratio, { level: last ? level * 1.15 : level * 0.8, attack: 0.018, decay: last ? seconds : seconds * 0.7 }, bright, now + index * beat);
+    });
+  }
+
+  /**
+   * Plays a run's start, as the player drops in: air rushing in under a swell, then a deep hit under a
+   * wide chord, and two notes lifting over it.
+   */
+  deploy(): void {
+    const now = this.#context.currentTime;
+    const { land, swell, chord, lift, liftAfter, level, bright, seconds } = DEPLOY;
+    const { rumble } = SETTINGS.audio.synth.boom;
+
+    this.whoosh(true, land, 0.8);
+    this.#brass(swell, { level: level * 1.2, attack: land, decay: 0.12 }, 700, now);
+    this.thump(0.8, { from: 92, to: 28, seconds: 0.95 }, land);
+    this.drum(0.5, land);
+    this.#voice(this.#noiseSource(0.5), { level: rumble * 0.8, attack: 0.01, decay: 0.8 }, now + land, new BiquadFilterNode(this.#context, { type: "lowpass", frequency: 160, Q: 0.7 }));
+
+    for (const note of chord) {
+      this.#brass(note, { level, attack: 0.02, decay: seconds }, bright, now + land);
     }
 
-    const grit = new BiquadFilterNode(context, { type: "highpass", frequency: 1400 });
+    lift.forEach((note, index) => this.#brass(note, { level: level * 0.8, attack: 0.09, decay: seconds * 0.8 }, bright, now + land + liftAfter * (1 + index * 0.5)));
+  }
 
-    this.#voice(this.#noiseSource(1), { level: STING.grit, attack: 0.001, decay: 0.22 }, now, grit);
+  /**
+   * Plays one muted brass note: two saws a hair apart and a rounder tone under them, opening up as it's
+   * blown and closing as it dies, with the street's echo behind it.
+   *
+   * @param pitch Its pitch, in hertz
+   * @param envelope How it rises and dies away
+   * @param bright How bright it opens, in hertz
+   * @param at When it's blown, on the audio clock
+   * @param bend What its pitch ends at, as a share of where it starts
+   */
+  #brass(pitch: number, envelope: TEnvelope, bright: number, at: number, bend = 1): void {
+    const context = this.#context;
+    const end = at + envelope.attack + envelope.decay;
+
+    for (const { type, detune, share } of REEDS) {
+      const reed = new OscillatorNode(context, { type, frequency: pitch, detune });
+      const mute = new BiquadFilterNode(context, { type: "lowpass", frequency: 220, Q: 0.8 });
+
+      if (bend !== 1) {
+        reed.frequency.setValueAtTime(pitch, at);
+        reed.frequency.exponentialRampToValueAtTime(pitch * bend, end);
+      }
+
+      mute.frequency.setValueAtTime(220, at);
+      mute.frequency.exponentialRampToValueAtTime(bright, at + envelope.attack * 1.5);
+      mute.frequency.exponentialRampToValueAtTime(bright * 0.2, end);
+      this.#voice(reed, { ...envelope, level: envelope.level * share }, at, mute, this.#hall);
+    }
   }
 
   /**

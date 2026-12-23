@@ -107,7 +107,7 @@ export function paintWorn(image: CanvasImageSource, width: number, height: numbe
         chipOff(context, chunks, at, size);
       }
     }
-  });
+  }, true);
 }
 
 /**
@@ -125,7 +125,7 @@ function edgesOf(context: CanvasRenderingContext2D, width: number, height: numbe
 
   for (let y = 0; y < height * 0.85; y += 2) {
     for (let x = 0; x < width; x += 2) {
-      if (solid(x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => !solid(x + dx * 2, y + dy * 2))) {
+      if (solid(x, y) && !(solid(x + 2, y) && solid(x - 2, y) && solid(x, y + 2) && solid(x, y - 2))) {
         edges.push({ x, y });
       }
     }

@@ -2,6 +2,9 @@ import type { TModId } from "./mods";
 import type { TPerkId } from "./perks";
 import type { TGunBase, TGunId } from "./weapons";
 
+import { addCrit } from "../core/crit";
+import { firing } from "./mods";
+
 
 
 /**
@@ -110,5 +113,58 @@ export const EVOLUTIONS: Readonly<Record<TGunId, TEvolution>> = {
     mod: "chain",
     perk: "secondWind",
     apply: ({ fire, ...stats }) => ({ ...stats, fire: { ...fire, chain: { count: 3, reach: 110, share: 0.6 }, ...(fire.charge !== undefined && { charge: fire.charge * 0.3 }) } }),
+  },
+  burstRifle: {
+    name: "Hexfire",
+    description: "Six rounds a burst, each likelier still to be critical",
+    mod: "keen",
+    perk: "deadeye",
+    apply: stats => firing({ ...stats, magazine: stats.magazine * 2 }, { crit: addCrit({ chance: 0.1, times: 0 }, stats.fire.crit), ...(stats.fire.burst && { burst: { ...stats.fire.burst, rounds: stats.fire.burst.rounds * 2 } }) }),
+  },
+  sweeper: {
+    name: "Clean Slate",
+    description: "Four more pellets, each passing through two zombies",
+    mod: "doubleTap",
+    perk: "frenzy",
+    apply: stats => ({ ...stats, pellets: stats.pellets + 4, pierce: stats.pierce + 2 }),
+  },
+  sniper: {
+    name: "Last Word",
+    description: "Every hit is critical, and it reloads twice as fast",
+    mod: "slipstream",
+    perk: "deadeye",
+    apply: stats => firing({ ...stats, reloadTime: stats.reloadTime * 0.5 }, { crit: addCrit({ chance: 1, times: 0 }, stats.fire.crit) }),
+  },
+  ripper: {
+    name: "Meat Grinder",
+    description: "Throws three blades at once",
+    mod: "seeker",
+    perk: "berserker",
+    apply: stats => ({ ...stats, pellets: stats.pellets + 2, spread: 0.22 }),
+  },
+  cryoGun: {
+    name: "Absolute Zero",
+    description: "Freezes zombies solid, their shards flying half again as far",
+    mod: "shatter",
+    perk: "tinkerer",
+    apply: stats => firing(stats, { ...(stats.fire.chill && { chill: { ...stats.fire.chill, slow: 0, brittle: 1.8 } }), ...(stats.fire.shatter && { shatter: { ...stats.fire.shatter, radius: stats.fire.shatter.radius * 1.5 } }) }),
+  },
+  arcCaster: {
+    name: "Thunderhead",
+    description: "Leaps to eight zombies, farther apart, and loses nothing on the way",
+    mod: "scavenger",
+    perk: "magnetism",
+    apply: stats => firing(stats, { chain: { count: 8, reach: 140, share: 1 } }),
+  },
+  vortex: {
+    name: "Event Horizon",
+    description: "Drags them in from half again as far, and closes twice as hard",
+    mod: "heavyShells",
+    perk: "luckyCharm",
+    apply: (stats) => {
+      const { blast } = stats.fire;
+
+      return blast ? firing(stats, { blast: { ...blast, damage: blast.damage * 2, ...(blast.pull && { pull: { ...blast.pull, radius: blast.pull.radius * 1.5 } }) } }) : stats;
+    },
   },
 };

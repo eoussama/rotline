@@ -1,3 +1,4 @@
+import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
@@ -164,9 +165,10 @@ const CHANCES = { car: 0.75, stand: 0.35, tower: 0.6, lamps: 0.8 } as const;
  * @param catalog Every baked prop, by name
  * @param random The square's dice
  * @param lotAt Gets the lot on a cell, if any
+ * @param stock What the player's runs can bring
  * @returns The fragment
  */
-export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random: TRandom, lotAt: (cell: TTile) => TLotLayout | null): TFragment {
+export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random: TRandom, lotAt: (cell: TTile) => TLotLayout | null, stock: TStock): TFragment {
   const builder = new FragmentBuilder(catalog);
   const kind = pickOne(DISTRICTS[plaza.district].plazas, random) ?? "square";
   const dressing = DRESSING[kind];
@@ -218,7 +220,7 @@ export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random
 
         // A stand against its middle, facing the way in.
         if (random() < CHANCES.stand) {
-          hangStand(builder, { x: corner.x + 3, y: corner.y + 2 }, blockRing(plaza.block), random);
+          hangStand(builder, { x: corner.x + 3, y: corner.y + 2 }, blockRing(plaza.block), random, stock);
           [2, 3, 4].forEach(x => keep(corner.x + x, corner.y + 4));
         }
       }

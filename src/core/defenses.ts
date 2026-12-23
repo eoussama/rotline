@@ -60,3 +60,27 @@ export function wornStage(wear: number, most: number, stages: number): number {
 
   return Math.min(stages, Math.max(0, Math.floor(used * (stages + 1))));
 }
+
+/**
+ * Finds the thickest of a crowd to drop a shell on: the one with the most others within a blast of
+ * it, the nearest winning a tie.
+ *
+ * @param from Where the shells come from
+ * @param candidates Those that could be aimed at
+ * @param radius How far a blast reaches
+ * @returns The one in the thick of it, or `null` with nobody to aim at
+ */
+export function thickest<T extends { readonly pos: TVec }>(from: TVec, candidates: readonly T[], radius: number): TNullable<T> {
+  let best: TNullable<{ readonly item: T; readonly around: number; readonly gap: number }> = null;
+
+  for (const item of candidates) {
+    const around = candidates.filter(other => distance(other.pos, item.pos) <= radius).length;
+    const gap = distance(item.pos, from);
+
+    if (!best || around > best.around || (around === best.around && gap < best.gap)) {
+      best = { item, around, gap };
+    }
+  }
+
+  return best?.item ?? null;
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Coolant leak: ice from a cracked pipe, on a hazard-striped road plate. -->
+  <rect x="3" y="3" width="42" height="42" rx="6" fill="#26241f" stroke="#d9a72c" stroke-width="2.4"/>
+  <path d="M4.5 39l5-5h6l-9 9a4.5 4.5 0 0 1-2-4zM17.5 34h7l-9.5 9.700h-7zM29 34h7l-9.5 9.700h-7zM40.5 34H43v5l-4.7 4.700h-7.300z" fill="#d9a72c"/>
+  <rect x="6" y="6" width="36" height="27" rx="3" fill="#3a362e"/>
+  <path d="M7 12.500h13.500M27.5 12.500H41" stroke="#14110d" stroke-width="7"/><path d="M7 12h13M28 12h13" stroke="#8b9299" stroke-width="4.2"/>
+  <g fill="none" stroke="#a8ecff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M24 11.500v19M15.8 16.200l16.4 9.600M32.2 16.200l-16.4 9.6"/><path d="M21.8 14l2.2 2 2.2-2M21.8 28.200l2.2-2 2.2 2"/></g>
+</svg>

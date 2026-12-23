@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { MODIFIERS } from "../src/content/modifiers";
-import { availableModifiers, modifiedPlan, MODIFIER_RULES, rollModifier } from "../src/core/modifiers";
+import { availableModifiers, fairModifiers, modifiedPlan, MODIFIER_RULES, rollModifier } from "../src/core/modifiers";
 import { seededRandom } from "../src/core/random";
-import { specialRound } from "../src/core/roster";
+import { castRun, specialRound } from "../src/core/roster";
 import { roundPlan } from "../src/core/rounds";
 
 
@@ -17,6 +17,17 @@ describe("round modifiers", () => {
     expect(specialRound(5)).not.toBeNull();
     expect(rollModifier(6, all, "bloodMoon", () => 0)).toBeNull();
     expect(rollModifier(6, all, null, () => 0)).not.toBeNull();
+  });
+
+  it("never send only kinds the player hasn't met", () => {
+    const cast = castRun(seededRandom(4));
+    const debut = cast.debuts.leaper ?? 0;
+
+    expect(fairModifiers(all, debut - 1, cast)).not.toContain("leapfrog");
+    expect(fairModifiers(all, debut, cast)).toContain("leapfrog");
+    // Everyone has met runners by the first round with a modifier.
+    expect(fairModifiers(all, MODIFIER_RULES.from, cast)).toContain("stampede");
+    expect(fairModifiers(all, 20, cast)).toEqual(all);
   });
 
   it("come with some regular rounds, not all", () => {

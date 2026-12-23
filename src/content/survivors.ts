@@ -1,3 +1,4 @@
+import type { TDefenseId } from "./defenses";
 import type { TGunId, TMeleeId } from "./weapons";
 
 
@@ -5,7 +6,7 @@ import type { TGunId, TMeleeId } from "./weapons";
 /**
  * The survivors a run can be played as.
  */
-export type TSurvivorId = "sam" | "lis" | "matt" | "shaun";
+export type TSurvivorId = "sam" | "lis" | "matt" | "shaun" | "nia" | "boone" | "rook" | "vex";
 
 /**
  * A survivor: their name, what sets them apart, how that changes them, and what they start with.
@@ -23,16 +24,28 @@ export interface TSurvivorSpec {
   readonly reload: number;
   /** Multiplies their melee damage */
   readonly melee: number;
-  /** What they start with beyond the pistol and knife: a second gun, another melee weapon, grenades and points */
-  readonly start: { readonly gun?: TGunId; readonly melee?: TMeleeId; readonly grenades?: number; readonly points?: number };
+  /** Multiplies what syringes and medkits heal, 1 when left out */
+  readonly healing?: number;
+  /** Whether fire on the ground never burns them */
+  readonly fireproof?: boolean;
+  /** Multiplies how long the defenses they set down last, 1 when left out */
+  readonly building?: number;
+  /** Added to the chance every hit has of being critical */
+  readonly crit?: number;
+  /** What they start with beyond the pistol and knife: a second gun, another melee weapon, grenades, points and a defense in hand */
+  readonly start: { readonly gun?: TGunId; readonly melee?: TMeleeId; readonly grenades?: number; readonly points?: number; readonly defense?: TDefenseId };
 }
 
 /**
  * Every survivor, in the order they're shown.
  */
 export const SURVIVORS: Readonly<Record<TSurvivorId, TSurvivorSpec>> = {
-  sam: { id: "sam", name: "Sam", benefit: "Starts with 500 points and an extra grenade", health: 1, speed: 1, reload: 1, melee: 1, start: { points: 500, grenades: 1 } },
+  sam: { id: "sam", name: "Sam", benefit: "Starts with 500 points, and a grenade more once they're unlocked", health: 1, speed: 1, reload: 1, melee: 1, start: { points: 500, grenades: 1 } },
   lis: { id: "lis", name: "Lis", benefit: "Moves 15% faster, and starts with an SMG", health: 1, speed: 1.15, reload: 1, melee: 1, start: { gun: "smg" } },
   matt: { id: "matt", name: "Matt", benefit: "40% more health, swings 50% harder, and starts with a bat", health: 1.4, speed: 1, reload: 1, melee: 1.5, start: { melee: "bat" } },
   shaun: { id: "shaun", name: "Shaun", benefit: "Reloads 30% faster, and starts with a shotgun", health: 1, speed: 1, reload: 1.3, melee: 1, start: { gun: "shotgun" } },
+  nia: { id: "nia", name: "Nia", benefit: "Heals 60% more from every pickup, and starts with a nail gun", health: 1, speed: 1.05, reload: 1, melee: 1, healing: 1.6, start: { gun: "nailGun" } },
+  boone: { id: "boone", name: "Boone", benefit: "Burning ground never hurts them, 20% more health, and starts with an axe", health: 1.2, speed: 1, reload: 1, melee: 1.2, fireproof: true, start: { melee: "axe" } },
+  rook: { id: "rook", name: "Rook", benefit: "Defenses last 60% longer, and starts with a burst rifle and a spike strip", health: 1.1, speed: 0.97, reload: 1, melee: 1, building: 1.6, start: { gun: "burstRifle", defense: "spikes" } },
+  vex: { id: "vex", name: "Vex", benefit: "10% more critical hits, and starts with a spiked guitar", health: 1, speed: 1.08, reload: 1, melee: 1.2, crit: 0.1, start: { melee: "guitar" } },
 };

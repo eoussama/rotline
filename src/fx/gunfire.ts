@@ -1,9 +1,11 @@
 import type { ExcaliburGraphicsContext } from "excalibur";
+import type { TBulletKind } from "../actors/bullet";
 import type { TVec } from "../core/vec";
 
 import { Color, vec } from "excalibur";
 
 import { pathLength, slicePath, tailOf } from "../core/path";
+import { length, normalize, sub } from "../core/vec";
 
 import { stamp } from "./draw-layer";
 import { fxTextures } from "./textures";
@@ -13,7 +15,7 @@ import { fxTextures } from "./textures";
 /**
  * Seconds a muzzle flash shows.
  */
-const FLASH_SECONDS = 0.055;
+const FLASH_SECONDS = 0.07;
 
 /**
  * Seconds a bullet's trail takes to fade once the bullet is gone.
@@ -47,8 +49,8 @@ export interface TTracer {
   readonly path: readonly TVec[];
   readonly pos: TVec;
   readonly streak: Color;
-  /** A bullet, drawn as a streak, or a tongue of flame, drawn as fire swelling as it flies */
-  readonly kind: "bullet" | "flame";
+  /** A bullet, drawn as a streak; a tongue of flame or cold, swelling as it flies; or a saw blade, spinning */
+  readonly kind: TBulletKind;
   /** Seconds left in its flight, and in all */
   readonly life: number;
   readonly span: number;
@@ -60,9 +62,29 @@ export interface TTracer {
 const BEAM_SECONDS = 0.22;
 
 /**
- * Flame's colors, from its hot core out to its smoky edge.
+ * Each stream's colors, from its core out to its edge: a flame's hot to smoky, a cold one's white to
+ * deep blue.
  */
-const FLAME = { core: Color.fromHex("#fff1b8"), body: Color.fromHex("#ff9a2e"), edge: Color.fromHex("#d2431b") } as const;
+const STREAMS = {
+  flame: { core: Color.fromHex("#fff1b8"), body: Color.fromHex("#ff9a2e"), edge: Color.fromHex("#d2431b") },
+  frost: { core: Color.fromHex("#ffffff"), body: Color.fromHex("#b5ecff"), edge: Color.fromHex("#5fb6ff") },
+} as const;
+
+/**
+ * How large a flying saw blade is drawn, in world units across, and how fast it spins, in radians a
+ * second.
+ */
+const BLADE = { size: 17, spin: 34 } as const;
+
+/**
+ * Seconds a bolt of lightning crackles, how far apart its kinks are, and how far each strays.
+ */
+const BOLT = { seconds: 0.16, step: 14, stray: 8 } as const;
+
+/**
+ * How much larger a muzzle flash bursts out than it settles to.
+ */
+const FLASH_BURST = 0.5;
 
 /**
  * How long a muzzle flash reaches at size 1, in world units.
@@ -100,6 +122,7 @@ export class Gunfire {
   readonly #flashes: TFlash[] = [];
   readonly #trails: TTrail[] = [];
   readonly #beams: { readonly from: TVec; readonly to: TVec; readonly color: Color; life: number }[] = [];
+  readonly #bolts: { readonly points: readonly TVec[]; readonly color: Color; life: number }[] = [];
 
   /**
    * Burns a beam's line across the screen, fading fast.
@@ -110,6 +133,29 @@ export class Gunfire {
    */
   beam(from: TVec, to: TVec, color: Color): void {
     this.#beams.push({ from, to, color, life: BEAM_SECONDS });
+  }
+
+  /**
+   * Cracks a jagged bolt of lightning from one point to another.
+   *
+   * @param from Where it starts
+   * @param to Where it ends
+   * @param color Its color
+   * @param random The random generator its kinks are thrown by
+   */
+  bolt(from: TVec, to: TVec, color: Color, random: () => number): void {
+    const along = sub(to, from);
+    const kinks = Math.max(1, Math.round(length(along) / BOLT.step));
+    const side = normalize({ x: -along.y, y: along.x });
+    const points = Array.from({ length: kinks + 1 }, (_, index) => {
+      const share = index / kinks;
+      // Both ends hold still; between them it strays to either side.
+      const stray = index === 0 || index === kinks ? 0 : (random() * 2 - 1) * BOLT.stray;
+
+      return { x: from.x + along.x * share + side.x * stray, y: from.y + along.y * share + side.y * stray };
+    });
+
+    this.#bolts.push({ points, color, life: BOLT.seconds });
   }
 
   /**
@@ -161,7 +207,7 @@ export class Gunfire {
    * @param seconds The frame time
    */
   update(seconds: number): void {
-    for (const list of [this.#flashes, this.#trails, this.#beams]) {
+    for (const list of [this.#flashes, this.#trails, this.#beams, this.#bolts]) {
       let kept = 0;
 
       for (const item of list) {
@@ -194,9 +240,25 @@ export class Gunfire {
       this.#line(context, beam.from, beam.to, CORE, share, 3 * share + 1);
     }
 
+    for (const { points, color, life } of this.#bolts) {
+      const share = life / BOLT.seconds;
+
+      this.#lines(context, points, color, 0.35 * share, 7);
+      this.#lines(context, points, color, 0.9 * share, 3);
+      this.#lines(context, points, CORE, share, 1.4);
+    }
+
     for (const tracer of tracers) {
-      if (tracer.kind === "flame") {
-        this.#flame(context, tracer);
+      if (tracer.kind === "flame" || tracer.kind === "frost") {
+        this.#stream(context, tracer, STREAMS[tracer.kind]);
+        continue;
+      }
+
+      if (tracer.kind === "blade") {
+        const { blade } = fxTextures();
+
+        this.#tail(context, tailOf(tracer.path, tracer.pos, TAIL * 0.5), TAIL * 0.5, 0.8);
+        stamp(context, blade, { x: tracer.pos.x, y: tracer.pos.y, rotation: (tracer.span - tracer.life) * BLADE.spin, scale: BLADE.size / blade.width, opacity: 1 });
         continue;
       }
 
@@ -221,8 +283,12 @@ export class Gunfire {
     for (const flash of this.#flashes) {
       const share = flash.life / FLASH_SECONDS;
 
-      stamp(context, glow, { x: flash.x, y: flash.y, rotation: 0, scale: flash.scale * 0.9, opacity: 0.45 * share, tint: FLASH_GLOW });
-      stamp(context, flash.image, { x: flash.x, y: flash.y, rotation: flash.angle, scale: (flash.scale * FLASH_LENGTH) / flash.image.width, opacity: Math.min(1, share * 1.6) });
+      // It bursts out big and white-hot, and shrinks back into the barrel.
+      const burst = 1 + FLASH_BURST * share * share;
+
+      stamp(context, glow, { x: flash.x, y: flash.y, rotation: 0, scale: flash.scale * 1.15 * burst, opacity: 0.5 * share, tint: FLASH_GLOW });
+      stamp(context, flash.image, { x: flash.x, y: flash.y, rotation: flash.angle, scale: (flash.scale * FLASH_LENGTH * burst) / flash.image.width, opacity: Math.min(1, share * 1.8) });
+      stamp(context, glow, { x: flash.x, y: flash.y, rotation: 0, scale: flash.scale * 0.34 * burst, opacity: Math.min(1, share * 1.4), tint: CORE });
     }
   }
 
@@ -232,6 +298,8 @@ export class Gunfire {
   reset(): void {
     this.#flashes.length = 0;
     this.#trails.length = 0;
+    this.#beams.length = 0;
+    this.#bolts.length = 0;
   }
 
   /**
@@ -283,18 +351,20 @@ export class Gunfire {
    * @param thickness Its width
    */
   /**
-   * Draws a tongue of flame: a hot core in a swelling, darkening glow, fading as it burns out.
+   * Draws a tongue of flame or cold: a bright core in a swelling, deepening glow, fading as it
+   * spends itself.
    *
    * @param context The graphics context
-   * @param tracer The flame
+   * @param tracer The stream
+   * @param colors Its colors, from its core out
    */
-  #flame(context: ExcaliburGraphicsContext, tracer: TTracer): void {
+  #stream(context: ExcaliburGraphicsContext, tracer: TTracer, colors: (typeof STREAMS)[keyof typeof STREAMS]): void {
     const age = 1 - tracer.life / Math.max(tracer.span, 0.001);
     const glow = fxTextures().glow;
-    const color = age < 0.4 ? FLAME.body : FLAME.edge;
+    const color = age < 0.4 ? colors.body : colors.edge;
 
     stamp(context, glow, { x: tracer.pos.x, y: tracer.pos.y, rotation: 0, scale: 0.25 + age * 0.55, opacity: 0.85 * (1 - age * 0.7), tint: color });
-    stamp(context, glow, { x: tracer.pos.x, y: tracer.pos.y, rotation: 0, scale: 0.12 + age * 0.15, opacity: 0.9 * (1 - age), tint: FLAME.core });
+    stamp(context, glow, { x: tracer.pos.x, y: tracer.pos.y, rotation: 0, scale: 0.12 + age * 0.15, opacity: 0.9 * (1 - age), tint: colors.core });
   }
 
   #line(context: ExcaliburGraphicsContext, from: TVec, to: TVec, color: Color, alpha: number, thickness: number): void {

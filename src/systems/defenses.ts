@@ -1,27 +1,26 @@
 import type { TNullable } from "@eoussama/core";
-import type { Scene } from "excalibur";
+import type { Actor, Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
-import type { TDefenseLook } from "../art/defenses";
 import type { TDefenseId } from "../content/defenses";
+import type { TBlast } from "../content/weapons";
 import type { TBlockReason, TOffer } from "../core/stations";
 import type { TBox, TVec } from "../core/vec";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
-import { Actor, Color, vec } from "excalibur";
+import { Color } from "excalibur";
 
-import { defenseHeight, defenseSprite, paintDefenses } from "../art/defenses";
-import { depthAt } from "../art/depth";
+import { PLAIN_SHOT } from "../actors/bullet";
 import { WEAR_STAGES } from "../art/wear";
 import { DEFENSE_RULES, DEFENSES } from "../content/defenses";
 import { setDownSpots, SHAKE, shakeSway } from "../core/carry";
-import { footprint, pickTarget, spikesReach, wornStage } from "../core/defenses";
+import { footprint, pickTarget, spikesReach, thickest, wornStage } from "../core/defenses";
 import { blastDamage } from "../core/hazards";
-import { ShotPath, traceShot } from "../core/shot";
-import { boxesOverlap, distance, normalize, sub } from "../core/vec";
+import { boxesOverlap, distance, normalize, offset, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
+import { DefenseView, standingDepth, turns } from "./defense-view";
 
 
 
@@ -31,6 +30,14 @@ import { SETTINGS } from "../settings";
 export interface TDefenseListeners {
   /** A turret fired: from where, which way, what its shot carries, and where it stands */
   readonly fire: (from: TVec, direction: TVec, shot: TShot, feet: TVec) => void;
+  /** A tesla coil's bolt leapt from one point to the next */
+  readonly zap: (from: TVec, to: TVec) => void;
+  /** A boombox thumped */
+  readonly thump: (at: TVec) => void;
+  /** A mortar lobbed a shell: from where, to where, how long it flies, how high, and its burst */
+  readonly lob: (from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast) => void;
+  /** A boombox blew up */
+  readonly burst: (at: TVec, blast: TBlast) => void;
   /** A flame vent burst: where, and how far its flames reach */
   readonly vent: (at: TVec, radius: number) => void;
   /** A spike strip or blade trap bit into the zombies in reach */
@@ -52,20 +59,12 @@ export interface TDefenseInReach {
 }
 
 /**
- * What's drawn for a defense: its base, and what moves on top of it, a turret's gun or a blade
- * trap's blades.
- */
-export interface TParts {
-  readonly base: Actor;
-  readonly top: TNullable<Actor>;
-}
-
-/**
  * A defense set down in the town.
  */
-export interface TDevice extends TParts {
+export interface TDevice {
   readonly id: TDefenseId;
   readonly at: TVec;
+  readonly view: DefenseView;
   /** Multiplies its damage, by the round it was set down in */
   readonly strength: number;
   /** How much use it has left */
@@ -74,10 +73,12 @@ export interface TDevice extends TParts {
   stage: number;
   /** Seconds before it acts again */
   cooldown: number;
-  /** Seconds a vent burns on, lit */
+  /** Seconds it still looks lit: a vent burning, a coil arcing, a boombox on the beat */
   lit: number;
   /** Seconds it still shakes from a blow */
   shaking: number;
+  /** Which way its top points, or how far its blades have spun, by frame */
+  aim: number;
   /** Whether it was set down turned a quarter turn */
   readonly turned: boolean;
 }
@@ -89,8 +90,8 @@ export interface TDevice extends TParts {
 interface THeld {
   readonly id: TDefenseId;
   readonly wear: number;
-  readonly view: TParts;
-  readonly ghost: TParts;
+  readonly view: DefenseView;
+  readonly ghost: DefenseView;
   /** Whether it's turned a quarter turn */
   readonly turned: boolean;
   /** Where it would go, or `null` with no room ahead */
@@ -98,25 +99,35 @@ interface THeld {
 }
 
 /**
- * How each defense looks: its base, and what moves on top of it.
+ * What perks make of defenses: how much stronger and longer lasting they all are, and what each
+ * kind's own perk changes.
  */
-const LOOKS: Readonly<Record<TDefenseId, readonly [TDefenseLook, TNullable<TDefenseLook>]>> = {
-  turret: ["turretBase", "turretGun"],
-  spikes: ["spikes", null],
-  vent: ["vent", null],
-  blades: ["bladeBase", "blades"],
-};
+export interface TDefenseTuning {
+  readonly strength: number;
+  /** Multiplies how much use each has in it */
+  readonly lasting: number;
+  readonly overwatch: { readonly rate: number; readonly pierce: number; readonly range: number };
+  readonly razorWire: { readonly damage: number; readonly slow: number };
+  readonly pyromaniac: { readonly radius: number; readonly burn: number; readonly rest: number };
+  readonly buzzsaw: { readonly reach: number; readonly damage: number };
+  readonly highVoltage: { readonly leaps: number; readonly damage: number };
+  readonly heavyBass: { readonly reach: number; readonly blast: number; readonly damage: number };
+  readonly bombardier: { readonly shells: number; readonly blast: number };
+}
 
 /**
- * How each defense lies turned a quarter turn, for those that lie one way along the ground: a spike
- * strip has its own look, running down the ground; a vent's flat grate is laid the other way.
- * Turrets and blade traps, alike all round or aiming on their own, don't turn.
+ * Defenses with no perk to help them.
  */
-const TURNED: Readonly<Record<TDefenseId, TNullable<{ readonly look: TNullable<TDefenseLook>; readonly rotation: number }>>> = {
-  turret: null,
-  spikes: { look: "spikesTurned", rotation: 0 },
-  vent: { look: null, rotation: Math.PI / 2 },
-  blades: null,
+const PLAIN: TDefenseTuning = {
+  strength: 1,
+  lasting: 1,
+  overwatch: { rate: 1, pierce: 0, range: 1 },
+  razorWire: { damage: 1, slow: 1 - DEFENSE_RULES.spikes.slow.slow },
+  pyromaniac: { radius: 1, burn: 1, rest: 1 },
+  buzzsaw: { reach: 1, damage: 1 },
+  highVoltage: { leaps: 0, damage: 1 },
+  heavyBass: { reach: 1, blast: 1, damage: 1 },
+  bombardier: { shells: 1, blast: 1 },
 };
 
 /**
@@ -127,6 +138,9 @@ const FOOTPRINTS: Readonly<Record<TDefenseId, { readonly width: number; readonly
   spikes: { width: DEFENSE_RULES.spikes.width, depth: DEFENSE_RULES.spikes.depth },
   vent: { width: 22, depth: 14 },
   blades: { width: 20, depth: 14 },
+  tesla: { width: 18, depth: 13 },
+  boombox: { width: 24, depth: 12 },
+  mortar: { width: 24, depth: 16 },
 };
 
 /**
@@ -140,24 +154,40 @@ const PLACE_REACH = 30;
 const GHOST_OPACITY = 0.35;
 
 /**
- * How fast blades spin, in radians a second.
+ * How many of its frames a blade trap's blades spin through each second.
  */
-const BLADE_SPIN = 16;
+const BLADE_SPIN = 34;
 
 /**
- * Seconds a vent's grate glows after it bursts.
+ * Seconds each kind looks lit once it goes off: a vent's grate glowing, a coil arcing, and a
+ * boombox's cones out on the beat.
  */
-const LIT_SECONDS = 0.6;
+const LIT_SECONDS = { vent: 0.6, tesla: 0.18, boombox: 0.14 } as const;
 
 /**
- * How high a turret's gun sits over its legs, and its muzzle out along the barrel, in world units.
+ * What a defense's own blast does to a player standing right on it, in health.
  */
-const GUN = { lift: 9, muzzle: 10 } as const;
+const OWN_BLAST = 10;
 
 /**
- * How far apart a turret's sight is checked against walls, in world units.
+ * How high a mortar's shells arc, in world units.
  */
-const SIGHT_STEP = 8;
+const SHELL_ARC = 150;
+
+/**
+ * How high up a coil its bolts leave from, in world units.
+ */
+const COIL_TOP = 26;
+
+/**
+ * Seconds a defense that found nothing to shoot waits before it looks again.
+ */
+const LOOK_AGAIN = 0.1;
+
+/**
+ * How far around a spike strip or a blade trap to look for what it might reach, in world units.
+ */
+const SHRED_REACH = 90;
 
 /**
  * A turret's tracers: warm brass.
@@ -166,8 +196,9 @@ const TRACER = Color.fromHex("#ffc75a");
 
 /**
  * Defenses the player sets down: sentry turrets that shoot what they see, spike strips that shred
- * and slow, flame vents that burst when stepped on, and blade traps that shred all around. Bought
- * at a supply crate, each comes into the player's hands to set down where they like, and can be
+ * and slow, flame vents that burst when stepped on, blade traps that shred all around, tesla coils
+ * whose bolts leap through a crowd, boomboxes that lure it in and blow up, and mortars that shell it
+ * from afar. Bought at a supply crate, each comes into the player's hands to set down where they like, and can be
  * picked up and moved again. Each works on its own, wearing down with what it deals and with the
  * blows zombies land on it, until it breaks.
  */
@@ -177,6 +208,7 @@ export class Defenses {
   readonly #on: TDefenseListeners;
   #devices: TDevice[] = [];
   #held: TNullable<THeld> = null;
+  #tuning: TDefenseTuning = PLAIN;
 
   /**
    * Readies the defenses.
@@ -189,7 +221,34 @@ export class Defenses {
     this.#scene = scene;
     this.#level = level;
     this.#on = on;
-    paintDefenses(WEAR_STAGES);
+  }
+
+  /**
+   * Makes defenses better, those set down already too, such as with a perk bought.
+   *
+   * @param tuning What changes
+   */
+  tune(tuning: Partial<TDefenseTuning>): void {
+    this.#tuning = { ...this.#tuning, ...tuning };
+  }
+
+  /**
+   * Checks whether a defense still stands, neither broken nor picked up.
+   *
+   * @param device The defense
+   * @returns Whether it does
+   */
+  stands(device: TDevice): boolean {
+    return device.wear > 0 && this.#devices.includes(device);
+  }
+
+  /**
+   * How far off a boombox is heard.
+   *
+   * @returns The distance, in world units
+   */
+  get #heard(): number {
+    return DEFENSE_RULES.boombox.reach * this.#tuning.heavyBass.reach;
   }
 
   /**
@@ -209,7 +268,7 @@ export class Defenses {
   get heldOffer(): TNullable<TOffer> {
     const held = this.#held;
 
-    return held ? { ...offer("setDown", `Place ${DEFENSES[held.id].name}`, isDefined(held.spot) ? null : "noRoom"), turns: isDefined(TURNED[held.id]) } : null;
+    return held ? { ...offer("setDown", `Place ${DEFENSES[held.id].name}`, isDefined(held.spot) ? null : "noRoom"), turns: turns(held.id) } : null;
   }
 
   /**
@@ -223,8 +282,8 @@ export class Defenses {
     this.#letGo();
 
     const stage = wornStage(wear, DEFENSES[id].wear, WEAR_STAGES);
-    const view = this.#parts(id, stage, SETTINGS.carry.held.opacity, turned);
-    const ghost = this.#parts(id, stage, GHOST_OPACITY, turned);
+    const view = new DefenseView(this.#scene, id, turned, stage, SETTINGS.carry.held.opacity);
+    const ghost = new DefenseView(this.#scene, id, turned, stage, GHOST_OPACITY);
 
     this.#held = { id, wear, view, ghost, turned, spot: null };
   }
@@ -238,7 +297,7 @@ export class Defenses {
   turn(): boolean {
     const held = this.#held;
 
-    if (!held || !isDefined(TURNED[held.id])) {
+    if (!held || !turns(held.id)) {
       return false;
     }
 
@@ -261,7 +320,7 @@ export class Defenses {
       const gap = distance(feet, device.at);
 
       if (gap <= range && (!best || gap < best.distance)) {
-        best = { offer: offer("pickUp", `Pick up ${DEFENSES[device.id].name}`, null), distance: gap, view: device.base, device };
+        best = { offer: offer("pickUp", `Pick up ${DEFENSES[device.id].name}`, null), distance: gap, view: device.view.base, device };
       }
     }
 
@@ -275,7 +334,7 @@ export class Defenses {
    */
   pickUp(device: TDevice): void {
     this.#devices = this.#devices.filter(other => other !== device);
-    this.#remove(device);
+    device.view.remove();
     this.hold(device.id, device.wear, device.turned);
   }
 
@@ -296,16 +355,12 @@ export class Defenses {
       return;
     }
 
-    const [look] = looksOf(held.id, held.turned);
-    // Centered over the hands, its drawn bottom settled into them.
-    const over = { x: hands.x, y: hands.y + SETTINGS.carry.held.sink - defenseHeight(look) / 2 };
-
-    show(held.view, over, depth + 0.001);
+    held.view.raise(hands, SETTINGS.carry.held.sink, depth + 0.001);
     held.spot = setDownSpots(feet, facing, PLACE_REACH).find(spot => this.#fits(held.id, spot, others, held.turned)) ?? null;
-    visible(held.ghost, isDefined(held.spot));
+    held.ghost.reveal(isDefined(held.spot));
 
     if (held.spot) {
-      show(held.ghost, held.spot, standingDepth(held.id, held.spot));
+      held.ghost.stand(held.spot, standingDepth(held.id, held.spot));
     }
   }
 
@@ -357,10 +412,10 @@ export class Defenses {
    */
   deploy(id: TDefenseId, at: TVec, strength: number, wear: number = DEFENSES[id].wear, turned = false): void {
     const stage = wornStage(wear, DEFENSES[id].wear, WEAR_STAGES);
-    const parts = this.#parts(id, stage, 1, turned);
+    const view = new DefenseView(this.#scene, id, turned, stage);
 
-    show(parts, at, standingDepth(id, at));
-    this.#devices.push({ ...parts, id, at: { x: at.x, y: at.y }, strength, wear, stage, cooldown: 0, lit: 0, shaking: 0, turned });
+    view.stand(at, standingDepth(id, at));
+    this.#devices.push({ id, at: { x: at.x, y: at.y }, view, strength, wear, stage, cooldown: 0, lit: 0, shaking: 0, aim: view.aimFor(Math.PI / 2), turned });
   }
 
   /**
@@ -383,9 +438,19 @@ export class Defenses {
   strike(device: TDevice, blows: number): void {
     const { wear, toughness } = DEFENSES[device.id];
 
-    device.wear -= wear * blows / toughness;
+    this.#use(device, wear * blows / toughness);
     device.shaking = SHAKE.seconds;
     this.#on.dented(device.at);
+  }
+
+  /**
+   * Wears a defense down, the less the longer lasting perks make it.
+   *
+   * @param device The defense
+   * @param use How much
+   */
+  #use(device: TDevice, use: number): void {
+    device.wear -= use / (Math.sqrt(this.#tuning.strength) * this.#tuning.lasting);
   }
 
   /**
@@ -425,9 +490,10 @@ export class Defenses {
 
       if (device.shaking > 0) {
         device.shaking = Math.max(0, device.shaking - seconds);
-        show(device, { x: device.at.x + shakeSway(device.shaking), y: device.at.y }, standingDepth(device.id, device.at));
+        device.view.stand({ x: device.at.x + shakeSway(device.shaking), y: device.at.y }, standingDepth(device.id, device.at));
       }
 
+      this.#dim(device, seconds);
       this.#work(device, horde, seconds);
 
       if (device.wear > 0) {
@@ -436,8 +502,15 @@ export class Defenses {
         return true;
       }
 
-      this.#remove(device);
+      device.view.remove();
       this.#on.worn(device.at, device.id);
+
+      if (device.id === "boombox") {
+        const { radius, damage } = DEFENSE_RULES.boombox.blast;
+        const { blast, damage: harder } = this.#tuning.heavyBass;
+
+        this.#on.burst(device.at, { radius: radius * blast, damage: damage * harder * this.#strength(device), playerDamage: OWN_BLAST });
+      }
 
       return false;
     });
@@ -448,11 +521,38 @@ export class Defenses {
    */
   reset(): void {
     for (const device of this.#devices) {
-      this.#remove(device);
+      device.view.remove();
     }
 
     this.#devices = [];
+    this.#tuning = PLAIN;
     this.#letGo();
+  }
+
+  /**
+   * Finds how much harder a defense hits than one set down in the first round with no perks.
+   *
+   * @param device The defense
+   * @returns What its damage is multiplied by
+   */
+  #strength(device: TDevice): number {
+    return device.strength * this.#tuning.strength;
+  }
+
+  /**
+   * Counts down how long a defense still looks lit.
+   *
+   * @param device The defense
+   * @param seconds The frame time
+   */
+  #dim(device: TDevice, seconds: number): void {
+    if (device.lit > 0) {
+      device.lit -= seconds;
+
+      if (device.lit <= 0) {
+        this.#dress(device);
+      }
+    }
   }
 
   /**
@@ -463,32 +563,43 @@ export class Defenses {
    * @param seconds The frame time
    */
   #work(device: TDevice, horde: Horde, seconds: number): void {
+    const { razorWire, buzzsaw } = this.#tuning;
+    const { spikes, blades, tick } = DEFENSE_RULES;
+
     switch (device.id) {
       case "turret":
         this.#shoot(device, horde);
         break;
 
       case "vent":
-        this.#vent(device, horde, seconds);
+        this.#vent(device, horde);
         break;
 
       case "spikes":
-        this.#shred(device, horde, zombie => spikesReach(device.at, zombie.pos, lying(DEFENSE_RULES.spikes, device.turned)), (zombie) => {
-          horde.chill(zombie, DEFENSE_RULES.spikes.slow);
-          horde.hit(zombie, DEFENSE_RULES.spikes.damage * device.strength * DEFENSE_RULES.tick, null, 0, true);
+        this.#shred(device, horde, zombie => spikesReach(device.at, zombie.pos, lying(spikes, device.turned)), (zombie) => {
+          horde.chill(zombie, { seconds: spikes.slow.seconds, slow: 1 - razorWire.slow });
+          horde.hit(zombie, spikes.damage * razorWire.damage * this.#strength(device) * tick, null, 0, { steady: true });
         });
         break;
 
       case "blades":
-        if (device.top) {
-          device.top.rotation += BLADE_SPIN * seconds;
-        }
-
-        this.#shred(device, horde, zombie => distance(zombie.pos, device.at) <= DEFENSE_RULES.blades.radius, (zombie) => {
-          const away = sub(zombie.pos, device.at);
-
-          horde.hit(zombie, DEFENSE_RULES.blades.damage * device.strength * DEFENSE_RULES.tick, normalize(away), DEFENSE_RULES.blades.push);
+        device.aim += BLADE_SPIN * seconds;
+        this.#dress(device);
+        this.#shred(device, horde, zombie => distance(zombie.pos, device.at) <= blades.radius * buzzsaw.reach, (zombie) => {
+          horde.hit(zombie, blades.damage * buzzsaw.damage * this.#strength(device) * tick, normalize(sub(zombie.pos, device.at)), blades.push);
         });
+        break;
+
+      case "tesla":
+        this.#zap(device, horde);
+        break;
+
+      case "boombox":
+        this.#play(device, horde, seconds);
+        break;
+
+      case "mortar":
+        this.#shell(device, horde);
         break;
     }
   }
@@ -509,18 +620,12 @@ export class Defenses {
   }
 
   /**
-   * Draws a defense as it looks now: as worn as it is, and a vent burning while lit.
+   * Draws a defense as it looks now: as worn as it is, lit or not, and pointing where it aims.
    *
    * @param device The defense
    */
   #dress(device: TDevice): void {
-    const [base, top] = looksOf(device.id, device.turned);
-
-    device.base.graphics.use(defenseSprite(device.id === "vent" && device.lit > 0 ? "ventLit" : base, device.stage));
-
-    if (device.top && top) {
-      device.top.graphics.use(defenseSprite(top, device.stage));
-    }
+    device.view.dress({ stage: device.stage, lit: device.lit > 0, aim: Math.floor(device.aim) });
   }
 
   /**
@@ -531,48 +636,42 @@ export class Defenses {
    */
   #shoot(device: TDevice, horde: Horde): void {
     const { range, interval, damage, speed, life, knockback } = DEFENSE_RULES.turret;
+    const { rate, pierce, range: farther } = this.#tuning.overwatch;
 
     if (device.cooldown > 0) {
       return;
     }
 
-    const from = { x: device.at.x, y: device.at.y - GUN.lift };
-    const sees = (zombie: Zombie): boolean => {
-      const path = new ShotPath(from, device.at, position => this.#level.solidToShots(position));
-
-      return !traceShot(null, from, normalize(sub(zombie.bodyCenter, from)), distance(from, zombie.bodyCenter), SIGHT_STEP, () => null, position => path.reach(position)).blocked;
-    };
-    const target = pickTarget(from, horde.bodiesWithin(from, range), sees);
+    // It aims from the middle of its gun, as high as its barrel.
+    const from = { x: device.at.x, y: device.view.muzzle(device.at, 0).y };
+    const target = pickTarget(from, horde.bodiesWithin(from, range * farther), zombie => this.#level.clearShot(from, device.at, zombie.bodyCenter));
 
     if (!target) {
+      device.cooldown = LOOK_AGAIN;
+
       return;
     }
 
-    const direction = normalize(sub(target.bodyCenter, from));
-    const muzzle = { x: from.x + direction.x * GUN.muzzle, y: from.y + direction.y * GUN.muzzle };
+    const way = sub(target.bodyCenter, from);
 
-    if (device.top) {
-      device.top.rotation = Math.atan2(direction.y, direction.x);
-    }
+    device.aim = device.view.aimFor(Math.atan2(way.y, way.x));
+    device.cooldown = interval / rate;
+    this.#use(device, 1 / rate);
+    this.#dress(device);
 
-    device.cooldown = interval;
-    device.wear -= 1;
+    const muzzle = device.view.muzzle(device.at, device.aim);
+    // A zombie nearer than the barrel is long is shot right where it stands.
+    const direction = normalize(distance(from, target.bodyCenter) > distance(from, muzzle) ? sub(target.bodyCenter, muzzle) : way);
+
     this.#on.fire(muzzle, direction, {
-      damage: damage * device.strength,
+      ...PLAIN_SHOT,
+      damage: damage * this.#strength(device),
       speed,
-      life,
-      pierce: 0,
+      life: life * farther,
+      pierce,
       knockback,
       color: TRACER,
-      kind: "bullet",
-      bounces: 0,
-      burn: null,
       gun: "smg",
-      blast: null,
-      split: 0,
-      chain: null,
-      chill: null,
-      refund: false,
       sentry: true,
     }, device.at);
   }
@@ -583,32 +682,133 @@ export class Defenses {
    *
    * @param device The vent
    * @param horde The horde
-   * @param seconds The frame time
    */
-  #vent(device: TDevice, horde: Horde, seconds: number): void {
+  #vent(device: TDevice, horde: Horde): void {
     const { trigger, radius, cooldown, burn } = DEFENSE_RULES.vent;
+    const { radius: wider, burn: hotter, rest } = this.#tuning.pyromaniac;
 
-    if (device.lit > 0) {
-      device.lit -= seconds;
-
-      if (device.lit <= 0) {
-        this.#dress(device);
-      }
-    }
-
-    if (device.cooldown > 0 || horde.bodiesWithin(device.at, trigger + 12).every(zombie => distance(zombie.pos, device.at) > trigger)) {
+    if (device.cooldown > 0 || !horde.standingAt(device.at, trigger)) {
       return;
     }
 
-    for (const zombie of horde.bodiesWithin(device.at, radius)) {
-      horde.ignite(zombie, { seconds: burn.seconds, perSecond: burn.perSecond * device.strength });
+    horde.igniteAround(device.at, radius * wider, { seconds: burn.seconds, perSecond: burn.perSecond * hotter * this.#strength(device) });
+    device.cooldown = cooldown * rest;
+    this.#use(device, 1);
+    this.#light(device, LIT_SECONDS.vent);
+    this.#on.vent(device.at, radius * wider);
+  }
+
+  /**
+   * Looses a tesla coil's bolt at the nearest zombie it sees, leaping on from it through the crowd
+   * and stunning each it hits.
+   *
+   * @param device The coil
+   * @param horde The horde
+   */
+  #zap(device: TDevice, horde: Horde): void {
+    const { range, interval, damage, leaps, reach, stun } = DEFENSE_RULES.tesla;
+    const { leaps: more, damage: harder } = this.#tuning.highVoltage;
+
+    if (device.cooldown > 0) {
+      return;
     }
 
-    device.cooldown = cooldown;
-    device.lit = LIT_SECONDS;
-    device.wear -= 1;
+    const top = { x: device.at.x, y: device.at.y - COIL_TOP };
+    const first = pickTarget(device.at, horde.bodiesWithin(device.at, range), zombie => this.#level.clearShot(top, device.at, zombie.bodyCenter));
+
+    if (!first) {
+      device.cooldown = LOOK_AGAIN;
+
+      return;
+    }
+
+    const start = { x: first.bodyCenter.x, y: first.bodyCenter.y };
+    const shock = (zombie: Zombie, from: TVec, to: TVec): void => {
+      this.#on.zap(from, to);
+      horde.stun(zombie, stun);
+      horde.hit(zombie, damage * harder * this.#strength(device), null, 0, { steady: true });
+    };
+
+    device.cooldown = interval;
+    this.#use(device, 1);
+    this.#light(device, LIT_SECONDS.tesla);
+
+    shock(first, top, start);
+    horde.chain(start, { count: leaps + more, reach }, [first], shock);
+  }
+
+  /**
+   * Plays a boombox while anything's near enough to hear it: it thumps on the beat, calling the dead
+   * to it, and its battery runs down.
+   *
+   * @param device The boombox
+   * @param horde The horde
+   * @param seconds The frame time
+   */
+  #play(device: TDevice, horde: Horde, seconds: number): void {
+    if (horde.bodiesWithin(device.at, this.#heard).length === 0) {
+      return;
+    }
+
+    this.#use(device, seconds);
+
+    if (device.cooldown <= 0) {
+      device.cooldown = DEFENSE_RULES.boombox.beat;
+      horde.lure(device, this.#heard, DEFENSE_RULES.boombox.beat * 1.5);
+      this.#light(device, LIT_SECONDS.boombox);
+      this.#on.thump(device.at);
+    }
+  }
+
+  /**
+   * Lobs a mortar's shells into the thickest of the crowd in its range.
+   *
+   * @param device The mortar
+   * @param horde The horde
+   */
+  #shell(device: TDevice, horde: Horde): void {
+    const { near, range, interval, flight, spread, blast } = DEFENSE_RULES.mortar;
+    const { shells, blast: bigger } = this.#tuning.bombardier;
+
+    if (device.cooldown > 0) {
+      return;
+    }
+
+    const radius = blast.radius * bigger;
+    const target = thickest(device.at, horde.bodiesWithin(device.at, range).filter(zombie => distance(zombie.pos, device.at) >= near), radius);
+
+    if (!target) {
+      device.cooldown = LOOK_AGAIN;
+
+      return;
+    }
+
+    device.aim = device.view.aimFor(Math.atan2(target.pos.y - device.at.y, target.pos.x - device.at.x));
+    device.cooldown = interval;
+    this.#use(device, 1);
     this.#dress(device);
-    this.#on.vent(device.at, radius);
+
+    const from = device.view.muzzle(device.at, device.aim);
+
+    for (let index = 0; index < shells; index++) {
+      // The first lands where it's aimed, and the rest around it, one after another.
+      const angle = Math.random() * Math.PI * 2;
+      const stray = index === 0 ? 0 : spread * (0.5 + Math.random() * 0.7);
+      const to = offset(target.pos, angle, stray);
+
+      this.#on.lob(from, to, flight + index * 0.12, SHELL_ARC, { radius, damage: blast.damage * this.#strength(device), playerDamage: OWN_BLAST });
+    }
+  }
+
+  /**
+   * Lights a defense up a moment.
+   *
+   * @param device The defense
+   * @param seconds How long
+   */
+  #light(device: TDevice, seconds: number): void {
+    device.lit = seconds;
+    this.#dress(device);
   }
 
   /**
@@ -625,7 +825,7 @@ export class Defenses {
       return;
     }
 
-    const caught = horde.bodiesWithin(device.at, DEFENSE_RULES.spikes.width).filter(reaches);
+    const caught = horde.bodiesWithin(device.at, SHRED_REACH).filter(reaches);
 
     device.cooldown = DEFENSE_RULES.tick;
 
@@ -637,7 +837,7 @@ export class Defenses {
       bite(zombie);
     }
 
-    device.wear -= DEFENSE_RULES.tick * caught.length;
+    this.#use(device, DEFENSE_RULES.tick * caught.length);
     this.#on.bite(device.at);
   }
 
@@ -658,65 +858,15 @@ export class Defenses {
   }
 
   /**
-   * Builds what's drawn for a defense, in the scene.
-   *
-   * @param id Which
-   * @param stage How worn it looks
-   * @param opacity How opaque it's drawn
-   * @param turned Whether it's turned a quarter turn
-   * @returns Its base, and what moves on top
-   */
-  #parts(id: TDefenseId, stage: number, opacity: number, turned: boolean): TParts {
-    const [baseLook, topLook] = looksOf(id, turned);
-    const base = new Actor({ rotation: turned ? (TURNED[id]?.rotation ?? 0) : 0 });
-    const top = topLook ? new Actor() : null;
-
-    base.graphics.use(defenseSprite(baseLook, stage));
-    base.graphics.opacity = opacity;
-    this.#scene.add(base);
-
-    if (top && topLook) {
-      top.graphics.use(defenseSprite(topLook, stage));
-      top.graphics.opacity = opacity;
-      this.#scene.add(top);
-    }
-
-    return { base, top };
-  }
-
-  /**
    * Lets go of the defense in the player's hands, taking it out of the scene.
    */
   #letGo(): void {
     if (this.#held) {
-      this.#remove(this.#held.view);
-      this.#remove(this.#held.ghost);
+      this.#held.view.remove();
+      this.#held.ghost.remove();
       this.#held = null;
     }
   }
-
-  /**
-   * Takes what's drawn for a defense out of the scene.
-   *
-   * @param parts What's drawn
-   */
-  #remove(parts: TParts): void {
-    parts.base.kill();
-    parts.top?.kill();
-  }
-}
-
-/**
- * Gets how a defense looks, turned or not: its base, and what moves on top.
- *
- * @param id Which
- * @param turned Whether it's turned a quarter turn
- * @returns Its looks
- */
-function looksOf(id: TDefenseId, turned: boolean): readonly [TDefenseLook, TNullable<TDefenseLook>] {
-  const [base, top] = LOOKS[id];
-
-  return [turned ? (TURNED[id]?.look ?? base) : base, top];
 }
 
 /**
@@ -731,49 +881,6 @@ function looksOf(id: TDefenseId, turned: boolean): readonly [TDefenseLook, TNull
  */
 function lying(size: { readonly width: number; readonly depth: number }, turned: boolean): { readonly width: number; readonly depth: number } {
   return turned ? { width: size.depth, depth: size.width } : size;
-}
-
-/**
- * Draws a defense standing at a spot: its base there, and what moves on top raised over it.
- *
- * @param parts What's drawn
- * @param at Where its base goes
- * @param depth How far forward its base is drawn
- */
-function show(parts: TParts, at: TVec, depth: number): void {
-  parts.base.pos = vec(at.x, at.y);
-  parts.base.z = depth;
-
-  if (parts.top) {
-    parts.top.pos = vec(at.x, at.y - GUN.lift);
-    parts.top.z = depth + 0.001;
-  }
-}
-
-/**
- * Shows or hides what's drawn for a defense.
- *
- * @param parts What's drawn
- * @param shown Whether it shows
- */
-function visible(parts: TParts, shown: boolean): void {
-  parts.base.graphics.isVisible = shown;
-
-  if (parts.top) {
-    parts.top.graphics.isVisible = shown;
-  }
-}
-
-/**
- * Finds how far forward a defense standing at a spot is drawn: flat ones on the ground under
- * everyone, the rest among them.
- *
- * @param id Which
- * @param at Where it stands
- * @returns Its depth
- */
-function standingDepth(id: TDefenseId, at: TVec): number {
-  return DEFENSES[id].flat ? -0.3 : depthAt(at.y);
 }
 
 /**

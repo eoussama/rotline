@@ -1,3 +1,5 @@
+import type { TTrapKind } from "../content/traps";
+import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
@@ -7,8 +9,11 @@ import type { TLandmark } from "./landmarks";
 import type { TNode, TRoadCell, TStreets } from "./lattice";
 import type { TLotLayout } from "./lots";
 
+import { TRAPS } from "../content/traps";
+import { inStock, isFresh } from "../core/armory";
+import { hasBox } from "../core/box";
 import { CELL_TILES } from "../core/grid";
-import { pickOne } from "../core/random";
+import { pickBy, pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
 import { FragmentBuilder } from "./builder";
 import { byWeight, DISTRICTS } from "./districts";
@@ -38,7 +43,7 @@ const CROSSING_SALT = 1;
 /**
  * How likely each extra is at a crossing, past the landmarks.
  */
-const CHANCES = { stand: 0.4, trap: 0.3, extraBox: 0.08 } as const;
+const CHANCES = { stand: 0.4, trap: 0.6, extraBox: 0.08 } as const;
 
 /**
  * What's left on a crossing's roads by what they've been through: how many loose things, how
@@ -228,9 +233,10 @@ function spotsOn(ground: TGround): TTile[] {
  * @param landmarks What the seed puts here
  * @param streets How its streets run
  * @param district Its district
+ * @param stock What the player's runs can bring
  * @returns The fragment
  */
-export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalog, lotAt: (cell: TTile) => TLotLayout | null, landmarks: readonly TLandmark[], streets: TStreets, district: TDistrict): TFragment {
+export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalog, lotAt: (cell: TTile) => TLotLayout | null, landmarks: readonly TLandmark[], streets: TStreets, district: TDistrict, stock: TStock): TFragment {
   const random = diceFor(seed, CROSSING_SALT, node.x, node.y);
   const builder = new FragmentBuilder(catalog);
   const ground = groundOf(node, streets, lotAt);
@@ -281,15 +287,22 @@ export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalo
 
   const ring = ringOf(node);
 
+  // Few streets have room for a trap, so it's laid first, where the landmarks still fit beside it.
+  const traps = trapsOf(stock);
+
+  if (traps.length > 0 && random() < (isFresh(stock, "trap", traps[0] ?? "") ? 1 : CHANCES.trap)) {
+    layTrap(builder, traps, roads.filter(road => road.kind === "across"), random, (x, y) => !standing.has(keyOf({ x, y })), keep, spotsOn(ground), landmarks.length);
+  }
+
   for (const landmark of landmarks) {
     const slot = takeSlot(true);
 
     if (slot) {
-      placeLandmark(builder, landmark, slot, ring, random);
+      placeLandmark(builder, landmark, slot, ring, random, stock);
     }
   }
 
-  if (random() < CHANCES.extraBox && ring >= 3) {
+  if (random() < CHANCES.extraBox && ring >= 3 && hasBox(stock)) {
     const slot = takeSlot();
 
     if (slot) {
@@ -301,14 +314,8 @@ export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalo
     const slot = takeSlot();
 
     if (slot) {
-      hangStand(builder, { x: slot.x, y: slot.y - 1 }, ring, random);
+      hangStand(builder, { x: slot.x, y: slot.y - 1 }, ring, random, stock);
     }
-  }
-
-  const across = roads.filter(road => road.kind === "across");
-
-  if (random() < CHANCES.trap) {
-    layTrap(builder, across, random, (x, y) => !standing.has(keyOf({ x, y })), keep, () => spotsOn(ground));
   }
 
   furnish(builder, roads, random, (x, y) => clear(x, y) && !standing.has(keyOf({ x, y })), keep, FURNITURE[district], ring >= 2 ? streets : () => "gated");
@@ -353,23 +360,41 @@ function apart(spots: readonly TTile[]): TTile[] {
 }
 
 /**
- * Lays a trap of cut wires across one of a crossing's streets across, two columns wide from
+ * Lists the kinds of trap a run's streets can have: only those unlocked since the last run while
+ * there are any, so they're soon come across, else every one unlocked.
+ *
+ * @param stock What the player's runs can bring
+ * @returns The kinds
+ */
+function trapsOf(stock: TStock): readonly TTrapKind[] {
+  const open = (Object.keys(TRAPS) as TTrapKind[]).filter(kind => inStock(stock, "trap", kind));
+  const fresh = open.filter(kind => isFresh(stock, "trap", kind));
+
+  return fresh.length > 0 ? fresh : open;
+}
+
+/**
+ * Lays a trap across one of a crossing's streets across, of a kind the dice pick, two columns wide from
  * curb to curb, with its terminal against the wall beside it.
  *
  * @param builder The fragment
+ * @param kinds The kinds it can be
  * @param across The crossing's streets across
  * @param random The dice
  * @param clear Whether a tile is free for wires: nothing stands there
  * @param keep Keeps a tile clear
- * @param slots Lists the spots against walls still free
+ * @param spots The spots against walls still free
+ * @param spare How many of those, apart, it has to leave
  */
-function layTrap(builder: FragmentBuilder, across: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void, slots: () => TTile[]): void {
-  const free = new Set(slots().map(keyOf));
+function layTrap(builder: FragmentBuilder, kinds: readonly TTrapKind[], across: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void, spots: readonly TTile[], spare: number): void {
+  const free = new Set(spots.map(keyOf));
+  // What it keeps clear, and the spots too near that.
+  const left = (x: number, y: number): readonly TTile[] => spots.filter(spot => spot.y < y - 1 || spot.y > y + CELL_TILES || Math.abs(spot.x - x) > 3);
   const options = across.flatMap(({ corner }) => Array.from({ length: CELL_TILES - 3 }, (_, index) => corner.x + 1 + index).flatMap((x) => {
     const strip = Array.from({ length: CELL_TILES }, (_, row) => [{ x, y: corner.y + row }, { x: x + 1, y: corner.y + row }]).flat();
     const terminal = { x: x - 1, y: corner.y };
 
-    return strip.every(tile => clear(tile.x, tile.y)) && free.has(keyOf(terminal)) ? [{ x, y: corner.y, terminal }] : [];
+    return strip.every(tile => clear(tile.x, tile.y)) && free.has(keyOf(terminal)) && apart(left(x, corner.y)).length >= spare ? [{ x, y: corner.y, terminal }] : [];
   }));
   const chosen = pickOne(options, random);
 
@@ -377,7 +402,9 @@ function layTrap(builder: FragmentBuilder, across: readonly TRoad[], random: TRa
     return;
   }
 
-  builder.trap([chosen.x, chosen.y, chosen.x + 1, chosen.y + CELL_TILES - 1], TRAP_COST, chosen.terminal);
+  const kind = pickBy(kinds, each => TRAPS[each].weight, random) ?? "wires";
+
+  builder.trap([chosen.x, chosen.y, chosen.x + 1, chosen.y + CELL_TILES - 1], TRAP_COST, chosen.terminal, kind);
 
   for (let row = -1; row <= CELL_TILES; row++) {
     for (let x = chosen.x - 2; x <= chosen.x + 2; x++) {

@@ -1,9 +1,11 @@
+import type { TTrapKind } from "../content/traps";
 import type { TTile } from "./grid";
 import type { TScore } from "./scoring";
 import type { TOffer } from "./stations";
 
 import { invariant } from "@eoussama/core";
 
+import { TRAPS } from "../content/traps";
 import { distance } from "./vec";
 
 
@@ -16,6 +18,7 @@ export interface TTrap {
   readonly id: number;
   readonly cost: number;
   readonly tiles: readonly TTile[];
+  readonly kind: TTrapKind;
   /** Where its terminal stands, the box it's switched on at */
   readonly terminal: TTile;
 }
@@ -81,10 +84,11 @@ export function createTrap(): TTrapState {
  * Switches a trap on.
  *
  * @param rules How long it runs
+ * @param longer Multiplies that, such as with a perk
  * @returns The state
  */
-export function switchOn(rules: TTrapRules): TTrapState {
-  return { phase: "on", timer: rules.seconds };
+export function switchOn(rules: TTrapRules, longer = 1): TTrapState {
+  return { phase: "on", timer: rules.seconds * longer };
 }
 
 /**
@@ -120,5 +124,5 @@ export function stepTrap(state: TTrapState, rules: TTrapRules, seconds: number):
 export function trapOffer(trap: TTrap, state: TTrapState, score: TScore): TOffer {
   const blocked = state.phase === "on" ? "busy" : state.phase === "cooling" ? "cooling" : score.score < trap.cost ? "points" : null;
 
-  return { action: "trap", label: "Switch on the live wires", price: trap.cost, scoreGate: 0, blocked };
+  return { action: "trap", label: TRAPS[trap.kind].action, price: trap.cost, scoreGate: 0, blocked };
 }

@@ -147,6 +147,18 @@ export function scale(a: TVec, factor: number): TVec {
 }
 
 /**
+ * Finds the point some way off from another.
+ *
+ * @param from The point
+ * @param angle The way, in radians
+ * @param reach How far
+ * @returns The point there
+ */
+export function offset(from: TVec, angle: number, reach: number): TVec {
+  return { x: from.x + Math.cos(angle) * reach, y: from.y + Math.sin(angle) * reach };
+}
+
+/**
  * Turns a vector about its origin.
  *
  * @param a The vector

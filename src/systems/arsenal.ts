@@ -1,8 +1,10 @@
 import type { TNullable } from "@eoussama/core";
 import type { TShot } from "../actors/bullet";
 import type { Player } from "../actors/characters/player";
+import type { Zombie } from "../actors/characters/zombie";
 import type { TPerkId } from "../content/perks";
-import type { TBlast, TGunId, TMeleeId } from "../content/weapons";
+import type { TBlast, TCrit, TGunId, TMeleeId, TMeleeSpec, TMotor } from "../content/weapons";
+import type { TStock } from "../core/armory";
 import type { TBenchPick, TGunStats, TLoadout, TOwnedGun } from "../core/loadout";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
@@ -16,9 +18,11 @@ import { bulletColor } from "../art/tiers";
 import { SHELL_PEAK } from "../content/explosives";
 import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
+import { addCrit, rollCrit } from "../core/crit";
 import { activeGun, collectAmmo, createLoadout, evolveActiveGun, hitDamage, levelOf, modActiveGun, refundRound, rollBench, statsOf, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
-import { inSwing } from "../core/melee";
+import { inSwing, stepMotor } from "../core/melee";
 import { aimFrom, kickRecoil, settleRecoil, shellFlight, spinInterval, spreadShot, stepSpin, stepTrigger } from "../core/shot";
+import { add, scale } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
@@ -46,6 +50,16 @@ const SHELL_LEAST = 50;
 const HAMMER_COLOR = Color.fromHex("#fff4d6");
 
 /**
+ * How soon after a shot the free one that echoes it follows, in seconds.
+ */
+const ECHO_GAP = 0.06;
+
+/**
+ * How far along a swing's reach a hammer comes down.
+ */
+const QUAKE_REACH = 0.65;
+
+/**
  * What the arsenal reports as the player fights, for sound and screen shake.
  */
 export interface TArsenalListeners {
@@ -65,8 +79,18 @@ export interface TArsenalListeners {
   readonly charging: (muzzle: TVec, share: number) => void;
   /** A melee weapon swung: which, from where, which way (in radians), and whether it caught a zombie */
   readonly swing: (melee: TMeleeId, origin: TVec, angle: number, caught: boolean) => void;
-  /** A swing landed on at least one zombie */
-  readonly strike: () => void;
+  /** A melee weapon landed critical hits: how many at once */
+  readonly criticals: (count: number) => void;
+  /** A swing landed on at least one zombie, and whether any hit was critical */
+  readonly strike: (critical: boolean) => void;
+  /** A melee weapon killed: how many at once */
+  readonly felled: (kills: number) => void;
+  /** A hammer came down and shook the ground: where, how far, and how hard */
+  readonly quake: (at: TVec, radius: number, damage: number) => void;
+  /** A hit arced on to another zombie: from where, to where */
+  readonly arc: (from: TVec, to: TVec) => void;
+  /** A motor's teeth cut in front: where they are, which way (in radians), and whether they bit a zombie */
+  readonly sawed: (tip: TVec, angle: number, bit: boolean) => void;
 }
 
 /**
@@ -80,6 +104,16 @@ export class Arsenal {
   knockbackBoost = 1;
   /** Multiplies melee damage, such as for a survivor who hits harder */
   meleeBoost = 1;
+  /** Multiplies melee damage on top of that for a while, such as from a survivor's ability */
+  rage = 1;
+  /** Multiplies how fast every gun fires, such as in a frenzy */
+  fireRate = 1;
+  /** Multiplies what every shot does, such as with a perk */
+  power = 1;
+  /** The odds every hit has of being critical, before what its weapon adds */
+  crit: TCrit = SETTINGS.crit;
+  /** Whether shots cost no ammo, such as from a survivor's ability */
+  bottomless = false;
   readonly #bullets: Bullets;
   readonly #horde: Horde;
   readonly #random: TRandom;
@@ -95,6 +129,14 @@ export class Arsenal {
   #charge = 0;
   /** Whether the gun in hand fired or wound up this frame, for what it weighs on the player */
   #firing = false;
+  /** The rounds a burst still has to fire, and the seconds to the next */
+  #burst = { left: 0, timer: 0 };
+  /** The guns owed a round back, a round each */
+  readonly #refunds: TGunId[] = [];
+  /** Shots fired toward the next free one, and the seconds until that one goes */
+  #echo = { count: 0, timer: 0 };
+  /** The motor of the melee weapon carried: its fuel, in seconds, whether it runs, and the seconds to its next cut */
+  #motor = { fuel: Infinity, running: false, tick: 0 };
 
   /**
    * Creates the arsenal.
@@ -152,12 +194,23 @@ export class Arsenal {
 
   /**
    * Goes back to the starting loadout.
+   *
+   * @param stock What the player's runs can bring
    */
-  reset(): void {
+  reset(stock: TStock): void {
     this.reloadSpeed = 1;
     this.knockbackBoost = 1;
     this.meleeBoost = 1;
-    this.#loadout = createLoadout();
+    this.rage = 1;
+    this.fireRate = 1;
+    this.power = 1;
+    this.crit = SETTINGS.crit;
+    this.bottomless = false;
+    this.#burst.left = 0;
+    this.#echo = { count: 0, timer: 0 };
+    this.#motor = { fuel: Infinity, running: false, tick: 0 };
+    this.#loadout = createLoadout(stock);
+    this.#refunds.length = 0;
     this.#fireCooldown = 0;
     this.#meleeCooldown = 0;
     this.#recoil = 0;
@@ -177,10 +230,12 @@ export class Arsenal {
    * and its evolution when it can evolve.
    *
    * @param perks The perks the player owns, which an evolution needs
+   * @param stock What the player's runs can bring
+   * @param shown The cards already on show, when rolling again
    * @returns The picks
    */
-  rollBench(perks: ReadonlySet<TPerkId>): TBenchPick[] {
-    return rollBench(this.gun, this.#random, perks);
+  rollBench(perks: ReadonlySet<TPerkId>, stock: TStock, shown?: readonly TBenchPick[]): TBenchPick[] {
+    return rollBench(this.gun, this.#random, perks, stock, shown);
   }
 
   /**
@@ -205,12 +260,13 @@ export class Arsenal {
   }
 
   /**
-   * Puts a round back in a gun's magazine, such as for a kill with a mod.
+   * Puts a round back in a gun's magazine, such as for a kill with a mod. It goes in next frame: a
+   * beam or a bolt kills while the gun is still counting the round it fired.
    *
    * @param gun The gun
    */
   refund(gun: TGunId): void {
-    this.#loadout = refundRound(this.#loadout, gun);
+    this.#refunds.push(gun);
   }
 
   /**
@@ -222,6 +278,10 @@ export class Arsenal {
    * @param seconds The frame time
    */
   update(player: Player, aim: TVec, input: TArsenalInput, seconds: number): void {
+    for (const gun of this.#refunds.splice(0)) {
+      this.#loadout = refundRound(this.#loadout, gun);
+    }
+
     if (input.swap) {
       // Putting a gun away mid-reload stops its reload sound.
       if (this.gun.ammo.reloading > 0) {
@@ -230,13 +290,24 @@ export class Arsenal {
 
       this.#loadout = swapGun(this.#loadout);
       this.#recoil = 0;
+      this.#burst.left = 0;
+      this.#echo.timer = 0;
     }
 
     this.#meleeCooldown = Math.max(0, this.#meleeCooldown - seconds);
     this.#recoil = settleRecoil(this.#recoil, seconds, SETTINGS.aim.recoilSettle);
 
-    if (input.melee && this.#meleeCooldown === 0 && !player.swinging) {
-      this.#swing(player, aim);
+    const melee = MELEE[this.#loadout.melee];
+
+    if (melee.motor) {
+      this.#saw(player, aim, melee, melee.motor, input.melee, seconds);
+    }
+    else {
+      this.#motor.running = false;
+
+      if (input.melee && this.#meleeCooldown === 0 && !player.swinging) {
+        this.#swing(player, aim);
+      }
     }
 
     const gun = this.gun;
@@ -256,7 +327,8 @@ export class Arsenal {
 
     // No shooting mid-swing: the gun is put away while the melee weapon is out.
     const { fire: firing } = stats;
-    const pulling = input.trigger && !player.swinging;
+    const busy = player.swinging || this.#motor.running;
+    const pulling = input.trigger && !busy;
     const loaded = ammo.magazine > 0 && ammo.reloading <= 0;
     let held = pulling;
 
@@ -273,29 +345,64 @@ export class Arsenal {
       }
     }
 
-    const interval = isDefined(firing.spinUp) ? spinInterval(stats.fireInterval, this.#spin) : stats.fireInterval;
+    const interval = (isDefined(firing.spinUp) ? spinInterval(stats.fireInterval, this.#spin) : stats.fireInterval) / this.fireRate;
+    const loose = (last: boolean): void => {
+      const muzzle = player.muzzle(gun.id);
+      const toward = aimFrom(muzzle, aim, input.target, SETTINGS.aim.closest);
 
-    this.#firing = pulling && loaded;
-    this.#fireCooldown = stepTrigger(this.#fireCooldown, held, interval, seconds, () => {
-      const shot = fire(ammo);
+      this.#shoot(gun, stats, { muzzle, feet: player.pos }, toward, input.target, last);
+      this.#recoil = kickRecoil(this.#recoil, stats.recoil, stats.maxRecoil);
+      this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), hitDamage(stats) * this.power, stats.pellets);
+    };
+    const pull = (): boolean => {
+      const shot = this.bottomless && ammo.magazine > 0 && ammo.reloading === 0 ? { ammo, fired: true } : fire(ammo);
 
       ammo = shot.ammo;
 
       if (shot.fired) {
-        const muzzle = player.muzzle(gun.id);
-        const toward = aimFrom(muzzle, aim, input.target, SETTINGS.aim.closest);
-
         this.#charge = 0;
-        this.#shoot(gun, stats, { muzzle, feet: player.pos }, toward, input.target, ammo.magazine === 0);
-        this.#recoil = kickRecoil(this.#recoil, stats.recoil, stats.maxRecoil);
-        this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), hitDamage(stats), stats.pellets);
+        loose(ammo.magazine === 0);
+        this.#countEcho(firing.echo);
       }
       else if (isDry(ammo)) {
         this.#on.dry();
       }
 
       return shot.fired;
+    };
+
+    this.#firing = pulling && loaded;
+    this.#fireCooldown = stepTrigger(this.#fireCooldown, held, interval, seconds, () => {
+      const fired = pull();
+
+      if (fired && firing.burst) {
+        this.#burst = { left: firing.burst.rounds - 1, timer: firing.burst.gap };
+      }
+
+      return fired;
     });
+
+    // The rest of a burst follows on its own, whether or not the trigger is still held.
+    if (busy || ammo.reloading > 0) {
+      this.#burst.left = 0;
+    }
+    else if (firing.burst && this.#burst.left > 0) {
+      this.#burst.timer -= seconds;
+
+      while (this.#burst.timer <= 0 && this.#burst.left > 0) {
+        this.#burst.left = ammo.magazine > 0 && pull() ? this.#burst.left - 1 : 0;
+        this.#burst.timer += firing.burst.gap;
+      }
+    }
+
+    // A free shot follows on the heels of the one that earned it.
+    if (this.#echo.timer > 0) {
+      this.#echo.timer -= seconds;
+
+      if (this.#echo.timer <= 0 && !busy) {
+        loose(false);
+      }
+    }
 
     // A reload started this frame, by hand or by emptying the magazine.
     if (!wasReloading && ammo.reloading > 0) {
@@ -303,7 +410,44 @@ export class Arsenal {
     }
 
     this.#loadout = updateActiveGun(this.#loadout, held => ({ ...held, ammo }));
-    player.equip({ gun: gun.id, level, evolved: gun.evolved, melee: this.#loadout.melee });
+    player.equip({ gun: gun.id, level, evolved: gun.evolved, melee: this.#loadout.melee, sawing: this.#motor.running });
+  }
+
+  /**
+   * Whether the motor of the melee weapon in hand is running.
+   *
+   * @returns Whether it is
+   */
+  get sawing(): boolean {
+    return this.#motor.running;
+  }
+
+  /**
+   * How full the tank of the melee weapon carried is.
+   *
+   * @returns Its share, from 0 to 1, or `null` for one without a motor
+   */
+  get fuel(): TNullable<number> {
+    const { motor } = MELEE[this.#loadout.melee];
+
+    return motor ? Math.min(1, this.#motor.fuel / motor.fuel) : null;
+  }
+
+  /**
+   * Counts a shot toward the next one that goes free.
+   *
+   * @param every Every how many shots one follows free, if any does
+   */
+  #countEcho(every: number | undefined): void {
+    if (!isDefined(every)) {
+      return;
+    }
+
+    this.#echo.count += 1;
+
+    if (this.#echo.count >= every) {
+      this.#echo = { count: 0, timer: ECHO_GAP };
+    }
   }
 
   /**
@@ -313,12 +457,16 @@ export class Arsenal {
    * @returns The share of their speed they keep
    */
   get burden(): number {
+    if (this.#motor.running) {
+      return MELEE[this.#loadout.melee].motor?.walkSlow ?? 1;
+    }
+
     return this.#firing ? statsOf(this.gun).fire.walkSlow ?? 1 : 1;
   }
 
   /**
-   * Fires one shot the way the gun fires: bullets or flame spread around the aim, a shell lobbed
-   * at the point aimed at, or a beam along the aim.
+   * Fires one shot the way the gun fires: bullets, flame or cold spread around the aim, a shell
+   * lobbed at the point aimed at, a beam along the aim, or lightning to whatever is nearest ahead.
    *
    * @param gun The gun, whose level and evolution color its shots
    * @param stats The gun's stats
@@ -336,7 +484,7 @@ export class Arsenal {
     if (firing.kind === "shell" && firing.blast) {
       const flight = shellFlight(muzzle, toward, target, { least: SHELL_LEAST, most: reach }, stats.bulletSpeed);
 
-      this.#on.lob(muzzle, flight.to, flight.seconds, SHELL_PEAK, firing.blast);
+      this.#on.lob(muzzle, flight.to, flight.seconds, SHELL_PEAK, { ...firing.blast, damage: firing.blast.damage * this.power });
 
       return;
     }
@@ -344,13 +492,13 @@ export class Arsenal {
     // A magazine's last round can hit harder, streaking white-hot.
     const hammer = last && isDefined(firing.lastRound) ? firing.lastRound : 1;
     const bullet: TShot = {
-      damage: stats.damage * hammer,
+      damage: stats.damage * hammer * this.power,
       speed: stats.bulletSpeed,
       life: stats.bulletLife,
       pierce: stats.pierce,
       knockback: stats.knockback * this.knockbackBoost,
       color: hammer > 1 ? HAMMER_COLOR : bulletColor(levelOf(gun), gun.evolved),
-      kind: firing.kind === "flame" ? "flame" : "bullet",
+      kind: firing.kind === "flame" ? (firing.burn ? "flame" : "frost") : firing.blade ? "blade" : "bullet",
       bounces: firing.bounces ?? 0,
       burn: firing.burn ?? null,
       gun: gun.id,
@@ -360,7 +508,19 @@ export class Arsenal {
       chill: firing.chill ?? null,
       refund: firing.refund === true,
       sentry: false,
+      crit: addCrit(this.crit, firing.crit),
+      homing: firing.homing,
+      execute: firing.execute,
+      midas: firing.midas,
+      slipstream: firing.slipstream,
+      shatter: firing.shatter,
     };
+
+    if (firing.kind === "arc") {
+      this.#bullets.bolt(muzzle, toward, reach, stats.spread, bullet, this.#horde, feet);
+
+      return;
+    }
 
     if (firing.kind === "beam") {
       this.#on.beam(muzzle, this.#bullets.beam(muzzle, toward, reach, bullet, this.#horde, feet), bullet.color);
@@ -371,6 +531,108 @@ export class Arsenal {
     for (const direction of spreadShot(toward, stats.pellets, stats.spread + this.#recoil, this.#random)) {
       this.#bullets.fire(muzzle, direction, bullet, feet);
     }
+  }
+
+  /**
+   * Runs a melee weapon's motor for a frame: held, it cuts everything in front, a tick at a time,
+   * until its tank runs dry; let go, it fills up again. Every kill tops it up.
+   *
+   * @param player The player
+   * @param aim The aim direction
+   * @param melee The weapon
+   * @param motor Its motor
+   * @param held Whether it's held running
+   * @param seconds The frame time
+   */
+  #saw(player: Player, aim: TVec, melee: TMeleeSpec, motor: TMotor, held: boolean, seconds: number): void {
+    const state = this.#motor;
+    const stepped = stepMotor({ fuel: Math.min(state.fuel, motor.fuel), running: state.running }, motor, held && !player.swinging, seconds);
+
+    state.fuel = stepped.fuel;
+    state.running = stepped.running;
+    state.tick = state.running ? state.tick - seconds : 0;
+
+    while (state.running && state.tick <= 0) {
+      const origin = player.bodyCenter;
+      const caught = this.#caught(origin, aim, melee);
+      const { kills } = this.#land(caught, melee, aim);
+
+      state.tick += motor.tick;
+      state.fuel = Math.min(motor.fuel, state.fuel + kills * motor.perKill);
+      this.#on.sawed(add(origin, scale(aim, melee.reach * 0.8)), Math.atan2(aim.y, aim.x), caught.length > 0);
+
+      if (kills > 0) {
+        this.#on.felled(kills);
+      }
+    }
+  }
+
+  /**
+   * Lists the zombies a melee weapon reaches.
+   *
+   * @param origin Where it's swung from
+   * @param aim The aim direction
+   * @param melee The weapon
+   * @returns The zombies
+   */
+  #caught(origin: TVec, aim: TVec, melee: TMeleeSpec): Zombie[] {
+    return this.#horde.bodiesWithin(origin, melee.reach).filter(zombie => inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc));
+  }
+
+  /**
+   * How hard a melee weapon hits in the player's hands now.
+   *
+   * @param melee The weapon
+   * @returns The damage
+   */
+  #blow(melee: TMeleeSpec): number {
+    return melee.damage * this.meleeBoost * this.rage;
+  }
+
+  /**
+   * Lands a melee weapon on the zombies it caught, stunning them and arcing on to others nearby if
+   * it's charged.
+   *
+   * @param caught The zombies
+   * @param melee The weapon
+   * @param aim The way it's swung
+   * @returns How many it killed, and whether any hit was critical
+   */
+  #land(caught: readonly Zombie[], melee: TMeleeSpec, aim: TVec): { readonly kills: number; readonly critical: boolean } {
+    const damage = this.#blow(melee);
+    const odds = addCrit(this.crit, melee.crit);
+    let kills = 0;
+    let criticals = 0;
+
+    for (const zombie of caught) {
+      const times = rollCrit(odds, this.#random);
+
+      criticals += times > 1 ? 1 : 0;
+
+      if (melee.shock) {
+        this.#horde.stun(zombie, melee.shock.seconds);
+      }
+
+      kills += this.#horde.hit(zombie, damage * times, aim, melee.knockback * this.knockbackBoost, { critical: times > 1 }) ? 1 : 0;
+    }
+
+    const [first] = caught;
+
+    if (melee.shock && first) {
+      const { seconds, chain } = melee.shock;
+
+      this.#horde.chain(first.bodyCenter, chain, caught, (next, from, to) => {
+        this.#on.arc(from, to);
+        this.#horde.stun(next, seconds);
+        kills += this.#horde.hit(next, damage * chain.share) ? 1 : 0;
+      });
+    }
+
+    if (criticals > 0) {
+      this.#on.criticals(criticals);
+    }
+
+    return { kills, critical: criticals > 0 };
   }
 
   /**
@@ -385,16 +647,24 @@ export class Arsenal {
 
     player.swing(melee.id);
     this.#meleeCooldown = melee.cooldown;
-    const struck = this.#horde.bodiesWithin(origin, melee.reach).filter(zombie => inSwing(origin, aim, zombie.bodyCenter, melee.reach, melee.arc));
 
-    for (const zombie of struck) {
-      this.#horde.hit(zombie, melee.damage * this.meleeBoost, aim, melee.knockback * this.knockbackBoost);
-    }
+    const struck = this.#caught(origin, aim, melee);
+    const { kills, critical } = this.#land(struck, melee, aim);
 
     this.#on.swing(melee.id, origin, Math.atan2(aim.y, aim.x), struck.length > 0);
 
-    if (struck.length > 0) {
-      this.#on.strike();
+    if (struck.length === 0) {
+      return;
+    }
+
+    this.#on.strike(critical);
+
+    if (melee.quake) {
+      this.#on.quake(add(player.pos, scale(aim, melee.reach * QUAKE_REACH)), melee.quake.radius, this.#blow(melee) * melee.quake.share);
+    }
+
+    if (kills > 0) {
+      this.#on.felled(kills);
     }
   }
 }

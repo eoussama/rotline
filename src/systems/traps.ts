@@ -3,6 +3,7 @@ import type { Material, Scene, Vector } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { TLabel } from "../actors/sign";
 import type { Stage } from "../art/stage";
+import type { TTrapKind } from "../content/traps";
 import type { TGrid } from "../core/grid";
 import type { TLevel } from "../core/level";
 import type { TScore } from "../core/scoring";
@@ -16,8 +17,10 @@ import { Actor, Canvas, Circle, Color, vec } from "excalibur";
 
 import { Sign } from "../actors/sign";
 import { againstWall, artScale, pieceTop, placePiece, propPiece } from "../art/map-art";
+import { TRAPS } from "../content/traps";
 import { points } from "../core/format";
 import { reachPoint, tileAt, tilesBox } from "../core/grid";
+import { pickOne } from "../core/random";
 import { createTrap, stepTrap, switchOn, trapOffer } from "../core/traps";
 import { nearestTo } from "../core/vec";
 import { shaderMaterial, useShader } from "../fx/materials";
@@ -31,9 +34,22 @@ import { SETTINGS } from "../settings";
 const FLOOR_DEPTH = -0.5;
 
 /**
- * The traps' color.
+ * What the traps tell the scene, for effects.
  */
-const TRAP_COLOR = "#4fb3ff";
+export interface TTrapListeners {
+  /** A nozzle of a running trap blew: which kind it is, and where */
+  readonly jet: (kind: TTrapKind, at: TVec) => void;
+}
+
+/**
+ * How often one of a running trap's nozzles blows, in seconds.
+ */
+const JET_EVERY = 0.07;
+
+/**
+ * How far apart a pipe's nozzles are, in pixels.
+ */
+const NOZZLE_GAP = 26;
 
 /**
  * How many cables lie across a trap.
@@ -161,6 +177,64 @@ function paintCables(context: CanvasRenderingContext2D, width: number, height: n
 }
 
 /**
+ * Paints a trap fed by pipes: two of them sunk across the road in a trench, with a nozzle every so
+ * often, each glowing in the trap's color while it runs.
+ *
+ * @param context The canvas context
+ * @param width The strip's width
+ * @param height The strip's height
+ * @param color The trap's color
+ * @param on Whether the trap is running
+ */
+function paintPipes(context: CanvasRenderingContext2D, width: number, height: number, color: string, on: boolean): void {
+  const down = height >= width;
+  const length = down ? height : width;
+  const span = down ? width : height;
+  const box = (along: number, across: number, long: number, deep: number): void => {
+    context.fillRect(...(down ? [across, along, deep, long] : [along, across, long, deep]) as [number, number, number, number]);
+  };
+
+  context.clearRect(0, 0, width, height);
+
+  for (const line of [span * 0.32, span * 0.68]) {
+    // The trench, its lit lip, then the pipe in it with a highlight along its top.
+    context.fillStyle = "rgb(0 0 0 / 50%)";
+    box(1, line - 5, length - 2, 10);
+    context.fillStyle = "rgb(160 150 135 / 30%)";
+    box(1, line + 5, length - 2, 1);
+    context.fillStyle = "#4b4f52";
+    box(1, line - 2.6, length - 2, 5.2);
+    context.fillStyle = "#8b9196";
+    box(1, line - 1.8, length - 2, 1.1);
+
+    for (const along of nozzlesOf(length)) {
+      const [x, y] = down ? [line, along] : [along, line];
+
+      context.fillStyle = "#24282b";
+      context.beginPath();
+      context.arc(x, y, 4.2, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = on ? color : "#6b7075";
+      context.beginPath();
+      context.arc(x, y, on ? 2.6 : 1.9, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+}
+
+/**
+ * Lists how far along a pipe its nozzles are.
+ *
+ * @param length The pipe's length, in pixels
+ * @returns The distances
+ */
+function nozzlesOf(length: number): number[] {
+  const count = Math.max(1, Math.round(length / NOZZLE_GAP) - 1);
+
+  return Array.from({ length: count }, (_, index) => (length * (index + 1)) / (count + 1));
+}
+
+/**
  * Finds where a trap's terminal feeds its strip: along the strip where the terminal's base stands,
  * from the long side it stands on.
  *
@@ -192,12 +266,15 @@ function feedOf(trap: TTrap, tileSize: number, base: TVec): TNullable<TFeed> {
 let arcs: TNullable<Material> = null;
 
 /**
- * One trap's cables, lying over its tiles.
+ * One trap's cables or pipes, lying over its tiles.
  */
 class TrapFloor extends Actor {
   readonly #canvas: Canvas;
   /** Arcs of electricity crawling over the floor while it runs, or `null` without WebGL */
   readonly #arcs: TNullable<Actor>;
+  /** Where its pipes' nozzles are, for one fed by pipes */
+  readonly nozzles: readonly TVec[];
+  readonly #flickers: boolean;
   #on = false;
 
   /**
@@ -217,12 +294,30 @@ class TrapFloor extends Actor {
 
     const feed = feedOf(trap, grid.tileSize, terminal);
 
-    this.#canvas = new Canvas({ width, height, quality: 2, cache: true, draw: context => paintCables(context, width, height, feed, this.#on) });
+    const { kind } = trap;
+    const wires = kind === "wires";
+
+    this.#canvas = new Canvas({
+      width,
+      height,
+      quality: 2,
+      cache: true,
+      draw: context => (wires ? paintCables(context, width, height, feed, this.#on) : paintPipes(context, width, height, TRAPS[kind].color, this.#on)),
+    });
     this.graphics.use(this.#canvas);
 
-    arcs ??= shaderMaterial(scene, "electric");
+    // Only wires crackle; what comes out of pipes is drawn as it blows.
+    arcs ??= wires ? shaderMaterial(scene, "electric") : null;
 
-    const material = arcs;
+    const material = wires ? arcs : null;
+    const box = { left, top, width, height };
+
+    this.nozzles = wires
+      ? []
+      : nozzlesOf(Math.max(width, height)).flatMap(along => [0.32, 0.68].map(share => (box.height >= box.width
+          ? { x: box.left + box.width * share, y: box.top + along }
+          : { x: box.left + along, y: box.top + box.height * share })));
+    this.#flickers = wires;
 
     // A child's depth adds to its parent's, so this lies just over the floor.
     this.#arcs = material ? new Actor({ anchor: vec(0, 0), z: 0.01 }) : null;
@@ -252,7 +347,7 @@ class TrapFloor extends Actor {
     }
 
     // Without shaders, the glowing cables flicker instead.
-    this.graphics.opacity = on ? 0.75 + Math.random() * 0.25 : 1;
+    this.graphics.opacity = on && this.#flickers ? 0.75 + Math.random() * 0.25 : 1;
   }
 }
 
@@ -261,7 +356,7 @@ class TrapFloor extends Actor {
  */
 const LAMP: Readonly<Record<TTrapState["phase"], Color>> = {
   off: Color.fromHex("#6ee04a"),
-  on: Color.fromHex(TRAP_COLOR),
+  on: Color.fromHex(TRAPS.wires.color),
   cooling: Color.fromHex("#e0443a"),
 };
 
@@ -322,16 +417,20 @@ interface TLaidTrap {
 }
 
 /**
- * The level's live wires: each switched on at its terminal for a price, shocking zombies that
- * cross it, who keep coming as it burns them, and hurting the player who does, then resting before
- * it can run again.
+ * The traps built into the streets: live wires, fire jets and coolant leaks, each switched on at its
+ * terminal for a price, working on every zombie that crosses it, who keeps coming regardless, and
+ * hurting the player who does, then resting before it can run again.
  */
 export class Traps {
   readonly #stage: Stage;
   readonly #level: TLevel;
   readonly #traps: TLaidTrap[] = [];
-  /** Seconds since each running trap last shocked the zombies on it */
+  readonly #on: TTrapListeners;
+  /** Multiplies how long live wires run, such as with a perk */
+  longer = 1;
+  /** Seconds since each running trap last shocked the zombies on it, and since a nozzle blew */
   #sinceShock: number[] = [];
+  #sinceJet = 0;
 
   /**
    * The traps' signs, shown only near the player.
@@ -349,10 +448,12 @@ export class Traps {
    *
    * @param stage The town's stage
    * @param level The level, whose walls the terminals stand against
+   * @param on What to call as they run
    */
-  constructor(stage: Stage, level: TLevel) {
+  constructor(stage: Stage, level: TLevel, on: TTrapListeners) {
     this.#stage = stage;
     this.#level = level;
+    this.#on = on;
   }
 
   /**
@@ -418,7 +519,7 @@ export class Traps {
     const index = this.#traps.findIndex(laid => laid.trap === trap);
 
     if (index !== -1) {
-      this.#states[index] = switchOn(SETTINGS.traps);
+      this.#states[index] = switchOn(SETTINGS.traps, trap.kind === "wires" ? this.longer : 1);
     }
   }
 
@@ -432,14 +533,23 @@ export class Traps {
    * @param walkerHealth A walker's health this round, which the shocks are measured against
    */
   update(horde: Horde, player: Player, seconds: number, walkerHealth: number): void {
-    const { shock, zombieDamage } = SETTINGS.traps;
-
+    const { shock } = SETTINGS.traps;
     const { grid } = this.#level;
 
     this.#states = this.#states.map(state => stepTrap(state, SETTINGS.traps, seconds));
+    this.#sinceJet += seconds;
+
+    const blows = this.#sinceJet >= JET_EVERY;
+
+    if (blows) {
+      this.#sinceJet = 0;
+    }
+
     for (const { index, trap, floor, terminal, sign } of this.#traps) {
       const state = this.#states[index] ?? createTrap();
       const on = state.phase === "on";
+      const { kind } = trap;
+      const { name, color, damage, playerDamage, burn, chill } = TRAPS[kind];
       const covers = (position: TVec): boolean => {
         const tile = tileAt(grid, position);
 
@@ -449,9 +559,9 @@ export class Traps {
       floor.show(on);
       terminal.show(state.phase);
       sign.show({
-        title: "Live wires",
+        title: name,
         detail: on ? "Running" : state.phase === "cooling" ? "Cooling down" : `${points(trap.cost)} points`,
-        color: "#4fb3ff",
+        color,
         dim: !on && state.phase === "cooling",
       });
 
@@ -460,18 +570,32 @@ export class Traps {
         continue;
       }
 
+      const nozzle = blows ? pickOne(floor.nozzles, Math.random) : undefined;
+
+      if (nozzle) {
+        this.#on.jet(kind, nozzle);
+      }
+
       this.#sinceShock[index] = (this.#sinceShock[index] ?? 0) + seconds;
 
       if ((this.#sinceShock[index] ?? 0) >= shock) {
         this.#sinceShock[index] = (this.#sinceShock[index] ?? 0) - shock;
 
         for (const zombie of horde.zombies.filter(found => covers(found.pos))) {
-          horde.hit(zombie, zombieDamage * walkerHealth * shock, null, 0, true);
+          if (burn) {
+            horde.ignite(zombie, { seconds: burn.seconds, perSecond: burn.perSecond * walkerHealth });
+          }
+
+          if (chill) {
+            horde.chill(zombie, chill);
+          }
+
+          horde.hit(zombie, damage * walkerHealth * shock, null, 0, { steady: true });
         }
       }
 
-      if (covers(player.pos)) {
-        player.hurt(SETTINGS.traps.playerDamage * seconds);
+      if (playerDamage > 0 && covers(player.pos)) {
+        player.hurt(playerDamage * seconds, kind === "fire");
       }
     }
   }

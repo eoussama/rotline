@@ -56,7 +56,7 @@ export class Player extends Character {
   #reel = 0;
   /** A shove under way, such as from a charge, fading fast */
   readonly #push: TPush = { x: 0, y: 0 };
-  #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", level: 0, evolved: false, melee: "knife" };
+  #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", level: 0, evolved: false, melee: "knife", sawing: false };
   /** Multiplies walking speed, such as with a perk */
   #speedFactor = 1;
   /** Multiplies the most health and the walking speed for the survivor played, which perks build on */
@@ -64,6 +64,10 @@ export class Player extends Character {
   #pace = 1;
   /** Multiplies walking speed for now, such as while firing a heavy gun */
   burden = 1;
+  /** Whether burning ground never hurts them, as for one survivor */
+  #fireproof = false;
+  /** Multiplies walking speed for a while, such as from the survivor's ability */
+  haste = 1;
   /** Whether something is held overhead, which slows the player and raises their arms */
   #carrying = false;
   /** Whether the next killing blow is spared, once, such as with a perk */
@@ -151,9 +155,11 @@ export class Player extends Character {
    * @param survivor The survivor's health and speed
    * @param survivor.health Multiplies the base health
    * @param survivor.speed Multiplies the base walking speed
+   * @param survivor.fireproof Whether fire doesn't hurt them
    * @param body Their body sheet, which the weapon layers sit over
    */
-  become(survivor: { readonly health: number; readonly speed: number }, body: SheetFrames): void {
+  become(survivor: { readonly health: number; readonly speed: number; readonly fireproof?: boolean }, body: SheetFrames): void {
+    this.#fireproof = survivor.fireproof === true;
     this.#hardiness = survivor.health;
     this.#pace = survivor.speed;
     this.#speedFactor = survivor.speed;
@@ -243,6 +249,7 @@ export class Player extends Character {
     this.pos.setTo(position.x, position.y);
     this.#health = createHealth(SETTINGS.player.health);
     this.#speedFactor = 1;
+    this.haste = 1;
     this.#carrying = false;
     this.#flash = 0;
     this.#swing = 0;
@@ -280,7 +287,7 @@ export class Player extends Character {
     // A dash carries the player its own way, faster than walking, whatever the stick says.
     const dashing = this.#dash.left > 0;
     const going = dashing ? scale(this.#dash.direction, SETTINGS.dash.speed) : move;
-    const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * this.burden * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
+    const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * this.haste * this.burden * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
     const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
     const resolved = slideCircle(grid, this.pos, next, SETTINGS.player.radius, blockers);
 
@@ -297,6 +304,7 @@ export class Player extends Character {
     this.#flash = Math.max(0, this.#flash - seconds);
     this.#guard = Math.max(0, this.#guard - seconds);
     this.#swing = Math.max(0, this.#swing - seconds);
+    this.#skin.settle(seconds);
     this.#showGear();
     // Half there while nothing can touch them, so the dodge reads.
     this.graphics.opacity = this.#flash > 0 ? 0.4 : this.untouchable ? 0.55 : 1;
@@ -317,7 +325,16 @@ export class Player extends Character {
   }
 
   /**
-   * Whether the player is out of harm's way: early in a dash, or just after a second wind.
+   * Keeps anything from touching the player for a while, such as from their ability.
+   *
+   * @param seconds How long
+   */
+  shield(seconds: number): void {
+    this.#guard = Math.max(this.#guard, seconds);
+  }
+
+  /**
+   * Whether the player is out of harm's way: early in a dash, just after a second wind, or shielded.
    *
    * @returns Whether nothing can hurt them
    */
@@ -344,6 +361,21 @@ export class Player extends Character {
   }
 
   /**
+   * Kicks the gun back in their hands as it fires, and a heavy one shoves them back a step with it.
+   *
+   * @param angle The way it fired, in radians
+   * @param back How far back the gun jumps, in world units
+   * @param shove How hard it shoves them, in world units per second
+   */
+  recoil(angle: number, back: number, shove: number): void {
+    this.#skin.kick(angle, back);
+
+    if (shove > 0) {
+      addPush(this.#push, { x: -Math.cos(angle), y: -Math.sin(angle) }, shove, Math.max(shove, Math.hypot(this.#push.x, this.#push.y)));
+    }
+  }
+
+  /**
    * Throws the player back, such as when a charge lands, unless a dash has them out of harm's way.
    *
    * @param direction The way they're thrown, a unit vector
@@ -359,11 +391,12 @@ export class Player extends Character {
    * Hurts the player, unless the `?invincible` testing switch is on.
    *
    * @param amount The damage
+   * @param fire Whether it's fire that hurts them, which some shrug off
    */
-  hurt(amount: number): void {
+  hurt(amount: number, fire = false): void {
     // Under the testing switch, or early in a dash, nothing touches the player: no wound, flinch,
     // flash or shake.
-    if (DEBUG.invincible || this.untouchable) {
+    if (DEBUG.invincible || this.untouchable || (fire && this.#fireproof)) {
       return;
     }
 

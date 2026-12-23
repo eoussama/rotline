@@ -10,7 +10,8 @@ import { modsFor } from "../src/content/mods";
 import { TIER_POWER, tierPower } from "../src/content/tiers";
 import { GUNS, upgradePrice, UPGRADES } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
-import { activeGun, canEvolve, collectAmmo, createLoadout, evolveActiveGun, gunName, gunStats, hitDamage, isMaxed, levelOf, modActiveGun, modsEarned, newGun, otherGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, refundRound, rollBench, rollUpgrades, spendExplosive, statGain, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
+import { FULL_STOCK } from "../src/core/armory";
+import { activeGun, canEvolve, canReroll, collectAmmo, createLoadout, evolveActiveGun, gunName, gunStats, hitDamage, isMaxed, levelOf, modActiveGun, modsEarned, newGun, otherGun, owns, previewUpgrade, ranksOf, refillAll, refillGun, refundRound, rollBench, spendExplosive, statGain, stockExplosive, swapGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { seededRandom } from "../src/core/random";
 
 
@@ -146,12 +147,12 @@ describe("upgrades", () => {
 
   it("rolls three distinct upgrades from the gun's pool, repeatably", () => {
     const gun = activeGun(createLoadout());
-    const rolled = rollUpgrades(gun, seededRandom(9));
+    const rolled = rollBench(gun, seededRandom(9));
 
     expect(rolled).toHaveLength(3);
-    expect(new Set(rolled).size).toBe(3);
-    expect(rolled.every(upgrade => GUNS.pistol.upgrades.includes(upgrade))).toBe(true);
-    expect(rollUpgrades(gun, seededRandom(9))).toEqual(rolled);
+    expect(new Set(rolled.map(pick => pick.kind === "upgrade" ? pick.id : null)).size).toBe(3);
+    expect(rolled.every(pick => pick.kind === "upgrade" && GUNS.pistol.upgrades.includes(pick.id))).toBe(true);
+    expect(rollBench(gun, seededRandom(9))).toEqual(rolled);
   });
 
   it("stops offering an upgrade once it reaches its top rank", () => {
@@ -161,22 +162,32 @@ describe("upgrades", () => {
     expect(isMaxed("damage", 1000)).toBe(false);
 
     for (let seed = 0; seed < 40; seed++) {
-      expect(rollUpgrades(pierced, seededRandom(seed))).not.toContain("pierce");
+      expect(rollBench(pierced, seededRandom(seed))).not.toContainEqual({ kind: "upgrade", id: "pierce" });
     }
   });
 
-  it("always has three upgrades to offer, however high the gun levels", () => {
+  it("always has three choices to offer, however high the gun levels", () => {
     let loadout = createLoadout();
     const random = seededRandom(3);
 
-    for (let level = 0; level < 60; level++) {
-      const rolled = rollUpgrades(activeGun(loadout), random);
+    for (let step = 0; step < 60; step++) {
+      const rolled = rollBench(activeGun(loadout), random);
+      const [first] = rolled;
 
-      expect(rolled).toHaveLength(3);
-      loadout = upgradeActiveGun(loadout, rolled[0]!);
+      // The last of a gun's mods come fewer than three to a roll.
+      expect(rolled.length).toBeGreaterThanOrEqual(first?.kind === "mod" ? 1 : 3);
+      loadout = first?.kind === "mod" ? modActiveGun(loadout, first.id) : first?.kind === "upgrade" ? upgradeActiveGun(loadout, first.id) : loadout;
     }
 
     expect(levelOf(activeGun(loadout))).toBe(60);
+  });
+
+  it("rerolls only when the bench has something else to offer", () => {
+    const gun = activeGun(createLoadout());
+    const rolled = rollBench(gun, seededRandom(1));
+
+    expect(canReroll(gun, rolled, FULL_STOCK)).toBe(true);
+    expect(canReroll(gun, GUNS.pistol.upgrades.map(id => ({ kind: "upgrade", id })), FULL_STOCK)).toBe(false);
   });
 
   it("shows the stat an upgrade changes, before and after", () => {

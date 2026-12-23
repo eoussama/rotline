@@ -65,6 +65,9 @@ describe("ammo", () => {
   it("adds picked up rounds up to the most that can be carried", () => {
     expect(addAmmo(full, 12).reserve).toBe(36);
     expect(addAmmo(full, 100).reserve).toBe(60);
+    // A share of a magazine still comes as whole rounds, or a gun would never count down to empty.
+    expect(addAmmo({ ...full, reserve: 0 }, 7.5).reserve).toBe(8);
+    expect(fire({ ...full, magazine: 0.5 }).fired).toBe(false);
   });
 
   it("is low with less than a magazine carried", () => {

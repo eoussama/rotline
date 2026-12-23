@@ -57,7 +57,9 @@ describe("run stats", () => {
     expect(rows.get("Favorite gun")).toBe("Shotgun");
     expect(rows.get("Damage taken")).toBe("87");
     expect(rows.get("Grenades thrown")).toBe("3");
-    expect(new Map(statRows(createStats())).get("Favorite gun")).toBe("None");
+    // What never happened is left out.
+    expect(rows.has("Box spins")).toBe(false);
+    expect(statRows(createStats())).toEqual([["Accuracy", "0%"]]);
   });
 });
 
@@ -126,6 +128,7 @@ describe("saved progress", () => {
 
   it("leaves out whatever is unreadable or unknown", () => {
     expect(readProgress(null)).toEqual(NO_PROGRESS);
-    expect(readProgress({ milestones: ["round5", "nonsense", 3], records: [run(100), { score: "lots" }, { ...run(5), mode: "chaos" }] })).toEqual({ milestones: ["round5"], records: [run(100)] });
+    expect(readProgress({ milestones: ["round5", "nonsense", 3], records: [run(100), { score: "lots" }, { ...run(5), mode: "chaos" }] })).toMatchObject({ milestones: ["round5"], records: [run(100)] });
+    expect(readProgress({ bank: -5, bought: ["gun:sniper", "gun:bazooka", 4, "gun:sniper"], fresh: ["gun:ripper", "gun:sniper"], mastery: { sam: 90, lis: "lots", bob: 7 }, daily: 12 })).toEqual({ ...NO_PROGRESS, bought: ["gun:sniper"], fresh: ["gun:sniper"], mastery: { sam: 90 } });
   });
 });

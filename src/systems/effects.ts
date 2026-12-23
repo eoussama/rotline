@@ -2,13 +2,13 @@ import type { TNullable } from "@eoussama/core";
 import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
-import type { TAcidPool } from "../core/hazards";
+import type { TPool } from "../core/hazards";
 import type { TVec } from "../core/vec";
 
 import { Actor, Circle, Color, Rectangle, vec } from "excalibur";
 
 import { ZOMBIES } from "../content/zombies";
-import { agePools, inAcid } from "../core/hazards";
+import { agePools, poolAt } from "../core/hazards";
 import { shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -31,6 +31,7 @@ const POOL_FADE = 1.5;
 const COLORS = {
   warning: Color.fromHex("#e0443a"),
   acid: Color.fromHex("#8dff6a"),
+  fire: Color.fromHex("#ff7a2a"),
 } as const;
 
 /**
@@ -126,21 +127,22 @@ class Warning extends Actor {
 }
 
 /**
- * A pool of acid on the ground, bubbling.
+ * A pool of acid bubbling on the ground, or a patch of it on fire.
  */
 class Pool extends Actor {
   /**
    * Creates a pool.
    *
-   * @param material The bubbling acid shader all pools share, or `null` without WebGL
+   * @param kind What's in it
+   * @param material The shader every pool of its kind shares, or `null` without WebGL
    */
-  constructor(material: TNullable<Material>) {
+  constructor(kind: TPool["kind"], material: TNullable<Material>) {
     super({ z: GROUND_DEPTH });
     if (material) {
       useShader(this, material, ZONE_SIZE, ZONE_SIZE);
     }
     else {
-      this.graphics.use(new Circle({ radius: ZONE_SIZE / 2, color: COLORS.acid }));
+      this.graphics.use(new Circle({ radius: ZONE_SIZE / 2, color: COLORS[kind] }));
     }
   }
 
@@ -149,7 +151,7 @@ class Pool extends Actor {
    *
    * @param pool The pool
    */
-  show(pool: TAcidPool): void {
+  show(pool: TPool): void {
     const size = (pool.radius * 2) / ZONE_SIZE;
 
     this.pos.setTo(pool.position.x, pool.position.y);
@@ -186,12 +188,12 @@ function showAll<V, T>(views: ActorPool<V>, items: readonly T[], show: (view: V,
 
 /**
  * What happens on the ground besides the fighting: warnings before big zombies' moves, and the
- * acid pools bloaters leave, which burn the player.
+ * pools of acid and fire zombies leave behind, which burn the player.
  */
 export class Effects {
   readonly #warnings: ActorPool<Warning>;
-  readonly #poolViews: ActorPool<Pool>;
-  #pools: TAcidPool[] = [];
+  readonly #poolViews: Readonly<Record<TPool["kind"], ActorPool<Pool>>>;
+  #pools: TPool[] = [];
 
   /**
    * Creates the effects.
@@ -199,19 +201,26 @@ export class Effects {
    * @param scene The scene they're drawn in
    */
   constructor(scene: Scene) {
-    const acid = shaderMaterial(scene, "acid");
+    const views = (kind: TPool["kind"]): ActorPool<Pool> => {
+      const material = shaderMaterial(scene, kind);
+
+      return new ActorPool<Pool>(scene, () => new Pool(kind, material));
+    };
 
     this.#warnings = new ActorPool<Warning>(scene, () => new Warning(scene)).stock(WARNINGS_STOCKED);
-    this.#poolViews = new ActorPool<Pool>(scene, () => new Pool(acid));
+    this.#poolViews = { acid: views("acid"), fire: views("fire") };
   }
 
   /**
-   * Spills a pool of acid.
+   * Leaves a pool on the ground.
    *
    * @param position Where
+   * @param kind What's in it
    */
-  spill(position: TVec): void {
-    this.#pools.push({ position, radius: SETTINGS.bloater.acidRadius, life: SETTINGS.bloater.acidLife });
+  spill(position: TVec, kind: TPool["kind"] = "acid"): void {
+    const { radius, life } = SETTINGS.pools[kind];
+
+    this.#pools.push({ kind, position: { x: position.x, y: position.y }, radius, life });
   }
 
   /**
@@ -219,12 +228,13 @@ export class Effects {
    */
   reset(): void {
     this.#warnings.reset();
-    this.#poolViews.reset();
+    this.#poolViews.acid.reset();
+    this.#poolViews.fire.reset();
     this.#pools = [];
   }
 
   /**
-   * Ages pools, shows the warnings of zombies warming up, and burns a player in acid.
+   * Ages pools, shows the warnings of zombies warming up, and hurts a player standing in one.
    *
    * @param zombies The living zombies
    * @param player The player
@@ -233,10 +243,16 @@ export class Effects {
   update(zombies: readonly Zombie[], player: Player, seconds: number): void {
     showAll(this.#warnings, zombies.filter(zombie => zombie.powers.phase === "windup"), (view, zombie) => view.showFor(zombie));
     this.#pools = agePools(this.#pools, seconds);
-    showAll(this.#poolViews, this.#pools, (view, pool) => view.show(pool));
 
-    if (inAcid(this.#pools, player.pos)) {
-      player.hurt(SETTINGS.bloater.acidDamage * seconds);
+    for (const kind of ["acid", "fire"] as const) {
+      const pools = this.#pools.filter(pool => pool.kind === kind);
+
+      showAll(this.#poolViews[kind], pools, (view, pool) => view.show(pool));
+
+      // Acid eats at them in the middle of a fire too.
+      if (poolAt(pools, player.pos)) {
+        player.hurt(SETTINGS.pools[kind].damage * seconds, kind === "fire");
+      }
     }
   }
 }

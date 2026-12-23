@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TSoundId } from "../content/sounds";
+import type { TWeatherSpec } from "../content/weather";
 import type { TMood, TMusicLevels } from "../core/mix";
 import type { TRandom } from "../core/random";
 
@@ -11,6 +12,7 @@ import { crossfade, gustLevel, impulseResponse, loudness, SILENT, sweep, voiceSt
 import { pickOne } from "../core/random";
 import { SETTINGS } from "../settings";
 import { Synth } from "./synth";
+import { WeatherBed } from "./weather-bed";
 
 
 
@@ -88,6 +90,7 @@ interface TGraph {
   readonly synth: Synth;
   /** The wind's loudness, swelling and dropping in gusts */
   readonly bed: GainNode;
+  readonly weather: WeatherBed;
   /** Each sound's own loudness, feeding the effects, and the street's echo for those that echo */
   readonly sounds: ReadonlyMap<TSoundId, GainNode>;
   readonly tracks: Readonly<Record<TMood, TTrack>>;
@@ -128,6 +131,8 @@ export class Mixer {
   readonly #buffers = new Map<string, AudioBuffer>();
   readonly #voices = new Map<TSoundId, TVoices>();
   #graph: TNullable<TGraph> = null;
+  /** The weather whose sounds play under it all */
+  #weather: TNullable<TWeatherSpec> = null;
   #levels: TMusicLevels = SILENT;
   /** Seconds since sound started, which the wind's gusts follow */
   #clock = 0;
@@ -185,6 +190,18 @@ export class Mixer {
    */
   get synth(): TNullable<Synth> {
     return this.#effectsVolume > 0 ? (this.#graph?.synth ?? null) : null;
+  }
+
+  /**
+   * Brings in a weather's sounds, on the ambiance volume.
+   *
+   * @param weather The weather
+   */
+  setWeather(weather: TWeatherSpec): void {
+    if (weather !== this.#weather) {
+      this.#weather = weather;
+      this.#graph?.weather.play(weather.sounds);
+    }
   }
 
   /**
@@ -419,12 +436,18 @@ export class Mixer {
       duck,
       clear,
       drive,
-      synth: new Synth(context, effects, clear, this.#random),
+      synth: new Synth(context, effects, clear, echo, this.#random),
       bed: gain(music, 0),
+      weather: new WeatherBed(context, music, this.#random),
       sounds: new Map((Object.keys(SOUNDS) as TSoundId[]).map(id => [id, sound(id)])),
       tracks: { calm: track("calm"), tense: track("tense") },
     };
     this.setVolumes(this.#musicVolume, this.#effectsVolume);
+
+    if (isDefined(this.#weather)) {
+      this.#graph.weather.play(this.#weather.sounds);
+    }
+
     void context.resume();
     // Fall silent while the game can't be seen, such as in another tab.
     document.addEventListener("visibilitychange", () => void (document.hidden ? context.suspend() : context.resume()));

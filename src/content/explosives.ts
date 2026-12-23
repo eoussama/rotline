@@ -31,6 +31,11 @@ export const EXPLOSIVES: Readonly<Record<TExplosive, TExplosiveSpec>> = {
 };
 
 /**
+ * Every explosive, in the order they're shown.
+ */
+export const EXPLOSIVE_KINDS: readonly TExplosive[] = ["grenade", "mine"];
+
+/**
  * How a grenade flies and lies: seconds on its fuse once it lands, how fast it crosses the ground,
  * how high it arcs, and the nearest and farthest it lands.
  */

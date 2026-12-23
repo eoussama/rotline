@@ -68,6 +68,12 @@ export interface TExplosivesListeners {
 const MAX_STEP = 6;
 
 /**
+ * How high an arc must go to clear every wall and car on its way: a mortar's shell does, and one
+ * called down from the sky, while nothing thrown or fired from the hip comes near it.
+ */
+const CLEARS_WALLS = 100;
+
+/**
  * Seconds a charge waits when another blast sets it off, so a chain ripples rather than all at once.
  */
 const CHAIN_DELAY = 0.12;
@@ -79,7 +85,7 @@ const BLINK_RATE = 2.5;
 
 /**
  * Launcher shells, grenades and sensor bombs: lobbed in an arc to where they're aimed and stopped
- * by walls on the way, then bursting at once, after their fuse, or when a zombie steps near.
+ * by walls on the way unless they fly high over them, then bursting at once, after their fuse, or when a zombie steps near.
  */
 export class Explosives {
   readonly #scene: Scene;
@@ -233,7 +239,7 @@ export class Explosives {
   }
 
   /**
-   * Flies a lobbed charge on along its arc, stopped where a wall is in the way.
+   * Flies a lobbed charge on along its arc, stopped where a wall is in the way of one that flies low.
    *
    * @param charge The charge
    * @param seconds The frame time
@@ -246,7 +252,7 @@ export class Explosives {
     const after = this.#ground(charge);
     const span = distance(before, after);
 
-    if (span > 0) {
+    if (span > 0 && charge.peak < CLEARS_WALLS) {
       const way = { x: (after.x - before.x) / span, y: (after.y - before.y) / span };
       const path = traceShot(null, before, way, span, MAX_STEP, () => null, position => this.#level.solidToShots(position));
 

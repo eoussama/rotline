@@ -6,14 +6,17 @@ import type { THealth } from "../core/health";
 import type { TStatChange } from "../core/loadout";
 import type { TBlockReason, TOffer } from "../core/stations";
 import type { TAction, TDevice } from "../input/player-input";
+import type { TAbilityView } from "../systems/ability";
+import type { TGoalView } from "../systems/goals";
 
 
 import { isDefined } from "@eoussama/core";
 import { explosiveIcon } from "../art/explosives";
+import { EXPLOSIVE_KINDS } from "../content/explosives";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
 import { IconUrls } from "../resources";
-import { button, element, playButton, replay, setText } from "./dom";
+import { button, chip, element, icon, playButton, replay, setText } from "./dom";
 
 
 import "./theme.css";
@@ -22,13 +25,29 @@ import "./hud.css";
 
 
 /**
+ * A control in the hint: what it says, and the explosive it's for, if any, without which it's left out.
+ */
+type TControl = string | { readonly text: string; readonly explosive: TExplosive };
+
+/**
  * The controls shown at the bottom of the screen for each device.
  */
-const HINTS: Readonly<Record<TDevice, string>> = {
-  keyboard: "WASD moves · Mouse aims · Click shoots · Right click or V swings · G throws a grenade · F plants a bomb · Q or wheel swaps · R reloads · E uses · Esc pauses",
-  gamepad: "Left stick moves · Right stick aims · RT shoots · RB swings · LB throws a grenade · LT plants a bomb · Y swaps · X reloads · A uses · Start pauses",
-  touch: "Left thumb moves · Right thumb aims and shoots · Tap or hold a prompt to use it",
+const HINTS: Readonly<Record<TDevice, readonly TControl[]>> = {
+  keyboard: ["WASD moves", "Mouse aims", "Click shoots", "Right click or V swings", "C uses your ability", { text: "G throws a grenade", explosive: "grenade" }, { text: "F plants a bomb", explosive: "mine" }, "Q or wheel swaps", "R reloads", "E uses", "Esc pauses"],
+  gamepad: ["Left stick moves", "Right stick aims", "RT shoots", "RB swings", "Right stick press uses your ability", { text: "LB throws a grenade", explosive: "grenade" }, { text: "LT plants a bomb", explosive: "mine" }, "Y swaps", "X reloads", "A uses", "Start pauses"],
+  touch: ["Left thumb moves", "Right thumb aims and shoots", "Tap or hold a prompt to use it", "Kills charge your ability"],
 };
+
+/**
+ * Words the controls hint, leaving out explosives still locked.
+ *
+ * @param device The device used last
+ * @param pouch The most of each explosive carried, none while it's locked
+ * @returns The hint
+ */
+function hintFor(device: TDevice, pouch: THudWeapons["pouch"]): string {
+  return HINTS[device].flatMap(control => (typeof control === "string" ? [control] : pouch[control.explosive] > 0 ? [control.text] : [])).join(" · ");
+}
 
 /**
  * The button that uses a station, as shown in the prompt for each device.
@@ -98,21 +117,6 @@ const SPENT_RISE = 24;
 const PROMPT_REACTIONS = ["hud__prompt--success", "hud__prompt--fail"] as const;
 
 /**
- * Creates a span of text for the prompt.
- *
- * @param className Its class name
- * @param text Its text
- * @returns The span
- */
-function chip(className: string, text: string): HTMLSpanElement {
-  const span = element("span", className);
-
-  span.textContent = text;
-
-  return span;
-}
-
-/**
  * Why a station can't be used, as the prompt says it.
  */
 const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
@@ -124,6 +128,7 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
   busy: () => "Running",
   cooling: () => "Cooling down",
   noRoom: () => "No room here",
+  empty: () => "You carry all it has",
 };
 
 /**
@@ -271,25 +276,24 @@ export interface THudWeapons {
   readonly melee: TMeleeId;
   /** How many grenades and sensor bombs are carried */
   readonly explosives: Readonly<Record<TExplosive, number>>;
+  /** The most of each carried at once: none while it's locked, when nothing about it shows */
+  readonly pouch: Readonly<Record<TExplosive, number>>;
+  /** How much fuel a melee weapon with a motor has left, from 0 to 1, or `null` for one without */
+  readonly fuel: TNullable<number>;
 }
-
-/**
- * The explosives shown in the slots, in order.
- */
-const EXPLOSIVE_SLOTS: readonly TExplosive[] = ["grenade", "mine"];
 
 /**
  * The slots over the weapon panel, each with the key that uses it.
  */
-type TSlot = TExplosive | "other" | "melee";
+type TSlot = TExplosive | "other" | "melee" | "ability";
 
 /**
  * The key that uses each slot, as shown for each device; touch has its own buttons.
  */
 const SLOT_KEYS: Readonly<Record<TDevice, Readonly<Record<TSlot, string>>>> = {
-  keyboard: { grenade: "G", mine: "F", other: "Q", melee: "V" },
-  gamepad: { grenade: "LB", mine: "LT", other: "Y", melee: "RB" },
-  touch: { grenade: "", mine: "", other: "", melee: "" },
+  keyboard: { grenade: "G", mine: "F", other: "Q", melee: "V", ability: "C" },
+  gamepad: { grenade: "LB", mine: "LT", other: "Y", melee: "RB", ability: "RS" },
+  touch: { grenade: "", mine: "", other: "", melee: "", ability: "" },
 };
 
 /**
@@ -310,8 +314,8 @@ export interface TPicker {
   readonly gun: string;
   /** The gun, for its picture */
   readonly gunId: TGunId;
-  /** What cancelling gives back, or `null` when the pick can't be cancelled, being free */
-  readonly refund: TNullable<number>;
+  /** Whether the pick is free, so it can't be cancelled */
+  readonly free: boolean;
   /** The level the gun reaches with the pick */
   readonly level: number;
   /**
@@ -319,6 +323,8 @@ export interface TPicker {
    * if it is
    */
   readonly tier: { readonly name: string; readonly color: string; readonly up: boolean; readonly brings: TNullable<string> };
+  /** What rolling the cards again costs, and whether that's more than the player has; `null` with nothing else to roll */
+  readonly reroll: TNullable<{ readonly price: number; readonly short: boolean }>;
   readonly choices: readonly TPickerChoice[];
   /** The choice a gamepad or the arrow keys would pick */
   readonly highlighted: number;
@@ -395,6 +401,16 @@ const PICK_HINTS: Readonly<Record<TDevice, string>> = {
  * What cancelling is pressed with, on each device.
  */
 const CANCEL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: "Esc", gamepad: "B", touch: "" };
+
+/**
+ * The key each device rolls the cards again with, or none by touch, where the button says it all.
+ */
+const REROLL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: "R", gamepad: "X", touch: "" };
+
+/**
+ * The fuel a motor is low at, as a share of its tank.
+ */
+const LOW_FUEL = 0.25;
 
 /**
  * The class that names the perks where there's only room for dots, such as a phone, once tapped, and how
@@ -530,6 +546,9 @@ export interface THudState {
     readonly reload: TNullable<number>;
   };
   readonly weapons: THudWeapons;
+  readonly ability: TAbilityView;
+  /** What the round asks for, or `null` when it asks nothing */
+  readonly contract: TNullable<TGoalView>;
   /** What the station in reach offers, or `null` */
   readonly prompt: TNullable<TOffer>;
   readonly banner: TNullable<TBanner>;
@@ -580,18 +599,22 @@ function showChips(row: HTMLElement, chips: readonly { readonly text: string; re
 }
 
 /**
- * Creates a weapon icon.
+ * Shows a button of the picker with its key and what it costs, touching the page only when they change.
  *
- * @param className The class name
- * @returns The icon
+ * @param target The button
+ * @param name What it says
+ * @param key The key that presses it, or an empty text for none
+ * @param cost The points it takes, and whether the player is short of them, or `null` when it takes none
  */
-function icon(className: string): HTMLImageElement {
-  const created = element("img", className);
+function showPickerButton(target: HTMLButtonElement, name: string, key: string, cost: TPicker["reroll"] = null): void {
+  const shown = `${key}|${cost?.price}|${cost?.short}`;
 
-  created.alt = "";
-  created.draggable = false;
+  if (target.dataset.key === shown) {
+    return;
+  }
 
-  return created;
+  target.dataset.key = shown;
+  target.replaceChildren(...(key === "" ? [] : [chip("hud__key", key)]), chip("picker__button-label", name), ...(cost ? [chip(cost.short ? "hud__cost hud__cost--short" : "hud__cost", points(cost.price))] : []));
 }
 
 /**
@@ -621,6 +644,17 @@ export class Hud {
   readonly #round: HTMLElement;
   readonly #twist: HTMLElement;
   readonly #portrait: HTMLImageElement;
+  /** The survivor, ringed by how charged their ability is, which also uses it */
+  readonly #survivor: HTMLButtonElement;
+  readonly #abilityKey: HTMLElement;
+  /** The touch button that uses the ability, which only shows once it can */
+  readonly #ability: HTMLButtonElement;
+  /** The ability's charge last shown, so its ring is only repainted as it changes */
+  #shownCharge = "";
+  /** What the round asks for, and how far along it is */
+  readonly #contract: HTMLElement;
+  readonly #contractText: HTMLElement;
+  readonly #contractCount: HTMLElement;
   readonly #kills: HTMLElement;
   readonly #alive: HTMLElement;
   readonly #cooldowns: HTMLElement;
@@ -657,7 +691,7 @@ export class Hud {
   /** Each explosive's slot, the count on it and its key */
   readonly #explosives: Readonly<Record<TExplosive, ReturnType<typeof explosiveSlot>>>;
   /** The touch buttons for what's carried, which stand in for the slots: each shows what it uses, and goes when there's none */
-  readonly #carried: Readonly<Record<TSlot, ReturnType<typeof carriedButton>>>;
+  readonly #carried: Readonly<Record<Exclude<TSlot, "ability">, ReturnType<typeof carriedButton>>>;
   /** How many of each explosive the slots showed, to pop one as it fills */
   #shownExplosives: TNullable<Readonly<Record<TExplosive, number>>> = null;
   /** Each round in the magazine, or a bar for a big one */
@@ -705,11 +739,11 @@ export class Hud {
   readonly #pickerChoices: HTMLElement;
   readonly #pickerHint: HTMLElement;
   readonly #pickerCancel: HTMLButtonElement;
+  readonly #pickerReroll: HTMLButtonElement;
   /** Whether the picker is playing out its close, and the timer that ends it */
   #pickerClosing = false;
   #pickerTimer = 0;
   /** What the cancel button shows now, so it's rebuilt only when that changes */
-  #pickerCancelKey = "";
   readonly #picking: TPickerListeners;
   #device: TNullable<TDevice> = null;
   /** What the prompt shows now, so it's rebuilt only when that changes */
@@ -717,6 +751,8 @@ export class Hud {
   /** What the prompt shown costs, which floats up off it when it's bought */
   #promptPrice = 0;
   #pickerKey = "";
+  /** The fuel shown last, as text, empty for none */
+  #shownFuel = "";
 
   /**
    * Builds the HUD inside a container.
@@ -734,6 +770,14 @@ export class Hud {
     const portrait = element("img", "hud__portrait frame");
 
     this.#portrait = portrait;
+    this.#abilityKey = element("span", "hud__slot-key hud__ability-key");
+    this.#survivor = playButton("hud__survivor", "Use your ability", () => onAction("ability"));
+    this.#survivor.tabIndex = -1;
+    this.#survivor.append(portrait, element("span", "hud__charge"), this.#abilityKey);
+    this.#ability = playButton("hud__touch hud__touch--ability", "Use your ability", () => onAction("ability"));
+    this.#ability.append(element("span", "hud__charge"));
+    this.#ability.hidden = true;
+
     const health = element("div", "hud__health frame");
 
     portrait.alt = "";
@@ -753,8 +797,14 @@ export class Hud {
     // Under the health, the cooldowns; then the round, with its modifier beside it.
     const standing = element("div", "hud__standing");
 
-    standing.append(this.#round, this.#twist);
-    left.append(portrait, health, this.#cooldowns, standing, this.#perks);
+    // What the round asks for, a line of its own under it, or at the end of its line upright.
+    this.#contract = element("div", "hud__contract");
+    this.#contractText = element("span", "hud__contract-text");
+    this.#contractCount = element("span", "hud__contract-count");
+    this.#contract.append(this.#contractText, this.#contractCount);
+    this.#contract.hidden = true;
+    standing.append(this.#round, this.#twist, this.#contract);
+    left.append(this.#survivor, health, this.#cooldowns, standing, this.#perks);
 
     const center = element("div", "hud__center");
 
@@ -800,7 +850,7 @@ export class Hud {
       grenade: explosiveSlot("grenade"),
       mine: explosiveSlot("mine"),
     };
-    slots.append(...EXPLOSIVE_SLOTS.map(kind => this.#explosives[kind].slot), this.#other.slot, this.#melee.slot);
+    slots.append(...EXPLOSIVE_KINDS.map(kind => this.#explosives[kind].slot), this.#other.slot, this.#melee.slot);
     this.#gunName = element("span", "hud__gun-name");
     this.#gunLevel = element("span", "hud__gun-level");
     name.append(this.#gunName, this.#gunLevel);
@@ -821,7 +871,7 @@ export class Hud {
       melee: carriedButton("melee", "Swing melee weapon", () => onAction("melee")),
     };
 
-    for (const kind of EXPLOSIVE_SLOTS) {
+    for (const kind of EXPLOSIVE_KINDS) {
       this.#carried[kind].picture.src = explosiveIcon(kind);
     }
 
@@ -878,10 +928,11 @@ export class Hud {
     this.#pickerExtras = element("div", "picker__extras");
     this.#pickerChoices = element("div", "picker__choices");
     this.#pickerHint = element("span", "picker__hint");
-    this.#pickerCancel = button("picker__cancel plate--steel", "Cancel", () => onAction("back"));
+    this.#pickerCancel = button("picker__button plate--steel", "Cancel", () => onAction("back"));
     heading.append(this.#pickerTitle);
     head.append(this.#pickerGun, heading, this.#pickerLevel);
-    foot.append(this.#pickerHint, this.#pickerCancel);
+    this.#pickerReroll = button("picker__button plate--steel", "Roll again", () => onAction("reload"));
+    foot.append(this.#pickerHint, this.#pickerReroll, this.#pickerCancel);
     this.#pickerPanel.append(head, this.#pickerRibbon, this.#pickerExtras, this.#pickerChoices, foot);
     this.#picker.append(this.#pickerPanel);
 
@@ -896,6 +947,7 @@ export class Hud {
       playButton("hud__touch hud__touch--reload", "Reload", () => onAction("reload")),
       playButton("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
       ...Object.values(this.#carried).map(({ root }) => root),
+      this.#ability,
       prompts,
       this.#banner,
       this.#call,
@@ -939,6 +991,15 @@ export class Hud {
   }
 
   /**
+   * Whether the melee weapon's button is held down, which keeps a motor cutting.
+   *
+   * @returns Whether it is
+   */
+  get meleeHeld(): boolean {
+    return "held" in this.#carried.melee.root.dataset;
+  }
+
+  /**
    * Shows this frame's numbers.
    *
    * @param state The numbers
@@ -959,6 +1020,8 @@ export class Hud {
     this.#burn(state.comboLeft, state.heat);
 
     this.#showWeapons(state.weapons);
+    this.#showAbility(state.ability);
+    this.#showContract(state.contract);
 
     const { magazine, capacity, reserve, reload } = state.ammo;
 
@@ -1012,9 +1075,10 @@ export class Hud {
 
     this.#hint.classList.toggle("hud__hint--shown", state.hint);
 
+    setText(this.#hint, hintFor(state.device, state.weapons.pouch));
+
     if (state.device !== this.#device) {
       this.#device = state.device;
-      this.#hint.textContent = HINTS[state.device];
       this.root.dataset.device = state.device;
       this.#showSlotKeys(state.device);
     }
@@ -1049,17 +1113,13 @@ export class Hud {
     }
 
     const device = this.#device ?? "keyboard";
-    const cancelKey = CANCEL_KEYS[device];
-    const cancelShown = `${cancelKey}|${picker.refund ?? ""}`;
 
     setText(this.#pickerHint, PICK_HINTS[device]);
-    this.#pickerCancel.hidden = !isDefined(picker.refund);
-
-    // Cancel, with its key, gives back what the bench took.
-    if (isDefined(picker.refund) && cancelShown !== this.#pickerCancelKey) {
-      this.#pickerCancelKey = cancelShown;
-      this.#pickerCancel.replaceChildren(...(cancelKey === "" ? [] : [chip("hud__key", cancelKey)]), chip("picker__cancel-label", "Cancel"), chip("hud__cost", points(picker.refund)));
-    }
+    // Cancel takes nothing, so it names no price; rolling again does, in red when the player is short.
+    this.#pickerCancel.hidden = picker.free;
+    showPickerButton(this.#pickerCancel, "Cancel", CANCEL_KEYS[device]);
+    this.#pickerReroll.hidden = !isDefined(picker.reroll);
+    showPickerButton(this.#pickerReroll, "Reroll", REROLL_KEYS[device], picker.reroll);
     [...this.#pickerChoices.children].forEach((card, index) => card.classList.toggle("picker__choice--highlighted", index === picker.highlighted));
   }
 
@@ -1131,16 +1191,18 @@ export class Hud {
     setIcon(this.#melee.picture, weapons.melee);
     setIcon(this.#carried.other.picture, weapons.other);
     setIcon(this.#carried.melee.picture, weapons.melee);
+    this.#showFuel(weapons.fuel);
     this.#other.slot.hidden = !isDefined(weapons.other);
     this.#carried.other.root.hidden = !isDefined(weapons.other);
 
-    for (const kind of EXPLOSIVE_SLOTS) {
+    for (const kind of EXPLOSIVE_KINDS) {
       const { slot, count } = this.#explosives[kind];
       const { root, count: left } = this.#carried[kind];
       const carried = weapons.explosives[kind];
 
       setText(count, String(carried));
       setText(left, String(carried));
+      slot.hidden = weapons.pouch[kind] === 0;
       slot.classList.toggle("hud__explosive--empty", carried === 0);
       root.hidden = carried === 0;
 
@@ -1217,12 +1279,94 @@ export class Hud {
   #showSlotKeys(device: TDevice): void {
     const keys = SLOT_KEYS[device];
 
-    for (const kind of EXPLOSIVE_SLOTS) {
+    for (const kind of EXPLOSIVE_KINDS) {
       setText(this.#explosives[kind].key, keys[kind]);
     }
 
     setText(this.#other.key, keys.other);
     setText(this.#melee.key, keys.melee);
+    setText(this.#abilityKey, keys.ability);
+  }
+
+  /**
+   * Shows how much fuel a motor has left, along the bottom of its slot and its button.
+   *
+   * @param fuel The fuel, from 0 to 1, or `null` for a weapon without a motor
+   */
+  #showFuel(fuel: TNullable<number>): void {
+    const shown = fuel?.toFixed(2) ?? "";
+
+    if (shown === this.#shownFuel) {
+      return;
+    }
+
+    this.#shownFuel = shown;
+
+    for (const box of [this.#melee.slot, this.#carried.melee.root]) {
+      box.classList.toggle("hud__fueled", isDefined(fuel));
+      box.classList.toggle("hud__fueled--low", isDefined(fuel) && fuel < LOW_FUEL);
+
+      if (isDefined(fuel)) {
+        box.style.setProperty("--fuel", shown);
+      }
+    }
+  }
+
+  /**
+   * Shows how charged the survivor's ability is, as a ring around them, which glows once it can be
+   * used and drains while it lasts. The touch button only shows when it can be used.
+   *
+   * @param ability The ability
+   */
+  #showAbility(ability: TAbilityView): void {
+    const running = ability.left > 0;
+    const ready = !running && ability.charge >= 1;
+    const share = (running ? ability.left : Math.min(1, ability.charge)).toFixed(2);
+    const shown = `${ability.name}|${share}|${ready}|${running}`;
+
+    if (shown === this.#shownCharge) {
+      return;
+    }
+
+    this.#shownCharge = shown;
+
+    for (const box of [this.#survivor, this.#ability]) {
+      box.style.setProperty("--charge", share);
+      box.style.setProperty("--ability", ability.color);
+      box.classList.toggle("hud__ability--ready", ready);
+      box.classList.toggle("hud__ability--running", running);
+      box.title = ability.name;
+    }
+
+    this.#ability.hidden = !ready && !running;
+    // The prompts make room for the button while it's up.
+    this.root.toggleAttribute("data-able", ready || running);
+  }
+
+  /**
+   * Shows what the round asks for: how far along it is, then whether it was met.
+   *
+   * @param contract The goal, or `null` for none
+   */
+  #showContract(contract: TNullable<TGoalView>): void {
+    if (this.#contract.hidden !== !isDefined(contract)) {
+      this.#contract.hidden = !isDefined(contract);
+    }
+
+    if (!isDefined(contract)) {
+      return;
+    }
+
+    if (this.#contract.dataset.state !== contract.state) {
+      this.#contract.dataset.state = contract.state;
+    }
+
+    if ((contract.count ?? "") !== this.#contractCount.textContent && this.#contractText.textContent === contract.text) {
+      replay(this.#contractCount, "hud__contract-count--bump");
+    }
+
+    setText(this.#contractText, contract.text);
+    setText(this.#contractCount, contract.count ?? "");
   }
 
   /**

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Splinter shot: one shot splitting in two, on a mod's violet plate. -->
+  <path d="M24 2.5L45.5 24 24 45.5 2.5 24z" fill="#2a2233" stroke="#b48cff" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M24 7.5L40.5 24 24 40.5 7.5 24z" fill="#3b2f4c"/>
+  <path d="M24 35.5V26" stroke="#e9dcff" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M24 26l-7.5-9M24 26l7.5-9" fill="none" stroke="#e9dcff" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M15.8 21.5v-5.3h5.2M32.2 21.5v-5.3H27" fill="none" stroke="#e9dcff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="24" cy="26" r="3" fill="#ffd24a"/>
+</svg>

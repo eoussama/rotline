@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Slipstream: a round with speed behind it, on a mod's violet plate. -->
+  <path d="M24 2.5L45.5 24 24 45.5 2.5 24z" fill="#2a2233" stroke="#b48cff" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M24 7.5L40.5 24 24 40.5 7.5 24z" fill="#3b2f4c"/>
+  <path d="M22 19h5.5c4 0 6.5 2.3 8.5 5-2 2.7-4.5 5-8.5 5H22z" fill="#e9dcff"/>
+  <path d="M25.6 19v10" stroke="#2a2233" stroke-width="1.6"/>
+  <path d="M18.5 20H15M18.5 24H11.5M18.5 28H15" stroke="#7fd0ff" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

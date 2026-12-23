@@ -3,26 +3,39 @@ import type { TBurn } from "../core/burn";
 
 
 /**
- * The guns: the kit's four, and those drawn from Quaternius' gun pack or built in the kit's style.
+ * The guns: the kit's four, and those drawn from Quaternius' gun packs or built in the kit's style.
  */
-export type TGunId = "pistol" | "smg" | "shotgun" | "rifle" | "revolver" | "sawedOff" | "nailGun" | "crossbow" | "machineGun" | "launcher" | "flamethrower" | "railGun";
+export type TGunId
+  = | "pistol" | "smg" | "shotgun" | "rifle" | "revolver" | "sawedOff" | "nailGun" | "crossbow" | "machineGun" | "launcher" | "flamethrower" | "railGun"
+    | "burstRifle" | "sweeper" | "sniper" | "ripper" | "cryoGun" | "arcCaster" | "vortex";
 
 /**
  * The melee weapons sold or carried.
  */
-export type TMeleeId = "knife" | "bat" | "axe" | "spear" | "guitar" | "sawBat";
+export type TMeleeId = "knife" | "bat" | "axe" | "spear" | "guitar" | "sawBat" | "machete" | "sledge" | "katana" | "baton" | "chainsaw";
 
 /**
  * Upgrades the bench can roll for a gun. The same upgrade can be picked again later: each pick is
  * one more rank of it.
  */
-export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce" | "accuracy" | "pellets" | "knockback" | "blast" | "burn" | "bounce" | "spin" | "charge";
+export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce" | "accuracy" | "pellets" | "knockback" | "blast" | "burn" | "bounce" | "spin" | "charge" | "arc" | "chill";
 
 /**
  * How a gun's shots fly: plain bullets, lobbed shells that burst where they land, a short stream
- * of flame, or a beam that strikes all along its line at once.
+ * of flame or cold, a beam that strikes all along its line at once, or lightning that leaps to
+ * whatever is nearest ahead.
  */
-export type TFireKind = "bullet" | "shell" | "flame" | "beam";
+export type TFireKind = "bullet" | "shell" | "flame" | "beam" | "arc";
+
+/**
+ * How a burst drags zombies in before it goes off: from how far, for how long, and how fast they
+ * slide at its edge, in world units per second.
+ */
+export interface TPull {
+  readonly radius: number;
+  readonly seconds: number;
+  readonly speed: number;
+}
 
 /**
  * A burst: how far it reaches, its damage to zombies at its middle, in pistol hits, and to the
@@ -36,6 +49,8 @@ export interface TBlast {
   readonly cluster?: number;
   /** How it sets the zombies it catches burning, if at all */
   readonly burn?: TBurn;
+  /** How it drags zombies in before it goes off, if at all */
+  readonly pull?: TPull;
 }
 
 /**
@@ -54,6 +69,26 @@ export interface TChain {
 export interface TChill {
   readonly seconds: number;
   readonly slow: number;
+  /** How many times as hard every hit lands on it meanwhile, frozen brittle */
+  readonly brittle?: number;
+}
+
+/**
+ * A critical hit: how likely each hit is to be one, from 0 to 1, and how many times as hard it
+ * lands.
+ */
+export interface TCrit {
+  readonly chance: number;
+  readonly times: number;
+}
+
+/**
+ * How a frozen body bursts into shards of ice: how far they fly, and how many times as hard as the
+ * hit that broke it they land.
+ */
+export interface TShatter {
+  readonly radius: number;
+  readonly share: number;
 }
 
 /**
@@ -86,6 +121,24 @@ export interface TGunFire {
   readonly charge?: number;
   /** The share of the player's speed kept while firing it */
   readonly walkSlow?: number;
+  /** How many rounds one pull of the trigger fires, and the seconds between them */
+  readonly burst?: { readonly rounds: number; readonly gap: number };
+  /** What its hits add to everyone's odds of a critical hit */
+  readonly crit?: TCrit;
+  /** How sharply its bullets bend toward zombies near their path, in radians per second */
+  readonly homing?: number;
+  /** The share of its health below which a hit finishes a zombie off, bosses aside */
+  readonly execute?: number;
+  /** How much more a kill pays, as a share */
+  readonly midas?: number;
+  /** Every how many shots one more flies free */
+  readonly echo?: number;
+  /** How many times as hard a bullet hits at the end of its flight as at the start */
+  readonly slipstream?: number;
+  /** How a chilled zombie it kills bursts into shards */
+  readonly shatter?: TShatter;
+  /** Whether it fires round saw blades, drawn and heard as such */
+  readonly blade?: boolean;
 }
 
 /**
@@ -140,6 +193,25 @@ export type TGunBase = Omit<TGunSpec, "upgrades" | "price" | "ammoPrice" | "scor
 const BULLET: TGunFire = { kind: "bullet" };
 
 /**
+ * A melee weapon with a motor: held rather than swung, it cuts everything in front for as long as
+ * it has fuel. It refuels while it rests, and with every kill.
+ */
+export interface TMotor {
+  /** Seconds between cuts */
+  readonly tick: number;
+  /** Seconds it runs on a full tank */
+  readonly fuel: number;
+  /** Seconds of fuel it takes back each second it rests */
+  readonly refill: number;
+  /** Seconds of fuel a kill gives back */
+  readonly perKill: number;
+  /** How full an emptied tank must be before it starts again, from 0 to 1 */
+  readonly restart: number;
+  /** The share of the player's speed kept while it runs */
+  readonly walkSlow: number;
+}
+
+/**
  * A melee weapon's stats.
  */
 export interface TMeleeSpec {
@@ -160,6 +232,14 @@ export interface TMeleeSpec {
   readonly scoreGate: number;
   /** Whether only the mystery box hands it out; no wall sells it */
   readonly boxOnly: boolean;
+  /** What its hits add to everyone's odds of a critical hit */
+  readonly crit?: TCrit;
+  /** Its hits stun, for how many seconds, and arc on to zombies nearby */
+  readonly shock?: { readonly seconds: number; readonly chain: TChain };
+  /** A swing that lands shakes the ground: how far, and the share of its damage it does there */
+  readonly quake?: { readonly radius: number; readonly share: number };
+  /** Its motor, for one that's held running rather than swung */
+  readonly motor?: TMotor;
 }
 
 /**
@@ -453,6 +533,174 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     upgrades: [...HEAVY_UPGRADES, "charge"],
     fire: { kind: "beam", charge: 0.6 },
   },
+  // Three quick, careful rounds a pull: between the SMG and the rifle, for those who aim.
+  burstRifle: {
+    id: "burstRifle",
+    name: "Burst rifle",
+    damage: 2.4,
+    fireInterval: 0.4,
+    pellets: 1,
+    spread: 0.02,
+    recoil: 0.014,
+    maxRecoil: 0.07,
+    bulletSpeed: 940,
+    bulletLife: 0.9,
+    pierce: 0,
+    knockback: 190,
+    magazine: 24,
+    reserve: 120,
+    maxReserve: 192,
+    reloadTime: 1.9,
+    price: 800,
+    ammoPrice: 350,
+    scoreGate: 1400,
+    upgrades: COMMON_UPGRADES,
+    fire: { kind: "bullet", burst: { rounds: 3, gap: 0.055 }, crit: { chance: 0.07, times: 0 } },
+  },
+  // An automatic shotgun on a drum: it empties a street, then takes its time reloading.
+  sweeper: {
+    id: "sweeper",
+    name: "Street sweeper",
+    damage: 0.9,
+    fireInterval: 0.27,
+    pellets: 5,
+    spread: 0.36,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 620,
+    bulletLife: 0.38,
+    pierce: 0,
+    knockback: 70,
+    magazine: 12,
+    reserve: 60,
+    maxReserve: 96,
+    reloadTime: 2.9,
+    price: 1700,
+    ammoPrice: 500,
+    scoreGate: 3000,
+    upgrades: [...COMMON_UPGRADES, "pellets"],
+    fire: { kind: "bullet", walkSlow: 0.85 },
+  },
+  // One round through a whole line of them, and often a critical one.
+  sniper: {
+    id: "sniper",
+    name: "Longshot",
+    damage: 13,
+    fireInterval: 0.95,
+    pellets: 1,
+    spread: 0.002,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 1700,
+    bulletLife: 0.6,
+    pierce: 5,
+    knockback: 420,
+    magazine: 5,
+    reserve: 30,
+    maxReserve: 45,
+    reloadTime: 2.4,
+    price: 1800,
+    ammoPrice: 600,
+    scoreGate: 3200,
+    upgrades: [...HEAVY_UPGRADES, "fireRate", "pierce"],
+    fire: { kind: "bullet", crit: { chance: 0.25, times: 0.5 } },
+  },
+  // Slow round blades that saw through everything and come back off the walls.
+  ripper: {
+    id: "ripper",
+    name: "Ripper",
+    damage: 3.2,
+    fireInterval: 0.6,
+    pellets: 1,
+    spread: 0.02,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 430,
+    bulletLife: 2.2,
+    pierce: 8,
+    knockback: 120,
+    magazine: 8,
+    reserve: 40,
+    maxReserve: 64,
+    reloadTime: 2.6,
+    price: 2300,
+    ammoPrice: 700,
+    scoreGate: 4000,
+    upgrades: [...HEAVY_UPGRADES, "fireRate", "pierce", "bounce"],
+    fire: { kind: "bullet", bounces: 4, blade: true },
+  },
+  // A stream of cold: weak alone, but what it chills crawls, and breaks under anything else.
+  cryoGun: {
+    id: "cryoGun",
+    name: "Cryo gun",
+    damage: 0.22,
+    fireInterval: 0.045,
+    pellets: 1,
+    spread: 0.16,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 340,
+    bulletLife: 0.4,
+    pierce: 4,
+    knockback: 6,
+    magazine: 90,
+    reserve: 180,
+    maxReserve: 270,
+    reloadTime: 2.6,
+    price: 2100,
+    ammoPrice: 550,
+    scoreGate: 3600,
+    upgrades: ["damage", "magazine", "reload", "pierce", "chill"],
+    fire: { kind: "flame", chill: { seconds: 2.2, slow: 0.3, brittle: 1.4 } },
+  },
+  // Lightning that needs no aim to speak of, leaping from the nearest zombie to the next.
+  arcCaster: {
+    id: "arcCaster",
+    name: "Arc caster",
+    damage: 0.85,
+    fireInterval: 0.11,
+    pellets: 1,
+    spread: 0.55,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 1000,
+    bulletLife: 0.22,
+    pierce: 0,
+    knockback: 30,
+    magazine: 60,
+    reserve: 180,
+    maxReserve: 270,
+    reloadTime: 2.7,
+    price: 0,
+    ammoPrice: 700,
+    scoreGate: 0,
+    upgrades: ["damage", "fireRate", "magazine", "reload", "arc"],
+    fire: { kind: "arc", chain: { count: 3, reach: 95, share: 0.6 } },
+  },
+  // A hole in the air that drags the crowd together, then closes on it.
+  vortex: {
+    id: "vortex",
+    name: "Vortex cannon",
+    damage: 0,
+    fireInterval: 1,
+    pellets: 1,
+    spread: 0,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 420,
+    bulletLife: 0.7,
+    pierce: 0,
+    knockback: 0,
+    magazine: 2,
+    reserve: 12,
+    maxReserve: 18,
+    reloadTime: 2.6,
+    price: 0,
+    ammoPrice: 1100,
+    scoreGate: 0,
+    upgrades: ["damage", "magazine", "reload", "blast"],
+    fire: { kind: "shell", blast: { radius: 80, damage: 15, playerDamage: 10, pull: { radius: 165, seconds: 1.3, speed: 210 } } },
+  },
 };
 
 /**
@@ -465,6 +713,12 @@ export const MELEE: Readonly<Record<TMeleeId, TMeleeSpec>> = {
   axe: { id: "axe", name: "Axe", damage: 7, reach: 36, arc: Math.PI * 0.7, cooldown: 0.75, swing: "slash", knockback: 240, price: 800, scoreGate: 1600, boxOnly: false },
   guitar: { id: "guitar", name: "Spiked guitar", damage: 10, reach: 42, arc: Math.PI * 0.9, cooldown: 0.7, swing: "slash", knockback: 300, price: 0, scoreGate: 0, boxOnly: true },
   sawBat: { id: "sawBat", name: "Saw bat", damage: 12, reach: 40, arc: Math.PI * 0.75, cooldown: 0.65, swing: "slash", knockback: 280, price: 0, scoreGate: 0, boxOnly: true },
+  machete: { id: "machete", name: "Machete", damage: 4, reach: 36, arc: Math.PI * 0.75, cooldown: 0.38, swing: "slash", knockback: 90, price: 700, scoreGate: 1300, boxOnly: false, crit: { chance: 0.1, times: 0 } },
+  sledge: { id: "sledge", name: "Sledgehammer", damage: 11, reach: 42, arc: Math.PI * 0.6, cooldown: 1.05, swing: "slash", knockback: 520, price: 1100, scoreGate: 2200, boxOnly: false, quake: { radius: 70, share: 0.4 } },
+  baton: { id: "baton", name: "Shock baton", damage: 5, reach: 38, arc: Math.PI * 0.7, cooldown: 0.55, swing: "slash", knockback: 120, price: 0, scoreGate: 0, boxOnly: true, shock: { seconds: 1, chain: { count: 3, reach: 90, share: 0.6 } } },
+  katana: { id: "katana", name: "Katana", damage: 9, reach: 50, arc: Math.PI * 1.05, cooldown: 0.42, swing: "slash", knockback: 110, price: 0, scoreGate: 0, boxOnly: true, crit: { chance: 0.2, times: 0.5 } },
+  // Held, not swung: it cuts for as long as it has fuel, and every kill tops it up.
+  chainsaw: { id: "chainsaw", name: "Chainsaw", damage: 1.6, reach: 48, arc: Math.PI * 0.5, cooldown: 0, swing: "slash", knockback: 34, price: 2400, scoreGate: 3000, boxOnly: false, motor: { tick: 0.09, fuel: 6, refill: 0.7, perKill: 0.35, restart: 0.25, walkSlow: 0.85 } },
 };
 
 /**
@@ -501,6 +755,8 @@ export const UPGRADES: Readonly<Record<TUpgradeId, TUpgradeSpec>> = {
   bounce: { name: "Hardened tips", description: "Nails glance off walls once more", step: 1, cap: 4 },
   spin: { name: "Greased bearings", description: "+25% spin-up speed", step: 0.25, cap: null },
   charge: { name: "Capacitors", description: "+20% charge speed", step: 0.2, cap: null },
+  arc: { name: "Extra coils", description: "Lightning leaps to one more zombie", step: 1, cap: 5 },
+  chill: { name: "Colder mix", description: "+25% chill time", step: 0.25, cap: null },
 };
 
 /**

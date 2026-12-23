@@ -39,10 +39,15 @@ export const GORE_LOOK: Readonly<Record<TZombieKind, TGoreLook | null>> = {
   brute: "brute",
   spitter: "bloater",
   screamer: "walker",
+  leaper: "walker",
+  riot: "walker",
+  ember: "walker",
+  gravecaller: "walker",
   hound: null,
   butcher: "bloater",
   boss: "brute",
   matriarch: "bloater",
+  sawyer: "bloater",
 };
 
 /**

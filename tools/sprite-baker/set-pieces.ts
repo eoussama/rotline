@@ -1072,7 +1072,8 @@ export function syringePiece(): TPieceBuilder {
 /**
  * The emblems perk machines show on their screens.
  */
-export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "streaks" | "turret" | "spikes" | "vent" | "blades" | "pulse";
+export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "streaks" | "turret" | "spikes" | "vent" | "blades" | "pulse"
+  | "crosshair" | "claws" | "magnet" | "wrench" | "axe" | "clover" | "eye" | "wire" | "match" | "teeth" | "bolt" | "speaker" | "shell" | "coil" | "boombox" | "mortar";
 
 /**
  * Paints a perk machine's screen: dark glass with a soft wash of the perk's color, scan lines,
@@ -1318,6 +1319,315 @@ function perkScreen(color: string, emblem: TPerkEmblem): CanvasTexture {
         context.fill();
         break;
       }
+
+      case "crosshair":
+        // A sight with its four ticks, on a dot.
+        context.lineWidth = 9;
+        context.beginPath();
+        context.arc(64, 64, 32, 0, Math.PI * 2);
+
+        for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+          context.moveTo(64 + x * 22, 64 + y * 22);
+          context.lineTo(64 + x * 50, 64 + y * 50);
+        }
+
+        context.stroke();
+        context.beginPath();
+        context.arc(64, 64, 7, 0, Math.PI * 2);
+        context.fill();
+        break;
+
+      case "claws":
+        // Three slashes, each thick in the middle and drawn to a point.
+        for (const x of [-26, 0, 26]) {
+          context.beginPath();
+          context.moveTo(78 + x, 18);
+          context.quadraticCurveTo(72 + x, 70, 44 + x, 110);
+          context.quadraticCurveTo(50 + x, 62, 78 + x, 18);
+          context.lineWidth = 7;
+          context.stroke();
+          context.fill();
+        }
+
+        break;
+
+      case "magnet":
+        // A horseshoe magnet, its tips parted from the rest, pulling.
+        context.lineWidth = 20;
+        context.lineCap = "butt";
+        context.beginPath();
+        context.moveTo(38, 40);
+        context.lineTo(38, 70);
+        context.arc(64, 70, 26, Math.PI, 0, true);
+        context.lineTo(90, 40);
+        context.stroke();
+        context.fillRect(28, 18, 20, 16);
+        context.fillRect(80, 18, 20, 16);
+        break;
+
+      case "wrench":
+        // A wrench on a slant: an open jaw, a handle, and a hole at its end.
+        context.save();
+        context.translate(64, 64);
+        context.rotate(Math.PI / 4);
+        context.fillRect(-9, -26, 18, 74);
+        context.beginPath();
+        context.arc(0, -32, 22, 0, Math.PI * 2);
+        context.arc(0, 46, 14, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = glass;
+        context.fillRect(-9, -58, 18, 28);
+        context.beginPath();
+        context.arc(0, 46, 5, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+        break;
+
+      case "axe":
+        // Two axes crossed, their heads outward.
+        for (const way of [-1, 1]) {
+          context.save();
+          context.translate(64, 66);
+          context.scale(way, 1);
+          context.rotate(Math.PI / 4.4);
+          context.fillRect(-5, -44, 10, 92);
+          context.beginPath();
+          context.moveTo(-6, -40);
+          context.lineTo(-20, -46);
+          context.quadraticCurveTo(-34, -26, -20, -6);
+          context.lineTo(-6, -14);
+          context.fill();
+          context.restore();
+        }
+
+        break;
+
+      case "clover":
+        // A four-leaf clover: a heart each way, on a stem.
+        for (let leaf = 0; leaf < 4; leaf++) {
+          context.save();
+          context.translate(64, 58);
+          context.rotate(Math.PI / 4 + (leaf * Math.PI) / 2);
+          context.beginPath();
+          context.moveTo(0, -3);
+          context.bezierCurveTo(-34, -22, -22, -56, 0, -42);
+          context.bezierCurveTo(22, -56, 34, -22, 0, -3);
+          context.fill();
+          context.restore();
+        }
+
+        context.lineWidth = 8;
+        context.beginPath();
+        context.moveTo(64, 62);
+        context.quadraticCurveTo(66, 94, 84, 112);
+        context.stroke();
+        break;
+
+      case "eye":
+        // A watching eye: a lens around a pupil.
+        context.lineWidth = 9;
+        context.beginPath();
+        context.moveTo(16, 64);
+        context.quadraticCurveTo(64, 14, 112, 64);
+        context.quadraticCurveTo(64, 114, 16, 64);
+        context.closePath();
+        context.stroke();
+        context.beginPath();
+        context.arc(64, 64, 17, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = glass;
+        context.beginPath();
+        context.arc(70, 58, 5, 0, Math.PI * 2);
+        context.fill();
+        break;
+
+      case "wire":
+        // Two strands of wire twisted together, with a barb at each crossing.
+        context.lineWidth = 7;
+
+        for (const way of [-1, 1]) {
+          context.beginPath();
+
+          for (let x = 12; x <= 116; x += 2) {
+            context.lineTo(x, 64 + way * Math.sin(((x - 12) / 34.7) * Math.PI) * 13);
+          }
+
+          context.stroke();
+        }
+
+        for (const x of [46.7, 81.4]) {
+          context.beginPath();
+          context.moveTo(x - 13, 32);
+          context.lineTo(x + 13, 96);
+          context.moveTo(x + 13, 32);
+          context.lineTo(x - 13, 96);
+          context.stroke();
+        }
+
+        break;
+
+      case "match":
+        // A struck match: a flame on the end of a stick.
+        context.lineWidth = 11;
+        context.beginPath();
+        context.moveTo(58, 66);
+        context.lineTo(30, 112);
+        context.stroke();
+        context.beginPath();
+        context.moveTo(74, 10);
+        context.bezierCurveTo(88, 32, 102, 44, 94, 64);
+        context.bezierCurveTo(88, 82, 56, 84, 50, 62);
+        context.bezierCurveTo(46, 44, 70, 36, 74, 10);
+        context.fill();
+        context.fillStyle = glass;
+        context.beginPath();
+        context.ellipse(71, 60, 9, 13, 0.2, 0, Math.PI * 2);
+        context.fill();
+        break;
+
+      case "teeth":
+        // Half a saw's disc coming up through a cut, throwing sparks.
+        context.beginPath();
+
+        for (let point = 0; point <= 14; point++) {
+          const angle = Math.PI + (point * Math.PI) / 14;
+          const reach = point % 2 === 0 ? 40 : 52;
+
+          context.lineTo(64 + Math.cos(angle) * reach, 86 + Math.sin(angle) * reach);
+        }
+
+        context.closePath();
+        context.fill();
+        context.fillRect(14, 92, 100, 11);
+        context.fillStyle = glass;
+        context.beginPath();
+        context.arc(64, 86, 13, Math.PI, 0);
+        context.fill();
+        break;
+
+      case "bolt":
+        // A bolt of lightning.
+        context.beginPath();
+        context.moveTo(76, 10);
+        context.lineTo(30, 70);
+        context.lineTo(58, 70);
+        context.lineTo(48, 118);
+        context.lineTo(98, 52);
+        context.lineTo(68, 52);
+        context.closePath();
+        context.fill();
+        break;
+
+      case "speaker":
+        // A speaker's cone, and the sound off it.
+        context.lineWidth = 8;
+        context.beginPath();
+        context.arc(48, 64, 32, 0, Math.PI * 2);
+        context.stroke();
+        context.beginPath();
+        context.arc(48, 64, 14, 0, Math.PI * 2);
+        context.fill();
+
+        [[50, 1], [66, 0.55]].forEach(([reach = 0, alpha = 1]) => {
+          context.globalAlpha = alpha;
+          context.beginPath();
+          context.arc(48, 64, reach, -0.6, 0.6);
+          context.stroke();
+        });
+
+        context.globalAlpha = 1;
+        break;
+
+      case "shell":
+        // A mortar shell coming down, fins up, with its trail.
+        context.save();
+        context.translate(66, 66);
+        context.rotate(Math.PI / 5);
+        context.beginPath();
+        context.moveTo(0, 48);
+        context.bezierCurveTo(24, 24, 20, -4, 9, -20);
+        context.lineTo(-9, -20);
+        context.bezierCurveTo(-20, -4, -24, 24, 0, 48);
+        context.fill();
+        context.beginPath();
+        context.moveTo(-6, -22);
+        context.lineTo(-22, -46);
+        context.lineTo(0, -38);
+        context.lineTo(22, -46);
+        context.lineTo(6, -22);
+        context.fill();
+        context.restore();
+        break;
+
+      case "coil":
+        // A tesla coil: a ball on a stack of rings, sparking both ways.
+        context.fillRect(36, 104, 56, 10);
+        context.fillRect(58, 50, 12, 56);
+        context.lineWidth = 8;
+
+        for (const y of [66, 80, 94]) {
+          context.beginPath();
+          context.moveTo(46, y);
+          context.lineTo(82, y);
+          context.stroke();
+        }
+
+        context.beginPath();
+        context.arc(64, 38, 17, 0, Math.PI * 2);
+        context.fill();
+        context.lineWidth = 6;
+
+        for (const way of [-1, 1]) {
+          context.beginPath();
+          context.moveTo(64 + way * 24, 34);
+          context.lineTo(64 + way * 34, 44);
+          context.lineTo(64 + way * 40, 28);
+          context.lineTo(64 + way * 52, 42);
+          context.stroke();
+        }
+
+        break;
+
+      case "boombox":
+        // A boombox: a handle over a case with two speakers.
+        context.lineWidth = 8;
+        context.strokeRect(38, 26, 52, 22);
+        context.beginPath();
+        context.roundRect(14, 44, 100, 58, 8);
+        context.fill();
+        context.fillStyle = glass;
+        context.beginPath();
+        context.arc(40, 76, 17, 0, Math.PI * 2);
+        context.arc(88, 76, 17, 0, Math.PI * 2);
+        context.fill();
+        context.fillRect(54, 52, 20, 9);
+        context.fillStyle = color;
+        context.beginPath();
+        context.arc(40, 76, 7, 0, Math.PI * 2);
+        context.arc(88, 76, 7, 0, Math.PI * 2);
+        context.fill();
+        break;
+
+      case "mortar":
+        // A mortar's tube on its legs, with a shell leaving it.
+        context.lineWidth = 8;
+        context.beginPath();
+        context.moveTo(66, 66);
+        context.lineTo(90, 108);
+        context.moveTo(66, 66);
+        context.lineTo(66, 108);
+        context.stroke();
+        context.lineWidth = 20;
+        context.lineCap = "butt";
+        context.beginPath();
+        context.moveTo(34, 106);
+        context.lineTo(76, 48);
+        context.stroke();
+        context.fillRect(18, 104, 92, 9);
+        context.beginPath();
+        context.ellipse(94, 24, 9, 15, Math.PI / 5, 0, Math.PI * 2);
+        context.fill();
+        break;
     }
 
     // Scan lines over everything.

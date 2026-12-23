@@ -2,10 +2,13 @@ import type { TNullable } from "@eoussama/core";
 import type { BoundingBox, CameraStrategy, Engine, Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
+import type { TAbilityEffect } from "../content/abilities";
 import type { TModifierSpec } from "../content/modifiers";
 import type { TAnnouncerLine, TSoundId } from "../content/sounds";
+import type { TTrapKind } from "../content/traps";
 import type { TGunId, TMeleeId } from "../content/weapons";
-import type { TProjectile } from "../content/zombies";
+import type { TWeatherSpec } from "../content/weather";
+import type { TProjectile, TZombieKind } from "../content/zombies";
 import type { TDropKind, THealKind } from "../core/drops";
 import type { TBurst, TCallout } from "../core/feel";
 import type { TMood } from "../core/mix";
@@ -13,8 +16,10 @@ import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
 import type { TWarp, TWarpShape } from "../core/time-warp";
 import type { TVec } from "../core/vec";
+import type { TLightning } from "../core/weather";
 import type { TExplosion } from "../fx/fx";
 import type { TTracer } from "../fx/gunfire";
+import type { THit } from "./horde";
 
 import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
@@ -23,7 +28,7 @@ import { COMBO_CALLS, MULTI_KILLS } from "../content/combos";
 import { BOUNTY_REWARD } from "../content/elites";
 import { PERKS } from "../content/perks";
 import { ANNOUNCER, DISTANT } from "../content/sounds";
-import { isBoss } from "../content/zombies";
+import { isBoss, ZOMBIES } from "../content/zombies";
 import { isHeal } from "../core/drops";
 import { addTrauma, beatsBetween, comboCall, countBurst, decayTrauma, kickTrauma, QUIET, shakeOffset, shotTrauma, smoothDamp, smoothDampVec, woundedness } from "../core/feel";
 import { points } from "../core/format";
@@ -32,6 +37,7 @@ import { falloff, strides } from "../core/mix";
 import { pickWeighted } from "../core/random";
 import { stepWarps, warp, warpDepth, warpedSpeed } from "../core/time-warp";
 import { add, distance, ZERO } from "../core/vec";
+import { boltGlow, NO_LIGHTNING, stepLightning } from "../core/weather";
 import { Fx } from "../fx/fx";
 import { PostFx } from "../fx/post";
 import { SETTINGS } from "../settings";
@@ -45,11 +51,17 @@ import { Mixer } from "./mixer";
 export type TImpact = "blast" | "slam" | "bigKill" | "bossKill" | "pulse" | "thud";
 
 /**
- * How big each moment's stinger is, in steps up from the lowest: a gun's level, the box's prize, a
- * round cleared, a second wind, a new tier and a boss felled, and the fall when the run is lost.
- * Combo calls step up by their place in the list, and bursts of kills by their own steps.
+ * How big each piece of good news is, in steps up the scale its chord climbs from: a gun's level, a
+ * goal met, the box's prize, the ability ready, a round cleared, a second wind, a gun's new tier,
+ * something unlocked, and a boss felled or a run seen through.
  */
-const STING_STEPS = { level: 1, reveal: 2, cleared: 3, secondWind: 4, tierUp: 5, unlock: 6, boss: 7, fall: -2, twist: -4 } as const;
+const CHEERS = { level: 0, goal: 1, reveal: 1, ability: 2, cleared: 2, secondWind: 3, tierUp: 4, unlock: 5, boss: 6 } as const;
+
+/**
+ * How high each dark moment's stab is, in steps from its root: a boss arriving, the run lost, a new
+ * threat or a round's twist, and the survivor's own ability let go.
+ */
+const STABS = { arrival: -3, fall: -1, twist: 0, ability: 4 } as const;
 
 /**
  * How much each of the announcer's lines matters: one said while a line that matters as much or
@@ -127,6 +139,13 @@ const RELOADS: Readonly<Record<TGunId, TSoundId>> = {
   launcher: "reloadShotgun",
   flamethrower: "reloadSmg",
   railGun: "reloadRifle",
+  burstRifle: "reloadRifle",
+  sweeper: "reloadShotgun",
+  sniper: "reloadRifle",
+  ripper: "reloadShotgun",
+  cryoGun: "reloadSmg",
+  arcCaster: "reloadSmg",
+  vortex: "reloadShotgun",
 };
 
 /**
@@ -144,6 +163,32 @@ const EXPLOSIONS: Readonly<Record<TExplosion, { readonly impact: TNullable<TImpa
 };
 
 /**
+ * The color of bullets fired in a ring.
+ */
+const WHITE_HOT = "#ffe2a8";
+
+/**
+ * How brightly guns light up the town for players who turned screen shake off, whose screen
+ * shouldn't flicker.
+ */
+const STILL_GLARE = 0.4;
+
+/**
+ * Seconds a shot's flash shows what a dark round hides.
+ */
+const GLARE_SECONDS = 0.14;
+
+/**
+ * Seconds a chainsaw's motor labors after its teeth last bit.
+ */
+const BITE_SECONDS = 0.14;
+
+/**
+ * Seconds between the sounds of what goes off many times a second, such as a row of fire jets.
+ */
+const JET_GAP = 0.32;
+
+/**
  * Seconds a call takes to leave the screen, at the end of its time.
  */
 const CALL_EXIT = 0.22;
@@ -154,9 +199,25 @@ const CALL_EXIT = 0.22;
 type TMoment = keyof typeof SETTINGS.feel.slowMotion;
 
 /**
+ * What the feedback asks of the world: the bullets in flight, for their streaks, whether a point is
+ * in a wall, which stops a thrown body, and where everyone who throws a shadow stands.
+ */
+export interface TFeedbackWorld {
+  readonly tracers: () => Iterable<TTracer>;
+  readonly blocked: (point: TVec) => boolean;
+  readonly bodies: () => Iterable<{ readonly pos: TVec }>;
+}
+
+/**
  * What the scene tells the feedback each frame.
  */
 export interface TFeedbackScene {
+  /** Where the gun in hand's barrel ends, while one is out */
+  readonly muzzle: TNullable<TVec>;
+  /** Whether a chainsaw is running */
+  readonly sawing: boolean;
+  /** The weather over the town */
+  readonly weather: TWeatherSpec;
   /** The music's mood */
   readonly mood: TMood;
   /** How many zombies are alive, who groan now and then, and how many of them are hounds, who bark instead */
@@ -224,15 +285,21 @@ export class Feedback {
   #heat = 0;
   /** Where the latest kill fell, for the slow motion that ends a round */
   #lastKill: TVec = ZERO;
-  /** When the last hit ticked and the last kill crunched, on the real clock */
-  #lastTick = -Infinity;
-  #lastCrunch = -Infinity;
+  /** When each sound that comes in streams last played, on the real clock */
+  readonly #played = new Map<string, number>();
+  /** When the player last fired */
+  #lastShot = -Infinity;
+  /** When a chainsaw last bit into something */
+  #lastBite = -Infinity;
   /** The combo now, which kill sounds climb with */
   #combo = 0;
   /** The rung the coin ladder is on, and when the last coin came */
   #coinRung = 0;
   #lastCoin = -Infinity;
   #groan: number = SETTINGS.audio.groanEvery;
+  #lightning: TLightning = NO_LIGHTNING;
+  /** Thunder on its way from the last bolt */
+  #thunder: TNullable<{ seconds: number; readonly loud: number }> = null;
   /** Seconds until the next far-off sound of the town */
   #distant: number = SETTINGS.audio.distant.every;
   /** Where the player stands, who hears everything from there */
@@ -247,14 +314,14 @@ export class Feedback {
    * @param scene The scene effects are drawn in
    * @param random The random generator
    * @param preferences The player's preferences
-   * @param tracers The bullets in flight, for their streaks
-   * @param blocked Whether a point is in a wall, which stops a thrown body
+   * @param world What it asks of the world
    */
-  constructor(engine: Engine, scene: Scene, random: TRandom, preferences: TPreferences, tracers: () => Iterable<TTracer>, blocked: (point: TVec) => boolean) {
+  constructor(engine: Engine, scene: Scene, random: TRandom, preferences: TPreferences, world: TFeedbackWorld) {
     this.#random = random;
     this.#mixer = new Mixer(random);
-    this.#fx = new Fx(engine, scene, random, tracers, {
-      blocked,
+    this.#fx = new Fx(engine, scene, random, world.tracers, {
+      blocked: world.blocked,
+      bodies: world.bodies,
       casing: position => this.#playAt("casing", position),
       slam: (at, speed) => this.#slam(at, speed),
     });
@@ -302,6 +369,15 @@ export class Feedback {
     const call = this.#call;
 
     return call ? { name: call.name, detail: call.detail, tier: call.tier, id: call.id, leaving: call.seconds <= CALL_EXIT } : null;
+  }
+
+  /**
+   * How much the last shot's flash still lights the street, for what the dark hides.
+   *
+   * @returns The light, from 0 to 1
+   */
+  get glare(): number {
+    return Math.max(0, 1 - (this.#clock - this.#lastShot) / GLARE_SECONDS);
   }
 
   /**
@@ -360,8 +436,13 @@ export class Feedback {
 
     this.#mixer.play(gun);
     this.#fx.muzzle(gun, muzzle, angle);
+    this.#lastShot = this.#clock;
     this.#trauma = kickTrauma(this.#trauma, shotTrauma(damage, pellets, perDamage, maxShotTrauma));
-    const { kick, punch } = SETTINGS.feel.guns[gun];
+    const { kick, punch, report } = SETTINGS.feel.guns[gun];
+
+    if (report > 0) {
+      this.#mixer.synth?.gunshot(report);
+    }
 
     this.#kickBack(angle, kick);
 
@@ -371,16 +452,63 @@ export class Feedback {
   }
 
   /**
+   * Checks whether a sound that comes in streams can play again, and counts it as played if so.
+   *
+   * @param sound Which
+   * @param gap The least seconds between two of it
+   * @returns Whether it can
+   */
+  #due(sound: string, gap: number): boolean {
+    if (this.#clock - (this.#played.get(sound) ?? -Infinity) < gap) {
+      return false;
+    }
+
+    this.#played.set(sound, this.#clock);
+
+    return true;
+  }
+
+  /**
+   * Rings a critical hit's bell, but not for every one in a stream of them.
+   */
+  #ding(): void {
+    if (this.#due("crit", SETTINGS.feel.tickGap)) {
+      this.#mixer.synth?.crit();
+    }
+  }
+
+  /**
+   * Sparks and rings as a hit glances off armor.
+   *
+   * @param at Where
+   * @param travel The way the hit went
+   */
+  #clank(at: TVec, travel: TVec): void {
+    if (this.#due("clang", SETTINGS.feel.tickGap)) {
+      this.#fx.deflect(at, travel);
+      this.#mixer.synth?.clang();
+    }
+  }
+
+  /**
    * A zombie was hit.
    *
    * @param zombie The zombie
-   * @param dealt The damage it took
-   * @param killed Whether the hit killed it
-   * @param travel The way the hit went, or `null`
-   * @param force How hard the hit was against the health it had left
+   * @param hit How the hit landed
    */
-  hit(zombie: Zombie, dealt: number, killed: boolean, travel: TVec | null, force: number): void {
-    this.#fx.bleed(zombie, dealt, killed, travel, this.#preferences.damageNumbers, force);
+  hit(zombie: Zombie, hit: THit): void {
+    const { killed, travel, force, critical, armored } = hit;
+
+    this.#fx.bleed(zombie, hit, this.#preferences.damageNumbers);
+
+    if (critical) {
+      this.#fx.critical(zombie.bodyCenter);
+      this.#ding();
+    }
+
+    if (armored && travel && !killed) {
+      this.#clank(zombie.bodyCenter, travel);
+    }
 
     if (!killed) {
       const { least, most } = SETTINGS.feel.squash;
@@ -416,16 +544,14 @@ export class Feedback {
     const { tickGap, crunchGap } = SETTINGS.feel;
 
     if (!killed) {
-      if (shot.kind === "bullet" && this.#clock - this.#lastTick >= tickGap) {
-        this.#lastTick = this.#clock;
+      if (shot.kind === "bullet" && this.#due("tick", tickGap)) {
         synth?.tick(pitch * (1 + (this.#random() - 0.5) * 0.06));
       }
 
       return;
     }
 
-    if (this.#clock - this.#lastCrunch >= crunchGap) {
-      this.#lastCrunch = this.#clock;
+    if (this.#due("crunch", crunchGap)) {
       synth?.crunch(weight, pitch);
     }
 
@@ -465,14 +591,249 @@ export class Feedback {
 
   /**
    * A melee swing landed: a meaty crack, a jolt and a beat of hit-stop, so every blow is felt.
+   *
+   * @param critical Whether any of it landed a critical hit, which stops longer
    */
-  strike(): void {
+  strike(critical: boolean): void {
     const { stop, trauma } = SETTINGS.feel.strike;
 
     this.#mixer.play("meleeHit");
     this.#mixer.synth?.crunch(0.8, 0.85 + this.#random() * 0.1);
-    this.#stop(stop);
-    this.#trauma = addTrauma(this.#trauma, trauma);
+    this.#stop(critical ? stop * 1.6 : stop);
+    this.#trauma = addTrauma(this.#trauma, critical ? trauma * 1.5 : trauma);
+  }
+
+  /**
+   * A frozen body burst into shards.
+   *
+   * @param at Where
+   * @param radius How far they fly
+   */
+  shattered(at: TVec, radius: number): void {
+    this.#fx.shards(at, radius);
+    this.#playAt("boardTear", at, 1.9);
+    this.#mixer.synth?.crit();
+  }
+
+  /**
+   * A hammer's blow shook the ground.
+   *
+   * @param at Where
+   * @param radius How far
+   */
+  quake(at: TVec, radius: number): void {
+    this.#fx.quake(at, radius);
+    this.#mixer.synth?.boom(0.4);
+    this.impact("pulse");
+  }
+
+  /**
+   * A chainsaw cut once: blood and sparks back over it, and a shudder in the hands.
+   *
+   * @param tip Where its teeth are
+   * @param angle The way it points, in radians
+   * @param bit Whether they bit
+   */
+  sawed(tip: TVec, angle: number, bit: boolean): void {
+    const { stop, trauma } = SETTINGS.feel.sawing;
+
+    this.#fx.saw(tip, angle, bit);
+
+    if (bit) {
+      this.#lastBite = this.#clock;
+      this.#stop(stop);
+      this.#trauma = Math.max(this.#trauma, trauma);
+    }
+  }
+
+  /**
+   * A zombie sprang into the air.
+   *
+   * @param zombie The zombie
+   */
+  leapt(zombie: Zombie): void {
+    this.#playAt("swing", zombie.pos, isBoss(zombie.kind) ? 0.5 : 0.75);
+    this.#playAt("houndBite", zombie.pos, isBoss(zombie.kind) ? 0.5 : 0.7);
+    this.#fx.dust(zombie.pos, 5);
+  }
+
+  /**
+   * A zombie came down from its leap.
+   *
+   * @param zombie The zombie
+   */
+  landed(zombie: Zombie): void {
+    this.#playAt("bodySlam", zombie.pos, 0.9);
+    this.#fx.dust(zombie.pos, 9);
+  }
+
+  /**
+   * The dead were called up from the ground.
+   *
+   * @param at Where
+   */
+  raised(at: TVec): void {
+    this.#playAt("roar", at, 1.5);
+    this.#fx.dust(at, 14);
+  }
+
+  /**
+   * A vortex drags the air in around it, humming as it opens.
+   *
+   * @param at Where
+   * @param radius How far it reaches
+   * @param share How near it is to closing, from 0 to 1
+   */
+  swirl(at: TVec, radius: number, share: number): void {
+    this.#fx.swirl(at, radius, share);
+
+    if (share < 0.1) {
+      this.#mixer.synth?.whoosh(true, 0.9, 0.7);
+    }
+  }
+
+  /**
+   * A boombox thumped, luring the dead.
+   *
+   * @param at Where
+   */
+  thump(at: TVec): void {
+    const loudness = falloff(distance(this.#listener, at), SETTINGS.audio.hearing);
+
+    this.#fx.thump(at);
+
+    if (loudness > 0) {
+      this.#mixer.synth?.boom(0.22 * loudness);
+    }
+  }
+
+  /**
+   * A turret fired: a flash at its muzzle, and a shot quieter than the player's own.
+   *
+   * @param muzzle Where its muzzle is
+   * @param angle The way it fired, in radians
+   */
+  sentry(muzzle: TVec, angle: number): void {
+    this.#fx.sentry(muzzle, angle);
+    this.#playAt("smg", muzzle, 1.35, 0.4);
+  }
+
+  /**
+   * A trap built into the street shot up a jet of flame or coolant.
+   *
+   * @param kind The trap
+   * @param at Where
+   */
+  jet(kind: TTrapKind, at: TVec): void {
+    const cold = kind === "frost";
+
+    this.#fx.jet(at, cold);
+
+    if (this.#due("jet", JET_GAP)) {
+      this.#playAt("flamethrower", at, cold ? 1.9 : 1, 0.7);
+    }
+  }
+
+  /**
+   * The survivor's ability filled up.
+   */
+  abilityReady(): void {
+    this.#mixer.synth?.cheer(CHEERS.ability);
+  }
+
+  /**
+   * The survivor let their ability go: its name is called over a boom, a ring in its color rolls
+   * out, and what it does shows.
+   *
+   * @param name What it's called
+   * @param effect What it does
+   * @param at Where
+   * @param color Its color
+   */
+  ability(name: string, effect: TAbilityEffect, at: TVec, color: string): void {
+    const tint = Color.fromHex(color);
+    const reach = effect.kind === "heal" || effect.kind === "fire" || effect.kind === "stun" ? effect.radius : 110;
+
+    this.#announce(name, 3);
+    this.#mixer.synth?.boom(0.9);
+    this.#mixer.synth?.sting(STABS.ability);
+    this.#mixer.duck(0.7);
+    this.#fx.pulse(at, reach, tint);
+    this.#bend(at, 0.9);
+    this.#split(0.6);
+    this.#punchIn(SETTINGS.feel.punch.blast * 1.4);
+    this.impact("bigKill");
+
+    if (effect.kind === "fire") {
+      this.#fx.backdraft(at, effect.radius);
+      this.#mixer.play("explosion");
+    }
+
+    if (effect.kind === "stun") {
+      this.#fx.pulse(at, reach * 0.6, tint);
+      this.#playAt("scream", at, 0.6);
+    }
+
+    if (effect.kind === "heal") {
+      this.#mixer.synth?.heal(1, false);
+      this.#fx.mend(at, 40);
+      this.#post.heal(1);
+    }
+
+    if (effect.kind === "slow") {
+      this.#mixer.synth?.whoosh(false, 0.8, 1);
+    }
+  }
+
+  /**
+   * What the ability did for a while is over.
+   */
+  abilityOver(): void {
+    this.#mixer.synth?.whoosh(true, 0.4, 0.5);
+  }
+
+  /**
+   * A ring of bullets burst out of the player.
+   *
+   * @param at Where
+   */
+  volley(at: TVec): void {
+    this.#fx.pulse(at, 60, Color.fromHex(WHITE_HOT));
+    this.#mixer.play("shotgun", 0.8, 1.15);
+    this.#mixer.synth?.gunshot(0.8);
+    this.#trauma = addTrauma(this.#trauma, SETTINGS.feel.trauma.thud);
+  }
+
+  /**
+   * A round's goal was met: it's called with what it pays.
+   *
+   * @param goal What it asked
+   * @param pay The points it pays
+   * @param inRow How many were met in a row with it
+   */
+  goalMet(goal: string, pay: number, inRow: number): void {
+    this.#announce(`Goal met: +${points(pay)}`, Math.min(4, 1 + inRow), inRow > 1 ? `${goal} · ${inRow} in a row` : goal);
+    this.#mixer.synth?.cheer(CHEERS.goal);
+  }
+
+  /**
+   * A round's goal was missed.
+   */
+  goalMissed(): void {
+    this.#mixer.play("denied", 0.5, 0.8);
+  }
+
+  /**
+   * A kind of zombie turned up for the first time this run: its name is called, with how to deal
+   * with it.
+   *
+   * @param kind The kind
+   */
+  newcomer(kind: TZombieKind): void {
+    const { name, tip } = ZOMBIES[kind];
+
+    this.#announce(`New threat: ${name}`, 2, tip ?? null);
+    this.#mixer.synth?.sting(STABS.twist, true);
   }
 
   /**
@@ -716,9 +1077,18 @@ export class Feedback {
     this.#say("targetLocked");
     this.#bars = Math.max(this.#bars, SETTINGS.feel.bars.arrival);
     this.#mixer.synth?.boom(1);
-    this.#mixer.synth?.sting(-3);
+    this.#mixer.synth?.sting(STABS.arrival);
     this.#mixer.duck(1);
     this.#split(0.6);
+  }
+
+  /**
+   * A run began and the player dropped in: they rack their gun as air rushes in, then a deep hit lands
+   * under a rising chord.
+   */
+  deployed(): void {
+    this.#mixer.play("rack");
+    this.#mixer.synth?.deploy();
   }
 
   /**
@@ -737,7 +1107,7 @@ export class Feedback {
     }
 
     if (modifier) {
-      this.#mixer.synth?.sting(STING_STEPS.twist, true);
+      this.#mixer.synth?.sting(STABS.twist, true);
 
       if (modifier.bounty) {
         this.#say("targetLocked");
@@ -855,7 +1225,7 @@ export class Feedback {
     this.#bend(at, 1);
     this.#split(1);
     this.#punchIn(SETTINGS.feel.punch.blast * 2);
-    this.#mixer.synth?.sting(STING_STEPS.boss);
+    this.#mixer.synth?.cheer(CHEERS.boss);
     this.#mixer.synth?.boom(1);
     this.#mixer.duck(1);
     this.#say("enemyEliminated");
@@ -915,7 +1285,7 @@ export class Feedback {
    */
   ended(held: boolean): void {
     this.#mixer.play("roundCleared");
-    this.#mixer.synth?.sting(STING_STEPS.boss);
+    this.#mixer.synth?.cheer(CHEERS.boss);
     this.#say(held ? "missionAccomplished" : "gameOver");
   }
 
@@ -933,7 +1303,7 @@ export class Feedback {
       return;
     }
 
-    this.#mixer.synth?.sting(STING_STEPS.cleared);
+    this.#mixer.synth?.cheer(CHEERS.cleared);
     this.#mixer.synth?.boom(0.8);
     this.#mixer.duck(0.8);
     this.impact("bigKill");
@@ -976,15 +1346,24 @@ export class Feedback {
 
   /**
    * A milestone was reached for the first time: what it unlocked is called out, big, over the
-   * upgrade chime and a high stinger.
+   * brightest chord.
    *
    * @param name What it unlocked, such as "Volatile rounds"
    * @param goal What was reached, such as "Reach round 10"
    */
   unlocked(name: string, goal: string): void {
-    this.#mixer.play("upgrade");
-    this.#mixer.synth?.sting(STING_STEPS.unlock);
+    this.#mixer.synth?.cheer(CHEERS.unlock);
     this.#announce(`Unlocked: ${name}`, 4, goal);
+  }
+
+  /**
+   * The run has earned enough for the next thing in the armory, to unlock once it's over.
+   *
+   * @param name What it is, such as "SMG"
+   */
+  inReach(name: string): void {
+    this.#mixer.synth?.cheer(CHEERS.goal);
+    this.#announce(`In reach: ${name}`, 2, "Unlock it in the Armory after this run");
   }
 
   /**
@@ -1011,6 +1390,7 @@ export class Feedback {
     this.#mixer.synth?.heal(medkit ? 1 : 0.65, !medkit);
     this.#fx.pulse(at, medkit ? 48 : 32, HEAL_GREEN);
     this.#fx.collect(at, HEAL_GREEN);
+    this.#fx.mend(at, medkit ? 26 : 14);
     this.#post.heal(medkit ? 1 : 0.6);
   }
 
@@ -1020,7 +1400,7 @@ export class Feedback {
   fall(): void {
     this.#falling = true;
     this.#say("missionFailed");
-    this.#mixer.synth?.sting(STING_STEPS.fall, true);
+    this.#mixer.synth?.sting(STABS.fall, true);
     this.#mixer.synth?.boom(1);
     this.#mixer.synth?.whoosh(false, 1.2, 1);
     this.#mixer.duck(1);
@@ -1058,7 +1438,7 @@ export class Feedback {
    */
   spared(at: TVec, radius: number): void {
     this.#fx.pulse(at, radius, Color.fromHex(PERKS.secondWind.color));
-    this.#mixer.synth?.sting(STING_STEPS.secondWind);
+    this.#mixer.synth?.cheer(CHEERS.secondWind);
     this.#mixer.synth?.boom(0.8);
     this.#mixer.play("explosion", 0.5, 1.4);
     this.#announce("Second wind", 2);
@@ -1128,14 +1508,14 @@ export class Feedback {
 
   /**
    * The mystery box's reel landed on its prize: a flash and a burst of sparks in the box's color,
-   * and a sting.
+   * and a warm chord.
    *
    * @param at Where the prize shows
    * @param color The box's color
    */
   reveal(at: TVec, color: string): void {
     this.#fx.reveal(at, Color.fromHex(color));
-    this.#mixer.synth?.sting(STING_STEPS.reveal);
+    this.#mixer.synth?.cheer(CHEERS.reveal);
   }
 
   /**
@@ -1217,7 +1597,7 @@ export class Feedback {
    */
   upgrade(position: TVec, tone: Color, call: string, tierUp: boolean, detail: TNullable<string> = null): void {
     this.#mixer.play("upgrade");
-    this.#mixer.synth?.sting(tierUp ? STING_STEPS.tierUp : STING_STEPS.level);
+    this.#mixer.synth?.cheer(tierUp ? CHEERS.tierUp : CHEERS.level);
     this.#fx.upgrade(position, tone);
     this.#announce(call, tierUp ? 1 : 0, detail);
   }
@@ -1402,8 +1782,11 @@ export class Feedback {
 
     const slowed = Math.max(warpDepth(this.#warps), this.#falling ? 0.7 : 0);
     const beat = this.#post.clock;
+    const glare = this.#preferences.screenShake ? 1 : STILL_GLARE;
 
-    this.#post.update(real, { health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, dark: scene.modifier?.dark ?? 0, light: scene.light });
+    this.#stormOn(real, scene.weather);
+
+    this.#post.update(real, { health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark), light: scene.light, lamps: this.#fx.lamps, glare });
     // The dead's heart is still.
     this.#heartbeat(beat, this.#post.clock, this.#falling ? 0 : hurt);
 
@@ -1415,7 +1798,8 @@ export class Feedback {
     this.#punch = this.#preferences.screenShake ? punch.value : 0;
     this.#punchVelocity = punch.velocity;
     this.#mixer.update(scene.mood, real, { heat: this.#heat, wounded: hurt, slowed });
-    this.#fx.update(game);
+    this.#fx.update(game, scene.muzzle);
+    this.#mixer.synth?.motor(scene.sawing, this.#clock - this.#lastBite < BITE_SECONDS);
 
     if (isDefined(this.#call)) {
       this.#call.seconds -= real;
@@ -1496,15 +1880,53 @@ export class Feedback {
   }
 
   /**
+   * Moves the weather on: its sounds, and lightning, with the thunder after it, sooner and louder the
+   * nearer it struck.
+   *
+   * @param real The real time passed
+   * @param weather The weather
+   */
+  #stormOn(real: number, weather: TWeatherSpec): void {
+    this.#mixer.setWeather(weather);
+
+    if (weather.lightning === null) {
+      this.#lightning = NO_LIGHTNING;
+      this.#thunder = null;
+
+      return;
+    }
+
+    this.#lightning = stepLightning(this.#lightning, weather.lightning, real, this.#random);
+
+    const { late, far, near } = SETTINGS.audio.weather.thunder;
+
+    if (this.#lightning.since === 0) {
+      const away = this.#random();
+
+      this.#thunder = { seconds: late * away, loud: near + (far - near) * away };
+    }
+
+    if (isDefined(this.#thunder)) {
+      this.#thunder.seconds -= real;
+
+      if (this.#thunder.seconds <= 0) {
+        this.#mixer.play("farThunder", this.#thunder.loud);
+        this.#thunder = null;
+      }
+    }
+  }
+
+  /**
    * Plays a sound somewhere in the world, fainter the farther it is from the player, and not at
    * all out of hearing.
    *
    * @param id The sound
    * @param position Where it happens
    * @param rate How fast it plays: higher sounds higher
+   * @param loudness How loud it is up close, from 0 to 1
    */
-  #playAt(id: TSoundId, position: TVec, rate = 1): void {
-    const volume = falloff(distance(this.#listener, position), SETTINGS.audio.hearing);
+  #playAt(id: TSoundId, position: TVec, rate = 1, loudness = 1): void {
+    const volume = loudness * falloff(distance(this.#listener, position), SETTINGS.audio.hearing);
 
     if (volume > 0.02) {
       this.#mixer.play(id, volume, rate);

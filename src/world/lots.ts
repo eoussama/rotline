@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
@@ -12,6 +13,7 @@ import type { TOpenGround } from "./streets";
 
 import { isDefined } from "@eoussama/core";
 
+import { hasBox } from "../core/box";
 import { CELL_TILES } from "../core/grid";
 import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
@@ -553,9 +555,10 @@ export function findSpots(lot: TLotLayout): TTile[] {
  * @param catalog Every baked prop, by name
  * @param random The lot's dice
  * @param find What the seed puts in it, if anything
+ * @param stock What the player's runs can bring
  * @returns The fragment
  */
-export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRandom, find: TNullable<TLandmark> = null): TFragment {
+export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRandom, find: TNullable<TLandmark>, stock: TStock): TFragment {
   const builder = new FragmentBuilder(catalog);
 
   for (const cell of lot.cells) {
@@ -575,14 +578,14 @@ export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRan
   const spot = pickOne(findSpots(lot), random);
 
   if (spot && find) {
-    placeLandmark(builder, find, spot, ring, random);
+    placeLandmark(builder, find, spot, ring, random, stock);
     keepAround(spot);
   }
   else if (spot && random() < FINDS.stand) {
-    hangStand(builder, { x: spot.x, y: spot.y - 1 }, ring, random);
+    hangStand(builder, { x: spot.x, y: spot.y - 1 }, ring, random, stock);
     keepAround(spot);
   }
-  else if (spot && ring >= FINDS.boxRing && random() < FINDS.box) {
+  else if (spot && ring >= FINDS.boxRing && random() < FINDS.box && hasBox(stock)) {
     builder.box(spot);
     keepAround(spot);
   }

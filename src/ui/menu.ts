@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
 import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
@@ -10,15 +11,21 @@ import type { TStatRow } from "../core/run-stats";
 import { isDefined } from "@eoussama/core";
 
 import { version } from "../../package.json";
+import { ABILITIES } from "../content/abilities";
+import { ARMORY } from "../content/armory";
 import { MILESTONES, unlockDescription, unlockName } from "../content/milestones";
 import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
-import { clock, points } from "../core/format";
+import { canBuy, neededFor, nextItem, unlockedOf } from "../core/armory";
+import { DAILY_BONUS, dayOf } from "../core/daily";
+import { clock, percent, points } from "../core/format";
+import { MASTERY, masteryOf } from "../core/mastery";
 import { adjustLevel, clampLevel, LEVEL_STEPS, toggle } from "../core/preferences";
 import { NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { PortraitUrls } from "../resources";
-import { button, element, setText } from "./dom";
+import { armoryPicture } from "./armory-pictures";
+import { button, chip, element, icon, replay, setText } from "./dom";
 import { TITLE_BUTTONS } from "./title";
 
 import "./theme.css";
@@ -29,7 +36,7 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "over" | "records";
+export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "over" | "records" | "armory";
 
 /**
  * What the player picks before a run: who they play, and how.
@@ -40,6 +47,11 @@ export interface TRunChoice {
 }
 
 /**
+ * How far a run about to start has loaded, from 0 to 1, or that it couldn't.
+ */
+export type TRunLoading = number | "failed";
+
+/**
  * What the menu asks the game to do.
  */
 export interface TMenuActions {
@@ -47,6 +59,12 @@ export interface TMenuActions {
   readonly play: (choice: TRunChoice) => void;
   /** Plays the town a seed grows, or a random one for blank text, as the survivor and in the mode picked */
   readonly playSeed: (text: string, choice: TRunChoice) => void;
+  /** Starts today's run, in the same town for everyone */
+  readonly playDaily: (choice: TRunChoice) => void;
+  /** Calls off a run whose art is still loading */
+  readonly cancelPlay: () => void;
+  /** Unlocks something from the armory */
+  readonly buy: (item: TArmoryItem) => void;
   readonly resume: () => void;
   /** Starts a fresh run after dying */
   readonly retry: () => void;
@@ -90,21 +108,57 @@ export interface TRunSummary {
   readonly details: readonly TStatRow[];
   /** Where the run placed among the mode's best, from 1, or `null` if it didn't */
   readonly place: TNullable<number>;
+  /** How many points it fell short of the mode's best, 0 when it is the best */
+  readonly short: number;
   /** What the run unlocked, by name */
   readonly unlocked: readonly string[];
   /** Whether the run counted toward records and unlocks, which runs under testing switches don't */
   readonly recorded: boolean;
+  /** What the run banked, or `null` when it banked nothing */
+  readonly banked: TNullable<TBankedLine>;
 }
 
 /**
- * A line in a menu: a button, a level from 0 to 1, or a toggle.
+ * What a finished run brought the player to keep.
+ */
+export interface TBankedLine {
+  readonly points: number;
+  /** Whether it was the day's first daily run, which banks double */
+  readonly bonus: boolean;
+  /** The rank reached with the survivor, if it's a new one */
+  readonly rank: TNullable<number>;
+  readonly survivor: string;
+}
+
+/**
+ * A line in a menu: a button, a level from 0 to 1, a toggle, or one of the armory's shelves or things.
  */
 type TItem
-  = | { readonly kind: "button"; readonly label: string; readonly use: () => void }
+  = | TButtonItem
     | { readonly kind: "level"; readonly label: string; readonly key: TLevelPreference }
     | { readonly kind: "toggle"; readonly label: string; readonly key: TTogglePreference }
     | { readonly kind: "seed" }
+    | { readonly kind: "tab"; readonly shelf: TShelf }
+    | { readonly kind: "unlock"; readonly unlock: TArmoryItem }
     | TChoiceItem;
+
+/**
+ * A button that does something, with what it says and the badge on its corner found afresh each time
+ * for one that changes.
+ */
+interface TButtonItem {
+  readonly kind: "button";
+  readonly label: string;
+  readonly use: () => void;
+  /** What it says now, in place of its label */
+  readonly text?: () => string;
+  /** What the badge on its corner says, a multiple of the coins it brings, or an empty text for none */
+  readonly badge?: () => string;
+  /** What screen readers add to its name, for what its badge or color shows, or an empty text for nothing */
+  readonly aside?: () => string;
+  /** Whether it leads to something the player can afford now, which lights it green */
+  readonly ready?: () => boolean;
+}
 
 /**
  * A line that picks one of several, stepped through with left and right, or by pressing it: its
@@ -119,6 +173,8 @@ interface TChoiceItem {
   readonly name: (index: number) => string;
   readonly describe: (index: number) => string;
   readonly picture?: (index: number) => string;
+  /** What more there is to one of them, on lines of their own under it */
+  readonly more?: (index: number) => readonly HTMLElement[];
 }
 
 /**
@@ -126,6 +182,37 @@ interface TChoiceItem {
  */
 const SURVIVOR_IDS = Object.keys(SURVIVORS) as readonly TSurvivorId[];
 const MODE_IDS = Object.keys(MODES) as readonly TModeId[];
+
+/**
+ * How near two lines' edges are, in pixels, to count as level.
+ */
+const SAME_LINE = 4;
+
+/**
+ * A shelf of the armory: what it's called, and the kinds of thing on it.
+ */
+interface TShelf {
+  readonly name: string;
+  readonly kinds: readonly TArmoryKind[];
+}
+
+/**
+ * The armory's shelves, a tab each.
+ */
+const SHELVES: readonly TShelf[] = [
+  { name: "Survivors", kinds: ["survivor"] },
+  { name: "Guns", kinds: ["gun"] },
+  { name: "Melee", kinds: ["melee"] },
+  { name: "Gear", kinds: ["station", "explosive", "trap", "defense"] },
+  { name: "Perks", kinds: ["perk"] },
+  { name: "Mods", kinds: ["mod"] },
+];
+
+/**
+ * How far apart lines that stay in place as the rest scrolls count as standing from it, in pixels:
+ * farther than any list is long.
+ */
+const PINNED = 1e6;
 
 /**
  * What the game-over screen says for each way a run ends.
@@ -142,7 +229,7 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", over: "You died", records: "Rotline" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", over: "You died", records: "Rotline", armory: "Armory" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
@@ -152,6 +239,7 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   settings: "",
   over: "The line broke.",
   records: "",
+  armory: "Everything you earn in a run is banked. What you unlock here is yours for good, and turns up in your next run.",
 };
 
 /**
@@ -165,8 +253,8 @@ const RECORDS_SHOWN = 5;
  * @param level The level, from 0 to 1
  * @returns The text, such as `60%` or `Off`
  */
-function percent(level: number): string {
-  return level === 0 ? "Off" : `${Math.round(level * 100)}%`;
+function loudness(level: number): string {
+  return level === 0 ? "Off" : percent(level);
 }
 
 /**
@@ -205,16 +293,23 @@ function fillPairs(list: HTMLElement, rows: readonly (readonly [string, string])
 }
 
 /**
- * Says where a run placed among a mode's best.
+ * How near a mode's best a run has to come, as a share of its score, to be told how little it lacked.
+ */
+const NEAR_BEST = 0.7;
+
+/**
+ * Says where a run placed among a mode's best, and how little it lacked when it came near.
  *
  * @param place Its place, from 1
- * @param mode The mode, by name
- * @returns The line, such as "New best in Survival" or "3rd best in Survival"
+ * @param summary The run
+ * @returns The line, such as "New best in Survival" or "2nd best in Survival, 840 short of the top"
  */
-function placeLine(place: number, mode: string): string {
+function placeLine(place: number, summary: TRunSummary): string {
+  const { mode, score, short } = summary;
   const ordinals = ["", "", "2nd", "3rd"];
+  const near = short > 0 && score >= (score + short) * NEAR_BEST;
 
-  return place === 1 ? `New best in ${mode}` : `${ordinals[place] ?? `${place}th`} best in ${mode}`;
+  return place === 1 ? `New best in ${mode}` : `${ordinals[place] ?? `${place}th`} best in ${mode}${near ? `, ${points(short)} short of the top` : ""}`;
 }
 
 /**
@@ -229,9 +324,9 @@ function recordLine(record: TRecord, place: number): HTMLElement {
   const when = new Date(record.at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
   line.append(
-    chipOf("menu__record-place stencil", String(place)),
-    chipOf("menu__record-score stencil", points(record.score)),
-    chipOf("menu__record-detail", `Round ${record.round} · ${SURVIVORS[record.survivor].name} · ${when}`),
+    chip("menu__record-place stencil", String(place)),
+    chip("menu__record-score stencil", points(record.score)),
+    chip("menu__record-detail", `Round ${record.round} · ${SURVIVORS[record.survivor].name} · ${when}`),
   );
 
   return line;
@@ -249,27 +344,12 @@ function milestoneLine(milestone: TMilestoneSpec, reached: boolean): HTMLElement
   const line = element("li", `menu__milestone${reached ? " menu__milestone--reached" : ""}`);
 
   line.append(
-    chipOf("menu__milestone-goal", milestone.goal),
-    chipOf("menu__milestone-unlock stencil", unlockName(milestone.unlock)),
-    chipOf("menu__milestone-text", unlockDescription(milestone.unlock)),
+    chip("menu__milestone-goal", milestone.goal),
+    chip("menu__milestone-unlock stencil", unlockName(milestone.unlock)),
+    chip("menu__milestone-text", unlockDescription(milestone.unlock)),
   );
 
   return line;
-}
-
-/**
- * Creates a span of text.
- *
- * @param className Its classes
- * @param text The text
- * @returns The element
- */
-function chipOf(className: string, text: string): HTMLElement {
-  const created = element("span", className);
-
-  created.textContent = text;
-
-  return created;
 }
 
 /**
@@ -302,6 +382,15 @@ export class Menu {
   readonly #place: HTMLElement;
   /** What the run unlocked */
   readonly #unlocked: HTMLElement;
+  /** What the run banked, and how near the next unlock is */
+  readonly #banked: HTMLElement;
+  /** The points banked, over the armory */
+  readonly #bank: HTMLElement;
+  /** The armory's tabs */
+  readonly #tabs: HTMLElement;
+  /** The bank and the tabs, which stay in sight over the armory's cards */
+  readonly #counter: HTMLElement;
+  readonly #panel: HTMLElement;
   /** How the run went in detail */
   readonly #details: HTMLElement;
   /** The records screen's best runs and milestones */
@@ -321,8 +410,18 @@ export class Menu {
   #choice: TRunChoice = { survivor: "sam", mode: "survival" };
   /** The seed typed before picking, which the run then grows its town from, or `null` for a random town */
   #pendingSeed: TNullable<string> = null;
-  /** The player's milestones and best runs, for the records screen */
+  /** Whether the run being set up is today's */
+  #daily = false;
+  /** How far the run being started has loaded, or `null` with none on its way */
+  #loading: TNullable<TRunLoading> = null;
+  /** How the last run ended, to come back to from the armory */
+  #ended: TNullable<TRunSummary> = null;
+  /** The player's milestones, best runs, bank and unlocks */
   #progress: TProgress = NO_PROGRESS;
+  /** Everything the player has unlocked */
+  #owned: ReadonlySet<TArmoryKey> = new Set();
+  /** The armory's shelf on show */
+  #shelf: TShelf = SHELVES[0] ?? { name: "", kinds: [] };
   /** The mode whose best runs the records screen lists */
   #recordsMode: TModeId = "survival";
 
@@ -346,6 +445,12 @@ export class Menu {
     this.#summary = element("dl", "menu__summary");
     this.#place = element("p", "menu__place stencil");
     this.#unlocked = element("ul", "menu__unlocked");
+    this.#banked = element("div", "menu__banked");
+    this.#bank = element("p", "menu__bank stencil");
+    this.#tabs = element("div", "menu__tabs");
+    this.#counter = element("div", "menu__counter");
+    this.#counter.append(this.#bank, this.#tabs);
+    this.#panel = panel;
     this.#details = element("dl", "menu__details");
     this.#board = element("div", "menu__board");
     this.#list = element("div", "menu__list");
@@ -353,7 +458,7 @@ export class Menu {
     const build = element("p", "menu__version");
 
     build.textContent = `v${version}`;
-    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#place, this.#summary, this.#unlocked, this.#details, this.#board, this.#list, this.#seedLine, build);
+    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#place, this.#counter, this.#summary, this.#banked, this.#unlocked, this.#details, this.#board, this.#list, this.#seedLine, build);
     this.#root.append(panel);
     container.append(this.#root);
 
@@ -379,18 +484,22 @@ export class Menu {
       return;
     }
 
-    if (screen !== "settings") {
+    if (screen !== "settings" && screen !== "armory") {
       this.#returnTo = screen;
     }
 
     // The screens before a run keep the title's look, its logo over the dark veil, so moving
     // between them only changes what's listed.
-    const front = screen === "title" || screen === "seed" || screen === "setup" || screen === "records" || (screen === "settings" && this.#returnTo === "title");
+    const front = screen !== "paused" && screen !== "over" && (screen !== "settings" || this.#returnTo === "title");
 
     this.#root.toggleAttribute("data-front", front);
-    setText(this.#title, front ? TITLES.title : TITLES[screen]);
-    setText(this.#tagline, TAGLINES[screen]);
-    this.#tagline.hidden = TAGLINES[screen] === "";
+    const tagline = screen === "setup" ? this.#setupLine() : TAGLINES[screen];
+
+    setText(this.#title, TITLES[front && screen === "settings" ? "title" : screen]);
+    setText(this.#tagline, tagline);
+    this.#tagline.hidden = tagline === "";
+    this.#banked.hidden = screen !== "over" || this.#banked.childElementCount === 0;
+    this.#counter.hidden = screen !== "armory";
     this.#summary.hidden = screen !== "over";
     this.#details.hidden = screen !== "over";
     this.#place.hidden = screen !== "over" || this.#place.textContent === "";
@@ -401,16 +510,66 @@ export class Menu {
       this.#showBoard();
     }
 
+    if (screen === "armory") {
+      this.#shelf = this.#bestShelf();
+    }
+
     this.#seedLine.hidden = screen !== "paused" && screen !== "over";
     this.#showSeed();
-    this.#items = this.#itemsOf(screen);
-    this.#rows = this.#items.map((item, index) => this.#row(item, index));
-    this.#list.replaceChildren(...this.#rows);
-    this.#highlighted = 0;
+    this.#fill(screen);
+    // The armory opens on its shelf's tab.
+    this.#highlighted = Math.max(0, this.#items.findIndex(item => item.kind === "tab" && item.shelf === this.#shelf));
     this.#refresh();
 
     // The seed screen is for typing: its field takes the keys straight away.
     this.#seedInput()?.focus();
+  }
+
+  /**
+   * Fills a screen's list with its lines, the armory's tabs over the cards.
+   *
+   * @param screen The screen
+   */
+  #fill(screen: TMenuScreen): void {
+    this.#items = this.#itemsOf(screen);
+    this.#rows = this.#items.map((item, index) => this.#row(item, index));
+    this.#tabs.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind === "tab"));
+    this.#list.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind !== "tab"));
+  }
+
+  /**
+   * Finds the shelf the armory opens on: the first with something the player can afford, or else
+   * the one with what they can afford next.
+   *
+   * @returns The shelf
+   */
+  #bestShelf(): TShelf {
+    const next = nextItem(this.#progress);
+
+    return SHELVES.find(shelf => this.#readyOn(shelf).length > 0) ?? SHELVES.find(({ kinds }) => next && kinds.includes(next.kind)) ?? this.#shelf;
+  }
+
+  /**
+   * Shows another of the armory's shelves, from its top.
+   *
+   * @param shelf The shelf
+   */
+  #open(shelf: TShelf): void {
+    if (shelf === this.#shelf) {
+      return;
+    }
+
+    const focused = this.#root.contains(document.activeElement);
+    const top = this.#list.offsetTop - this.#counter.offsetHeight;
+
+    this.#shelf = shelf;
+    this.#fill("armory");
+    this.#refresh();
+    this.#panel.scrollTop = Math.min(this.#panel.scrollTop, top);
+
+    if (focused) {
+      this.#rows[this.#highlighted]?.focus();
+    }
   }
 
   /**
@@ -420,13 +579,19 @@ export class Menu {
    */
   showSummary(summary: TRunSummary): void {
     const ending = ENDINGS[summary.outcome];
+    const { banked } = summary;
 
+    this.#ended = summary;
+    this.#showBanked(banked);
     fillPairs(this.#summary, summaryRows(summary), "Score");
     fillPairs(this.#details, summary.details);
-    setText(this.#place, isDefined(summary.place) ? placeLine(summary.place, summary.mode) : summary.recorded ? "" : "Testing switches on: not recorded");
+    setText(this.#place, isDefined(summary.place) ? placeLine(summary.place, summary) : summary.recorded ? "" : "Testing switches on: not recorded");
     this.#place.classList.toggle("menu__place--best", summary.place === 1);
     this.#place.classList.toggle("menu__place--quiet", !summary.recorded);
-    this.#unlocked.replaceChildren(...summary.unlocked.map(name => chipOf("menu__unlock", `Unlocked: ${name}`)));
+    this.#unlocked.replaceChildren(
+      ...summary.unlocked.map(name => chip("menu__unlock", `Unlocked: ${name}`)),
+      ...(banked && isDefined(banked.rank) ? [chip("menu__unlock", `${banked.survivor} reached rank ${banked.rank}: a stronger ability`)] : []),
+    );
     this.show("over");
     setText(this.#title, ending.title);
     setText(this.#tagline, ending.tagline);
@@ -447,10 +612,48 @@ export class Menu {
    * @param progress The progress
    */
   set progress(progress: TProgress) {
+    const bought = progress.bought.find(key => !this.#progress.bought.includes(key));
+
     this.#progress = progress;
+    this.#owned = unlockedOf(progress);
 
     if (this.#screen === "records") {
       this.#showBoard();
+    }
+
+    if (this.#screen === "armory" || this.#screen === "setup") {
+      this.#refresh();
+      setText(this.#tagline, this.#screen === "setup" ? this.#setupLine() : TAGLINES.armory);
+      this.#tagline.hidden = this.#tagline.textContent === "";
+
+      // What was just unlocked lights up.
+      const row = this.#rows[this.#items.findIndex(item => item.kind === "unlock" && item.unlock.key === bought)];
+
+      if (row) {
+        replay(row, "menu__item--bought");
+      }
+    }
+  }
+
+  /**
+   * How far the run being started has loaded, which the button that started it shows.
+   *
+   * @returns How far, or `null` with none on its way
+   */
+  get loading(): TNullable<TRunLoading> {
+    return this.#loading;
+  }
+
+  /**
+   * Sets how far the run being started has loaded.
+   *
+   * @param loading How far, or `null` with none on its way
+   */
+  set loading(loading: TNullable<TRunLoading>) {
+    this.#loading = loading;
+
+    if (this.#screen === "setup") {
+      this.#refresh();
     }
   }
 
@@ -505,6 +708,10 @@ export class Menu {
       this.#actions.moved();
     }
 
+    if ((item?.kind === "button" || item?.kind === "unlock" || item?.kind === "tab") && controls.adjust !== 0) {
+      this.#highlight(this.#toward(controls.adjust, 0));
+    }
+
     if (isDefined(item) && controls.confirm) {
       this.#use(item);
     }
@@ -517,9 +724,7 @@ export class Menu {
    * @param step Up (-1) or down (1)
    */
   #move(step: number): void {
-    this.#highlighted = (this.#highlighted + step + this.#items.length) % this.#items.length;
-    this.#actions.moved();
-    this.#refresh();
+    this.#highlight(this.#toward(0, step));
 
     const field = this.#seedInput();
 
@@ -542,14 +747,29 @@ export class Menu {
 
     switch (screen) {
       case "title": {
-        const uses: Readonly<Record<(typeof TITLE_BUTTONS)[number], () => void>> = {
+        const uses: Readonly<Record<Exclude<(typeof TITLE_BUTTONS)[number], "Armory">, () => void>> = {
           "Play": () => this.#setUp(null),
+          "Daily run": () => this.#setUp(null, true),
           "Load seed": () => this.show("seed"),
           "Records": () => this.show("records"),
           "Settings": () => this.show("settings"),
         };
 
-        return TITLE_BUTTONS.map(label => ({ kind: "button", label, use: uses[label] }));
+        return TITLE_BUTTONS.map((label) => {
+          switch (label) {
+            case "Daily run": {
+              const doubled = (): boolean => this.#progress.daily !== dayOf(Date.now());
+
+              return { kind: "button", label, use: uses[label], badge: () => (doubled() ? `×${DAILY_BONUS}` : ""), aside: () => (doubled() ? "your first run today banks double" : "") };
+            }
+
+            case "Armory":
+              return this.#armoryButton();
+
+            default:
+              return { kind: "button", label, use: uses[label] };
+          }
+        });
       }
 
       case "records":
@@ -569,6 +789,9 @@ export class Menu {
           { kind: "button", label: "Return", use: () => this.#back() },
         ];
 
+      case "armory":
+        return [...SHELVES.map(shelf => ({ kind: "tab" as const, shelf })), ...ARMORY.filter(({ kind }) => this.#shelf.kinds.includes(kind)).map(unlock => ({ kind: "unlock" as const, unlock })), { kind: "button", label: "Return", use: () => this.#back() }];
+
       case "setup":
         return [
           {
@@ -579,6 +802,7 @@ export class Menu {
             pick: index => (this.#choice = { ...this.#choice, survivor: SURVIVOR_IDS[index] ?? "sam" }),
             name: index => SURVIVORS[SURVIVOR_IDS[index] ?? "sam"].name,
             describe: index => SURVIVORS[SURVIVOR_IDS[index] ?? "sam"].benefit,
+            more: index => this.#survivorMore(SURVIVOR_IDS[index] ?? "sam"),
             picture: index => PortraitUrls[SURVIVOR_IDS[index] ?? "sam"],
           },
           {
@@ -590,7 +814,25 @@ export class Menu {
             name: index => MODES[MODE_IDS[index] ?? "survival"].name,
             describe: index => MODES[MODE_IDS[index] ?? "survival"].description,
           },
-          { kind: "button", label: "Start", use: () => this.#start() },
+          {
+            kind: "button",
+            label: "Start",
+            use: () => this.#start(),
+            ready: () => {
+              const locked = this.#lockedBy(this.#choice.survivor);
+
+              return locked !== null && this.#canAfford(locked);
+            },
+            text: () => {
+              if (isDefined(this.#loading)) {
+                return this.#loading === "failed" ? "Couldn't load: try again" : `Loading ${percent(this.#loading)}`;
+              }
+
+              const locked = this.#lockedBy(this.#choice.survivor);
+
+              return !locked ? "Start" : this.#canAfford(locked) ? `Unlock for ${points(locked.price)}` : `${points(locked.price - this.#progress.bank)} to go`;
+            },
+          },
           { kind: "button", label: "Return", use: () => this.#back() },
         ];
 
@@ -611,6 +853,7 @@ export class Menu {
       case "over":
         return [
           { kind: "button", label: "Try again", use: this.#actions.retry },
+          this.#armoryButton(),
           { kind: "button", label: "Quit to title", use: this.#actions.quit },
         ];
 
@@ -629,6 +872,17 @@ export class Menu {
   }
 
   /**
+   * Builds the button to the armory, green while the player can afford something there.
+   *
+   * @returns The button
+   */
+  #armoryButton(): TButtonItem {
+    const count = (): number => SHELVES.reduce((sum, shelf) => sum + this.#readyOn(shelf).length, 0);
+
+    return { kind: "button", label: "Armory", use: () => this.show("armory"), aside: () => (count() > 0 ? `${count()} in reach` : ""), ready: () => count() > 0 };
+  }
+
+  /**
    * Builds an item's row.
    *
    * @param item The item
@@ -640,29 +894,43 @@ export class Menu {
       ? this.#slider(item.label, item.key)
       : item.kind === "seed"
         ? this.#seedField()
-        : button(`menu__item menu__item--${item.kind} plate--steel`, item.label, () => this.#use(item));
+        : button(`menu__item menu__item--${item.kind} plate--steel`, item.kind === "unlock" ? item.unlock.name : item.kind === "tab" ? item.shelf.name : item.label, () => this.#use(item));
 
-    if (item.kind === "choice") {
-      const picture = element("img", "menu__picture");
+    row.style.setProperty("--index", String(index));
 
-      picture.alt = "";
-      picture.draggable = false;
-      picture.hidden = !isDefined(item.picture);
-      row.append(picture, label(item.label), element("span", "menu__value"), element("span", "menu__detail"));
+    if (item.kind === "choice" || item.kind === "unlock") {
+      const picture = icon("menu__picture");
+
+      picture.hidden = item.kind === "choice" && !isDefined(item.picture);
+      row.append(picture, label(item.kind === "choice" ? item.label : item.unlock.name), element("span", "menu__value"), element("span", "menu__detail"));
+
+      if (item.kind === "choice" && item.more) {
+        row.append(element("span", "menu__more"));
+      }
+
+      if (item.kind === "unlock") {
+        picture.loading = "lazy";
+        picture.src = armoryPicture(item.unlock);
+        row.style.setProperty("--glow", item.unlock.color);
+        row.append(element("span", "menu__more"), element("span", "menu__toward"));
+      }
     }
 
     if (item.kind === "toggle") {
       row.append(label(item.label), element("span", "menu__value"));
     }
     else if (item.kind === "button") {
-      row.textContent = item.label;
+      row.append(chip("menu__text", item.label), element("span", "menu__badge"));
+    }
+    else if (item.kind === "tab") {
+      row.append(chip("menu__text", item.shelf.name), element("span", "menu__count"));
     }
 
     for (const type of ["pointermove", "focusin"] as const) {
       row.addEventListener(type, () => {
         if (this.#highlighted !== index) {
           this.#highlighted = index;
-          this.#refresh();
+          this.#showHighlight();
         }
       });
     }
@@ -708,6 +976,220 @@ export class Menu {
   }
 
   /**
+   * Shows how one of the armory's tabs stands: whether it's open, and how much on its shelf the
+   * player can afford, or else has unlocked.
+   *
+   * @param row Its line
+   * @param shelf Its shelf
+   */
+  #refreshTab(row: HTMLElement, shelf: TShelf): void {
+    const all = ARMORY.filter(({ kind }) => shelf.kinds.includes(kind));
+    const ready = this.#readyOn(shelf).length;
+    const count = row.querySelector<HTMLElement>(".menu__count");
+    const text = ready > 0 ? `${ready} in reach` : `${all.filter(({ key }) => this.#owned.has(key)).length} of ${all.length}`;
+
+    row.classList.toggle("menu__item--open", shelf === this.#shelf);
+    row.classList.toggle("menu__item--waiting", ready > 0);
+    row.setAttribute("aria-pressed", String(shelf === this.#shelf));
+    row.setAttribute("aria-label", `${shelf.name}, ${text}`);
+
+    if (count) {
+      setText(count, text);
+    }
+  }
+
+  /**
+   * Shows how one thing in the armory stands: owned, new, or its price, and how near the bank is to it.
+   *
+   * @param row Its line
+   * @param unlock What it is
+   */
+  #refreshUnlock(row: HTMLElement, unlock: TArmoryItem): void {
+    const owned = this.#owned.has(unlock.key);
+    const needed = owned ? null : neededFor(this.#owned, unlock);
+    const share = needed ? 0 : Math.min(1, this.#progress.bank / unlock.price);
+    const note = needed ? `Unlock first: ${needed.name}` : unlock.note;
+    const value = row.querySelector<HTMLElement>(".menu__value");
+    const detail = row.querySelector<HTMLElement>(".menu__detail");
+    const more = row.querySelector<HTMLElement>(".menu__more");
+    const state = this.#progress.fresh.includes(unlock.key) ? "In your next run" : owned ? "Unlocked" : points(unlock.price);
+
+    row.classList.toggle("menu__item--owned", owned);
+    row.classList.toggle("menu__item--short", !owned && share < 1);
+    row.classList.toggle("menu__item--ready", !owned && share >= 1);
+    row.style.setProperty("--share", share.toFixed(3));
+    row.setAttribute("aria-label", `${unlock.name}, ${state}${owned ? "" : " points"}. ${unlock.description}${note === null ? "" : `. ${note}`}`);
+
+    if (value && detail && more) {
+      setText(value, state);
+      setText(detail, unlock.description);
+      setText(more, note ?? "");
+    }
+  }
+
+  /**
+   * Checks whether the player can unlock something in the armory now.
+   *
+   * @param item It
+   * @returns Whether they have
+   */
+  #canAfford(item: TArmoryItem): boolean {
+    return canBuy(this.#progress, item, this.#owned);
+  }
+
+  /**
+   * Lists what the player can unlock now from one of the armory's shelves.
+   *
+   * @param shelf The shelf
+   * @returns The things
+   */
+  #readyOn(shelf: TShelf): readonly TArmoryItem[] {
+    return ARMORY.filter(item => shelf.kinds.includes(item.kind) && this.#canAfford(item));
+  }
+
+  /**
+   * Finds what in the armory still holds a survivor back.
+   *
+   * @param survivor The survivor
+   * @returns Their place in the armory, or `null` when they can be played
+   */
+  #lockedBy(survivor: TSurvivorId): TNullable<TArmoryItem> {
+    const item = ARMORY.find(({ key }) => key === `survivor:${survivor}`);
+
+    return item && !this.#owned.has(item.key) ? item : null;
+  }
+
+  /**
+   * Says what's special about the run being set up: that it's today's, or what the last visit to the
+   * armory adds to it.
+   *
+   * @returns The line, or an empty text for nothing
+   */
+  #setupLine(): string {
+    if (this.#daily) {
+      return this.#progress.daily === dayOf(Date.now()) ? "Today's town, the same for everyone, with everything unlocked." : "Today's town, the same for everyone, with everything unlocked. Your first run in it banks double.";
+    }
+
+    const fresh = ARMORY.filter(item => this.#progress.fresh.includes(item.key)).map(item => item.name);
+
+    return fresh.length > 0 ? `New this run: ${fresh.join(", ")}` : "";
+  }
+
+  /**
+   * Tells what more there is to a survivor: their ability, and how far the player is with them.
+   *
+   * @param survivor The survivor
+   * @returns The lines
+   */
+  #survivorMore(survivor: TSurvivorId): readonly HTMLElement[] {
+    const { name, description, color } = ABILITIES[survivor];
+    const { rank, share, next } = masteryOf(this.#progress.mastery[survivor] ?? 0);
+    const ability = element("span", "menu__ability");
+    const title = chip("menu__ability-name", name);
+    const mastery = element("span", "menu__mastery");
+    const bar = element("span", "menu__bar");
+
+    title.style.color = color;
+    ability.append(title, ` ${description}`);
+    bar.style.setProperty("--share", share.toFixed(3));
+    mastery.append(chip("menu__rank", `Rank ${rank} of ${MASTERY.length}`), bar, chip("menu__rank-next", next === null ? "Mastered" : `${points(next)} earned`));
+
+    return [ability, mastery];
+  }
+
+  /**
+   * Shows what a run banked, and how near that brings the cheapest thing left in the armory, which
+   * leads there.
+   *
+   * @param banked What it banked, or `null` for nothing
+   */
+  #showBanked(banked: TNullable<TBankedLine>): void {
+    const next = nextItem(this.#progress);
+    const lines: HTMLElement[] = [];
+
+    if (banked) {
+      const line = element("p", "menu__banked-line");
+
+      line.append(
+        chip("menu__banked-points stencil", `+${points(banked.points)}`),
+        chip("menu__banked-text", banked.bonus ? "banked, doubled for today's first daily run" : "banked"),
+        chip("menu__bank stencil", points(this.#progress.bank)),
+      );
+      lines.push(line);
+    }
+
+    if (next && (banked || this.#progress.bank > 0)) {
+      const goal = button(`menu__next${this.#canAfford(next) ? " menu__next--ready" : ""}`, `Armory: ${next.name}`, () => this.show("armory"));
+      const picture = icon("menu__picture");
+      const bar = element("span", "menu__bar");
+      const left = next.price - this.#progress.bank;
+
+      picture.src = armoryPicture(next);
+      bar.style.setProperty("--share", Math.min(1, this.#progress.bank / next.price).toFixed(3));
+      goal.append(picture, chip("menu__next-name", next.name), chip("menu__next-left", left > 0 ? `${points(left)} to go` : "Ready to unlock"), bar);
+      lines.push(goal);
+    }
+
+    this.#banked.replaceChildren(...lines);
+  }
+
+  /**
+   * Moves the highlight to a line, and brings it into view.
+   *
+   * @param index The line
+   */
+  #highlight(index: number): void {
+    if (index === this.#highlighted) {
+      return;
+    }
+
+    const item = this.#items[index];
+    const between = this.#items[this.#highlighted]?.kind === "tab";
+
+    // Coming up from the cards lands on the open tab; going from tab to tab opens each.
+    this.#highlighted = item?.kind === "tab" && !between ? this.#items.findIndex(tab => tab.kind === "tab" && tab.shelf === this.#shelf) : index;
+    this.#actions.moved();
+
+    if (item?.kind === "tab" && between) {
+      this.#open(item.shelf);
+    }
+
+    this.#showHighlight();
+    this.#rows[this.#highlighted]?.scrollIntoView({ block: "nearest" });
+  }
+
+  /**
+   * Finds the line nearest the highlighted one a way from it, as they stand on the screen, where some
+   * stand side by side. Past the last going up or down comes the first from the other end.
+   *
+   * @param across Which way across, -1 for left, 1 for right, or 0
+   * @param down Which way down, -1 for up, 1 for down, or 0
+   * @returns The line's index, or the highlighted one's with none that way
+   */
+  #toward(across: number, down: number): number {
+    const boxes = this.#rows.map(row => row.getBoundingClientRect());
+    const from = boxes[this.#highlighted];
+
+    if (!from) {
+      return 0;
+    }
+
+    // The armory's tabs and its last button stay put as its cards scroll under them.
+    const pinned = (index: number): number => (this.#screen !== "armory" ? 0 : this.#items[index]?.kind === "tab" ? -PINNED : this.#items[index]?.kind === "button" ? PINNED : 0);
+    const apart = boxes.map((box, index) => ({ index, x: box.left - from.left, y: box.top - from.top + pinned(index) - pinned(this.#highlighted) }));
+
+    if (across !== 0) {
+      return apart.filter(({ x, y }) => Math.abs(y) < SAME_LINE && x * across > SAME_LINE).toSorted((a, b) => Math.abs(a.x) - Math.abs(b.x))[0]?.index ?? this.#highlighted;
+    }
+
+    // The next line that way, or the farthest the other way once there's none; along it, the nearest across.
+    const ahead = apart.filter(({ y }) => y * down > SAME_LINE);
+    const line = ahead.length > 0 ? Math.min(...ahead.map(({ y }) => y * down)) : Math.min(...apart.map(({ y }) => y * down));
+
+    return apart.filter(({ y }) => Math.abs(y * down - line) < SAME_LINE).toSorted((a, b) => Math.abs(a.x) - Math.abs(b.x))[0]?.index ?? this.#highlighted;
+  }
+
+  /**
    * Shows the records screen's board: the mode's best runs, and every milestone, lit once reached.
    */
   #showBoard(): void {
@@ -721,12 +1203,12 @@ export class Menu {
     runs.append(...records.map((record, index) => recordLine(record, index + 1)));
 
     if (records.length === 0) {
-      runs.append(chipOf("menu__empty", "No runs yet"));
+      runs.append(chip("menu__empty", "No runs yet"));
     }
 
     goals.append(...MILESTONES.map(milestone => milestoneLine(milestone, this.#progress.milestones.includes(milestone.id))));
-    best.append(chipOf("menu__heading stencil", `Best runs · ${MODES[this.#recordsMode].name}`), runs);
-    milestones.append(chipOf("menu__heading stencil", `Milestones · ${reached} of ${MILESTONES.length}`), goals);
+    best.append(chip("menu__heading stencil", `Best runs · ${MODES[this.#recordsMode].name}`), runs);
+    milestones.append(chip("menu__heading stencil", `Milestones · ${reached} of ${MILESTONES.length}`), goals);
     this.#board.replaceChildren(best, milestones);
   }
 
@@ -743,10 +1225,12 @@ export class Menu {
    * Goes on to pick who to play as, and how, before a run.
    *
    * @param seed The seed typed, or `null` for a random town
+   * @param daily Whether it's today's run
    */
-  #setUp(seed: TNullable<string>): void {
+  #setUp(seed: TNullable<string>, daily = false): void {
     this.#actions.used();
     this.#pendingSeed = seed;
+    this.#daily = daily;
     this.show("setup");
   }
 
@@ -754,11 +1238,28 @@ export class Menu {
    * Starts the run as picked: in the seed's town, if one was typed.
    */
   #start(): void {
-    if (isDefined(this.#pendingSeed)) {
+    const locked = this.#lockedBy(this.#choice.survivor);
+
+    if (locked) {
+      this.#actions.buy(locked);
+    }
+    else if (this.#daily) {
+      this.#actions.playDaily(this.#choice);
+    }
+    else if (isDefined(this.#pendingSeed)) {
       this.#actions.playSeed(this.#pendingSeed, this.#choice);
     }
     else {
       this.#actions.play(this.#choice);
+    }
+  }
+
+  /**
+   * Calls off the run being started, if it's still loading or couldn't.
+   */
+  #cancelPlay(): void {
+    if (isDefined(this.#loading)) {
+      this.#actions.cancelPlay();
     }
   }
 
@@ -769,6 +1270,7 @@ export class Menu {
    * @param step Back (-1) or on (1)
    */
   #step(item: TChoiceItem, step: number): void {
+    this.#cancelPlay();
     item.pick((item.picked() + step + item.count) % item.count);
     this.#refresh();
   }
@@ -835,6 +1337,13 @@ export class Menu {
     else if (item.kind === "choice") {
       this.#step(item, 1);
     }
+    else if (item.kind === "tab") {
+      this.#highlighted = this.#items.indexOf(item);
+      this.#open(item.shelf);
+    }
+    else if (item.kind === "unlock" && !this.#owned.has(item.unlock.key)) {
+      this.#actions.buy(item.unlock);
+    }
   }
 
   /**
@@ -850,8 +1359,20 @@ export class Menu {
       this.#actions.used();
       this.show("title");
     }
+    else if (this.#screen === "armory") {
+      this.#actions.used();
+
+      // Back to how the run went, with how near the next unlock is now.
+      if (this.#returnTo === "over" && this.#ended) {
+        this.showSummary(this.#ended);
+      }
+      else {
+        this.show(this.#returnTo);
+      }
+    }
     else if (this.#screen === "setup") {
       this.#actions.used();
+      this.#cancelPlay();
       this.show(isDefined(this.#pendingSeed) ? "seed" : "title");
     }
     else if (this.#screen === "settings") {
@@ -876,9 +1397,9 @@ export class Menu {
   }
 
   /**
-   * Shows the highlight and every value.
+   * Lights up the highlighted line.
    */
-  #refresh(): void {
+  #showHighlight(): void {
     const highlighted = this.#rows[this.#highlighted];
     const focusable = highlighted?.querySelector<HTMLElement>(".menu__slider") ?? highlighted;
 
@@ -887,6 +1408,16 @@ export class Menu {
       focusable.focus();
     }
 
+    this.#rows.forEach((row, index) => row.classList.toggle("menu__item--highlighted", index === this.#highlighted));
+  }
+
+  /**
+   * Shows the highlight and every value.
+   */
+  #refresh(): void {
+    this.#showHighlight();
+    setText(this.#bank, points(this.#progress.bank));
+
     this.#items.forEach((item, index) => {
       const row = this.#rows[index];
 
@@ -894,9 +1425,31 @@ export class Menu {
         return;
       }
 
-      row.classList.toggle("menu__item--highlighted", index === this.#highlighted);
-
       const value = row.querySelector<HTMLElement>(".menu__value");
+
+      if (item.kind === "button") {
+        const text = item.text?.() ?? item.label;
+        const badge = item.badge?.() ?? "";
+        const aside = item.aside?.() ?? "";
+        const [said, corner] = row.querySelectorAll<HTMLElement>(".menu__text, .menu__badge");
+
+        row.classList.toggle("menu__item--ready", item.ready?.() ?? false);
+
+        if (said && corner) {
+          setText(said, text);
+          setText(corner, badge);
+          corner.hidden = badge === "";
+          row.setAttribute("aria-label", aside === "" ? text : `${text}, ${aside}`);
+        }
+      }
+
+      if (item.kind === "tab") {
+        this.#refreshTab(row, item.shelf);
+      }
+
+      if (item.kind === "unlock") {
+        this.#refreshUnlock(row, item.unlock);
+      }
 
       if (item.kind === "level") {
         const level = this.#preferences[item.key];
@@ -908,7 +1461,7 @@ export class Menu {
         }
 
         if (value) {
-          setText(value, percent(level));
+          setText(value, loudness(level));
         }
       }
       else if (item.kind === "toggle") {
@@ -935,6 +1488,12 @@ export class Menu {
 
         if (picture && item.picture && picture.getAttribute("src") !== item.picture(index)) {
           picture.src = item.picture(index);
+        }
+
+        const more = row.querySelector<HTMLElement>(".menu__more");
+
+        if (more && item.more) {
+          more.replaceChildren(...item.more(index));
         }
 
         row.setAttribute("aria-label", `${item.label}: ${item.name(index)}. ${item.describe(index)}`);

@@ -55,7 +55,7 @@ export function fire(ammo: TAmmo): { ammo: TAmmo; fired: boolean } {
     return { ammo, fired: false };
   }
 
-  if (ammo.magazine === 0) {
+  if (ammo.magazine < 1) {
     return { ammo: startReload(ammo), fired: false };
   }
 
@@ -86,14 +86,14 @@ export function tickAmmo(ammo: TAmmo, seconds: number): TAmmo {
 }
 
 /**
- * Adds carried rounds, up to the most that can be carried.
+ * Adds carried rounds, whole ones, up to the most that can be carried.
  *
  * @param ammo The ammunition
  * @param rounds The rounds picked up
  * @returns The new ammunition
  */
 export function addAmmo(ammo: TAmmo, rounds: number): TAmmo {
-  return { ...ammo, reserve: Math.min(ammo.reserve + rounds, ammo.maxReserve) };
+  return { ...ammo, reserve: Math.min(ammo.reserve + Math.round(rounds), ammo.maxReserve) };
 }
 
 /**
@@ -103,7 +103,7 @@ export function addAmmo(ammo: TAmmo, rounds: number): TAmmo {
  * @returns Whether both the magazine and the reserve are empty
  */
 export function isDry(ammo: TAmmo): boolean {
-  return ammo.magazine === 0 && ammo.reserve === 0;
+  return ammo.magazine < 1 && ammo.reserve < 1;
 }
 
 /**

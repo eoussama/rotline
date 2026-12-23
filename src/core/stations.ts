@@ -47,7 +47,7 @@ export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "
 /**
  * Why a station can't be used right now.
  */
-export type TBlockReason = "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom";
+export type TBlockReason = "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty";
 
 /**
  * What a station, door or window offers the player right now.
@@ -126,9 +126,9 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
     }
 
     case "explosive": {
-      const { plural, price, scoreGate, most } = EXPLOSIVES[station.explosive];
+      const { plural, price, scoreGate } = EXPLOSIVES[station.explosive];
 
-      return offer({ action: "buyExplosive", label: `Fill up on ${plural.toLowerCase()}`, price, scoreGate }, score, loadout.explosives[station.explosive] >= most ? "full" : null);
+      return offer({ action: "buyExplosive", label: `Fill up on ${plural.toLowerCase()}`, price, scoreGate }, score, loadout.explosives[station.explosive] >= loadout.pouch[station.explosive] ? "full" : null);
     }
 
     case "bench": {
@@ -140,11 +140,28 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
 
     case "defense": {
       const { name, scoreGate } = DEFENSES[station.defense];
-      const price = defensePrice(station.defense, loadout.defenses[station.defense]);
+      const price = defensePrice(station.defense, loadout.defenses[station.defense], loadout.defenseDiscount);
 
       return offer({ action: "buyDefense", label: `Set down a ${name}`, price, scoreGate }, score);
     }
   }
+}
+
+/**
+ * What rolling the bench's cards again costs: the first time for a pick, more for each level the
+ * gun has, and how many times as much each time after.
+ */
+const REROLL = { first: 150, perLevel: 40, times: 1.8 } as const;
+
+/**
+ * Prices rolling the bench's cards again.
+ *
+ * @param level The gun's level
+ * @param rolled How many times this pick was rolled again already
+ * @returns The points it costs
+ */
+export function rerollPrice(level: number, rolled: number): number {
+  return Math.round((REROLL.first + REROLL.perLevel * level) * REROLL.times ** rolled / 10) * 10;
 }
 
 /**
@@ -183,7 +200,7 @@ export function useStation(station: TStation, loadout: TLoadout, score: TScore):
       return { loadout: { ...loadout, melee: station.melee }, price, pick: false };
 
     case "explosive":
-      return { loadout: stockExplosive(loadout, station.explosive, EXPLOSIVES[station.explosive].most), price, pick: false };
+      return { loadout: stockExplosive(loadout, station.explosive, loadout.pouch[station.explosive]), price, pick: false };
 
     case "bench":
       return { loadout, price, pick: true };

@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
-import type { Color, ExcaliburGraphicsContext, GraphicOptions } from "excalibur";
+import type { Color, ExcaliburGraphicsContext, GraphicOptions, ImageSource } from "excalibur";
+import type { TVec } from "../core/vec";
 import type { TSheetFrame } from "./sheet";
 
 import { isDefined } from "@eoussama/core";
@@ -11,11 +12,14 @@ import { BoundingBox, Graphic } from "excalibur";
  * One layer of a {@link FrameAnimation}: trimmed frames cut from a sheet image.
  */
 export interface TFrameLayer {
-  readonly image: HTMLImageElement;
+  /** The sheet, read as it's drawn: one that loads late, or again, shows up in animations made before */
+  readonly source: ImageSource;
   /** The layer's frames, in play order */
   readonly frames: readonly TSheetFrame[];
   /** A color multiplied into the layer, or `null` for none */
   readonly tint: TNullable<Color>;
+  /** How far off its place it's drawn right now, in the sheet's pixels: its owner moves it, such as a gun kicking */
+  readonly offset?: TVec;
 }
 
 /**
@@ -120,7 +124,7 @@ export class FrameAnimation extends Graphic {
   protected override _drawImage(context: ExcaliburGraphicsContext, x: number, y: number): void {
     const index = this.frameIndex;
 
-    for (const { image, frames, tint } of this.#options.layers) {
+    for (const { source, frames, tint, offset } of this.#options.layers) {
       const frame = frames[index];
 
       if (!isDefined(frame)) {
@@ -133,7 +137,7 @@ export class FrameAnimation extends Graphic {
         context.tint = tint;
       }
 
-      context.drawImage(image, frame.x, frame.y, frame.width, frame.height, x + frame.left, y + frame.top, frame.width, frame.height);
+      context.drawImage(source.image, frame.x, frame.y, frame.width, frame.height, x + frame.left + (offset?.x ?? 0), y + frame.top + (offset?.y ?? 0), frame.width, frame.height);
       context.restore();
     }
   }

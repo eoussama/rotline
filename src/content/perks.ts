@@ -1,74 +1,122 @@
-import type { TNullable } from "@eoussama/core";
+import type { TDefenseId } from "./defenses";
+
+import { percent } from "../core/format";
+import { atRank } from "../core/ranks";
 
 
+
+/**
+ * The perks that each make one kind of defense better, named by it.
+ */
+export type TTrapPerkId = "overwatch" | "razorWire" | "pyromaniac" | "buzzsaw" | "highVoltage" | "heavyBass" | "bombardier";
 
 /**
  * Every perk a machine sells. Each lasts the rest of the run.
  */
-export type TPerkId = "quickHands" | "toughSkin" | "fleetFoot" | "packMule" | "heavyHitter" | "bloodthirst" | "afterburner" | "kickback" | "secondWind" | "footwork" | "lifeline";
+export type TPerkId = "quickHands" | "toughSkin" | "fleetFoot" | "packMule" | "heavyHitter" | "bloodthirst" | "afterburner" | "kickback" | "secondWind" | "footwork" | "lifeline"
+  | "deadeye" | "frenzy" | "magnetism" | "tinkerer" | "berserker" | "luckyCharm" | TTrapPerkId;
 
 /**
- * A perk and what it costs, and its second rank, bought at the same machine once the first is
- * owned: what it does then, and what it costs.
+ * One rank of a perk: what it does then, and what it costs.
+ */
+export interface TPerkRank {
+  readonly description: string;
+  readonly price: number;
+}
+
+/**
+ * A perk and its ranks, bought one after another at the same machine, each stronger and dearer.
  */
 export interface TPerkSpec {
   readonly id: TPerkId;
   readonly name: string;
-  /** What it does, for the prompt */
-  readonly description: string;
-  readonly price: number;
-  /** Its second rank, or `null` for a perk with only one */
-  readonly rankTwo: TNullable<{ readonly description: string; readonly price: number }>;
+  readonly ranks: readonly TPerkRank[];
   /** Its machine's glow and icon color */
   readonly color: string;
 }
 
 /**
- * Every perk.
- */
-export const PERKS: Readonly<Record<TPerkId, TPerkSpec>> = {
-  quickHands: { id: "quickHands", name: "Quick Hands", description: "Reload 40% faster", price: 1500, rankTwo: { description: "Reload 55% faster", price: 4000 }, color: "#4fb3ff" },
-  toughSkin: { id: "toughSkin", name: "Tough Skin", description: "75% more health", price: 2500, rankTwo: { description: "150% more health", price: 6000 }, color: "#e0443a" },
-  fleetFoot: { id: "fleetFoot", name: "Fleet Foot", description: "Move 20% faster", price: 2000, rankTwo: { description: "Move 30% faster", price: 5000 }, color: "#8dff6a" },
-  packMule: { id: "packMule", name: "Pack Mule", description: "Carry a third gun", price: 4000, rankTwo: null, color: "#ffd84a" },
-  heavyHitter: { id: "heavyHitter", name: "Heavy Hitter", description: "Double knockback", price: 2000, rankTwo: { description: "Triple knockback", price: 4500 }, color: "#ff8a3d" },
-  bloodthirst: { id: "bloodthirst", name: "Bloodthirst", description: "Kills heal you", price: 3000, rankTwo: { description: "Kills heal you twice as much", price: 7000 }, color: "#d6339a" },
-  afterburner: { id: "afterburner", name: "Afterburner", description: "Your dash sets zombies alight", price: 2500, rankTwo: { description: "Your dash burns wider, hotter and longer", price: 6000 }, color: "#a46bff" },
-  kickback: { id: "kickback", name: "Kickback", description: "Reloading blasts zombies back", price: 2500, rankTwo: { description: "Reloading blasts harder and wider", price: 6000 }, color: "#2ee6c5" },
-  secondWind: { id: "secondWind", name: "Second Wind", description: "Once a round, survive a killing blow", price: 3500, rankTwo: { description: "Get back up with more health, guarded longer", price: 8000 }, color: "#e8edf2" },
-  footwork: { id: "footwork", name: "Footwork", description: "Dash three times in a row", price: 3000, rankTwo: { description: "Dash four times in a row", price: 7000 }, color: "#8fa8ff" },
-  lifeline: { id: "lifeline", name: "Lifeline", description: "Slowly heal back to 40% health", price: 2000, rankTwo: { description: "Heal faster, back to 70% health", price: 5000 }, color: "#ff8fa3" },
-};
-
-/**
- * How much each perk changes, at its first rank and its second.
+ * How much each perk changes, at each of its ranks.
  */
 export const PERK_EFFECTS = {
   /** Multiplies reload times with Quick Hands */
-  reload: [0.6, 0.45],
+  reload: [0.6, 0.45, 0.35, 0.28, 0.22],
   /** Multiplies the player's most health with Tough Skin */
-  health: [1.75, 2.5],
+  health: [1.75, 2.5, 3.25, 4, 5],
   /** Multiplies the player's speed with Fleet Foot */
-  speed: [1.2, 1.3],
-  knockback: [2, 3],
+  speed: [1.2, 1.3, 1.38, 1.44, 1.5],
+  /** The most guns carried with Pack Mule */
+  slots: [3, 4, 5],
+  /** Multiplies knockback with Heavy Hitter, and past its second rank, the damage of every shot */
+  heavy: [{ knockback: 2, damage: 1 }, { knockback: 3, damage: 1 }, { knockback: 3.5, damage: 1.1 }, { knockback: 4, damage: 1.2 }, { knockback: 4.5, damage: 1.35 }],
   /** Health each kill gives back with Bloodthirst */
-  lifesteal: [3, 6],
+  lifesteal: [3, 6, 9, 12, 16],
   /** How near a dash passes to set zombies alight with Afterburner, and how they burn */
-  afterburner: [{ radius: 28, burn: { seconds: 3, perSecond: 2 } }, { radius: 38, burn: { seconds: 4, perSecond: 4 } }],
+  afterburner: [
+    { radius: 28, burn: { seconds: 3, perSecond: 2 } },
+    { radius: 38, burn: { seconds: 4, perSecond: 4 } },
+    { radius: 46, burn: { seconds: 4.5, perSecond: 7 } },
+    { radius: 54, burn: { seconds: 5, perSecond: 11 } },
+    { radius: 64, burn: { seconds: 6, perSecond: 16 } },
+  ],
   /** The blast a reload sets off with Kickback: how far it reaches, its damage in pistol hits, and how hard it shoves */
-  kickback: [{ radius: 80, damage: 2, push: 600 }, { radius: 110, damage: 4, push: 750 }],
+  kickback: [
+    { radius: 80, damage: 2, push: 600 },
+    { radius: 110, damage: 4, push: 750 },
+    { radius: 125, damage: 7, push: 820 },
+    { radius: 140, damage: 11, push: 880 },
+    { radius: 160, damage: 16, push: 950 },
+  ],
   /**
    * What a killing blow leaves with Second Wind: the share of health, the seconds nothing can
    * touch the player, and the blast that throws zombies back
    */
-  secondWind: [{ keep: 0.35, guard: 2, radius: 110, damage: 2, push: 700 }, { keep: 0.6, guard: 3, radius: 150, damage: 4, push: 850 }],
+  secondWind: [
+    { keep: 0.35, guard: 2, radius: 110, damage: 2, push: 700 },
+    { keep: 0.6, guard: 3, radius: 150, damage: 4, push: 850 },
+    { keep: 0.75, guard: 3.5, radius: 170, damage: 8, push: 900 },
+    { keep: 0.9, guard: 4, radius: 190, damage: 14, push: 950 },
+    { keep: 1, guard: 5, radius: 220, damage: 24, push: 1000 },
+  ],
   /** The most dashes ready at once with Footwork, each spent one coming back in turn */
-  dashes: [3, 4],
+  dashes: [3, 4, 5, 6, 7],
   /**
    * How health comes back with Lifeline: after this many seconds unhurt, this share of the most
    * health a second, while under its cap, and back up to it
    */
-  regen: [{ delay: 5, rate: 0.03, cap: 0.4 }, { delay: 3.5, rate: 0.05, cap: 0.7 }],
+  regen: [
+    { delay: 5, rate: 0.03, cap: 0.4 },
+    { delay: 3.5, rate: 0.05, cap: 0.7 },
+    { delay: 3, rate: 0.06, cap: 0.85 },
+    { delay: 2.5, rate: 0.08, cap: 1 },
+    { delay: 2, rate: 0.1, cap: 1 },
+  ],
+  /** What Deadeye adds to the chance a shot is a critical hit, and to how many times over it hits */
+  deadeye: [{ chance: 0.1, times: 0.5 }, { chance: 0.18, times: 1 }, { chance: 0.25, times: 1.5 }, { chance: 0.32, times: 2 }, { chance: 0.4, times: 3 }],
+  /** How much faster guns fire for each kill with Frenzy, at most, and the seconds it lasts past the last kill */
+  frenzy: [{ perKill: 0.03, most: 0.3, seconds: 4 }, { perKill: 0.04, most: 0.5, seconds: 4.5 }, { perKill: 0.05, most: 0.65, seconds: 5 }, { perKill: 0.06, most: 0.8, seconds: 5.5 }, { perKill: 0.08, most: 1, seconds: 6 }],
+  /** Multiplies how far pickups fly from with Magnetism, and what ammo gives */
+  magnetism: [{ reach: 2.5, ammo: 1.5 }, { reach: 4, ammo: 2 }, { reach: 6, ammo: 2.5 }, { reach: 9, ammo: 3 }, { reach: 14, ammo: 4 }],
+  /** Multiplies what defenses cost with Tinkerer, and how strong and how lasting those set down are */
+  tinkerer: [{ price: 0.75, strength: 1.5 }, { price: 0.65, strength: 2 }, { price: 0.55, strength: 2.6 }, { price: 0.45, strength: 3.3 }, { price: 0.35, strength: 4.2 }],
+  /** Multiplies melee damage with Berserker, and the health its kills give back */
+  berserker: [{ damage: 2, heal: 4 }, { damage: 3, heal: 8 }, { damage: 4.5, heal: 12 }, { damage: 6.5, heal: 16 }, { damage: 9, heal: 22 }],
+  /** Multiplies how often power-ups and coins drop with Lucky Charm, and the levels a boxed gun comes with */
+  luckyCharm: [{ powerUps: 1.5, coins: 1.25, levels: 1 }, { powerUps: 2, coins: 1.5, levels: 2 }, { powerUps: 2.5, coins: 1.75, levels: 3 }, { powerUps: 3, coins: 2, levels: 5 }, { powerUps: 3.5, coins: 2.5, levels: 7 }],
+  /** Turrets with Overwatch: how much faster they fire, how many zombies each shot goes through, and how much farther they see */
+  overwatch: [{ rate: 1.4, pierce: 1, range: 1.1 }, { rate: 1.8, pierce: 2, range: 1.2 }, { rate: 2.2, pierce: 3, range: 1.3 }, { rate: 2.7, pierce: 4, range: 1.4 }, { rate: 3.3, pierce: 6, range: 1.5 }],
+  /** Spike strips with Razor Wire: how much harder they cut, and how much they slow what crosses, as a share */
+  razorWire: [{ damage: 2, slow: 0.6 }, { damage: 3, slow: 0.68 }, { damage: 4.5, slow: 0.75 }, { damage: 6.5, slow: 0.82 }, { damage: 9, slow: 0.88 }],
+  /** Flame vents with Pyromaniac: how much farther they reach, how much hotter they burn, and how much of their rest they need */
+  pyromaniac: [{ radius: 1.3, burn: 1.5, rest: 0.8 }, { radius: 1.5, burn: 2.2, rest: 0.65 }, { radius: 1.7, burn: 3.2, rest: 0.55 }, { radius: 1.9, burn: 4.5, rest: 0.45 }, { radius: 2.2, burn: 6, rest: 0.35 }],
+  /** Blade traps with Buzzsaw: how much farther they reach and how much harder they cut */
+  buzzsaw: [{ reach: 1.3, damage: 1.5 }, { reach: 1.5, damage: 2.2 }, { reach: 1.7, damage: 3.2 }, { reach: 1.9, damage: 4.5 }, { reach: 2.2, damage: 6 }],
+  /** Tesla coils with High Voltage: how many more zombies each bolt leaps to, how much harder it hits, and how much longer live cables run */
+  highVoltage: [{ leaps: 2, damage: 1.4, cables: 1.5 }, { leaps: 4, damage: 2, cables: 2 }, { leaps: 6, damage: 2.8, cables: 2.5 }, { leaps: 8, damage: 3.8, cables: 3 }, { leaps: 12, damage: 5, cables: 4 }],
+  /** Boomboxes with Heavy Bass: how much farther they're heard, and how much bigger and harder they blow */
+  heavyBass: [{ reach: 1.25, blast: 1.2, damage: 1.5 }, { reach: 1.5, blast: 1.35, damage: 2.2 }, { reach: 1.75, blast: 1.5, damage: 3.2 }, { reach: 2, blast: 1.65, damage: 4.5 }, { reach: 2.4, blast: 1.85, damage: 6 }],
+  /** Mortars with Bombardier: how many shells they lob at once, and how much bigger each blast is */
+  bombardier: [{ shells: 2, blast: 1.1 }, { shells: 3, blast: 1.2 }, { shells: 4, blast: 1.25 }, { shells: 5, blast: 1.3 }, { shells: 7, blast: 1.4 }],
 } as const;
 
 /**
@@ -77,14 +125,101 @@ export const PERK_EFFECTS = {
 export type TPerkEffect = keyof typeof PERK_EFFECTS;
 
 /**
+ * One rank of something a perk changes.
+ */
+type TRankOf<T extends TPerkEffect> = (typeof PERK_EFFECTS)[T][number];
+
+/**
+ * How much dearer each rank is than the first, and what prices round to.
+ */
+const RANK_PRICES = [1, 2.4, 4.4, 7, 11] as const;
+const PRICE_STEP = 250;
+
+/**
+ * Lists a perk's ranks from what it changes at each, so what a machine says is what it does.
+ *
+ * @param effect What it changes
+ * @param price What its first rank costs
+ * @param describe Says what a rank does, given what it changes
+ * @returns The ranks
+ */
+function ranksOf<T extends TPerkEffect>(effect: T, price: number, describe: (change: TRankOf<T>, rank: number) => string): TPerkRank[] {
+  return (PERK_EFFECTS[effect] as readonly TRankOf<T>[]).map((change, index) => ({
+    description: describe(change, index + 1),
+    price: Math.round(price * (RANK_PRICES[index] ?? 1) / PRICE_STEP) * PRICE_STEP,
+  }));
+}
+
+/**
+ * Writes how much more a factor gives, such as `75%` for 1.75.
+ *
+ * @param factor The factor
+ * @returns The share
+ */
+function more(factor: number): string {
+  return percent(factor - 1);
+}
+
+/**
+ * Writes how many times over something is, such as `twice` or `3.5 times`.
+ *
+ * @param factor How many times
+ * @returns The words
+ */
+function times(factor: number): string {
+  return factor === 2 ? "twice" : `${factor} times`;
+}
+
+/**
+ * Every perk.
+ */
+export const PERKS: Readonly<Record<TPerkId, TPerkSpec>> = {
+  quickHands: { id: "quickHands", name: "Quick Hands", color: "#4fb3ff", ranks: ranksOf("reload", 1500, reload => `Reload ${percent(1 - reload)} faster`) },
+  toughSkin: { id: "toughSkin", name: "Tough Skin", color: "#e0443a", ranks: ranksOf("health", 2500, health => `${more(health)} more health`) },
+  fleetFoot: { id: "fleetFoot", name: "Fleet Foot", color: "#8dff6a", ranks: ranksOf("speed", 2000, speed => `Move ${more(speed)} faster`) },
+  packMule: { id: "packMule", name: "Pack Mule", color: "#ffd84a", ranks: ranksOf("slots", 4000, slots => `Carry ${slots} guns`) },
+  heavyHitter: { id: "heavyHitter", name: "Heavy Hitter", color: "#ff8a3d", ranks: ranksOf("heavy", 2000, ({ knockback, damage }) => `${knockback} times the knockback${damage > 1 ? `, and ${more(damage)} more damage` : ""}`) },
+  bloodthirst: { id: "bloodthirst", name: "Bloodthirst", color: "#d6339a", ranks: ranksOf("lifesteal", 3000, health => `Kills heal you ${health} health`) },
+  afterburner: { id: "afterburner", name: "Afterburner", color: "#a46bff", ranks: ranksOf("afterburner", 2500, (_, rank) => (rank === 1 ? "Your dash sets zombies alight" : "Your dash burns wider, hotter and longer")) },
+  kickback: { id: "kickback", name: "Kickback", color: "#2ee6c5", ranks: ranksOf("kickback", 2500, (_, rank) => (rank === 1 ? "Reloading blasts zombies back" : "Reloading blasts harder and wider")) },
+  secondWind: { id: "secondWind", name: "Second Wind", color: "#e8edf2", ranks: ranksOf("secondWind", 3500, ({ keep }) => `Once a round, survive a killing blow with ${percent(keep)} health`) },
+  footwork: { id: "footwork", name: "Footwork", color: "#8fa8ff", ranks: ranksOf("dashes", 3000, dashes => `Dash ${dashes} times in a row`) },
+  lifeline: { id: "lifeline", name: "Lifeline", color: "#ff8fa3", ranks: ranksOf("regen", 2000, ({ cap }, rank) => `${rank === 1 ? "Slowly heal" : "Heal faster,"} back to ${cap < 1 ? percent(cap) : "full"} health`) },
+  deadeye: { id: "deadeye", name: "Deadeye", color: "#c7ff3d", ranks: ranksOf("deadeye", 3500, ({ chance }) => `${percent(chance)} more critical hits, and harder ones`) },
+  frenzy: { id: "frenzy", name: "Frenzy", color: "#ff5f2e", ranks: ranksOf("frenzy", 3000, ({ most }) => `Kills speed up your fire, up to ${percent(most)}`) },
+  magnetism: { id: "magnetism", name: "Magnetism", color: "#5ad1e8", ranks: ranksOf("magnetism", 1500, ({ ammo }) => `Pickups fly to you from afar, and ammo gives ${more(ammo)} more`) },
+  tinkerer: { id: "tinkerer", name: "Tinkerer", color: "#c2a878", ranks: ranksOf("tinkerer", 2500, ({ price, strength }) => `Defenses cost ${percent(1 - price)} less and are ${more(strength)} stronger`) },
+  berserker: { id: "berserker", name: "Berserker", color: "#c8425f", ranks: ranksOf("berserker", 2500, ({ damage, heal }) => `Melee hits ${times(damage)} as hard, and its kills heal ${heal}`) },
+  luckyCharm: { id: "luckyCharm", name: "Lucky Charm", color: "#3fcf78", ranks: ranksOf("luckyCharm", 3000, ({ powerUps, levels }) => `${more(powerUps)} more power-ups, more coins, and boxed guns come ${levels} level${levels > 1 ? "s" : ""} up`) },
+  overwatch: { id: "overwatch", name: "Overwatch", color: "#ffc75a", ranks: ranksOf("overwatch", 2500, ({ rate, pierce }) => `Turrets fire ${more(rate)} faster, through ${pierce} more`) },
+  razorWire: { id: "razorWire", name: "Razor Wire", color: "#dfe5ea", ranks: ranksOf("razorWire", 1500, ({ damage }) => `Spike strips cut ${times(damage)} as deep and slow more`) },
+  pyromaniac: { id: "pyromaniac", name: "Pyromaniac", color: "#ff7a2a", ranks: ranksOf("pyromaniac", 2000, ({ radius }) => `Flame vents reach ${more(radius)} farther, hotter and more often`) },
+  buzzsaw: { id: "buzzsaw", name: "Buzzsaw", color: "#ff5a4a", ranks: ranksOf("buzzsaw", 2000, ({ reach, damage }) => `Blade traps reach ${more(reach)} farther and cut ${more(damage)} deeper`) },
+  highVoltage: { id: "highVoltage", name: "High Voltage", color: "#7db8ff", ranks: ranksOf("highVoltage", 2500, ({ leaps }) => `Tesla bolts leap to ${leaps} more, and live cables run longer`) },
+  heavyBass: { id: "heavyBass", name: "Heavy Bass", color: "#ff6bd0", ranks: ranksOf("heavyBass", 2000, ({ reach, damage }) => `Boomboxes lure from ${more(reach)} farther and blow ${more(damage)} harder`) },
+  bombardier: { id: "bombardier", name: "Bombardier", color: "#a8c25a", ranks: ranksOf("bombardier", 3000, ({ shells }) => `Mortars lob ${shells} shells at a time`) },
+};
+
+/**
+ * The perk that makes each kind of defense better.
+ */
+export const TRAP_PERKS: Readonly<Record<TDefenseId, TTrapPerkId>> = {
+  turret: "overwatch",
+  spikes: "razorWire",
+  vent: "pyromaniac",
+  blades: "buzzsaw",
+  tesla: "highVoltage",
+  boombox: "heavyBass",
+  mortar: "bombardier",
+};
+
+/**
  * Gets what a perk changes at a rank.
  *
  * @param effect What it changes
  * @param rank Its rank, 1 or more; past its last, its last
  * @returns The change
  */
-export function perkEffect<T extends TPerkEffect>(effect: T, rank: number): (typeof PERK_EFFECTS)[T][number] {
-  const ranks: readonly (typeof PERK_EFFECTS)[T][number][] = PERK_EFFECTS[effect];
-
-  return ranks[Math.min(Math.max(rank, 1), ranks.length) - 1] ?? ranks[0]!;
+export function perkEffect<T extends TPerkEffect>(effect: T, rank: number): TRankOf<T> {
+  return atRank<TRankOf<T>>(PERK_EFFECTS[effect], rank);
 }

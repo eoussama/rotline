@@ -10,7 +10,7 @@ import { artScale, propSprite, spinAnimation } from "../art/map-art";
 import { tierTint } from "../art/tiers";
 import { launch, stepDebris } from "../core/debris";
 import { coinTierOf, isHeal, magnetStep } from "../core/drops";
-import { distance } from "../core/vec";
+import { distance, offset } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -68,6 +68,8 @@ const HEAL_LOOK = { size: 1.6, breathe: 0.08, rate: 5, waiting: 0.5 } as const;
 export class Pickups {
   readonly #onCollect: TCollectListener;
   readonly #pickups: ActorPool<Pickup>;
+  /** How much farther off pickups fly to the player, such as with a perk */
+  reach = 1;
   /** Whether everything lying about is flying to the player, after a round is cleared */
   #gathering = false;
 
@@ -102,7 +104,7 @@ export class Pickups {
       const angle = index * 2.4 + Math.random();
       const spread = index === 0 ? 0 : SCATTER;
 
-      const from = { x: position.x + Math.cos(angle) * spread * 0.3, y: position.y + Math.sin(angle) * spread * 0.3 };
+      const from = offset(position, angle, spread * 0.3);
       // Each pops out of the kill, arcs, bounces and settles before the magnet can take it.
       const hop = launch(from.x, from.y, angle, 30 + Math.random() * 50, 140 + Math.random() * 80, 0, 10);
 
@@ -140,6 +142,7 @@ export class Pickups {
    * Removes every pickup.
    */
   reset(): void {
+    this.reach = 1;
     this.#gathering = false;
     this.#pickups.reset();
   }
@@ -155,7 +158,7 @@ export class Pickups {
   update(player: TVec, seconds: number, hurt: boolean): void {
     const { blink, collectRadius, magnetSpeed } = SETTINGS.drops;
     // Once a round is cleared, everything left flies to the player wherever it lies.
-    const magnetRadius = this.#gathering ? Infinity : SETTINGS.drops.magnetRadius;
+    const magnetRadius = this.#gathering ? Infinity : SETTINGS.drops.magnetRadius * this.reach;
     const wanted = (kind: TDropKind): boolean => hurt || !isHeal(kind);
 
     this.#pickups.sweep((pickup) => {

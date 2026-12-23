@@ -1,7 +1,7 @@
 import type { Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
-import type { TBlast, TGunId } from "../content/weapons";
+import type { TBlast, TGunId, TShatter } from "../content/weapons";
 import type { TVec } from "../core/vec";
 import type { Carrying } from "./carrying";
 import type { Horde } from "./horde";
@@ -10,8 +10,11 @@ import type { Level } from "./level";
 import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
-import { bounceDirection, chainTargets, ShotPath, traceBeam, traceShot } from "../core/shot";
-import { rotate } from "../core/vec";
+import { isBoss } from "../content/zombies";
+import { rollCrit } from "../core/crit";
+import { pickTarget } from "../core/defenses";
+import { bendToward, bounceDirection, ShotPath, traceBeam, traceShot } from "../core/shot";
+import { closest, distance, dot, normalize, rotate, scale, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -30,6 +33,22 @@ const MAX_STEP = 6;
 const SPLINTER = { damage: 0.7, life: 0.5, gap: 0.7 } as const;
 
 /**
+ * How far off a seeking shot sees a zombie, and how far to either side of its path, as the cosine of
+ * the angle.
+ */
+const SEEK = { reach: 150, ahead: 0.4 } as const;
+
+/**
+ * How nearly the same way two directions point to count as one, as the cosine of the angle between.
+ */
+const STRAIGHT = 0.9999;
+
+/**
+ * How much of its reach lightning that finds nothing crackles out to.
+ */
+const FIZZLE = 0.55;
+
+/**
  * The breakable things bullets strike: props lying about and those the player set down.
  */
 export type TShootables = Pick<Carrying, "bodyAt" | "hit" | "near">;
@@ -40,8 +59,10 @@ export type TShootables = Pick<Carrying, "bodyAt" | "hit" | "near">;
 export interface TBulletListeners {
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
-  /** A bullet struck a zombie: whether that killed it, and what the shot carried */
-  readonly struck: (killed: boolean, shot: TShot) => void;
+  /** A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and the zombie */
+  readonly struck: (killed: boolean, shot: TShot, critical: boolean, zombie: Zombie) => void;
+  /** A frozen zombie burst into shards as it died: where, how its shards fly, and how hard the hit was */
+  readonly shattered: (at: TVec, shatter: TShatter, damage: number) => void;
   /** A bullet stopped, for any reason: where it was fired from and each point it turned at, and where it ended */
   readonly ended: (path: readonly TVec[], end: TVec) => void;
   /** A shot that bursts went off: where, and its blast */
@@ -119,6 +140,36 @@ export class Bullets {
   }
 
   /**
+   * Strikes with lightning: it leaps to the nearest zombie ahead in sight, whatever the exact aim,
+   * and on from there as the shot chains. With none ahead it crackles out in the air.
+   *
+   * @param from Where it leaves the gun
+   * @param direction The way it's aimed, a unit vector
+   * @param reach How far off the first zombie can be
+   * @param cone How far to either side of the aim it can be, in radians
+   * @param shot What it carries
+   * @param horde The horde it strikes
+   * @param feet Where whoever fires it stands
+   */
+  bolt(from: TVec, direction: TVec, reach: number, cone: number, shot: TShot, horde: Horde, feet: TVec): void {
+    // Aimed from the shooter's body, not the end of the barrel, which reaches past a zombie up close.
+    const hip = sub(from, scale(direction, distance(from, feet)));
+    const ahead = horde.bodiesWithin(hip, reach + distance(from, feet)).filter(zombie => dot(normalize(sub(zombie.bodyCenter, hip)), direction) >= Math.cos(cone));
+    const target = pickTarget(from, ahead, zombie => this.#level.clearShot(from, feet, zombie.bodyCenter));
+
+    if (!target) {
+      const path = new ShotPath(from, feet, position => this.#level.solidToShots(position));
+
+      this.#on.arc(from, traceShot(null, from, rotate(direction, (Math.random() - 0.5) * cone), reach * FIZZLE, MAX_STEP, () => null, position => path.reach(position)).position);
+
+      return;
+    }
+
+    this.#on.arc(from, target.bodyCenter);
+    this.#strike(target, shot, normalize(sub(target.bodyCenter, hip)), horde);
+  }
+
+  /**
    * Removes every bullet.
    */
   reset(): void {
@@ -184,9 +235,14 @@ export class Bullets {
       return false;
     }
 
+    if (isDefined(bullet.shot.homing)) {
+      this.#seek(bullet, horde, bullet.shot.homing * seconds);
+    }
+
     const things = this.#things();
-    // Flames lick past breakable things rather than wearing them down.
-    const strikes = (position: TVec): boolean => bullet.kind === "bullet" && isDefined(things.bodyAt(position, bullet.over));
+    const stream = bullet.kind === "flame" || bullet.kind === "frost";
+    // Streams lick past breakable things rather than wearing them down.
+    const strikes = (position: TVec): boolean => !stream && isDefined(things.bodyAt(position, bullet.over));
     // Small props stop bullets too, unless they're low.
     const struckAt = (position: TVec): boolean => this.#level.stopsShots(position)
       || isDefined(this.#level.barrelAt(position))
@@ -205,7 +261,7 @@ export class Bullets {
       return false;
     }
 
-    if (result.blocked && bullet.kind === "flame") {
+    if (result.blocked && stream) {
       return false;
     }
 
@@ -236,7 +292,10 @@ export class Bullets {
     }
 
     const struck = result.hit;
-    const killed = this.#strike(struck, { ...bullet.shot, damage: bullet.damage, burn: bullet.burn }, bullet.direction, horde);
+    // One that gathers speed hits harder the farther it has flown.
+    const flown = 1 - bullet.life / Math.max(bullet.span, bullet.life);
+    const damage = bullet.damage * (1 + ((bullet.shot.slipstream ?? 1) - 1) * flown);
+    const killed = this.#strike(struck, { ...bullet.shot, damage, burn: bullet.burn }, bullet.direction, horde);
 
     bullet.hits.add(struck);
 
@@ -249,8 +308,28 @@ export class Bullets {
   }
 
   /**
-   * Lands a shot on a zombie: sets it burning or chilled, hits it, arcs on to zombies nearby and
-   * bursts. A kill can give a round back to the gun.
+   * Bends a seeking shot toward the zombie nearest ahead of it that it hasn't struck yet.
+   *
+   * @param bullet The shot
+   * @param horde The horde
+   * @param most The most it can turn this frame, in radians
+   */
+  #seek(bullet: Bullet, horde: Horde, most: number): void {
+    const ahead = horde.bodiesWithin(bullet.pos, SEEK.reach).filter(zombie => !bullet.hits.has(zombie) && dot(normalize(sub(zombie.bodyCenter, bullet.pos)), bullet.direction) >= SEEK.ahead);
+    const target = closest(ahead, zombie => distance(zombie.bodyCenter, bullet.pos), Infinity)?.item;
+
+    const way = target ? bendToward(bullet.direction, normalize(sub(target.bodyCenter, bullet.pos)), most) : bullet.direction;
+
+    // Flying straight at it already, it has no turn to make, nor to draw.
+    if (dot(way, bullet.direction) < STRAIGHT) {
+      bullet.turn(bullet.pos, way);
+    }
+  }
+
+  /**
+   * Lands a shot on a zombie: sets it burning or chilled, hits it, critically at times, arcs on to
+   * zombies nearby and bursts. It can finish off one nearly dead, and a kill can give a round back
+   * to the gun or burst a frozen body.
    *
    * @param zombie The zombie
    * @param shot What the shot carries
@@ -271,21 +350,36 @@ export class Bullets {
       this.#on.chilled(body);
     }
 
-    const killed = horde.hit(zombie, shot.damage, direction, shot.knockback);
+    const times = rollCrit(shot.crit, Math.random);
+    const critical = times > 1;
+    let killed = horde.hit(zombie, shot.damage * times, direction, shot.knockback, { critical });
 
-    this.#on.struck(killed, shot);
+    if (!killed && isDefined(shot.execute) && !isBoss(zombie.kind) && zombie.health > 0 && zombie.health <= zombie.maxHealth * shot.execute) {
+      killed = horde.hit(zombie, zombie.maxHealth, null, 0, { critical: true });
+    }
+
+    this.#on.struck(killed, shot, critical, zombie);
 
     if (shot.chain) {
-      const { count, reach, share } = shot.chain;
-      const near = horde.bodiesWithin(body, reach).filter(found => found !== zombie);
+      const { share } = shot.chain;
 
-      for (const next of chainTargets(body, near, count, reach)) {
-        this.#on.arc(body, next.bodyCenter);
-        this.#on.struck(horde.hit(next, shot.damage * share, null), shot);
-      }
+      horde.chain(body, shot.chain, [zombie], (next, from, to) => {
+        const felled = horde.hit(next, shot.damage * share, null);
+
+        this.#on.arc(from, to);
+        this.#on.struck(felled, shot, false, next);
+
+        if (felled && shot.refund) {
+          this.#on.refund(shot.gun);
+        }
+      });
     }
 
     this.#burst(feet, shot);
+
+    if (killed && shot.shatter && zombie.chill > 0) {
+      this.#on.shattered(feet, shot.shatter, shot.damage);
+    }
 
     if (killed && shot.refund) {
       this.#on.refund(shot.gun);

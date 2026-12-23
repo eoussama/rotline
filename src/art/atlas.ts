@@ -156,6 +156,16 @@ export class Atlas implements Loadable<Atlas> {
   }
 
   /**
+   * Finds where a prop's image is served from, to show it on the page.
+   *
+   * @param name The prop's name
+   * @returns The address
+   */
+  url(name: string): string {
+    return `${this.#folder}${this.spec(name).image}`;
+  }
+
+  /**
    * Makes a sprite of a prop's baked shadow.
    *
    * @param name The prop's name

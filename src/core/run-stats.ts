@@ -7,7 +7,7 @@ import { isDefined } from "@eoussama/core";
 
 import { EXPLOSIVES } from "../content/explosives";
 import { GUNS } from "../content/weapons";
-import { points } from "./format";
+import { percent, points } from "./format";
 
 
 
@@ -22,14 +22,19 @@ export interface TRunStats {
   readonly elites: number;
   /** The bosses felled, the Butcher among them, in the order they fell */
   readonly bosses: readonly TZombieKind[];
+  /** Zombies felled with a melee weapon */
+  readonly felled: number;
+  /** Critical hits landed */
+  readonly criticals: number;
+  /** Round goals met */
+  readonly goals: number;
+  /** Times the survivor's ability was used */
+  readonly abilities: number;
   /** Bullets and pellets fired, and how many of them struck a zombie */
   readonly shots: number;
   readonly hits: number;
   /** Shots fired by each gun, for the one used most */
   readonly shotsByGun: Readonly<Partial<Record<TGunId, number>>>;
-  /** Melee swings, and how many landed */
-  readonly swings: number;
-  readonly strikes: number;
   /** Grenades thrown and sensor bombs planted */
   readonly explosives: Readonly<Record<TExplosive, number>>;
   readonly damageTaken: number;
@@ -48,20 +53,21 @@ export interface TRunStats {
   /** Points spent on anything */
   readonly spent: number;
   readonly bestCombo: number;
-  /** Rounds cleared that came with a modifier */
-  readonly modifiedRounds: number;
 }
 
 /**
- * Something that happened in a run, which the stats count.
+ * Something that happened in a run, which its stats and its rounds' goals count.
  */
 export type TRunEvent
   = | { readonly kind: "round"; readonly round: number }
-    | { readonly kind: "cleared"; readonly modified: boolean }
     | { readonly kind: "kill"; readonly zombie: TZombieKind; readonly elite: boolean; readonly boss: boolean }
     | { readonly kind: "shot"; readonly gun: TGunId; readonly pellets: number }
     | { readonly kind: "hit" }
-    | { readonly kind: "swing"; readonly landed: boolean }
+    | { readonly kind: "critical"; readonly count: number }
+    | { readonly kind: "blown"; readonly count: number }
+    | { readonly kind: "felled"; readonly count: number }
+    | { readonly kind: "goal" }
+    | { readonly kind: "ability" }
     | { readonly kind: "explosive"; readonly explosive: TExplosive }
     | { readonly kind: "hurt"; readonly amount: number }
     | { readonly kind: "heal"; readonly amount: number }
@@ -87,11 +93,13 @@ export function createStats(): TRunStats {
     kills: 0,
     elites: 0,
     bosses: [],
+    felled: 0,
+    criticals: 0,
+    goals: 0,
+    abilities: 0,
     shots: 0,
     hits: 0,
     shotsByGun: {},
-    swings: 0,
-    strikes: 0,
     explosives: { grenade: 0, mine: 0 },
     damageTaken: 0,
     healed: 0,
@@ -105,7 +113,6 @@ export function createStats(): TRunStats {
     coins: 0,
     spent: 0,
     bestCombo: 0,
-    modifiedRounds: 0,
   };
 }
 
@@ -120,9 +127,6 @@ export function countEvent(stats: TRunStats, event: TRunEvent): TRunStats {
   switch (event.kind) {
     case "round":
       return { ...stats, round: Math.max(stats.round, event.round) };
-
-    case "cleared":
-      return event.modified ? { ...stats, modifiedRounds: stats.modifiedRounds + 1 } : stats;
 
     case "kill":
       return {
@@ -142,8 +146,21 @@ export function countEvent(stats: TRunStats, event: TRunEvent): TRunStats {
     case "hit":
       return { ...stats, hits: stats.hits + 1 };
 
-    case "swing":
-      return { ...stats, swings: stats.swings + 1, strikes: stats.strikes + (event.landed ? 1 : 0) };
+    case "critical":
+      return { ...stats, criticals: stats.criticals + event.count };
+
+    // Only a round's goal counts what's blown up.
+    case "blown":
+      return stats;
+
+    case "felled":
+      return { ...stats, felled: stats.felled + event.count };
+
+    case "goal":
+      return { ...stats, goals: stats.goals + 1 };
+
+    case "ability":
+      return { ...stats, abilities: stats.abilities + 1 };
 
     case "explosive":
       return { ...stats, explosives: { ...stats.explosives, [event.explosive]: stats.explosives[event.explosive] + 1 } };
@@ -221,8 +238,13 @@ export function favoriteGun(stats: TRunStats): TNullable<TGunId> {
 export type TStatRow = readonly [string, string];
 
 /**
+ * What a stat reads when there's nothing to tell.
+ */
+const NOTHING = "0";
+
+/**
  * Lists how a run went in detail, for the game-over screen: how it shot, what it felled, what it
- * took and gave back, and what it built up.
+ * took and gave back, and what it built up. What never happened is left out.
  *
  * @param stats The stats
  * @returns The rows, in reading order
@@ -230,11 +252,12 @@ export type TStatRow = readonly [string, string];
 export function statRows(stats: TRunStats): readonly TStatRow[] {
   const favorite = favoriteGun(stats);
 
-  return [
-    ["Accuracy", `${Math.round(accuracy(stats) * 100)}%`],
+  const rows: readonly TStatRow[] = [
+    ["Accuracy", percent(accuracy(stats))],
     ["Bullets fired", points(stats.shots)],
-    ["Favorite gun", isDefined(favorite) ? GUNS[favorite].name : "None"],
-    ["Melee hits", points(stats.strikes)],
+    ...(isDefined(favorite) ? [["Favorite gun", GUNS[favorite].name] as const] : []),
+    ["Critical hits", points(stats.criticals)],
+    ["Melee kills", points(stats.felled)],
     ["Elites felled", points(stats.elites)],
     ["Bosses felled", points(stats.bosses.length)],
     [`${EXPLOSIVES.grenade.plural} thrown`, points(stats.explosives.grenade)],
@@ -249,6 +272,9 @@ export function statRows(stats: TRunStats): readonly TStatRow[] {
     ["Doors opened", points(stats.doors)],
     ["Box spins", points(stats.boxSpins)],
     ["Points spent", points(stats.spent)],
-    ["Modifier rounds", points(stats.modifiedRounds)],
+    ["Goals met", points(stats.goals)],
+    ["Abilities used", points(stats.abilities)],
   ];
+
+  return rows.filter(([, value]) => value !== NOTHING);
 }

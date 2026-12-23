@@ -2,6 +2,7 @@ import type { Color, ExcaliburGraphicsContext, Scene } from "excalibur";
 import type { TVec } from "../core/vec";
 
 import { stamp } from "./draw-layer";
+import { Lamps } from "./lamps";
 import { ShaderBursts } from "./shader-bursts";
 import { fxTextures } from "./textures";
 
@@ -16,6 +17,12 @@ const RING_DEPTH = 8.75;
  * Splashes spread across the ground, under everyone standing in them.
  */
 const SPLASH_DEPTH = -0.36;
+
+/**
+ * How a burst of light lights up the town around it: how many times its own size it reaches, how
+ * bright for its size and at most, and how much longer it lingers.
+ */
+const LAMP = { reach: 2.2, perSize: 0.02, most: 1.6, seconds: 1.3 } as const;
 
 /**
  * A short burst of light, such as under an explosion.
@@ -36,6 +43,8 @@ export class Blasts {
   readonly #rings: ShaderBursts;
   readonly #splashes: ShaderBursts;
   readonly #lights: TLight[] = [];
+  /** What lights up the town around each blast */
+  readonly lamps = new Lamps();
 
   /**
    * Creates the blasts.
@@ -81,6 +90,7 @@ export class Blasts {
    */
   light(position: TVec, size: number, tint: Color, seconds = 0.25): void {
     this.#lights.push({ x: position.x, y: position.y, size, tint, duration: seconds, life: seconds });
+    this.lamps.light({ at: position, reach: size * LAMP.reach, color: tint, strength: Math.min(LAMP.most, size * LAMP.perSize), seconds: seconds * LAMP.seconds, way: null });
   }
 
   /**
@@ -91,6 +101,7 @@ export class Blasts {
   update(seconds: number): void {
     this.#rings.update(seconds);
     this.#splashes.update(seconds);
+    this.lamps.update(seconds);
 
     let kept = 0;
 
@@ -127,5 +138,6 @@ export class Blasts {
     this.#rings.reset();
     this.#splashes.reset();
     this.#lights.length = 0;
+    this.lamps.reset();
   }
 }

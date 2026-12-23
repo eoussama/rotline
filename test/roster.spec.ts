@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { isBoss, ZOMBIES } from "../src/content/zombies";
 import { seededRandom } from "../src/core/random";
-import { armoredDamage, bossFor, kindHealth, kindsFor, pickKind, rollElite, specialRound } from "../src/core/roster";
+import { armoredDamage, bossFor, castRun, hasDebuted, kindHealth, kindsFor, newcomer, pickKind, putOff, rollElite, specialRound } from "../src/core/roster";
 
 
 
@@ -15,20 +15,73 @@ describe("specialRound", () => {
 describe("kindsFor", () => {
   it("brings in new kinds as the rounds go on, never the special ones", () => {
     expect(kindsFor(1).map(spec => spec.kind)).toEqual(["walker"]);
-    expect(kindsFor(6).map(spec => spec.kind)).toEqual(["walker", "runner", "crawler", "bloater", "spitter"]);
+    expect(kindsFor(6).map(spec => spec.kind)).toEqual(expect.arrayContaining(["walker", "runner", "crawler", "bloater", "spitter"]));
     expect(kindsFor(9).map(spec => spec.kind)).toEqual(expect.arrayContaining(["brute", "screamer"]));
     expect(kindsFor(99).map(spec => spec.kind)).not.toEqual(expect.arrayContaining(["hound"]));
 
-    for (const special of ["hound", "butcher", "boss", "matriarch"]) {
+    for (const special of ["hound", "butcher", "boss", "matriarch", "sawyer"]) {
       expect(kindsFor(99).map(spec => spec.kind)).not.toContain(special);
     }
   });
 
-  it("brings in one new kind a round at most, and only in regular rounds", () => {
-    const rounds = Object.values(ZOMBIES).map(spec => spec.firstRound).filter(round => round !== null);
+  it("casts each run its own order of new kinds, one a round at most, only in regular rounds", () => {
+    const orders = new Set<string>();
 
-    expect(new Set(rounds).size).toBe(rounds.length);
-    expect(rounds.map(specialRound).every(special => special === null)).toBe(true);
+    for (let seed = 0; seed < 40; seed++) {
+      const cast = castRun(seededRandom(seed));
+      const debuts = Object.entries(cast.debuts);
+      const rounds = debuts.map(([, round]) => round);
+
+      // Every kind there is to warn of comes in by round 14, each in a round of its own.
+      expect(debuts.map(([kind]) => kind).sort()).toEqual(Object.values(ZOMBIES).filter(spec => spec.tip !== undefined && spec.firstRound !== null).map(spec => spec.kind).sort());
+      expect(new Set(rounds).size).toBe(rounds.length);
+      expect(Math.max(...rounds)).toBeLessThanOrEqual(14);
+      expect(rounds.filter(round => round === 4 || round === 6 || specialRound(round) === null)).toHaveLength(rounds.length);
+      orders.add(debuts.toSorted(([, a], [, b]) => a - b).map(([kind]) => kind).join());
+    }
+
+    expect(orders.size).toBeGreaterThan(20);
+  });
+
+  it("warns of a kind in the round it first comes in, and never before it's there", () => {
+    const cast = castRun(seededRandom(4));
+
+    for (const [kind, round] of Object.entries(cast.debuts)) {
+      expect(newcomer(round, cast)?.kind).toBe(kind);
+      expect(kindsFor(round, cast).map(spec => spec.kind)).toContain(kind);
+      expect(kindsFor(round - 1, cast).map(spec => spec.kind)).not.toContain(kind);
+    }
+
+    expect(newcomer(1, cast)).toBeNull();
+  });
+
+  it("puts a new kind off to the next one's round, and that one to the next, so none is skipped", () => {
+    const cast = castRun(seededRandom(4));
+    const order = [4, 6, 8, 9, 11, 12, 13, 14].map(round => newcomer(round, cast)?.kind);
+    const later = putOff(6, cast);
+
+    expect(newcomer(6, later)).toBeNull();
+    // The one before keeps its round, and the last goes past the boss rounds to a regular one.
+    expect([4, 8, 9, 11, 12, 13, 14, 16].map(round => newcomer(round, later)?.kind)).toEqual(order);
+    expect(later.firstBoss).toBe(cast.firstBoss);
+    // Put off again and again, each still comes, in a regular round of its own.
+    const last = [4, 6, 8, 9, 11].reduce((moved, round) => putOff(round, moved), cast);
+    const rounds = Object.values(last.debuts);
+
+    expect(new Set(rounds).size).toBe(order.length);
+    expect(rounds.every(round => specialRound(round) === null)).toBe(true);
+    // A round with nothing new to put off leaves the cast be.
+    expect(putOff(16, cast)).toBe(cast);
+  });
+
+  it("knows which kinds have turned up by a round", () => {
+    const cast = castRun(seededRandom(4));
+
+    expect(hasDebuted("runner", 1, cast)).toBe(false);
+    expect(hasDebuted("runner", 2, cast)).toBe(true);
+    expect(hasDebuted("leaper", (cast.debuts.leaper ?? 0) - 1, cast)).toBe(false);
+    expect(hasDebuted("leaper", cast.debuts.leaper ?? 0, cast)).toBe(true);
+    expect(hasDebuted("hound", 99, cast)).toBe(false);
   });
 });
 
@@ -81,7 +134,8 @@ describe("armoredDamage", () => {
 describe("special rounds", () => {
   it("brings the Butcher on the 7th of every ten, and the bosses in turn on every 10th", () => {
     expect([7, 17, 27].map(specialRound)).toEqual(["butcher", "butcher", "butcher"]);
-    expect([10, 20, 30, 40].map(bossFor)).toEqual(["boss", "matriarch", "boss", "matriarch"]);
+    expect([10, 20, 30, 40].map(round => bossFor(round))).toEqual(["boss", "matriarch", "sawyer", "boss"]);
+    expect([10, 20, 30].map(round => bossFor(round, { debuts: {}, firstBoss: 2 }))).toEqual(["sawyer", "boss", "matriarch"]);
   });
 });
 
@@ -115,7 +169,7 @@ describe("rollElite", () => {
 });
 
 describe("isBoss", () => {
-  it("counts the Butcher and both bosses, and no one else", () => {
-    expect((Object.keys(ZOMBIES) as (keyof typeof ZOMBIES)[]).filter(isBoss).sort()).toEqual(["boss", "butcher", "matriarch"]);
+  it("counts the Butcher and the bosses, and no one else", () => {
+    expect((Object.keys(ZOMBIES) as (keyof typeof ZOMBIES)[]).filter(isBoss).sort()).toEqual(["boss", "butcher", "matriarch", "sawyer"]);
   });
 });

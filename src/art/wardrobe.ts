@@ -17,7 +17,7 @@ import { SurvivorSkin } from "./survivor-skin";
  * How large baked frames are drawn. Every sheet is baked at the same pixels per world unit, so
  * one scale fits all characters.
  */
-const SCALE = 0.45;
+export const CHARACTER_SCALE = 0.45;
 
 /**
  * How each kind of zombie looks: its sheet, how much bigger than life it's drawn, and the
@@ -30,6 +30,10 @@ const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number;
   crawler: { sheet: "zombie-ribcage", size: 1, poses: { ...WALKING, move: "crawl", rush: "crawl", attack: "crawl" } },
   bloater: { sheet: "zombie-chubby", size: 1.1, poses: WALKING },
   brute: { sheet: "zombie-brute", size: 1, poses: WALKING },
+  leaper: { sheet: "zombie-leaper", size: 1, poses: { ...WALKING, rush: "leap" } },
+  riot: { sheet: "zombie-riot", size: 1.05, poses: WALKING },
+  ember: { sheet: "zombie-ember", size: 1, poses: WALKING },
+  gravecaller: { sheet: "zombie-gravecaller", size: 1, poses: { ...WALKING, idle: "attack" } },
   hound: { sheet: "dog-shepherd", size: 1, poses: { ...WALKING, move: "run" } },
   // A bloater gone sick and green, swollen with acid.
   spitter: { sheet: "zombie-chubby", size: 0.9, poses: WALKING, tint: "#a9cf72" },
@@ -40,6 +44,8 @@ const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number;
   boss: { sheet: "zombie-brute", size: 1.6, poses: WALKING, tint: "#c26b6b" },
   // The spitters' vast mother, in their toxic green.
   matriarch: { sheet: "zombie-chubby", size: 1.9, poses: WALKING, tint: "#8fd16a" },
+  // Built big already, he runs rather than walks.
+  sawyer: { sheet: "zombie-sawyer", size: 1.45, poses: { ...WALKING, move: "run" } },
 };
 
 /**
@@ -50,7 +56,7 @@ const LOOKS: Readonly<Record<TZombieKind, { sheet: TCreatureSheet; size: number;
  * @returns The scale
  */
 export function zombieScale(kind: TZombieKind): number {
-  return SCALE * LOOKS[kind].size;
+  return CHARACTER_SCALE * LOOKS[kind].size;
 }
 
 /**
@@ -67,7 +73,7 @@ export function createSurvivorSkin(): SurvivorSkin {
   return new SurvivorSkin(
     survivorBody("sam"),
     perWeapon(id => new SheetFrames(Resources.weaponLayers[id], Sheets.weaponLayers[id])),
-    SCALE,
+    CHARACTER_SCALE,
   );
 }
 

@@ -12,6 +12,7 @@ build/
 # Tool caches
 .eslintcache
 coverage/
+__pycache__/
 
 # Logs
 *.log

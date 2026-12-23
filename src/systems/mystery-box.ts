@@ -4,6 +4,7 @@ import type { TLabel } from "../actors/sign";
 import type { TLitPiece } from "../art/lit-piece";
 import type { Stage } from "../art/stage";
 import type { TExplosive } from "../content/explosives";
+import type { TStock } from "../core/armory";
 import type { TBoxPrize } from "../core/box";
 import type { TTile } from "../core/grid";
 import type { TLevel } from "../core/level";
@@ -21,11 +22,13 @@ import { Sign } from "../actors/sign";
 import { explosivePrize } from "../art/explosives";
 import { placeLit, prepareGlows } from "../art/lit-piece";
 import { propPiece, showPiece } from "../art/map-art";
-import { boxOffer, boxPrice, nextSpot, prizeName, reelStep, rollPrize, usesBeforeMoving } from "../core/box";
+import { EXPLOSIVE_KINDS } from "../content/explosives";
+import { inStock } from "../core/armory";
+import { boxOffer, boxPrice, boxWeapons, nextSpot, prizeName, reelStep, rollPrize, usesBeforeMoving } from "../core/box";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
 import { distance } from "../core/vec";
-import { Resources, WEAPON_IDS } from "../resources";
+import { Resources } from "../resources";
 import { SETTINGS } from "../settings";
 
 
@@ -40,11 +43,6 @@ const BOX_COLOR = "#b48cff";
  * What the reel shows: a weapon's icon, or grenades' or sensor bombs'.
  */
 type TPrizeLook = TWeaponId | TExplosive;
-
-/**
- * Everything the reel runs through as it spins: every weapon, then the explosives.
- */
-const REEL: readonly TPrizeLook[] = [...WEAPON_IDS, "grenade", "mine"];
 
 /**
  * How wide the weapons' icons are, in their own pixels, which the explosives' match.
@@ -115,6 +113,10 @@ export interface TBoxInReach {
 export class MysteryBox {
   /** The round being played, which sets the box's price and how upgraded its guns come */
   round = 1;
+  /** How many upgrades more its guns come with, such as from a perk */
+  luck = 0;
+  /** What the player's runs can bring, and what they unlocked since the last, which it rolls first */
+  #stock: TStock;
   readonly #stage: Stage;
   readonly #level: TLevel;
   readonly #random: TRandom;
@@ -133,6 +135,8 @@ export class MysteryBox {
 
   readonly #icon: Actor;
   readonly #icons = new Map<TPrizeLook, Sprite>();
+  /** Everything the reel runs through as it spins: every weapon the box has, then the explosives */
+  readonly #reel: readonly TPrizeLook[];
   readonly #on: TBoxListeners;
   /** The reel's step shown last, to tick as it moves on */
   #shownStep = -1;
@@ -151,12 +155,15 @@ export class MysteryBox {
    * @param level The level, whose walls the box stands against
    * @param random The random generator
    * @param on What to call as the reel ticks and lands
+   * @param stock What the player's runs can bring
    */
-  constructor(stage: Stage, level: TLevel, random: TRandom, on: TBoxListeners) {
+  constructor(stage: Stage, level: TLevel, random: TRandom, on: TBoxListeners, stock: TStock) {
     this.#stage = stage;
     this.#level = level;
     this.#random = random;
     this.#on = on;
+    this.#stock = stock;
+    this.#reel = [...boxWeapons(stock).guns, ...boxWeapons(stock).melee, ...EXPLOSIVE_KINDS.filter(kind => inStock(stock, "explosive", kind))];
     prepareGlows(stage.scene, [BOX_COLOR]);
     // The sign and the weapon over it move with the box, so they stay in the scene wherever it is.
     this.#sign = stage.add(new Sign(), true);
@@ -212,9 +219,10 @@ export class MysteryBox {
    * @param feet Where the player stands
    * @param score The run's score
    * @param range How far the player can reach
+   * @param loadout What the player carries
    * @returns The offer, or `null`
    */
-  nearest(feet: TVec, score: TScore, range: number): TNullable<TBoxInReach> {
+  nearest(feet: TVec, score: TScore, range: number, loadout: TLoadout): TNullable<TBoxInReach> {
     const spot = this.#spots[this.#spot];
 
     if (!isDefined(spot) || this.#phase === "away") {
@@ -227,15 +235,17 @@ export class MysteryBox {
       return null;
     }
 
+    const offer = boxOffer(score, loadout, { round: this.round, stock: this.#stock });
+
     switch (this.#phase) {
       case "spinning":
-        return { offer: { ...boxOffer(score, this.round), blocked: "busy" }, distance: gap, view: spot.body };
+        return { offer: { ...offer, blocked: "busy" }, distance: gap, view: spot.body };
 
       case "offering":
         return { offer: { action: "takePrize", label: `Take the ${this.#prize ? prizeName(this.#prize) : "prize"}`, price: 0, scoreGate: 0, blocked: null }, distance: gap, view: spot.body };
 
       default:
-        return { offer: boxOffer(score, this.round), distance: gap, view: spot.body };
+        return { offer, distance: gap, view: spot.body };
     }
   }
 
@@ -245,7 +255,17 @@ export class MysteryBox {
    * @param loadout What the player carries, which the prize never repeats
    */
   roll(loadout: TLoadout): void {
-    this.#prize = rollPrize(loadout, this.#random, this.round);
+    const prize = rollPrize(loadout, this.#random, { round: this.round, luck: this.luck, stock: this.#stock });
+
+    if (!prize) {
+      return;
+    }
+
+    const won = prize.kind === "gun" ? `gun:${prize.gun}` : prize.kind === "melee" ? `melee:${prize.melee}` : null;
+
+    this.#prize = prize;
+    // Each thing newly unlocked comes up first just once.
+    this.#stock = { ...this.#stock, fresh: this.#stock.fresh.filter(key => key !== won) };
     this.#phase = "spinning";
     this.#timer = SETTINGS.box.spinSeconds;
     this.#usesLeft--;
@@ -374,7 +394,7 @@ export class MysteryBox {
         this.#on.tick(at, step);
       }
 
-      this.#icon.graphics.use(this.#iconFor(step >= REEL_STEPS - 1 && this.#prize ? prizeLook(this.#prize) : REEL[step % REEL.length] ?? "pistol"));
+      this.#icon.graphics.use(this.#iconFor(step >= REEL_STEPS - 1 && this.#prize ? prizeLook(this.#prize) : this.#reel[step % this.#reel.length] ?? "pistol"));
     }
     else if (offering && this.#prize) {
       this.#shownStep = -1;

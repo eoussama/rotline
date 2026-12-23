@@ -286,7 +286,7 @@ export function tiledFragment(map: TTiledMap, tilesets: readonly TTiledTileset[]
       windows: ofClass(TILED.classes.window).map(object => ({ boards: Number(property(object, "boards") ?? MAX_BOARDS), tiles: covered(object) })),
       perks: ofClass(TILED.classes.perk).map(object => ({ tile: toTile(object), perk: readPerk(object) })),
       boxes: ofClass(TILED.classes.box).map(toTile),
-      traps: ofClass(TILED.classes.trap).map(object => ({ cost: Number(property(object, "cost") ?? 0), tiles: covered(object) })),
+      traps: ofClass(TILED.classes.trap).map(object => ({ cost: Number(property(object, "cost") ?? 0), tiles: covered(object), kind: "wires" as const })),
       terminals: ofClass(TILED.classes.terminal).map(toTile),
       barrels: ofClass(TILED.classes.barrel).map(toTile),
     },

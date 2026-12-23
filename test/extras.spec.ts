@@ -4,12 +4,15 @@ import type { TScore } from "../src/core/scoring";
 import { describe, expect, it } from "vitest";
 
 import { EXPLOSIVES } from "../src/content/explosives";
-import { perkEffect, PERKS } from "../src/content/perks";
+import { PERK_EFFECTS, perkEffect, PERKS } from "../src/content/perks";
 import { GUNS, MELEE } from "../src/content/weapons";
-import { BOX_PRICE, boxOffer, boxPrice, nextSpot, prizeName, prizeUpgrades, reelStep, rollPrize, takePrize, usesBeforeMoving } from "../src/core/box";
+import { stockOf } from "../src/core/armory";
+import { BOX_PRICE, boxOffer, boxPrice, hasBox, nextSpot, prizeName, prizeUpgrades, reelStep, rollPrize, takePrize, usesBeforeMoving } from "../src/core/box";
+import { CALM, coolFrenzy, feedFrenzy, frenzyRate } from "../src/core/frenzy";
 import { activeGun, createLoadout, levelOf, takeGun } from "../src/core/loadout";
-import { perkLoadout, perkName, perkOffer, perkRanks } from "../src/core/perks";
+import { perkLoadout, perkName, perkOffer, perkRank, perkRanks } from "../src/core/perks";
 import { createBuffs, grant, rollPowerUp, tickBuffs } from "../src/core/power-ups";
+import { NO_PROGRESS } from "../src/core/progress";
 import { seededRandom } from "../src/core/random";
 import { createScore } from "../src/core/scoring";
 import { createTrap, stepTrap, switchOn, trapOffer, withTerminals } from "../src/core/traps";
@@ -27,35 +30,44 @@ function points(points: number): TScore {
 }
 
 describe("perks", () => {
-  it("sells a perk, then its second rank, stronger and dearer, then nothing more", () => {
+  it("sells a perk, then each rank after, stronger and dearer, then nothing more", () => {
     const none = new Map<TPerkId, number>();
 
-    expect(perkOffer("quickHands", none, points(9999))).toMatchObject({ action: "buyPerk", price: PERKS.quickHands.price, blocked: null });
-    expect(perkOffer("quickHands", new Map([["quickHands", 1]]), points(9999))).toMatchObject({ price: PERKS.quickHands.rankTwo?.price, blocked: null });
+    expect(perkOffer("quickHands", none, points(9999))).toMatchObject({ action: "buyPerk", price: perkRank("quickHands", 1).price, blocked: null });
+    expect(perkOffer("quickHands", new Map([["quickHands", 1]]), points(9999))).toMatchObject({ price: perkRank("quickHands", 2).price, blocked: null });
     expect(perkOffer("quickHands", new Map([["quickHands", 1]]), points(9999)).label).toContain("Quick Hands II");
     // Its name on the prompt, what it does under it, in its machine's color.
-    expect(perkOffer("quickHands", none, points(9999))).toMatchObject({ label: PERKS.quickHands.name, detail: PERKS.quickHands.description, color: PERKS.quickHands.color });
-    expect(perkOffer("quickHands", new Map([["quickHands", 2]]), points(99_999)).blocked).toBe("owned");
+    expect(perkOffer("quickHands", none, points(9999))).toMatchObject({ label: PERKS.quickHands.name, detail: perkRank("quickHands", 1).description, color: PERKS.quickHands.color });
+    expect(perkOffer("quickHands", new Map([["quickHands", 4]]), points(99_999)).label).toContain("Quick Hands V");
+    expect(perkOffer("quickHands", new Map([["quickHands", perkRanks("quickHands")]]), points(99_999)).blocked).toBe("owned");
     expect(perkOffer("packMule", none, points(10)).blocked).toBe("points");
   });
 
-  it("sells Pack Mule only once", () => {
-    expect(perkRanks("packMule")).toBe(1);
-    expect(perkOffer("packMule", new Map([["packMule", 1]]), points(99_999)).blocked).toBe("owned");
+  it("sells Pack Mule a gun slot at a time, up to five", () => {
+    expect(perkRanks("packMule")).toBe(3);
+    expect([1, 2, 3].map(rank => perkLoadout(createLoadout(), "packMule", rank).slots)).toEqual([3, 4, 5]);
+    expect(perkOffer("packMule", new Map([["packMule", 3]]), points(99_999)).blocked).toBe("owned");
   });
 
-  it("makes every second rank stronger than the first, and dearer", () => {
-    for (const perk of Object.values(PERKS)) {
-      if (perk.rankTwo) {
-        expect(perk.rankTwo.price).toBeGreaterThan(perk.price);
-      }
+  it("makes every rank stronger than the one before, and dearer", () => {
+    for (const { ranks } of Object.values(PERKS)) {
+      const prices = ranks.map(rank => rank.price);
+
+      expect(ranks.length).toBeGreaterThan(2);
+      expect(prices).toEqual(prices.toSorted((a, b) => a - b));
+      expect(new Set(prices).size).toBe(prices.length);
+    }
+
+    // No rank does the same as the one before it.
+    for (const effects of Object.values(PERK_EFFECTS)) {
+      expect(new Set(effects.map(effect => JSON.stringify(effect))).size).toBe(effects.length);
     }
 
     expect(perkEffect("health", 2)).toBeGreaterThan(perkEffect("health", 1));
     expect(perkEffect("reload", 2)).toBeLessThan(perkEffect("reload", 1));
     expect(perkEffect("dashes", 2)).toBeGreaterThan(perkEffect("dashes", 1));
     expect(perkEffect("secondWind", 2).keep).toBeGreaterThan(perkEffect("secondWind", 1).keep);
-    expect(perkEffect("dashes", 9)).toBe(perkEffect("dashes", 2));
+    expect(perkEffect("dashes", 9)).toBe(perkEffect("dashes", perkRanks("footwork")));
     expect(perkName("toughSkin", 2)).toBe("Tough Skin II");
   });
 
@@ -66,6 +78,18 @@ describe("perks", () => {
     expect(three.guns.map(gun => gun.id)).toEqual(["pistol", "smg", "shotgun"]);
     expect(perkLoadout(createLoadout(), "toughSkin")).toEqual(createLoadout());
   });
+
+  it("works a frenzy up kill by kill, only so far, and lets it go once the kills stop", () => {
+    const rules = perkEffect("frenzy", 1);
+    const fed = feedFrenzy(feedFrenzy(CALM, rules), rules);
+    const most = Array.from({ length: 100 }).reduce(frenzy => feedFrenzy(frenzy as typeof CALM, rules), CALM) as typeof CALM;
+
+    expect(frenzyRate(CALM, rules)).toBe(1);
+    expect(frenzyRate(fed, rules)).toBeCloseTo(1 + 2 * rules.perKill);
+    expect(frenzyRate(most, rules)).toBeCloseTo(1 + rules.most);
+    expect(coolFrenzy(fed, rules.seconds / 2).kills).toBe(2);
+    expect(coolFrenzy(fed, rules.seconds + 0.1)).toEqual(CALM);
+  });
 });
 
 describe("the mystery box", () => {
@@ -74,7 +98,7 @@ describe("the mystery box", () => {
     const kinds = new Set<string>();
 
     for (let roll = 0; roll < 200; roll++) {
-      const prize = rollPrize(createLoadout(), random);
+      const prize = rollPrize(createLoadout(), random)!;
 
       kinds.add(prize.kind);
 
@@ -96,7 +120,7 @@ describe("the mystery box", () => {
     const full = { ...createLoadout(), explosives: { grenade: EXPLOSIVES.grenade.most, mine: EXPLOSIVES.mine.most } };
 
     for (let roll = 0; roll < 200; roll++) {
-      expect(rollPrize(full, random).kind).not.toBe("explosive");
+      expect(rollPrize(full, random)!.kind).not.toBe("explosive");
     }
 
     const stocked = takePrize(createLoadout(), { kind: "explosive", explosive: "mine" });
@@ -129,11 +153,34 @@ describe("the mystery box", () => {
   });
 
   it("costs its price, more the later the round", () => {
-    expect(boxOffer(points(boxPrice(1))).blocked).toBeNull();
-    expect(boxOffer(points(boxPrice(1) - 1)).blocked).toBe("points");
+    expect(boxOffer(points(boxPrice(1)), createLoadout()).blocked).toBeNull();
+    expect(boxOffer(points(boxPrice(1) - 1), createLoadout()).blocked).toBe("points");
     expect(boxPrice(1)).toBe(BOX_PRICE.first);
     expect(boxPrice(11)).toBeGreaterThan(boxPrice(1));
-    expect(boxOffer(points(boxPrice(1)), 11).blocked).toBe("points");
+    expect(boxOffer(points(boxPrice(1)), createLoadout(), { round: 11 }).blocked).toBe("points");
+  });
+
+  it("gives only what's unlocked, never what's carried, and nothing once that's all it has", () => {
+    const random = seededRandom(4);
+    const stock = stockOf({ ...NO_PROGRESS, bought: ["gun:smg", "melee:bat"] });
+    const full = { ...createLoadout(), explosives: { grenade: EXPLOSIVES.grenade.most, mine: EXPLOSIVES.mine.most } };
+
+    expect(hasBox(stockOf(NO_PROGRESS))).toBe(false);
+    // Walls sell bats, so one alone fills no box.
+    expect(hasBox(stockOf({ ...NO_PROGRESS, bought: ["melee:bat"] }))).toBe(false);
+    expect(hasBox(stockOf({ ...NO_PROGRESS, bought: ["melee:katana"] }))).toBe(true);
+    expect(hasBox(stock)).toBe(true);
+
+    for (let roll = 0; roll < 50; roll++) {
+      expect(rollPrize(full, random, { stock })).toMatchObject({ kind: "gun", gun: "smg" });
+    }
+
+    const armed = takeGun(full, "smg");
+
+    expect(rollPrize(armed, random, { stock })).toBeNull();
+    expect(boxOffer(points(9999), armed, { stock }).blocked).toBe("empty");
+    expect(rollPrize({ ...armed, explosives: { ...armed.explosives, mine: 0 } }, random, { stock })).toEqual({ kind: "explosive", explosive: "mine" });
+    expect(boxOffer(points(9999), { ...armed, explosives: { ...armed.explosives, mine: 0 } }, { stock }).blocked).toBeNull();
   });
 
   it("upgrades its guns further the later the round, never past an upgrade's cap", () => {
@@ -173,7 +220,7 @@ describe("power-ups", () => {
 
 describe("traps", () => {
   const rules = { seconds: 10, cooldown: 20 };
-  const trap = { id: 1, cost: 1000, tiles: [{ x: 0, y: 0 }], terminal: { x: 0, y: 1 } };
+  const trap = { id: 1, kind: "wires" as const, cost: 1000, tiles: [{ x: 0, y: 0 }], terminal: { x: 0, y: 1 } };
 
   it("runs, then cools down, then can run again", () => {
     let state = switchOn(rules);
@@ -193,8 +240,8 @@ describe("traps", () => {
   });
 
   it("pairs each trap with its own terminal, nearest first", () => {
-    const west = { id: 1, cost: 1000, tiles: [{ x: 2, y: 5 }, { x: 2, y: 6 }] };
-    const east = { id: 2, cost: 1000, tiles: [{ x: 20, y: 5 }] };
+    const west = { id: 1, kind: "wires" as const, cost: 1000, tiles: [{ x: 2, y: 5 }, { x: 2, y: 6 }] };
+    const east = { id: 2, kind: "wires" as const, cost: 1000, tiles: [{ x: 20, y: 5 }] };
     const [paired, alone] = withTerminals([west, east], [{ x: 3, y: 4 }, { x: 19, y: 7 }]);
     // Both terminals sit nearer the west trap; the east one still gets its own.
     const [near, far] = withTerminals([west, east], [{ x: 3, y: 5 }, { x: 4, y: 5 }]);
@@ -206,7 +253,7 @@ describe("traps", () => {
   });
 
   it("refuses a trap without a terminal of its own", () => {
-    const trap = { id: 1, cost: 1000, tiles: [{ x: 2, y: 5 }] };
+    const trap = { id: 1, kind: "wires" as const, cost: 1000, tiles: [{ x: 2, y: 5 }] };
 
     expect(() => withTerminals([trap], [])).toThrow();
   });

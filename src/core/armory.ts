@@ -1,0 +1,163 @@
+import type { TNullable } from "@eoussama/core";
+import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
+import type { TProgress } from "./progress";
+
+import { ARMORY } from "../content/armory";
+
+
+
+/**
+ * What a run can bring: everything open from the start, and whatever the player unlocked.
+ */
+export interface TStock {
+  /** What the armory still holds back */
+  readonly locked: ReadonlySet<string>;
+  /** What was unlocked since the last run, to turn up early */
+  readonly fresh: readonly TArmoryKey[];
+}
+
+/**
+ * A stock with nothing held back.
+ */
+export const FULL_STOCK: TStock = { locked: new Set(), fresh: [] };
+
+/**
+ * The armory's things, by key.
+ */
+const ITEMS: ReadonlyMap<string, TArmoryItem> = new Map(ARMORY.map(item => [item.key, item]));
+
+/**
+ * Lists something from the armory and all it brings along, and what that brings in turn.
+ *
+ * @param key Its key
+ * @returns Every key it unlocks
+ */
+function unlocks(key: TArmoryKey): readonly TArmoryKey[] {
+  return [key, ...(ITEMS.get(key)?.brings ?? []).flatMap(unlocks)];
+}
+
+/**
+ * Lists everything a player has unlocked: what they bought, and what came along with it.
+ *
+ * @param progress The player's progress
+ * @returns The keys
+ */
+export function unlockedOf(progress: TProgress): ReadonlySet<TArmoryKey> {
+  return new Set(progress.bought.flatMap(unlocks));
+}
+
+/**
+ * Works out what a player's runs can bring.
+ *
+ * @param progress What they've unlocked
+ * @returns The stock
+ */
+export function stockOf(progress: TProgress): TStock {
+  const unlocked = unlockedOf(progress);
+
+  return { locked: new Set(ARMORY.flatMap(item => unlocks(item.key)).filter(key => !unlocked.has(key))), fresh: progress.fresh };
+}
+
+/**
+ * Checks whether a run can bring something.
+ *
+ * @param stock The stock
+ * @param kind What kind of thing it is
+ * @param id Which
+ * @returns Whether it's open
+ */
+export function inStock(stock: TStock, kind: TArmoryKind, id: string): boolean {
+  return !stock.locked.has(`${kind}:${id}`);
+}
+
+/**
+ * Checks whether something was unlocked since the last run.
+ *
+ * @param stock What a run can bring
+ * @param kind What kind of thing
+ * @param id Which
+ * @returns Whether it's new this run
+ */
+export function isFresh(stock: TStock, kind: TArmoryKind, id: string): boolean {
+  return (stock.fresh as readonly string[]).includes(`${kind}:${id}`);
+}
+
+/**
+ * Puts what was unlocked since the last run ahead of the rest, each in the order it came.
+ *
+ * @param stock What a run can bring
+ * @param kind What kind of things
+ * @param ids Which
+ * @returns The same things, the new ones first
+ */
+export function freshFirst<T extends string>(stock: TStock, kind: TArmoryKind, ids: readonly T[]): T[] {
+  return [...ids.filter(id => isFresh(stock, kind, id)), ...ids.filter(id => !isFresh(stock, kind, id))];
+}
+
+/**
+ * Picks what each of a few places holds: its own thing where a run can bring it, else a spare, so
+ * a place isn't left empty while there's something for it. Each spare goes to one place, what was
+ * just unlocked first.
+ *
+ * @param stock What a run can bring
+ * @param kind What kind of things
+ * @param own What each place holds with nothing locked
+ * @param spares What may take the place of something locked, best first
+ * @returns What each place holds, `null` for nothing
+ */
+export function fillIn<T extends string>(stock: TStock, kind: TArmoryKind, own: readonly T[], spares: readonly T[]): TNullable<T>[] {
+  const left = freshFirst(stock, kind, spares.filter(id => !own.includes(id) && inStock(stock, kind, id)));
+
+  return own.map(id => (inStock(stock, kind, id) ? id : left.shift() ?? null));
+}
+
+/**
+ * Finds what has to be unlocked before something in the armory can be.
+ *
+ * @param unlocked Everything the player has unlocked
+ * @param item What they'd unlock
+ * @returns It, or `null` with nothing in the way
+ */
+export function neededFor(unlocked: ReadonlySet<TArmoryKey>, item: TArmoryItem): TNullable<TArmoryItem> {
+  return item.needs === null || unlocked.has(item.needs) ? null : ITEMS.get(item.needs) ?? null;
+}
+
+/**
+ * Checks whether a player can buy something from the armory now.
+ *
+ * @param progress The player's progress
+ * @param item What they'd buy
+ * @param unlocked Everything they've unlocked, where it's worked out already
+ * @returns Whether it's still to unlock, nothing has to come before it, and the bank covers it
+ */
+export function canBuy(progress: TProgress, item: TArmoryItem, unlocked: ReadonlySet<TArmoryKey> = unlockedOf(progress)): boolean {
+  return !unlocked.has(item.key) && neededFor(unlocked, item) === null && progress.bank >= item.price;
+}
+
+/**
+ * Buys something from the armory with banked points.
+ *
+ * @param progress The player's progress
+ * @param item What to buy
+ * @returns The progress after, or `null` when it can't be bought
+ */
+export function buyItem(progress: TProgress, item: TArmoryItem): TNullable<TProgress> {
+  if (!canBuy(progress, item)) {
+    return null;
+  }
+
+  return { ...progress, bank: progress.bank - item.price, bought: [...progress.bought, item.key], fresh: [...progress.fresh, item.key] };
+}
+
+/**
+ * Finds the cheapest thing left in the armory that nothing else has to come before, to work toward.
+ *
+ * @param progress The player's progress
+ * @param over Leaves out what costs this much or less, such as what the bank covers already
+ * @returns It, or `null` with nothing left
+ */
+export function nextItem(progress: TProgress, over = 0): TNullable<TArmoryItem> {
+  const unlocked = unlockedOf(progress);
+
+  return ARMORY.filter(item => item.price > over && !unlocked.has(item.key) && neededFor(unlocked, item) === null).toSorted((a, b) => a.price - b.price)[0] ?? null;
+}

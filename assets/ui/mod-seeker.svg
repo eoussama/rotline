@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Seeker: a shot bending to its mark, on a mod's violet plate. -->
+  <path d="M24 2.5L45.5 24 24 45.5 2.5 24z" fill="#2a2233" stroke="#b48cff" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M24 7.5L40.5 24 24 40.5 7.5 24z" fill="#3b2f4c"/>
+  <path d="M14.5 32.5c9.5.5 6-13 14-13.5" fill="none" stroke="#e9dcff" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="5 4"/>
+  <circle cx="30.5" cy="19" r="4.8" fill="none" stroke="#ff5a4a" stroke-width="2.2"/>
+  <circle cx="30.5" cy="19" r="1.7" fill="#ff5a4a"/>
+</svg>

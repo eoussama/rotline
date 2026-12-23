@@ -24,12 +24,12 @@ export const SETTINGS = {
      * never pop up in sight, only creep in from its edges.
      */
     hiddenMargin: 1.5,
+    /** How long a walk to the player zombies find their way along, in tiles: those farther stand until they're moved nearer, out of sight */
+    pathReach: 80,
     /**
      * Zombies out of sight this many seconds, and farther than this many tiles' walk from the
      * player, move to a spawn nearer, still out of sight, so they never take long to arrive.
      */
-    /** How long a walk to the player zombies find their way along, in tiles: those farther stand until they're moved nearer, out of sight */
-    pathReach: 80,
     regroup: { seconds: 3, tiles: 36 },
     /** Seconds a zombie fades in over where it has to appear in sight, behind a window */
     emergeSeconds: 0.8,
@@ -82,6 +82,8 @@ export const SETTINGS = {
       { from: "runner", to: "crawler", below: 0.5, chance: 0.04, perRound: 0.025, most: 0.3 },
     ],
   },
+  /** Every hit's odds of being critical before any gun, mod or perk adds to them, and how many times as hard one lands */
+  crit: { chance: 0.05, times: 2 },
   /** How hits shove zombies */
   knockback: {
     /** A shove keeps `e^-1` of its speed after this many seconds */
@@ -123,14 +125,15 @@ export const SETTINGS = {
     slamRadius: 90,
     slamDamage: 45,
   },
-  /** A bloater's death: a blast, then a pool of acid */
+  /** A bloater's death: a blast, and what it does to the player */
   bloater: {
     blastRadius: 72,
     blastDamage: 35,
-    acidRadius: 34,
-    acidLife: 6,
-    /** Damage per second to the player standing in acid */
-    acidDamage: 15,
+  },
+  /** What's left burning or bubbling on the ground: how wide, for how long, and its damage each second to the player standing in it */
+  pools: {
+    acid: { radius: 34, life: 6, damage: 15 },
+    fire: { radius: 28, life: 3.5, damage: 14 },
   },
   powerUps: {
     /** The chance a kill drops one */
@@ -145,10 +148,6 @@ export const SETTINGS = {
     seconds: 20,
     /** Seconds it rests before it can run again */
     cooldown: 40,
-    /** Damage per second to the player standing on it */
-    playerDamage: 40,
-    /** Damage per second to zombies on it, in the round's walker health: walkers rarely make it across, brutes do, hurt */
-    zombieDamage: 0.8,
     /** Seconds between the shocks that deal it */
     shock: 0.25,
   },
@@ -351,25 +350,40 @@ export const SETTINGS = {
   /** Screen shake, hit-stop, damage numbers and blood */
   feel: {
     /**
-     * How each gun's shots move the camera: how far a shot kicks it back against the aim, in world
-     * units, and how much it punches in, as a share of the zoom, for the heavy hitters; and how its
+     * How each gun kicks. The camera: how far a shot throws it back against the aim, in world units,
+     * and how much it punches in, as a share of the zoom, for the heavy hitters. The gun: how far back
+     * it jumps in the hands, in world units, and how hard it shoves whoever fires it, in world units a
+     * second. The shot: how heavy it sounds, from 0 to 1. And how its
      * kills land: how heavy their crunch is, from 0 to 1, and the hit-stop each brings, in seconds,
      * for the guns that hit hard enough to deserve one
      */
     guns: {
-      pistol: { kick: 2.5, punch: 0, weight: 0.45, stop: 0.012 },
-      smg: { kick: 1.6, punch: 0, weight: 0.3, stop: 0 },
-      shotgun: { kick: 6, punch: 0.012, weight: 0.85, stop: 0.03 },
-      rifle: { kick: 2.8, punch: 0, weight: 0.5, stop: 0.012 },
-      revolver: { kick: 5, punch: 0.008, weight: 0.8, stop: 0.035 },
-      sawedOff: { kick: 8, punch: 0.018, weight: 1, stop: 0.04 },
-      nailGun: { kick: 0.8, punch: 0, weight: 0.3, stop: 0 },
-      crossbow: { kick: 2, punch: 0.004, weight: 0.7, stop: 0.025 },
-      machineGun: { kick: 1.8, punch: 0, weight: 0.4, stop: 0 },
-      launcher: { kick: 4, punch: 0.008, weight: 0.7, stop: 0 },
-      flamethrower: { kick: 0.3, punch: 0, weight: 0.35, stop: 0 },
-      railGun: { kick: 12, punch: 0.03, weight: 1, stop: 0.05 },
+      pistol: { kick: 3.6, punch: 0.002, back: 3.4, shove: 0, report: 0.45, weight: 0.45, stop: 0.012 },
+      smg: { kick: 2.3, punch: 0, back: 2.2, shove: 0, report: 0.25, weight: 0.3, stop: 0 },
+      shotgun: { kick: 9, punch: 0.018, back: 7.5, shove: 70, report: 0.85, weight: 0.85, stop: 0.03 },
+      rifle: { kick: 4, punch: 0.002, back: 3.2, shove: 0, report: 0.5, weight: 0.5, stop: 0.012 },
+      revolver: { kick: 7.5, punch: 0.012, back: 6.5, shove: 30, report: 0.8, weight: 0.8, stop: 0.035 },
+      sawedOff: { kick: 12, punch: 0.026, back: 8.5, shove: 130, report: 1, weight: 1, stop: 0.04 },
+      nailGun: { kick: 1.2, punch: 0, back: 1.4, shove: 0, report: 0, weight: 0.3, stop: 0 },
+      crossbow: { kick: 3, punch: 0.006, back: 3.4, shove: 0, report: 0, weight: 0.7, stop: 0.025 },
+      machineGun: { kick: 2.7, punch: 0, back: 2.4, shove: 12, report: 0.35, weight: 0.4, stop: 0 },
+      launcher: { kick: 6, punch: 0.012, back: 7, shove: 50, report: 0.6, weight: 0.7, stop: 0 },
+      flamethrower: { kick: 0.4, punch: 0, back: 0.7, shove: 0, report: 0, weight: 0.35, stop: 0 },
+      railGun: { kick: 17, punch: 0.04, back: 10, shove: 150, report: 1, weight: 1, stop: 0.05 },
+      burstRifle: { kick: 3.4, punch: 0.002, back: 3, shove: 0, report: 0.5, weight: 0.5, stop: 0.012 },
+      sweeper: { kick: 7, punch: 0.012, back: 5.5, shove: 40, report: 0.75, weight: 0.75, stop: 0.02 },
+      sniper: { kick: 15, punch: 0.032, back: 9.5, shove: 110, report: 1, weight: 1, stop: 0.05 },
+      ripper: { kick: 5, punch: 0.008, back: 5.5, shove: 0, report: 0.2, weight: 0.8, stop: 0.02 },
+      cryoGun: { kick: 0.4, punch: 0, back: 0.7, shove: 0, report: 0, weight: 0.35, stop: 0 },
+      arcCaster: { kick: 1.4, punch: 0, back: 1.3, shove: 0, report: 0, weight: 0.45, stop: 0 },
+      vortex: { kick: 9, punch: 0.02, back: 8.5, shove: 80, report: 0.8, weight: 0.9, stop: 0 },
     },
+    /**
+     * How the gun moves in the hands as it kicks: how much of the kick the body takes with it, as a
+     * share, how far up the muzzle climbs with it, as a share, the most shots pile it up to, as times
+     * one shot's, and roughly how many seconds it takes to come back
+     */
+    recoil: { body: 0.32, climb: 0.35, most: 1.7, settle: 0.055 },
     /** Roughly how many seconds a kick takes to spring back */
     kickReturn: 0.07,
     /** How much explosions punch the camera in, as a share of its zoom */
@@ -399,6 +413,8 @@ export const SETTINGS = {
      */
     strike: { stop: 0.045, trauma: 0.14 },
     overkill: { stop: 0.035, trauma: 0.12 },
+    /** The hit-stop as a chainsaw's teeth bite, a cut at a time, and the shudder it keeps up */
+    sawing: { stop: 0.012, trauma: 0.24 },
     /** The least seconds between two ticks of hits landing, and between two kills' crunches */
     tickGap: 0.05,
     crunchGap: 0.025,
@@ -481,6 +497,11 @@ export const SETTINGS = {
      * sound, from 0 for straight ahead to 1 for all the way
      */
     distant: { every: 9, muffle: 1800, spread: 0.85 },
+    /**
+     * The weather: how loud each of its sounds is at its loudest, how long thunder takes to follow a
+     * bolt from the far side of town, in seconds, and how loud it is from there and from overhead
+     */
+    weather: { rain: 0.34, crickets: 0.05, crackle: 0.3, drone: 0.2, thunder: { late: 2.2, far: 0.6, near: 1.7 } },
     /** Seconds between groans from the horde, at random up to twice this */
     groanEvery: 4,
     /** How far apart footsteps fall, for the player and for zombies */
@@ -529,8 +550,19 @@ export const SETTINGS = {
        */
       drum: { from: 150, to: 44, seconds: 0.5, slap: 0.35 },
       warDrums: [{ at: 0, strength: 0.75 }, { at: 0.42, strength: 0.8 }, { at: 0.84, strength: 0.95 }, { at: 0.98, strength: 1 }],
-      /** A call's hit: its chord's root, in hertz, how loud the chord is, how long it rings, and how loud the steel over it */
-      hype: { root: 82, level: 0.2, ring: 0.85, clang: 0.07 },
+      /**
+       * A shot's weight, under its recording: how loud, the pitch its low punch falls from and to, in
+       * hertz, and how loud the air it throws and the crack ahead of it are, as shares
+       */
+      gunshot: { level: 0.62, from: 190, to: 40, body: 0.5, crack: 0.22 },
+      /** A critical hit's bell: how loud, and its pitch, in hertz */
+      crit: { level: 0.17, pitch: 2640 },
+      /** A chainsaw's motor: how loud, and its pitch idling and cutting, in hertz */
+      motor: { level: 0.13, idle: 62, cutting: 94 },
+      /** The least time between two zaps, in seconds, so a held stream of lightning crackles rather than screams */
+      zapGap: 0.045,
+      /** A call's hit: its chord's root, in hertz, how loud the chord is, and how long it rings */
+      hype: { root: 82, level: 0.2, ring: 0.85 },
       /** Healing's chime: how loud, and its first bell's pitch, in hertz */
       heal: { level: 0.16, root: 784 },
     },

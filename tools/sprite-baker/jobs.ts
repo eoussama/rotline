@@ -1,9 +1,11 @@
+import type { TDefenseLook } from "../../src/art/defenses";
 import type { TAnimationSpec } from "../../src/art/sheet";
 import type { TGunId, TMeleeId } from "../../src/content/weapons";
 import type { THeldArt } from "./kit";
+import type { TOutfit } from "./outfits";
 import type { TRgba } from "./outline";
 
-import { CHARACTERS, GUN_PACK, HELD } from "./kit";
+import { CHARACTERS, GUN_PACK, HELD, MADE, ULTIMATE_GUNS } from "./kit";
 
 
 
@@ -47,8 +49,10 @@ export interface TBakeJob {
   readonly yawOffset?: number;
   /** How many directions it faces: more for the survivor and weapons, so the gun follows the aim closely */
   readonly directions: number;
-  /** A weapon from outside the kit, put in the survivor's hand before baking */
+  /** A weapon from outside the kit, put in the character's hand before baking */
   readonly holds?: THeldArt;
+  /** How the kit's character is dressed up as someone else */
+  readonly outfit?: TOutfit;
 }
 
 /**
@@ -110,13 +114,61 @@ const SURVIVOR_MODEL = `${CHARACTERS}/Characters_Sam.gltf`;
 const SURVIVOR_BODY = "Sam";
 
 /**
- * The kit's other survivors, picked before a run: their models and body meshes. They share Sam's
- * rig and clips, so the weapon layers baked on Sam sit in their hands too.
+ * What a survivor's back is: the skin a pack or a pair of tanks is fitted round.
  */
-const OTHER_SURVIVORS: readonly { readonly id: string; readonly model: string; readonly meshes: readonly string[] }[] = [
+const BACK = ["Torso", "Abdomen", "Shoulder.L", "Shoulder.R"] as const;
+
+/**
+ * The other survivors, picked before a run: their models and body meshes. They share Sam's rig and
+ * clips, so the weapon layers baked on Sam sit in their hands too. The kit has the first three;
+ * the rest are the kit's bodies in other clothes.
+ */
+const OTHER_SURVIVORS: readonly { readonly id: string; readonly model: string; readonly meshes: readonly string[]; readonly outfit?: TOutfit }[] = [
   { id: "lis", model: `${CHARACTERS}/Characters_Lis.gltf`, meshes: ["Lis", "Shoulder"] },
   { id: "matt", model: `${CHARACTERS}/Characters_Matt.gltf`, meshes: ["Matt"] },
   { id: "shaun", model: `${CHARACTERS}/Characters_Shaun.gltf`, meshes: ["Shaun"] },
+  // A medic: Lis' body in white and teal, with a red cross on the cap and the bag.
+  {
+    id: "nia",
+    model: `${CHARACTERS}/Characters_Lis.gltf`,
+    meshes: ["Lis", "Shoulder"],
+    outfit: {
+      // The tall knot of hair, which the cap wouldn't go over.
+      hides: ["#225385"],
+      paint: { "#c09264": "#8a5a3a", "#225385": "#2a1d18", "#bd8e30": "#e9ece8", "#466469": "#2f8b8a", "#b5b999": "#256e6d", "#4c3a21": "#dfe6e4", "#632125": "#e9ece8", "#7a7a7a": "#c8262b" },
+      wears: [{ piece: "medicCap", on: "Head" }, { piece: "medicBag", on: "Torso", around: BACK }],
+    },
+  },
+  // A firefighter: Matt's body in turnout gear, with a red helmet and air tanks.
+  {
+    id: "boone",
+    model: `${CHARACTERS}/Characters_Matt.gltf`,
+    meshes: ["Matt"],
+    outfit: {
+      paint: { "#af6c1c": "#cf9a26", "#4e694b": "#3b3a35", "#466469": "#e3d34a", "#2a2927": "#24231f", "#af8d68": "#3b3a35", "#312515": "#7a3a18", "#7c4e26": "#d0a27c" },
+      wears: [{ piece: "fireHelmet", on: "Head" }, { piece: "airTanks", on: "Torso", around: BACK }],
+    },
+  },
+  // A soldier: Sam's body in olive, with a helmet and a pack.
+  {
+    id: "rook",
+    model: SURVIVOR_MODEL,
+    meshes: [SURVIVOR_BODY],
+    outfit: {
+      paint: { "#504c43": "#5d6844", "#923c12": "#4a5437", "#af6c1c": "#6d6a4a", "#2a2927": "#56603f", "#333333": "#2c2b26", "#7c4e26": "#a9744c", "#4c3a21": "#33271a", "#ac741d": "#4a5437" },
+      wears: [{ piece: "helmet", on: "Head" }, { piece: "backpack", on: "Torso", around: BACK }],
+    },
+  },
+  // A punk: Shaun's body in black leather, with a pink mohawk and spiked shoulders.
+  {
+    id: "vex",
+    model: `${CHARACTERS}/Characters_Shaun.gltf`,
+    meshes: ["Shaun"],
+    outfit: {
+      paint: { "#5f4009": "#232127", "#a58a3b": "#34303b", "#9e731d": "#5b2a6e", "#4e694b": "#5b2a6e", "#466469": "#2f2c36", "#923c12": "#e2357c", "#946529": "#232127", "#af8d68": "#8d8a94", "#c09264": "#d8b08c", "#b5b999": "#d8b08c" },
+      wears: [{ piece: "mohawk", on: "Head" }, { piece: "spikes", on: "Torso", around: BACK }],
+    },
+  },
 ];
 
 /**
@@ -143,6 +195,18 @@ export const WEAPON_ART: Readonly<Record<TGunId | TMeleeId, string | THeldArt>> 
   axe: "Axe",
   guitar: "Guitar",
   sawBat: "WoodenBat_Saw",
+  burstRifle: { model: `${ULTIMATE_GUNS}/AssaultRifle2_3.glb`, like: "Rifle", length: 1.3 },
+  sweeper: { model: `${MADE}/sweeper.glb`, like: "Rifle", length: 1.4 },
+  sniper: { model: `${ULTIMATE_GUNS}/SniperRifle_1.glb`, like: "Rifle", length: 1.8 },
+  ripper: { model: `${MADE}/ripper.glb`, like: "Rifle", length: 1.45 },
+  cryoGun: { model: `${MADE}/cryoGun.glb`, like: "Rifle", length: 1.35 },
+  arcCaster: { model: `${MADE}/arcCaster.glb`, like: "Rifle", length: 1.4 },
+  vortex: { model: `${MADE}/vortex.glb`, like: "Rifle", length: 1.5 },
+  machete: { model: `${MADE}/machete.glb`, like: "Axe", length: 1.15, grip: "blade" },
+  sledge: { model: `${MADE}/sledge.glb`, like: "Axe", length: 1.5, grip: "blade" },
+  katana: { model: `${MADE}/katana.glb`, like: "Axe", length: 1.6, grip: "blade" },
+  baton: { model: `${MADE}/baton.glb`, like: "Axe", length: 1.05, grip: "blade" },
+  chainsaw: { model: `${MADE}/chainsaw.glb`, like: "Shotgun", length: 1.55 },
 };
 
 /**
@@ -237,9 +301,10 @@ const CREATURE_DIRECTIONS = 8;
 const WEAPON_VIEW_SIZE = 4.6;
 
 /**
- * The spear's thrust reaches farther than any other weapon, so its layer is wider still.
+ * The spear's thrust and the longest blades reach farther than the rest, so their layers are wider
+ * still.
  */
-const SPEAR_VIEW_SIZE = 5.8;
+const LONG_VIEW_SIZE = 5.8;
 
 /**
  * Bakes a weapon as a layer over the survivor's body, with the body hiding whatever it covers.
@@ -268,27 +333,157 @@ function weaponLayer(weapon: TGunId | TMeleeId, animations: readonly TClipSpec[]
 }
 
 /**
+ * Zombies the kit doesn't have, each one of its bodies dressed up as something else.
+ */
+const DRESSED_ZOMBIES: readonly TBakeJob[] = [
+  // Gaunt and gray in a dark hood, with claws as long as its fingers; it leaps.
+  {
+    name: "zombie-leaper",
+    model: `${CHARACTERS}/Zombie_Basic.gltf`,
+    height: 1.7,
+    viewSize: 5.8,
+    animations: [...ZOMBIE, { name: "leap", clip: /^Jump_Idle$/, frames: 4, fps: 12, loop: true }],
+    directions: CREATURE_DIRECTIONS,
+    outfit: {
+      paint: { "#769751": "#8f8794", "#979770": "#a59ca8", "#63723f": "#6a6270", "#664531": "#2a2530", "#3f5363": "#2f2836", "#632125": "#2f2836", "#813939": "#7a2f4e", "#974870": "#c23a5a" },
+      wears: [{ piece: "hood", on: "Head" }, { piece: "claws", on: "LowerArm.L", around: ["Middle1.L", "Middle2.L", "Index1.L", "Pinky1.L"] }, { piece: "claws", on: "LowerArm.R", around: ["Middle1.R", "Middle2.R", "Index1.R", "Pinky1.R"] }],
+    },
+  },
+  // What's left of a riot squad: a helmet, a visor and a shield nothing gets through from the front.
+  {
+    name: "zombie-riot",
+    model: `${CHARACTERS}/Zombie_Basic.gltf`,
+    height: 1.95,
+    viewSize: 6.2,
+    animations: ZOMBIE,
+    directions: CREATURE_DIRECTIONS,
+    outfit: {
+      paint: { "#3f5363": "#1d2738", "#664531": "#11161f", "#632125": "#15181d", "#b2b2b2": "#2b3038", "#769751": "#7f9a6a" },
+      wears: [{ piece: "riotHelmet", on: "Head" }, { piece: "vest", on: "Torso", around: BACK }, { piece: "shield", on: "Torso", around: BACK }],
+    },
+  },
+  // Burned through and still burning: charred skin with embers showing.
+  {
+    name: "zombie-ember",
+    model: `${CHARACTERS}/Zombie_Basic.gltf`,
+    height: 1.8,
+    viewSize: 5.8,
+    animations: ZOMBIE,
+    directions: CREATURE_DIRECTIONS,
+    outfit: {
+      paint: { "#769751": "#2b2422", "#979770": "#ff7a1c", "#63723f": "#ffb03a", "#974870": "#ffb03a", "#813939": "#ff5a14", "#664531": "#ff6a1a", "#3f5363": "#3a2a22", "#632125": "#1d1816", "#b2b2b2": "#4a3a32", "#241f22": "#ff8a2a" },
+      glow: ["#ff7a1c", "#ffb03a", "#ff5a14", "#ff6a1a", "#ff8a2a"],
+      wears: [{ piece: "embers", on: "Torso", around: BACK }],
+    },
+  },
+  // Tall and robed, with a lit staff: it raises what has fallen.
+  {
+    name: "zombie-gravecaller",
+    model: `${CHARACTERS}/Zombie_Basic.gltf`,
+    height: 2.15,
+    viewSize: 7.6,
+    animations: ZOMBIE,
+    directions: CREATURE_DIRECTIONS,
+    holds: { model: `${MADE}/staff.glb`, like: "Spear", length: 1.35, grip: "blade" },
+    outfit: {
+      paint: { "#769751": "#b9c9a4", "#979770": "#9fd68c", "#664531": "#35294a", "#3f5363": "#2b2338", "#632125": "#2b2338", "#b2b2b2": "#4c4160", "#241f22": "#5dff6a" },
+      glow: ["#5dff6a"],
+      wears: [{ piece: "hood", on: "Head" }, { piece: "robe", on: "Hips" }],
+    },
+  },
+  // The Sawyer: a butcher the size of a door, behind a welder's mask, with a chainsaw.
+  {
+    name: "zombie-sawyer",
+    model: `${CHARACTERS}/Zombie_Chubby.gltf`,
+    height: 2.6,
+    viewSize: 9.2,
+    animations: ZOMBIE,
+    directions: CREATURE_DIRECTIONS,
+    holds: { model: `${MADE}/chainsaw.glb`, like: "Shotgun", length: 1.25 },
+    outfit: {
+      paint: { "#5f6397": "#a7836a", "#979770": "#8f2a22", "#63503f": "#2f3b4a", "#977b28": "#7c1d18" },
+      wears: [{ piece: "weldingMask", on: "Head" }, { piece: "apron", on: "Abdomen", around: ["Torso", "Abdomen", "Hips"] }],
+    },
+  },
+];
+
+/**
  * Everything the baker bakes: the survivor's body and weapon layers, and the zombie roster.
  */
 export const BAKE_JOBS: readonly TBakeJob[] = [
   { name: "survivor-body", model: SURVIVOR_MODEL, height: 1.8, viewSize: 5, animations: SURVIVOR_BODY_ANIMATIONS, measure: SURVIVOR_BODY, meshes: [SURVIVOR_BODY], directions: SURVIVOR_DIRECTIONS },
-  ...OTHER_SURVIVORS.map(({ id, model, meshes }) => ({ name: `survivor-body-${id}`, model, height: 1.8, viewSize: 5, animations: SURVIVOR_BODY_ANIMATIONS, measure: meshes[0], meshes, directions: SURVIVOR_DIRECTIONS })),
+  ...OTHER_SURVIVORS.map(({ id, model, meshes, outfit }) => ({ name: `survivor-body-${id}`, model, height: 1.8, viewSize: 5, animations: SURVIVOR_BODY_ANIMATIONS, measure: meshes[0], meshes, directions: SURVIVOR_DIRECTIONS, ...(outfit && { outfit }) })),
   weaponLayer("pistol", GUN_POSES),
   weaponLayer("smg", GUN_POSES),
   weaponLayer("shotgun", GUN_POSES),
   weaponLayer("rifle", GUN_POSES),
-  ...(["revolver", "sawedOff", "nailGun", "crossbow", "machineGun", "launcher", "flamethrower", "railGun"] as const).map(gun => weaponLayer(gun, GUN_POSES)),
+  ...(["revolver", "sawedOff", "nailGun", "crossbow", "machineGun", "launcher", "flamethrower", "railGun", "sweeper", "ripper", "cryoGun", "arcCaster", "vortex"] as const).map(gun => weaponLayer(gun, GUN_POSES)),
+  weaponLayer("burstRifle", GUN_POSES, LONG_VIEW_SIZE),
+  weaponLayer("sniper", GUN_POSES, LONG_VIEW_SIZE),
   weaponLayer("knife", [SWINGS.stab]),
   weaponLayer("bat", [SWINGS.slash]),
-  weaponLayer("spear", [SWINGS.stab], SPEAR_VIEW_SIZE),
+  weaponLayer("spear", [SWINGS.stab], LONG_VIEW_SIZE),
   weaponLayer("axe", [SWINGS.slash]),
   weaponLayer("guitar", [SWINGS.slash]),
   weaponLayer("sawBat", [SWINGS.slash]),
+  ...(["machete", "sledge", "katana", "baton"] as const).map(blade => weaponLayer(blade, [SWINGS.slash], LONG_VIEW_SIZE)),
+  // The chainsaw is held out like a gun for as long as it runs.
+  weaponLayer("chainsaw", GUN_POSES),
   { name: "zombie-basic", model: `${CHARACTERS}/Zombie_Basic.gltf`, height: 1.8, viewSize: 5.8, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
   { name: "zombie-chubby", model: `${CHARACTERS}/Zombie_Chubby.gltf`, height: 2, viewSize: 5.6, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
   { name: "zombie-ribcage", model: `${CHARACTERS}/Zombie_Ribcage.gltf`, height: 1.7, viewSize: 5, animations: RIBCAGE, directions: CREATURE_DIRECTIONS },
   { name: "zombie-brute", model: `${CHARACTERS}/Zombie_Arm.gltf`, height: 2.8, viewSize: 8, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
   { name: "dog-shepherd", model: `${CHARACTERS}/Characters_GermanShepherd.gltf`, height: 1, viewSize: 3.6, animations: DOG, directions: CREATURE_DIRECTIONS },
+  ...DRESSED_ZOMBIES,
+];
+
+/**
+ * One look a defense has, baked from a model the model maker made (`tools/model-maker`).
+ */
+export interface TDefenseJob {
+  readonly look: TDefenseLook;
+  /** The model's name */
+  readonly model: string;
+  /** Which ways it's drawn turned, in degrees clockwise from its own, as they look on the screen */
+  readonly turns: readonly number[];
+  /** How high it's mounted, in world units, for a part that turns on top of another: it casts no shadow */
+  readonly mount?: number;
+  /** The point shots leave from, in the model's own space, for a gun: across, up and toward the front */
+  readonly tip?: readonly [number, number, number];
+}
+
+/**
+ * Lists turns evenly through part of a circle.
+ *
+ * @param count How many
+ * @param through How far round they go, in degrees
+ * @returns The turns, from 0
+ */
+function turnsThrough(count: number, through = 360): number[] {
+  return Array.from({ length: count }, (_, step) => (step / count) * through);
+}
+
+/**
+ * Every look the defenses have. Guns are drawn turned every way they can aim, and blades through a
+ * quarter turn, which looks the same as where it began.
+ */
+export const DEFENSE_JOBS: readonly TDefenseJob[] = [
+  { look: "turretBase", model: "turretBase", turns: [0] },
+  { look: "turretGun", model: "turretGun", turns: turnsThrough(32), mount: 0.56, tip: [0.95, 0.24, 0] },
+  { look: "spikes", model: "spikes", turns: [0] },
+  { look: "spikesTurned", model: "spikes", turns: [90] },
+  { look: "vent", model: "vent", turns: [0] },
+  { look: "ventTurned", model: "vent", turns: [90] },
+  { look: "ventLit", model: "ventLit", turns: [0] },
+  { look: "ventLitTurned", model: "ventLit", turns: [90] },
+  { look: "bladeBase", model: "bladeBase", turns: [0] },
+  { look: "blades", model: "blades", turns: turnsThrough(8, 90), mount: 0.42 },
+  { look: "tesla", model: "tesla", turns: [0] },
+  { look: "teslaLit", model: "teslaLit", turns: [0] },
+  { look: "boombox", model: "boombox", turns: [0] },
+  { look: "boomboxBeat", model: "boomboxBeat", turns: [0] },
+  { look: "mortarBase", model: "mortarBase", turns: [0] },
+  { look: "mortarTube", model: "mortarTube", turns: turnsThrough(16), mount: 0, tip: [0.54, 0.86, 0] },
 ];
 
 /**
@@ -323,11 +518,41 @@ export interface TPortraitJob {
   /** Screen-space facing, in radians */
   readonly angle: number;
   readonly outline: { readonly thickness: number; readonly color: TRgba };
+  /** How the kit's character is dressed up as someone else */
+  readonly outfit?: TOutfit;
+}
+
+/**
+ * A survivor's close-up for the HUD and the setup screen.
+ *
+ * @param name The file name
+ * @param model The kit model
+ * @param meshes The meshes to show
+ * @param outfit How they're dressed, for one the kit doesn't have
+ * @returns The job
+ */
+function survivorPortrait(name: string, model: string, meshes: readonly string[], outfit?: TOutfit): TPortraitJob {
+  return {
+    name,
+    model,
+    height: 1.8,
+    meshes,
+    viewSize: 0.85,
+    focusHeight: 1.42,
+    focusSide: -0.15,
+    elevation: 14,
+    size: 128,
+    clip: /^Idle$/,
+    progress: 0.35,
+    angle: Math.PI * 0.4,
+    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
+    ...(outfit && { outfit }),
+  };
 }
 
 /**
  * The close-ups: the basic zombie for the app icon (`icon-portrait.png`, the source the icon files
- * are made from), and the survivor for the HUD.
+ * are made from), and every survivor for the HUD.
  */
 export const PORTRAITS: readonly TPortraitJob[] = [
   {
@@ -343,64 +568,6 @@ export const PORTRAITS: readonly TPortraitJob[] = [
     angle: Math.PI * 0.38,
     outline: { thickness: 7, color: { r: 26, g: 20, b: 16, a: 255 } },
   },
-  {
-    name: "portrait-survivor",
-    model: SURVIVOR_MODEL,
-    height: 1.8,
-    meshes: [SURVIVOR_BODY],
-    viewSize: 0.85,
-    focusHeight: 1.42,
-    focusSide: -0.15,
-    elevation: 14,
-    size: 128,
-    clip: /^Idle$/,
-    progress: 0.35,
-    angle: Math.PI * 0.4,
-    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
-  },
-  {
-    name: "portrait-lis",
-    model: `${CHARACTERS}/Characters_Lis.gltf`,
-    height: 1.8,
-    meshes: ["Lis", "Shoulder"],
-    viewSize: 0.85,
-    focusHeight: 1.42,
-    focusSide: -0.15,
-    elevation: 14,
-    size: 128,
-    clip: /^Idle$/,
-    progress: 0.35,
-    angle: Math.PI * 0.4,
-    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
-  },
-  {
-    name: "portrait-matt",
-    model: `${CHARACTERS}/Characters_Matt.gltf`,
-    height: 1.8,
-    meshes: ["Matt"],
-    viewSize: 0.85,
-    focusHeight: 1.42,
-    focusSide: -0.15,
-    elevation: 14,
-    size: 128,
-    clip: /^Idle$/,
-    progress: 0.35,
-    angle: Math.PI * 0.4,
-    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
-  },
-  {
-    name: "portrait-shaun",
-    model: `${CHARACTERS}/Characters_Shaun.gltf`,
-    height: 1.8,
-    meshes: ["Shaun"],
-    viewSize: 0.85,
-    focusHeight: 1.42,
-    focusSide: -0.15,
-    elevation: 14,
-    size: 128,
-    clip: /^Idle$/,
-    progress: 0.35,
-    angle: Math.PI * 0.4,
-    outline: { thickness: 3, color: { r: 26, g: 20, b: 16, a: 255 } },
-  },
+  survivorPortrait("portrait-survivor", SURVIVOR_MODEL, [SURVIVOR_BODY]),
+  ...OTHER_SURVIVORS.map(({ id, model, meshes, outfit }) => survivorPortrait(`portrait-${id}`, model, meshes, outfit)),
 ];

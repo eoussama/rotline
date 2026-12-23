@@ -43,6 +43,8 @@ export class LoadingScreen {
   constructor(container: HTMLElement) {
     this.#root = element("div", "overlay menu loading loading--waiting");
     this.#root.toggleAttribute("data-front", true);
+    // Laid out as the title is, for the logo to stand where it will.
+    this.#root.dataset.screen = "title";
 
     const panel = element("div", "overlay__panel menu__panel plate");
     const title = element("h1", "overlay__title menu__title stencil");

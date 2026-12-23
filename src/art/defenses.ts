@@ -1,222 +1,244 @@
-import type { Sprite } from "excalibur";
+import type { TNullable } from "@eoussama/core";
+import type { Actor, Sprite } from "excalibur";
+import type { TDefenseId } from "../content/defenses";
+import type { TVec } from "../core/vec";
 
-import { ImageSource } from "excalibur";
+import { invariant } from "@eoussama/core";
+import { ImageSource, SpriteSheet, vec } from "excalibur";
 
 import { seedOf } from "../core/seed";
+import { Resources, Sheets } from "../resources";
 import { paintCanvas } from "./canvas";
-import { paintWorn } from "./wear";
+import { CHARACTER_SCALE } from "./wardrobe";
+import { paintWorn, WEAR_STAGES } from "./wear";
 
 
 
 /**
- * What's drawn for a defense set down in the town: a turret's legs and its gun, a spike strip
- * across the ground or turned to run down it, a flame vent dark or burning, and a blade trap's base
- * and its spinning blades.
+ * What's drawn for a defense set down in the town, baked from models: a turret's legs and its gun,
+ * a spike strip across the ground or turned to run down it, a flame vent dark or burning, a blade
+ * trap's motor and its blades, a tesla coil quiet or arcing, a boombox on and off the beat, and a
+ * mortar's plate and its tube.
  */
-export type TDefenseLook = "turretBase" | "turretGun" | "spikes" | "spikesTurned" | "vent" | "ventLit" | "bladeBase" | "blades";
+export type TDefenseLook = "turretBase" | "turretGun" | "spikes" | "spikesTurned" | "vent" | "ventTurned" | "ventLit" | "ventLitTurned" | "bladeBase" | "blades" | "tesla" | "teslaLit" | "boombox" | "boomboxBeat" | "mortarBase" | "mortarTube";
 
 /**
- * Their colors, from the kit's palette: dark steel, olive drab, brass and the hazard yellow.
+ * One frame of a look in the defenses' sheet, in sheet pixels: where it sits in the sheet, where its
+ * corner goes from the middle of the ground the defense stands on, and for a gun, where its shots
+ * leave from.
  */
-const COLORS = {
-  outline: "rgba(26, 20, 16, 0.92)",
-  steel: "#33363a",
-  steelLight: "#6b7178",
-  olive: "#4f5b38",
-  oliveLight: "#6e7c4f",
-  brass: "#b08a3c",
-  hazard: "#e8b923",
-  grate: "#1d1f22",
-  ember: "#ff7a2a",
-  flame: "#ffd27a",
-  blade: "#c9ced3",
-} as const;
-
-/**
- * Each look's size, in image pixels, drawn at half size.
- */
-const SIZES: Readonly<Record<TDefenseLook, readonly [number, number]>> = {
-  turretBase: [36, 28],
-  turretGun: [40, 18],
-  spikes: [108, 30],
-  spikesTurned: [30, 116],
-  vent: [44, 32],
-  ventLit: [44, 32],
-  bladeBase: [40, 30],
-  blades: [48, 48],
-};
-
-/**
- * Fills a polygon.
- *
- * @param context The canvas
- * @param color Its color
- * @param points Its corners
- */
-function shape(context: CanvasRenderingContext2D, color: string, points: readonly (readonly [number, number])[]): void {
-  context.fillStyle = color;
-  context.beginPath();
-  points.forEach(([x, y], index) => (index === 0 ? context.moveTo(x, y) : context.lineTo(x, y)));
-  context.closePath();
-  context.fill();
+export interface TDefenseFrame {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly left: number;
+  readonly top: number;
+  readonly tip?: TVec;
 }
 
 /**
- * Paints a vent's grate, dark or with fire glowing through it.
- *
- * @param context The canvas
- * @param lit Whether it's burning
+ * The defenses' sheet, saved by the sprite baker: how many times the characters' detail it's baked
+ * at, and each look's frames. A gun has one for each way it can point, clockwise from the right, and
+ * blades one for each step of a quarter turn.
  */
-function vent(context: CanvasRenderingContext2D, lit: boolean): void {
-  shape(context, COLORS.outline, [[4, 6], [40, 6], [44, 18], [40, 30], [4, 30], [0, 18]]);
-  shape(context, COLORS.steel, [[6, 8], [38, 8], [41, 18], [38, 28], [6, 28], [3, 18]]);
-  shape(context, lit ? COLORS.ember : COLORS.grate, [[9, 11], [35, 11], [37, 18], [35, 25], [9, 25], [7, 18]]);
-
-  // Slats across the grate.
-  context.fillStyle = COLORS.steelLight;
-
-  for (let x = 12; x <= 32; x += 5) {
-    context.fillRect(x, 11, 2, 14);
-  }
-
-  if (lit) {
-    context.fillStyle = COLORS.flame;
-    context.fillRect(15, 15, 14, 6);
-  }
+export interface TDefenseSheet {
+  readonly detail: number;
+  readonly looks: Readonly<Record<TDefenseLook, readonly TDefenseFrame[]>>;
 }
 
 /**
- * Paints each look once.
+ * How long to leave between painting one stage of wear and the next, in milliseconds.
  */
-const PAINTERS: Readonly<Record<TDefenseLook, (context: CanvasRenderingContext2D) => void>> = {
-  // Three splayed legs under a round mount.
-  turretBase: (context) => {
-    shape(context, COLORS.outline, [[2, 26], [16, 12], [20, 12], [34, 26], [30, 28], [18, 18], [6, 28]]);
-    shape(context, COLORS.steel, [[4, 25], [16, 14], [20, 14], [32, 25], [30, 26], [18, 17], [6, 26]]);
-    shape(context, COLORS.outline, [[10, 6], [26, 6], [29, 13], [26, 19], [10, 19], [7, 13]]);
-    shape(context, COLORS.steelLight, [[11, 8], [25, 8], [27, 13], [25, 17], [11, 17], [9, 13]]);
-  },
-  // The gun, pointing right: an olive box with a long barrel and an ammo drum.
-  turretGun: (context) => {
-    shape(context, COLORS.outline, [[2, 3], [20, 3], [22, 6], [39, 6], [39, 12], [22, 12], [20, 15], [2, 15]]);
-    shape(context, COLORS.olive, [[4, 5], [19, 5], [19, 13], [4, 13]]);
-    shape(context, COLORS.oliveLight, [[5, 6], [12, 6], [12, 9], [5, 9]]);
-    shape(context, COLORS.steel, [[20, 7], [38, 7], [38, 11], [20, 11]]);
-    shape(context, COLORS.brass, [[7, 13], [14, 13], [14, 16], [7, 16]]);
-  },
-  // A folded steel strip set with rows of spikes, hazard-striped at the ends.
-  spikes: (context) => {
-    shape(context, COLORS.outline, [[2, 10], [106, 10], [106, 26], [2, 26]]);
-    shape(context, COLORS.steel, [[4, 12], [104, 12], [104, 24], [4, 24]]);
-    context.fillStyle = COLORS.hazard;
-    context.fillRect(4, 12, 6, 12);
-    context.fillRect(98, 12, 6, 12);
-
-    for (let x = 14; x <= 92; x += 9) {
-      shape(context, COLORS.outline, [[x, 18], [x + 4, 3], [x + 8, 18]]);
-      shape(context, COLORS.blade, [[x + 1, 17], [x + 4, 6], [x + 7, 17]]);
-    }
-  },
-  // The same strip turned to run down the ground: its spikes stand in two staggered rows, those
-  // nearer the front drawn over those behind.
-  spikesTurned: (context) => {
-    shape(context, COLORS.outline, [[7, 12], [23, 12], [23, 114], [7, 114]]);
-    shape(context, COLORS.steel, [[9, 14], [21, 14], [21, 112], [9, 112]]);
-    context.fillStyle = COLORS.hazard;
-    context.fillRect(9, 14, 12, 6);
-    context.fillRect(9, 106, 12, 6);
-
-    for (let y = 30, row = 0; y <= 100; y += 7, row++) {
-      const x = row % 2 === 0 ? 12 : 18;
-
-      shape(context, COLORS.outline, [[x - 4, y + 4], [x, y - 10], [x + 4, y + 4]]);
-      shape(context, COLORS.blade, [[x - 3, y + 3], [x, y - 7], [x + 3, y + 3]]);
-    }
-  },
-  vent: context => vent(context, false),
-  ventLit: context => vent(context, true),
-  // A squat steel drum with hazard stripes, the blades' axle.
-  bladeBase: (context) => {
-    shape(context, COLORS.outline, [[4, 8], [36, 8], [40, 18], [36, 28], [4, 28], [0, 18]]);
-    shape(context, COLORS.steel, [[6, 10], [34, 10], [37, 18], [34, 26], [6, 26], [3, 18]]);
-    context.fillStyle = COLORS.hazard;
-
-    for (let x = 8; x <= 30; x += 8) {
-      context.fillRect(x, 22, 4, 4);
-    }
-  },
-  // Four curved blades around a hub, drawn flat to spin.
-  blades: (context) => {
-    for (let blade = 0; blade < 4; blade++) {
-      context.save();
-      context.translate(24, 24);
-      context.rotate((blade * Math.PI) / 2);
-      shape(context, COLORS.outline, [[-3, -2], [20, -6], [23, 0], [20, 4], [-3, 3]]);
-      shape(context, COLORS.blade, [[-1, -1], [19, -4], [21, 0], [19, 2], [-1, 2]]);
-      context.restore();
-    }
-
-    shape(context, COLORS.outline, [[19, 19], [29, 19], [29, 29], [19, 29]]);
-    shape(context, COLORS.hazard, [[21, 21], [27, 21], [27, 27], [21, 27]]);
-  },
-};
+const PAINT_PAUSE = 400;
 
 /**
- * How much smaller than painted defenses are drawn in the world.
+ * The sheet at each stage of wear, painted the first time it's asked for.
  */
-const DRAWN = 0.5;
+const sheets = new Map<number, ImageSource>();
 
 /**
- * Each look's sprite at each stage of wear, painted the first time it's asked for.
+ * Each frame's sprite at each stage of wear.
  */
 const sprites = new Map<string, Sprite>();
 
 /**
- * Gets a defense's sprite, at its size in the world, as worn as a stage: grimier, cracked and
- * chipped the more it's been through.
+ * Finds how large a sheet pixel is drawn, in world units.
  *
+ * @returns The scale
+ */
+function drawnScale(): number {
+  return CHARACTER_SCALE / Sheets.defenses.detail;
+}
+
+/**
+ * Gets one frame of a look.
+ *
+ * @param look The look
+ * @param index Which, from 0
+ * @returns The frame
+ */
+function frameOf(look: TDefenseLook, index: number): TDefenseFrame {
+  const frames = Sheets.defenses.looks[look];
+  const frame = frames[index % frames.length];
+
+  invariant(frame, `The defenses' sheet has no "${look}"`);
+
+  return frame;
+}
+
+/**
+ * Paints the whole sheet as worn as a stage, each frame on its own: grimier, cracked and chipped the
+ * more it's been through.
+ *
+ * @param stage How worn, 0 for new up to the last of the wear stages
+ * @returns The sheet
+ */
+function sheetAt(stage: number): ImageSource {
+  if (stage <= 0) {
+    return Resources.defenses;
+  }
+
+  let sheet = sheets.get(stage);
+
+  if (!sheet) {
+    const { image } = Resources.defenses;
+
+    sheet = ImageSource.fromHtmlCanvasElement(paintCanvas(image.naturalWidth, image.naturalHeight, (context) => {
+      for (const [look, frames] of Object.entries(Sheets.defenses.looks)) {
+        for (const { x, y, width, height } of frames) {
+          const whole = paintCanvas(width, height, canvas => canvas.drawImage(image, x, y, width, height, 0, 0, width, height), true);
+
+          context.drawImage(paintWorn(whole, width, height, stage, seedOf(look)?.value ?? 1, Math.min(width, height)), x, y);
+        }
+      }
+    }));
+    sheets.set(stage, sheet);
+  }
+
+  return sheet;
+}
+
+/**
+ * Draws a defense's look, standing on where its actor is.
+ *
+ * @param actor The actor that shows it
  * @param look What it looks like
  * @param stage How worn, 0 for new up to the last of the wear stages
- * @returns The sprite
+ * @param index Which of the look's frames, for one that turns
  */
-export function defenseSprite(look: TDefenseLook, stage = 0): Sprite {
-  const key = `${look}|${stage}`;
+export function drawDefense(actor: Actor, look: TDefenseLook, stage = 0, index = 0): void {
+  const frame = frameOf(look, index);
+  const key = `${look}|${index % Sheets.defenses.looks[look].length}|${stage}`;
+  const scale = drawnScale();
   let sprite = sprites.get(key);
 
   if (!sprite) {
-    const [width, height] = SIZES[look];
-    const whole = paintCanvas(width, height, PAINTERS[look]);
-    const painted = stage > 0 ? paintWorn(whole, width, height, stage, seedOf(look)?.value ?? 1, Math.min(width, height)) : whole;
+    const { x, y, width, height } = frame;
 
-    sprite = ImageSource.fromHtmlCanvasElement(painted).toSprite();
-    sprite.scale.setTo(DRAWN, DRAWN);
+    sprite = SpriteSheet.fromImageSourceWithSourceViews({ image: sheetAt(stage), sourceViews: [{ x, y, width, height }] }).sprites[0];
+    invariant(sprite, `Could not cut "${look}" out of the defenses' sheet`);
+    sprite.scale = vec(scale, scale);
     sprites.set(key, sprite);
   }
 
-  return sprite;
+  actor.graphics.anchor = vec(0, 0);
+  actor.graphics.offset = vec(frame.left * scale, frame.top * scale);
+  actor.graphics.use(sprite);
 }
 
 /**
- * Paints every look at every stage of wear ahead of time: a painted sprite takes a moment to load,
- * so painted only when first needed, a defense would show blank for that moment as it's bought,
- * turned or worn down.
- *
- * @param stages How many worn looks there are past new
+ * How each defense looks: its base, and what moves on top of it, a gun that turns to aim, a mortar's
+ * tube, or a blade trap's blades.
  */
-export function paintDefenses(stages: number): void {
-  for (const look of Object.keys(PAINTERS) as TDefenseLook[]) {
-    for (let stage = 0; stage <= stages; stage++) {
-      defenseSprite(look, stage);
+export const LOOKS: Readonly<Record<TDefenseId, readonly [TDefenseLook, TNullable<TDefenseLook>]>> = {
+  turret: ["turretBase", "turretGun"],
+  spikes: ["spikes", null],
+  vent: ["vent", null],
+  blades: ["bladeBase", "blades"],
+  tesla: ["tesla", null],
+  boombox: ["boombox", null],
+  mortar: ["mortarBase", "mortarTube"],
+};
+
+/**
+ * How each look goes while it burns, arcs or thumps.
+ */
+export const LIT: Readonly<Partial<Record<TDefenseLook, TDefenseLook>>> = { vent: "ventLit", ventTurned: "ventLitTurned", tesla: "teslaLit", boombox: "boomboxBeat" };
+
+/**
+ * Pictures a defense on its own, new, to show on the page: at work, but for a boombox, whose cones are
+ * in place only off the beat.
+ *
+ * @param id The defense
+ * @returns The picture, as an image address
+ */
+export function defensePicture(id: TDefenseId): string {
+  const [base, moving] = LOOKS[id];
+  const frames = [id === "boombox" ? base : LIT[base] ?? base, ...(moving ? [moving] : [])].map(look => frameOf(look, 0));
+  const left = Math.min(...frames.map(frame => frame.left));
+  const top = Math.min(...frames.map(frame => frame.top));
+  const right = Math.max(...frames.map(frame => frame.left + frame.width));
+  const bottom = Math.max(...frames.map(frame => frame.top + frame.height));
+
+  return paintCanvas(right - left, bottom - top, (context) => {
+    for (const frame of frames) {
+      context.drawImage(Resources.defenses.image, frame.x, frame.y, frame.width, frame.height, frame.left - left, frame.top - top, frame.width, frame.height);
     }
-  }
+  }).toDataURL();
 }
 
 /**
- * Gets how tall a defense is drawn in the world.
+ * Finds which of a gun's frames points nearest a way.
+ *
+ * @param look The gun
+ * @param angle The way, in radians clockwise from the right, as seen on the screen
+ * @returns The frame
+ */
+export function aimedFrame(look: TDefenseLook, angle: number): number {
+  const { length } = Sheets.defenses.looks[look];
+  const step = Math.round(angle / (Math.PI * 2) * length);
+
+  return ((step % length) + length) % length;
+}
+
+/**
+ * Finds where a gun's shots leave from, from where it stands.
+ *
+ * @param look The gun
+ * @param index Which way it points, by its frame
+ * @returns The point, in world units, or `null` for what doesn't shoot
+ */
+export function muzzleOf(look: TDefenseLook, index: number): TNullable<TVec> {
+  const { tip } = frameOf(look, index);
+  const scale = drawnScale();
+
+  return tip ? { x: tip.x * scale, y: tip.y * scale } : null;
+}
+
+/**
+ * Finds how far below where a defense stands its picture goes on, such as to rest that edge in the
+ * player's hands.
  *
  * @param look What it looks like
- * @returns Its height, in world units
+ * @returns How far, in world units
  */
-export function defenseHeight(look: TDefenseLook): number {
-  return SIZES[look][1] * DRAWN;
+export function defenseFoot(look: TDefenseLook): number {
+  const { top, height } = frameOf(look, 0);
+
+  return (top + height) * drawnScale();
+}
+
+/**
+ * Paints every look at every stage of wear ahead of time, a stage at a time with a pause between, so
+ * the page never freezes for it: a painted sheet takes a moment to load, so painted only when first
+ * needed, a defense would show blank for that moment as it's worn down.
+ *
+ * @returns When they're all painted
+ */
+export async function paintDefenses(): Promise<void> {
+  for (let stage = 1; stage <= WEAR_STAGES; stage++) {
+    await new Promise(resolve => setTimeout(resolve, PAINT_PAUSE));
+    sheetAt(stage);
+  }
 }

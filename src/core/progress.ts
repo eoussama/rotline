@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TArmoryKey } from "../content/armory";
 import type { TBoonId, TMilestoneId } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TModifierId } from "../content/modifiers";
@@ -7,9 +8,12 @@ import type { TRunStats } from "./run-stats";
 
 import { isObject } from "@eoussama/core";
 
+import { ARMORY } from "../content/armory";
 import { MILESTONES } from "../content/milestones";
 import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
+import { DAILY_BONUS } from "./daily";
+import { masteryOf } from "./mastery";
 
 
 
@@ -37,12 +41,27 @@ export interface TRecord {
 export interface TProgress {
   readonly milestones: readonly TMilestoneId[];
   readonly records: readonly TRecord[];
+  /** The points banked from every run, to spend in the armory */
+  readonly bank: number;
+  /** What was bought in the armory */
+  readonly bought: readonly TArmoryKey[];
+  /** What was bought since the last run, which the next one brings early */
+  readonly fresh: readonly TArmoryKey[];
+  /** The points earned as each survivor over every run, which rank them up */
+  readonly mastery: Readonly<Partial<Record<TSurvivorId, number>>>;
+  /** The day whose daily run was last finished, or `null` */
+  readonly daily: TNullable<string>;
 }
+
+/**
+ * The most a player from before the bank starts it with, for the runs they had on record.
+ */
+const WELCOME_BACK = 25_000;
 
 /**
  * Progress before a first run.
  */
-export const NO_PROGRESS: TProgress = { milestones: [], records: [] };
+export const NO_PROGRESS: TProgress = { milestones: [], records: [], bank: 0, bought: [], fresh: [], mastery: {}, daily: null };
 
 /**
  * How many of a mode's best runs are kept.
@@ -65,7 +84,91 @@ export function readProgress(saved: unknown): TProgress {
   const milestones = Array.isArray(saved.milestones) ? saved.milestones.filter((id): id is TMilestoneId => typeof id === "string" && known.has(id)) : [];
   const records = Array.isArray(saved.records) ? saved.records.map(readRecord).filter((record): record is TRecord => record !== null) : [];
 
-  return { milestones: [...new Set(milestones)], records };
+  const keys = new Set<string>(ARMORY.map(item => item.key));
+  const readKeys = (value: unknown): TArmoryKey[] => (Array.isArray(value) ? [...new Set(value.filter((key): key is TArmoryKey => typeof key === "string" && keys.has(key)))] : []);
+  const bought = readKeys(saved.bought);
+  // Progress from before there was a bank is credited with the runs it kept.
+  const bank = isAmount(saved.bank) ? saved.bank : Math.min(WELCOME_BACK, records.reduce((sum, record) => sum + record.score, 0));
+
+  return {
+    milestones: [...new Set(milestones)],
+    records,
+    bank,
+    bought,
+    fresh: readKeys(saved.fresh).filter(key => bought.includes(key)),
+    mastery: readMastery(saved.mastery, records),
+    daily: typeof saved.daily === "string" ? saved.daily : null,
+  };
+}
+
+/**
+ * Checks that a saved value is an amount of something: a finite number, none or more.
+ *
+ * @param value The value
+ * @returns Whether it is
+ */
+function isAmount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+/**
+ * Reads the points earned as each survivor, from the runs on record where none were kept yet.
+ *
+ * @param saved What was saved
+ * @param records The runs on record
+ * @returns The points, by survivor
+ */
+function readMastery(saved: unknown, records: readonly TRecord[]): TProgress["mastery"] {
+  const earned: Partial<Record<TSurvivorId, number>> = {};
+
+  for (const id of Object.keys(SURVIVORS) as TSurvivorId[]) {
+    const kept = isObject(saved) ? (saved as Readonly<Record<string, unknown>>)[id] : records.filter(record => record.survivor === id).reduce((sum, record) => sum + record.score, 0);
+
+    if (isAmount(kept) && kept > 0) {
+      earned[id] = kept;
+    }
+  }
+
+  return earned;
+}
+
+/**
+ * What a finished run brought the player's progress.
+ */
+export interface TBanked {
+  readonly progress: TProgress;
+  /** The points banked, with any bonus */
+  readonly points: number;
+  /** Whether it was the day's first daily run, which banks more */
+  readonly bonus: boolean;
+  /** The rank its survivor reached with it, or `null` when they stayed at theirs */
+  readonly rank: TNullable<number>;
+}
+
+/**
+ * Banks everything a finished run earned, and counts it toward its survivor's rank. A daily run has
+ * everything, so what was just unlocked is still new after it.
+ *
+ * @param progress The progress before
+ * @param earned The points it earned
+ * @param survivor Who it was played as
+ * @param day The day, for a daily run, or `null`
+ * @returns What it brought
+ */
+export function bankRun(progress: TProgress, earned: number, survivor: TSurvivorId, day: TNullable<string>): TBanked {
+  const bonus = day !== null && progress.daily !== day;
+  const worth = Math.round(Math.max(0, earned));
+  const points = worth * (bonus ? DAILY_BONUS : 1);
+  const before = progress.mastery[survivor] ?? 0;
+  const after = before + worth;
+  const { rank } = masteryOf(after);
+
+  return {
+    progress: { ...progress, bank: progress.bank + points, mastery: { ...progress.mastery, [survivor]: after }, daily: day ?? progress.daily, fresh: day === null ? [] : progress.fresh },
+    points,
+    bonus,
+    rank: rank > masteryOf(before).rank ? rank : null,
+  };
 }
 
 /**
@@ -80,9 +183,8 @@ function readRecord(saved: unknown): TNullable<TRecord> {
   }
 
   const { score, round, kills, seconds, survivor, mode, seed, at } = saved;
-  const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
-  if (!count(score) || !count(round) || !count(kills) || !count(seconds) || !count(at) || typeof seed !== "string") {
+  if (!isAmount(score) || !isAmount(round) || !isAmount(kills) || !isAmount(seconds) || !isAmount(at) || typeof seed !== "string") {
     return null;
   }
 

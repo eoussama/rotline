@@ -71,7 +71,11 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
   it("sells perks that change how you fight out there, the start's own perks being near it", () => {
     const perks = new Set(finds.flatMap(({ landmark }) => (landmark.kind === "perk" ? [landmark.perk] : [])));
 
-    expect(perks).toEqual(new Set(["bloodthirst", "afterburner", "kickback", "secondWind", "footwork"]));
+    expect(perks.size).toBeGreaterThan(5);
+
+    for (const near of ["quickHands", "toughSkin", "fleetFoot", "packMule"] as const) {
+      expect(perks).not.toContain(near);
+    }
   });
 
   it("builds each find where it stands, a bench on a wall", () => {
@@ -92,6 +96,7 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
       bench: lot.stations.filter(({ station }) => station.kind === "bench").length,
       defense: lot.stations.filter(({ station }) => station.kind === "defense").length,
       stand: lot.stations.filter(({ station }) => station.kind === "gun" || station.kind === "melee").length,
+      melee: lot.stations.filter(({ station }) => station.kind === "melee").length,
     };
 
     expect(placed[inLot.landmark.kind]).toBeGreaterThan(0);

@@ -114,7 +114,7 @@ export class SheetFrames {
       return found;
     });
 
-    return { image: this.#image.image, frames, tint };
+    return { source: this.#image, frames, tint };
   }
 
   /**

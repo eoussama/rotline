@@ -1,12 +1,15 @@
 import type { TFireKind, TGunFire, TGunSpec } from "./weapons";
 
+import { addCrit } from "../core/crit";
+
 
 
 /**
  * Every mod: a rule a gun's shots follow for good, bought at the bench when the gun reaches a new
  * tier, in place of a stat upgrade.
  */
-export type TModId = "ricochet" | "incendiary" | "explosive" | "splinter" | "chain" | "frost" | "hammer" | "scavenger" | "cluster" | "heavyShells" | "wildfire" | "nozzle";
+export type TModId = "ricochet" | "incendiary" | "explosive" | "splinter" | "chain" | "frost" | "hammer" | "scavenger" | "cluster" | "heavyShells" | "wildfire" | "nozzle"
+  | "seeker" | "keen" | "executioner" | "midas" | "doubleTap" | "slipstream" | "vacuum" | "shatter";
 
 /**
  * The stats a mod changes: a gun's damage, how long its shots fly, and how they fire.
@@ -34,7 +37,7 @@ export interface TModSpec {
  * @param fire What to change on how it fires
  * @returns The stats
  */
-function firing(stats: TModded, fire: Partial<TGunFire>): TModded {
+export function firing<T extends TModded>(stats: T, fire: Partial<TGunFire>): T {
   return { ...stats, fire: { ...stats.fire, ...fire } };
 }
 
@@ -51,7 +54,7 @@ export const MODS: Readonly<Record<TModId, TModSpec>> = {
   incendiary: {
     name: "Dragon's breath",
     description: "Hits set zombies burning",
-    kinds: ["bullet", "beam", "shell"],
+    kinds: ["bullet", "beam", "shell", "arc"],
     // A shell's burst sets alight all it catches; a bullet, what it hits.
     apply: stats => (stats.fire.kind === "shell" && stats.fire.blast
       ? firing(stats, { blast: { ...stats.fire.blast, burn: { seconds: 3, perSecond: stats.fire.blast.damage * 0.2 } } })
@@ -78,7 +81,7 @@ export const MODS: Readonly<Record<TModId, TModSpec>> = {
   frost: {
     name: "Frost rounds",
     description: "Hits slow zombies to half speed",
-    kinds: ["bullet", "beam"],
+    kinds: ["bullet", "beam", "arc"],
     apply: stats => firing(stats, { chill: { seconds: 1.5, slow: 0.5 } }),
   },
   hammer: {
@@ -91,7 +94,7 @@ export const MODS: Readonly<Record<TModId, TModSpec>> = {
   scavenger: {
     name: "Scavenger",
     description: "Kills put a round back in the magazine",
-    kinds: ["bullet", "beam", "flame"],
+    kinds: ["bullet", "beam", "flame", "arc"],
     apply: stats => firing(stats, { refund: true }),
   },
   cluster: {
@@ -110,13 +113,65 @@ export const MODS: Readonly<Record<TModId, TModSpec>> = {
     name: "Wildfire",
     description: "A zombie that burns to death sets those around it alight",
     kinds: ["flame"],
+    fits: gun => gun.fire.burn !== undefined,
     apply: stats => (stats.fire.burn ? firing(stats, { burn: { ...stats.fire.burn, spreads: true } }) : stats),
   },
   nozzle: {
     name: "Long nozzle",
-    description: "Flames reach half again as far",
+    description: "Its stream reaches half again as far",
     kinds: ["flame"],
     apply: stats => ({ ...stats, bulletLife: stats.bulletLife * 1.5 }),
+  },
+  seeker: {
+    name: "Seeker rounds",
+    description: "Shots bend toward zombies near their path",
+    kinds: ["bullet"],
+    apply: stats => firing(stats, { homing: 5 }),
+  },
+  keen: {
+    name: "Keen rounds",
+    description: "One hit in five more is critical, and critical hits land harder",
+    kinds: ["bullet", "beam", "arc"],
+    apply: stats => firing(stats, { crit: addCrit({ chance: 0.2, times: 0.5 }, stats.fire.crit) }),
+  },
+  executioner: {
+    name: "Executioner",
+    description: "Hits finish off zombies under a quarter of their health, bosses aside",
+    kinds: ["bullet", "beam", "flame", "arc"],
+    apply: stats => firing(stats, { execute: 0.25 }),
+  },
+  midas: {
+    name: "Midas rounds",
+    description: "Its kills pay half again as many points",
+    kinds: ["bullet", "beam", "flame", "arc"],
+    apply: stats => firing(stats, { midas: 0.5 }),
+  },
+  doubleTap: {
+    name: "Double tap",
+    description: "Every third shot fires another, free",
+    kinds: ["bullet", "beam"],
+    apply: stats => firing(stats, { echo: 3 }),
+  },
+  slipstream: {
+    name: "Slipstream",
+    description: "Shots hit harder the farther they fly, up to twice as hard",
+    kinds: ["bullet"],
+    fits: gun => gun.bulletSpeed * gun.bulletLife >= 400,
+    apply: stats => firing(stats, { slipstream: 2 }),
+  },
+  vacuum: {
+    name: "Vacuum shells",
+    description: "Shells drag zombies in before they burst",
+    kinds: ["shell"],
+    fits: gun => gun.fire.blast?.pull === undefined,
+    apply: stats => (stats.fire.blast ? firing(stats, { blast: { ...stats.fire.blast, pull: { radius: stats.fire.blast.radius * 1.7, seconds: 0.55, speed: 240 } } }) : stats),
+  },
+  shatter: {
+    name: "Shatter",
+    description: "Chilled zombies it kills burst into shards of ice",
+    kinds: ["flame"],
+    fits: gun => gun.fire.chill !== undefined,
+    apply: stats => firing(stats, { shatter: { radius: 70, share: 14 } }),
   },
 };
 

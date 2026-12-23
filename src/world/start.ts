@@ -1,3 +1,6 @@
+import type { TPerkId } from "../content/perks";
+import type { TGunId, TMeleeId } from "../content/weapons";
+import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
@@ -5,11 +8,13 @@ import type { TWallColor } from "./builder";
 import type { TBlock } from "./lattice";
 import type { TLotLayout, TOpening } from "./lots";
 
+import { fillIn, FULL_STOCK, inStock } from "../core/armory";
 import { CELL_TILES } from "../core/grid";
 import { FragmentBuilder } from "./builder";
 import { barricadesOf, blockCells, nodeCell } from "./lattice";
 import { buildLot, openLot, wallsOf } from "./lots";
 import { PIECES } from "./pieces";
+import { STAND_BLADES, standGuns } from "./stands";
 
 
 
@@ -87,14 +92,32 @@ export function startLot(block: TBlock): TLotLayout | undefined {
 }
 
 /**
+ * The perk the start's own machine sells.
+ */
+export const START_PERK: TPerkId = "heavyHitter";
+
+/**
+ * The gun stands on the start's lots' outer walls, besides the pistol's, which show once the road
+ * in front of them is laid.
+ */
+const START_GUNS: readonly (TTile & { readonly gun: TGunId })[] = [{ gun: "smg", x: 31, y: 11 }, { gun: "shotgun", x: 10, y: 11 }, { gun: "rifle", x: 35, y: 11 }];
+
+/**
+ * The melee stands around the start.
+ */
+const START_BLADES: readonly (TTile & { readonly blade: TMeleeId })[] = [{ blade: "bat", x: 9, y: 6 }, { blade: "axe", x: 32, y: 6 }, { blade: "spear", x: 9, y: 23 }];
+
+/**
  * Builds the start: the crossing where the player begins, its four arms up to their barricades,
  * and the four lots around them with their windows, doors, spawns and stands. Stands on the lots'
- * outer walls wait for the roads in front of them.
+ * outer walls wait for the roads in front of them. A stand whose weapon is still locked shows
+ * another the player unlocked, or isn't there.
  *
  * @param catalog Every baked prop, by name
+ * @param stock What the player's runs can bring, everything when left out
  * @returns The fragment
  */
-export function startFragment(catalog: TPropCatalog): TFragment {
+export function startFragment(catalog: TPropCatalog, stock: TStock = FULL_STOCK): TFragment {
   const builder = new FragmentBuilder(catalog);
   const crossing = nodeCell({ x: 0, y: 0 });
 
@@ -132,21 +155,42 @@ export function startFragment(catalog: TPropCatalog): TFragment {
     builder.door(`the ${barricade.way} road`, 500, barricade.span, [START_NODE, barricade.leadsTo]);
   }
 
+  if (inStock(stock, "perk", START_PERK)) {
+    builder.perk(START_PERK, at(12, 19));
+  }
+
   builder
-    .perk("heavyHitter", at(12, 19))
     .barrel(at(16, 15))
     .barrel(at(25, 13))
-    .gun("pistol", at(17, 11))
-    .station({ kind: "bench" }, at(24, 11))
-    .melee("bat", at(9, 6))
-    .melee("axe", at(32, 6))
-    // Stands on the lots' outer walls, which show once the road in front of them is laid.
-    .gun("smg", at(31, 11))
-    .gun("shotgun", at(10, 11))
-    .gun("rifle", at(35, 11))
-    .melee("spear", at(9, 23))
-    // Grenades in the lower right lot, across from Heavy Hitter's machine in the lower left.
-    .explosive("grenade", at(30, 18));
+    .gun("pistol", at(17, 11));
+
+  if (inStock(stock, "station", "bench")) {
+    builder.station({ kind: "bench" }, at(24, 11));
+  }
+
+  // Grenades in the lower right lot, across from Heavy Hitter's machine in the lower left, or sensor
+  // bombs while they're all the player has.
+  const [explosive] = fillIn(stock, "explosive", ["grenade"], ["mine"]);
+
+  if (explosive) {
+    builder.explosive(explosive, at(30, 18));
+  }
+
+  fillIn(stock, "gun", START_GUNS.map(({ gun }) => gun), standGuns(stock)).forEach((gun, index) => {
+    const place = START_GUNS[index];
+
+    if (gun && place) {
+      builder.gun(gun, at(place.x, place.y));
+    }
+  });
+
+  fillIn(stock, "melee", START_BLADES.map(({ blade }) => blade), STAND_BLADES).forEach((blade, index) => {
+    const place = START_BLADES[index];
+
+    if (blade && place) {
+      builder.melee(blade, at(place.x, place.y));
+    }
+  });
 
   return builder.build();
 }

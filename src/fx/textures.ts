@@ -32,6 +32,8 @@ export interface TFxTextures {
   readonly chunk: HTMLCanvasElement;
   /** Blackened blast marks, in a few shapes */
   readonly scorches: readonly HTMLImageElement[];
+  /** A round saw blade in flight */
+  readonly blade: HTMLCanvasElement;
 }
 
 /**
@@ -142,6 +144,35 @@ export function fxTextures(): TFxTextures {
       context.fill();
       context.fillStyle = "rgba(0,0,0,0.3)";
       context.fillRect(5, 6, 5, 4);
+    }),
+    blade: canvas(32, (context, size) => {
+      const middle = size / 2;
+      const teeth = 10;
+
+      // A toothed steel disk in the art's flat shades, outlined dark as everything is.
+      context.beginPath();
+
+      for (let tooth = 0; tooth < teeth; tooth++) {
+        const angle = (tooth / teeth) * Math.PI * 2;
+        const next = ((tooth + 0.75) / teeth) * Math.PI * 2;
+
+        context.lineTo(middle + Math.cos(angle) * 14, middle + Math.sin(angle) * 14);
+        context.lineTo(middle + Math.cos(next) * 10, middle + Math.sin(next) * 10);
+      }
+
+      context.closePath();
+      context.fillStyle = "#c3ccd3";
+      context.strokeStyle = "#1c2024";
+      context.lineWidth = 2;
+      context.fill();
+      context.stroke();
+
+      for (const [radius, color] of [[7.5, "#98a3ac"], [4.5, "#d3452f"], [1.8, "#1c2024"]] as const) {
+        context.beginPath();
+        context.arc(middle, middle, radius, 0, Math.PI * 2);
+        context.fillStyle = color;
+        context.fill();
+      }
     }),
     scorches: Resources.fx.scorches.map(scorch => scorch.image),
   };

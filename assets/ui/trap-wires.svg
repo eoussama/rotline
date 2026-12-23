@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Live wires: a cut cable, sparking, on a hazard-striped road plate. -->
+  <rect x="3" y="3" width="42" height="42" rx="6" fill="#26241f" stroke="#d9a72c" stroke-width="2.4"/>
+  <path d="M4.5 39l5-5h6l-9 9a4.5 4.5 0 0 1-2-4zM17.5 34h7l-9.5 9.700h-7zM29 34h7l-9.5 9.700h-7zM40.5 34H43v5l-4.7 4.700h-7.300z" fill="#d9a72c"/>
+  <rect x="6" y="6" width="36" height="27" rx="3" fill="#3a362e"/>
+  <path d="M7 27c5-1 6-9 11-9" fill="none" stroke="#111" stroke-width="4.2" stroke-linecap="round"/><path d="M41 12c-5 1-6 9-11 9" fill="none" stroke="#111" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M26.5 7.500L19 19.500h4.600L21.5 31 30 17.500h-5z" fill="#7fd0ff" stroke="#e8f7ff" stroke-width="1" stroke-linejoin="round"/>
+</svg>

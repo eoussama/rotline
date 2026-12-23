@@ -468,7 +468,7 @@ describe("parsing extras", () => {
   it("reads perk machines, box spots, traps and barrels", () => {
     expect(level.perks).toEqual([{ tile: { x: 3, y: 1 }, perk: "quickHands" }]);
     expect(level.boxes).toEqual([{ x: 8, y: 3 }]);
-    expect(level.traps).toEqual([{ id: expect.any(Number) as number, cost: 1000, tiles: [{ x: 7, y: 1 }, { x: 8, y: 1 }], terminal: { x: 6, y: 1 } }]);
+    expect(level.traps).toEqual([{ id: expect.any(Number) as number, kind: "wires", cost: 1000, tiles: [{ x: 7, y: 1 }, { x: 8, y: 1 }], terminal: { x: 6, y: 1 } }]);
     expect(level.barrels).toEqual([{ x: 2, y: 6 }]);
   });
 

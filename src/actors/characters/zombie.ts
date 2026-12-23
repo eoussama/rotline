@@ -7,13 +7,20 @@ import type { TBurn } from "../../core/burn";
 import type { TPush } from "../../core/knockback";
 import type { TPowerState } from "../../core/powers";
 import type { TVec } from "../../core/vec";
+import type { TDevice } from "../../systems/defenses";
 
 import { UNBURNT } from "../../core/burn";
 import { createPowers } from "../../core/powers";
+import { bendToward } from "../../core/shot";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
 
 
+
+/**
+ * What a zombie glows with.
+ */
+export type TZombieGlow = "elite" | "rage" | "chill";
 
 /**
  * A zombie of one kind. Its behavior lives in the horde system; the actor only holds its state
@@ -50,8 +57,24 @@ export class Zombie extends Character {
   /** Seconds left chilled, and the share of its speed it keeps meanwhile */
   chill = 0;
   slow = 1;
+  /** How many times as hard every hit lands on it while it's chilled */
+  brittle = 1;
+  /** Seconds left standing stunned, doing nothing */
+  stun = 0;
+  /** Whether it was called up from the ground: worth little, and carrying nothing */
+  raised = false;
+  /** The points killing it paid, for what pays more on top */
+  paid = 0;
+  /** Where its leap started and where it lands, while it's in the air */
+  leap: TNullable<{ readonly from: TVec; readonly to: TVec }> = null;
+  /** How far it can still turn this frame, in radians, for a kind too heavy to turn at once */
+  swivel = Infinity;
+  /** What it glows with, which picks its outline: its elite's color, a frenzy or a chill */
+  glow: TNullable<TZombieGlow> = null;
   /** Seconds left in a frenzy, such as from a screamer's scream */
   rage = 0;
+  /** The boombox it heard and has a clear way to, and the seconds it still heads for it */
+  lure: TNullable<{ readonly device: TDevice; left: number }> = null;
   /** What makes it an elite, if it is one */
   elite: TNullable<TEliteKind> = null;
   /** Its own material, such as an elite's glowing outline, which a hit's flash gives way to and back */
@@ -106,7 +129,15 @@ export class Zombie extends Character {
     this.flinch = 0;
     this.chill = 0;
     this.slow = 1;
+    this.brittle = 1;
+    this.stun = 0;
+    this.raised = false;
+    this.paid = 0;
+    this.leap = null;
+    this.glow = null;
+    this.hop(0);
     this.rage = 0;
+    this.lure = null;
     this.elite = null;
     this.look = null;
     this.blink = 0;
@@ -174,6 +205,31 @@ export class Zombie extends Character {
   }
 
   /**
+   * Stands reeling on the spot, stunned.
+   */
+  stagger(): void {
+    this.pose = "hit";
+  }
+
+  /**
+   * Turns it to face a way, as far as it can turn this frame.
+   *
+   * @param facing The way
+   */
+  protected override face(facing: TVec): void {
+    super.face(this.swivel === Infinity ? facing : bendToward(this.facing, facing, this.swivel));
+  }
+
+  /**
+   * Lifts its body off the ground, its feet's place staying where they'd land.
+   *
+   * @param height How high, in world units
+   */
+  hop(height: number): void {
+    this.graphics.offset.y = height > 0 ? -height / this.scale.y : 0;
+  }
+
+  /**
    * Moves it somewhere else at once, unseen, dropping whatever it was doing.
    *
    * @param position Where it goes
@@ -187,6 +243,8 @@ export class Zombie extends Character {
     this.detour = [];
     this.attackCooldown = SETTINGS.zombie.windUp;
     this.unseen = 0;
+    this.leap = null;
+    this.hop(0);
   }
 
   /**

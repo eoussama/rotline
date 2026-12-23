@@ -5,17 +5,21 @@ import type { TModId } from "../content/mods";
 import type { TPerkId } from "../content/perks";
 import type { TGunBase, TGunFire, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TAmmo } from "./ammo";
+import type { TStock } from "./armory";
 import type { TRandom } from "./random";
 
 import { isDefined } from "@eoussama/core";
 
+import { DEFENSES } from "../content/defenses";
 import { EVOLUTIONS } from "../content/evolutions";
-import { EXPLOSIVES } from "../content/explosives";
+import { EXPLOSIVE_KINDS, EXPLOSIVES } from "../content/explosives";
 import { MODS, modsFor } from "../content/mods";
 import { tierPower, TIERS } from "../content/tiers";
 import { GUNS, UPGRADES } from "../content/weapons";
 import { addAmmo, createAmmo } from "./ammo";
+import { FULL_STOCK, inStock, isFresh } from "./armory";
 import { pickDistinct } from "./random";
+import { recordOf } from "./record";
 
 
 
@@ -57,10 +61,13 @@ export interface TLoadout {
   readonly slots: number;
   /** Explosives carried: grenades to throw, and sensor bombs to plant */
   readonly explosives: Readonly<Record<TExplosive, number>>;
+  /** The most of each explosive carried at once: none while it's still locked */
+  readonly pouch: Readonly<Record<TExplosive, number>>;
   /** How many defenses of each kind the player bought this run, each making the next dearer */
   readonly defenses: Readonly<Record<TDefenseId, number>>;
+  /** Multiplies what defenses cost, such as with a perk */
+  readonly defenseDiscount: number;
 }
-
 
 /**
  * The most guns carried at once, before any perk adds a slot.
@@ -164,7 +171,7 @@ export function canEvolve(gun: TOwnedGun, perks: ReadonlySet<TPerkId>): boolean 
 
 /**
  * Applies a gun's upgrades to how it fires: a bigger, harder blast, longer and hotter burning,
- * more bounces, and quicker spin-up and charge.
+ * more bounces, quicker spin-up and charge, more zombies arced to and a longer chill.
  *
  * @param fire How it fires, before upgrades
  * @param ranks The ranks it has taken of each upgrade
@@ -172,7 +179,7 @@ export function canEvolve(gun: TOwnedGun, perks: ReadonlySet<TPerkId>): boolean 
  * @returns How it fires, upgraded
  */
 function upgradedFire(fire: TGunFire, ranks: Readonly<Record<TUpgradeId, number>>, grown: (upgrade: TUpgradeId) => number): TGunFire {
-  const { blast, burn, bounces, spinUp, charge } = fire;
+  const { blast, burn, bounces, spinUp, charge, chain, chill } = fire;
 
   return {
     ...fire,
@@ -181,6 +188,8 @@ function upgradedFire(fire: TGunFire, ranks: Readonly<Record<TUpgradeId, number>
     ...(isDefined(bounces) && { bounces: bounces + ranks.bounce * UPGRADES.bounce.step }),
     ...(isDefined(spinUp) && { spinUp: spinUp / grown("spin") }),
     ...(isDefined(charge) && { charge: charge / grown("charge") }),
+    ...(chain && { chain: { ...chain, count: chain.count + ranks.arc * UPGRADES.arc.step } }),
+    ...(chill && { chill: { ...chill, seconds: chill.seconds * grown("chill") } }),
   };
 }
 
@@ -197,12 +206,15 @@ export function newGun(id: TGunId): TOwnedGun {
 }
 
 /**
- * The loadout a run starts with: a pistol and a knife.
+ * The loadout a run starts with: a pistol, a knife, and a few of each explosive unlocked.
  *
+ * @param stock What the player's runs can bring, everything when left out
  * @returns The loadout
  */
-export function createLoadout(): TLoadout {
-  return { guns: [newGun("pistol")], active: 0, melee: "knife", slots: GUN_SLOTS, explosives: { grenade: EXPLOSIVES.grenade.start, mine: EXPLOSIVES.mine.start }, defenses: { turret: 0, spikes: 0, vent: 0, blades: 0 } };
+export function createLoadout(stock: TStock = FULL_STOCK): TLoadout {
+  const amount = (count: (kind: TExplosive) => number): Record<TExplosive, number> => recordOf(EXPLOSIVE_KINDS, kind => (inStock(stock, "explosive", kind) ? count(kind) : 0));
+
+  return { guns: [newGun("pistol")], active: 0, melee: "knife", slots: GUN_SLOTS, explosives: amount(kind => EXPLOSIVES[kind].start), pouch: amount(kind => EXPLOSIVES[kind].most), defenses: recordOf(Object.keys(DEFENSES) as TDefenseId[], () => 0), defenseDiscount: 1 };
 }
 
 /**
@@ -230,7 +242,7 @@ export function spendExplosive(loadout: TLoadout, kind: TExplosive): TNullable<T
 }
 
 /**
- * Adds explosives, never past the most carried.
+ * Adds explosives, never past the most carried, so none of a kind still locked.
  *
  * @param loadout The loadout
  * @param kind Which
@@ -238,7 +250,18 @@ export function spendExplosive(loadout: TLoadout, kind: TExplosive): TNullable<T
  * @returns The new loadout
  */
 export function stockExplosive(loadout: TLoadout, kind: TExplosive, count: number): TLoadout {
-  return { ...loadout, explosives: { ...loadout.explosives, [kind]: Math.min(EXPLOSIVES[kind].most, loadout.explosives[kind] + count) } };
+  return { ...loadout, explosives: { ...loadout.explosives, [kind]: Math.min(loadout.pouch[kind], loadout.explosives[kind] + count) } };
+}
+
+/**
+ * Checks whether the player carries anything that blows up: an explosive unlocked, whether or not one
+ * is left, or a gun that fires shells.
+ *
+ * @param loadout The loadout
+ * @returns Whether they do
+ */
+export function canBlowUp(loadout: TLoadout): boolean {
+  return Object.values(loadout.pouch).some(most => most > 0) || loadout.guns.some(gun => statsOf(gun).fire.kind === "shell");
 }
 
 /**
@@ -398,36 +421,73 @@ export function modsEarned(level: number): number {
 }
 
 /**
- * Rolls what the bench offers for a gun's next level: mods it hasn't taken, when that level earns
- * one it doesn't have yet, such as on reaching a new tier; otherwise, or once it has every mod that
- * fits, stat upgrades. A gun that can evolve is offered its evolution first.
+ * Lists everything the bench could offer for a gun's next level: mods it hasn't taken, when that
+ * level earns one it doesn't have yet, such as on reaching a new tier; otherwise, or with too few
+ * of those left or unlocked to choose from, stat upgrades.
+ *
+ * @param gun The gun
+ * @param stock What the player's runs can bring
+ * @returns The picks
+ */
+function benchPicks(gun: TOwnedGun, stock: TStock): readonly TBenchPick[] {
+  const mods = modsEarned(levelOf(gun) + 1) > gun.mods.length
+    ? modsFor(GUNS[gun.id]).filter(mod => !gun.mods.includes(mod) && inStock(stock, "mod", mod))
+    : [];
+
+  return [
+    ...mods.map(id => ({ kind: "mod", id } as const)),
+    ...(mods.length < UPGRADE_CHOICES ? openUpgrades(gun).map(id => ({ kind: "upgrade", id } as const)) : []),
+  ];
+}
+
+/**
+ * Rolls what the bench offers for a gun's next level. A gun that can evolve is offered its evolution
+ * first, a mod just unlocked is always on a card, and other mods come before stat upgrades. Rolled
+ * again, one card at least is another.
  *
  * @param gun The gun
  * @param random The random generator
  * @param perks The perks the player owns, which an evolution needs
+ * @param stock What the player's runs can bring
+ * @param shown The cards already on show, when rolling again
  * @returns Up to {@link UPGRADE_CHOICES} distinct picks
  */
-export function rollBench(gun: TOwnedGun, random: TRandom, perks: ReadonlySet<TPerkId> = new Set()): TBenchPick[] {
-  const open = modsFor(GUNS[gun.id]).filter(mod => !gun.mods.includes(mod));
-  const picks: TBenchPick[] = modsEarned(levelOf(gun) + 1) > gun.mods.length && open.length > 0
-    ? pickDistinct(open, UPGRADE_CHOICES, random).map(id => ({ kind: "mod", id }))
-    : rollUpgrades(gun, random).map(id => ({ kind: "upgrade", id }));
+export function rollBench(gun: TOwnedGun, random: TRandom, perks: ReadonlySet<TPerkId> = new Set(), stock: TStock = FULL_STOCK, shown: readonly TBenchPick[] = []): TBenchPick[] {
+  const isShown = (pick: TBenchPick): boolean => shown.some(card => card.kind !== "evolution" && pick.kind !== "evolution" && card.id === pick.id);
+  const isNew = (pick: TBenchPick): boolean => pick.kind === "mod" && isFresh(stock, "mod", pick.id);
+  const open = benchPicks(gun, stock);
+  const first: readonly TBenchPick[] = canEvolve(gun, perks) ? [{ kind: "evolution" }] : [];
 
-  return canEvolve(gun, perks) ? [{ kind: "evolution" }, ...picks.slice(0, UPGRADE_CHOICES - 1)] : picks;
+  const another = shown.length > 0 ? pickDistinct(open.filter(pick => !isShown(pick)), 1, random) : [];
+  const rest = open.filter(pick => !another.includes(pick));
+
+  const drawn = (kind: TBenchPick["kind"]): TBenchPick[] => pickDistinct(rest.filter(pick => pick.kind === kind && !isNew(pick)), UPGRADE_CHOICES, random);
+
+  return [...first, ...another, ...rest.filter(isNew), ...drawn("mod"), ...drawn("upgrade")].slice(0, UPGRADE_CHOICES);
 }
 
 /**
- * Rolls the upgrades the bench offers for a gun, leaving out any it has taken every rank of.
+ * Checks whether rolling the bench's cards again could bring anything else.
  *
  * @param gun The gun
- * @param random The random generator
- * @returns Up to {@link UPGRADE_CHOICES} distinct upgrades
+ * @param picks The cards on offer
+ * @param stock What the player's runs can bring
+ * @returns Whether it could
  */
-export function rollUpgrades(gun: TOwnedGun, random: TRandom): TUpgradeId[] {
-  const ranks = ranksOf(gun.upgrades);
-  const open = GUNS[gun.id].upgrades.filter(upgrade => !isMaxed(upgrade, ranks[upgrade]));
+export function canReroll(gun: TOwnedGun, picks: readonly TBenchPick[], stock: TStock): boolean {
+  return benchPicks(gun, stock).length > picks.filter(pick => pick.kind !== "evolution").length;
+}
 
-  return pickDistinct(open, UPGRADE_CHOICES, random);
+/**
+ * Lists the upgrades a gun can still take, leaving out any it has taken every rank of.
+ *
+ * @param gun The gun
+ * @returns The upgrades
+ */
+function openUpgrades(gun: TOwnedGun): TUpgradeId[] {
+  const ranks = ranksOf(gun.upgrades);
+
+  return GUNS[gun.id].upgrades.filter(upgrade => !isMaxed(upgrade, ranks[upgrade]));
 }
 
 /**
@@ -480,6 +540,8 @@ const UPGRADE_STATS: Readonly<Record<TUpgradeId, TStatLook>> = {
   bounce: { label: "Bounces", read: stats => stats.fire.bounces ?? 0, show: String },
   spin: { label: "Spin-up", read: stats => stats.fire.spinUp ?? 0, show: value => `${value.toFixed(2)} s` },
   charge: { label: "Charge", read: stats => stats.fire.charge ?? 0, show: value => `${value.toFixed(2)} s` },
+  arc: { label: "Arcs to", read: stats => stats.fire.chain?.count ?? 0, show: String },
+  chill: { label: "Chills for", read: stats => stats.fire.chill?.seconds ?? 0, show: value => `${value.toFixed(1)} s` },
 };
 
 /**
@@ -597,7 +659,7 @@ function improveActiveGun(loadout: TLoadout, improve: (gun: TOwnedGun) => TOwned
 }
 
 /**
- * Refills every carried gun: a full magazine and the most it can carry.
+ * Refills every carried gun: a full magazine and the most it can carry, and every explosive unlocked.
  *
  * @param loadout The loadout
  * @returns The new loadout
@@ -605,5 +667,5 @@ function improveActiveGun(loadout: TLoadout, improve: (gun: TOwnedGun) => TOwned
 export function refillAll(loadout: TLoadout): TLoadout {
   const refilled = loadout.guns.reduce((filled, gun) => refillGun(filled, gun.id), loadout);
 
-  return { ...refilled, explosives: { grenade: Math.max(refilled.explosives.grenade, EXPLOSIVES.grenade.most), mine: Math.max(refilled.explosives.mine, EXPLOSIVES.mine.most) } };
+  return { ...refilled, explosives: refilled.pouch };
 }

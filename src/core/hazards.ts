@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TVec } from "./vec";
 
 import { distance } from "./vec";
@@ -5,12 +6,13 @@ import { distance } from "./vec";
 
 
 /**
- * A pool of acid on the ground, left by a bloater, that burns whoever stands in it.
+ * A pool on the ground that burns whoever stands in it: acid a bloater left, or fire an ember did.
  */
-export interface TAcidPool {
+export interface TPool {
+  readonly kind: "acid" | "fire";
   readonly position: TVec;
   readonly radius: number;
-  /** Seconds before it dries up */
+  /** Seconds before it dries up or goes out */
   readonly life: number;
 }
 
@@ -27,23 +29,23 @@ export function blastDamage(gap: number, radius: number, damage: number): number
 }
 
 /**
- * Ages acid pools, dropping those that dried up.
+ * Ages pools, dropping those that dried up or went out.
  *
  * @param pools The pools
  * @param seconds The time passed
  * @returns The pools left
  */
-export function agePools(pools: readonly TAcidPool[], seconds: number): TAcidPool[] {
+export function agePools(pools: readonly TPool[], seconds: number): TPool[] {
   return pools.map(pool => ({ ...pool, life: pool.life - seconds })).filter(pool => pool.life > 0);
 }
 
 /**
- * Checks whether a position stands in any acid.
+ * Finds the pool a position stands in.
  *
  * @param pools The pools
  * @param position The position
- * @returns Whether it does
+ * @returns The pool, or `null` on dry ground
  */
-export function inAcid(pools: readonly TAcidPool[], position: TVec): boolean {
-  return pools.some(pool => distance(pool.position, position) <= pool.radius);
+export function poolAt(pools: readonly TPool[], position: TVec): TNullable<TPool> {
+  return pools.find(pool => distance(pool.position, position) <= pool.radius) ?? null;
 }

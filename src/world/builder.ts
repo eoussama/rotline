@@ -1,5 +1,6 @@
 import type { TExplosive } from "../content/explosives";
 import type { TPerkId } from "../content/perks";
+import type { TTrapKind } from "../content/traps";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TFragment, TPropPlacement } from "../core/fragment";
 import type { TTile } from "../core/grid";
@@ -60,7 +61,7 @@ export class FragmentBuilder {
   readonly #windows: { boards: number; tiles: TTile[] }[] = [];
   readonly #perks: { tile: TTile; perk: TPerkId }[] = [];
   readonly #boxes: TTile[] = [];
-  readonly #traps: { cost: number; tiles: TTile[] }[] = [];
+  readonly #traps: { cost: number; tiles: TTile[]; kind: TTrapKind }[] = [];
   readonly #terminals: TTile[] = [];
   readonly #barrels: TTile[] = [];
 
@@ -332,15 +333,16 @@ export class FragmentBuilder {
   }
 
   /**
-   * Adds a trap of cut wires across a span, and the terminal it's switched on at.
+   * Adds a trap across a span, and the terminal it's switched on at.
    *
-   * @param span The tiles its wires cover
+   * @param span The tiles it covers
    * @param cost What switching it on costs
    * @param terminal The tile its terminal stands on
+   * @param kind What kind it is
    * @returns The builder
    */
-  trap(span: TTileSpan, cost: number, terminal: TTile): this {
-    this.#traps.push({ cost, tiles: this.#span(span) });
+  trap(span: TTileSpan, cost: number, terminal: TTile, kind: TTrapKind): this {
+    this.#traps.push({ cost, tiles: this.#span(span), kind });
     this.#terminals.push(this.#at(terminal));
 
     return this;

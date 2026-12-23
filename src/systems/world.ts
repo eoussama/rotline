@@ -1,5 +1,6 @@
 import type { Scene } from "excalibur";
 import type { TLabel } from "../actors/sign";
+import type { TStock } from "../core/armory";
 import type { TFragment, TGrowingLevel } from "../core/fragment";
 import type { TDoor } from "../core/level";
 import type { TRandom } from "../core/random";
@@ -9,6 +10,7 @@ import type { TCarryListeners } from "./carrying";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
 import type { TBoxListeners } from "./mystery-box";
+import type { TTrapListeners } from "./traps";
 
 import { showFragment } from "../art/map-art";
 import { Stage } from "../art/stage";
@@ -46,6 +48,10 @@ export interface TWorldNeeds {
   readonly carry: TCarryListeners;
   /** Called as the mystery box's reel ticks and lands */
   readonly box: TBoxListeners;
+  /** What to call as the streets' traps run */
+  readonly traps: TTrapListeners;
+  /** What the player's runs can bring */
+  readonly stock: TStock;
 }
 
 /**
@@ -106,13 +112,13 @@ export class World {
     this.#stage = new Stage(scene, CELL_TILES * SETTINGS.tileSize);
     this.stations = new Stations(this.#stage, SETTINGS.tileSize);
     this.perks = new PerkMachines(this.#stage, level.data);
-    this.box = new MysteryBox(this.#stage, level.data, random, needs.box);
-    this.traps = new Traps(this.#stage, level.data);
+    this.box = new MysteryBox(this.#stage, level.data, random, needs.box, needs.stock);
+    this.traps = new Traps(this.#stage, level.data, needs.traps);
     this.barricades = new Barricades(this.#stage, level);
     this.barrels = new Barrels(this.#stage, level);
     this.carrying = new Carrying(this.#stage, level, horde, carry);
     this.seeThrough = new SeeThrough();
-    this.#plan = new TownPlan(seed, Art.catalog);
+    this.#plan = new TownPlan(seed, Art.catalog, needs.stock);
 
     for (const fragment of this.#plan.start()) {
       this.#add(fragment);

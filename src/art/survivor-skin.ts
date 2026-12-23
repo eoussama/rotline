@@ -10,6 +10,8 @@ import { isDefined } from "@eoussama/core";
 
 import { tierAt } from "../content/tiers";
 import { MELEE } from "../content/weapons";
+import { clampLength, offset } from "../core/vec";
+import { SETTINGS } from "../settings";
 import { FrameAnimation } from "./frame-animation";
 import { directionAngle } from "./sheet";
 import { gunTint } from "./tiers";
@@ -28,6 +30,8 @@ export interface TGear {
   readonly melee: TMeleeId;
   /** Whether a melee swing is playing, which shows the melee weapon instead of the gun */
   readonly swinging: boolean;
+  /** Whether the melee weapon's motor is running, held out in the gun's place */
+  readonly sawing: boolean;
   /** Whether something is held overhead, which raises both arms and puts the weapon away */
   readonly carrying: boolean;
 }
@@ -71,7 +75,10 @@ export class SurvivorSkin implements TCharacterSkin {
   #body: SheetFrames;
   readonly #weapons: Readonly<Record<TGunId | TMeleeId, SheetFrames>>;
   readonly #scale: number;
-  #gear: TGear = { gun: "pistol", level: 0, evolved: false, melee: "knife", swinging: false, carrying: false };
+  #gear: TGear = { gun: "pistol", level: 0, evolved: false, melee: "knife", swinging: false, sawing: false, carrying: false };
+  /** How far the gun in hand is thrown back right now, and the body with it, in the sheet's pixels */
+  readonly #recoil = { x: 0, y: 0 };
+  readonly #lean = { x: 0, y: 0 };
   #shown = "";
   /** Each gun's barrel tip in each direction, from the feet, found once */
   readonly #muzzles = new Map<string, TVec>();
@@ -128,6 +135,38 @@ export class SurvivorSkin implements TCharacterSkin {
    */
   setGear(gear: TGear): void {
     this.#gear = gear;
+  }
+
+  /**
+   * Kicks the gun in hand back against the way it fired.
+   *
+   * @param angle The way it fired, in radians
+   * @param back How far back it jumps, in world units
+   */
+  kick(angle: number, back: number): void {
+    const { climb, most } = SETTINGS.feel.recoil;
+    const far = back / this.#scale;
+    const thrown = offset(this.#recoil, angle, -far);
+    // The muzzle climbs with every shot, which is up the screen.
+    const { x, y } = clampLength({ x: thrown.x, y: thrown.y - climb * far }, far * most);
+
+    this.#recoil.x = x;
+    this.#recoil.y = y;
+  }
+
+  /**
+   * Brings the gun back to rest after a kick.
+   *
+   * @param seconds The frame time
+   */
+  settle(seconds: number): void {
+    const { body, settle } = SETTINGS.feel.recoil;
+    const keep = Math.exp(-seconds / settle);
+
+    this.#recoil.x *= keep;
+    this.#recoil.y *= keep;
+    this.#lean.x = this.#recoil.x * body;
+    this.#lean.y = this.#recoil.y * body;
   }
 
   /**
@@ -191,12 +230,13 @@ export class SurvivorSkin implements TCharacterSkin {
    * @param facing The way it faces
    */
   show(actor: Actor, pose: TPose, facing: TVec): void {
-    const { gun, level, evolved, melee, swinging, carrying } = this.#gear;
+    const { gun, level, evolved, melee, swinging, sawing, carrying } = this.#gear;
     const posed = (carrying ? CARRY_POSE : GUN_POSE)[pose];
     const animation = swinging && !BODY_ONLY.has(posed) ? MELEE[melee].swing : posed;
-    const weapon = swinging ? melee : gun;
+    const bladed = swinging || sawing;
+    const weapon = bladed ? melee : gun;
     const direction = this.#body.facing(facing);
-    const key = `${animation}|${weapon}|${swinging ? 0 : evolved ? -1 : tierAt(level)}|${direction}`;
+    const key = `${animation}|${weapon}|${bladed ? 0 : evolved ? -1 : tierAt(level)}|${direction}`;
 
     if (key === this.#shown) {
       return;
@@ -208,7 +248,10 @@ export class SurvivorSkin implements TCharacterSkin {
     actor.graphics.use(new FrameAnimation({
       layers: BODY_ONLY.has(animation)
         ? [this.#body.layer(animation, direction)]
-        : [this.#body.layer(animation, direction), this.#weapons[weapon].layer(animation, this.#weapons[weapon].facing(facing), swinging ? null : gunTint(level, evolved))],
+        : [
+            { ...this.#body.layer(animation, direction), offset: this.#lean },
+            { ...this.#weapons[weapon].layer(animation, this.#weapons[weapon].facing(facing), bladed ? null : gunTint(level, evolved)), offset: this.#recoil },
+          ],
       frameDurationMs,
       loop,
     }));

@@ -28,6 +28,7 @@ export class Crosshair {
   #kick = 0;
   #hit = 0;
   #kill = false;
+  #critical = false;
   #shown: boolean | null = null;
   #drawn = "";
 
@@ -68,10 +69,12 @@ export class Crosshair {
    * A shot struck a zombie: a marker flashes, red if it killed.
    *
    * @param killed Whether it killed
+   * @param critical Whether it was a critical hit, which marks bigger
    */
-  hit(killed: boolean): void {
+  hit(killed: boolean, critical: boolean): void {
     this.#hit = HIT_SECONDS;
     this.#kill = killed;
+    this.#critical = critical;
   }
 
   /**
@@ -97,7 +100,7 @@ export class Crosshair {
 
     const gap = Math.min(GAP.most, Math.max(GAP.least, spread)) + KICK.opening * (this.#kick / KICK.seconds);
     const hit = this.#hit / HIT_SECONDS;
-    const drawn = `${this.#x}|${this.#y}|${gap.toFixed(1)}|${hit.toFixed(2)}|${this.#kill}`;
+    const drawn = `${this.#x}|${this.#y}|${gap.toFixed(1)}|${hit.toFixed(2)}|${this.#kill}|${this.#critical}`;
 
     // The page is touched only when something changed.
     if (drawn === this.#drawn) {
@@ -109,5 +112,6 @@ export class Crosshair {
     this.#root.style.setProperty("--gap", `${gap.toFixed(1)}px`);
     this.#root.style.setProperty("--hit", hit.toFixed(2));
     this.#root.classList.toggle("crosshair--kill", this.#kill);
+    this.#root.classList.toggle("crosshair--critical", this.#critical);
   }
 }

@@ -18,6 +18,36 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
 }
 
 /**
+ * Creates a span of text.
+ *
+ * @param className The class name
+ * @param text The text
+ * @returns The span
+ */
+export function chip(className: string, text: string): HTMLSpanElement {
+  const created = element("span", className);
+
+  created.textContent = text;
+
+  return created;
+}
+
+/**
+ * Creates a picture that says nothing by itself, such as an icon beside its name.
+ *
+ * @param className The class name
+ * @returns The picture
+ */
+export function icon(className: string): HTMLImageElement {
+  const created = element("img", className);
+
+  created.alt = "";
+  created.draggable = false;
+
+  return created;
+}
+
+/**
  * Creates a button that drops focus after a click, so Space (fire) can't press it again.
  *
  * @param className The class name

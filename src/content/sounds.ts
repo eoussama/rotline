@@ -48,6 +48,7 @@ export type TSoundId
     | "reloadSmg"
     | "reloadShotgun"
     | "reloadRifle"
+    | "rack"
     | "meleeHit"
     | "casing"
     | "step"
@@ -171,11 +172,25 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   // A burst's crackle, quick and light, so a held stream roars.
   flamethrower: sound({ volume: 0.3, maxVoices: 3, minGap: 0.08, steal: true, pitchSpread: 0.15, rate: 1.6 }, numbered("guns/flamethrower", 3)),
   railGun: sound({ volume: 1, maxVoices: 2, minGap: 0.2, steal: true, pitchSpread: 0.03, echo: 0.7, thump: 0.9, rate: 0.82 }, numbered("guns/rail-gun", 4)),
+  // Three crisp cracks, a rifle's played quicker.
+  burstRifle: sound({ volume: 0.8, maxVoices: 6, minGap: 0.02, steal: true, pitchSpread: 0.03, echo: 0.3, thump: 0.3, rate: 1.14 }, numbered("guns/rifle", 7)),
+  sweeper: sound({ volume: 0.75, maxVoices: 5, minGap: 0.04, steal: true, pitchSpread: 0.05, echo: 0.35, thump: 0.5, rate: 1.16 }, numbered("guns/shotgun", 4)),
+  // One report that rolls down the street.
+  sniper: sound({ volume: 1, maxVoices: 2, minGap: 0.1, steal: true, pitchSpread: 0.03, echo: 0.85, thump: 0.85, rate: 1.08 }, numbered("guns/rail-gun", 4)),
+  // A saw blade thrown: a swing's whoosh, quick and thin.
+  ripper: sound({ volume: 0.8, maxVoices: 4, minGap: 0.06, steal: true, pitchSpread: 0.06, rate: 1.35, thump: 0.35 }, numbered("weapons/swing", 4)),
+  // Gas let out under pressure: a flame's roar, thinned to a hiss.
+  cryoGun: sound({ volume: 0.2, maxVoices: 3, minGap: 0.08, steal: true, pitchSpread: 0.1, rate: 2.5 }, numbered("guns/flamethrower", 3)),
+  // Its crackle is synthesized; this is only the snap under it.
+  arcCaster: sound({ volume: 0.22, maxVoices: 4, minGap: 0.04, steal: true, pitchSpread: 0.12, rate: 2.1 }, numbered("guns/nail-gun", 2)),
+  vortex: sound({ volume: 0.9, maxVoices: 2, minGap: 0.1, steal: true, pitchSpread: 0.04, echo: 0.5, thump: 0.9, rate: 0.72 }, numbered("guns/launcher", 2)),
   dryFire: sound({ volume: 0.5, maxVoices: 1, minGap: 0.15, pitchSpread: 0 }, numbered("weapons/dry", 6)),
   reloadPistol: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-pistol", 1)),
   reloadSmg: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-smg", 2)),
   reloadShotgun: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-shotgun", 2)),
   reloadRifle: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-rifle", 2)),
+  // The slide racked as a run starts.
+  rack: sound({ volume: 0.42, maxVoices: 1, minGap: 0.5, pitchSpread: 0, rate: 0.82, echo: 0.5 }, numbered("weapons/rack", 1)),
   meleeHit: sound({ volume: 0.6, maxVoices: 3, minGap: 0.05, pitchSpread: 0.1 }, numbered("weapons/melee-hit", 6)),
   casing: sound({ volume: 0.25, maxVoices: 3, minGap: 0.05, pitchSpread: 0.15 }, numbered("weapons/casing", 5)),
   step: sound({ volume: 0.3, maxVoices: 1, minGap: 0.12, pitchSpread: 0.08 }, numbered("player/step", 5)),

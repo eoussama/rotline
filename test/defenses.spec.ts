@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFENSE_RULES, defensePrice, DEFENSES } from "../src/content/defenses";
-import { footprint, pickTarget, spikesReach, wornStage } from "../src/core/defenses";
+import { footprint, pickTarget, spikesReach, thickest, wornStage } from "../src/core/defenses";
 
 
 
@@ -21,6 +21,18 @@ describe("pickTarget", () => {
 
     expect(pickTarget({ x: 0, y: 0 }, [hidden, seen], zombie => zombie !== hidden)).toBe(seen);
     expect(pickTarget({ x: 0, y: 0 }, [hidden], () => false)).toBeNull();
+  });
+});
+
+describe("thickest", () => {
+  it("drops a shell on whoever has the most around, the nearest of equals", () => {
+    const at = (x: number): { pos: { x: number; y: number } } => ({ pos: { x, y: 0 } });
+    const [near, crowdA, crowdB, crowdC] = [at(20), at(200), at(210), at(220)] as const;
+    const from = { x: 0, y: 0 };
+
+    expect(thickest(from, [near, crowdA, crowdB, crowdC], 10)).toBe(crowdB);
+    expect(thickest(from, [near, crowdA], 10)).toBe(near);
+    expect(thickest(from, [], 10)).toBeNull();
   });
 });
 

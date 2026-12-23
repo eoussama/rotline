@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { TBlast, TChain, TChill, TGunId } from "../content/weapons";
+import type { TBlast, TChain, TChill, TCrit, TGunId, TShatter } from "../content/weapons";
 import type { TBurn } from "../core/burn";
 import type { ShotPath } from "../core/shot";
 import type { TVec } from "../core/vec";
@@ -21,7 +21,7 @@ export interface TShot {
   /** How hard it shoves a zombie of mass 1 */
   readonly knockback: number;
   readonly color: Color;
-  /** A bullet, or a tongue of flame, which leaves no streak and sets what it touches burning */
+  /** What it looks and flies like */
   readonly kind: TBulletKind;
   /** How many times it glances off walls before it stops */
   readonly bounces: number;
@@ -41,12 +41,25 @@ export interface TShot {
   readonly refund: boolean;
   /** Whether a sentry turret fired it, rather than the player */
   readonly sentry: boolean;
+  /** How likely each hit is to be critical, and how hard such a hit lands */
+  readonly crit?: TCrit;
+  /** How sharply it bends toward zombies near its path, in radians per second */
+  readonly homing?: number;
+  /** The share of its health below which a hit finishes a zombie off */
+  readonly execute?: number;
+  /** How much more a kill pays, as a share */
+  readonly midas?: number;
+  /** How many times as hard it hits at the end of its flight as at the start */
+  readonly slipstream?: number;
+  /** How a chilled zombie it kills bursts into shards */
+  readonly shatter?: TShatter;
 }
 
 /**
- * A plain shot, which a bullet carries until it's first fired.
+ * A plain shot with nothing special to it, which others are built on, and a bullet carries until it's
+ * first fired.
  */
-const BLANK: TShot = {
+export const PLAIN_SHOT: TShot = {
   damage: 0,
   speed: 0,
   life: 0,
@@ -66,9 +79,10 @@ const BLANK: TShot = {
 };
 
 /**
- * What flies from a gun's muzzle: a bullet, or a tongue of flame.
+ * What flies from a gun's muzzle: a bullet, a tongue of flame or of cold, which leave no streak and
+ * lick past what they don't hurt, or a round saw blade.
  */
-export type TBulletKind = "bullet" | "flame";
+export type TBulletKind = "bullet" | "flame" | "frost" | "blade";
 
 /**
  * A bullet in flight. The bullet system moves it and checks hits; the actor holds its state,
@@ -97,7 +111,7 @@ export class Bullet extends Actor {
   /** Seconds it flies in all, to tell how far through its flight it is */
   span = 1;
   /** What it carries from its gun, for what its hits do beyond their damage */
-  shot: TShot = BLANK;
+  shot: TShot = PLAIN_SHOT;
 
   /**
    * Creates a bullet.

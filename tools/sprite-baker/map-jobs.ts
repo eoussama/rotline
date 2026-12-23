@@ -195,6 +195,9 @@ const SUPPLY_EMBLEMS: Readonly<Record<TDefenseId, TPerkEmblem>> = {
   spikes: "spikes",
   vent: "vent",
   blades: "blades",
+  tesla: "coil",
+  boombox: "boombox",
+  mortar: "mortar",
 };
 
 /**
@@ -212,7 +215,59 @@ const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
   secondWind: "rise",
   footwork: "streaks",
   lifeline: "pulse",
+  deadeye: "crosshair",
+  frenzy: "claws",
+  magnetism: "magnet",
+  tinkerer: "wrench",
+  berserker: "axe",
+  luckyCharm: "clover",
+  overwatch: "eye",
+  razorWire: "wire",
+  pyromaniac: "match",
+  buzzsaw: "teeth",
+  highVoltage: "bolt",
+  heavyBass: "speaker",
+  bombardier: "shell",
 };
+
+/**
+ * The weapon stands, perk machines and supply crates added after the tileset was laid out, in the
+ * order they were: they join its end, so they never move another prop's tile.
+ */
+const LATER_RACKS = new Set(["burstRifle", "sweeper", "sniper", "ripper", "cryoGun", "machete", "sledge", "chainsaw"]);
+const UNSOLD = new Set(["arcCaster", "vortex", "katana", "baton"]);
+const LATER_PERKS: readonly TPerkId[] = ["deadeye", "frenzy", "magnetism", "tinkerer", "berserker", "luckyCharm", "overwatch", "razorWire", "pyromaniac", "buzzsaw", "highVoltage", "heavyBass", "bombardier"];
+const LATER_SUPPLIES: readonly TDefenseId[] = ["tesla", "boombox", "mortar"];
+
+/**
+ * Lists a perk's machine, in its color with its emblem.
+ *
+ * @param id The perk
+ * @returns The prop job
+ */
+function perkMachine(id: TPerkId): TPropJob {
+  return setPiece(`perk-${id}`, perkPiece(PERKS[id].color, PERK_EMBLEMS[id]));
+}
+
+/**
+ * Lists a defense's supply crate, in its color with its emblem.
+ *
+ * @param id The defense
+ * @returns The prop job
+ */
+function supplyCrate(id: TDefenseId): TPropJob {
+  return setPiece(`supply-${id}`, supplyPiece(DEFENSES[id].color, SUPPLY_EMBLEMS[id]));
+}
+
+/**
+ * Lists stands for weapons, each holding its own.
+ *
+ * @param sold Picks the weapons, by id
+ * @returns The prop jobs
+ */
+function racks(sold: (id: string) => boolean): TPropJob[] {
+  return Object.entries(WEAPON_ART).filter(([id]) => sold(id)).map(([id, art]) => setPiece(`rack-${id}`, rackPiece(art, 1.15)));
+}
 
 /**
  * Lists a prop in the given turns.
@@ -325,8 +380,8 @@ export const PROP_JOBS: readonly TPropJob[] = [
   // stands for each station, and the upgrade bench.
   ...BOARD_COUNTS.map(boards => setPiece(`window-across-${boards}`, windowPiece(2, 1, boards))),
   ...Object.entries(ALONG_WINDOW_LENGTHS).flatMap(([size, length]) => BOARD_COUNTS.map(boards => setPiece(`window-along-${size}-${boards}`, alongWindowPiece(length, 2, boards)))),
-  // A stand for every weapon, so a map can put a station for any of them.
-  ...Object.entries(WEAPON_ART).map(([id, art]) => setPiece(`rack-${id}`, rackPiece(art, 1.15))),
+  // A stand for every weapon sold, so a map can put a station for any of them.
+  ...racks(id => !LATER_RACKS.has(id) && !UNSOLD.has(id)),
   setPiece("bench", benchPiece()),
   // Pickups: a coin and power-up tokens spun through half a turn, and an ammo crate.
   ...SPIN.map((angle, frame) => setPiece(`coin-${frame}`, coinPiece(angle), true)),
@@ -336,11 +391,9 @@ export const PROP_JOBS: readonly TPropJob[] = [
   setPiece("barrier-slant-0", turnedPiece(`${ENVIRONMENT}/TrafficBarrier_1.gltf`, Math.PI / 4)),
   setPiece("barrier-slant-1", turnedPiece(`${ENVIRONMENT}/TrafficBarrier_1.gltf`, -Math.PI / 4)),
   setPiece("terminal", terminalPiece()),
-  // A perk machine for each perk, in its color with its emblem.
-  // Lifeline's machine was added after the tileset was laid out, so it joins the end below.
-  ...Object.values(PERKS).filter(({ id }) => id !== "lifeline").map(({ id, color }) => setPiece(`perk-${id}`, perkPiece(color, PERK_EMBLEMS[id]))),
-  // A supply crate for each defense, in its color with its emblem.
-  ...Object.values(DEFENSES).map(({ id, color }) => setPiece(`supply-${id}`, supplyPiece(color, SUPPLY_EMBLEMS[id]))),
+  // A perk machine for each perk, and a supply crate for each defense.
+  ...Object.values(PERKS).filter(({ id }) => id !== "lifeline" && !LATER_PERKS.includes(id)).map(({ id }) => perkMachine(id)),
+  ...Object.values(DEFENSES).filter(({ id }) => !LATER_SUPPLIES.includes(id)).map(({ id }) => supplyCrate(id)),
   // Street furniture and landmarks: lamp posts and traffic lights solid only at their posts.
   ...prop("street-light", `${ENVIRONMENT}/StreetLights.gltf`, "solid", [0, 1, 2, 3], POST_FOOT),
   ...prop("traffic-light", `${ENVIRONMENT}/TrafficLight_1.gltf`, "solid", [0], POST_FOOT),
@@ -394,7 +447,11 @@ export const PROP_JOBS: readonly TPropJob[] = [
   setPiece("rack-grenade", rackPiece({ model: "grenades", like: "Pistol", length: 0.6 }, 0.95)),
   setPiece("rack-mine", rackPiece({ model: "mines", like: "Pistol", length: 0.6 }, 0.95)),
   // Lifeline's machine, and the medkits and syringes zombies drop.
-  setPiece("perk-lifeline", perkPiece(PERKS.lifeline.color, PERK_EMBLEMS.lifeline)),
+  perkMachine("lifeline"),
   setPiece("medkit", medkitPiece(), true),
   setPiece("syringe", syringePiece(), true),
+  // The second wave of weapons, perks and defenses.
+  ...racks(id => LATER_RACKS.has(id)),
+  ...LATER_PERKS.map(perkMachine),
+  ...LATER_SUPPLIES.map(supplyCrate),
 ];

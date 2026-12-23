@@ -2,7 +2,7 @@ import type { TMoveSet, TPowerState } from "../src/core/powers";
 
 import { describe, expect, it } from "vitest";
 
-import { agePools, blastDamage, inAcid } from "../src/core/hazards";
+import { agePools, blastDamage, poolAt } from "../src/core/hazards";
 import { createPowers, endCharge, stepPowers } from "../src/core/powers";
 
 
@@ -87,6 +87,25 @@ describe("stepPowers", () => {
     expect(new Set(picks)).toEqual(new Set(["charge", "volley"]));
   });
 
+  it("lands a leap where it comes down, not where it takes off", () => {
+    const moves: TMoveSet = { leap: { range: 200, minRange: 60, windup: 0.5, duration: 0.5, recover: 0.5, cooldown: 3 } };
+    let state = createPowers(0);
+    const landed: number[] = [];
+
+    for (let step = 0; step < 20; step++) {
+      const next = stepPowers(state, moves, { direction: right, distance: 120 }, 0.1);
+
+      state = next.state;
+
+      if (next.lands === "leap") {
+        landed.push(step);
+      }
+    }
+
+    // A step to start warning, five of warning, then five in the air.
+    expect(landed).toEqual([10]);
+  });
+
   it("stops a charge that hits something", () => {
     const charging = run(run(createPowers(0), 100, 1).state, 100, 5).state;
 
@@ -102,16 +121,17 @@ describe("hazards", () => {
   });
 
   it("dries acid pools up over time", () => {
-    const pools = [{ position: { x: 0, y: 0 }, radius: 20, life: 1 }];
+    const pools = [{ kind: "acid" as const, position: { x: 0, y: 0 }, radius: 20, life: 1 }];
 
     expect(agePools(pools, 0.5)).toHaveLength(1);
     expect(agePools(pools, 1.5)).toHaveLength(0);
   });
 
-  it("tells who stands in acid", () => {
-    const pools = [{ position: { x: 0, y: 0 }, radius: 20, life: 1 }];
+  it("tells what pool someone stands in", () => {
+    const pools = [{ kind: "acid" as const, position: { x: 0, y: 0 }, radius: 20, life: 1 }, { kind: "fire" as const, position: { x: 60, y: 0 }, radius: 20, life: 1 }];
 
-    expect(inAcid(pools, { x: 10, y: 10 })).toBe(true);
-    expect(inAcid(pools, { x: 30, y: 0 })).toBe(false);
+    expect(poolAt(pools, { x: 10, y: 10 })?.kind).toBe("acid");
+    expect(poolAt(pools, { x: 55, y: 0 })?.kind).toBe("fire");
+    expect(poolAt(pools, { x: 30, y: 0 })).toBeNull();
   });
 });

@@ -1,10 +1,14 @@
 import type { BoundingBox, Engine } from "excalibur";
+import type { TWeatherSpec } from "../content/weather";
 import type { TVec } from "../core/vec";
+import type { Lamps } from "./lamps";
 
 import { BloomEffect, Color, ExcaliburGraphicsContextWebGL, glsl, ShaderPass, ShaderPipelinePostProcessor, Vector, Vector3, Vector4 } from "excalibur";
 
 import { decayTrauma, hurtFlash, woundedness } from "../core/feel";
 import { SETTINGS } from "../settings";
+import { LAMPS } from "./lamps";
+import { WEATHER_GLSL } from "./weather";
 
 
 
@@ -21,8 +25,15 @@ const WAVES = 3;
  * (richer color and hot, burning edges in the thick of it), slow motion's stark grade, shockwaves
  * bending the screen out from blasts, colors splitting at the edges on big hits, and black bars for
  * cinematic moments.
+ *
+ * The weather lies over the town: its air, its fog, and the rain or ash that falls through it.
+ *
+ * Lamps, such as muzzle flashes and blasts, light the town near them: what's close brightens in its
+ * own colors, in the soft steps the baked art is shaded in, the edges that face the light catching
+ * more of it, and it cuts through a dark round.
  */
 const GRADE = glsl`#pragma excalibur premultiply(off)
+precision highp float;
 in vec2 v_uv;
 uniform sampler2D u_image;
 uniform vec2 u_resolution;
@@ -46,7 +57,59 @@ uniform float u_waveWidth;
 uniform vec4 u_wave0;
 uniform vec4 u_wave1;
 uniform vec4 u_wave2;
+uniform float u_lampCount;
+// Each lamp's place on the screen, how far it reaches and how bright it is, then its color and the
+// way it's thrown, past ALL_ROUND for one that shines every way.
+uniform vec4 u_lamps[${LAMPS}];
+uniform vec4 u_glows[${LAMPS}];
 out vec4 fragColor;
+${WEATHER_GLSL}
+
+const float ALL_ROUND = 10.0;
+
+float luminance(vec2 uv) {
+  return dot(textureLod(u_image, uv, 0.0).rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// The light that falls on a point from every lamp near it.
+vec3 lamplight(vec2 at, vec2 shape) {
+  vec2 pixel = 1.5 / u_resolution;
+  vec2 slope = vec2(0.0);
+  bool sloped = false;
+  vec3 lit = vec3(0.0);
+
+  for (int index = 0; index < int(u_lampCount); index++) {
+    vec4 lamp = u_lamps[index];
+    vec4 glow = u_glows[index];
+    vec2 away = (at - lamp.xy) * shape;
+    float span = length(away);
+
+    if (span >= lamp.z) {
+      continue;
+    }
+
+    // Which way the picture brightens: the lit side of a body rises out of its dark outline. It's only
+    // read where a lamp reaches, once.
+    if (!sloped) {
+      slope = vec2(luminance(at + vec2(pixel.x, 0.0)) - luminance(at - vec2(pixel.x, 0.0)), luminance(at + vec2(0.0, pixel.y)) - luminance(at - vec2(0.0, pixel.y)));
+      sloped = true;
+    }
+
+    vec2 way = span > 0.0001 ? away / span : vec2(0.0);
+    float fall = 1.0 - span / lamp.z;
+
+    fall *= fall;
+    // Stepped a little, as the baked art's shading is.
+    fall = mix(fall, floor(fall * 6.0 + 0.5) / 6.0, 0.5);
+
+    float thrown = glow.a > ALL_ROUND ? 1.0 : 0.3 + 0.9 * smoothstep(-0.3, 0.95, dot(way, vec2(cos(glow.a), sin(glow.a))));
+    float facing = 0.8 + clamp(dot(slope, way) * 2.6, -0.6, 1.5);
+
+    lit += glow.rgb * (fall * thrown * facing * lamp.w);
+  }
+
+  return lit;
+}
 
 // Bends the screen around a shockwave's ring: pushed out ahead of it, pulled in behind.
 vec2 ripple(vec2 uv, vec4 wave, vec2 shape) {
@@ -89,8 +152,25 @@ void main() {
   // A round's modifier tints the town its color.
   tone = mix(tone, tone * u_mood * 1.25, u_moodAmount);
 
-  // With the lights out the town falls dark past the player's light.
-  tone *= 1.0 - u_dark * smoothstep(u_lightSize.x, u_lightSize.y, length((v_uv - u_light) * shape));
+  // The weather hangs over that, clearest around the player.
+  vec2 world = townAt(uv);
+  float away = length((v_uv - u_light) * shape);
+
+  tone = weatherAir(tone, world, away);
+
+  // In the dark the town dims past the player's light, but for what lamps light up, and lightning.
+  vec3 daylit = tone;
+  float dim = 1.0 - u_dark * (1.0 - 0.75 * u_weather.w) * smoothstep(u_lightSize.x, u_lightSize.y, away);
+
+  tone *= dim;
+  tone += (tone * 0.95 + vec3(0.05, 0.07, 0.12)) * u_weather.w;
+  tone = weatherFall(tone, world, 0.35 + 0.65 * dim + u_weather.w);
+
+  if (u_lampCount > 0.0) {
+    vec3 lamps = lamplight(uv, shape);
+
+    tone += (daylit * 1.5 + 0.03) * lamps;
+  }
 
   // Slow motion closes the frame in.
   tone *= 1.0 - (0.42 + 0.3 * u_slow) * smoothstep(0.42 - 0.12 * u_slow, 1.05, distance);
@@ -141,10 +221,34 @@ export interface TPostState {
   readonly view: BoundingBox;
   /** The color a round's modifier tints the town, as CSS, and how strongly, or `null` for none */
   readonly mood: { readonly color: string; readonly amount: number } | null;
+  /** The weather over the town, and how bright lightning is, from 0 to 1 */
+  readonly weather: TWeatherSpec;
+  readonly bolt: number;
   /** How dark the town falls outside the player's light, from 0 to 1 */
   readonly dark: number;
   /** Where the player's light shines from, in the world */
   readonly light: TVec;
+  /** The lamps that light up the town around them */
+  readonly lamps: Lamps;
+  /** How brightly those lamps burn, from 0 to 1: less for players who'd rather the screen held still */
+  readonly glare: number;
+}
+
+/**
+ * Stands for a lamp that shines every way, where the shader looks for the way it's thrown.
+ */
+const EVERY_WAY = 100;
+
+/**
+ * Reads a color as the shader takes it.
+ *
+ * @param hex The color
+ * @returns Its red, green and blue, each from 0 to 1
+ */
+function shaderColor(hex: string): Vector3 {
+  const { r, g, b } = Color.fromHex(hex);
+
+  return new Vector3(r / 255, g / 255, b / 255);
 }
 
 /**
@@ -180,6 +284,12 @@ export class PostFx {
   #mood = 0;
   #dark = 0;
   #moodColor = new Vector3(1, 1, 1);
+  /** The weather last shown, and its color, so it's only read once */
+  #weather: TWeatherSpec | null = null;
+  #air = new Vector3(1, 1, 1);
+  /** The lamps as the shader takes them, four numbers each: where, reach and brightness; then color and way */
+  readonly #lamps = new Float32Array(LAMPS * 4);
+  readonly #glows = new Float32Array(LAMPS * 4);
 
   /**
    * Builds the passes and puts the grade over the screen.
@@ -201,26 +311,33 @@ export class PostFx {
       name: "grade",
       fragmentSource: GRADE,
       uniforms: {
-        u_hurt: 0,
-        u_heal: 0,
-        u_flash: 0,
-        u_wounded: 0,
-        u_clock: 0,
-        u_heart: heartbeat.rate,
-        u_second: heartbeat.beats[1],
-        u_heat: 0,
-        u_slow: 0,
-        u_mood: new Vector3(1, 1, 1),
-        u_moodAmount: 0,
-        u_dark: 0,
-        u_light: new Vector(0.5, 0.5),
-        u_lightSize: new Vector(SETTINGS.post.light.lit, SETTINGS.post.light.dark),
-        u_aberration: 0,
-        u_bars: 0,
-        u_waveWidth: wave.width,
-        u_wave0: Vector4.Zero,
-        u_wave1: Vector4.Zero,
-        u_wave2: Vector4.Zero,
+        "u_hurt": 0,
+        "u_heal": 0,
+        "u_flash": 0,
+        "u_wounded": 0,
+        "u_clock": 0,
+        "u_heart": heartbeat.rate,
+        "u_second": heartbeat.beats[1],
+        "u_heat": 0,
+        "u_slow": 0,
+        "u_mood": new Vector3(1, 1, 1),
+        "u_moodAmount": 0,
+        "u_dark": 0,
+        "u_light": new Vector(0.5, 0.5),
+        "u_lightSize": new Vector(SETTINGS.post.light.lit, SETTINGS.post.light.dark),
+        "u_frame": Vector4.Zero,
+        "u_weather": Vector4.Zero,
+        "u_air": new Vector3(1, 1, 1),
+        "u_airAmount": 0,
+        "u_aberration": 0,
+        "u_bars": 0,
+        "u_waveWidth": wave.width,
+        "u_wave0": Vector4.Zero,
+        "u_wave1": Vector4.Zero,
+        "u_wave2": Vector4.Zero,
+        "u_lampCount": 0,
+        "u_lamps[0]": this.#lamps,
+        "u_glows[0]": this.#glows,
       },
     });
 
@@ -339,9 +456,14 @@ export class PostFx {
     this.#dark += (state.dark - this.#dark) * ease;
 
     if (state.mood) {
-      const { r, g, b } = Color.fromHex(state.mood.color);
+      this.#moodColor = shaderColor(state.mood.color);
+    }
 
-      this.#moodColor = new Vector3(r / 255, g / 255, b / 255);
+    const { weather, view } = state;
+
+    if (weather !== this.#weather) {
+      this.#weather = weather;
+      this.#air = shaderColor(weather.air);
     }
 
     // Colors split more for the slow motion's stark look too.
@@ -360,11 +482,44 @@ export class PostFx {
     uniforms.u_moodAmount = this.#mood;
     uniforms.u_dark = this.#dark;
     uniforms.u_light = this.#light(state.light, state.view);
+    uniforms.u_frame = new Vector4(view.left, view.top, view.width, view.height);
+    uniforms.u_weather = new Vector4(weather.rain, weather.fog, weather.ash, state.bolt);
+    uniforms.u_air = this.#air;
+    uniforms.u_airAmount = weather.tint;
     uniforms.u_aberration = split * aberration.most;
     uniforms.u_bars = slid * bars.size;
     uniforms.u_wave0 = this.#ripple(0, state.view);
     uniforms.u_wave1 = this.#ripple(1, state.view);
     uniforms.u_wave2 = this.#ripple(2, state.view);
+    uniforms.u_lampCount = this.#shine(state.lamps, state.glare, state.view);
+  }
+
+  /**
+   * Places the lamps burning on the screen, for the shader.
+   *
+   * @param lamps The lamps
+   * @param glare How brightly they burn, from 0 to 1
+   * @param view What the camera sees, in world units
+   * @returns How many there are
+   */
+  #shine(lamps: Lamps, glare: number, view: BoundingBox): number {
+    const side = Math.min(view.width, view.height);
+
+    if (side <= 0) {
+      return 0;
+    }
+
+    const brightest = lamps.brightest(view);
+
+    brightest.forEach(({ lamp, glow }, index) => {
+      const at = this.#light(lamp.at, view);
+
+      this.#lamps.set([at.x, at.y, lamp.reach / side, glow * glare], index * 4);
+      // The screen's up is the world's down, for the way it's thrown too.
+      this.#glows.set([lamp.color.r / 255, lamp.color.g / 255, lamp.color.b / 255, lamp.way === null ? EVERY_WAY : -lamp.way], index * 4);
+    });
+
+    return brightest.length;
   }
 
   /**

@@ -14,9 +14,9 @@ import { Sign } from "../actors/sign";
 import { placeLit, prepareGlows } from "../art/lit-piece";
 import { artScale, propPiece } from "../art/map-art";
 import { PERKS } from "../content/perks";
-import { points } from "../core/format";
+import { points, roman } from "../core/format";
 import { reachPoint } from "../core/grid";
-import { perkName, perkOffer, perkRanks } from "../core/perks";
+import { perkName, perkOffer, perkRank, perkRanks } from "../core/perks";
 import { nearestTo } from "../core/vec";
 
 
@@ -154,15 +154,16 @@ export class PerkMachines {
   }
 
   /**
-   * Shows each machine's perk and price: its second rank's once the first is owned, and grayed out
-   * once every rank is.
+   * Shows each machine's perk and price: its next rank's once one is owned, and grayed out once every
+   * rank is.
    */
   #show(): void {
     for (const { perk, sign } of this.#machines) {
-      const { price, rankTwo, color } = PERKS[perk];
+      const { color } = PERKS[perk];
       const rank = this.rank(perk);
       const maxed = rank >= perkRanks(perk);
-      const detail = maxed ? "Owned" : rank >= 1 && rankTwo ? `Rank II · ${points(rankTwo.price)} points` : `${points(price)} points`;
+      const price = `${points(perkRank(perk, rank + 1).price)} points`;
+      const detail = maxed ? "Owned" : rank >= 1 ? `Rank ${roman(rank + 1)} · ${price}` : price;
 
       sign.show({ title: perkName(perk, rank), detail, color, dim: maxed });
     }

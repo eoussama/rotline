@@ -4,11 +4,12 @@
  * @param width Its width, in pixels
  * @param height Its height, in pixels
  * @param paint Draws on it
+ * @param read Whether its pixels are read back, which is far faster on a canvas made for it
  * @returns The canvas
  */
-export function paintCanvas(width: number, height: number, paint: (context: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+export function paintCanvas(width: number, height: number, paint: (context: CanvasRenderingContext2D) => void, read = false): HTMLCanvasElement {
   const created = document.createElement("canvas");
-  const context = created.getContext("2d");
+  const context = created.getContext("2d", { willReadFrequently: read });
 
   created.width = width;
   created.height = height;

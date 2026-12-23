@@ -91,3 +91,17 @@ export function pickWeighted(weights: readonly number[], random: TRandom): TNull
   // Rounding can leave a sliver of the roll past the end, which belongs to the last weight.
   return last;
 }
+
+/**
+ * Picks one of many at random, each as likely as its weight next to the others'.
+ *
+ * @param items What to pick from
+ * @param weightOf Finds how likely each is
+ * @param random The random generator
+ * @returns The one picked, or `null` with none to pick
+ */
+export function pickBy<T>(items: readonly T[], weightOf: (item: T) => number, random: TRandom): TNullable<T> {
+  const picked = pickWeighted(items.map(weightOf), random);
+
+  return picked === null ? null : items[picked] ?? null;
+}

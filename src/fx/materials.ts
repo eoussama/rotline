@@ -77,6 +77,43 @@ void main() {
 `;
 
 /**
+ * Ground on fire: tongues of flame licking up off a ragged patch, over charred, glowing ground.
+ */
+const FIRE = `${HEADER}
+float puff(vec2 at) {
+  vec2 cell = floor(at);
+  vec2 inside = fract(at);
+  vec2 ease = inside * inside * (3.0 - 2.0 * inside);
+  float a = hash(dot(cell, vec2(12.9898, 78.233)));
+  float b = hash(dot(cell + vec2(1.0, 0.0), vec2(12.9898, 78.233)));
+  float c = hash(dot(cell + vec2(0.0, 1.0), vec2(12.9898, 78.233)));
+  float d = hash(dot(cell + vec2(1.0, 1.0), vec2(12.9898, 78.233)));
+
+  return mix(mix(a, b, ease.x), mix(c, d, ease.x), ease.y);
+}
+
+void main() {
+  vec2 point = v_uv * 2.0 - 1.0;
+  float distance = length(point);
+  float time = u_time_ms / 1000.0;
+  // The flames climb, which is up the screen.
+  vec2 drift = vec2(point.x * 4.0, point.y * 3.0 + time * 2.6);
+  float flicker = puff(drift) * 0.6 + puff(drift * 2.1 + 7.0) * 0.4;
+  float heat = (1.0 - distance) * 1.25 + (flicker - 0.5) * 1.1;
+
+  if (heat <= 0.0 || distance > 1.0) {
+    discard;
+  }
+
+  vec3 color = mix(vec3(0.35, 0.05, 0.0), vec3(1.0, 0.42, 0.05), smoothstep(0.05, 0.45, heat));
+  color = mix(color, vec3(1.0, 0.9, 0.5), smoothstep(0.55, 1.05, heat));
+  float alpha = smoothstep(0.0, 0.3, heat) * 0.9 * u_opacity;
+
+  fragColor = vec4(color * alpha, alpha);
+}
+`;
+
+/**
  * A pool of acid: a wobbling edge, a bright rim, and bubbles that swell and pop.
  */
 const ACID = `${HEADER}
@@ -266,7 +303,7 @@ void main() {
 }
 `;
 
-const SHADERS = { hazard: HAZARD, acid: ACID, electric: ELECTRIC, glow: GLOW, shockwave: SHOCKWAVE, outline: OUTLINE, hitFlash: HIT_FLASH, chroma: CHROMA } as const;
+const SHADERS = { hazard: HAZARD, acid: ACID, fire: FIRE, electric: ELECTRIC, glow: GLOW, shockwave: SHOCKWAVE, outline: OUTLINE, hitFlash: HIT_FLASH, chroma: CHROMA } as const;
 
 /**
  * The shaders the effects draw with.

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseMap } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
-import { aimFrom, bounceDirection, chainTargets, kickRecoil, settleRecoil, shellFlight, shellHeight, ShotPath, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
+import { aimFrom, bendToward, bounceDirection, chainTargets, kickRecoil, settleRecoil, shellFlight, shellHeight, ShotPath, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
 import { distance } from "../src/core/vec";
 
 
@@ -283,6 +283,16 @@ describe("lobbed shells", () => {
     expect(shellHeight(0, 30)).toBe(0);
     expect(shellHeight(0.5, 30)).toBe(30);
     expect(shellHeight(1, 30)).toBe(0);
+  });
+});
+
+describe("bendToward", () => {
+  it("turns a shot toward what it seeks, only so sharply, either way", () => {
+    const right = { x: 1, y: 0 };
+
+    expect(bendToward(right, { x: 0, y: 1 }, 0.2).y).toBeCloseTo(Math.sin(0.2));
+    expect(bendToward(right, { x: 0, y: -1 }, 0.2).y).toBeCloseTo(-Math.sin(0.2));
+    expect(bendToward(right, { x: Math.cos(0.1), y: Math.sin(0.1) }, 0.2)).toEqual({ x: Math.cos(0.1), y: Math.sin(0.1) });
   });
 });
 

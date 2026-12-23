@@ -3,13 +3,17 @@ import type { TDefenseId } from "./content/defenses";
 import type { TModifierId } from "./content/modifiers";
 import type { TModId } from "./content/mods";
 import type { TPerkId } from "./content/perks";
-import type { TGunId } from "./content/weapons";
+import type { TGunId, TMeleeId } from "./content/weapons";
+import type { TWeatherId } from "./content/weather";
+import type { TZombieKind } from "./content/zombies";
 
 import { DEFENSES } from "./content/defenses";
 import { MODIFIERS } from "./content/modifiers";
 import { MODS } from "./content/mods";
 import { PERKS } from "./content/perks";
-import { GUNS } from "./content/weapons";
+import { GUNS, MELEE } from "./content/weapons";
+import { WEATHERS } from "./content/weather";
+import { ZOMBIES } from "./content/zombies";
 import { SETTINGS } from "./settings";
 
 
@@ -36,6 +40,12 @@ export interface TDebugSwitches {
   readonly seed: TNullable<string>;
   /** A gun every run starts with in hand, such as `?gun=railGun`, or `null` for the pistol alone */
   readonly gun: TNullable<TGunId>;
+  /** A melee weapon every run starts with, such as `?melee=chainsaw`, or `null` for the survivor's own */
+  readonly melee: TNullable<TMeleeId>;
+  /** Whether every run starts with the survivor's ability charged */
+  readonly ability: boolean;
+  /** The only kinds of zombie rounds bring, such as `?kinds=leaper,ember`, or none for the usual */
+  readonly kinds: readonly TZombieKind[];
   /** Mods on the gun every run starts with in hand, such as `?mods=explosive,chain` */
   readonly mods: readonly TModId[];
   /** Perks every run starts with, such as `?perks=kickback,secondWind` */
@@ -46,6 +56,8 @@ export interface TDebugSwitches {
   readonly hold: TNullable<TDefenseId>;
   /** A round modifier every regular round comes with, such as `?modifier=bloodMoon`, or `null` for the usual dice */
   readonly modifier: TNullable<TModifierId>;
+  /** The weather over the town, whatever its seed says */
+  readonly weather: TNullable<TWeatherId>;
   /** Whether any switch that changes how a run plays is on, so the run counts toward no record or milestone */
   readonly testing: boolean;
 }
@@ -82,11 +94,15 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     rich: params.has("rich"),
     round: Math.max(1, Number.parseInt(params.get("round") ?? "", 10) || 1),
     seed: params.get("seed")?.trim() || null,
-    gun: Object.keys(GUNS).find(id => id === params.get("gun")) as TGunId | undefined ?? null,
+    gun: listed(params.get("gun"), Object.keys(GUNS) as TGunId[])[0] ?? null,
+    melee: listed(params.get("melee"), Object.keys(MELEE) as TMeleeId[])[0] ?? null,
+    ability: params.has("ability"),
+    kinds: listed(params.get("kinds"), Object.keys(ZOMBIES) as TZombieKind[]),
     mods: listed(params.get("mods"), Object.keys(MODS) as TModId[]),
     perks: listed(params.get("perks"), Object.keys(PERKS) as TPerkId[]),
     defenses: listed(params.get("defenses"), Object.keys(DEFENSES) as TDefenseId[]),
     hold: listed(params.get("hold"), Object.keys(DEFENSES) as TDefenseId[])[0] ?? null,
+    weather: listed(params.get("weather"), Object.keys(WEATHERS) as TWeatherId[])[0] ?? null,
     modifier: listed(params.get("modifier"), Object.keys(MODIFIERS) as TModifierId[])[0] ?? null,
   };
 }

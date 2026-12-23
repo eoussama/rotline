@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
+import type { TTrapKind } from "../content/traps";
 import type { TTile } from "./grid";
 import type { TBlocker, TDoor, TLevel, TWindow } from "./level";
 import type { TPropCatalog, TPropSpec, TTileRect } from "./props";
@@ -49,7 +50,7 @@ export interface TFragment {
   readonly windows: readonly { readonly boards: number; readonly tiles: readonly TTile[] }[];
   readonly perks: readonly { readonly tile: TTile; readonly perk: TPerkId }[];
   readonly boxes: readonly TTile[];
-  readonly traps: readonly { readonly cost: number; readonly tiles: readonly TTile[] }[];
+  readonly traps: readonly { readonly cost: number; readonly tiles: readonly TTile[]; readonly kind: TTrapKind }[];
   /** Where the traps' terminals stand, each paired with the closest trap */
   readonly terminals: readonly TTile[];
   readonly barrels: readonly TTile[];
@@ -288,7 +289,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
   growing.pending = growing.pending.filter(waiting => !ready.includes(waiting));
   const doors: TDoor[] = fragment.doors.map(door => ({ id: nextId(), name: door.name, cost: door.cost, tiles: door.tiles, opens: door.opens ?? [] }));
   const windows: TWindow[] = fragment.windows.map(window => ({ id: nextId(), boards: window.boards, tiles: window.tiles }));
-  const traps = withTerminals(fragment.traps.map(trap => ({ id: nextId(), cost: trap.cost, tiles: trap.tiles })), fragment.terminals);
+  const traps = withTerminals(fragment.traps.map(trap => ({ id: nextId(), cost: trap.cost, tiles: trap.tiles, kind: trap.kind })), fragment.terminals);
   const barrels = fragment.barrels.map((_, index) => level.barrels.length + index);
 
   level.stations.push(...stations);

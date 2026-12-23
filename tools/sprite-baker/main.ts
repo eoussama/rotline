@@ -1,8 +1,9 @@
 import type { TNullable } from "@eoussama/core";
 import type { Material, Object3D } from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
+import type { TDefenseFrame } from "../../src/art/defenses";
 import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
-import type { TBakeJob, TClipSpec, TIconJob, TPortraitJob } from "./jobs";
+import type { TBakeJob, TClipSpec, TDefenseJob, TIconJob, TPortraitJob } from "./jobs";
 import type { THeldArt } from "./kit";
 import type { TPieceBuilder } from "./set-pieces";
 
@@ -16,6 +17,7 @@ import {
   HemisphereLight,
   LoopOnce,
   LoopRepeat,
+  Matrix4,
   Mesh,
   OrthographicCamera,
   PCFShadowMap,
@@ -36,9 +38,10 @@ import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
-import { BAKE_JOBS, CAMERA_ELEVATION, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
-import { HELD, WEAPONS } from "./kit";
+import { BAKE_JOBS, CAMERA_ELEVATION, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
+import { HELD, MADE, WEAPONS } from "./kit";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
+import { dress, WORN } from "./outfits";
 import { outline } from "./outline";
 import { SPRITE_BAKER_ROUTE } from "./route";
 import { heldModel } from "./set-pieces";
@@ -192,7 +195,7 @@ function selectMeshes(root: Object3D, job: Pick<TBakeJob, "meshes" | "occluders"
   }
 
   const occluders = job.occluders ?? [];
-  const kept = [...job.meshes, ...occluders];
+  const kept = [...job.meshes, ...occluders, WORN];
 
   root.traverse((object) => {
     if (!(object instanceof Mesh)) {
@@ -288,6 +291,10 @@ async function bake(job: TBakeJob): Promise<void> {
 
   renderer.setSize(frameSize, frameSize);
   normalize(gltf, job.height, job.measure);
+
+  if (job.outfit) {
+    await dress(gltf.scene, job.outfit, loadModel);
+  }
 
   if (job.holds) {
     await hold(gltf.scene, job.holds);
@@ -418,31 +425,45 @@ async function bake(job: TBakeJob): Promise<void> {
 }
 
 /**
- * Puts a weapon from outside the kit in the survivor's hand, where the kit weapon it's held like
+ * Where the kit's weapons sit on the finger bone they hang from, for characters it gives none.
+ */
+const KIT_GRIP = { bone: "Middle1.L", position: new Vector3(0.0116, 0.1046, -0.0458), quaternion: new Quaternion(0.43, 0.56, 0.44, 0.56).normalize() };
+
+/**
+ * How a held model is turned to lie as the kit's own do. The gun pack's guns stand with their top
+ * along y and the kit's lie with it along z; a blade's length runs along z with its edge along x.
+ */
+const GRIPS: Readonly<Record<NonNullable<THeldArt["grip"]>, Quaternion>> = {
+  gun: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2),
+  blade: new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(new Vector3(0, 0, 1), new Vector3(1, 0, 0), new Vector3(0, 1, 0))),
+};
+
+/**
+ * Puts a weapon from outside the kit in a character's hand, where the kit weapon it's held like
  * sits: on the same finger bone, at the same grip, turned so its top lies the way the kit's
  * weapons' does, and scaled to the length it's held at.
  *
- * @param root The survivor's model
+ * @param root The character's model
  * @param art The weapon
  * @returns When it's in hand
  */
 async function hold(root: Object3D, art: THeldArt): Promise<void> {
   const kit = root.getObjectByName(art.like);
+  const hand = kit?.parent ?? root.getObjectByName(PropertyBinding.sanitizeNodeName(KIT_GRIP.bone));
 
-  invariant(kit?.parent, `The survivor holds no kit weapon named ${art.like}`);
+  invariant(hand, `The character has no hand to hold ${art.like} in`);
 
   const model = await heldModel(art, loadModel);
   const held = new Group();
 
-  // The gun pack's guns stand with their top along y; the kit's lie with it along z.
-  model.rotation.x = Math.PI / 2;
   model.scale.setScalar(art.length / new Box3().setFromObject(model).getSize(new Vector3()).x);
+  model.quaternion.copy(GRIPS[art.grip ?? "gun"]);
   held.name = HELD;
-  held.position.copy(kit.position);
-  held.quaternion.copy(kit.quaternion);
-  held.scale.copy(kit.scale);
+  held.position.copy(kit?.position ?? KIT_GRIP.position);
+  held.quaternion.copy(kit?.quaternion ?? KIT_GRIP.quaternion);
+  held.scale.copy(kit?.scale ?? new Vector3(1, 1, 1));
   held.add(model);
-  kit.parent.add(held);
+  hand.add(held);
 }
 
 /**
@@ -469,8 +490,11 @@ async function bakeIcon(job: TIconJob): Promise<void> {
   const half = (longest.extent / 2) * 1.12;
   const camera = new OrthographicCamera(-half, half, half, -half, 0.01, 100);
 
+  // Models from outside the kit point along +x: keep that way pointing right, whichever side is thinnest.
+  const right = thinnest.axis.clone().negate().cross(middle.axis);
+
   camera.position.copy(center).addScaledVector(thinnest.axis, 10);
-  camera.up.copy(middle.axis);
+  camera.up.copy(middle.axis).multiplyScalar(typeof job.art !== "string" && right.dot(longest.axis) < 0 ? -1 : 1);
   camera.lookAt(center);
   camera.updateMatrixWorld();
   scene.add(model);
@@ -512,6 +536,11 @@ async function bakePortrait(job: TPortraitJob): Promise<void> {
   const pivot = new Group();
 
   normalize(gltf, job.height);
+
+  if (job.outfit) {
+    await dress(gltf.scene, job.outfit, loadModel);
+  }
+
   selectMeshes(gltf.scene, job);
   pivot.add(gltf.scene);
   pivot.rotation.y = Math.atan2(Math.cos(job.angle), Math.sin(job.angle));
@@ -622,6 +651,132 @@ async function bakeGore(): Promise<void> {
   await save("gore", atlas, [
     { path: "gore.png", content: atlas.toDataURL("image/png") },
     { path: "gore.json", content: `${JSON.stringify({ detail: GORE_PIXELS_PER_UNIT / PIXELS_PER_UNIT, pieces }, null, 2)}\n` },
+  ]);
+}
+
+/**
+ * Finds how to turn a model about its vertical axis so what points along x shows on the screen at
+ * an angle: the slanted view squeezes the ground, so it's turned farther than it shows.
+ *
+ * @param degrees The angle on the screen, clockwise
+ * @returns The turn, in radians
+ */
+function turnShowing(degrees: number): number {
+  const angle = (degrees * Math.PI) / 180;
+
+  return -Math.atan2(Math.sin(angle) / Math.sin((CAMERA_ELEVATION * Math.PI) / 180), Math.cos(angle));
+}
+
+/**
+ * Draws a defense's look turned one way: what shows, where it sits from the middle of the ground
+ * it stands on, and where its shots leave from.
+ *
+ * @param job The look
+ * @param model Its model
+ * @param turn How it's turned on the screen, in degrees
+ * @returns The crop and its frame, not yet placed in the sheet
+ */
+function drawDefense(job: TDefenseJob, model: Object3D, turn: number): { crop: ImageData; frame: Omit<TDefenseFrame, "x" | "y"> } {
+  const mounted = isDefined(job.mount);
+  const scene = createScene(!mounted);
+  const holder = new Group();
+  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
+
+  model.traverse((object) => {
+    object.castShadow = true;
+  });
+  holder.add(model);
+  holder.position.y = job.mount ?? 0;
+  holder.rotation.y = turnShowing(turn);
+  scene.add(holder);
+  holder.updateMatrixWorld(true);
+
+  const { center, radius } = new Box3().setFromObject(holder).getBoundingSphere(new Sphere());
+  // Room for its shadow too.
+  const half = radius * (mounted ? 1.1 : 1.6) + 0.1;
+  const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
+  const size = Math.ceil(half * 2 * GORE_PIXELS_PER_UNIT);
+
+  camera.position.set(center.x, center.y + Math.sin(elevation) * 20, center.z + Math.cos(elevation) * 20);
+  camera.lookAt(center);
+  camera.updateMatrixWorld();
+  renderer.setSize(size, size);
+  renderer.render(scene, camera);
+
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+
+  invariant(context, "Could not create the defense canvas");
+  canvas.width = size;
+  canvas.height = size;
+  context.drawImage(renderer.domElement, 0, 0);
+
+  const pixels = context.getImageData(0, 0, size, size);
+
+  outline(pixels.data, size, size, OUTLINE.thickness * 1.5, OUTLINE.color);
+  context.putImageData(pixels, 0, 0);
+
+  const box = visibleBox(pixels.data, size, size);
+
+  invariant(box && !touchesEdge(box, size, size), `${job.look}: it doesn't fit its frame`);
+
+  const onScreen = (point: Vector3): TFramePoint => {
+    const { x, y } = point.project(camera);
+
+    return { x: ((x + 1) / 2) * size, y: ((1 - y) / 2) * size };
+  };
+  const middle = onScreen(new Vector3(0, 0, 0));
+  const tip = job.tip ? onScreen(new Vector3(...job.tip).applyMatrix4(holder.matrixWorld)) : null;
+
+  return {
+    crop: context.getImageData(box.x, box.y, box.width, box.height),
+    frame: {
+      width: box.width,
+      height: box.height,
+      left: Math.round(box.x - middle.x),
+      top: Math.round(box.y - middle.y),
+      ...(tip && { tip: { x: Math.round(tip.x - middle.x), y: Math.round(tip.y - middle.y) } }),
+    },
+  };
+}
+
+/**
+ * Bakes every look the defenses have into one sheet: `defenses.webp`, with `defenses.json` listing
+ * where each look's frames sit in it.
+ *
+ * @returns When the sheet is saved
+ */
+async function bakeDefenses(): Promise<void> {
+  const drawn: { look: string; crop: ImageData; frame: Omit<TDefenseFrame, "x" | "y"> }[] = [];
+
+  for (const job of DEFENSE_JOBS) {
+    const model = await loadModel(`${MADE}/${job.model}.glb`);
+
+    drawn.push(...job.turns.map(turn => ({ look: job.look, ...drawDefense(job, model, turn) })));
+  }
+
+  const packed = packFrames(drawn.map(({ crop }) => crop), MAX_SHEET_SIZE / 2, FRAME_PADDING);
+  const atlas = document.createElement("canvas");
+
+  atlas.width = packed.width;
+  atlas.height = packed.height;
+
+  const context = atlas.getContext("2d");
+
+  invariant(context, "Could not create the defense sheet");
+
+  const looks: Record<string, TDefenseFrame[]> = {};
+
+  for (const [index, { look, crop, frame }] of drawn.entries()) {
+    const { x, y } = packed.positions[index] ?? { x: 0, y: 0 };
+
+    context.putImageData(crop, x, y);
+    (looks[look] ??= []).push({ x, y, ...frame });
+  }
+
+  await save("defenses", atlas, [
+    { path: "defenses.webp", content: atlas.toDataURL("image/webp", IMAGE_QUALITY) },
+    { path: "defenses.json", content: `${JSON.stringify({ detail: GORE_PIXELS_PER_UNIT / PIXELS_PER_UNIT, looks }, null, 2)}\n` },
   ]);
 }
 
@@ -1185,6 +1340,10 @@ document.getElementById("portrait")?.addEventListener("click", run(async () => {
 }));
 document.getElementById("gore")?.addEventListener("click", run(async () => {
   await bakeGore();
+  write("Done.");
+}));
+document.getElementById("defenses")?.addEventListener("click", run(async () => {
+  await bakeDefenses();
   write("Done.");
 }));
 document.getElementById("map-art")?.addEventListener("click", run(async () => {

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#f3efe2" stroke="#1a1512" stroke-width="1.2" stroke-linejoin="round">
+  <!-- Ability: a bolt over a burst, for the survivor's own power. -->
+  <path d="M12 1.6l1.9 3.4 3.7-1.2-.6 3.9 3.8 1-2.7 2.8 2.7 2.8-3.8 1 .6 3.9-3.7-1.2L12 22.4 10.1 18l-3.7 1.2.6-3.9-3.8-1 2.7-2.8-2.7-2.8 3.8-1-.6-3.9L10.1 5z" fill="#1a1512" stroke="none" opacity=".45"/>
+  <path d="M13.8 3.6L6.6 13h4.3l-1.2 7.4L17.4 10.6h-4.7z"/>
+</svg>

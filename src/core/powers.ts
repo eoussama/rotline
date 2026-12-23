@@ -9,14 +9,15 @@ import { ZERO } from "./vec";
 
 
 /**
- * A zombie's special attacks: a charge in a straight line, a slam around itself, a glob spat or a
- * volley thrown at the player, a scream that rouses the zombies around, and a call that brings
- * more.
+ * A zombie's special attacks: a charge in a straight line, a leap at where the player stands, a
+ * slam around itself, a glob spat or a volley thrown at the player, a scream that rouses the
+ * zombies around, and a call that brings more.
  */
-export type TPowerMove = "charge" | "slam" | "spit" | "volley" | "scream" | "summon";
+export type TPowerMove = "charge" | "leap" | "slam" | "spit" | "volley" | "scream" | "summon";
 
 /**
- * The moves that land the moment their warning ends; a charge starts dashing instead.
+ * The moves that land the moment their warning ends; a charge starts dashing instead, and a leap
+ * lands once it's through the air.
  */
 const LANDING: ReadonlySet<TPowerMove> = new Set(["slam", "spit", "volley", "scream", "summon"]);
 
@@ -143,7 +144,7 @@ export function stepPowers(state: TPowerState, moves: TMoveSet, target: TNullabl
       return { state: { ...state, phase: "active", timer: rules?.duration ?? 0 }, lands: LANDING.has(state.move) ? state.move : null };
 
     case "active":
-      return running ? { state: { ...state, timer }, lands: null } : { state: { ...state, phase: "recover", timer: rules?.recover ?? 0 }, lands: null };
+      return running ? { state: { ...state, timer }, lands: null } : { state: { ...state, phase: "recover", timer: rules?.recover ?? 0 }, lands: state.move === "leap" ? "leap" : null };
 
     case "recover":
       return running

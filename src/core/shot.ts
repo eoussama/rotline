@@ -5,7 +5,7 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { hitsWall } from "./collision";
-import { distance, dot, length, normalize, sub } from "./vec";
+import { closest, distance, dot, length, normalize, rotate, sub } from "./vec";
 
 
 
@@ -381,10 +381,34 @@ export function shellHeight(progress: number, peak: number): number {
  * @returns The picked candidates
  */
 export function chainTargets<T extends { readonly bodyCenter: TVec }>(from: TVec, candidates: readonly T[], count: number, reach: number): T[] {
-  return candidates
-    .map(candidate => ({ candidate, gap: distance(candidate.bodyCenter, from) }))
-    .filter(({ gap }) => gap <= reach)
-    .sort((a, b) => a.gap - b.gap)
-    .slice(0, count)
-    .map(({ candidate }) => candidate);
+  const left = new Set(candidates);
+  const chain: T[] = [];
+
+  for (let at = from; chain.length < count;) {
+    const next = closest(left, candidate => distance(candidate.bodyCenter, at), reach)?.item;
+
+    if (!next) {
+      break;
+    }
+
+    chain.push(next);
+    left.delete(next);
+    at = next.bodyCenter;
+  }
+
+  return chain;
+}
+
+/**
+ * Bends a shot's flight toward what it seeks, only so sharply.
+ *
+ * @param direction The way it flies, a unit vector
+ * @param toward The way to what it seeks, a unit vector
+ * @param most The most it can turn, in radians
+ * @returns The way it flies on
+ */
+export function bendToward(direction: TVec, toward: TVec, most: number): TVec {
+  const turn = Math.atan2(direction.x * toward.y - direction.y * toward.x, dot(direction, toward));
+
+  return Math.abs(turn) <= most ? toward : rotate(direction, Math.sign(turn) * most);
 }

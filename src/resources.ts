@@ -1,14 +1,17 @@
 import type { Loadable } from "excalibur";
+import type { TDefenseSheet } from "./art/defenses";
 import type { TGoreSheet } from "./art/gore";
 import type { TSheetData } from "./art/sheet";
 
 import type { TSurvivorId } from "./content/survivors";
 import type { TGunId, TMeleeId } from "./content/weapons";
 import type { LoadingScreen } from "./ui/loading";
-import { invariant } from "@eoussama/core";
+import { invariant, tryCatch } from "@eoussama/core";
 
 import { ImageSource } from "excalibur";
 
+import defenseSheet from "../assets/baked/defenses.json";
+import defensesUrl from "../assets/baked/defenses.webp";
 import goreSheet from "../assets/baked/gore.json";
 import goreUrl from "../assets/baked/gore.png";
 import survivorBodySheet from "../assets/baked/survivor-body.json";
@@ -97,14 +100,21 @@ export function perWeapon<T>(build: (id: TWeaponId) => T): Readonly<Record<TWeap
 }
 
 /**
- * The baked creature sheets: zombies of every kind, and the hound.
+ * The baked creature sheets, zombies of every kind and the hound, in the order runs need them.
  */
-export type TCreatureSheet = "zombie-basic" | "zombie-chubby" | "zombie-ribcage" | "zombie-brute" | "dog-shepherd";
+const CREATURE_SHEETS = ["zombie-basic", "zombie-ribcage", "zombie-chubby", "zombie-leaper", "dog-shepherd", "zombie-riot", "zombie-ember", "zombie-brute", "zombie-gravecaller", "zombie-sawyer"] as const;
 
 /**
- * Every creature sheet, in a fixed order.
+ * A baked creature sheet.
  */
-const CREATURE_SHEETS: readonly TCreatureSheet[] = ["zombie-basic", "zombie-chubby", "zombie-ribcage", "zombie-brute", "dog-shepherd"];
+export type TCreatureSheet = (typeof CREATURE_SHEETS)[number];
+
+/**
+ * What loads before the title shows: the zombies of the first rounds, and what Sam carries. Every
+ * other creature and weapon loads behind the title, so it doesn't hold it up.
+ */
+const EARLY_CREATURES: ReadonlySet<TCreatureSheet> = new Set(["zombie-basic", "zombie-ribcage"]);
+const EARLY_WEAPONS: ReadonlySet<TWeaponId> = new Set(["pistol", "knife"]);
 
 /**
  * Builds a record with one entry per creature sheet.
@@ -131,6 +141,8 @@ export const Resources = {
   icons: perWeapon(id => new ImageSource(IconUrls[id])),
   /** Heads, limbs, flesh and bone torn off zombies, cut from their models and baked */
   gore: new ImageSource(goreUrl),
+  /** Every defense, from every side its moving parts turn */
+  defenses: new ImageSource(defensesUrl),
   /** Pools of blood, baked with the map's props, for the ground under fallen zombies */
   blood: [1, 2].map(index => new ImageSource(`${import.meta.env.BASE_URL}maps/art/props/blood-${index}.png`)),
   /** Effects: melee swipes, muzzle flashes, smoke, blast marks and glints */
@@ -167,17 +179,110 @@ export const SurvivorSheets: Readonly<Record<TSurvivorId, TSheetData>> = recordO
 export const PortraitUrls: Readonly<Record<TSurvivorId, string>> = recordOf(SURVIVOR_IDS, id => baked(portraitImages, id === "sam" ? "portrait-survivor.png" : `portrait-${id}.png`));
 
 /**
- * Loads a survivor's body sheet, if it isn't already.
+ * The art that comes late, in the order runs need it.
+ */
+const LATE_IMAGES: readonly ImageSource[] = [
+  ...CREATURE_SHEETS.map(name => Resources.creatures[name]),
+  ...WEAPON_IDS.flatMap(id => [Resources.weaponLayers[id], Resources.icons[id]]),
+];
+
+/**
+ * How many late files load at once, how many times one is tried before it's given up on, and how
+ * long to wait between tries, in milliseconds, longer each time.
+ */
+const LATE_AT_ONCE = 4;
+const TRIES = 3;
+const TRY_AGAIN_AFTER = 700;
+
+/**
+ * The images on their way, so asking for one again waits on the same load.
+ */
+const loading = new Map<ImageSource, Promise<unknown>>();
+
+/**
+ * Loads an image, if it isn't already.
  *
- * @param id The survivor
+ * @param image The image
  * @returns When it's ready
  */
-export async function loadSurvivor(id: TSurvivorId): Promise<void> {
-  const image = SurvivorBodies[id];
-
-  if (!image.isLoaded) {
-    await image.load();
+async function ensure(image: ImageSource): Promise<void> {
+  if (image.isLoaded) {
+    return;
   }
+
+  const load = loading.get(image) ?? image.load().finally(() => loading.delete(image));
+
+  loading.set(image, load);
+  await load;
+}
+
+/**
+ * Loads an image, trying again a few times if it won't.
+ *
+ * @param image The image
+ * @returns Once it's ready, or given up on
+ */
+async function insist(image: ImageSource): Promise<void> {
+  for (let tries = 1; tries <= TRIES; tries++) {
+    const [error] = await tryCatch(ensure(image));
+
+    if (!error) {
+      return;
+    }
+
+    if (tries === TRIES) {
+      console.warn(`The image ${image.path} could not be loaded.`, error);
+    }
+    else {
+      await new Promise(resolve => setTimeout(resolve, TRY_AGAIN_AFTER * tries));
+    }
+  }
+}
+
+/**
+ * What of a run's art has loaded.
+ */
+export interface TRunArt {
+  /** Whether the survivor's body has */
+  readonly survivor: boolean;
+  /** Whether every zombie has: without one, the player would fight what they can't see */
+  readonly horde: boolean;
+}
+
+/**
+ * Loads what a run needs past what the title does: the survivor's body, and the art that comes late.
+ *
+ * @param id The survivor
+ * @param progress Told how much of it is in, from 0 to 1, at first and as each file arrives
+ * @returns What of it loaded, once all of it has or was given up on
+ */
+export async function loadRun(id: TSurvivorId, progress: (share: number) => void): Promise<TRunArt> {
+  const needed = [SurvivorBodies[id], ...LATE_IMAGES];
+  const tell = (): void => progress(needed.filter(image => image.isLoaded).length / needed.length);
+
+  tell();
+  await Promise.all([insist(SurvivorBodies[id]).then(tell), loadLate(tell)]);
+
+  return { survivor: SurvivorBodies[id].isLoaded, horde: CREATURE_SHEETS.every(name => Resources.creatures[name].isLoaded) };
+}
+
+/**
+ * Loads the art the title does without, a few files at a time so nothing else waits on it. One that
+ * won't load is left out, and tried again for the next run.
+ *
+ * @param arrived Called as each file is done
+ * @returns When all of it that loads is ready
+ */
+export async function loadLate(arrived?: () => void): Promise<void> {
+  const waiting = LATE_IMAGES.filter(image => !image.isLoaded);
+  const next = async (): Promise<void> => {
+    for (let image = waiting.shift(); image; image = waiting.shift()) {
+      await insist(image);
+      arrived?.();
+    }
+  };
+
+  await Promise.all(Array.from({ length: LATE_AT_ONCE }, next));
 }
 
 /**
@@ -186,6 +291,7 @@ export async function loadSurvivor(id: TSurvivorId): Promise<void> {
 export const Sheets = {
   survivorBody: survivorBodySheet as TSheetData,
   gore: goreSheet as TGoreSheet,
+  defenses: defenseSheet as TDefenseSheet,
   creatures: perCreature(name => baked(creatureSheets, `${name}.json`)),
   weaponLayers: perWeapon(id => baked(layerSheets, `weapon-${id}.json`)),
 } as const;
@@ -225,11 +331,11 @@ class FontReady implements Loadable<boolean> {
 export function createLoader(screen: LoadingScreen): ScreenLoader {
   return new ScreenLoader([
     Resources.survivorBody,
-    ...Object.values(Resources.creatures),
-    ...Object.values(Resources.weaponLayers),
-    ...Object.values(Resources.icons),
+    ...CREATURE_SHEETS.filter(name => EARLY_CREATURES.has(name)).map(name => Resources.creatures[name]),
+    ...WEAPON_IDS.filter(id => EARLY_WEAPONS.has(id)).flatMap(id => [Resources.weaponLayers[id], Resources.icons[id]]),
     ...Resources.blood,
     Resources.gore,
+    Resources.defenses,
     Resources.fx.slash,
     Resources.fx.thrust,
     Resources.fx.flare,

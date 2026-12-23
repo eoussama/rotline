@@ -9,7 +9,7 @@ import { hitsWall } from "../core/collision";
 import { isSolid, tileAt, tilesBox } from "../core/grid";
 import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
-import { traceShot } from "../core/shot";
+import { ShotPath, traceShot } from "../core/shot";
 import { boxAround, boxesOverlap, closestInBox, distance, inBox, length, normalize, sub } from "../core/vec";
 
 
@@ -44,6 +44,11 @@ const GROUND_REACH = 2;
  * The step the way between two points is checked in, finer than any bigger prop's base.
  */
 const CLEAR_STEP = 4;
+
+/**
+ * How finely a line of sight is followed, in world units.
+ */
+const SIGHT_STEP = 6;
 
 /**
  * A level in play: its doors and windows as they stand this run, the grid each kind of mover
@@ -378,6 +383,20 @@ export class Level {
    */
   solidToShots(point: TVec): boolean {
     return hitsWall(this.grid("bullet"), point) || this.#shields.at(point).length > 0;
+  }
+
+  /**
+   * Checks whether a shot from one point reaches another, with no wall or bigger prop in its way.
+   *
+   * @param from Where it's fired from, as drawn
+   * @param feet Where whoever fires it stands
+   * @param to The point
+   * @returns Whether it does
+   */
+  clearShot(from: TVec, feet: TVec, to: TVec): boolean {
+    const path = new ShotPath(from, feet, position => this.solidToShots(position));
+
+    return !traceShot(null, from, normalize(sub(to, from)), distance(from, to), SIGHT_STEP, () => null, position => path.reach(position)).blocked;
   }
 
   /**

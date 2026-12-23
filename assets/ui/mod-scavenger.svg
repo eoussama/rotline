@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- Scavenger: a round going back in the magazine, on a mod's violet plate. -->
+  <path d="M24 2.5L45.5 24 24 45.5 2.5 24z" fill="#2a2233" stroke="#b48cff" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M24 7.5L40.5 24 24 40.5 7.5 24z" fill="#3b2f4c"/>
+  <path d="M17 24.5h14v8.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 17 33z" fill="#e9dcff"/>
+  <path d="M20 28.5h8M20 31.5h8" stroke="#2a2233" stroke-width="1.5"/>
+  <path d="M24 11.5v8" stroke="#ffd24a" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M20.2 17l3.8 4.2 3.8-4.2" fill="none" stroke="#ffd24a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

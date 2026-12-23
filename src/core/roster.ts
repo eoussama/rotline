@@ -7,6 +7,7 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { ZOMBIES } from "../content/zombies";
+import { pickBy, pickOne } from "./random";
 import { dot, length, normalize } from "./vec";
 
 
@@ -25,9 +26,35 @@ const BOSS_EVERY = 10;
 const BUTCHER_ROUND = 7;
 
 /**
- * The bosses, taking turns: the Hulk on the 10th round, the Matriarch on the 20th, and so on.
+ * The bosses, taking turns: the Hulk, the Matriarch, the Sawyer, and round again, starting with
+ * whichever the run's cast says.
  */
-const BOSSES: readonly TZombieKind[] = ["boss", "matriarch"];
+const BOSSES: readonly TZombieKind[] = ["boss", "matriarch", "sawyer"];
+
+/**
+ * What a run is cast with: the round each kind first comes in, and which boss comes first.
+ */
+export interface TCast {
+  readonly debuts: Readonly<Partial<Record<TZombieKind, number>>>;
+  readonly firstBoss: number;
+}
+
+/**
+ * The cast of a run that shuffles nothing: each kind comes as soon as it's fair.
+ */
+export const USUAL_CAST: TCast = { debuts: {}, firstBoss: 0 };
+
+/**
+ * The rounds a new kind of zombie turns up in, past the first few, and the kinds that take those
+ * turns in an order of their own each run: those the player is warned of.
+ */
+const DEBUT_ROUNDS = [4, 6, 8, 9, 11, 12, 13, 14] as const;
+const LATECOMERS = Object.values(ZOMBIES).filter(spec => spec.tip !== undefined && isDefined(spec.firstRound));
+
+/**
+ * How many times likelier a kind is in the round it first comes in, so its arrival is felt.
+ */
+const DEBUT_WEIGHT = 3;
 
 /**
  * How often a regular zombie comes as an elite: none before this round, then more each round, up
@@ -65,13 +92,98 @@ export function specialRound(round: number): TNullable<TSpecialRound> {
 }
 
 /**
+ * Casts a run: shuffles the order new kinds of zombie turn up in, each never before it's fair, and
+ * which boss comes first, so no two runs go the same way.
+ *
+ * @param random The random generator
+ * @returns The cast
+ */
+export function castRun(random: TRandom): TCast {
+  const debuts: Partial<Record<TZombieKind, number>> = {};
+  let waiting = LATECOMERS;
+
+  for (const round of DEBUT_ROUNDS) {
+    const picked = pickOne(waiting.filter(spec => (spec.firstRound ?? Infinity) <= round), random);
+
+    if (picked) {
+      debuts[picked.kind] = round;
+      waiting = waiting.filter(other => other !== picked);
+    }
+  }
+
+  return { debuts, firstBoss: Math.floor(random() * BOSSES.length) };
+}
+
+/**
+ * Puts off the kind that would first come in a round, for a round that sends only kinds of its own.
+ * It takes the next newcomer's round, that one the next, and so on, so each still gets a round to
+ * itself; the last goes on to the next regular round.
+ *
+ * @param round The round number
+ * @param cast The run's cast
+ * @returns The cast, with nothing new coming in the round
+ */
+export function putOff(round: number, cast: TCast): TCast {
+  if (!newcomer(round, cast)) {
+    return cast;
+  }
+
+  const waiting = LATECOMERS
+    .map(({ kind }) => ({ kind, debut: cast.debuts[kind] ?? 0 }))
+    .filter(({ debut }) => debut >= round)
+    .toSorted((a, b) => a.debut - b.debut);
+  let after = (waiting.at(-1)?.debut ?? round) + 1;
+
+  while (specialRound(after) !== null) {
+    after++;
+  }
+
+  return { ...cast, debuts: { ...cast.debuts, ...Object.fromEntries(waiting.map(({ kind }, index) => [kind, waiting[index + 1]?.debut ?? after])) } };
+}
+
+/**
  * Picks which boss a boss round brings: they take turns.
  *
  * @param round The round number, a boss round
+ * @param cast The run's cast
  * @returns The boss's kind
  */
-export function bossFor(round: number): TZombieKind {
-  return BOSSES[(Math.max(1, Math.floor(round / BOSS_EVERY)) - 1) % BOSSES.length] ?? "boss";
+export function bossFor(round: number, cast: TCast = USUAL_CAST): TZombieKind {
+  return BOSSES[(Math.max(1, Math.floor(round / BOSS_EVERY)) - 1 + cast.firstBoss) % BOSSES.length] ?? "boss";
+}
+
+/**
+ * Gets the regular round a kind first comes in.
+ *
+ * @param spec The kind
+ * @param cast The run's cast
+ * @returns The round, or `null` for one that only comes in special rounds
+ */
+function debutOf(spec: TZombieSpec, cast: TCast): TNullable<number> {
+  return cast.debuts[spec.kind] ?? spec.firstRound;
+}
+
+/**
+ * Checks whether a kind has turned up by a round.
+ *
+ * @param kind The kind
+ * @param round The round number
+ * @param cast The run's cast
+ * @returns Whether it has, which one that only comes in special rounds never does
+ */
+export function hasDebuted(kind: TZombieKind, round: number, cast: TCast): boolean {
+  return (debutOf(ZOMBIES[kind], cast) ?? Infinity) <= round;
+}
+
+/**
+ * Finds the kind that first comes in a round, to warn the player of it.
+ *
+ * @param round The round number
+ * @param cast The run's cast
+ * @returns The kind, or `null` when nothing new comes, or it needs no warning
+ */
+export function newcomer(round: number, cast: TCast): TNullable<TZombieSpec> {
+  return Object.values(ZOMBIES).find(spec => spec.tip !== undefined && debutOf(spec, cast) === round) ?? null;
 }
 
 /**
@@ -100,10 +212,15 @@ export function rollElite(round: number, random: TRandom, boost = 1): TNullable<
  * Lists the kinds a regular round can send: those introduced by then.
  *
  * @param round The round number
+ * @param cast The run's cast
  * @returns The kinds
  */
-export function kindsFor(round: number): TZombieSpec[] {
-  return Object.values(ZOMBIES).filter(spec => isDefined(spec.firstRound) && spec.firstRound <= round && spec.weight > 0);
+export function kindsFor(round: number, cast: TCast = USUAL_CAST): TZombieSpec[] {
+  return Object.values(ZOMBIES).filter((spec) => {
+    const debut = debutOf(spec, cast);
+
+    return isDefined(debut) && debut <= round && spec.weight > 0;
+  });
 }
 
 /**
@@ -112,25 +229,18 @@ export function kindsFor(round: number): TZombieSpec[] {
  *
  * @param round The round number
  * @param random The random generator
+ * @param cast The run's cast
  * @returns The kind
  */
-export function pickKind(round: number, random: TRandom): TZombieKind {
+export function pickKind(round: number, random: TRandom, cast: TCast = USUAL_CAST): TZombieKind {
   if (specialRound(round) === "hounds") {
     return "hound";
   }
 
-  const kinds = kindsFor(round);
-  let roll = random() * kinds.reduce((total, spec) => total + spec.weight, 0);
+  const kinds = kindsFor(round, cast);
+  const fresh = newcomer(round, cast);
 
-  for (const spec of kinds) {
-    roll -= spec.weight;
-
-    if (roll < 0) {
-      return spec.kind;
-    }
-  }
-
-  return "walker";
+  return pickBy(kinds, spec => spec.weight * (spec === fresh ? DEBUT_WEIGHT : 1), random)?.kind ?? "walker";
 }
 
 /**

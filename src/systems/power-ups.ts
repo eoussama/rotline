@@ -193,8 +193,9 @@ export class PowerUps {
    *
    * @param player Where the player stands
    * @param seconds The frame time
+   * @param reach How many times farther than usual power-ups fly to the player from
    */
-  update(player: TVec, seconds: number): void {
+  update(player: TVec, seconds: number, reach = 1): void {
     const { magnetRadius, magnetSpeed } = SETTINGS.drops;
 
     this.#buffs = tickBuffs(this.#buffs, seconds);
@@ -202,7 +203,7 @@ export class PowerUps {
       pickup.life -= seconds;
       pickup.bob(LIFE - pickup.life);
 
-      const position = magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds);
+      const position = magnetStep(pickup.pos, player, magnetRadius * reach, magnetSpeed, seconds);
 
       pickup.pos.setTo(position.x, position.y);
 

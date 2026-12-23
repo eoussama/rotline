@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 411,
+  "tilecount": 459,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -15216,6 +15216,1710 @@
           "name": "footh",
           "type": "float",
           "value": 0.546
+        }
+      ]
+    },
+    {
+      "id": 483,
+      "image": "art/props/rack-burstRifle.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-burstRifle"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 484,
+      "image": "art/props/rack-sweeper.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-sweeper"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 485,
+      "image": "art/props/rack-sniper.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-sniper"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 486,
+      "image": "art/props/rack-ripper.png",
+      "imagewidth": 101,
+      "imageheight": 103,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-ripper"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.793
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "id": 487,
+      "image": "art/props/rack-cryoGun.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-cryoGun"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 488,
+      "image": "art/props/rack-machete.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-machete"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 489,
+      "image": "art/props/rack-sledge.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-sledge"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 490,
+      "image": "art/props/rack-chainsaw.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-chainsaw"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 491,
+      "image": "art/props/perk-deadeye.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-deadeye"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 492,
+      "image": "art/props/perk-frenzy.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-frenzy"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 493,
+      "image": "art/props/perk-magnetism.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-magnetism"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 494,
+      "image": "art/props/perk-tinkerer.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-tinkerer"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 495,
+      "image": "art/props/perk-berserker.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-berserker"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 496,
+      "image": "art/props/perk-luckyCharm.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-luckyCharm"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 497,
+      "image": "art/props/perk-overwatch.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-overwatch"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 498,
+      "image": "art/props/perk-razorWire.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-razorWire"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 499,
+      "image": "art/props/perk-pyromaniac.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-pyromaniac"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 500,
+      "image": "art/props/perk-buzzsaw.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-buzzsaw"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 501,
+      "image": "art/props/perk-highVoltage.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-highVoltage"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 502,
+      "image": "art/props/perk-heavyBass.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-heavyBass"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 503,
+      "image": "art/props/perk-bombardier.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-bombardier"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 504,
+      "image": "art/props/supply-tesla.png",
+      "imagewidth": 55,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "supply-tesla"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.648
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.338
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 505,
+      "image": "art/props/supply-boombox.png",
+      "imagewidth": 55,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "supply-boombox"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.648
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.338
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 506,
+      "image": "art/props/supply-mortar.png",
+      "imagewidth": 55,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "supply-mortar"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.648
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.338
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 507,
+      "image": "art/props/rack-burstRifle-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-burstRifle"
+        }
+      ]
+    },
+    {
+      "id": 508,
+      "image": "art/props/rack-sweeper-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-sweeper"
+        }
+      ]
+    },
+    {
+      "id": 509,
+      "image": "art/props/rack-sniper-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-sniper"
+        }
+      ]
+    },
+    {
+      "id": 510,
+      "image": "art/props/rack-ripper-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-ripper"
+        }
+      ]
+    },
+    {
+      "id": 511,
+      "image": "art/props/rack-cryoGun-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-cryoGun"
+        }
+      ]
+    },
+    {
+      "id": 512,
+      "image": "art/props/rack-machete-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-machete"
+        }
+      ]
+    },
+    {
+      "id": 513,
+      "image": "art/props/rack-sledge-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-sledge"
+        }
+      ]
+    },
+    {
+      "id": 514,
+      "image": "art/props/rack-chainsaw-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-chainsaw"
+        }
+      ]
+    },
+    {
+      "id": 515,
+      "image": "art/props/perk-deadeye-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-deadeye"
+        }
+      ]
+    },
+    {
+      "id": 516,
+      "image": "art/props/perk-frenzy-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-frenzy"
+        }
+      ]
+    },
+    {
+      "id": 517,
+      "image": "art/props/perk-magnetism-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-magnetism"
+        }
+      ]
+    },
+    {
+      "id": 518,
+      "image": "art/props/perk-tinkerer-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-tinkerer"
+        }
+      ]
+    },
+    {
+      "id": 519,
+      "image": "art/props/perk-berserker-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-berserker"
+        }
+      ]
+    },
+    {
+      "id": 520,
+      "image": "art/props/perk-luckyCharm-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-luckyCharm"
+        }
+      ]
+    },
+    {
+      "id": 521,
+      "image": "art/props/perk-overwatch-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-overwatch"
+        }
+      ]
+    },
+    {
+      "id": 522,
+      "image": "art/props/perk-razorWire-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-razorWire"
+        }
+      ]
+    },
+    {
+      "id": 523,
+      "image": "art/props/perk-pyromaniac-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-pyromaniac"
+        }
+      ]
+    },
+    {
+      "id": 524,
+      "image": "art/props/perk-buzzsaw-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-buzzsaw"
+        }
+      ]
+    },
+    {
+      "id": 525,
+      "image": "art/props/perk-highVoltage-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-highVoltage"
+        }
+      ]
+    },
+    {
+      "id": 526,
+      "image": "art/props/perk-heavyBass-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-heavyBass"
+        }
+      ]
+    },
+    {
+      "id": 527,
+      "image": "art/props/perk-bombardier-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-bombardier"
+        }
+      ]
+    },
+    {
+      "id": 528,
+      "image": "art/props/supply-tesla-shadow.png",
+      "imagewidth": 72,
+      "imageheight": 60,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "supply-tesla"
+        }
+      ]
+    },
+    {
+      "id": 529,
+      "image": "art/props/supply-boombox-shadow.png",
+      "imagewidth": 72,
+      "imageheight": 60,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "supply-boombox"
+        }
+      ]
+    },
+    {
+      "id": 530,
+      "image": "art/props/supply-mortar-shadow.png",
+      "imagewidth": 72,
+      "imageheight": 60,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "supply-mortar"
         }
       ]
     }
