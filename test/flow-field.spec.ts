@@ -64,6 +64,34 @@ describe("computeFlowField", () => {
     expect(flowDirection(grid, field, { x: 6, y: 1 })).toEqual({ x: 0, y: 0 });
   });
 
+  it("breaks through a wall the player built only when the way round is longer", () => {
+    // The player's room opens at the bottom; a wall they built closes the top gap, in column 4.
+    const { grid, playerSpawn } = parseMap([
+      "##########",
+      "#P......S#",
+      "#...#....#",
+      "#...#....#",
+      "#........#",
+      "##########",
+    ], 32);
+    const wall = 1 * grid.width + 4;
+    const beside = { x: 5, y: 1 };
+    const way = (toll: number): number => flowDirection(grid, computeFlowField(grid, playerSpawn, undefined, undefined, new Map([[wall, toll]])), beside).x;
+
+    expect(way(1)).toBeLessThan(0);
+    // The way round by the bottom is about six tiles longer, so a tougher wall turns them that way.
+    expect(way(30)).toBeGreaterThanOrEqual(0);
+    expect(flowDistance(grid, computeFlowField(grid, playerSpawn, undefined, undefined, new Map([[wall, 30]])), beside)).toBeLessThan(30);
+  });
+
+  it("goes through what the player built when it closes every way", () => {
+    const { grid, playerSpawn } = parseMap(["########", "#P....S#", "########"], 32);
+    const field = computeFlowField(grid, playerSpawn, undefined, undefined, new Map([[grid.width + 3, 20]]));
+
+    expect(flowDistance(grid, field, { x: 5, y: 1 })).toBeCloseTo(24);
+    expect(flowDirection(grid, field, { x: 5, y: 1 }).x).toBeLessThan(0);
+  });
+
   it("leads every walker to the target", () => {
     const result = walk([
       "#########",

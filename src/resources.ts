@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { Loadable } from "excalibur";
+import type { TWallSheet } from "./art/building";
 import type { TDefenseSheet } from "./art/defenses";
 import type { TGoreSheet } from "./art/gore";
 import type { TSheetData } from "./art/sheet";
@@ -13,6 +14,8 @@ import { invariant, tryCatch } from "@eoussama/core";
 
 import { ImageSource } from "excalibur";
 
+import buildingSheet from "../assets/baked/building.json";
+import buildingUrl from "../assets/baked/building.webp";
 import defenseSheet from "../assets/baked/defenses.json";
 import defensesUrl from "../assets/baked/defenses.webp";
 import goreSheet from "../assets/baked/gore.json";
@@ -167,6 +170,8 @@ export const Resources = {
   gore: new ImageSource(goreUrl),
   /** Every defense, from every side its moving parts turn */
   defenses: new ImageSource(defensesUrl),
+  /** The walls and gates the player builds, joined up every way */
+  building: new ImageSource(buildingUrl),
   /** Pools of blood, baked with the map's props, for the ground under fallen zombies */
   blood: [1, 2].map(index => new ImageSource(`${import.meta.env.BASE_URL}maps/art/props/blood-${index}.png`)),
   /** Effects: melee swipes, muzzle flashes, smoke, blast marks and glints */
@@ -352,6 +357,7 @@ export const Sheets = {
   survivorBody: survivorBodySheet as TSheetData,
   gore: goreSheet as TGoreSheet,
   defenses: defenseSheet as TDefenseSheet,
+  building: buildingSheet as TWallSheet,
   creatures: perCreature(name => baked(creatureSheets, `${name}.json`)),
   weaponLayers: perWeapon(id => baked(layerSheets, `weapon-${id}.json`)),
 } as const;
@@ -396,6 +402,7 @@ export function createLoader(screen: LoadingScreen): ScreenLoader {
     ...Resources.blood,
     Resources.gore,
     Resources.defenses,
+    Resources.building,
     Resources.fx.slash,
     Resources.fx.thrust,
     Resources.fx.flare,

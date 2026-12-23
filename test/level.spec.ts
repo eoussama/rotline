@@ -520,3 +520,34 @@ describe("explosive barrels", () => {
     expect(barrelAt(barrels, blown, { x: 112, y: 110 })).toBeNull();
   });
 });
+
+describe("what the player builds", () => {
+  const strip = { left: 2 * 32, right: 3 * 32, top: 2.5 * 32 - 5, bottom: 2.5 * 32 + 5 };
+  const tile = { x: 2, y: 2 };
+  const ready = (): Level => new Level(parseTiledMap(sketch(ROOMS), 32));
+
+  it("blocks walkers by just the strip it stands on, but never shots or the grid", () => {
+    const level = ready();
+
+    level.build({ tile, boxes: [strip], solid: true, toll: 7 });
+
+    expect(level.playerBlockersNear({ x: 80, y: 80 }, 20)).toContainEqual(strip);
+    expect(level.blockersNear({ x: 80, y: 80 }, 20)).toContainEqual(strip);
+    expect(level.solidToShots({ x: 80, y: 80 })).toBe(false);
+    expect(isSolid(level.grid("zombie"), 2, 2)).toBe(false);
+    expect([...level.tolls]).toEqual([[2 * 12 + 2, 7]]);
+  });
+
+  it("lets walkers through a gate standing open, and leaves nothing behind once it's gone", () => {
+    const level = ready();
+
+    level.build({ tile, boxes: [strip], solid: false, toll: 7 });
+    expect(level.playerBlockersNear({ x: 80, y: 80 }, 20)).not.toContainEqual(strip);
+    // Even open, nothing else goes up where it stands.
+    expect(level.groundClear(strip, [])).toBe(false);
+
+    level.unbuild(tile);
+    expect(level.groundClear(strip, [])).toBe(true);
+    expect(level.tolls.size).toBe(0);
+  });
+});

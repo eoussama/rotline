@@ -32,7 +32,7 @@ function tile(): number {
 /**
  * The set pieces' colors.
  */
-const COLORS = {
+export const COLORS = {
   concrete: "#76716a",
   concreteDark: "#55514b",
   post: "#4c4842",
@@ -69,7 +69,7 @@ const COLORS = {
  * @param turn Its tilt about the view axis, in radians
  * @returns The box
  */
-function box(size: readonly [number, number, number], color: string | CanvasTexture, at: readonly [number, number, number], turn = 0): Mesh {
+export function box(size: readonly [number, number, number], color: string | CanvasTexture, at: readonly [number, number, number], turn = 0): Mesh {
   const material = typeof color === "string"
     ? new MeshStandardMaterial({ color, roughness: 0.85, flatShading: true })
     : new MeshStandardMaterial({ map: color, roughness: 0.85 });
@@ -94,7 +94,7 @@ function box(size: readonly [number, number, number], color: string | CanvasText
  * @param top Its radius at the top, the foot's if not given
  * @returns The drum
  */
-function drum(radius: number, height: number, sides: number, color: string, at: readonly [number, number, number], top = radius): Mesh {
+export function drum(radius: number, height: number, sides: number, color: string, at: readonly [number, number, number], top = radius): Mesh {
   const mesh = new Mesh(new CylinderGeometry(top, radius, height, sides), new MeshStandardMaterial({ color, roughness: 0.9, flatShading: true }));
 
   mesh.position.set(...at);
@@ -125,7 +125,7 @@ function paintedTexture(width: number, height: number, paint: (context: CanvasRe
  *
  * @returns The texture
  */
-function hazard(): CanvasTexture {
+export function hazard(): CanvasTexture {
   return paintedTexture(128, 16, (context) => {
     context.fillStyle = "#1e1c1a";
     context.fillRect(0, 0, 128, 16);

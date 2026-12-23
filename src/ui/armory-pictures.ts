@@ -1,4 +1,5 @@
 import type { TArmoryItem, TArmoryKey } from "../content/armory";
+import type { TWallTier } from "../content/building";
 import type { TCompanionId } from "../content/companions";
 import type { TDefenseId } from "../content/defenses";
 import type { TExplosive } from "../content/explosives";
@@ -6,6 +7,7 @@ import type { TSurvivorId } from "../content/survivors";
 import type { TWeaponId } from "../resources";
 
 import { invariant } from "@eoussama/core";
+import { wallPicture } from "../art/building";
 import { defensePicture } from "../art/defenses";
 import { explosiveIcon } from "../art/explosives";
 import { Art, CompanionPortraits, IconUrls, PortraitUrls } from "../resources";
@@ -24,7 +26,7 @@ const painted = new Map<TArmoryKey, string>();
 
 /**
  * Finds the picture of something in the armory: a survivor's or companion's portrait, a weapon's icon, a perk's
- * machine, the bench, an explosive or a defense as it stands, or a mod's or street trap's emblem.
+ * machine, the bench, an explosive, a defense or a wall as it stands, or a mod's or street trap's emblem.
  *
  * @param item What to picture
  * @param item.key Its key
@@ -54,8 +56,10 @@ export function armoryPicture({ key, kind, id }: TArmoryItem): string {
     case "explosive":
       return explosiveIcon(id as TExplosive);
 
-    case "defense": {
-      const picture = painted.get(key) ?? defensePicture(id as TDefenseId);
+    case "defense":
+
+    case "wall": {
+      const picture = painted.get(key) ?? (kind === "wall" ? wallPicture(id as TWallTier) : defensePicture(id as TDefenseId));
 
       painted.set(key, picture);
 

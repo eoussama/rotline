@@ -419,6 +419,16 @@ export class Defenses {
   }
 
   /**
+   * Checks whether a defense set down stands on some ground.
+   *
+   * @param box The ground
+   * @returns Whether one does
+   */
+  covers(box: TBox): boolean {
+    return this.#devices.some(device => boxesOverlap(box, footprint(device.at, lying(FOOTPRINTS[device.id], device.turned))));
+  }
+
+  /**
    * Lists the defenses set down around a point, such as for a zombie to turn on.
    *
    * @param at The point
@@ -854,7 +864,7 @@ export class Defenses {
   #fits(id: TDefenseId, at: TVec, others: readonly TBox[], turned: boolean): boolean {
     const ground = footprint(at, lying(FOOTPRINTS[id], turned));
 
-    return this.#level.groundClear(ground, others) && !this.#devices.some(device => boxesOverlap(ground, footprint(device.at, lying(FOOTPRINTS[device.id], device.turned))));
+    return this.#level.groundClear(ground, others) && !this.covers(ground);
   }
 
   /**

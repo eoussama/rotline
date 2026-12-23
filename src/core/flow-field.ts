@@ -42,6 +42,17 @@ export interface TFlowField {
 }
 
 /**
+ * What crossing some tiles costs on top of the step onto them, by index, as so many tiles' walk: the
+ * walls the player built, which zombies break through when the way round is longer.
+ */
+export type TTolls = ReadonlyMap<number, number>;
+
+/**
+ * No tolls at all.
+ */
+const FREE: TTolls = new Map();
+
+/**
  * Checks whether a step between neighbors is allowed. Diagonal steps may not cut wall corners.
  *
  * @param grid The grid
@@ -49,14 +60,25 @@ export interface TFlowField {
  * @param y The tile row
  * @param dx The column step
  * @param dy The row step
+ * @param tolls The tiles that take breaking through, which no diagonal step leads onto, off or past
  * @returns Whether the step is open
  */
-function canStep(grid: TGrid, x: number, y: number, dx: number, dy: number): boolean {
+function canStep(grid: TGrid, x: number, y: number, dx: number, dy: number, tolls: TTolls): boolean {
   if (isSolid(grid, x + dx, y + dy)) {
     return false;
   }
 
-  return dx === 0 || dy === 0 || (!isSolid(grid, x + dx, y) && !isSolid(grid, x, y + dy));
+  if (dx === 0 || dy === 0) {
+    return true;
+  }
+
+  if (isSolid(grid, x + dx, y) || isSolid(grid, x, y + dy)) {
+    return false;
+  }
+
+  const tolled = (column: number, row: number): boolean => tolls.has(row * grid.width + column);
+
+  return tolls.size === 0 || !(tolled(x, y) || tolled(x + dx, y + dy) || tolled(x + dx, y) || tolled(x, y + dy));
 }
 
 /**
@@ -178,10 +200,11 @@ class TileHeap {
  * @param target The tile everything flows to
  * @param reuse A field computed before on the same grid, whose buffers are reused rather than made
  * anew; it's overwritten
- * @param reach How long a walk the field covers, in tiles
+ * @param reach How long a walk the field covers, in tiles, tolls left out
+ * @param tolls What crossing some tiles costs on top of the walk
  * @returns The flow field
  */
-export function computeFlowField(grid: TGrid, target: TTile, reuse?: TFlowField, reach = Infinity): TFlowField {
+export function computeFlowField(grid: TGrid, target: TTile, reuse?: TFlowField, reach = Infinity, tolls: TTolls = FREE): TFlowField {
   const size = grid.width * grid.height;
   const fits = reuse?.distance.length === size;
   const distance = fits ? reuse.distance : new Float64Array(size).fill(Infinity);
@@ -202,6 +225,8 @@ export function computeFlowField(grid: TGrid, target: TTile, reuse?: TFlowField,
 
   const heap = new TileHeap(distance);
   const start = target.y * grid.width + target.x;
+  // The tolls paid on the way to each tile that took any, so the reach only counts the walk.
+  const paid = new Map<number, number>();
 
   distance[start] = 0;
   reached.push(start);
@@ -212,21 +237,29 @@ export function computeFlowField(grid: TGrid, target: TTile, reuse?: TFlowField,
     const x = index % grid.width;
     const y = (index - x) / grid.width;
     const base = distance[index] ?? Infinity;
+    // Paid on leaving the tile, as the field is worked out from the target back.
+    const toll = (tolls.get(index) ?? 0) * STRAIGHT;
+    const tolled = (paid.get(index) ?? 0) + toll;
 
     for (const [dx, dy, cost] of NEIGHBORS) {
-      if (!canStep(grid, x, y, dx, dy)) {
+      if (!canStep(grid, x, y, dx, dy, tolls)) {
         continue;
       }
 
       const next = (y + dy) * grid.width + x + dx;
       const before = distance[next] ?? Infinity;
+      const walk = base + toll + cost;
 
-      if (base + cost < before && base + cost <= reach * STRAIGHT) {
+      if (walk < before && walk - tolled <= reach * STRAIGHT) {
         if (before === Infinity) {
           reached.push(next);
         }
 
-        distance[next] = base + cost;
+        if (tolled > 0 || paid.has(next)) {
+          paid.set(next, tolled);
+        }
+
+        distance[next] = walk;
         heap.push(next);
       }
     }
@@ -258,9 +291,9 @@ export function computeFlowField(grid: TGrid, target: TTile, reuse?: TFlowField,
 
     for (const [dx, dy] of NEIGHBORS) {
       const next = (y + dy) * grid.width + x + dx;
-      const value = inBounds(grid, x + dx, y + dy) ? distance[next] ?? Infinity : Infinity;
+      const value = inBounds(grid, x + dx, y + dy) ? (distance[next] ?? Infinity) + (tolls.get(next) ?? 0) * STRAIGHT : Infinity;
 
-      if (value < best && canStep(grid, x, y, dx, dy)) {
+      if (value < best && canStep(grid, x, y, dx, dy, tolls)) {
         best = value;
         step = { x: dx, y: dy };
       }

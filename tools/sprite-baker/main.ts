@@ -1,7 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Material, Object3D } from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import type { TDefenseFrame } from "../../src/art/defenses";
+import type { TLookFrame } from "../../src/art/look-sheet";
 import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
 import type { TFrontStep } from "../../src/core/props";
 import type { TBakeJob, TClipSpec, TDefenseJob, TIconJob, TPortraitJob } from "./jobs";
@@ -9,6 +9,7 @@ import type { THeldArt } from "./kit";
 import type { TPieceBuilder } from "./set-pieces";
 
 import type { TPixelBox } from "./trim";
+import type { TWallModel } from "./wall-pieces";
 import { invariant, isDefined } from "@eoussama/core";
 import {
   AnimationMixer,
@@ -38,7 +39,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
+import { WALL_TIERS } from "../../src/content/building";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
+import { EDGES } from "../../src/core/building";
 import { writeSteps } from "../../src/core/props";
 import { BAKE_JOBS, CAMERA_ELEVATION, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { HELD, MADE, WEAPONS } from "./kit";
@@ -50,6 +53,7 @@ import { heldModel } from "./set-pieces";
 
 import { frontSteps } from "./steps";
 import { touchesEdge, visibleBox } from "./trim";
+import { gateModels, TILE_UNITS, wallModels } from "./wall-pieces";
 
 
 
@@ -687,7 +691,7 @@ function turnShowing(degrees: number): number {
  * @param turn How it's turned on the screen, in degrees
  * @returns The crop and its frame, not yet placed in the sheet
  */
-function drawDefense(job: TDefenseJob, model: Object3D, turn: number): { crop: ImageData; frame: Omit<TDefenseFrame, "x" | "y"> } {
+function drawDefense(job: TDefenseJob, model: Object3D, turn: number): { crop: ImageData; frame: Omit<TLookFrame, "x" | "y"> } {
   const mounted = isDefined(job.mount);
   const scene = createScene(!mounted);
   const holder = new Group();
@@ -752,20 +756,105 @@ function drawDefense(job: TDefenseJob, model: Object3D, turn: number): { crop: I
 }
 
 /**
- * Bakes every look the defenses have into one sheet: `defenses.webp`, with `defenses.json` listing
- * where each look's frames sit in it.
+ * Draws a piece of the player's walls: the piece itself, outlined, over the shadow it and the walls it
+ * joins cast on its tile. The shadow is cut off at the edges of the tile it carries on over, where the
+ * next piece's takes over, so a row of them never doubles up.
  *
- * @returns When the sheet is saved
+ * @param model The piece
+ * @param model.body What shows
+ * @param model.shade What only casts a shadow
+ * @param model.joined The sides it carries on from, as edge bits
+ * @param name What it's called, for errors
+ * @param shaded Whether its shadow is drawn too
+ * @returns The crop and its frame, not yet placed in the sheet
  */
-async function bakeDefenses(): Promise<void> {
-  const drawn: { look: string; crop: ImageData; frame: Omit<TDefenseFrame, "x" | "y"> }[] = [];
+function drawWall({ body, shade, joined }: TWallModel, name: string, shaded = true): { crop: ImageData; frame: Omit<TLookFrame, "x" | "y"> } {
+  const scene = createScene(true);
+  const ground = scene.getObjectByName(SHADOW_GROUND);
+  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
+  const half = TILE_UNITS * 1.6;
+  const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
+  const size = Math.ceil(half * 2 * GORE_PIXELS_PER_UNIT / 2) * 2;
+  const middle = size / 2;
+  const tile = (TILE_UNITS / 2 / (half * 2)) * size;
 
-  for (const job of DEFENSE_JOBS) {
-    const model = await loadModel(`${MADE}/${job.model}.glb`);
+  invariant(ground, "The wall scene has no shadow ground");
+  camera.position.set(0, Math.sin(elevation) * 20, Math.cos(elevation) * 20);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  renderer.setSize(size, size);
+  scene.add(body);
 
-    drawn.push(...job.turns.map(turn => ({ look: job.look, ...drawDefense(job, model, turn) })));
+  const shoot = (): CanvasRenderingContext2D => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+
+    invariant(context, "Could not create the wall canvas");
+    canvas.width = size;
+    canvas.height = size;
+    renderer.render(scene, camera);
+    context.drawImage(renderer.domElement, 0, 0);
+
+    return context;
+  };
+
+  ground.visible = false;
+
+  const shown = shoot();
+  const pixels = shown.getImageData(0, 0, size, size);
+
+  outline(pixels.data, size, size, OUTLINE.thickness * 1.5, OUTLINE.color);
+  shown.putImageData(pixels, 0, 0);
+
+  // Its shadow alone, with its neighbors': everything still casts one, but draws nothing itself.
+  ground.visible = true;
+  scene.add(shade);
+
+  for (const part of [body, shade]) {
+    part.traverse((object) => {
+      if (object instanceof Mesh) {
+        const hide = (material: Material): Material => Object.assign(material.clone(), { colorWrite: false, depthWrite: false });
+
+        object.material = Array.isArray(object.material) ? object.material.map(hide) : hide(object.material);
+      }
+    });
   }
 
+  const shadow = shoot();
+
+  for (const [edge, x, y] of [[EDGES.left, 0, 0], [EDGES.right, middle + tile, 0], [EDGES.up, 0, 0], [EDGES.down, 0, middle + tile]] as const) {
+    if ((joined & edge) !== 0) {
+      const sideways = edge === EDGES.left || edge === EDGES.right;
+
+      shadow.clearRect(x, y, sideways ? middle - tile : size, sideways ? size : middle - tile);
+    }
+  }
+
+  if (!shaded) {
+    shadow.clearRect(0, 0, size, size);
+  }
+
+  shadow.drawImage(shown.canvas, 0, 0);
+
+  const whole = shadow.getImageData(0, 0, size, size);
+  const box = visibleBox(whole.data, size, size);
+
+  invariant(box && !touchesEdge(box, size, size), `${name}: it doesn't fit its frame`);
+
+  return {
+    crop: shadow.getImageData(box.x, box.y, box.width, box.height),
+    frame: { width: box.width, height: box.height, left: Math.round(box.x - middle), top: Math.round(box.y - middle) },
+  };
+}
+
+/**
+ * Packs looks into one sheet and saves it, with a layout listing where each look's frames sit in it.
+ *
+ * @param name The file name
+ * @param drawn Every frame, in order, by the look it belongs to
+ * @returns When the sheet is saved
+ */
+async function saveLooks(name: string, drawn: readonly { readonly look: string; readonly crop: ImageData; readonly frame: Omit<TLookFrame, "x" | "y"> }[]): Promise<void> {
   const packed = packFrames(drawn.map(({ crop }) => crop), MAX_SHEET_SIZE / 2, FRAME_PADDING);
   const atlas = document.createElement("canvas");
 
@@ -774,9 +863,9 @@ async function bakeDefenses(): Promise<void> {
 
   const context = atlas.getContext("2d");
 
-  invariant(context, "Could not create the defense sheet");
+  invariant(context, `Could not create the ${name} sheet`);
 
-  const looks: Record<string, TDefenseFrame[]> = {};
+  const looks: Record<string, TLookFrame[]> = {};
 
   for (const [index, { look, crop, frame }] of drawn.entries()) {
     const { x, y } = packed.positions[index] ?? { x: 0, y: 0 };
@@ -785,12 +874,42 @@ async function bakeDefenses(): Promise<void> {
     (looks[look] ??= []).push({ x, y, ...frame });
   }
 
-  await save("defenses", atlas, [
-    { path: "defenses.webp", content: atlas.toDataURL("image/webp", IMAGE_QUALITY) },
-    { path: "defenses.json", content: `${JSON.stringify({ detail: GORE_PIXELS_PER_UNIT / PIXELS_PER_UNIT, looks }, null, 2)}\n` },
+  await save(name, atlas, [
+    { path: `${name}.webp`, content: atlas.toDataURL("image/webp", IMAGE_QUALITY) },
+    { path: `${name}.json`, content: `${JSON.stringify({ detail: GORE_PIXELS_PER_UNIT / PIXELS_PER_UNIT, looks }, null, 2)}\n` },
   ]);
 }
 
+/**
+ * Bakes every look the defenses have into one sheet: `defenses.webp` and `defenses.json`.
+ *
+ * @returns When the sheet is saved
+ */
+async function bakeDefenses(): Promise<void> {
+  const drawn: { look: string; crop: ImageData; frame: Omit<TLookFrame, "x" | "y"> }[] = [];
+
+  for (const job of DEFENSE_JOBS) {
+    const model = await loadModel(`${MADE}/${job.model}.glb`);
+
+    drawn.push(...job.turns.map(turn => ({ look: job.look, ...drawDefense(job, model, turn) })));
+  }
+
+  await saveLooks("defenses", drawn);
+}
+
+/**
+ * Bakes the walls and gates the player builds into one sheet: `building.webp` and `building.json`.
+ *
+ * @returns When the sheet is saved
+ */
+async function bakeWalls(): Promise<void> {
+  await saveLooks("building", WALL_TIERS.flatMap(tier => [
+    ...wallModels(tier).map((model, index) => ({ look: tier, ...drawWall(model, `${tier} wall ${index}`) })),
+    ...gateModels(tier).map((model, index) => ({ look: `${tier}Gate`, ...drawWall(model, `${tier} gate ${index}`) })),
+  ]));
+}
+
+/**
 /**
  * Shows a baked image and saves its files.
  *
@@ -1400,6 +1519,10 @@ document.getElementById("gore")?.addEventListener("click", run(async () => {
 }));
 document.getElementById("defenses")?.addEventListener("click", run(async () => {
   await bakeDefenses();
+  write("Done.");
+}));
+document.getElementById("walls")?.addEventListener("click", run(async () => {
+  await bakeWalls();
   write("Done.");
 }));
 document.getElementById("map-art")?.addEventListener("click", run(async () => {

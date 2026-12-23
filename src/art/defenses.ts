@@ -1,16 +1,11 @@
 import type { TNullable } from "@eoussama/core";
-import type { Actor, Sprite } from "excalibur";
+import type { Actor } from "excalibur";
 import type { TDefenseId } from "../content/defenses";
 import type { TVec } from "../core/vec";
+import type { TLookFrame, TLookSheet } from "./look-sheet";
 
-import { invariant } from "@eoussama/core";
-import { ImageSource, SpriteSheet, vec } from "excalibur";
-
-import { seedOf } from "../core/seed";
 import { Resources, Sheets } from "../resources";
-import { paintCanvas } from "./canvas";
-import { CHARACTER_SCALE } from "./wardrobe";
-import { paintWorn, WEAR_STAGES } from "./wear";
+import { LookSheet } from "./look-sheet";
 
 
 
@@ -23,101 +18,20 @@ import { paintWorn, WEAR_STAGES } from "./wear";
 export type TDefenseLook = "turretBase" | "turretGun" | "spikes" | "spikesTurned" | "vent" | "ventTurned" | "ventLit" | "ventLitTurned" | "bladeBase" | "blades" | "tesla" | "teslaLit" | "boombox" | "boomboxBeat" | "mortarBase" | "mortarTube";
 
 /**
- * One frame of a look in the defenses' sheet, in sheet pixels: where it sits in the sheet, where its
- * corner goes from the middle of the ground the defense stands on, and for a gun, where its shots
- * leave from.
+ * One frame of a look in the defenses' sheet.
  */
-export interface TDefenseFrame {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly left: number;
-  readonly top: number;
-  readonly tip?: TVec;
-}
+export type TDefenseFrame = TLookFrame;
 
 /**
- * The defenses' sheet, saved by the sprite baker: how many times the characters' detail it's baked
- * at, and each look's frames. A gun has one for each way it can point, clockwise from the right, and
- * blades one for each step of a quarter turn.
+ * The defenses' sheet. A gun has a frame for each way it can point, clockwise from the right, and blades
+ * one for each step of a quarter turn.
  */
-export interface TDefenseSheet {
-  readonly detail: number;
-  readonly looks: Readonly<Record<TDefenseLook, readonly TDefenseFrame[]>>;
-}
+export type TDefenseSheet = TLookSheet<TDefenseLook>;
 
 /**
- * How long to leave between painting one stage of wear and the next, in milliseconds.
+ * The sheet every defense is drawn from.
  */
-const PAINT_PAUSE = 400;
-
-/**
- * The sheet at each stage of wear, painted the first time it's asked for.
- */
-const sheets = new Map<number, ImageSource>();
-
-/**
- * Each frame's sprite at each stage of wear.
- */
-const sprites = new Map<string, Sprite>();
-
-/**
- * Finds how large a sheet pixel is drawn, in world units.
- *
- * @returns The scale
- */
-function drawnScale(): number {
-  return CHARACTER_SCALE / Sheets.defenses.detail;
-}
-
-/**
- * Gets one frame of a look.
- *
- * @param look The look
- * @param index Which, from 0
- * @returns The frame
- */
-function frameOf(look: TDefenseLook, index: number): TDefenseFrame {
-  const frames = Sheets.defenses.looks[look];
-  const frame = frames[index % frames.length];
-
-  invariant(frame, `The defenses' sheet has no "${look}"`);
-
-  return frame;
-}
-
-/**
- * Paints the whole sheet as worn as a stage, each frame on its own: grimier, cracked and chipped the
- * more it's been through.
- *
- * @param stage How worn, 0 for new up to the last of the wear stages
- * @returns The sheet
- */
-function sheetAt(stage: number): ImageSource {
-  if (stage <= 0) {
-    return Resources.defenses;
-  }
-
-  let sheet = sheets.get(stage);
-
-  if (!sheet) {
-    const { image } = Resources.defenses;
-
-    sheet = ImageSource.fromHtmlCanvasElement(paintCanvas(image.naturalWidth, image.naturalHeight, (context) => {
-      for (const [look, frames] of Object.entries(Sheets.defenses.looks)) {
-        for (const { x, y, width, height } of frames) {
-          const whole = paintCanvas(width, height, canvas => canvas.drawImage(image, x, y, width, height, 0, 0, width, height), true);
-
-          context.drawImage(paintWorn(whole, width, height, stage, seedOf(look)?.value ?? 1, Math.min(width, height)), x, y);
-        }
-      }
-    }));
-    sheets.set(stage, sheet);
-  }
-
-  return sheet;
-}
+const SHEET = new LookSheet<TDefenseLook>(Resources.defenses, Sheets.defenses);
 
 /**
  * Draws a defense's look, standing on where its actor is.
@@ -128,23 +42,7 @@ function sheetAt(stage: number): ImageSource {
  * @param index Which of the look's frames, for one that turns
  */
 export function drawDefense(actor: Actor, look: TDefenseLook, stage = 0, index = 0): void {
-  const frame = frameOf(look, index);
-  const key = `${look}|${index % Sheets.defenses.looks[look].length}|${stage}`;
-  const scale = drawnScale();
-  let sprite = sprites.get(key);
-
-  if (!sprite) {
-    const { x, y, width, height } = frame;
-
-    sprite = SpriteSheet.fromImageSourceWithSourceViews({ image: sheetAt(stage), sourceViews: [{ x, y, width, height }] }).sprites[0];
-    invariant(sprite, `Could not cut "${look}" out of the defenses' sheet`);
-    sprite.scale = vec(scale, scale);
-    sprites.set(key, sprite);
-  }
-
-  actor.graphics.anchor = vec(0, 0);
-  actor.graphics.offset = vec(frame.left * scale, frame.top * scale);
-  actor.graphics.use(sprite);
+  SHEET.draw(actor, look, stage, index);
 }
 
 /**
@@ -175,17 +73,8 @@ export const LIT: Readonly<Partial<Record<TDefenseLook, TDefenseLook>>> = { vent
  */
 export function defensePicture(id: TDefenseId): string {
   const [base, moving] = LOOKS[id];
-  const frames = [id === "boombox" ? base : LIT[base] ?? base, ...(moving ? [moving] : [])].map(look => frameOf(look, 0));
-  const left = Math.min(...frames.map(frame => frame.left));
-  const top = Math.min(...frames.map(frame => frame.top));
-  const right = Math.max(...frames.map(frame => frame.left + frame.width));
-  const bottom = Math.max(...frames.map(frame => frame.top + frame.height));
 
-  return paintCanvas(right - left, bottom - top, (context) => {
-    for (const frame of frames) {
-      context.drawImage(Resources.defenses.image, frame.x, frame.y, frame.width, frame.height, frame.left - left, frame.top - top, frame.width, frame.height);
-    }
-  }).toDataURL();
+  return SHEET.picture([{ look: id === "boombox" ? base : LIT[base] ?? base }, ...(moving ? [{ look: moving }] : [])]);
 }
 
 /**
@@ -196,7 +85,7 @@ export function defensePicture(id: TDefenseId): string {
  * @returns The frame
  */
 export function aimedFrame(look: TDefenseLook, angle: number): number {
-  const { length } = Sheets.defenses.looks[look];
+  const length = SHEET.count(look);
   const step = Math.round(angle / (Math.PI * 2) * length);
 
   return ((step % length) + length) % length;
@@ -210,8 +99,8 @@ export function aimedFrame(look: TDefenseLook, angle: number): number {
  * @returns The point, in world units, or `null` for what doesn't shoot
  */
 export function muzzleOf(look: TDefenseLook, index: number): TNullable<TVec> {
-  const { tip } = frameOf(look, index);
-  const scale = drawnScale();
+  const { tip } = SHEET.frame(look, index);
+  const { scale } = SHEET;
 
   return tip ? { x: tip.x * scale, y: tip.y * scale } : null;
 }
@@ -224,21 +113,16 @@ export function muzzleOf(look: TDefenseLook, index: number): TNullable<TVec> {
  * @returns How far, in world units
  */
 export function defenseFoot(look: TDefenseLook): number {
-  const { top, height } = frameOf(look, 0);
+  const { top, height } = SHEET.frame(look, 0);
 
-  return (top + height) * drawnScale();
+  return (top + height) * SHEET.scale;
 }
 
 /**
- * Paints every look at every stage of wear ahead of time, a stage at a time with a pause between, so
- * the page never freezes for it: a painted sheet takes a moment to load, so painted only when first
- * needed, a defense would show blank for that moment as it's worn down.
+ * Paints every defense at every stage of wear ahead of time, so none shows blank as it's worn down.
  *
  * @returns When they're all painted
  */
 export async function paintDefenses(): Promise<void> {
-  for (let stage = 1; stage <= WEAR_STAGES; stage++) {
-    await new Promise(resolve => setTimeout(resolve, PAINT_PAUSE));
-    sheetAt(stage);
-  }
+  await SHEET.paint();
 }

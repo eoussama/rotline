@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TWallTier } from "./building";
 import type { TCompanionId } from "./companions";
 import type { TDefenseId } from "./defenses";
 import type { TExplosive } from "./explosives";
@@ -8,6 +9,7 @@ import type { TSurvivorId } from "./survivors";
 import type { TTrapKind } from "./traps";
 import type { TGunId, TMeleeId } from "./weapons";
 
+import { WALL_TIERS, WALLS } from "./building";
 import { COMPANIONS } from "./companions";
 import { DEFENSES } from "./defenses";
 import { EXPLOSIVES } from "./explosives";
@@ -32,6 +34,7 @@ interface TArmoryIds {
   readonly explosive: TExplosive;
   readonly trap: TTrapKind;
   readonly defense: TDefenseId;
+  readonly wall: TWallTier;
   readonly mod: TModId;
 }
 
@@ -187,6 +190,20 @@ function trap(id: TTrapKind, price: number, description: string): TArmoryItem {
 }
 
 /**
+ * Builds a make of wall's item. Each is made over from the one before, so that one comes first.
+ *
+ * @param id The make
+ * @param price The banked points it costs
+ * @returns The item
+ */
+function wall(id: TWallTier, price: number): TArmoryItem {
+  const { name, description, color } = WALLS[id];
+  const before = WALL_TIERS[WALL_TIERS.indexOf(id) - 1];
+
+  return item("wall", id, price, { name, description, color, note: before ? `Made over from ${WALLS[before].name.toLowerCase()}` : "Built anywhere, a tile at a time, for points", needs: before ? `wall:${before}` : null });
+}
+
+/**
  * Builds a mod's item. Only the bench fits mods, so it comes first.
  *
  * @param id The mod
@@ -256,6 +273,9 @@ export const ARMORY: readonly TArmoryItem[] = [
   defense("blades", 45_000),
   defense("tesla", 70_000),
   defense("mortar", 115_000),
+  wall("wood", 6000),
+  wall("steel", 25_000),
+  wall("concrete", 60_000),
   perk("quickHands", 4000),
   perk("heavyHitter", 5500),
   perk("lifeline", 7000),

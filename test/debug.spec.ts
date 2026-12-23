@@ -7,11 +7,11 @@ import { SETTINGS } from "../src/settings";
 
 describe("readDebugSwitches", () => {
   it("plays rounds without switches", () => {
-    expect(readDebugSwitches("")).toEqual({ testing: false, zombies: null, invincible: false, rich: false, round: 1, seed: null, gun: null, melee: null, ability: false, kinds: [], mods: [], perks: [], defenses: [], hold: null, modifier: null, weather: null });
+    expect(readDebugSwitches("")).toEqual({ testing: false, zombies: null, invincible: false, rich: false, round: 1, seed: null, gun: null, melee: null, ability: false, kinds: [], mods: [], perks: [], defenses: [], hold: null, build: false, modifier: null, weather: null });
   });
 
   it("reads the endless zombie count, invincibility and riches", () => {
-    expect(readDebugSwitches("?zombies=200&invincible&rich&round=10&seed=rot")).toEqual({ testing: true, zombies: 200, invincible: true, rich: true, round: 10, seed: "rot", gun: null, melee: null, ability: false, kinds: [], mods: [], perks: [], defenses: [], hold: null, modifier: null, weather: null });
+    expect(readDebugSwitches("?zombies=200&invincible&rich&round=10&seed=rot")).toEqual({ testing: true, zombies: 200, invincible: true, rich: true, round: 10, seed: "rot", gun: null, melee: null, ability: false, kinds: [], mods: [], perks: [], defenses: [], hold: null, build: false, modifier: null, weather: null });
   });
 
   it("counts a seed alone as playing for real, and any other switch as testing", () => {
@@ -35,6 +35,7 @@ describe("readDebugSwitches", () => {
   it("starts with a defense in hand by its id, and ignores one that isn't a defense", () => {
     expect(readDebugSwitches("?hold=turret").hold).toBe("turret");
     expect(readDebugSwitches("?hold=moat").hold).toBeNull();
+    expect(readDebugSwitches("?build").build).toBe(true);
   });
 
   it("picks melee, kinds of zombie and weather by their ids, leaving out what isn't one", () => {

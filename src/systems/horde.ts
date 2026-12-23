@@ -11,7 +11,6 @@ import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TPowerMove, TPowerTarget } from "../core/powers";
 import type { TBox, TVec } from "../core/vec";
-import type { Carrying } from "./carrying";
 import type { Defenses, TDevice } from "./defenses";
 import type { Level } from "./level";
 
@@ -91,9 +90,27 @@ const SIGHT_STEP = 8;
 const TEAR_REACH = 4;
 
 /**
- * The props the player set down, which zombies break through when they're held up against them.
+ * Something the player put in the way: a prop set down, or a wall or gate they built.
  */
-export type TBreakables = Pick<Carrying, "blocking" | "hit" | "near">;
+export interface TBreakable {
+  /** Where its base lies, and the ground it blocks */
+  readonly base: TBox;
+  readonly blocks: TBox;
+  /** Whether the player put it there: what lies about the town is walked round, not broken through */
+  readonly placed: boolean;
+  /** Lands a zombie's blow on it: how much it takes, in a walker's blows */
+  readonly struck: (amount: number) => void;
+}
+
+/**
+ * What the player put in the way, which zombies break through when they're held up against it.
+ */
+export interface TBreakables {
+  /** Finds what stands in a walker's way: from where, heading which way, and how far off */
+  readonly blocking: (position: TVec, heading: TVec, reach: number) => TNullable<TBreakable>;
+  /** Lists what stands around a point, and how far off */
+  readonly near: (point: TVec, reach: number) => readonly TBreakable[];
+}
 
 /**
  * The machines the player set down, which zombies strike and charges run over.
@@ -958,7 +975,7 @@ export class Horde {
    * @param player The player everything chases
    * @param seconds The frame time
    * @param view What the camera shows, in world units
-   * @param breakables The props zombies break through when they're in the way
+   * @param breakables The props and walls zombies break through when they're in the way
    * @param machines The machines zombies turn on when they're near
    */
   update(player: Player, seconds: number, view: TBox, breakables: TBreakables, machines: TMachines): void {
@@ -968,9 +985,9 @@ export class Horde {
 
     const goal = tileAt(path, this.#ground);
 
-    // Routes change when the player moves to another tile, or a door opens.
+    // Routes change when the player moves to another tile, a door opens, or a wall goes up or comes down.
     if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== goal.x || this.#field.target.y !== goal.y) {
-      this.#field = computeFlowField(path, goal, this.#field ?? undefined, SETTINGS.zombie.pathReach);
+      this.#field = computeFlowField(path, goal, this.#field ?? undefined, SETTINGS.zombie.pathReach, this.#level.tolls);
       this.#fieldVersion = this.#level.version;
     }
 
@@ -1013,7 +1030,7 @@ export class Horde {
         continue;
       }
 
-      if (this.#usePowers(zombie, player, seconds, machines)) {
+      if (this.#usePowers(zombie, player, seconds, machines, breakables)) {
         continue;
       }
 
@@ -1331,9 +1348,10 @@ export class Horde {
    * @param player The player
    * @param seconds The frame time
    * @param machines The machines a charge runs over
+   * @param breakables The walls a charge rams
    * @returns Whether a move took the zombie's turn
    */
-  #usePowers(zombie: Zombie, player: Player, seconds: number, machines: TMachines): boolean {
+  #usePowers(zombie: Zombie, player: Player, seconds: number, machines: TMachines, breakables: TBreakables): boolean {
     const { moves, damage, radius } = ZOMBIES[zombie.kind];
 
     if (Object.keys(moves).length === 0) {
@@ -1393,6 +1411,16 @@ export class Horde {
         zombie.trampled.add(machine);
         machines.strike(machine, damage * SETTINGS.zombie.batter.chargeBlows);
       }
+    }
+
+    // So is a wall or a prop set down that it runs into, which stops it unless that breaks it.
+    const wall = moved < dash ? breakables.blocking(zombie.pos, direction, radius + SETTINGS.zombie.smash.reach) : null;
+
+    if (wall && !zombie.trampled.has(wall)) {
+      zombie.trampled.add(wall);
+      wall.struck(damage * SETTINGS.zombie.batter.chargeBlows);
+
+      return true;
     }
 
     if (distance(zombie.pos, player.pos) <= radius + SETTINGS.player.radius + SETTINGS.powers.chargeGrace) {
@@ -1606,7 +1634,7 @@ export class Horde {
   }
 
   /**
-   * Has a zombie held up a while against a prop the player set down ahead strike it, a blow at a
+   * Has a zombie held up a while against a prop the player set down ahead, or a wall they built, strike it, a blow at a
    * time for its kind's damage, until it breaks. Held up by anything else, it looks for a way round.
    *
    * @param zombie The zombie
@@ -1643,7 +1671,7 @@ export class Horde {
 
     if (zombie.striking >= blowSeconds) {
       zombie.striking = 0;
-      breakables.hit(prop, damage);
+      prop.struck(damage);
     }
 
     return true;

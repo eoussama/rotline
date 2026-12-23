@@ -23,7 +23,7 @@ import { SETTINGS } from "./settings";
  * the town's seed, such as `?seed=rot`, a gun to start with, such as `?gun=launcher`, mods on it,
  * such as `?mods=explosive,chain`, perks to start with, such as `?perks=kickback,secondWind`,
  * defenses set down around the start, such as `?defenses=turret,spikes`, and a defense in hand,
- * such as `?hold=spikes`.
+ * such as `?hold=spikes`. `?build` opens every make of wall.
  */
 export interface TDebugSwitches {
   /**
@@ -54,6 +54,8 @@ export interface TDebugSwitches {
   readonly defenses: readonly TDefenseId[];
   /** A defense in the player's hands as every run starts, such as `?hold=spikes`, or `null` */
   readonly hold: TNullable<TDefenseId>;
+  /** Whether every make of wall is open to build with, whatever the player unlocked */
+  readonly build: boolean;
   /** A round modifier every regular round comes with, such as `?modifier=bloodMoon`, or `null` for the usual dice */
   readonly modifier: TNullable<TModifierId>;
   /** The weather over the town, whatever its seed says */
@@ -102,6 +104,7 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     perks: listed(params.get("perks"), Object.keys(PERKS) as TPerkId[]),
     defenses: listed(params.get("defenses"), Object.keys(DEFENSES) as TDefenseId[]),
     hold: listed(params.get("hold"), Object.keys(DEFENSES) as TDefenseId[])[0] ?? null,
+    build: params.has("build"),
     weather: listed(params.get("weather"), Object.keys(WEATHERS) as TWeatherId[])[0] ?? null,
     modifier: listed(params.get("modifier"), Object.keys(MODIFIERS) as TModifierId[])[0] ?? null,
   };

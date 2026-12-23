@@ -8,7 +8,7 @@ import type { TTile } from "../core/grid";
 import type { TBlocker } from "../core/level";
 import type { TOffer } from "../core/stations";
 import type { TBox, TVec } from "../core/vec";
-import type { Horde } from "./horde";
+import type { Horde, TBreakable } from "./horde";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
@@ -79,7 +79,7 @@ interface TCarriedThing {
 /**
  * Something the player can pick up: a small map prop, or a barrel that bursts.
  */
-interface TCarryable {
+interface TCarryable extends TBreakable {
   readonly thing: TCarriedThing;
   readonly body: Actor;
   readonly shadow: TNullable<Actor>;
@@ -94,6 +94,8 @@ interface TCarryable {
   blocks: TBox;
   /** Whether the player set it down, as part of a wall zombies have to break through */
   placed: boolean;
+  /** Lands a blow on it: how much it takes */
+  readonly struck: (amount: number) => void;
   /** How much it has left before it breaks */
   health: number;
   /** Its sprite whole, which its battered looks are painted from, if it's drawn with one */
@@ -206,7 +208,9 @@ export class Carrying {
       const thing = (carry.things as Readonly<Record<string, TCarriedThing>>)[prop.prop];
 
       if (shown && isDefined(thing)) {
-        added.push(carryable(thing, shown.body, shown.shadow, prop, null, prop.box, prop.body));
+        const item: TCarryable = carryable(thing, shown.body, shown.shadow, prop, null, prop.box, prop.body, amount => this.hit(item, amount));
+
+        added.push(item);
       }
     }
 
@@ -216,7 +220,9 @@ export class Carrying {
       if (base) {
         const { name, chips } = BARRELS[this.#level.data.barrels[index]?.kind ?? "explosive"];
 
-        added.push(carryable({ ...carry.barrel, name, chips }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }));
+        const item: TCarryable = carryable({ ...carry.barrel, name, chips }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
+
+        added.push(item);
       }
     }
 
@@ -880,9 +886,10 @@ export class Carrying {
  * @param barrel Its index, for a barrel that bursts
  * @param base Its base, in world units
  * @param top Its body as drawn, in world units
+ * @param struck Lands a blow on it
  * @returns The thing
  */
-function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, prop: TNullable<TBlocker>, barrel: TNullable<number>, base: TBox, top: TBox): TCarryable {
+function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, prop: TNullable<TBlocker>, barrel: TNullable<number>, base: TBox, top: TBox, struck: (amount: number) => void): TCarryable {
   const middle = boxMiddle(base);
 
   return {
@@ -895,6 +902,7 @@ function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, 
     top,
     blocks: base,
     placed: false,
+    struck,
     health: thing.health,
     look: body.graphics.current instanceof Sprite ? body.graphics.current : null,
     stage: 0,

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#f3efe2" stroke="#1a1512" stroke-width="1.2" stroke-linejoin="round">
+  <!-- A gate between two posts. -->
+  <path d="M2.4 4.6h3.8V21H2.4zM17.8 4.6h3.8V21h-3.8z"/>
+  <path d="M7.4 8h9.2v3H7.4zM7.4 15.4h9.2v3H7.4z"/>
+  <path d="M7.6 15.2l7.2-4.4h1.8v1.4l-7.2 4.4H7.6z"/>
+</svg>

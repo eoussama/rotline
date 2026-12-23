@@ -25,28 +25,32 @@ import "./hud.css";
 
 
 /**
- * A control in the hint: what it says, and the explosive it's for, if any, without which it's left out.
+ * A control in the hint: what it says, and the explosive or the building it's for, if any, without which
+ * it's left out.
  */
-type TControl = string | { readonly text: string; readonly explosive: TExplosive };
+type TControl = string | { readonly text: string; readonly explosive: TExplosive } | { readonly text: string; readonly building: true };
 
 /**
  * The controls shown at the bottom of the screen for each device.
  */
 const HINTS: Readonly<Record<TDevice, readonly TControl[]>> = {
-  keyboard: ["WASD moves", "Mouse aims", "Click shoots", "Right click or V swings", "C uses your ability", { text: "G throws a grenade", explosive: "grenade" }, { text: "F plants a bomb", explosive: "mine" }, "Q or wheel swaps", "R reloads", "E uses", "Esc pauses"],
-  gamepad: ["Left stick moves", "Right stick aims", "RT shoots", "RB swings", "Right stick press uses your ability", { text: "LB throws a grenade", explosive: "grenade" }, { text: "LT plants a bomb", explosive: "mine" }, "Y swaps", "X reloads", "A uses", "Start pauses"],
-  touch: ["Left thumb moves", "Right thumb aims and shoots", "Tap or hold a prompt to use it", "Kills charge your ability"],
+  keyboard: ["WASD moves", "Mouse aims", "Click shoots", "Right click or V swings", "C uses your ability", { text: "G throws a grenade", explosive: "grenade" }, { text: "F plants a bomb", explosive: "mine" }, "Q or wheel swaps", "R reloads", { text: "B builds", building: true }, "E uses", "Esc pauses"],
+  gamepad: ["Left stick moves", "Right stick aims", "RT shoots", "RB swings", "Right stick press uses your ability", { text: "LB throws a grenade", explosive: "grenade" }, { text: "LT plants a bomb", explosive: "mine" }, "Y swaps", "X reloads", { text: "D-pad up builds", building: true }, "A uses", "Start pauses"],
+  touch: ["Left thumb moves", "Right thumb aims and shoots", "Tap or hold a prompt to use it", "Kills charge your ability", { text: "The hammer builds", building: true }],
 };
 
 /**
- * Words the controls hint, leaving out explosives still locked.
+ * Words the controls hint, leaving out explosives and building while they're still locked.
  *
  * @param device The device used last
  * @param pouch The most of each explosive carried, none while it's locked
+ * @param builds Whether there's anything to build with
  * @returns The hint
  */
-function hintFor(device: TDevice, pouch: THudWeapons["pouch"]): string {
-  return HINTS[device].flatMap(control => (typeof control === "string" ? [control] : pouch[control.explosive] > 0 ? [control.text] : [])).join(" · ");
+function hintFor(device: TDevice, pouch: THudWeapons["pouch"], builds: boolean): string {
+  const open = (control: Exclude<TControl, string>): boolean => ("explosive" in control ? pouch[control.explosive] > 0 : builds);
+
+  return HINTS[device].flatMap(control => (typeof control === "string" ? [control] : open(control) ? [control.text] : [])).join(" · ");
 }
 
 /**
@@ -74,6 +78,16 @@ const TURN_KEYS: Readonly<Record<TDevice, string>> = {
   keyboard: "R",
   gamepad: "X",
   touch: "Reload",
+};
+
+/**
+ * The button that takes down what the player points at while building, as shown for each device. By touch
+ * its own button shows it.
+ */
+const TAKE_DOWN_KEYS: Readonly<Record<TDevice, string>> = {
+  keyboard: "V",
+  gamepad: "RB",
+  touch: "",
 };
 
 /**
@@ -129,6 +143,7 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
   cooling: () => "Cooling down",
   noRoom: () => "No room here",
   empty: () => "You carry all it has",
+  whole: () => "In good shape",
 };
 
 /**
@@ -293,15 +308,15 @@ export interface THudWeapons {
 /**
  * The slots over the weapon panel, each with the key that uses it.
  */
-type TSlot = TExplosive | "other" | "melee" | "ability";
+type TSlot = TExplosive | "other" | "melee" | "ability" | "build";
 
 /**
  * The key that uses each slot, as shown for each device; touch has its own buttons.
  */
 const SLOT_KEYS: Readonly<Record<TDevice, Readonly<Record<TSlot, string>>>> = {
-  keyboard: { grenade: "G", mine: "F", other: "Q", melee: "V", ability: "C" },
-  gamepad: { grenade: "LB", mine: "LT", other: "Y", melee: "RB", ability: "RS" },
-  touch: { grenade: "", mine: "", other: "", melee: "", ability: "" },
+  keyboard: { grenade: "G", mine: "F", other: "Q", melee: "V", ability: "C", build: "B" },
+  gamepad: { grenade: "LB", mine: "LT", other: "Y", melee: "RB", ability: "RS", build: "▲" },
+  touch: { grenade: "", mine: "", other: "", melee: "", ability: "", build: "" },
 };
 
 /**
@@ -525,6 +540,16 @@ function cardOf(choice: TPickerChoice, index: number, on: TPickerListeners): HTM
 }
 
 /**
+ * How building stands: whether the hammer is out, whether a gate goes up next, and whether the player
+ * points at a piece they could take down.
+ */
+export interface TBuildingView {
+  readonly active: boolean;
+  readonly gate: boolean;
+  readonly removable: boolean;
+}
+
+/**
  * The numbers the HUD shows each frame.
  */
 export interface THudState {
@@ -557,6 +582,8 @@ export interface THudState {
   readonly ability: TAbilityView;
   /** What the round asks for, or `null` when it asks nothing */
   readonly contract: TNullable<TGoalView>;
+  /** How building stands, or `null` with nothing to build with */
+  readonly building: TNullable<TBuildingView>;
   /** What the station in reach offers, or `null` */
   readonly prompt: TNullable<TOffer>;
   readonly banner: TNullable<TBanner>;
@@ -659,6 +686,11 @@ export class Hud {
   readonly #abilityKey: HTMLElement;
   /** The touch button that uses the ability, which only shows once it can */
   readonly #ability: HTMLButtonElement;
+  /** The hammer: its slot, its key on it, and its button for touch; and how it was shown last */
+  readonly #hammer: HTMLElement;
+  readonly #hammerKey: HTMLElement;
+  readonly #build: HTMLButtonElement;
+  #shownBuilding: TNullable<string> = null;
   /** The ability's charge last shown, so its ring is only repainted as it changes */
   #shownCharge = "";
   /** What the round asks for, and how far along it is */
@@ -701,7 +733,7 @@ export class Hud {
   /** Each explosive's slot, the count on it and its key */
   readonly #explosives: Readonly<Record<TExplosive, ReturnType<typeof explosiveSlot>>>;
   /** The touch buttons for what's carried, which stand in for the slots: each shows what it uses, and goes when there's none */
-  readonly #carried: Readonly<Record<Exclude<TSlot, "ability">, ReturnType<typeof carriedButton>>>;
+  readonly #carried: Readonly<Record<Exclude<TSlot, "ability" | "build">, ReturnType<typeof carriedButton>>>;
   /** How many of each explosive the slots showed, to pop one as it fills */
   #shownExplosives: TNullable<Readonly<Record<TExplosive, number>>> = null;
   /** Each round in the magazine, or a bar for a big one */
@@ -789,6 +821,8 @@ export class Hud {
     this.#ability = playButton("hud__touch hud__touch--ability", "Use your ability", () => onAction("ability"));
     this.#ability.append(element("span", "hud__charge"));
     this.#ability.hidden = true;
+    this.#build = playButton("hud__touch hud__touch--build", "Build", () => onAction("build"));
+    this.#build.hidden = true;
 
     const health = element("div", "hud__health frame");
 
@@ -862,7 +896,10 @@ export class Hud {
       grenade: explosiveSlot("grenade"),
       mine: explosiveSlot("mine"),
     };
-    slots.append(...EXPLOSIVE_KINDS.map(kind => this.#explosives[kind].slot), this.#other.slot, this.#melee.slot);
+    this.#hammer = element("span", "hud__slot hud__hammer frame");
+    this.#hammerKey = element("span", "hud__slot-key");
+    this.#hammer.append(this.#hammerKey);
+    slots.append(this.#hammer, ...EXPLOSIVE_KINDS.map(kind => this.#explosives[kind].slot), this.#other.slot, this.#melee.slot);
     this.#gunName = element("span", "hud__gun-name");
     this.#gunLevel = element("span", "hud__gun-level");
     name.append(this.#gunName, this.#gunLevel);
@@ -958,6 +995,7 @@ export class Hud {
       playButton("hud__touch hud__touch--reload", "Reload", () => onAction("reload")),
       playButton("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
       ...Object.values(this.#carried).map(({ root }) => root),
+      this.#build,
       this.#ability,
       prompts,
       this.#banner,
@@ -1033,6 +1071,7 @@ export class Hud {
     this.#showWeapons(state.weapons);
     this.#showAbility(state.ability);
     this.#showContract(state.contract);
+    this.#showBuilding(state.building);
 
     const { magazine, capacity, reserve, reload } = state.ammo;
 
@@ -1085,7 +1124,7 @@ export class Hud {
 
     this.#hint.classList.toggle("hud__hint--shown", state.hint);
 
-    setText(this.#hint, hintFor(state.device, state.weapons.pouch));
+    setText(this.#hint, hintFor(state.device, state.weapons.pouch, isDefined(state.building)));
 
     if (state.device !== this.#device) {
       this.#device = state.device;
@@ -1296,6 +1335,7 @@ export class Hud {
     setText(this.#other.key, keys.other);
     setText(this.#melee.key, keys.melee);
     setText(this.#abilityKey, keys.ability);
+    setText(this.#hammerKey, keys.build);
   }
 
   /**
@@ -1351,6 +1391,27 @@ export class Hud {
     this.#ability.hidden = !ready && !running;
     // The prompts make room for the button while it's up.
     this.root.toggleAttribute("data-able", ready || running);
+  }
+
+  /**
+   * Shows how building stands: the hammer lit while it's out, and by touch, the other buttons turned to
+   * what they do for it.
+   *
+   * @param building How it stands, or `null` with nothing to build with
+   */
+  #showBuilding(building: TNullable<TBuildingView>): void {
+    const shown = building ? `${building.active}|${building.gate}|${building.removable}` : "";
+
+    if (shown === this.#shownBuilding) {
+      return;
+    }
+
+    this.#shownBuilding = shown;
+    this.#hammer.hidden = !building;
+    this.#build.hidden = !building;
+    this.root.toggleAttribute("data-building", building?.active === true);
+    this.root.toggleAttribute("data-gate", building?.gate === true);
+    this.root.toggleAttribute("data-removable", building?.removable === true);
   }
 
   /**
@@ -1629,7 +1690,11 @@ export class Hud {
     const progress = locked ? Math.round((earned / Math.max(offer.scoreGate, 1)) * 50) : 0;
     const thrown = offer.throws === true ? THROW_KEYS[device] : null;
     const turned = offer.turns === true ? TURN_KEYS[device] : null;
-    const shown = [key, offer.label, offer.detail, offer.color, why, price, missing, progress, thrown, turned].join("|");
+    // By touch, the buttons themselves show what they do while building.
+    const byKeys = device !== "touch";
+    const switches = byKeys ? offer.switches ?? null : null;
+    const salvage = byKeys ? offer.salvage ?? null : null;
+    const shown = [key, offer.label, offer.detail, offer.color, why, price, missing, progress, thrown, turned, switches, salvage].join("|");
 
     if (shown === this.#promptKey) {
       return;
@@ -1637,7 +1702,7 @@ export class Hud {
 
     this.#promptKey = shown;
     this.#promptPrice = isDefined(offer.blocked) ? 0 : offer.price;
-    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked) ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}` : `${key}: ${offer.label}${isDefined(price) ? `, ${price} points` : ""}${isDefined(thrown) ? `; ${thrown}: throw` : ""}${isDefined(turned) ? `; ${turned}: turn` : ""}`);
+    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked) ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}` : `${key}: ${offer.label}${isDefined(price) ? `, ${price} points` : ""}${isDefined(thrown) ? `; ${thrown}: throw` : ""}${isDefined(turned) ? `; ${turned}: turn` : ""}${isDefined(switches) ? `; ${TURN_KEYS[device]}: ${switches}` : ""}${isDefined(salvage) ? `; ${TAKE_DOWN_KEYS[device]}: take down for ${points(salvage)} points` : ""}`);
     this.#prompt.classList.toggle("hud__prompt--blocked", isDefined(offer.blocked));
 
     // Under what it does: what it does in more words, then its price (red when short, with how
@@ -1652,6 +1717,8 @@ export class Hud {
       ...(locked ? [progressOf(earned, offer.scoreGate)] : []),
       ...(isDefined(thrown) ? [chip("hud__key", thrown), chip("hud__detail", "Throw")] : []),
       ...(isDefined(turned) ? [chip("hud__key", turned), chip("hud__detail", "Turn")] : []),
+      ...(isDefined(switches) ? [chip("hud__key", TURN_KEYS[device]), chip("hud__detail", switches)] : []),
+      ...(isDefined(salvage) ? [chip("hud__key", TAKE_DOWN_KEYS[device]), chip("hud__detail", `Take down +${points(salvage)}`)] : []),
     ];
 
     fillPrompt(this.#prompt, isDefined(offer.blocked) || device === "touch" ? null : key, offer.label, details, offer.color);

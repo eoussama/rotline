@@ -24,13 +24,15 @@ import type { TRunEvent, TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { TSeed } from "../core/seed";
 import type { TPlacedStation } from "../core/stations";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBarricadeInReach } from "../systems/barricades";
+import type { TBuildDone, TMendInReach } from "../systems/building";
 import type { TCarryInReach } from "../systems/carrying";
 import type { TDefenseInReach } from "../systems/defenses";
 import type { TChargeKind } from "../systems/explosives";
+import type { TBreakables } from "../systems/horde";
 import type { TBoxInReach } from "../systems/mystery-box";
 import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
@@ -42,11 +44,13 @@ import { invariant, isDefined } from "@eoussama/core";
 
 import { BoundingBox, Color, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 import { Player } from "../actors/characters/player";
+import { paintWalls } from "../art/building";
 import { paintDefenses } from "../art/defenses";
 import { tierGlow } from "../art/tiers";
 import { createSurvivorSkin, survivorBody } from "../art/wardrobe";
 import { ABILITIES } from "../content/abilities";
 import { BARRELS } from "../content/barrels";
+import { WALL_TIERS } from "../content/building";
 import { BOUNTY_REWARD, ELITES } from "../content/elites";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVE_KINDS, EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
@@ -63,7 +67,7 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
-import { buyItem, companionOf, FULL_STOCK, nextItem, stockOf } from "../core/armory";
+import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, stockOf } from "../core/armory";
 import { takePrize } from "../core/box";
 import { rollSupplies } from "../core/chest";
 import { addCrit } from "../core/crit";
@@ -92,7 +96,7 @@ import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, sco
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
 import { rerollPrice, useStation } from "../core/stations";
-import { distance, length, normalize, offset, sub, ZERO } from "../core/vec";
+import { circleTouchesBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
 import { DEBUG } from "../debug";
@@ -105,6 +109,7 @@ import { CompanionArt, gunIconUrl, loadLate, loadRun, PortraitUrls } from "../re
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
+import { Building } from "../systems/building";
 import { Bullets } from "../systems/bullets";
 import { Companion } from "../systems/companion";
 import { Defenses } from "../systems/defenses";
@@ -273,7 +278,8 @@ type TInReach
     | ({ readonly kind: "box" } & TBoxInReach)
     | ({ readonly kind: "trap" } & TTrapInReach)
     | ({ readonly kind: "carry" } & TCarryInReach)
-    | ({ readonly kind: "defense" } & TDefenseInReach);
+    | ({ readonly kind: "defense" } & TDefenseInReach)
+    | ({ readonly kind: "mend" } & TMendInReach);
 
 /**
  * Everything one run tracks, from the first round to death. Restarting replaces it whole.
@@ -403,6 +409,8 @@ export class GameScene extends Scene {
   #bullets!: Bullets;
   #explosives!: Explosives;
   #defenses!: Defenses;
+  /** The walls and gates the player builds */
+  #building!: Building;
   #arsenal!: Arsenal;
   #pickups!: Pickups;
   #companion!: Companion;
@@ -444,6 +452,8 @@ export class GameScene extends Scene {
   #inReach: TNullable<TInReach> = null;
   /** Whether the trigger was held through a throw or a pick-up, so it waits for its release before firing or throwing */
   #triggerSpent = false;
+  /** Whether the trigger was down last frame, so building tells a fresh pull from one held */
+  #triggerDown = false;
   #fps = 60;
   /** What the player keeps from run to run: the milestones reached and their best runs */
   #progress: TProgress = loadProgress();
@@ -533,7 +543,7 @@ export class GameScene extends Scene {
       summon: (zombie, count) => this.#summon(zombie, count),
       erupt: (at, blast) => {
         this.#explode(at, blast);
-        this.#defenses.blast(at, blast.radius, blast.playerDamage);
+        this.#batter(at, blast.radius, blast.playerDamage);
       },
     });
     this.#effects = new Effects(this);
@@ -587,6 +597,11 @@ export class GameScene extends Scene {
       bite: at => this.#feedback.shred(at),
       dented: at => this.#feedback.dent(at),
       worn: at => this.#feedback.worn(at),
+    });
+    this.#building = new Building(this, this.#level, {
+      struck: at => this.#feedback.knock(at),
+      broke: (at, chips) => this.#feedback.shatter(at, chips),
+      swung: at => this.#feedback.swung(at),
     });
     this.#world = this.#buildWorld();
     this.#player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
@@ -713,6 +728,7 @@ export class GameScene extends Scene {
     // What only turns up later is loaded and painted while the title shows, so the first run doesn't wait for it.
     void loadLate();
     void paintDefenses();
+    void paintWalls();
   }
 
   /**
@@ -897,6 +913,8 @@ export class GameScene extends Scene {
     this.#checkMilestones();
     this.#checkGoal();
 
+    const building = this.#hammer(pressed);
+
     // A dash goes the way the player moves, or, standing still, the way they aim.
     if (pressed.has("dash") && !this.#player.dead && !this.#handsFull) {
       const way = length(input.move) > 0 ? input.move : this.#run.aim;
@@ -906,7 +924,7 @@ export class GameScene extends Scene {
       }
     }
 
-    if (!this.#player.dead && !this.#handsFull) {
+    if (!this.#player.dead && !this.#handsFull && !building) {
       if (pressed.has("grenade")) {
         this.#throwGrenade(input);
       }
@@ -932,6 +950,11 @@ export class GameScene extends Scene {
     this.#player.carry(this.#handsFull);
     this.#player.burden = this.#arsenal.burden;
     this.#player.haste = this.#ability.haste;
+
+    if (!this.#player.dead) {
+      this.#building.swing(this.#player.pos, input.move, box => this.#trodden(box));
+    }
+
     this.#player.step(this.#level.grid("player"), input.move, input.aim, own, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
 
     if (this.#perks.owns("afterburner") && this.#player.dashing.left > 0) {
@@ -968,16 +991,16 @@ export class GameScene extends Scene {
 
     this.#triggerSpent &&= input.fire;
 
-    // The dead don't fight, and full hands can't.
-    const armed = alive && !this.#handsFull;
+    // The dead don't fight, and full hands can't, nor hands busy building.
+    const armed = alive && !this.#handsFull && !building;
 
     this.#perks.update(own);
     this.#arsenal.fireRate = this.#perks.fireRate;
     this.#arsenal.update(this.#player, this.#run.aim, {
       trigger: input.fire && armed && !this.#triggerSpent,
       target: input.target,
-      reload: pressed.has("reload") && alive && !this.#handsFull,
-      swap: pressed.has("swap") && alive,
+      reload: pressed.has("reload") && alive && !this.#handsFull && !building,
+      swap: pressed.has("swap") && alive && !building,
       melee: (pressed.has("melee") || input.meleeHeld) && armed,
     }, own);
     const plan = roundPlan(this.#roundNumber);
@@ -988,7 +1011,7 @@ export class GameScene extends Scene {
     this.#defenses.carry(this.#player.pos, this.#player.hands, this.#player.z, this.#run.aim, this.#world.fixtures);
     this.#spawn(seconds);
     this.#horde.sight = this.#sight;
-    this.#horde.update(this.#player, seconds, this.camera.viewport, this.#world.carrying, this.#defenses);
+    this.#horde.update(this.#player, seconds, this.camera.viewport, this.#breakables, this.#defenses);
     this.#world.fires.update(this.camera.viewport, seconds);
     this.#effects.update({ horde: this.#horde, player: this.#player, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#world.traps.update(this.#horde, this.#player, seconds, walkerHealth);
@@ -998,17 +1021,21 @@ export class GameScene extends Scene {
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
     this.#horde.round = this.#roundNumber;
     this.#horde.might = plan.blowFactor;
+    this.#building.might = plan.blowFactor;
     this.#world.barrels.update();
     this.#bullets.update(this.#horde, own);
     this.#explosives.update(this.#horde, seconds);
     this.#vortexes.update(this.#horde, seconds);
     this.#defenses.update(this.#horde, seconds);
+    this.#building.update(seconds);
+
     const hurt = this.#player.health.current < this.#player.health.max;
 
     this.#companion.update({ pos: this.#player.pos, hurt, dead: this.#player.dead }, walkerHealth, seconds);
 
     this.#pickups.update(this.#player.pos, seconds, hurt);
     this.#run.score = tickScore(this.#run.score, seconds);
+    this.#build(input, pressed.has("interact") && alive, seconds);
     this.#interact(engine, pressed.has("interact") && alive, input.using && alive, seconds);
     this.#world.barricades.update();
 
@@ -1039,6 +1066,140 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Takes up the hammer or puts it away, and while it's out, turns between walls and gates and takes down
+   * what the player points at. Swapping guns puts it away too, as do full hands and dying.
+   *
+   * @param pressed The buttons pressed this frame
+   * @returns Whether the player is building
+   */
+  #hammer(pressed: ReadonlySet<TAction>): boolean {
+    const building = this.#building;
+    const free = !this.#player.dead && !this.#handsFull;
+
+    if (building.active && (!free || pressed.has("swap"))) {
+      building.leave();
+      this.#triggerSpent = true;
+      this.#feedback.turn();
+    }
+    else if (pressed.has("build") && !this.#player.dead) {
+      if (free && building.toggle()) {
+        // A trigger already held as the hammer goes away doesn't fire.
+        this.#triggerSpent = true;
+        this.#feedback.turn();
+      }
+      else {
+        this.#refuse();
+      }
+    }
+
+    if (!building.active) {
+      return false;
+    }
+
+    if (pressed.has("reload")) {
+      building.switch();
+      this.#feedback.turn();
+    }
+
+    if (pressed.has("melee")) {
+      const taken = building.takeDown();
+
+      if (taken) {
+        this.#run.score = refund(this.#run.score, taken.points);
+        this.#count({ kind: "refund", points: taken.points });
+        this.#feedback.shatter(taken.at, taken.chips);
+      }
+      else {
+        this.#refuse();
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Builds where the player points, with use, or the trigger of a mouse or gamepad. By touch the stick
+   * only aims.
+   *
+   * @param input The frame's input
+   * @param used Whether use was pressed this frame
+   * @param seconds The frame time
+   */
+  #build(input: TFrameInput, used: boolean, seconds: number): void {
+    const trigger = input.fire && input.device !== "touch" && !this.#player.dead;
+    const pulled = trigger && !this.#triggerDown;
+
+    this.#triggerDown = trigger;
+    this.#building.aim({
+      feet: this.#player.pos,
+      facing: this.#run.aim,
+      pointer: input.target,
+      points: this.#run.score.score,
+      discount: this.#arsenal.loadout.defenseDiscount,
+      others: this.#world.fixtures,
+      taken: box => this.#trodden(box) || this.#defenses.covers(box),
+    });
+
+    if (!this.#building.active) {
+      return;
+    }
+
+    const done = this.#building.work(used || pulled, input.using || trigger, seconds);
+
+    if (done === "refused") {
+      this.#refuse();
+    }
+    else {
+      this.#built(done);
+    }
+  }
+
+  /**
+   * Pays for what was built, made over or mended, if anything was, and shows it.
+   *
+   * @param done What was done, or `null`
+   */
+  #built(done: TNullable<TBuildDone>): void {
+    if (!done) {
+      return;
+    }
+
+    this.#spend(done.price);
+    this.#hud.react("success");
+
+    if (done.did === "upgraded") {
+      this.#feedback.reinforced(done.at);
+    }
+    else {
+      this.#feedback.nailBoard(done.at);
+    }
+  }
+
+  /**
+   * Checks whether a zombie stands on some ground.
+   *
+   * @param box The ground
+   * @returns Whether one does
+   */
+  #trodden(box: TBox): boolean {
+    return this.#horde.zombies.some(zombie => circleTouchesBox(zombie.pos, SETTINGS.zombie.radius, box));
+  }
+
+  /**
+   * What zombies break through when it's in their way: what the player built, and props they set down.
+   *
+   * @returns It
+   */
+  get #breakables(): TBreakables {
+    const { carrying } = this.#world;
+
+    return {
+      blocking: (position, heading, reach) => this.#building.blocking(position, heading, reach) ?? carrying.blocking(position, heading, reach),
+      near: (point, reach) => [...this.#building.near(point, reach), ...carrying.near(point, reach)],
+    };
+  }
+
+  /**
    * Finds what the player can use where they stand, and uses it: stations and doors with a press,
    * windows by holding, a board at a time.
    *
@@ -1066,6 +1227,15 @@ export class GameScene extends Scene {
       return;
     }
 
+    // Building takes both hands, and points at what it's about itself.
+    if (this.#building.active) {
+      this.#inReach = null;
+      this.#run.rebuilding = 0;
+      this.#highlight.show(this.#building.view, true, seconds);
+
+      return;
+    }
+
     const perk = this.#world.perks.nearest(feet, score, range);
     const box = this.#world.box.nearest(feet, score, range, this.#arsenal.loadout);
     const trap = this.#world.traps.nearest(feet, score, range);
@@ -1081,7 +1251,9 @@ export class GameScene extends Scene {
     // A defense set down is picked up again only with nothing else in reach, so one laid by a
     // window never takes its boards' place.
     const defense = others.length === 0 ? this.#defenses.nearest(feet, range) : null;
-    const candidates: TInReach[] = defense ? [{ kind: "defense", ...defense }] : others;
+    // A battered wall is mended with nothing else at all to use.
+    const mend = others.length === 0 && !defense ? this.#building.nearest(feet, score.score, this.#arsenal.loadout.defenseDiscount) : null;
+    const candidates: TInReach[] = [...others, ...(defense ? [{ kind: "defense" as const, ...defense }] : []), ...(mend ? [{ kind: "mend" as const, ...mend }] : [])];
     // The closest thing in reach is the one the prompt offers.
     const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
 
@@ -1102,6 +1274,14 @@ export class GameScene extends Scene {
     }
 
     this.#run.rebuilding = 0;
+
+    if (inReach?.kind === "mend" && held && !isDefined(inReach.offer.blocked)) {
+      this.#built(this.#building.mend(inReach.piece, seconds));
+
+      return;
+    }
+
+    this.#building.rest();
 
     if (!pressed || !isDefined(inReach)) {
       return;
@@ -1394,7 +1574,7 @@ export class GameScene extends Scene {
       this.#player.hurt(hurt);
     }
 
-    this.#defenses.blast(at, blast.radius, blast.playerDamage);
+    this.#batter(at, blast.radius, blast.playerDamage);
 
     if (kind === "acid") {
       this.#effects.spill(at);
@@ -1575,6 +1755,7 @@ export class GameScene extends Scene {
     this.#arsenal.meleeBoost = base.melee;
     this.#arsenal.crit = base.crit;
     this.#defenses.tune({ lasting: survivor.building ?? 1 });
+    this.#building.reset(new Set(WALL_TIERS.filter(tier => DEBUG.build || inStock(this.#stock, "wall", tier))), survivor.building ?? 1);
     this.#perks.reset();
     this.#goals.reset();
     this.#vortexes.reset();
@@ -2389,7 +2570,7 @@ export class GameScene extends Scene {
       this.#feedback.explode("bloater", position, blastRadius);
       this.#effects.spill(position);
       this.#blastAround(position, blastRadius, damage);
-      this.#defenses.blast(position, blastRadius, damage);
+      this.#batter(position, blastRadius, damage);
       this.#setOffBarrels(position, blastRadius);
     }
   }
@@ -2416,6 +2597,18 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Lands a zombie's blast on what the player set down and built around it.
+   *
+   * @param at Where
+   * @param radius How far it reaches
+   * @param damage What it does to the player at its middle
+   */
+  #batter(at: TVec, radius: number, damage: number): void {
+    this.#defenses.blast(at, radius, damage);
+    this.#building.blast(at, radius, damage);
+  }
+
+  /**
    * Lands a boss's slam: a shockwave that hurts the player and wears the defenses nearby.
    *
    * @param position Where the boss slammed
@@ -2425,7 +2618,7 @@ export class GameScene extends Scene {
 
     this.#feedback.explode("slam", position, slamRadius);
     this.#blastAround(position, slamRadius, slamDamage);
-    this.#defenses.blast(position, slamRadius, slamDamage);
+    this.#batter(position, slamRadius, slamDamage);
   }
 
   /**
@@ -2705,7 +2898,8 @@ export class GameScene extends Scene {
       },
       ability: this.#ability.view,
       contract: this.#endless || this.#run.rounds.phase !== "fighting" ? null : this.#goals.view,
-      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#inReach?.offer ?? null) : null,
+      building: this.#building.unlocked ? { active: this.#building.active, gate: this.#building.gate, removable: this.#building.removable } : null,
+      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#building.offer ?? this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,

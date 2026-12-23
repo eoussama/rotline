@@ -44,12 +44,12 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "build" | "mend";
 
 /**
  * Why a station can't be used right now.
  */
-export type TBlockReason = "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty";
+export type TBlockReason = "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty" | "whole";
 
 /**
  * What a station, door or window offers the player right now.
@@ -69,6 +69,9 @@ export interface TOffer {
   readonly throws?: boolean;
   /** Whether reloading turns it a quarter turn, which the prompt shows after the label */
   readonly turns?: boolean;
+  /** While building, what reloading turns to, such as a gate, and what the melee button takes down gives back */
+  readonly switches?: string;
+  readonly salvage?: number;
   /** What it says under the label, such as what a perk does */
   readonly detail?: string;
   /** The color it's shown in, such as a perk's, as CSS */

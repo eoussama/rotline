@@ -1011,6 +1011,26 @@ export class Feedback {
   }
 
   /**
+   * A wall or gate was made over into something tougher: sparks and a clank over the hammering.
+   *
+   * @param at Where it stands
+   */
+  reinforced(at: TVec): void {
+    this.#fx.nailBoard(at);
+    this.#fx.ricochet(at, { x: 0, y: -1 });
+    this.#playAt("meleeHit", at, 0.75);
+  }
+
+  /**
+   * A gate the player built swung open or shut.
+   *
+   * @param at Where it stands
+   */
+  swung(at: TVec): void {
+    this.#playAt("board", at, 0.75);
+  }
+
+  /**
    * A door was bought open.
    *
    * @param tiles The middle of each of its tiles

@@ -665,6 +665,15 @@
   background: center / 84% no-repeat var(--icon);
 }
 
+/* The hammer, lit while it's out. */
+.hud__hammer {
+  background: url("../../assets/ui/icon-build.svg") center / 74% no-repeat;
+}
+
+.hud[data-building] .hud__hammer {
+  background-color: rgb(185 83 29 / 70%);
+}
+
 .hud__explosive--empty {
   opacity: 0.4;
 }
@@ -1031,6 +1040,39 @@
 
 .hud__touch--plant {
   --row: 1;
+}
+
+.hud__touch--build {
+  --icon: url("../../assets/ui/icon-build.svg");
+  --column: 1;
+  --row: 2;
+}
+
+/* While building, the hands are busy: the reload turns to a gate or back to a wall, the blade takes a
+   piece down once one's pointed at, and what can't be used makes room. */
+.hud[data-building] .hud__touch--build {
+  background: radial-gradient(circle at 35% 30%, #d97435, #8f3f16);
+}
+
+.hud[data-building] .hud__touch--reload {
+  --icon: url("../../assets/ui/icon-gate.svg");
+}
+
+.hud[data-building][data-gate] .hud__touch--reload {
+  --icon: url("../../assets/ui/icon-wall.svg");
+}
+
+.hud[data-building] .hud__touch--melee {
+  --icon: url("../../assets/ui/icon-takedown.svg");
+}
+
+.hud[data-building] .hud__touch--melee > * {
+  display: none;
+}
+
+.hud[data-device="touch"][data-building] :is(.hud__touch--grenade, .hud__touch--plant, .hud__touch--swap),
+.hud[data-device="touch"][data-building]:not([data-removable]) .hud__touch--melee {
+  display: none;
 }
 
 .hud__touch--dash {
@@ -2458,9 +2500,15 @@
     translate: none;
   }
 
+  /* The hammer stands high on the left, clear of the prompts. */
+  .hud__touch--build {
+    --row: 2;
+  }
+
   .hud__touch--grenade,
   .hud__touch--plant,
-  .hud__touch--swap {
+  .hud__touch--swap,
+  .hud__touch--build {
     right: auto;
     left: calc(max(var(--knob-edge), env(safe-area-inset-left)) + var(--column) * var(--step));
   }

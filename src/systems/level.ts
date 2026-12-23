@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TTolls } from "../core/flow-field";
 import type { TAdded } from "../core/fragment";
 import type { TGrid, TTile } from "../core/grid";
 import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
@@ -52,6 +53,18 @@ const CLEAR_STEP = 4;
 const SIGHT_STEP = 6;
 
 /**
+ * A piece of the base the player built, as the level sees it: the ground it blocks, whether it blocks it
+ * now, which a gate doesn't while it's open, and how long a way round zombies would rather walk than
+ * break through it, in tiles.
+ */
+export interface TBuilt {
+  readonly tile: TTile;
+  readonly boxes: readonly TBox[];
+  readonly solid: boolean;
+  readonly toll: number;
+}
+
+/**
  * A level in play: its doors and windows as they stand this run, the grid each kind of mover
  * sees, and the spawns that send zombies at the player. Everything derived is rebuilt only when
  * something that blocks movement changes, such as a door opening or a window losing its last
@@ -77,6 +90,10 @@ export class Level {
   /** The blockers, and the small props that stop shots, filed afresh whenever they change */
   readonly #walkers = new BoxIndex<number>(BUCKET);
   readonly #shots = new BoxIndex<number>(BUCKET);
+  /** What the player built, by its tile's index, the ground of it that blocks, filed, and what it costs zombies to go through */
+  readonly #built = new Map<number, TBuilt>();
+  readonly #standing = new BoxIndex<number>(BUCKET);
+  readonly #tolls = new Map<number, number>();
   #state: TLevelState;
   #grids!: Readonly<Record<TMover, TGrid>>;
   #spawns: readonly TTile[] = [];
@@ -122,9 +139,71 @@ export class Level {
     this.#homeBarrels.length = 0;
     this.#barrels.length = 0;
     this.#lifted.clear();
+    this.#built.clear();
+    this.#fileBuilt();
     this.#state = createLevelState(data);
     this.#placeProps();
     this.#stale = true;
+  }
+
+  /**
+   * Stands something the player built on a tile, or changes what stands there. It works out nothing
+   * else again, as walls go up one after another and a gate opens and shuts all the time.
+   *
+   * @param built The piece
+   */
+  build(built: TBuilt): void {
+    this.#built.set(this.#indexOf(built.tile), built);
+    this.#fileBuilt();
+  }
+
+  /**
+   * Takes away what the player built on a tile.
+   *
+   * @param tile The tile
+   */
+  unbuild(tile: TTile): void {
+    this.#built.delete(this.#indexOf(tile));
+    this.#fileBuilt();
+  }
+
+  /**
+   * What going through what the player built costs zombies, by tile, for their routes.
+   *
+   * @returns The tolls, in tiles
+   */
+  get tolls(): TTolls {
+    return this.#tolls;
+  }
+
+  /**
+   * Finds a tile's index in the level's grids.
+   *
+   * @param tile The tile
+   * @returns The index
+   */
+  #indexOf(tile: TTile): number {
+    return tile.y * this.#data.grid.width + tile.x;
+  }
+
+  /**
+   * Files the ground that what the player built blocks now, and what it costs to go through.
+   */
+  #fileBuilt(): void {
+    this.#standing.clear();
+    this.#tolls.clear();
+
+    for (const [index, { boxes, solid, toll }] of this.#built) {
+      if (solid) {
+        this.#tolls.set(index, toll);
+
+        for (const box of boxes) {
+          this.#standing.add(box, index);
+        }
+      }
+    }
+
+    this.#version++;
   }
 
   /**
@@ -254,7 +333,8 @@ export class Level {
   }
 
   /**
-   * Finds the blockers near a walker: props smaller than a tile and standing barrels.
+   * Finds the blockers near a walker: props smaller than a tile, standing barrels and what the player
+   * built.
    *
    * @param center The walker's middle
    * @param radius How far around it to look
@@ -263,7 +343,9 @@ export class Level {
   blockersNear(center: TVec, radius: number): TBox[] {
     this.#settle();
 
-    return this.#walkers.near(boxAround(center, radius));
+    const area = boxAround(center, radius);
+
+    return [...this.#walkers.near(area), ...this.#standing.near(area)];
   }
 
   /**
@@ -279,12 +361,12 @@ export class Level {
 
     const area = boxAround(center, radius);
 
-    return [...this.#walkers.near(area), ...this.#bases.near(area)];
+    return [...this.#walkers.near(area), ...this.#standing.near(area), ...this.#bases.near(area)];
   }
 
   /**
-   * Checks whether something set down fits on some ground: no wall, window, closed door or prop
-   * under it, for the player or for zombies, and none of the other ground given.
+   * Checks whether something set down fits on some ground: no wall, window, closed door, prop or piece
+   * the player built under it, for the player or for zombies, and none of the other ground given.
    *
    * @param box The ground it would take
    * @param others Other ground it mustn't take, such as stands
@@ -296,7 +378,7 @@ export class Level {
 
     for (let y = Math.floor(box.top / tileSize); y <= Math.floor((box.bottom - EDGE) / tileSize); y++) {
       for (let x = Math.floor(box.left / tileSize); x <= Math.floor((box.right - EDGE) / tileSize); x++) {
-        if (grids.some(grid => isSolid(grid, x, y))) {
+        if (grids.some(grid => isSolid(grid, x, y)) || this.#built.has(this.#indexOf({ x, y }))) {
           return false;
         }
       }
