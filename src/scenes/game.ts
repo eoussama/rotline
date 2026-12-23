@@ -94,7 +94,7 @@ import { perkName, perkRank } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
 import { addRecord, bankRate, bankRun, newMilestones, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
 import { pickOne, seededRandom } from "../core/random";
-import { bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
+import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
 import { countEvent, createStats, statRows } from "../core/run-stats";
 import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
@@ -930,11 +930,12 @@ export class GameScene extends Scene {
     this.#checkGoal();
 
     // Once the boat's off, all there is to do is shoot back at the pier.
-    const sailing = this.#getaway?.sailing === true;
+    const aboard = this.#aboard;
+    const free = this.#free;
     const building = this.#hammer(pressed);
 
     // A dash goes the way the player moves, or, standing still, the way they aim.
-    if (pressed.has("dash") && !this.#player.dead && !this.#handsFull && !sailing) {
+    if (pressed.has("dash") && free) {
       const way = length(input.move) > 0 ? input.move : this.#run.aim;
 
       if (this.#player.dash(way)) {
@@ -942,7 +943,7 @@ export class GameScene extends Scene {
       }
     }
 
-    if (!this.#player.dead && !this.#handsFull && !building && !sailing) {
+    if (free && !building) {
       if (pressed.has("grenade")) {
         this.#throwGrenade(input);
       }
@@ -956,7 +957,7 @@ export class GameScene extends Scene {
       this.#rush();
     }
 
-    if (pressed.has("ability") && !this.#player.dead && !sailing) {
+    if (pressed.has("ability") && !this.#player.dead && !aboard) {
       this.#useAbility();
     }
 
@@ -976,8 +977,8 @@ export class GameScene extends Scene {
       this.#building.swing(this.#player.pos, left > 0 ? direction : input.move, box => this.#horde.treads(box));
     }
 
-    if (sailing && this.#getaway) {
-      this.#player.ride(this.#getaway.deck, input.aim, own);
+    if (aboard) {
+      this.#player.ride(aboard.deck, input.aim, own);
     }
     else {
       this.#player.step(this.#level.grid("player"), input.move, input.aim, own, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
@@ -987,7 +988,7 @@ export class GameScene extends Scene {
       this.#scorch();
     }
 
-    if (!this.#player.dead && !sailing) {
+    if (!this.#player.dead && !aboard) {
       this.#feedback.walk(before, this.#player.pos);
     }
 
@@ -1045,7 +1046,7 @@ export class GameScene extends Scene {
     this.#getaway?.update(this.#player.pos, seconds);
 
     // No more of them come once there's no one left to come for.
-    if (!sailing) {
+    if (!aboard) {
       this.#spawn(seconds);
     }
 
@@ -1070,8 +1071,8 @@ export class GameScene extends Scene {
 
     const hurt = this.#player.health.current < this.#player.health.max;
 
-    if (sailing && this.#getaway) {
-      this.#companion.ride(this.#getaway.beside, seconds);
+    if (aboard) {
+      this.#companion.ride(aboard.beside, seconds);
     }
     else {
       this.#companion.update({ pos: this.#player.pos, hurt, dead: this.#player.dead }, walkerHealth, seconds);
@@ -1129,7 +1130,7 @@ export class GameScene extends Scene {
    */
   #hammer(pressed: ReadonlySet<TAction>): boolean {
     const building = this.#building;
-    const free = !this.#player.dead && !this.#handsFull && this.#getaway?.sailing !== true;
+    const free = this.#free;
 
     if (building.active && (!free || pressed.has("swap"))) {
       building.leave();
@@ -1282,7 +1283,7 @@ export class GameScene extends Scene {
     }
 
     // Nor is there anything to reach from the boat.
-    if (this.#getaway?.sailing) {
+    if (this.#aboard) {
       this.#inReach = null;
       this.#highlight.show(null, true, seconds);
 
@@ -1462,11 +1463,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Sends something big at the player as the boat's engine warms up: the boss whose turn is next.
+   * Sends something big at the player as the boat's engine warms up: a boss, and not the one just fought
+   * or the one coming next.
    */
   #sendBoss(): void {
     const plan = this.#plan(Math.max(this.#roundNumber, 1));
-    const boss = bossFor(this.#roundNumber, this.#run.cast);
+    const boss = bossBetween(this.#roundNumber, this.#run.cast);
 
     this.#horde.spawn(boss, kindHealth(boss, plan.zombieHealth), plan.speedFactor);
     this.#feedback.arrival();
@@ -2384,6 +2386,35 @@ export class GameScene extends Scene {
   }
 
   /**
+   * The boat out of town, once the player has got away on it.
+   *
+   * @returns The boat, or `null` while they're ashore
+   */
+  get #aboard(): TNullable<Getaway> {
+    return this.#getaway?.sailing ? this.#getaway : null;
+  }
+
+  /**
+   * Whether the player can do whatever takes both hands and their feet on the ground: they're alive,
+   * hold nothing up and are ashore.
+   *
+   * @returns Whether they can
+   */
+  get #free(): boolean {
+    return !this.#player.dead && !this.#handsFull && !this.#aboard;
+  }
+
+  /**
+   * What starting the next round now would do: only during a break, and never at a last stand or once
+   * away on the boat.
+   *
+   * @returns The rounds after it and the seconds skipped, or `null` when it can't be
+   */
+  get #skippable(): ReturnType<typeof startEarly> {
+    return this.#endless || this.#aboard || this.#getaway?.lastStand ? null : startEarly(this.#run.rounds);
+  }
+
+  /**
    * How hard a defense set down now hits: as much harder as the round's zombies are tougher.
    *
    * @returns What its damage is multiplied by
@@ -2625,7 +2656,7 @@ export class GameScene extends Scene {
    * Starts the next round now, during a break, for a bonus that grows with the time skipped.
    */
   #rush(): void {
-    const early = this.#endless || this.#getaway?.lastStand ? null : startEarly(this.#run.rounds);
+    const early = this.#skippable;
 
     if (!isDefined(early)) {
       return;
@@ -2891,10 +2922,15 @@ export class GameScene extends Scene {
    *   or `null` outside a break
    */
   #early(): TNullable<TEarlyStart> {
-    const { round, phase, timer } = this.#run.rounds;
+    const early = this.#skippable;
 
-    // Starting now pays for what's left of the break.
-    return this.#endless || this.#getaway?.lastStand || phase !== "break" || timer <= 0 ? null : { round: roundName(round + 1), seconds: Math.ceil(timer), bonus: earlyBonus(round + 1, timer, SETTINGS.scoring) };
+    if (!isDefined(early)) {
+      return null;
+    }
+
+    const next = early.state.round + 1;
+
+    return { round: roundName(next), seconds: Math.ceil(early.skipped), bonus: earlyBonus(next, early.skipped, SETTINGS.scoring) };
   }
 
   /**
@@ -3055,14 +3091,14 @@ export class GameScene extends Scene {
         fuel: this.#arsenal.fuel,
       },
       ability: this.#ability.view,
-      contract: this.#endless || this.#getaway?.sailing || this.#run.rounds.phase !== "fighting" ? null : this.#goals.view,
+      contract: this.#endless || this.#aboard || this.#run.rounds.phase !== "fighting" ? null : this.#goals.view,
       building: this.#building.unlocked ? { active: this.#building.active, gate: this.#building.gate, removable: this.#building.removable } : null,
       waymarks: this.#waymarks(),
       prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,
-      boss: this.#getaway?.sailing ? null : this.#bossBar(),
+      boss: this.#aboard ? null : this.#bossBar(),
       perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perkName(perk, this.#world.perks.rank(perk)) })),
       buffs: (["doublePoints", "instakill"] as const)
         .filter(id => this.#powerUps.buffs[id] > 0)

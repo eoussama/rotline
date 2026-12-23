@@ -153,6 +153,18 @@ export function bossFor(round: number, cast: TCast = USUAL_CAST): TZombieKind {
 }
 
 /**
+ * Picks a boss to send outside its own round: neither the one the last boss round brought nor the one
+ * the next will, so none comes twice in a row.
+ *
+ * @param round The round being fought, or the last one fought
+ * @param cast The run's cast
+ * @returns The boss's kind
+ */
+export function bossBetween(round: number, cast: TCast = USUAL_CAST): TZombieKind {
+  return bossFor((Math.floor(round / BOSS_EVERY) + 2) * BOSS_EVERY, cast);
+}
+
+/**
  * Gets the regular round a kind first comes in.
  *
  * @param spec The kind

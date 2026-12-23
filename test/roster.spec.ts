@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { isBoss, ZOMBIES } from "../src/content/zombies";
 import { seededRandom } from "../src/core/random";
-import { armoredDamage, bossFor, castRun, hasDebuted, kindHealth, kindsFor, newcomer, pickKind, putOff, rollElite, specialRound } from "../src/core/roster";
+import { armoredDamage, bossBetween, bossFor, castRun, hasDebuted, kindHealth, kindsFor, newcomer, pickKind, putOff, rollElite, specialRound } from "../src/core/roster";
 
 
 
@@ -136,6 +136,22 @@ describe("special rounds", () => {
     expect([7, 17, 27].map(specialRound)).toEqual(["butcher", "butcher", "butcher"]);
     expect([10, 20, 30, 40].map(round => bossFor(round))).toEqual(["boss", "matriarch", "sawyer", "boss"]);
     expect([10, 20, 30].map(round => bossFor(round, { debuts: {}, firstBoss: 2 }))).toEqual(["sawyer", "boss", "matriarch"]);
+  });
+
+  it("sends a boss between their rounds that neither came last nor comes next", () => {
+    for (const firstBoss of [0, 1, 2]) {
+      for (let round = 0; round < 60; round++) {
+        const cast = { debuts: {}, firstBoss };
+        const last = Math.floor(round / 10) * 10;
+        const between = bossBetween(round, cast);
+
+        expect(between).not.toBe(bossFor(last + 10, cast));
+
+        if (last > 0) {
+          expect(between).not.toBe(bossFor(last, cast));
+        }
+      }
+    }
   });
 });
 

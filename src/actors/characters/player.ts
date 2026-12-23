@@ -297,7 +297,6 @@ export class Player extends Character {
     const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
     const resolved = slideCircle(grid, this.pos, next, SETTINGS.player.radius, blockers);
 
-    this.#dash = stepDash(this.#dash, seconds, SETTINGS.dash, this.#dashes);
     this.pos.setTo(resolved.x, resolved.y);
     this.#stand(going, aim.x === 0 && aim.y === 0 ? move : aim, seconds);
   }
@@ -326,13 +325,14 @@ export class Player extends Character {
   }
 
   /**
-   * Turns the player the way they face, and moves their pose, health and timers on for one frame.
+   * Turns the player the way they face, and moves their pose, health, dash and timers on for one frame.
    *
    * @param going The way they go, or zero while they stand
    * @param toward The way to face, or zero to go on facing the way they do
    * @param seconds The frame time
    */
   #stand(going: TVec, toward: TVec, seconds: number): void {
+    this.#dash = stepDash(this.#dash, seconds, SETTINGS.dash, this.#dashes);
     this.#reel = Math.max(0, this.#reel - seconds);
     this.pose = this.#reel > 0 ? "hit" : going.x === 0 && going.y === 0 ? "idle" : "move";
     // Facing holds still mid-swing, so turning doesn't restart the swing in a new direction.
@@ -383,12 +383,13 @@ export class Player extends Character {
   }
 
   /**
-   * The dash under way, for its look: how much of it is left and the way it goes.
+   * The dash under way, for its look and what it leaves behind: how much of it is left and the way it
+   * goes. One cut short, by dying or by getting aboard something, carries them no further.
    *
    * @returns From 1, just started, to 0 when not dashing, and the way
    */
   get dashing(): { readonly left: number; readonly direction: TVec } {
-    return { left: dashLeft(this.#dash, SETTINGS.dash), direction: this.#dash.direction };
+    return { left: this.dead || this.#riding ? 0 : dashLeft(this.#dash, SETTINGS.dash), direction: this.#dash.direction };
   }
 
   /**
