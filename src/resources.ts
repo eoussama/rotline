@@ -320,19 +320,36 @@ export interface TRunArt {
  * @param id The survivor
  * @param companion The companion coming along, if any
  * @param progress Told how much of it is ready, from 0 to 1, at first and as each file is
+ * @param canceled Tells when the player backs out, after which nothing more goes on the graphics card or
+ * off it for this run: another may be playing
  * @returns What of it loaded, once all of it has or was given up on
  */
-export async function loadRun(id: TSurvivorId, companion: TNullable<TCompanionId>, progress: (share: number) => void): Promise<TRunArt> {
+export async function loadRun(id: TSurvivorId, companion: TNullable<TCompanionId>, progress: (share: number) => void, canceled: AbortSignal): Promise<TRunArt> {
   const own = [SurvivorBodies[id], ...(companion ? [CompanionArt[companion].image] : [])];
   const { gun = "pistol", melee = "knife" } = SURVIVORS[id].start;
   const files = [...own, ...LATE_IMAGES];
   const shown = [...new Set([...own, ...(["pistol", "knife", gun, melee] as const).map(weapon => Resources.weaponLayers[weapon]), ...COMMON_IMAGES])];
-  const tell = (): void => progress((files.filter(image => image.isLoaded).length + shown.filter(image => shelf.has(image)).length) / (files.length + shown.length));
+  const tell = (): void => {
+    if (!canceled.aborted) {
+      progress((files.filter(image => image.isLoaded).length + shown.filter(image => shelf.has(image)).length) / (files.length + shown.length));
+    }
+  };
 
   tell();
   await Promise.all([...own.map(image => insist(image).then(tell)), loadLate(tell)]);
-  await Promise.all(shown.map(image => shelf.put(image).then(tell)));
-  shelf.keepOnly(shown);
+
+  for (const image of shown) {
+    if (canceled.aborted) {
+      break;
+    }
+
+    await shelf.put(image);
+    tell();
+  }
+
+  if (!canceled.aborted) {
+    shelf.keepOnly(shown);
+  }
 
   return { survivor: SurvivorBodies[id].isLoaded, horde: CREATURE_SHEETS.every(name => Resources.creatures[name].isLoaded) };
 }

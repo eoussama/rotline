@@ -396,7 +396,7 @@ export class GameScene extends Scene {
   /** Who the run is played as, and how, as picked before it */
   #choice: TRunChoice = { survivor: "sam", mode: "survival" };
   /** The run about to start, while its art loads, or `null` with none */
-  #starting: TNullable<symbol> = null;
+  #starting: TNullable<AbortController> = null;
   /** The seed the player chose for the town standing, or `null` for a random one */
   #chosen: TSeed | null = null;
   /** The day whose daily run is being played, or `null` for any other */
@@ -3295,19 +3295,18 @@ export class GameScene extends Scene {
       return;
     }
 
-    const starting = Symbol(choice.survivor);
+    const starting = new AbortController();
+    const { signal } = starting;
+    const companion = companionOf(isDefined(daily) ? FULL_STOCK : stockOf(this.#progress));
+    const showProgress = (share: number): void => {
+      this.#menu.loading = share;
+    };
 
     this.#starting = starting;
 
-    const showProgress = (share: number): void => {
-      if (this.#starting === starting) {
-        this.#menu.loading = share;
-      }
-    };
-
-    void loadRun(choice.survivor, companionOf(isDefined(daily) ? FULL_STOCK : stockOf(this.#progress)), showProgress).then(({ survivor, horde }) => {
+    void loadRun(choice.survivor, companion, showProgress, signal).then(({ survivor, horde }) => {
       // The player went back, or picked someone else, while it loaded.
-      if (this.#starting !== starting) {
+      if (signal.aborted) {
         return;
       }
 
@@ -3328,6 +3327,7 @@ export class GameScene extends Scene {
    * Forgets the run being started, whose art may still be loading.
    */
   #stopStarting(): void {
+    this.#starting?.abort();
     this.#starting = null;
     this.#menu.loading = null;
   }
