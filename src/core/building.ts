@@ -28,9 +28,9 @@ const ACROSS = EDGES.left | EDGES.right;
 const ALONG = EDGES.up | EDGES.down;
 
 /**
- * Where the tile on each side is.
+ * Where the tile on each side is, clockwise from the one above.
  */
-const BESIDE: readonly { readonly edge: number; readonly dx: number; readonly dy: number }[] = [
+export const BESIDE: readonly { readonly edge: number; readonly dx: number; readonly dy: number }[] = [
   { edge: EDGES.up, dx: 0, dy: -1 },
   { edge: EDGES.right, dx: 1, dy: 0 },
   { edge: EDGES.down, dx: 0, dy: 1 },

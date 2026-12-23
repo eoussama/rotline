@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
 import type { TDefenseId } from "../content/defenses";
 import type { TVec } from "../core/vec";
-import type { TLookFrame, TLookSheet } from "./look-sheet";
+import type { TLookSheet } from "./look-sheet";
 
 import { Resources, Sheets } from "../resources";
 import { LookSheet } from "./look-sheet";
@@ -16,11 +16,6 @@ import { LookSheet } from "./look-sheet";
  * mortar's plate and its tube.
  */
 export type TDefenseLook = "turretBase" | "turretGun" | "spikes" | "spikesTurned" | "vent" | "ventTurned" | "ventLit" | "ventLitTurned" | "bladeBase" | "blades" | "tesla" | "teslaLit" | "boombox" | "boomboxBeat" | "mortarBase" | "mortarTube";
-
-/**
- * One frame of a look in the defenses' sheet.
- */
-export type TDefenseFrame = TLookFrame;
 
 /**
  * The defenses' sheet. A gun has a frame for each way it can point, clockwise from the right, and blades

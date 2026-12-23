@@ -894,7 +894,7 @@ const DOCK_COLORS = {
  * @param z Toward the camera
  * @returns The number, from 0 to 1
  */
-function rolledAt(x: number, y: number, z: number): number {
+export function rolledAt(x: number, y: number, z: number): number {
   const value = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
 
   return value - Math.floor(value);

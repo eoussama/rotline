@@ -1,6 +1,7 @@
 import type { TFireKind, TGunFire, TGunSpec } from "./weapons";
 
 import { addCrit } from "../core/crit";
+import { BURSTING } from "./weapons";
 
 
 
@@ -55,8 +56,8 @@ export const MODS: Readonly<Record<TModId, TModSpec>> = {
     name: "Dragon's breath",
     description: "Hits set zombies burning",
     kinds: ["bullet", "beam", "shell", "rocket", "arc"],
-    // A shell's or a rocket's burst sets alight all it catches; a bullet, what it hits.
-    apply: stats => ((stats.fire.kind === "shell" || stats.fire.kind === "rocket") && stats.fire.blast
+    // A shot that's all burst sets alight all it catches; a bullet, what it hits.
+    apply: stats => (BURSTING.includes(stats.fire.kind) && stats.fire.blast
       ? firing(stats, { blast: { ...stats.fire.blast, burn: { seconds: 3, perSecond: stats.fire.blast.damage * 0.2 } } })
       : firing(stats, { burn: { seconds: 2.5, perSecond: stats.damage * 0.6 } })),
   },
@@ -100,13 +101,13 @@ export const MODS: Readonly<Record<TModId, TModSpec>> = {
   cluster: {
     name: "Cluster shells",
     description: "Bursts scatter four bomblets",
-    kinds: ["shell", "rocket"],
+    kinds: BURSTING,
     apply: stats => (stats.fire.blast ? firing(stats, { blast: { ...stats.fire.blast, cluster: 4 } }) : stats),
   },
   heavyShells: {
     name: "Heavy shells",
     description: "Bursts reach a third farther",
-    kinds: ["shell", "rocket"],
+    kinds: BURSTING,
     apply: stats => (stats.fire.blast ? firing(stats, { blast: { ...stats.fire.blast, radius: stats.fire.blast.radius * 1.35 } }) : stats),
   },
   wildfire: {
@@ -162,7 +163,7 @@ export const MODS: Readonly<Record<TModId, TModSpec>> = {
   vacuum: {
     name: "Vacuum shells",
     description: "Shells drag zombies in before they burst",
-    kinds: ["shell", "rocket"],
+    kinds: BURSTING,
     fits: gun => gun.fire.blast?.pull === undefined,
     apply: stats => (stats.fire.blast ? firing(stats, { blast: { ...stats.fire.blast, pull: { radius: stats.fire.blast.radius * 1.7, seconds: 0.55, speed: 240 } } }) : stats),
   },

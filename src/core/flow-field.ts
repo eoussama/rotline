@@ -76,9 +76,13 @@ function canStep(grid: TGrid, x: number, y: number, dx: number, dy: number, toll
     return false;
   }
 
+  if (tolls.size === 0) {
+    return true;
+  }
+
   const tolled = (column: number, row: number): boolean => tolls.has(row * grid.width + column);
 
-  return tolls.size === 0 || !(tolled(x, y) || tolled(x + dx, y + dy) || tolled(x + dx, y) || tolled(x, y + dy));
+  return !(tolled(x, y) || tolled(x + dx, y + dy) || tolled(x + dx, y) || tolled(x, y + dy));
 }
 
 /**

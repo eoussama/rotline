@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TBarrelId } from "../content/barrels";
 import type { TTolls } from "../core/flow-field";
 import type { TAdded } from "../core/fragment";
 import type { TGrid, TTile } from "../core/grid";
@@ -80,14 +81,12 @@ export class Level {
   readonly #lifted = new Set<number>();
   /** The small props where they stand now, by map object: moved or lifted as the player carries them */
   readonly #props = new Map<number, TBlocker>();
-  /** The bases of props smaller than a tile and of standing barrels, which block walkers on their own */
-  #blockers: readonly TBox[] = [];
   /** The covers tall props cast, by index, the bigger props' bases, and those that stop bullets, filed as the town grows */
   readonly #covers = new BoxIndex<number>(BUCKET);
   readonly #bases = new BoxIndex<number>(BUCKET);
   readonly #shields = new BoxIndex<number>(BUCKET);
   #filed = { covers: 0, bases: 0, shields: 0 };
-  /** The blockers, and the small props that stop shots, filed afresh whenever they change */
+  /** The bases of props smaller than a tile and of standing barrels, which block walkers on their own, and the small props that stop shots, filed afresh whenever they change */
   readonly #walkers = new BoxIndex<number>(BUCKET);
   readonly #shots = new BoxIndex<number>(BUCKET);
   /** What the player built, by its tile's index, the ground of it that blocks, filed, and what it costs zombies to go through */
@@ -322,17 +321,6 @@ export class Level {
   }
 
   /**
-   * The ground small props and standing barrels block, on top of the grid's walls.
-   *
-   * @returns Their bases
-   */
-  get blockers(): readonly TBox[] {
-    this.#settle();
-
-    return this.#blockers;
-  }
-
-  /**
    * Finds the blockers near a walker: props smaller than a tile, standing barrels and what the player
    * built.
    *
@@ -343,9 +331,7 @@ export class Level {
   blockersNear(center: TVec, radius: number): TBox[] {
     this.#settle();
 
-    const area = boxAround(center, radius);
-
-    return [...this.#walkers.near(area), ...this.#standing.near(area)];
+    return this.#propsNear(boxAround(center, radius));
   }
 
   /**
@@ -361,7 +347,18 @@ export class Level {
 
     const area = boxAround(center, radius);
 
-    return [...this.#walkers.near(area), ...this.#standing.near(area), ...this.#bases.near(area)];
+    return [...this.#propsNear(area), ...this.#bases.near(area)];
+  }
+
+  /**
+   * Finds the props smaller than a tile, standing barrels and solid pieces the player built in some
+   * ground.
+   *
+   * @param area The ground
+   * @returns Their bases
+   */
+  #propsNear(area: TBox): TBox[] {
+    return [...this.#walkers.near(area), ...this.#standing.near(area)];
   }
 
   /**
@@ -384,7 +381,7 @@ export class Level {
       }
     }
 
-    return ![...this.blockers, ...others].some(other => boxesOverlap(box, other));
+    return this.#walkers.near(box).length === 0 && !others.some(other => boxesOverlap(box, other));
   }
 
   /**
@@ -482,7 +479,7 @@ export class Level {
    * @returns Whether it does
    */
   solidToShots(point: TVec): boolean {
-    return hitsWall(this.grid("bullet"), point) || this.#shields.at(point).length > 0;
+    return hitsWall(this.grid("bullet"), point) || this.#shields.holds(point);
   }
 
   /**
@@ -509,7 +506,7 @@ export class Level {
   stopsShots(point: TVec): boolean {
     this.#settle();
 
-    return this.#shots.at(point).length > 0;
+    return this.#shots.holds(point);
   }
 
   /**
@@ -532,6 +529,16 @@ export class Level {
    */
   barrelBase(index: number): TNullable<TBox> {
     return this.#barrels[index]?.box ?? null;
+  }
+
+  /**
+   * Gets what's in a barrel.
+   *
+   * @param index The barrel's index in the level's list
+   * @returns Its kind
+   */
+  barrelKind(index: number): TBarrelId {
+    return this.data.barrels[index]?.kind ?? "explosive";
   }
 
   /**
@@ -658,14 +665,17 @@ export class Level {
     }
 
     this.#walkers.clear();
-    this.#blockers.forEach((box, index) => this.#walkers.add(box, index));
     this.#shots.clear();
 
     for (const prop of this.#props.values()) {
+      this.#walkers.add(prop.box, prop.id);
+
       if (!prop.low) {
         this.#shots.add(prop.body, prop.id);
       }
     }
+
+    standingBases(this.#barrels, this.#state).forEach((box, index) => this.#walkers.add(box, index));
   }
 
   /**
@@ -679,11 +689,10 @@ export class Level {
   }
 
   /**
-   * Rebuilds the grids, blockers and active spawns from the state.
+   * Rebuilds the grids, lookups and active spawns from the state.
    */
   #rebuild(): void {
     this.#grids = recordOf(MOVERS, mover => moverGrid(this.data, this.#state, mover));
-    this.#blockers = [...[...this.#props.values()].map(prop => prop.box), ...standingBases(this.#barrels, this.#state)];
     this.#fileBoxes();
     const { open, behind } = spawnsByReach(this.data, this.#state, this.data.playerSpawn);
 

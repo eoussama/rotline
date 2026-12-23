@@ -16,7 +16,7 @@ import { Afloat } from "../art/water";
 import { GETAWAY, PARTS } from "../content/getaway";
 import { castOff, fitPart, lastStand, MOORED, sailedBy, startEngine, stepGetaway } from "../core/getaway";
 import { propFrame } from "../core/props";
-import { add, closestInBox, distance, scale } from "../core/vec";
+import { add, closestInBox, distance, nearestTo, scale } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { hullOf } from "../world/harbor";
 import { WAYS } from "../world/lattice";
@@ -286,17 +286,15 @@ export class Getaway {
       return { offer: offerOf(phase === "ready" ? "Start the engine" : "Get on board"), distance: 0, view: this.#boat, target };
     }
 
-    let best: TNullable<TGetawayInReach> = null;
+    const found = nearestTo(this.#parts.filter(({ where }) => where === "lying"), ({ at }) => at, feet, GETAWAY.reach);
 
-    for (const { part, at, where, view } of this.#parts) {
-      const gap = distance(feet, at);
-
-      if (where === "lying" && gap <= GETAWAY.reach && (!best || gap < best.distance)) {
-        best = { offer: offerOf(`Pick up the ${PARTS[part].name}`), distance: gap, view, target: { kind: "part", part } };
-      }
+    if (!found) {
+      return null;
     }
 
-    return best;
+    const { part, view } = found.item;
+
+    return { offer: offerOf(`Pick up the ${PARTS[part].name}`), distance: found.distance, view, target: { kind: "part", part } };
   }
 
   /**
@@ -418,7 +416,7 @@ export class Getaway {
       }
     }
 
-    if (this.#state.phase === "warming" || this.#state.phase === "boarding" || this.sailing) {
+    if (this.lastStand || this.sailing) {
       this.#puff -= seconds;
 
       if (this.#puff <= 0) {

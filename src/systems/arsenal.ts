@@ -19,7 +19,7 @@ import { SHELL_PEAK } from "../content/explosives";
 import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
 import { addCrit, rollCrit } from "../core/crit";
-import { activeGun, collectAmmo, createLoadout, evolveActiveGun, hitDamage, levelOf, modActiveGun, partsBoost, refundRound, rollBench, statsOf, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
+import { activeGun, bursts, collectAmmo, createLoadout, evolveActiveGun, hitDamage, levelOf, modActiveGun, partsBoost, refundRound, rollBench, statsOf, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing, stepMotor } from "../core/melee";
 import { aimFrom, kickRecoil, settleRecoil, shellFlight, spinInterval, spreadShot, stepSpin, stepTrigger } from "../core/shot";
 import { add, scale } from "../core/vec";
@@ -500,11 +500,13 @@ export class Arsenal {
   #shoot(gun: TOwnedGun, stats: TGunStats, { muzzle, feet }: { readonly muzzle: TVec; readonly feet: TVec }, toward: TVec, target: TNullable<TVec>, last: boolean): void {
     const { fire: firing } = stats;
     const reach = stats.bulletSpeed * stats.bulletLife;
+    // Where the burst is all of a shot's hit, what makes shots hit harder is in it.
+    const blast = firing.blast ? { ...firing.blast, damage: firing.blast.damage * (bursts(firing) ? this.power : 1) } : null;
 
-    if (firing.kind === "shell" && firing.blast) {
+    if (firing.kind === "shell" && blast) {
       const flight = shellFlight(muzzle, toward, target, { least: SHELL_LEAST, most: reach }, stats.bulletSpeed);
 
-      this.#on.lob(muzzle, flight.to, flight.seconds, SHELL_PEAK, { ...firing.blast, damage: firing.blast.damage * this.power });
+      this.#on.lob(muzzle, flight.to, flight.seconds, SHELL_PEAK, blast);
 
       return;
     }
@@ -522,8 +524,7 @@ export class Arsenal {
       bounces: firing.bounces ?? 0,
       burn: firing.burn ?? null,
       gun: gun.id,
-      // A rocket's burst is all of its hit, so what makes shots hit harder is in it.
-      blast: firing.blast ? { ...firing.blast, damage: firing.blast.damage * (firing.kind === "rocket" ? this.power : 1) } : null,
+      blast,
       split: firing.split ?? 0,
       chain: firing.chain ?? null,
       chill: firing.chill ?? null,

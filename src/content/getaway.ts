@@ -7,23 +7,22 @@ export type TPartId = "fuel" | "battery" | "propeller";
  * A part: what the prompts call it, how it's called out, and its color in the HUD, as CSS.
  */
 export interface TPartSpec {
-  readonly id: TPartId;
   readonly name: string;
   readonly title: string;
   readonly color: string;
 }
 
 /**
- * Every part, in the order the HUD lists them.
+ * Every part. Their order decides which lies where: changing it moves the parts in every town.
  */
 export const PARTS: Readonly<Record<TPartId, TPartSpec>> = {
-  fuel: { id: "fuel", name: "fuel can", title: "Fuel can", color: "#e0563a" },
-  battery: { id: "battery", name: "battery", title: "Battery", color: "#e8b923" },
-  propeller: { id: "propeller", name: "propeller", title: "Propeller", color: "#d99a4e" },
+  fuel: { name: "fuel can", title: "Fuel can", color: "#e0563a" },
+  battery: { name: "battery", title: "Battery", color: "#e8b923" },
+  propeller: { name: "propeller", title: "Propeller", color: "#d99a4e" },
 };
 
 /**
- * Every part's id, in the order the HUD lists them.
+ * Every part's id, in the same order.
  */
 export const PART_IDS = Object.keys(PARTS) as readonly TPartId[];
 

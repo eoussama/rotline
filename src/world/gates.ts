@@ -1,11 +1,11 @@
 import type { TTile } from "../core/grid";
 import type { TTileSpan } from "./builder";
-import type { TBarricade, TNode, TStreets, TWay } from "./lattice";
+import type { TBarricade, TNode, TStreets } from "./lattice";
 
 import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
 import { spanTiles } from "./builder";
-import { barricadesOf, holdsBarricade, keyOf, WAYS } from "./lattice";
+import { barricadesOf, beside, holdsBarricade, keyOf, runsDown, WAY_LIST } from "./lattice";
 
 
 
@@ -52,7 +52,7 @@ export function windowsIn(seed: number, node: TNode, barricade: TBarricade): TTi
     return [];
   }
 
-  return way === "north" || way === "south"
+  return runsDown(way)
     ? (pickOne(PLACES.across, random) ?? []).map(start => [left + start, top, left + start + 1, top])
     : (pickOne(PLACES.down, random) ?? []).map(start => [left, top + start, left, top + start + 1]);
 }
@@ -67,8 +67,8 @@ export function windowsIn(seed: number, node: TNode, barricade: TBarricade): TTi
  * @returns The tiles each window takes
  */
 export function windowsFrom(seed: number, node: TNode, streets: TStreets): TTileSpan[] {
-  return (Object.keys(WAYS) as TWay[]).filter(way => streets(way) === "gated" && !holdsBarricade(node, way)).flatMap((way) => {
-    const nearer = { x: node.x + WAYS[way].x, y: node.y + WAYS[way].y };
+  return WAY_LIST.filter(way => streets(way) === "gated" && !holdsBarricade(node, way)).flatMap((way) => {
+    const nearer = beside(node, way);
 
     return barricadesOf(nearer).filter(({ leadsTo }) => keyOf(leadsTo) === keyOf(node)).flatMap(barricade => windowsIn(seed, nearer, barricade));
   });

@@ -54,8 +54,8 @@ function caption(offer: TOffer): { text: string; color: string } {
 }
 
 /**
- * A wall station: a weapon stand showing its weapon, the upgrade bench or a supply chest, baked from 3D and set
- * against the wall, with a plaque over it showing what it costs.
+ * A wall station: a weapon stand showing its weapon, the upgrade bench or a supply chest, baked from 3D
+ * and set against the wall, with a plaque over it showing what it costs.
  */
 export class StationView extends Actor implements TLabel {
   readonly #station: TStation;

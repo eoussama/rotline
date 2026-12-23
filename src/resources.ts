@@ -184,7 +184,7 @@ export const Resources = {
   parts: new ImageSource(partsUrl),
   /** Pools of blood, baked with the map's props, for the ground under fallen zombies */
   blood: [1, 2].map(index => new ImageSource(`${import.meta.env.BASE_URL}maps/art/props/blood-${index}.png`)),
-  /** Effects: melee swipes, muzzle flashes, smoke, blast marks and glints */
+  /** Effects: melee swipes, smoke, blast marks and glints */
   fx: {
     slash: fxImage("slash"),
     thrust: fxImage("thrust"),

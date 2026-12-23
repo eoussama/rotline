@@ -14,7 +14,6 @@ import type { TBlockLayout, TLotLayout } from "./lots";
 import { DEFENSES } from "../content/defenses";
 import { PERKS, TRAP_PERKS } from "../content/perks";
 import { fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
-import { hasBox } from "../core/box";
 import { pickOne, shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
 import { distance } from "../core/vec";
@@ -145,10 +144,10 @@ function ringNodes(ring: number): TNode[] {
  *
  * @param seed The run's seed
  * @param room What crossings and lots have room for
- * @param stock What the player's runs can bring, everything when left out
+ * @param stock What the player's runs can bring
  * @returns What each crossing holds, and each lot, by their keys
  */
-export function landmarksOf(seed: number, room: TFindRoom, stock: TStock = FULL_STOCK): TLandmarks {
+function landmarksOf(seed: number, room: TFindRoom, stock: TStock): TLandmarks {
   const random = diceFor(seed, LANDMARK_SALT);
   const left = new Map<string, number>();
   const byNode = new Map<string, TLandmark[]>();
@@ -246,7 +245,7 @@ export function landmarksOf(seed: number, room: TFindRoom, stock: TStock = FULL_
 /**
  * What the seed puts near the start: at each crossing, and inside each lot, by their keys.
  */
-export interface TLandmarks {
+interface TLandmarks {
   readonly crossings: ReadonlyMap<string, readonly TLandmark[]>;
   readonly lots: ReadonlyMap<string, TLandmark>;
 }
@@ -298,8 +297,15 @@ export interface TFindRoom {
 function rollFind(random: TRandom, stock: TStock): TLandmark {
   const perks = openPerks(stock);
   const defenses = openDefenses(stock);
-  const { stand, ...rest } = SECTOR_FINDS;
-  const kind = byWeight({ perk: perks.length > 0 ? rest.perk : 0, bench: inStock(stock, "station", "bench") ? rest.bench : 0, box: hasBox(stock) ? rest.box : 0, stand, defense: defenses.length > 0 ? rest.defense : 0, chest: inStock(stock, "station", "chest") ? rest.chest : 0 }, random());
+  const share = (kind: "bench" | "box" | "chest"): number => (isOpen({ kind }, stock) ? SECTOR_FINDS[kind] : 0);
+  const kind = byWeight({
+    perk: perks.length > 0 ? SECTOR_FINDS.perk : 0,
+    bench: share("bench"),
+    box: share("box"),
+    stand: SECTOR_FINDS.stand,
+    defense: defenses.length > 0 ? SECTOR_FINDS.defense : 0,
+    chest: share("chest"),
+  }, random());
   const perk = pickOne(perks, random);
   const defense = pickOne(defenses, random);
 
@@ -372,6 +378,9 @@ export class TownPlan {
   readonly #blocks = new Set<string>();
   readonly #reached = new Set<string>();
   readonly #layouts = new Map<string, TBlockLayout>();
+  /** What each crossing and lot has room for, worked out once: placing finds asks over and over */
+  readonly #crossingRoom = new Map<string, number>();
+  readonly #lotRoom = new Map<string, boolean>();
   readonly #room: TFindRoom = { crossing: node => this.#roomAt(node), lot: block => this.#hasRoom(block) };
 
   /**
@@ -574,7 +583,14 @@ export class TownPlan {
    * @returns How many, none out at sea
    */
   #roomAt(node: TNode): number {
-    return this.streets.land.holds(node) ? roomFor(node, this.#streetsOf(node), cell => this.lotAt(cell)) : 0;
+    let room = this.#crossingRoom.get(keyOf(node));
+
+    if (room === undefined) {
+      room = this.streets.land.holds(node) ? roomFor(node, this.#streetsOf(node), cell => this.lotAt(cell)) : 0;
+      this.#crossingRoom.set(keyOf(node), room);
+    }
+
+    return room;
   }
 
   /**
@@ -584,9 +600,16 @@ export class TownPlan {
    * @returns Whether it is
    */
   #hasRoom(block: TBlock): boolean {
-    const layout = this.streets.land.holdsBlock(block) ? this.layoutOf(block) : null;
+    let room = this.#lotRoom.get(keyOf(block));
 
-    return layout?.kind === "lot" && findSpots(layout).length > 0;
+    if (room === undefined) {
+      const layout = this.streets.land.holdsBlock(block) ? this.layoutOf(block) : null;
+
+      room = layout?.kind === "lot" && findSpots(layout).length > 0;
+      this.#lotRoom.set(keyOf(block), room);
+    }
+
+    return room;
   }
 
   /**

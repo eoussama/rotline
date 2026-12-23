@@ -3,10 +3,10 @@ import type { TWallTier } from "../../src/content/building";
 import { Group } from "three";
 import { CHARACTER_SCALE } from "../../src/art/wardrobe";
 import { BUILD_RULES } from "../../src/content/building";
-import { armsOf, EDGES } from "../../src/core/building";
+import { armsOf, BESIDE, EDGES } from "../../src/core/building";
 import { SETTINGS } from "../../src/settings";
 import { CAMERA_ELEVATION, PIXELS_PER_UNIT } from "./jobs";
-import { box, COLORS, drum, hazard } from "./set-pieces";
+import { box, COLORS, drum, hazard, rolledAt } from "./set-pieces";
 
 
 
@@ -70,19 +70,6 @@ function laid(strip: Group, run: TRun): Group {
 }
 
 /**
- * Draws straws for a plank, the same for the same plank, so each bake comes out alike.
- *
- * @param index Which plank
- * @param salt Which straw
- * @returns A number from 0 to 1
- */
-function straw(index: number, salt: number): number {
-  const value = Math.sin(index * 127.1 + salt * 311.7) * 43758.5453;
-
-  return value - Math.floor(value);
-}
-
-/**
  * Builds a strip of a make of wall, running left to right with its middle at the origin.
  */
 const STRIPS: Readonly<Record<TWallTier, (long: number, thick: number, seed: number) => Group>> = {
@@ -97,8 +84,8 @@ const STRIPS: Readonly<Record<TWallTier, (long: number, thick: number, seed: num
 
     for (const side of [-1, 1]) {
       for (let plank = 0; plank < count; plank++) {
-        const tall = HIGH * (0.93 + straw(plank + seed, side) * 0.16);
-        const color = [COLORS.plank, COLORS.plankLight, COLORS.wood][Math.floor(straw(plank + seed, side + 5) * 3)] ?? COLORS.plank;
+        const tall = HIGH * (0.93 + rolledAt(plank + seed, side, 0) * 0.16);
+        const color = [COLORS.plank, COLORS.plankLight, COLORS.wood][Math.floor(rolledAt(plank + seed, side + 5, 0) * 3)] ?? COLORS.plank;
 
         strip.add(box([wide - 0.025, tall, 0.08], color, [-long / 2 + (plank + 0.5) * wide, tall / 2, side * (thick / 2 - 0.05)]));
       }
@@ -124,7 +111,7 @@ const STRIPS: Readonly<Record<TWallTier, (long: number, thick: number, seed: num
 
     for (const side of [-1, 1]) {
       for (let rib = 0; rib < count; rib++) {
-        const rusty = straw(rib + seed, side + 9) > 0.86;
+        const rusty = rolledAt(rib + seed, side + 9, 0) > 0.86;
 
         strip.add(box([wide * 0.55, HIGH * 0.9, 0.07], rusty ? PAINT.rust : COLORS.steel, [-long / 2 + (rib + 0.5) * wide, HIGH * 0.5, side * (thick / 2 - 0.05)]));
       }
@@ -213,7 +200,7 @@ function reachOf(long: number, back: boolean, on: boolean, thick: number): { rea
 function neighbors(joined: number): Group {
   const shade = new Group();
 
-  for (const [edge, x, z] of [[EDGES.left, -1, 0], [EDGES.right, 1, 0], [EDGES.up, 0, -1], [EDGES.down, 0, 1]] as const) {
+  for (const { edge, dx: x, dy: z } of BESIDE) {
     if ((joined & edge) !== 0) {
       shade.add(x !== 0
         ? box([LONG.across, HIGH, THICK.across], COLORS.iron, [x * LONG.across, HIGH / 2, 0])
@@ -260,7 +247,7 @@ function wallModel(tier: TWallTier, edges: number, turned: boolean): TWallModel 
     body.add(post(tier, THICK.across, HIGH + 0.2));
   }
 
-  for (const [edge, x, z] of [[EDGES.left, -1, 0], [EDGES.right, 1, 0], [EDGES.up, 0, -1], [EDGES.down, 0, 1]] as const) {
+  for (const { edge, dx: x, dy: z } of BESIDE) {
     if (has(edge) && (edges & edge) === 0) {
       const end = post(tier, x !== 0 ? THICK.across : 0.3, HIGH + 0.14);
 

@@ -7,7 +7,7 @@ import { isDefined } from "@eoussama/core";
 import { diceFor } from "../core/seed";
 import { districtOf, DISTRICTS } from "./districts";
 import { Land, middleOf } from "./land";
-import { blockCells, holdsBarricade, keyOf, ringOf, START_CELL, WAYS } from "./lattice";
+import { ACROSS, beside, blockCells, DOWN, holdsBarricade, keyOf, ringOf, START_CELL, WAY_LIST } from "./lattice";
 
 
 
@@ -80,13 +80,13 @@ function edgeOf(node: TNode, way: TWay): TEdge {
       return { from: node, across: true };
 
     case "west":
-      return { from: { x: node.x - 1, y: node.y }, across: true };
+      return { from: beside(node, "west"), across: true };
 
     case "south":
       return { from: node, across: false };
 
     case "north":
-      return { from: { x: node.x, y: node.y - 1 }, across: false };
+      return { from: beside(node, "north"), across: false };
   }
 }
 
@@ -108,7 +108,7 @@ function edgeKey(edge: TEdge): string {
  * @returns The block
  */
 function takerOf(edge: TEdge): TBlock {
-  return edge.across ? { x: edge.from.x, y: edge.from.y - 1 } : { x: edge.from.x - 1, y: edge.from.y };
+  return beside(edge.from, edge.across ? "north" : "west");
 }
 
 /**
@@ -118,7 +118,7 @@ function takerOf(edge: TEdge): TBlock {
  * @returns The crossing
  */
 function endOf(edge: TEdge): TNode {
-  return edge.across ? { x: edge.from.x + 1, y: edge.from.y } : { x: edge.from.x, y: edge.from.y + 1 };
+  return beside(edge.from, edge.across ? "east" : "south");
 }
 
 /**
@@ -132,11 +132,6 @@ function isStart(node: TNode): boolean {
 }
 
 /**
- * Every way out of a crossing.
- */
-const WAY_LIST: readonly TWay[] = ["north", "east", "south", "west"];
-
-/**
  * Finds where a cell sits in the lattice: the crossing up and left of it, and how many cells
  * across and down from that crossing.
  *
@@ -146,9 +141,9 @@ const WAY_LIST: readonly TWay[] = ["north", "east", "south", "west"];
 function placeOf(cell: TTile): { readonly node: TNode; readonly column: number; readonly row: number } {
   const across = cell.x - START_CELL.x;
   const down = cell.y - START_CELL.y;
-  const node = { x: Math.floor(across / 3), y: Math.floor(down / 2) };
+  const node = { x: Math.floor(across / ACROSS), y: Math.floor(down / DOWN) };
 
-  return { node, column: across - node.x * 3, row: down - node.y * 2 };
+  return { node, column: across - node.x * ACROSS, row: down - node.y * DOWN };
 }
 
 /**
@@ -156,8 +151,8 @@ function placeOf(cell: TTile): { readonly node: TNode; readonly column: number; 
  * the lots beside them. Every crossing keeps one street toward the start that never closes, so the
  * whole town stays connected; quarters in open districts run free and may open a square in their
  * middle, and closed districts take most streets into their lots, leaving alleys with one way
- * through. Streets end at the sea. Everything here is worked out from the seed and the coordinates alone, so it's the same
- * whatever has been built.
+ * through. Streets end at the sea. Everything here is worked out from the seed and the coordinates
+ * alone, so it's the same whatever has been built.
  */
 export class Streets {
   readonly land: Land;
@@ -255,8 +250,8 @@ export class Streets {
    */
   takes(block: TBlock): { readonly right: boolean; readonly down: boolean } {
     return {
-      right: this.street({ x: block.x + 1, y: block.y }, "south") === "closed",
-      down: this.street({ x: block.x, y: block.y + 1 }, "east") === "closed",
+      right: this.street(beside(block, "east"), "south") === "closed",
+      down: this.street(beside(block, "south"), "east") === "closed",
     };
   }
 
@@ -290,8 +285,8 @@ export class Streets {
     return [
       left,
       right,
-      ...(takes.right ? [{ x: right.x + 1, y: right.y }] : []),
-      ...(takes.down ? [{ x: left.x, y: left.y + 1 }, { x: right.x, y: right.y + 1 }] : []),
+      ...(takes.right ? [beside(right, "east")] : []),
+      ...(takes.down ? [beside(left, "south"), beside(right, "south")] : []),
     ];
   }
 
@@ -348,8 +343,8 @@ export class Streets {
     // A street across is held half by each end; a street down by the end holding its barricade.
     const { node, column, row } = placeOf(cell);
     const owner = row === 0
-      ? (column === 2 ? { x: node.x + 1, y: node.y } : node)
-      : (holdsBarricade(node, "south") ? node : { x: node.x, y: node.y + 1 });
+      ? (column === 2 ? beside(node, "east") : node)
+      : (holdsBarricade(node, "south") ? node : beside(node, "south"));
 
     return { area: this.#areaOf(owner), ring: ringOf(owner) };
   }
@@ -368,7 +363,7 @@ export class Streets {
 
       for (const reached of area.values()) {
         for (const way of WAY_LIST.filter(found => this.street(reached, found) === "free")) {
-          const next = { x: reached.x + WAYS[way].x, y: reached.y + WAYS[way].y };
+          const next = beside(reached, way);
 
           area.set(keyOf(next), next);
         }
@@ -395,7 +390,7 @@ export class Streets {
     let closed = this.#closings.get(key);
 
     if (closed === undefined) {
-      closed = this.#wantsClosed(edge) && (!edge.across || !this.#closed({ from: { x: edge.from.x, y: edge.from.y - 1 }, across: true }));
+      closed = this.#wantsClosed(edge) && (!edge.across || !this.#closed({ from: beside(edge.from, "north"), across: true }));
       this.#closings.set(key, closed);
     }
 
@@ -488,9 +483,9 @@ export class Streets {
     const corner = { x: quarter.x * 2, y: quarter.y * 2 };
     const round: readonly TEdge[] = [
       { from: corner, across: true },
-      { from: { x: corner.x, y: corner.y + 1 }, across: true },
+      { from: beside(corner, "south"), across: true },
       { from: corner, across: false },
-      { from: { x: corner.x + 1, y: corner.y }, across: false },
+      { from: beside(corner, "east"), across: false },
     ];
 
     return round.filter(edge => this.#rolledFree(edge)).length >= 3;

@@ -81,9 +81,9 @@ const TINTS = {
 
 /**
  * What firing a gun looks like: how big its muzzle flash is, what shape it comes in, if not a short
- * star, and what it burns, if not powder, how much smoke it puffs and how many
- * sparks it throws, what its spent casing looks like, if it throws one, and how bright it lights up
- * the town, if not by its flash.
+ * star, and what it burns, if not powder, how much smoke it puffs and how many sparks it throws, what
+ * its spent casing looks like, if it throws one, and how bright it lights up the town, if not by its
+ * flash.
  */
 interface TGunLook {
   readonly flash: number;
@@ -93,7 +93,7 @@ interface TGunLook {
   readonly shape?: TFlashShape;
   readonly heat?: TFlashHeat;
   readonly glow?: number;
-  /** The color it lights things, for one that isn't powder's warm glow */
+  /** The color it lights things, for one that isn't what it burns */
   readonly tint?: Color;
   /** How much cold vapor it leaves */
   readonly steam?: number;
@@ -117,14 +117,14 @@ const GUN_LOOKS: Readonly<Record<TGunId, TGunLook>> = {
   machineGun: { flash: 1.05, shape: "tongue", smoke: 2, sparks: 5, casing: { scale: 0.9, tint: null } },
   launcher: { flash: 1.1, shape: "burst", smoke: 12, sparks: 8, casing: null },
   flamethrower: { flash: 0, smoke: 0, sparks: 0, casing: null, glow: 0.55 },
-  railGun: { flash: 1.25, shape: "brake", heat: "charge", smoke: 6, sparks: 14, casing: null, tint: TINTS.charge },
+  railGun: { flash: 1.25, shape: "brake", heat: "charge", smoke: 6, sparks: 14, casing: null },
   burstRifle: { flash: 1, shape: "tongue", smoke: 2, sparks: 5, casing: { scale: 0.9, tint: null } },
   sweeper: { flash: 1.2, shape: "fan", smoke: 6, sparks: 11, casing: { scale: 1.05, tint: Color.fromHex("#2f6b3a") } },
   sniper: { flash: 1.15, shape: "brake", smoke: 10, sparks: 14, casing: { scale: 1.25, tint: null } },
   ripper: { flash: 0.35, smoke: 2, sparks: 8, casing: null },
   cryoGun: { flash: 0, smoke: 0, sparks: 0, casing: null, glow: 0.4, tint: TINTS.cold, steam: 1 },
-  arcCaster: { flash: 0.55, heat: "arc", smoke: 0, sparks: 0, casing: null, tint: TINTS.arc },
-  vortex: { flash: 1.1, shape: "burst", heat: "void", smoke: 5, sparks: 0, casing: null, tint: TINTS.void },
+  arcCaster: { flash: 0.55, heat: "arc", smoke: 0, sparks: 0, casing: null },
+  vortex: { flash: 1.1, shape: "burst", heat: "void", smoke: 5, sparks: 0, casing: null },
   rocketLauncher: { flash: 1.05, shape: "burst", smoke: 10, sparks: 10, casing: null, back: 16 },
   minigun: { flash: 0.95, shape: "tongue", smoke: 1, sparks: 4, casing: { scale: 0.85, tint: null } },
 };
@@ -267,13 +267,13 @@ export class Fx {
     const look = GUN_LOOKS[gun];
     // Casings fly out of the right side of the gun, a little backward.
     const eject = angle + Math.PI / 2 + (this.#random() - 0.3) * 0.6;
-
-    const tint = look.tint ?? TINTS.powder;
+    const heat = look.heat ?? "powder";
+    const tint = look.tint ?? TINTS[heat];
     const bright = Math.max(look.flash, look.glow ?? 0);
 
     if (look.flash > 0) {
       // The gun has already kicked back by the time it shows, so the flash goes back with it.
-      this.#gunfire.flash(offset(muzzle, angle, -SETTINGS.feel.guns[gun].back), angle, { size: look.flash, shape: look.shape ?? "star", heat: look.heat ?? "powder" }, this.#random());
+      this.#gunfire.flash(offset(muzzle, angle, -SETTINGS.feel.guns[gun].back), angle, { size: look.flash, shape: look.shape ?? "star", heat }, this.#random());
     }
 
     if (bright > 0) {

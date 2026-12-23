@@ -22,10 +22,15 @@ export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce
 
 /**
  * How a gun's shots fly: plain bullets, lobbed shells that burst where they land, rockets that fly
- * straight and burst on whatever they meet, a short stream of flame or cold, a beam that strikes all along its line at once, or lightning that leaps to
- * whatever is nearest ahead.
+ * straight and burst on whatever they meet, a short stream of flame or cold, a beam that strikes all
+ * along its line at once, or lightning that leaps to whatever is nearest ahead.
  */
 export type TFireKind = "bullet" | "shell" | "rocket" | "flame" | "beam" | "arc";
+
+/**
+ * The kinds of shot that are all burst, rather than bullets a mod has burst.
+ */
+export const BURSTING: readonly TFireKind[] = ["shell", "rocket"];
 
 /**
  * How a burst drags zombies in before it goes off: from how far, for how long, and how fast they

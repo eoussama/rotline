@@ -3,7 +3,7 @@ import type { TBlock, TNode, TWay } from "./lattice";
 
 import { valueNoise } from "../core/noise";
 import { diceFor } from "../core/seed";
-import { insideWorld, keyOf, WAYS } from "./lattice";
+import { ACROSS, beside, DOWN, insideWorld, keyOf } from "./lattice";
 
 
 
@@ -90,8 +90,8 @@ function layeredNoise(seed: number, salt: number, x: number, y: number): number 
  * @param node The crossing
  * @returns The spot
  */
-export function spotOf(node: TNode): TSpot {
-  return { x: node.x * 3, y: node.y * 2 };
+function spotOf(node: TNode): TSpot {
+  return { x: node.x * ACROSS, y: node.y * DOWN };
 }
 
 /**
@@ -101,7 +101,7 @@ export function spotOf(node: TNode): TSpot {
  * @returns The spot
  */
 export function middleOf(block: TBlock): TSpot {
-  return { x: block.x * 3 + 1.5, y: block.y * 2 + 1 };
+  return { x: (block.x + 0.5) * ACROSS, y: (block.y + 0.5) * DOWN };
 }
 
 /**
@@ -196,7 +196,7 @@ export class Land {
       ways.push(node.y > 0 ? "north" : "south");
     }
 
-    return ways.filter(way => this.holds({ x: node.x + WAYS[way].x, y: node.y + WAYS[way].y }));
+    return ways.filter(way => this.holds(beside(node, way)));
   }
 
   /**

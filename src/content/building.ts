@@ -8,7 +8,6 @@ export type TWallTier = "wood" | "steel" | "concrete";
  * broken bits.
  */
 export interface TWallSpec {
-  readonly id: TWallTier;
   /** What the armory calls it */
   readonly name: string;
   readonly description: string;
@@ -36,9 +35,9 @@ export const WALL_TIERS = ["wood", "steel", "concrete"] as const satisfies reado
  * What each make is like.
  */
 export const WALLS: Readonly<Record<TWallTier, TWallSpec>> = {
-  wood: { id: "wood", name: "Wooden walls", description: "Build walls and gates that hold a crowd off for a while", wall: "Wooden wall", gate: "Wooden gate", price: 100, health: 22, toll: 7, chips: "#9a6b41", color: "#c98d55" },
-  steel: { id: "steel", name: "Steel walls", description: "Clad your walls and gates in steel", wall: "Steel wall", gate: "Steel gate", price: 300, health: 60, toll: 13, chips: "#7f8b93", color: "#9fb4c2" },
-  concrete: { id: "concrete", name: "Concrete walls", description: "Cast your walls and gates in concrete", wall: "Concrete wall", gate: "Concrete gate", price: 700, health: 140, toll: 20, chips: "#a59f94", color: "#cfc8bb" },
+  wood: { name: "Wooden walls", description: "Build walls and gates that hold a crowd off for a while", wall: "Wooden wall", gate: "Wooden gate", price: 100, health: 22, toll: 7, chips: "#9a6b41", color: "#c98d55" },
+  steel: { name: "Steel walls", description: "Clad your walls and gates in steel", wall: "Steel wall", gate: "Steel gate", price: 300, health: 60, toll: 13, chips: "#7f8b93", color: "#9fb4c2" },
+  concrete: { name: "Concrete walls", description: "Cast your walls and gates in concrete", wall: "Concrete wall", gate: "Concrete gate", price: 700, health: 140, toll: 20, chips: "#a59f94", color: "#cfc8bb" },
 };
 
 /**

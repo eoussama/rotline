@@ -14,7 +14,7 @@ import { shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
 import { distance } from "../core/vec";
 import { FragmentBuilder } from "./builder";
-import { holdsBarricade, keyOf, nodeCell, ringOf, WAYS } from "./lattice";
+import { beside, holdsBarricade, isLaid, keyOf, nodeCell, ringOf, runsDown, WAY_LIST, WAYS } from "./lattice";
 import { PIECES } from "./pieces";
 import { barricadeCost } from "./roads";
 
@@ -125,11 +125,11 @@ function routesOf(streets: Streets): Map<string, TRoute> {
       continue;
     }
 
-    for (const way of Object.keys(WAYS) as TWay[]) {
+    for (const way of WAY_LIST) {
       const street = streets.street(route.node, way);
-      const node = { x: route.node.x + WAYS[way].x, y: route.node.y + WAYS[way].y };
+      const node = beside(route.node, way);
 
-      if ((street !== "free" && street !== "gated") || ringOf(node) > FARTHEST) {
+      if (!isLaid(street) || ringOf(node) > FARTHEST) {
         continue;
       }
 
@@ -162,11 +162,10 @@ function berthAt(streets: Streets, node: TNode, way: TWay, clear: number): Pick<
     return null;
   }
 
-  const cell = nodeCell(node);
-  const pier = { x: cell.x + WAYS[way].x, y: cell.y + WAYS[way].y };
+  const pier = beside(nodeCell(node), way);
   const isSea = (x: number, y: number): boolean => streets.use({ x, y }).kind === "sea";
-  const upright = way === "north" || way === "south";
-  const row = upright ? pier.y + WAYS[way].y : pier.y;
+  const upright = runsDown(way);
+  const row = beside(pier, way).y;
   const open = (heading: number): boolean => Array.from({ length: clear }, (_, index) => index + (upright ? 0 : 1)).every(step => isSea(pier.x + heading * step, row));
   const heading = way === "east" ? 1 : way === "west" ? -1 : ([1, -1] as const).find(open);
 
@@ -322,7 +321,7 @@ export function pierFragment({ pier, way }: THarbor, catalog: TPropCatalog): TFr
 
   for (const along of BOLLARDS) {
     for (const side of [0, last]) {
-      builder.placeOn("bollard", way === "north" || way === "south" ? { x: left + side, y: top + along } : { x: left + along, y: top + side });
+      builder.placeOn("bollard", runsDown(way) ? { x: left + side, y: top + along } : { x: left + along, y: top + side });
     }
   }
 

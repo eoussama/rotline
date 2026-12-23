@@ -36,14 +36,19 @@ export interface TPropPlacement {
 }
 
 /**
+ * How overgrown a cell's pavement is at each corner, from 0, bare, to 1, all grass: top left, top
+ * right, bottom left, bottom right.
+ */
+export type TOvergrowth = readonly [number, number, number, number];
+
+/**
  * A cell's ground: the street piece laid on it, by its index in the streets tileset, how overgrown
  * its pavement is at each corner, and for the sea, the sides it laps against land.
  */
 export interface TGround {
   readonly cell: TTile;
   readonly piece: number;
-  /** From 0, bare, to 1, all grass: top left, top right, bottom left, bottom right */
-  readonly grass?: readonly [number, number, number, number];
+  readonly grass?: TOvergrowth;
   readonly shores?: readonly ("north" | "south" | "east" | "west")[];
 }
 

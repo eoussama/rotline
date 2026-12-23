@@ -5,6 +5,7 @@ import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TTileSpan } from "./builder";
+import type { TCar } from "./cars";
 import type { TDistrict, TTheme } from "./districts";
 import type { TLandmark } from "./landmarks";
 import type { TNode, TRoadCell, TStreets } from "./lattice";
@@ -18,11 +19,12 @@ import { footprintTiles } from "../core/props";
 import { pickBy, pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
 import { FragmentBuilder } from "./builder";
-import { burntCar, carFire, fireTiles, heapFire, smokeTile } from "./burning";
+import { burnHeap, carFire, fireTiles, smokeTile } from "./burning";
+import { ARMORED, CARS } from "./cars";
 import { byWeight, DISTRICTS, treeFor } from "./districts";
 import { approachesTo, windowsFrom, windowsIn } from "./gates";
 import { placeLandmark } from "./landmarks";
-import { areaCells, barricadesOf, isLaid, keyOf, nodeCell, ringOf, WAYS } from "./lattice";
+import { areaCells, barricadesOf, beside, isLaid, keyOf, nodeCell, ringOf, runsDown, WAY_LIST } from "./lattice";
 import { beforeOpenings, columnsOf, coveredBy, openingsOf, wallTiles } from "./lots";
 import { PIECES } from "./pieces";
 import { hangStand } from "./stands";
@@ -86,11 +88,6 @@ const FURNITURE: Readonly<Record<TDistrict, { readonly lamps: number; readonly s
 };
 
 /**
- * How likely a heap burns by a crossing, as a share of how likely its district's wrecks are to.
- */
-const HEAPS_BURN = 1;
-
-/**
  * Where bollards stand along a quay, by how far along each cell of it, in tiles.
  */
 const BOLLARDS = [1, 4] as const;
@@ -105,12 +102,6 @@ const WEEDS = { plants: ["grass-a", "grass-a", "grass-b", "grass-b", "grass-b", 
  * Loose things wider than a tile, which need the tiles either side clear too.
  */
 const WIDE: ReadonlySet<string> = new Set(["couch-0", "pipes-1"]);
-
-/**
- * Cars parked along a road, by which way it runs, and the armored ones a district at war leaves.
- */
-const CARS = { down: ["car-pickup-0", "car-sports-0", "car-truck-0"], across: ["car-pickup-1", "car-sports-1", "car-truck-1"] } as const;
-const ARMORED = { down: ["car-pickup-armored-0", "car-sports-armored-0", "car-truck-armored-0"], across: ["car-pickup-armored-1", "car-sports-armored-1", "car-truck-armored-1"] } as const;
 
 /**
  * Pieces for each set of streets meeting at a crossing, listed north, east, south, west.
@@ -198,8 +189,8 @@ function groundOf(node: TNode, streets: TStreets, lotAt: (cell: TTile) => TLotLa
   const roads: TRoad[] = areaCells(node, streets).map(road => ({
     ...road,
     corner: { x: road.cell.x * CELL_TILES, y: road.cell.y * CELL_TILES },
-    above: lotAt({ x: road.cell.x, y: road.cell.y - 1 }),
-    below: lotAt({ x: road.cell.x, y: road.cell.y + 1 }),
+    above: lotAt(beside(road.cell, "north")),
+    below: lotAt(beside(road.cell, "south")),
   }));
   const kept = new Set<string>();
   const standing = new Set<string>();
@@ -578,9 +569,9 @@ function lineQuays(builder: FragmentBuilder, roads: readonly TRoad[], isSea: (ce
   const last = CELL_TILES - 1;
 
   for (const { cell, corner } of roads) {
-    for (const way of (["north", "south", "east", "west"] as const).filter(found => isSea({ x: cell.x + WAYS[found].x, y: cell.y + WAYS[found].y }))) {
+    for (const way of WAY_LIST.filter(found => isSea(beside(cell, found)))) {
       for (const along of BOLLARDS) {
-        const tile = way === "north" || way === "south"
+        const tile = runsDown(way)
           ? { x: corner.x + along, y: corner.y + (way === "north" ? 0 : last) }
           : { x: corner.x + (way === "west" ? 0 : last), y: corner.y + along };
 
@@ -609,8 +600,8 @@ function lineQuays(builder: FragmentBuilder, roads: readonly TRoad[], isSea: (ce
 function plantTrees(builder: FragmentBuilder, roads: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void, district: TDistrict, isSea: (cell: TTile) => boolean): void {
   const last = CELL_TILES - 1;
   const spots = roads.filter(({ kind }) => kind !== "crossing").flatMap(({ kind, cell, corner }) => (kind === "across"
-    ? (isSea({ x: cell.x, y: cell.y - 1 }) ? [] : [1, 4].map(along => ({ x: corner.x + along, y: corner.y })))
-    : [0, last].filter(side => !isSea({ x: cell.x + (side === 0 ? -1 : 1), y: cell.y })).flatMap(side => [1, 4].map(along => ({ x: corner.x + side, y: corner.y + along })))));
+    ? (isSea(beside(cell, "north")) ? [] : [1, 4].map(along => ({ x: corner.x + along, y: corner.y })))
+    : [0, last].filter(side => !isSea(beside(cell, side === 0 ? "west" : "east"))).flatMap(side => [1, 4].map(along => ({ x: corner.x + side, y: corner.y + along })))));
 
   for (const spot of spots) {
     if (random() < FURNITURE[district].trees && [-1, 0, 1].every(dx => clear(spot.x + dx, spot.y)) && clear(spot.x, spot.y + 1)) {
@@ -667,15 +658,13 @@ function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRa
     }
 
     const { corner } = road;
-    const name = pickOne(theme.armored && random() < 0.5 ? ARMORED[road.kind] : CARS[road.kind], random);
+    const car = pickOne(theme.armored && random() < 0.5 ? ARMORED[road.kind] : CARS[road.kind], random);
 
-    if (!name) {
+    if (!car) {
       continue;
     }
 
-    const burnt = random() < DISTRICTS[district].burning ? burntCar(name) : null;
-
-    if (burnt !== null && burnCar(builder, burnt, road, random, clear, keep)) {
+    if (random() < DISTRICTS[district].burning && burnCar(builder, car, road, random, clear, keep)) {
       continue;
     }
 
@@ -687,7 +676,7 @@ function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRa
     const columns = Array.from({ length: width }, (_, index) => Math.floor(left) + index);
 
     if (columns.every(x => rows.every(row => clear(x, corner.y + row)))) {
-      builder.placeBase(name, left, top);
+      builder.placeBase(car.prop, left, top);
       columns.forEach(x => rows.forEach(row => keep(x, corner.y + row)));
     }
   }
@@ -699,19 +688,25 @@ function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRa
  * bottom curb. Its smoke hangs where no one has to stand.
  *
  * @param builder The fragment
- * @param car The burned car's prop
+ * @param car The car, lying the way the street runs
+ * @param car.burnt How it looks burned out
+ * @param car.lies Which way it lies
  * @param road The road cell
+ * @param road.corner Its top left corner, in tiles
  * @param random The dice
  * @param clear Whether a tile is still clear
  * @param keep Keeps a tile clear
- * @returns Whether there was room for it
+ * @returns Whether it burns, and there was room for it
  */
-function burnCar(builder: FragmentBuilder, car: string, road: TRoad, random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void): boolean {
-  const { kind, corner } = road;
-  const { width, depth } = builder.baseOf(car);
-  const left = corner.x + (kind === "down" ? (random() < 0.5 ? 0.15 : CELL_TILES - 0.15 - width) : 0.9 + random() * 0.6);
-  const top = corner.y + (kind === "down" ? 1.5 : 0.45);
-  const fire = ([-1, 1] as const).map(side => carFire(builder, car, left, top, side)).find(found => clear(smokeTile(found).x, smokeTile(found).y));
+function burnCar(builder: FragmentBuilder, { burnt, lies }: TCar, { corner }: TRoad, random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void): boolean {
+  if (burnt === null) {
+    return false;
+  }
+
+  const { width, depth } = builder.baseOf(burnt);
+  const left = corner.x + (lies === "down" ? (random() < 0.5 ? 0.15 : CELL_TILES - 0.15 - width) : 0.9 + random() * 0.6);
+  const top = corner.y + (lies === "down" ? 1.5 : 0.45);
+  const fire = ([-1, 1] as const).map(side => carFire(builder, burnt, lies, left, top, side)).find(found => clear(smokeTile(found).x, smokeTile(found).y));
 
   if (!fire) {
     return false;
@@ -723,7 +718,7 @@ function burnCar(builder: FragmentBuilder, car: string, road: TRoad, random: TRa
     return false;
   }
 
-  builder.placeBase(car, left, top);
+  builder.placeBase(burnt, left, top);
   builder.fire(fire);
   taken.forEach(({ x, y }) => keep(x, y));
 
@@ -774,18 +769,12 @@ function scatter(builder: FragmentBuilder, roads: readonly TRoad[], random: TRan
   }
 
   // A heap burns at one side of a street, in plain sight, leaving the other to walk by on.
-  if (random() < DISTRICTS[district].burning * HEAPS_BURN) {
+  if (random() < DISTRICTS[district].burning) {
     const spots = roads.filter(road => road.kind !== "crossing").flatMap(({ kind, corner }) => [1, 2, 3, 4].flatMap(along => (kind === "across"
       ? [{ x: corner.x + along, y: corner.y + 1 }]
       : [1, CELL_TILES - 2].map(side => ({ x: corner.x + side, y: corner.y + along })))));
-    const fires = spots.flatMap(tile => ([-1, 1] as const).map(side => ({ tile, fire: heapFire(tile, side) })));
-    const heap = pickOne(fires.filter(({ fire }) => [...fireTiles(fire), smokeTile(fire)].every(({ x, y }) => clear(x, y))), random);
 
-    if (heap) {
-      builder.placeOn("pallet-burnt", heap.tile);
-      builder.fire(heap.fire);
-      fireTiles(heap.fire).forEach(({ x, y }) => keep(x, y));
-    }
+    burnHeap(builder, spots, random, clear, keep);
   }
 
   // Barrels that burst stand in the upper rows of a street across, where nothing tall hangs over

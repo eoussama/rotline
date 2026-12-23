@@ -244,11 +244,6 @@ export interface TGrounded {
 }
 
 /**
- * What a pool does to zombies, by what's in it.
- */
-type TTouch = (horde: Horde, zombie: Zombie, walkerHealth: number) => void;
-
-/**
  * What happens on the ground besides the fighting: warnings before big zombies' moves, the pools of
  * acid and fire zombies leave behind, which burn the player, and what barrels spill, which gets
  * everyone; and the smoke of what burns around town, which chokes the player.
@@ -422,11 +417,11 @@ export class Effects {
 
     this.#mired = [];
 
-    const touches: Readonly<Record<TPoolKind, TTouch>> = {
-      acid: (among, zombie, health) => bites && among.hit(zombie, SETTINGS.pools.acid.bites * health * every, null, 0, { steady: true }),
-      fire: (among, zombie, health) => among.ignite(zombie, { seconds: SETTINGS.pools.fire.burns.seconds, perSecond: SETTINGS.pools.fire.burns.perSecond * health }),
-      frost: (among, zombie) => among.chill(zombie, SETTINGS.pools.frost.chill),
-      glue: (_, zombie) => {
+    const touches: Readonly<Record<TPoolKind, (zombie: Zombie) => void>> = {
+      acid: zombie => bites && horde.hit(zombie, SETTINGS.pools.acid.bites * walkerHealth * every, null, 0, { steady: true }),
+      fire: zombie => horde.ignite(zombie, { seconds: SETTINGS.pools.fire.burns.seconds, perSecond: SETTINGS.pools.fire.burns.perSecond * walkerHealth }),
+      frost: zombie => horde.chill(zombie, SETTINGS.pools.frost.chill),
+      glue: (zombie) => {
         zombie.grip = SETTINGS.pools.glue.grip;
         this.#mired.push(zombie);
       },
@@ -440,7 +435,7 @@ export class Effects {
           standing.push(zombie);
         }
       });
-      standing.forEach(zombie => touches[pool.kind](horde, zombie, walkerHealth));
+      standing.forEach(touches[pool.kind]);
     }
   }
 

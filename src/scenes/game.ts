@@ -741,8 +741,7 @@ export class GameScene extends Scene {
     this.#setPhase(engine, "title");
     // What only turns up later is loaded and painted while the title shows, so the first run doesn't wait for it.
     void loadLate();
-    void paintDefenses();
-    void paintWalls();
+    void paintDefenses().then(paintWalls);
   }
 
   /**
@@ -1559,11 +1558,10 @@ export class GameScene extends Scene {
    * @param barrel The barrel's index
    */
   #detonate(barrel: number): void {
-    const { barrels } = this.#world;
-    const center = barrels.center(barrel);
+    const center = this.#world.barrels.center(barrel);
 
     this.#level.explode(barrel);
-    this.#burst(center, barrels.kind(barrel));
+    this.#burst(center, this.#level.barrelKind(barrel));
   }
 
   /**
@@ -2350,7 +2348,7 @@ export class GameScene extends Scene {
     this.#arsenal.loadout = used.loadout;
 
     // A chest costs nothing, so no till rings: it throws out what it holds, before it.
-    if (used.supplies === true) {
+    if (placed.station.kind === "chest") {
       const gained = EXPLOSIVE_KINDS.filter(kind => used.loadout.explosives[kind] > had[kind]).map(kind => `+1 ${EXPLOSIVES[kind].name.toLowerCase()}`);
       const before = { x: placed.stand.x, y: placed.stand.y + SETTINGS.tileSize * 0.8 };
 

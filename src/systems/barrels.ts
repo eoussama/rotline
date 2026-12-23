@@ -1,6 +1,5 @@
 import type { TPlacedPiece } from "../art/map-art";
 import type { Stage } from "../art/stage";
-import type { TBarrelId } from "../content/barrels";
 import type { TVec } from "../core/vec";
 import type { Level } from "./level";
 
@@ -44,7 +43,7 @@ export class Barrels {
     const scale = artScale(tileSize);
     const placed = indices.flatMap((index) => {
       const tile = barrels[index];
-      const piece = propPiece(BARRELS[tile?.kind ?? "explosive"].prop);
+      const piece = propPiece(BARRELS[this.#level.barrelKind(index)].prop);
 
       return tile ? [placePiece(this.#stage, new Actor({ pos: vec((tile.x + 0.5) * tileSize, (tile.y + 0.5) * tileSize + (piece.depth * scale) / 2) }), piece, scale)] : [];
     });
@@ -53,16 +52,6 @@ export class Barrels {
     this.#level.addBarrels(placed.map(({ base, top }) => ({ box: base, body: { ...base, top } })));
 
     return placed;
-  }
-
-  /**
-   * Gets what's in a barrel.
-   *
-   * @param index The barrel's index
-   * @returns Its kind
-   */
-  kind(index: number): TBarrelId {
-    return this.#level.data.barrels[index]?.kind ?? "explosive";
   }
 
   /**

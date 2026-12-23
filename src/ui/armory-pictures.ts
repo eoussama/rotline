@@ -25,8 +25,9 @@ const emblems = import.meta.glob<string>(["../../assets/ui/mod-*.svg", "../../as
 const painted = new Map<TArmoryKey, string>();
 
 /**
- * Finds the picture of something in the armory: a survivor's or companion's portrait, a weapon's icon, a perk's
- * machine, the bench, an explosive, a defense or a wall as it stands, or a mod's or street trap's emblem.
+ * Finds the picture of something in the armory: a survivor's or companion's portrait, a weapon's icon,
+ * a perk's machine, the bench, an explosive, a defense or a wall as it stands, or a mod's or street
+ * trap's emblem.
  *
  * @param item What to picture
  * @param item.key Its key

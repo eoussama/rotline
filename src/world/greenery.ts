@@ -1,15 +1,10 @@
+import type { TOvergrowth } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { Land } from "./land";
 
 import { START_CELL } from "./lattice";
 
 
-
-/**
- * How overgrown a cell's pavement is at each corner, from 0, bare, to 1, all grass: top left, top
- * right, bottom left, bottom right.
- */
-export type TOvergrowth = readonly [number, number, number, number];
 
 /**
  * How green a place must be before grass breaks through its pavement, and before nothing else is

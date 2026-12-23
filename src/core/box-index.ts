@@ -74,6 +74,10 @@ export class BoxIndex<T> {
    * @returns The boxes
    */
   near(area: TBox): TBox[] {
+    if (this.#buckets.size === 0) {
+      return [];
+    }
+
     const found = new Set<TBox>();
 
     this.#visit(area, (key) => {

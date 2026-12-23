@@ -46,7 +46,7 @@ describe("what a supply chest throws out", () => {
 describe("opening a supply chest", () => {
   it("is free, even with no points at all", () => {
     expect(stationOffer({ kind: "chest" }, createLoadout(), createScore())).toMatchObject({ action: "openChest", price: 0, blocked: null });
-    expect(useStation({ kind: "chest" }, createLoadout(), createScore())).toMatchObject({ price: 0, pick: false, supplies: true });
+    expect(useStation({ kind: "chest" }, createLoadout(), createScore())).toMatchObject({ price: 0, pick: false });
   });
 
   it("hands over one of each explosive unlocked, never past the most carried", () => {

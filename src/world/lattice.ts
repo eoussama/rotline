@@ -20,8 +20,8 @@ export const START_CELL: TTile = { x: WORLD_CELLS / 2, y: WORLD_CELLS / 2 };
  * How far apart crossings are, in cells: streets run every 3 cells across and every 2 down, with
  * a block of two lot cells between each pair.
  */
-const ACROSS = 3;
-const DOWN = 2;
+export const ACROSS = 3;
+export const DOWN = 2;
 
 /**
  * A crossing of the town's streets, counted from the start's: one step across is 3 cells, one step
@@ -48,6 +48,11 @@ export const WAYS: Readonly<Record<TWay, TTile>> = {
   east: { x: 1, y: 0 },
   west: { x: -1, y: 0 },
 };
+
+/**
+ * Every way out of a crossing.
+ */
+export const WAY_LIST: readonly TWay[] = ["north", "south", "east", "west"];
 
 /**
  * A road cell a crossing's area takes: which cell, and which way its street runs.
@@ -80,6 +85,27 @@ export interface TBarricade {
  */
 export function keyOf(at: TTile): string {
   return `${at.x},${at.y}`;
+}
+
+/**
+ * Finds the crossing, or the cell, next to another.
+ *
+ * @param at The crossing or cell
+ * @param way Which way
+ * @returns The one there
+ */
+export function beside(at: TTile, way: TWay): TTile {
+  return { x: at.x + WAYS[way].x, y: at.y + WAYS[way].y };
+}
+
+/**
+ * Checks whether a way runs up or down the screen, rather than across it.
+ *
+ * @param way The way
+ * @returns Whether it does
+ */
+export function runsDown(way: TWay): boolean {
+  return way === "north" || way === "south";
 }
 
 /**
@@ -267,12 +293,12 @@ export function areaCells(node: TNode, streets: TStreets = ALL_GATED): TRoadCell
   const runs = (way: TWay): boolean => isLaid(streets(way));
 
   for (const way of (["west", "east"] as const).filter(runs)) {
-    cells.push({ cell: { x: cell.x + WAYS[way].x, y: cell.y }, kind: "across", way });
+    cells.push({ cell: beside(cell, way), kind: "across", way });
   }
 
   for (const way of (["north", "south"] as const).filter(runs)) {
     if (holdsBarricade(node, way)) {
-      cells.push({ cell: { x: cell.x, y: cell.y + WAYS[way].y }, kind: "down", way });
+      cells.push({ cell: beside(cell, way), kind: "down", way });
     }
   }
 
@@ -290,9 +316,9 @@ export function areaCells(node: TNode, streets: TStreets = ALL_GATED): TRoadCell
 export function barricadesOf(node: TNode, streets: TStreets = ALL_GATED): TBarricade[] {
   const cell = nodeCell(node);
 
-  return (["north", "south", "east", "west"] as const).filter(way => streets(way) === "gated" && holdsBarricade(node, way)).map((way) => {
-    const step = WAYS[way];
-    const road = { x: (cell.x + step.x) * CELL_TILES, y: (cell.y + step.y) * CELL_TILES };
+  return WAY_LIST.filter(way => streets(way) === "gated" && holdsBarricade(node, way)).map((way) => {
+    const { x, y } = beside(cell, way);
+    const road = { x: x * CELL_TILES, y: y * CELL_TILES };
     const last = CELL_TILES - 1;
     const span: TTileSpan = way === "east"
       ? [road.x + last, road.y, road.x + last, road.y + last]
@@ -302,6 +328,6 @@ export function barricadesOf(node: TNode, streets: TStreets = ALL_GATED): TBarri
           ? [road.x, road.y, road.x + last, road.y]
           : [road.x, road.y + last, road.x + last, road.y + last];
 
-    return { span, way, leadsTo: { x: node.x + step.x, y: node.y + step.y } };
+    return { span, way, leadsTo: beside(node, way) };
   });
 }

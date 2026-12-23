@@ -4,6 +4,7 @@ import type { TCompanionId } from "../content/companions";
 import type { TProgress } from "./progress";
 
 import { ARMORY } from "../content/armory";
+import { COMPANIONS } from "../content/companions";
 
 
 
@@ -78,7 +79,7 @@ export function inStock(stock: TStock, kind: TArmoryKind, id: string): boolean {
  * @returns The companion, or `null` with none unlocked
  */
 export function companionOf(stock: TStock): TNullable<TCompanionId> {
-  return inStock(stock, "companion", "pug") ? "pug" : null;
+  return (Object.keys(COMPANIONS) as TCompanionId[]).find(id => inStock(stock, "companion", id)) ?? null;
 }
 
 /**

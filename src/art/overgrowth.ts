@@ -1,3 +1,8 @@
+import type { TOvergrowth } from "../core/fragment";
+import type { TGritCell } from "./grit";
+
+
+
 /**
  * The pavement's color in the street art, which grass grows over.
  */
@@ -25,7 +30,7 @@ const MOSS = 0.05;
  * The sizes of patches grass grows in, in tiles, large ones ragged by smaller, and how much each
  * counts.
  */
-const PATCHES = [{ size: 2.3, weight: 0.55 }, { size: 0.8, weight: 0.3 }, { size: 0.27, weight: 0.15 }] as const;
+const PATCHES = [{ size: 2.3, weight: 0.55, layer: 0 }, { size: 0.8, weight: 0.3, layer: 1 }, { size: 0.27, weight: 0.15, layer: 2 }] as const;
 
 /**
  * How finely the patches are worked out, in pixels, before they're smoothed over every pixel.
@@ -55,7 +60,8 @@ function rolled(x: number, y: number, layer: number): number {
 }
 
 /**
- * Smooth noise over a plane.
+ * Smooth noise over a plane, its rolls kept as cheap as they come: painting a town asks for tens of
+ * thousands.
  *
  * @param x Across
  * @param y Down
@@ -108,17 +114,10 @@ function pavementOf(pixels: Uint8ClampedArray, size: number): Uint8Array {
 /**
  * A cell to grow grass on.
  */
-export interface TPlot {
-  /** Its column and row in the world */
-  readonly x: number;
-  readonly y: number;
-  /** Its size, and a tile's, in pixels */
-  readonly size: number;
-  readonly tile: number;
+export interface TPlot extends TGritCell {
   /** The street piece on it */
   readonly piece: number;
-  /** How overgrown each corner is, from 0 to 1: top left, top right, bottom left, bottom right */
-  readonly grass: readonly [number, number, number, number];
+  readonly grass: TOvergrowth;
 }
 
 /**
@@ -156,31 +155,64 @@ export function growGrass(context: CanvasRenderingContext2D, plot: TPlot, left: 
       const u = (column * STEP) / size;
       const v = (row * STEP) / size;
       const level = (grass[0] * (1 - u) + grass[1] * u) * (1 - v) + (grass[2] * (1 - u) + grass[3] * u) * v;
-      const resisting = PATCHES.reduce((sum, { size: patch, weight }, layer) => sum + smooth(across / patch, down / patch, layer) * weight, 0);
+      let resisting = 0;
 
-      // All grass at 1, whatever the patches say, and none at 0.
-      field[row * columns + column] = level * 1.2 - 0.15 - resisting * (level < 1 ? 1 : 0);
+      // All grass at 1, whatever the patches say, so they're only worked out short of it.
+      for (const { size: patch, weight, layer } of level < 1 ? PATCHES : []) {
+        resisting += smooth(across / patch, down / patch, layer) * weight;
+      }
+
+      // None at 0.
+      field[row * columns + column] = level * 1.2 - 0.15 - resisting;
     }
   }
 
-  for (let row = 0; row < size; row++) {
-    for (let column = 0; column < size; column++) {
+  // Block by block between the grid's points, passing over those nothing grows in.
+  for (let row = 0; row < columns - 1; row++) {
+    for (let column = 0; column < columns - 1; column++) {
+      const at = row * columns + column;
+      const corners = [field[at] ?? 0, field[at + 1] ?? 0, field[at + columns] ?? 0, field[at + columns + 1] ?? 0] as const;
+
+      if (Math.max(...corners) > -MOSS) {
+        growBlock(data, paved, plot, corners, column * STEP, row * STEP);
+      }
+    }
+  }
+
+  context.putImageData(image, left, top);
+}
+
+/**
+ * Grows grass over one block of a cell's pixels, by how ready each of its corners is.
+ *
+ * @param data The cell's pixels
+ * @param paved Which of them are pavement
+ * @param plot The cell
+ * @param plot.x Its column
+ * @param plot.y Its row
+ * @param plot.size Its size, in pixels
+ * @param corners How ready the block's corners are: top left, top right, bottom left, bottom right
+ * @param left The block's left edge, in pixels
+ * @param top Its top edge
+ */
+function growBlock(data: Uint8ClampedArray, paved: Uint8Array, { x, y, size }: TPlot, corners: TOvergrowth, left: number, top: number): void {
+  const [topLeft, topRight, bottomLeft, bottomRight] = corners;
+
+  for (let row = top; row < top + STEP; row++) {
+    const v = (row - top) / STEP;
+
+    for (let column = left; column < left + STEP; column++) {
       const index = row * size + column;
 
       if (paved[index] === 0) {
         continue;
       }
 
-      const gx = column / STEP;
-      const gy = row / STEP;
-      const at = Math.floor(gy) * columns + Math.floor(gx);
-      const u = gx % 1;
-      const v = gy % 1;
-      const over = ((field[at] ?? 0) * (1 - u) + (field[at + 1] ?? 0) * u) * (1 - v) + ((field[at + columns] ?? 0) * (1 - u) + (field[at + columns + 1] ?? 0) * u) * v;
+      const u = (column - left) / STEP;
+      const over = (topLeft * (1 - u) + topRight * u) * (1 - v) + (bottomLeft * (1 - u) + bottomRight * u) * v;
 
       if (over > 0) {
-        const speck = rolled(x * size + (column >> 1), y * size + (row >> 1), 7);
-        const color = over < RIM ? TURF.rim : speck > 0.86 ? TURF.tuft : TURF.base;
+        const color = over < RIM ? TURF.rim : rolled(x * size + (column >> 1), y * size + (row >> 1), 7) > 0.86 ? TURF.tuft : TURF.base;
 
         data[index * 4] = color[0];
         data[index * 4 + 1] = color[1];
@@ -195,6 +227,4 @@ export function growGrass(context: CanvasRenderingContext2D, plot: TPlot, left: 
       }
     }
   }
-
-  context.putImageData(image, left, top);
 }

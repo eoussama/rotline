@@ -12,11 +12,11 @@ import { BARRELS } from "../src/content/barrels";
 import { BoxIndex } from "../src/core/box-index";
 import { resolveCircle } from "../src/core/collision";
 import { addFragment, createLevel } from "../src/core/fragment";
-import { CELL_TILES, isSolid } from "../src/core/grid";
+import { CELL_TILES, isSolid, tileAt } from "../src/core/grid";
 import { createLevelState, moverGrid, openDoor, regionOf } from "../src/core/level";
 import { propCatalog } from "../src/core/props";
 import { seedOf } from "../src/core/seed";
-import { inBox } from "../src/core/vec";
+import { inBox, offset } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { fireTiles } from "../src/world/burning";
 import { nodeCell, ringOf, WORLD_CELLS } from "../src/world/lattice";
@@ -93,6 +93,19 @@ describe.each(SEEDS)("the ground of seed %s", (text) => {
     for (const fire of fires) {
       expect(fireTiles(fire).some(tile => passages.has(indexOf(level, tile)))).toBe(false);
       expect(level.covers.some(cover => inBox({ x: fire.x * TILE, y: fire.y * TILE }, cover))).toBe(false);
+    }
+  });
+
+  it("keeps every tile a fire burns clear, however far its flames reach", () => {
+    for (const fire of fires) {
+      const kept = new Set(fireTiles(fire).map(tile => indexOf(level, tile)));
+      const at = { x: fire.x * TILE, y: fire.y * TILE };
+
+      for (let step = 0; step < 32; step++) {
+        const edge = offset(at, (step / 32) * Math.PI * 2, SETTINGS.fires.reach - 0.01);
+
+        expect(kept.has(indexOf(level, tileAt(level.grid, edge)))).toBe(true);
+      }
     }
   });
 

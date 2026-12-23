@@ -1,7 +1,7 @@
 import type { Actor, Sprite } from "excalibur";
 import type { TVec } from "../core/vec";
 
-import { invariant } from "@eoussama/core";
+import { invariant, wait } from "@eoussama/core";
 import { ImageSource, SpriteSheet, vec } from "excalibur";
 
 import { seedOf } from "../core/seed";
@@ -163,7 +163,7 @@ export class LookSheet<L extends string> {
    */
   async paint(): Promise<void> {
     for (let stage = 1; stage <= WEAR_STAGES; stage++) {
-      await new Promise(resolve => setTimeout(resolve, PAINT_PAUSE));
+      await wait(PAINT_PAUSE);
       this.#at(stage);
     }
   }

@@ -9,7 +9,7 @@ import type { TLotLayout, TPlazaLayout } from "./lots";
 import { CELL_TILES } from "../core/grid";
 import { pickOne } from "../core/random";
 import { FragmentBuilder } from "./builder";
-import { fireTiles, heapFire, smokeTile } from "./burning";
+import { burnHeap } from "./burning";
 import { byWeight, DISTRICTS, treeFor } from "./districts";
 import { keyOf } from "./lattice";
 import { beforeOpenings, blockRing, cellsBox, coveredBy, tilesOf } from "./lots";
@@ -143,7 +143,7 @@ function layPark(builder: FragmentBuilder, plaza: TPlazaLayout, random: TRandom,
 /**
  * Cars parked across a square, and containers set down in a yard.
  */
-const CARS = ["car-pickup-1", "car-sports-1", "car-truck-1", "car-pickup-armored-1", "car-truck-armored-1"] as const;
+const PARKED = ["car-pickup-1", "car-sports-1", "car-truck-1", "car-pickup-armored-1", "car-truck-armored-1"] as const;
 const CONTAINERS = ["container-green-0", "container-red-0"] as const;
 const FREIGHT = ["container-blue-0", "container-blue-0", "container-ochre-0", "container-red-0"] as const;
 
@@ -154,7 +154,8 @@ const WIDE: ReadonlySet<string> = new Set(["couch-0", "pipes-1", "barrier-stripe
 
 /**
  * How likely a cell of a parking square has a car, a yard's container a weapon stand, a yard a
- * water tower, or a crane at the docks, in place of its first container, and a square lamp posts at its corners.
+ * water tower, or a crane at the docks, in place of its first container, and a square lamp posts at
+ * its corners.
  */
 const CHANCES = { car: 0.75, stand: 0.35, tower: 0.6, lamps: 0.8 } as const;
 
@@ -211,7 +212,7 @@ export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random
     if (kind === "parking" && random() < CHANCES.car) {
       // Across the cell's middle rows, with room to walk above and below.
       if (roomy(corner)) {
-        builder.placeBase(pickOne(CARS, random) ?? "car-pickup-1", corner.x + 0.7 + random() * 0.4, corner.y + 2.4);
+        builder.placeBase(pickOne(PARKED, random) ?? "car-pickup-1", corner.x + 0.7 + random() * 0.4, corner.y + 2.4);
         [0, 1, 2, 3, 4, 5].forEach(dx => [1, 2, 3].forEach(dy => keep(corner.x + dx, corner.y + dy)));
       }
     }
@@ -249,14 +250,7 @@ export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random
 
   // A camp's fire, still burning, with nothing near it and in plain sight of whoever comes.
   if (kind === "camp" && random() < DISTRICTS[plaza.district].burning * 2) {
-    const fires = spots.flatMap(tile => ([-1, 1] as const).map(side => ({ tile, fire: heapFire(tile, side) })));
-    const camp = pickOne(fires.filter(({ tile, fire }) => [...fireTiles(fire), smokeTile(fire), { x: tile.x, y: tile.y + 2 }].every(({ x, y }) => clear(x, y))), random);
-
-    if (camp) {
-      builder.placeOn("pallet-burnt", camp.tile);
-      builder.fire(camp.fire);
-      fireTiles(camp.fire).forEach(({ x, y }) => keep(x, y));
-    }
+    burnHeap(builder, spots.filter(({ x, y }) => clear(x, y + 2)), random, clear, keep);
   }
 
   if (dressing.barrels && random() < 0.7) {

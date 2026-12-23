@@ -28,6 +28,7 @@ import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
 import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
+import { keyOf } from "../world/lattice";
 
 
 
@@ -218,7 +219,7 @@ export class Carrying {
       const base = this.#level.barrelBase(index);
 
       if (base) {
-        const { name, chips } = BARRELS[this.#level.data.barrels[index]?.kind ?? "explosive"];
+        const { name, chips } = BARRELS[this.#level.barrelKind(index)];
 
         const item: TCarryable = carryable({ ...carry.barrel, name, chips }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
 
@@ -474,12 +475,11 @@ export class Carrying {
       return null;
     }
 
-    const key = (tile: TTile): string => `${tile.x},${tile.y}`;
-    const placed = new Set(this.#items.filter(other => other.placed && other !== item && other !== this.#flying?.item).map(other => key(tileAt(grid, boxMiddle(other.blocks)))));
+    const placed = new Set(this.#items.filter(other => other.placed && other !== item && other !== this.#flying?.item).map(other => keyOf(tileAt(grid, boxMiddle(other.blocks)))));
 
     return snapTile(ahead, {
       clear,
-      placed: tile => placed.has(key(tile)),
+      placed: tile => placed.has(keyOf(tile)),
       wall: tile => this.#level.solidAt(tileCenter(grid, tile)),
     }, SETTINGS.carry.magnet);
   }
@@ -802,7 +802,7 @@ export class Carrying {
 
     if (isDefined(item.barrel)) {
       this.#level.dropBarrel(item.barrel);
-      this.#on.blast({ x: at.x, y: at.y }, this.#level.data.barrels[item.barrel]?.kind ?? "explosive");
+      this.#on.blast({ x: at.x, y: at.y }, this.#level.barrelKind(item.barrel));
     }
   }
 

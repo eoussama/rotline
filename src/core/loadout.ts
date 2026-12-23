@@ -16,7 +16,7 @@ import { EXPLOSIVE_KINDS, EXPLOSIVES } from "../content/explosives";
 import { GUN_PARTS, gunParts } from "../content/gun-looks";
 import { MODS, modsFor } from "../content/mods";
 import { tierPower, TIERS } from "../content/tiers";
-import { GUNS, UPGRADES } from "../content/weapons";
+import { BURSTING, GUNS, UPGRADES } from "../content/weapons";
 import { addAmmo, createAmmo } from "./ammo";
 import { FULL_STOCK, inStock, isFresh } from "./armory";
 import { pickDistinct } from "./random";
@@ -278,8 +278,8 @@ export function stockExplosive(loadout: TLoadout, kind: TExplosive, count: numbe
  * @param fire.kind The kind of shot
  * @returns Whether they are
  */
-function bursts({ kind }: TGunFire): boolean {
-  return kind === "shell" || kind === "rocket";
+export function bursts({ kind }: TGunFire): boolean {
+  return BURSTING.includes(kind);
 }
 
 /**

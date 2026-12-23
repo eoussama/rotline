@@ -3,14 +3,16 @@ import type { TFire } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TRandom } from "../core/random";
 import type { FragmentBuilder } from "./builder";
+import type { TCar } from "./cars";
 import type { TInside } from "./districts";
 import type { TLotLayout } from "./lots";
 
 import { footprintTiles } from "../core/props";
 import { pickOne } from "../core/random";
-import { burntCar, carFire, fireTiles, heapFire, smokeTile } from "./burning";
+import { carFire, fireTiles, heapFire, smokeTile } from "./burning";
+import { CARS } from "./cars";
 import { byWeight, DISTRICTS, treeFor } from "./districts";
-import { keyOf } from "./lattice";
+import { beside, keyOf, WAY_LIST } from "./lattice";
 import { PIECES } from "./pieces";
 
 
@@ -41,11 +43,6 @@ const HEAPS: Readonly<Record<TInside, readonly string[]>> = {
   freight: ["pallet", "pallet", "barrel-plain", "cinder-block", "wheels"],
   bare: ["trash-bag", "cinder-block", "blood-2", "pallet-broken"],
 };
-
-/**
- * Cars parked or left in a lot, facing up or down the screen, and lying across it.
- */
-const CARS = { down: ["car-pickup-0", "car-sports-0", "car-truck-0"], across: ["car-pickup-1", "car-sports-1", "car-truck-1"] } as const;
 
 /**
  * Containers standing in a freight yard.
@@ -99,11 +96,9 @@ class Dresser {
   readonly #random: TRandom;
   readonly #yard: TYard;
   readonly #ground: ReadonlySet<string>;
-  /** Tiles something solid stands on */
-  readonly #solid = new Set<string>();
-  /** Tiles anything lies or stands on */
-  readonly #used = new Set<string>();
-  /** The rows tall things stand on, by column, which hide what's right behind them */
+  /** Tiles something stands or burns on */
+  readonly #taken = new Set<string>();
+  /** Tiles tall things stand on, which hide what's right behind them */
   readonly #tall: TTile[] = [];
 
   /**
@@ -129,7 +124,16 @@ class Dresser {
   empty(tile: TTile): boolean {
     const key = keyOf(tile);
 
-    return this.#ground.has(key) && !this.#yard.kept.has(key) && !this.#used.has(key);
+    return this.#ground.has(key) && !this.#yard.kept.has(key) && !this.#taken.has(key);
+  }
+
+  /**
+   * Marks tiles as no longer empty.
+   *
+   * @param tiles The tiles
+   */
+  #take(tiles: readonly TTile[]): void {
+    tiles.forEach(tile => this.#taken.add(keyOf(tile)));
   }
 
   /**
@@ -139,7 +143,7 @@ class Dresser {
    * @returns Whether it does
    */
   againstWall(tile: TTile): boolean {
-    return ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([dx, dy]) => !this.#ground.has(keyOf({ x: tile.x + dx, y: tile.y + dy })));
+    return WAY_LIST.some(way => !this.#ground.has(keyOf(beside(tile, way))));
   }
 
   /**
@@ -161,10 +165,7 @@ class Dresser {
     }
 
     this.#builder.placeBase(name, left, top);
-    tiles.forEach((tile) => {
-      this.#used.add(keyOf(tile));
-      this.#solid.add(keyOf(tile));
-    });
+    this.#take(tiles);
 
     if (tall) {
       this.#tall.push(...tiles);
@@ -210,16 +211,18 @@ class Dresser {
    * to cross, else as it stood.
    *
    * @param car The car
+   * @param car.prop How it looks
+   * @param car.burnt How it looks burned out
+   * @param car.lies Which way it lies
    * @param left Where its base's left edge goes
    * @param top Where its base's top edge goes
    * @returns Whether it was put down
    */
-  burningCar(car: string, left: number, top: number): boolean {
-    const burnt = burntCar(car);
-    const fire = burnt === null ? undefined : this.#fireFrom(side => carFire(this.#builder, burnt, left, top, side));
+  burningCar({ prop, burnt, lies }: TCar, left: number, top: number): boolean {
+    const fire = burnt === null ? undefined : this.#fireFrom(side => carFire(this.#builder, burnt, lies, left, top, side));
 
     if (burnt === null || !fire) {
-      return this.put(car, left, top, true);
+      return this.put(prop, left, top, true);
     }
 
     return this.put(burnt, left, top, true) && this.#light(fire);
@@ -266,11 +269,7 @@ class Dresser {
    */
   #light(fire: TFire): true {
     this.#builder.fire(fire);
-
-    for (const tile of fireTiles(fire)) {
-      this.#used.add(keyOf(tile));
-      this.#solid.add(keyOf(tile));
-    }
+    this.#take(fireTiles(fire));
 
     return true;
   }
@@ -300,8 +299,7 @@ class Dresser {
     }
 
     this.#builder.barrel(tile, kind);
-    this.#used.add(keyOf(tile));
-    this.#solid.add(keyOf(tile));
+    this.#take([tile]);
 
     return true;
   }
@@ -319,12 +317,12 @@ class Dresser {
       return true;
     }
 
-    const shut = new Set([...this.#solid, ...taken.map(keyOf)]);
+    const shut = new Set([...this.#taken, ...taken.map(keyOf)]);
     const reached = new Map([[keyOf(first), first]]);
 
-    for (const { x, y } of reached.values()) {
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const next = { x: x + dx, y: y + dy };
+    for (const tile of reached.values()) {
+      for (const way of WAY_LIST) {
+        const next = beside(tile, way);
         const key = keyOf(next);
 
         if (this.#ground.has(key) && !shut.has(key) && !reached.has(key)) {
@@ -370,10 +368,13 @@ function layBays(dresser: Dresser, builder: FragmentBuilder, yard: TYard, random
       }
 
       if (random() < BAY.taken) {
-        const car = pickOne(CARS.down, random) ?? CARS.down[0];
-        const { width, depth } = builder.baseOf(car);
+        const car = pickOne(CARS.down, random);
 
-        dresser.put(car, x + (BAY.width - width) / 2, y + (BAY.depth - depth) / 2, true);
+        if (car) {
+          const { width, depth } = builder.baseOf(car.prop);
+
+          dresser.put(car.prop, x + (BAY.width - width) / 2, y + (BAY.depth - depth) / 2, true);
+        }
       }
 
       index += BAY.width;
@@ -423,10 +424,11 @@ export function dressLot(builder: FragmentBuilder, inside: TInside, yard: TYard,
 
     case "junk":
       dresser.scatter(many(TILES_PER.wreck), tiles, (spot) => {
-        const car = pickOne([...CARS.across, ...CARS.down], random) ?? CARS.across[0];
+        const car = pickOne([...CARS.across, ...CARS.down], random);
         const [left, top] = [spot.x + 0.1, spot.y + 0.1];
+        const burning = random() < style.burning;
 
-        return random() < style.burning ? dresser.burningCar(car, left, top) : dresser.put(car, left, top, true);
+        return car !== null && (burning ? dresser.burningCar(car, left, top) : dresser.put(car.prop, left, top, true));
       });
       dresser.scatter(random() < 0.5 ? 1 : 0, tiles, spot => dresser.put("pipes-1", spot.x + 0.2, spot.y + 0.3));
       dresser.scatter(many(TILES_PER.heap), edges, heap);

@@ -64,8 +64,8 @@ function mottle(context: CanvasRenderingContext2D, size: number, tile: number, r
 
 /**
  * Paints a cell of still sea over its plain color: deeper patches, laid out over the whole town so
- * cells meet without a seam, and along the sides where it laps against land, the quay's wall where it faces the
- * camera, its lip elsewhere, foam along both and the land's shade.
+ * cells meet without a seam, and along the sides where it laps against land, the quay's wall where it
+ * faces the camera, its lip elsewhere, foam along both and the land's shade.
  *
  * @param context The canvas context, with the cell's corner at its origin
  * @param cell The cell

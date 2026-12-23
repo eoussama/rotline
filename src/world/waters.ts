@@ -6,7 +6,7 @@ import type { TWay } from "./lattice";
 
 import { CELL_TILES } from "../core/grid";
 import { FragmentBuilder } from "./builder";
-import { WAYS } from "./lattice";
+import { beside, WAY_LIST } from "./lattice";
 import { tilesOf } from "./lots";
 import { PIECES } from "./pieces";
 
@@ -53,23 +53,21 @@ const BERTH = 1.5;
 export function watersFragment(waters: TWaters, catalog: TPropCatalog, random: TRandom): TFragment {
   const { cells, isSea, isDock, isOpen } = waters;
   const builder = new FragmentBuilder(catalog);
-  const beside = (cell: TTile, way: TWay): TTile => ({ x: cell.x + WAYS[way].x, y: cell.y + WAYS[way].y });
+  const shoresOf = (cell: TTile): TWay[] => WAY_LIST.filter(way => !isSea(beside(cell, way)));
   // The cells something already floats on, so boats never lie across one another.
   const taken = new Set<TTile>();
 
   builder.shut(tilesOf(cells));
 
   for (const cell of cells) {
-    const shores = (Object.keys(WAYS) as TWay[]).filter(way => !isSea(beside(cell, way)));
-
-    builder.ground(cell, PIECES.sea, { shores });
+    builder.ground(cell, PIECES.sea, { shores: shoresOf(cell) });
   }
 
   for (const cell of cells) {
     const left = cell.x * CELL_TILES;
     const top = cell.y * CELL_TILES;
     const right = cells.find(found => found.x === cell.x + 1 && found.y === cell.y);
-    const shores = (Object.keys(WAYS) as TWay[]).filter(way => !isSea(beside(cell, way)));
+    const shores = shoresOf(cell);
     const quay = shores.find(way => isDock(beside(cell, way)));
 
     if (taken.has(cell) || isOpen(cell)) {
@@ -86,7 +84,11 @@ export function watersFragment(waters: TWaters, catalog: TPropCatalog, random: T
       builder.placeBase("barrier-low-0", from + 0.92, top + 0.05);
     }
     else if (quay) {
-      moor(builder, quay, { left, top }, right !== undefined && !shores.includes("east"), random).forEach(() => right && taken.add(right));
+      const wide = moor(builder, quay, { left, top }, right !== undefined && !shores.includes("east"), random);
+
+      if (wide && right) {
+        taken.add(right);
+      }
     }
     else if (shores.length === 0) {
       const roll = random();
@@ -115,13 +117,13 @@ export function watersFragment(waters: TWaters, catalog: TPropCatalog, random: T
  * @param corner.top Its top edge
  * @param roomy Whether the cell to the right is open sea of the same stretch
  * @param random The stretch's dice
- * @returns What takes up the cell to the right too, if anything
+ * @returns Whether it takes up the cell to the right too
  */
-function moor(builder: FragmentBuilder, quay: TWay, corner: { readonly left: number; readonly top: number }, roomy: boolean, random: TRandom): string[] {
+function moor(builder: FragmentBuilder, quay: TWay, corner: { readonly left: number; readonly top: number }, roomy: boolean, random: TRandom): boolean {
   const kind = roomy && random() < CHANCES.trawler ? "trawler" : random() < CHANCES.rowboat ? "rowboat" : null;
 
   if (!kind) {
-    return [];
+    return false;
   }
 
   const name = random() < SINKING ? `${kind}-sunk` : kind;
@@ -132,5 +134,5 @@ function moor(builder: FragmentBuilder, quay: TWay, corner: { readonly left: num
 
   builder.placeBase(name, corner.left + across, corner.top + down);
 
-  return kind === "trawler" ? [name] : [];
+  return kind === "trawler";
 }

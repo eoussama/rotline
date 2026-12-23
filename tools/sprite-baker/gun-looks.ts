@@ -26,7 +26,7 @@ function pack(name: string): string {
  * Every look a gun takes on past the one it's bought with. Guns grow a little with each, and parts
  * keep to where they'd really go: a flashlight under the barrel, a scope over the receiver.
  */
-export const LOOK_ART: Readonly<Partial<Record<TGunId, TLookArt>>> = {
+const LOOK_ART: Readonly<Partial<Record<TGunId, TLookArt>>> = {
   pistol: {
     bronze: { model: pack("Pistol_1"), like: "Pistol", length: 0.8, parts: [{ part: "Flashlight", side: "bottom", at: 1.05, flip: true, size: 1.15 }] },
     silver: { model: pack("Pistol_2"), like: "Pistol", length: 0.82, parts: [{ part: "Flashlight", side: "bottom", at: 1.05, flip: true, size: 1.15 }] },

@@ -24,10 +24,9 @@ export interface TGetawayState {
 }
 
 /**
- * What happened to the getaway in a frame: something big is on its way, the engine is warm, or the boat
- * is gone.
+ * What happened to the getaway in a frame: something big is on its way, or the engine is warm.
  */
-export type TGetawayEvent = "boss" | "warm" | "gone";
+export type TGetawayEvent = "boss" | "warm";
 
 /**
  * The start of a run: the boat lies there with nothing fitted.
@@ -93,9 +92,8 @@ export function stepGetaway(state: TGetawayState, seconds: number, near: boolean
 
   if (state.phase === "sailing") {
     const sailed = state.sailed + seconds;
-    const gone = sailed >= GETAWAY.sail.seconds;
 
-    return { state: { ...state, sailed, phase: gone ? "gone" : "sailing" }, events: gone ? ["gone"] : [] };
+    return { state: { ...state, sailed, phase: sailed >= GETAWAY.sail.seconds ? "gone" : "sailing" }, events: [] };
   }
 
   return { state, events: [] };

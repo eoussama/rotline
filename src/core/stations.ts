@@ -181,8 +181,6 @@ export interface TStationUse {
   readonly price: number;
   /** Whether the upgrade picker opens: the bench is paid for up front, then one upgrade is picked */
   readonly pick: boolean;
-  /** Whether its supplies come flying out: a chest was opened */
-  readonly supplies?: boolean;
   /** The defense bought, which comes into the player's hands to set down, if one was */
   readonly deploy?: TDefenseId;
 }
@@ -216,7 +214,7 @@ export function useStation(station: TStation, loadout: TLoadout, score: TScore):
       return { loadout, price, pick: true };
 
     case "chest":
-      return { loadout: EXPLOSIVE_KINDS.reduce((held, kind) => stockExplosive(held, kind, 1), loadout), price, pick: false, supplies: true };
+      return { loadout: EXPLOSIVE_KINDS.reduce((held, kind) => stockExplosive(held, kind, 1), loadout), price, pick: false };
 
     case "defense":
       return { loadout: countDefense(loadout, station.defense), price, pick: false, deploy: station.defense };

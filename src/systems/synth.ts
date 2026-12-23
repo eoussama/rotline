@@ -69,6 +69,14 @@ interface TEnvelope {
 }
 
 /**
+ * Something that hums on until it's hushed: its tones, and how loud it is.
+ */
+interface THum {
+  readonly tones: readonly OscillatorNode[];
+  readonly gain: GainNode;
+}
+
+/**
  * A motor's tones, each by how its pitch compares to the first's: a rough one, one an octave up, and
  * a slow beat that chops them.
  */
@@ -105,11 +113,11 @@ export class Synth {
   /** The curve that drives gritty voices into distortion, made on first use */
   #drive: Float32Array<ArrayBuffer> | undefined;
   /** A spinning gun's whir, for as long as its barrels turn */
-  #whir: { readonly tones: readonly OscillatorNode[]; readonly gain: GainNode } | undefined;
+  #whir: THum | undefined;
   /** The boat's engine, for as long as it runs */
-  #engine: { readonly tones: readonly OscillatorNode[]; readonly beat: OscillatorNode; readonly tone: BiquadFilterNode; readonly gain: GainNode } | undefined;
+  #engine: (THum & { readonly beat: OscillatorNode; readonly tone: BiquadFilterNode }) | undefined;
   /** The chainsaw's motor, for as long as it runs */
-  #motor: { readonly pistons: readonly OscillatorNode[]; readonly gain: GainNode; cutting: boolean | null } | undefined;
+  #motor: (THum & { cutting: boolean | null }) | undefined;
   /** When it last zapped, on the audio clock */
   #zapped = -Infinity;
 
@@ -226,11 +234,8 @@ export class Synth {
     const now = this.#context.currentTime;
 
     if (!running) {
-      const motor = this.#motor;
-
+      this.#hush(this.#motor, 0.05, 0.35);
       this.#motor = undefined;
-      motor?.gain.gain.setTargetAtTime(0, now, 0.05);
-      motor?.pistons.forEach(piston => piston.stop(now + 0.35));
 
       return;
     }
@@ -246,7 +251,7 @@ export class Synth {
 
     this.#motor.cutting = cutting;
     this.#motor.gain.gain.setTargetAtTime(level * (cutting ? 1.25 : 1), now, 0.04);
-    this.#motor.pistons.forEach((piston, index) => piston.frequency.setTargetAtTime(pitch * (PISTONS[index]?.ratio ?? 1), now, 0.05));
+    this.#motor.tones.forEach((piston, index) => piston.frequency.setTargetAtTime(pitch * (PISTONS[index]?.ratio ?? 1), now, 0.05));
   }
 
   /**
@@ -261,11 +266,8 @@ export class Synth {
     const now = context.currentTime;
 
     if (speed <= 0) {
-      const whir = this.#whir;
-
+      this.#hush(this.#whir, 0.05, 0.35);
       this.#whir = undefined;
-      whir?.gain.gain.setTargetAtTime(0, now, 0.05);
-      whir?.tones.forEach(tone => tone.stop(now + 0.35));
 
       return;
     }
@@ -298,11 +300,8 @@ export class Synth {
     const now = context.currentTime;
 
     if (power <= 0 || loud <= 0) {
-      const engine = this.#engine;
-
+      this.#hush(this.#engine && { tones: [...this.#engine.tones, this.#engine.beat], gain: this.#engine.gain }, 0.15, 0.9);
       this.#engine = undefined;
-      engine?.gain.gain.setTargetAtTime(0, now, 0.15);
-      [...(engine?.tones ?? []), ...(engine ? [engine.beat] : [])].forEach(source => source.stop(now + 0.9));
 
       return;
     }
@@ -332,12 +331,26 @@ export class Synth {
   }
 
   /**
+   * Lets something that hums on die away.
+   *
+   * @param voice Its tones and how loud it is, if it's running
+   * @param fade How quickly it fades, in seconds
+   * @param after When its tones stop, once they can't be heard, in seconds
+   */
+  #hush(voice: THum | undefined, fade: number, after: number): void {
+    const now = this.#context.currentTime;
+
+    voice?.gain.gain.setTargetAtTime(0, now, fade);
+    voice?.tones.forEach(tone => tone.stop(now + after));
+  }
+
+  /**
    * Starts a motor: two rough tones and a slow beat that chops them, driven hard.
    *
    * @param now When, on the audio clock
    * @returns Its tones, the beat last, and how loud it is
    */
-  #startMotor(now: number): { readonly pistons: readonly OscillatorNode[]; readonly gain: GainNode } {
+  #startMotor(now: number): THum {
     const context = this.#context;
     const { idle } = SETTINGS.audio.synth.motor;
     const gain = new GainNode(context, { gain: 0 });
@@ -354,7 +367,7 @@ export class Synth {
     low?.addEventListener("ended", () => gain.disconnect());
     pistons.forEach(piston => piston.start(now));
 
-    return { pistons, gain };
+    return { tones: pistons, gain };
   }
 
   /**

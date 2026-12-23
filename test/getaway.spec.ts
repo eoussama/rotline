@@ -63,10 +63,9 @@ describe("getting away by boat", () => {
     expect(castOff(startEngine(READY)).phase).toBe("warming");
 
     const off = castOff(run(startEngine(READY), GETAWAY.warmSeconds + 1).state);
-    const { state, events } = run(off, GETAWAY.sail.seconds + 1);
+    const { state } = run(off, GETAWAY.sail.seconds + 1);
 
     expect(off.phase).toBe("sailing");
-    expect(events).toEqual(["gone"]);
     expect(state.phase).toBe("gone");
   });
 
