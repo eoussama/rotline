@@ -1,10 +1,11 @@
 import type { TNullable } from "@eoussama/core";
 import type { Actor, ImageSource, Material, Scene, UniformDictionary } from "excalibur";
 
-import { Color, ExcaliburGraphicsContextWebGL, glsl, Rectangle, ShaderPass } from "excalibur";
+import { Color, ExcaliburGraphicsContextWebGL, Rectangle } from "excalibur";
 
 import { GROUND_SHADERS } from "./ground-shaders";
 import { noiseSheet } from "./noise";
+import { giveRoom } from "./roomy-materials";
 import { HEADER } from "./shader-header";
 
 
@@ -149,20 +150,38 @@ void main() {
 `;
 
 /**
+ * Reads the graphic for shaders that paint past its edge or have to soften it: fading over the last of
+ * its own pixels into nothing beyond, where its sheet has other frames. `u_within` is where it lies on
+ * the sheet, which the renderer gives.
+ */
+const GRAPHIC = `
+uniform sampler2D u_graphic;
+uniform vec2 u_graphic_resolution;
+uniform vec4 u_within;
+
+vec4 graphicAt(vec2 at) {
+  vec2 pixel = at * u_graphic_resolution;
+  vec2 first = u_within.xy * u_graphic_resolution;
+  vec2 last = u_within.zw * u_graphic_resolution;
+  vec2 inside = clamp(min(pixel - first, last - pixel) + 0.5, 0.0, 1.0);
+
+  return texture(u_graphic, clamp(pixel, first + 0.5, last - 0.5) / u_graphic_resolution) * inside.x * inside.y;
+}
+`;
+
+/**
  * A highlight for whatever the player can use: a band around the graphic's edge, just outside it,
  * in a soft pulse, so the thing keeps its size. The material leaves room around the graphic for
  * it. \`u_strength\` fades it in and out, the band widening as it appears.
  */
-const OUTLINE = `${HEADER}
-uniform sampler2D u_graphic;
-uniform vec2 u_graphic_resolution;
+const OUTLINE = `${HEADER}${GRAPHIC}
 uniform vec4 u_tone;
 uniform float u_strength;
 // The sprite's own tint, which materials don't apply.
 uniform vec4 u_tint;
 
 void main() {
-  vec4 color = texture(u_graphic, v_uv) * u_tint;
+  vec4 color = graphicAt(v_uv) * u_tint;
   float shown = smoothstep(0.0, 1.0, u_strength);
   vec2 texel = 1.0 / u_graphic_resolution * mix(0.4, 1.0, shown);
   float near = 0.0;
@@ -173,7 +192,7 @@ void main() {
     for (int i = 0; i < 12; i++) {
       float angle = float(i) * 0.5235988;
 
-      near = max(near, texture(u_graphic, v_uv + vec2(cos(angle), sin(angle)) * texel * 2.5 * float(ring)).a);
+      near = max(near, graphicAt(v_uv + vec2(cos(angle), sin(angle)) * texel * 2.5 * float(ring)).a);
     }
   }
 
@@ -189,11 +208,9 @@ void main() {
  * the see-through ground shadow baked under it stays dark. Colors arrive premultiplied, so white
  * is the image's own alpha.
  */
-const HIT_FLASH = `${HEADER}
-uniform sampler2D u_graphic;
-
+const HIT_FLASH = `${HEADER}${GRAPHIC}
 void main() {
-  vec4 color = texture(u_graphic, v_uv);
+  vec4 color = graphicAt(v_uv);
   float body = smoothstep(0.65, 0.95, color.a);
 
   fragColor = vec4(mix(color.rgb, vec3(color.a), 0.8 * body), color.a) * u_opacity;
@@ -204,16 +221,14 @@ void main() {
  * A character moving too fast to hold together: its red pulled one way along \`u_split\` and its
  * blue the other, in the graphic's own pixels, the color fringes trailing its outline.
  */
-const CHROMA = `${HEADER}
-uniform sampler2D u_graphic;
-uniform vec2 u_graphic_resolution;
+const CHROMA = `${HEADER}${GRAPHIC}
 uniform vec2 u_split;
 
 void main() {
   vec2 shift = u_split / u_graphic_resolution;
-  vec4 color = texture(u_graphic, v_uv);
-  vec4 red = texture(u_graphic, v_uv - shift);
-  vec4 blue = texture(u_graphic, v_uv + shift);
+  vec4 color = graphicAt(v_uv);
+  vec4 red = graphicAt(v_uv - shift);
+  vec4 blue = graphicAt(v_uv + shift);
 
   // Colors arrive premultiplied, so each split channel carries its own coverage.
   fragColor = vec4(red.r, color.g, blue.b, max(color.a, max(red.a, blue.a))) * u_opacity;
@@ -231,21 +246,9 @@ const SHADERS = { ...GROUND_SHADERS, hazard: HAZARD, electric: ELECTRIC, glow: G
 export type TShader = keyof typeof SHADERS;
 
 /**
- * Room around the graphic, in its own pixels, for shaders that paint past its edge.
+ * Room around the graphic, in its own pixels, for shaders that paint past its edge or soften it.
  */
-const ROOM: Partial<Readonly<Record<TShader, number>>> = { outline: 6, chroma: 12 };
-
-/**
- * Copies a graphic as it is: the pass that draws it into a larger frame, leaving room around it.
- */
-const COPY = glsl`#pragma excalibur premultiply(off)
-in vec2 v_uv;
-uniform sampler2D u_image;
-out vec4 fragColor;
-
-void main() {
-  fragColor = texture(u_image, v_uv);
-}`;
+const ROOM: Partial<Readonly<Record<TShader, number>>> = { outline: 6, chroma: 12, hitFlash: 1 };
 
 /**
  * Builds a shader material for a scene's engine, or nothing without WebGL. Each actor whose look
@@ -263,13 +266,13 @@ export function shaderMaterial(scene: Scene, shader: TShader, uniforms: UniformD
     return null;
   }
 
-  const padding = ROOM[shader] ?? 0;
-  // Room around the graphic takes a pass that draws it there first.
-  const room = padding > 0 ? { passes: [new ShaderPass({ graphicsContext: context, name: `${shader} room`, fragmentSource: COPY })], padding } : {};
-
   const images: Record<string, ImageSource> = shader in GROUND_SHADERS ? { u_noise: noiseSheet() } : {};
 
-  return context.createMaterial({ name: shader, fragmentSource: SHADERS[shader], uniforms, images, ...room });
+  const material = context.createMaterial({ name: shader, fragmentSource: SHADERS[shader], uniforms, images });
+
+  giveRoom(material, ROOM[shader] ?? 0);
+
+  return material;
 }
 
 /**
