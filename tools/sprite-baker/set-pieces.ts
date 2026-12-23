@@ -3,7 +3,7 @@ import type { Material, Object3D } from "three";
 import type { TFittedPart, THeldArt } from "./kit";
 
 import { invariant } from "@eoussama/core";
-import { Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, Raycaster, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3 } from "three";
+import { Box3, BoxGeometry, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, MathUtils, Mesh, MeshStandardMaterial, Raycaster, Shape, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3 } from "three";
 
 import { paintCanvas } from "../../src/art/canvas";
 
@@ -863,6 +863,385 @@ export function hedgePiece(bushes: readonly string[], spacing: number): TPieceBu
       holder.position.x = (index - (bushes.length - 1) / 2) * spacing;
       group.add(holder);
     }
+
+    return group;
+  };
+}
+
+/**
+ * The colors of clipped hedges, near the kit's bushes, and of what lies at the docks: hulls, decks,
+ * cabins, the crane and the buoys.
+ */
+const HEDGE_COLORS = ["#445c37", "#4f6a40", "#394e2e"] as const;
+const DOCK_COLORS = {
+  hull: "#7c3a2e",
+  hullDark: "#3a4148",
+  trim: "#d6cdbf",
+  deck: "#9a7850",
+  cabin: "#cfc6b8",
+  glass: "#3c4f58",
+  crane: "#b98a2e",
+  craneDark: "#8a6520",
+  buoy: "#b23a2c",
+  paint: "#cbc3bd",
+} as const;
+
+/**
+ * Rolls a number for a point of a model, the same every time it's built.
+ *
+ * @param x Across
+ * @param y Up
+ * @param z Toward the camera
+ * @returns The number, from 0 to 1
+ */
+function rolledAt(x: number, y: number, z: number): number {
+  const value = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+
+  return value - Math.floor(value);
+}
+
+/**
+ * Builds a clipped hedge: a leafy block, its faces knocked about and each a shade of its own, so it
+ * reads as leaves cut square.
+ *
+ * @param width How wide it is, in tiles
+ * @param depth How deep it is, in tiles
+ * @param height How tall it is, in model units
+ * @returns The builder
+ */
+export function clippedHedgePiece(width: number, depth: number, height: number): TPieceBuilder {
+  return async () => {
+    const size = [width * tile(), height, depth * tile()] as const;
+    const parts = size.map(length => Math.max(2, Math.round(length / 0.3))) as [number, number, number];
+    const geometry = new BoxGeometry(...size, ...parts);
+    const points = geometry.getAttribute("position");
+    const shift = 0.085;
+
+    // Corners shared by several faces move together, since each is rolled by where it is; the ends
+    // stay put, so one length of hedge runs on into the next.
+    for (let index = 0; index < points.count; index++) {
+      const [x, y, z] = [points.getX(index), points.getY(index), points.getZ(index)];
+      const end = Math.abs(Math.abs(x) - size[0] / 2) < 0.001;
+
+      points.setXYZ(index, x + (end ? 0 : (rolledAt(x, y, z) - 0.5) * shift * 2), y + (rolledAt(y, z, x) - 0.5) * shift * 2, z + (rolledAt(z, x, y) - 0.5) * shift * 2);
+    }
+
+    const faces = geometry.toNonIndexed();
+    const colors: number[] = [];
+
+    for (let corner = 0; corner < faces.getAttribute("position").count; corner += 3) {
+      const at = faces.getAttribute("position");
+      const color = new Color(HEDGE_COLORS[Math.floor(rolledAt(at.getX(corner), at.getY(corner + 1), at.getZ(corner + 2)) * HEDGE_COLORS.length)] ?? HEDGE_COLORS[0]);
+
+      colors.push(...color.toArray(), ...color.toArray(), ...color.toArray());
+    }
+
+    faces.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    faces.computeVertexNormals();
+
+    const hedge = new Mesh(faces, new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
+    const group = new Group();
+
+    hedge.position.y = height / 2;
+    hedge.castShadow = true;
+    hedge.receiveShadow = true;
+    group.add(hedge);
+
+    return group;
+  };
+}
+
+/**
+ * A boat's hull lying across the screen, its bow to the right, narrower at the keel.
+ *
+ * @param length How long it is
+ * @param beam How wide it is
+ * @param height How high its side stands
+ * @param color Its color
+ * @returns The hull
+ */
+function hull(length: number, beam: number, height: number, color: string): Mesh {
+  const outline = new Shape();
+  const half = length / 2;
+  const side = beam / 2;
+
+  outline.moveTo(-half, -side * 0.8);
+  outline.lineTo(half * 0.45, -side);
+  outline.lineTo(half * 0.85, -side * 0.45);
+  outline.lineTo(half, 0);
+  outline.lineTo(half * 0.85, side * 0.45);
+  outline.lineTo(half * 0.45, side);
+  outline.lineTo(-half, side * 0.8);
+  outline.closePath();
+
+  const geometry = new ExtrudeGeometry(outline, { depth: height, bevelEnabled: false });
+  const points = geometry.getAttribute("position");
+
+  for (let index = 0; index < points.count; index++) {
+    const keel = points.getZ(index) < height / 2 ? 0.86 : 1;
+
+    points.setXYZ(index, points.getX(index) * keel, points.getY(index) * keel, points.getZ(index));
+  }
+
+  geometry.rotateX(-Math.PI / 2);
+  geometry.computeVertexNormals();
+
+  const mesh = new Mesh(geometry, new MeshStandardMaterial({ color, roughness: 0.8, flatShading: true }));
+
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  return mesh;
+}
+
+/**
+ * Builds a rowing boat: an open hull with its thwarts and a pair of oars laid in it.
+ *
+ * @returns The builder
+ */
+export function rowboatPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const inside = hull(3.1, 1.15, 0.05, DOCK_COLORS.deck);
+
+    group.add(hull(3.5, 1.5, 0.55, DOCK_COLORS.hullDark));
+    inside.position.set(-0.05, 0.53, 0);
+    group.add(inside);
+
+    for (const x of [-1.05, -0.1, 0.8]) {
+      group.add(box([0.28, 0.08, 1.2], COLORS.plankLight, [x, 0.64, 0]));
+    }
+
+    for (const side of [-1, 1]) {
+      group.add(box([2.3, 0.06, 0.08], COLORS.plank, [0, 0.72, side * 0.3], side * 0.02));
+    }
+
+    return group;
+  };
+}
+
+/**
+ * Builds a fishing boat: a hull with a planked deck, a cabin with dark windows, a mast with its boom,
+ * and crates aft.
+ *
+ * @returns The builder
+ */
+export function trawlerPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const trim = hull(7.3, 2.6, 0.14, DOCK_COLORS.trim);
+    const deck = hull(6.8, 2.25, 0.06, DOCK_COLORS.deck);
+
+    group.add(hull(7.2, 2.5, 1, DOCK_COLORS.hull));
+    trim.position.y = 0.98;
+    group.add(trim);
+    deck.position.set(-0.05, 1.09, 0);
+    group.add(deck);
+
+    // The cabin, forward of the middle, under a flat roof.
+    group.add(box([1.7, 1.25, 1.5], DOCK_COLORS.cabin, [0.7, 1.75, 0]));
+    group.add(box([1.95, 0.12, 1.75], DOCK_COLORS.hull, [0.7, 2.43, 0]));
+
+    for (const x of [0.2, 0.7, 1.2]) {
+      group.add(box([0.36, 0.42, 0.04], DOCK_COLORS.glass, [x, 1.95, 0.76]));
+    }
+
+    // The mast and its boom, aft of the cabin.
+    group.add(drum(0.07, 2.6, 6, COLORS.woodDark, [-0.65, 2.4, 0]));
+    group.add(box([2, 0.09, 0.09], COLORS.woodDark, [-1.5, 2.6, 0], -0.5));
+    group.add(box([0.7, 0.45, 0.6], COLORS.plank, [-1.7, 1.37, 0.35]));
+    group.add(box([0.6, 0.4, 0.55], COLORS.plankLight, [-2.4, 1.35, -0.3]));
+    group.add(drum(0.26, 0.5, 8, COLORS.steel, [-2.5, 1.4, 0.45]));
+
+    return group;
+  };
+}
+
+/**
+ * Cuts away everything of a model below the ground, such as the part of a sinking boat the water
+ * covers.
+ *
+ * @param holder The model, as it stands
+ * @returns What's left of it
+ */
+function cutAtWater(holder: Group): Group {
+  const left = new Group();
+
+  holder.updateMatrixWorld(true);
+  holder.traverse((part) => {
+    if (!(part instanceof Mesh)) {
+      return;
+    }
+
+    const whole = (part.geometry as BufferGeometry).clone().applyMatrix4(part.matrixWorld);
+    const faces = whole.index ? whole.toNonIndexed() : whole;
+    const points = faces.getAttribute("position");
+    const kept: number[] = [];
+
+    for (let corner = 0; corner < points.count; corner += 3) {
+      const face = [0, 1, 2].map(at => new Vector3().fromBufferAttribute(points, corner + at));
+      // The face's outline above the water: its corners that are, and where its edges come up.
+      const above = face.flatMap((point, at) => {
+        const next = face[(at + 1) % 3]!;
+        const crosses = (point.y > 0) !== (next.y > 0);
+
+        return [...(point.y > 0 ? [point] : []), ...(crosses ? [point.clone().lerp(next, point.y / (point.y - next.y))] : [])];
+      });
+
+      for (let at = 1; at + 1 < above.length; at++) {
+        kept.push(...[above[0]!, above[at]!, above[at + 1]!].flatMap(point => point.toArray()));
+      }
+    }
+
+    if (kept.length > 0) {
+      const geometry = new BufferGeometry();
+
+      geometry.setAttribute("position", new Float32BufferAttribute(kept, 3));
+      geometry.computeVertexNormals();
+
+      const mesh = new Mesh(geometry, part.material as Material);
+
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      left.add(mesh);
+    }
+  });
+
+  return left;
+}
+
+/**
+ * Builds a boat going down: heeled over with one end already under, all below the water cut away.
+ *
+ * @param boat Builds the boat afloat
+ * @param heel How far it leans toward the camera, in radians
+ * @param dive How far its bow has gone down, in radians
+ * @param sunk How deep it has settled, in model units
+ * @returns The builder
+ */
+export function sinkingPiece(boat: TPieceBuilder, heel: number, dive: number, sunk: number): TPieceBuilder {
+  return async (load) => {
+    const holder = new Group();
+
+    holder.add(await boat(load));
+    holder.rotation.set(heel, 0, -dive);
+    holder.position.y = -sunk;
+
+    return cutAtWater(holder);
+  };
+}
+
+/**
+ * Builds a jetty: planks on posts, running out toward the camera.
+ *
+ * @param length How far out it runs, in tiles
+ * @returns The builder
+ */
+export function jettyPiece(length: number): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const deep = length * tile();
+    const planks = Math.round(deep / 0.36);
+    const wide = tile() * 1.7;
+
+    for (let plank = 0; plank < planks; plank++) {
+      const z = -deep / 2 + (plank + 0.5) * (deep / planks);
+
+      group.add(box([wide + (rolledAt(plank, 1, 2) - 0.5) * 0.12, 0.1, deep / planks - 0.04], plank % 3 === 0 ? COLORS.plankLight : COLORS.plank, [0, 0.62, z]));
+    }
+
+    for (const x of [-1, 1]) {
+      for (let post = 0; post <= length / 2; post++) {
+        group.add(drum(0.11, 1.05, 6, COLORS.woodDark, [x * (wide / 2 - 0.02), 0.5, -deep / 2 + 0.2 + post * ((deep - 0.4) / Math.floor(length / 2))]));
+      }
+    }
+
+    return group;
+  };
+}
+
+/**
+ * Builds a quayside crane: a striped portal on four legs, a cab, and a boom raised over the water,
+ * its hook hanging.
+ *
+ * @returns The builder
+ */
+export function cranePiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const { crane, craneDark } = DOCK_COLORS;
+
+    for (const [x, z] of [[-1.5, -0.9], [1.5, -0.9], [-1.5, 0.9], [1.5, 0.9]] as const) {
+      group.add(box([0.34, 3.6, 0.34], crane, [x, 1.8, z]));
+      group.add(box([0.6, 0.3, 0.6], COLORS.concreteDark, [x, 0.15, z]));
+    }
+
+    for (const z of [-0.9, 0.9]) {
+      group.add(box([3.6, 0.4, 0.4], hazard(), [0, 3.5, z]));
+      group.add(box([3.3, 0.14, 0.14], craneDark, [0, 1.8, z], 0.5));
+      group.add(box([3.3, 0.14, 0.14], craneDark, [0, 1.8, z], -0.5));
+    }
+
+    group.add(box([3.4, 0.24, 2.2], craneDark, [0, 3.78, 0]));
+    group.add(box([1.5, 1.3, 1.5], crane, [0.5, 4.55, 0]));
+    group.add(box([1.1, 0.5, 0.05], DOCK_COLORS.glass, [0.5, 4.7, 0.77]));
+    group.add(box([1.2, 0.8, 1.3], COLORS.concreteDark, [1.75, 4.3, 0]));
+
+    // The boom, up and out to the left, its stay, and the hook on its line.
+    group.add(box([5, 0.32, 0.32], crane, [-2.2, 5.9, 0], -0.55));
+    group.add(box([3.6, 0.06, 0.06], COLORS.iron, [-1.4, 6.4, 0], -0.36));
+    group.add(box([0.05, 3.4, 0.05], COLORS.iron, [-4.2, 5.4, 0]));
+    group.add(box([0.35, 0.4, 0.2], COLORS.iron, [-4.2, 3.6, 0]));
+
+    return group;
+  };
+}
+
+/**
+ * Builds a buoy: a red float with a pale band, topped by a lamp.
+ *
+ * @returns The builder
+ */
+export function buoyPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+
+    group.add(drum(0.42, 0.4, 8, DOCK_COLORS.buoy, [0, 0.2, 0]));
+    group.add(drum(0.34, 0.18, 8, DOCK_COLORS.trim, [0, 0.48, 0], 0.27));
+    group.add(drum(0.26, 0.55, 8, DOCK_COLORS.buoy, [0, 0.84, 0], 0.1));
+    group.add(drum(0.09, 0.16, 6, COLORS.lamp, [0, 1.2, 0]));
+
+    return group;
+  };
+}
+
+/**
+ * Builds a mooring post: a stout iron bollard with a flared head and a coil of rope at its foot.
+ *
+ * @returns The builder
+ */
+export function bollardPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+
+    group.add(drum(0.34, 0.12, 8, COLORS.plankLight, [0, 0.06, 0]));
+    group.add(drum(0.2, 0.6, 8, COLORS.iron, [0, 0.34, 0], 0.16));
+    group.add(drum(0.2, 0.14, 8, COLORS.iron, [0, 0.68, 0], 0.27));
+
+    return group;
+  };
+}
+
+/**
+ * Builds a painted line between two parking bays, running toward the camera.
+ *
+ * @returns The builder
+ */
+export function bayLinePiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+
+    group.add(box([0.11, 0.01, tile() * 2.6], DOCK_COLORS.paint, [0, 0.005, 0]));
 
     return group;
   };

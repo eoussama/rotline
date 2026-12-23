@@ -3,6 +3,7 @@ import type { Material, Object3D } from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { TDefenseFrame } from "../../src/art/defenses";
 import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
+import type { TFrontStep } from "../../src/core/props";
 import type { TBakeJob, TClipSpec, TDefenseJob, TIconJob, TPortraitJob } from "./jobs";
 import type { THeldArt } from "./kit";
 import type { TPieceBuilder } from "./set-pieces";
@@ -38,6 +39,7 @@ import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
+import { writeSteps } from "../../src/core/props";
 import { BAKE_JOBS, CAMERA_ELEVATION, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { HELD, MADE, WEAPONS } from "./kit";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
@@ -46,6 +48,7 @@ import { outline } from "./outline";
 import { SPRITE_BAKER_ROUTE } from "./route";
 import { heldModel } from "./set-pieces";
 
+import { frontSteps } from "./steps";
 import { touchesEdge, visibleBox } from "./trim";
 
 
@@ -1182,6 +1185,46 @@ function footBox(holder: Object3D, height: number): Box3 {
 }
 
 /**
+ * How big a prop's base is before its front is looked at for steps, in tiles: a building's.
+ */
+const STEPPED = { width: 4, depth: 2 } as const;
+
+/**
+ * Finds the steps in a building's front, from its picture.
+ *
+ * @param image The picture
+ * @param foot Where its base sits in it, in shares of its size
+ * @param foot.footx The base's left edge
+ * @param foot.footy Its back edge
+ * @param foot.footw Its width
+ * @param foot.footh Its depth
+ * @returns Its steps, none for anything smaller than a building
+ */
+function stepsOf(image: HTMLCanvasElement, { footx, footy, footw, footh }: { readonly footx: number; readonly footy: number; readonly footw: number; readonly footh: number }): TFrontStep[] {
+  const depth = footh * image.height;
+
+  if (footw * image.width < STEPPED.width * MAP_TILE_PIXELS || depth < STEPPED.depth * MAP_TILE_PIXELS) {
+    return [];
+  }
+
+  const { data, width, height } = image.getContext("2d")!.getImageData(0, 0, image.width, image.height);
+  const front = Math.min(height - 1, Math.round((footy + footh) * height));
+  const left = Math.ceil(footx * width);
+  const right = Math.min(width, Math.floor((footx + footw) * width));
+  const lowest = Array.from({ length: right - left }, (_, column) => {
+    let row = front;
+
+    while (row > 0 && (data[(row * width + left + column) * 4 + 3] ?? 0) < 128) {
+      row--;
+    }
+
+    return row;
+  });
+
+  return frontSteps(lowest, front, depth);
+}
+
+/**
  * Bakes each prop at the game's camera angle, trimmed and outlined like the characters, with its
  * shadow as a separate image drawn on the ground under everyone. Each prop records where its base
  * sits in its image, so the game can make it solid there and sort it by where it stands. Writes
@@ -1243,6 +1286,11 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
       { name: "low", type: "bool", value: job.low },
       ...Object.entries(footprint).map(([name, value]) => ({ name, type: "float", value: Math.round(value * 1000) / 1000 })),
     ];
+    const steps = job.solid && !job.low && !isDefined(job.foot) ? stepsOf(prop.image, footprint) : [];
+
+    if (steps.length > 0) {
+      properties.push({ name: "steps", type: "string", value: writeSteps(steps) });
+    }
 
     files.push({ folder: "maps", path, content: prop.image.toDataURL("image/png") });
 

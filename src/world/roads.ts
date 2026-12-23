@@ -4,6 +4,7 @@ import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
+import type { TTileSpan } from "./builder";
 import type { TDistrict, TTheme } from "./districts";
 import type { TLandmark } from "./landmarks";
 import type { TNode, TRoadCell, TStreets } from "./lattice";
@@ -13,12 +14,15 @@ import { TRAPS } from "../content/traps";
 import { inStock, isFresh } from "../core/armory";
 import { hasBox } from "../core/box";
 import { CELL_TILES } from "../core/grid";
+import { footprintTiles } from "../core/props";
 import { pickBy, pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
 import { FragmentBuilder } from "./builder";
-import { byWeight, DISTRICTS } from "./districts";
+import { burntCar, carFire, fireTiles, heapFire, smokeTile } from "./burning";
+import { byWeight, DISTRICTS, treeFor } from "./districts";
+import { approachesTo, windowsFrom, windowsIn } from "./gates";
 import { placeLandmark } from "./landmarks";
-import { areaCells, barricadesOf, insideWorld, keyOf, ringOf } from "./lattice";
+import { areaCells, barricadesOf, isLaid, keyOf, nodeCell, ringOf, WAYS } from "./lattice";
 import { beforeOpenings, columnsOf, coveredBy, openingsOf, wallTiles } from "./lots";
 import { PIECES } from "./pieces";
 import { hangStand } from "./stands";
@@ -36,6 +40,12 @@ const BARRICADE_COST = { first: 750, perRing: 250 } as const;
 const TRAP_COST = 1000;
 
 /**
+ * Where zombies come from at a crossing with a boarded window toward the start, in tiles from its
+ * cell's corner: out in the middle of the road.
+ */
+const SPAWN_AT: TTile = { x: 2, y: 3 };
+
+/**
  * Tells dice for crossings apart from dice for anything else at the same coordinates.
  */
 const CROSSING_SALT = 1;
@@ -47,7 +57,7 @@ const CHANCES = { stand: 0.4, trap: 0.6, extraBox: 0.08 } as const;
 
 /**
  * What's left on a crossing's roads by what they've been through: how many loose things, how
- * likely each road is to have a car parked on it, and how many explosive barrels at most. Loose
+ * likely each road is to have a car parked on it, and how many barrels that burst at most. Loose
  * things are small enough never to close a road.
  */
 const THEMES: Readonly<Record<TTheme, { readonly clutter: readonly string[]; readonly loose: readonly [number, number]; readonly cars: number; readonly armored: boolean; readonly barrels: number }>> = {
@@ -61,16 +71,35 @@ const THEMES: Readonly<Record<TTheme, { readonly clutter: readonly string[]; rea
 
 /**
  * Street furniture by district: how likely a street across has a lamp post on its top curb, a
- * crossing traffic lights at its corners, a street across a sign gantry over it, and any street
- * a hydrant on one of its curbs.
+ * crossing traffic lights at its corners, a street across a sign gantry over it, any street a
+ * hydrant on one of its curbs, and how likely each spot for a street tree has one.
  */
-const FURNITURE: Readonly<Record<TDistrict, { readonly lamps: number; readonly signals: number; readonly gantry: number; readonly hydrants: number }>> = {
-  downtown: { lamps: 0.7, signals: 0.6, gantry: 0.25, hydrants: 0.35 },
-  roadworks: { lamps: 0.35, signals: 0.2, gantry: 0.15, hydrants: 0.25 },
-  wreck: { lamps: 0.25, signals: 0.15, gantry: 0, hydrants: 0.2 },
-  slum: { lamps: 0.1, signals: 0, gantry: 0, hydrants: 0.25 },
-  industrial: { lamps: 0.3, signals: 0, gantry: 0, hydrants: 0.3 },
+const FURNITURE: Readonly<Record<TDistrict, { readonly lamps: number; readonly signals: number; readonly gantry: number; readonly hydrants: number; readonly trees: number }>> = {
+  downtown: { lamps: 0.7, signals: 0.6, gantry: 0.25, hydrants: 0.35, trees: 0.25 },
+  suburb: { lamps: 0.45, signals: 0.1, gantry: 0, hydrants: 0.4, trees: 0.6 },
+  park: { lamps: 0.5, signals: 0, gantry: 0, hydrants: 0.1, trees: 0.8 },
+  roadworks: { lamps: 0.35, signals: 0.2, gantry: 0.15, hydrants: 0.25, trees: 0.1 },
+  wreck: { lamps: 0.25, signals: 0.15, gantry: 0, hydrants: 0.2, trees: 0.2 },
+  slum: { lamps: 0.1, signals: 0, gantry: 0, hydrants: 0.25, trees: 0.2 },
+  industrial: { lamps: 0.3, signals: 0, gantry: 0, hydrants: 0.3, trees: 0.05 },
+  docks: { lamps: 0.5, signals: 0, gantry: 0, hydrants: 0.2, trees: 0 },
 };
+
+/**
+ * How likely a heap burns by a crossing, as a share of how likely its district's wrecks are to.
+ */
+const HEAPS_BURN = 1;
+
+/**
+ * Where bollards stand along a quay, by how far along each cell of it, in tiles.
+ */
+const BOLLARDS = [1, 4] as const;
+
+/**
+ * What grows through the pavement, how many of them an overgrown cell has at most, and how
+ * overgrown it must be to have any.
+ */
+const WEEDS = { plants: ["grass-a", "grass-a", "grass-b", "grass-b", "grass-b", "flowers", "plant"], most: 7, from: 0.2 } as const;
 
 /**
  * Loose things wider than a tile, which need the tiles either side clear too.
@@ -114,6 +143,16 @@ interface TRoad extends TRoadCell {
 }
 
 /**
+ * Gets what opening a barricade costs.
+ *
+ * @param to The crossing it leads to
+ * @returns The price, in points
+ */
+export function barricadeCost(to: TNode): number {
+  return BARRICADE_COST.first + BARRICADE_COST.perRing * (ringOf(to) - 1);
+}
+
+/**
  * Picks a street piece for a road cell, now and then a cracked one, and for the crossing the piece
  * its open streets meet in: all four, a T-junction, a corner, a straight run, or a street's end.
  *
@@ -124,7 +163,7 @@ interface TRoad extends TRoadCell {
  */
 function pieceFor(road: TRoadCell, random: TRandom, streets: TStreets): number {
   if (road.kind === "crossing") {
-    const ways = (["north", "east", "south", "west"] as const).filter(way => streets(way) !== "closed").join(" ");
+    const ways = (["north", "east", "south", "west"] as const).filter(way => isLaid(streets(way))).join(" ");
 
     return CROSSING_PIECES[ways] ?? PIECES.asphalt;
   }
@@ -222,21 +261,39 @@ function spotsOn(ground: TGround): TTile[] {
 }
 
 /**
+ * What a crossing's area is built from: which crossing, and what the town has there.
+ */
+export interface TSite {
+  readonly seed: number;
+  readonly node: TNode;
+  /** How its streets run */
+  readonly streets: TStreets;
+  readonly district: TDistrict;
+  /** What the seed puts here */
+  readonly landmarks: readonly TLandmark[];
+  /** Gets the lot on a cell, if any */
+  readonly lotAt: (cell: TTile) => TLotLayout | null;
+  readonly isSea: (cell: TTile) => boolean;
+  /** Gets how overgrown a cell is, from 0 to 1 */
+  readonly growthOn: (cell: TTile) => number;
+  /** Tiles something else lies on, where nothing is put down */
+  readonly reserved: readonly TTile[];
+}
+
+/**
  * Builds a crossing's area of the town: its road cells, the barricades across the gated streets it
- * holds, its landmarks and extras against the walls of the lots above its roads, and parked cars
- * and clutter in its district's style, all clear of the lots' doors and windows.
+ * holds, some with boarded windows in their line, a spawn for zombies to come at such a window from
+ * behind, its landmarks and extras against the walls of the lots above its roads, bollards along
+ * the sea, trees and parked cars and clutter in its district's style, and weeds where it's
+ * overgrown, all clear of the lots' doors and windows.
  *
- * @param seed The run's seed
- * @param node The crossing
+ * @param site The crossing, and what's there
  * @param catalog Every baked prop, by name
- * @param lotAt Gets the lot on a cell, if any
- * @param landmarks What the seed puts here
- * @param streets How its streets run
- * @param district Its district
  * @param stock What the player's runs can bring
  * @returns The fragment
  */
-export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalog, lotAt: (cell: TTile) => TLotLayout | null, landmarks: readonly TLandmark[], streets: TStreets, district: TDistrict, stock: TStock): TFragment {
+export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TStock): TFragment {
+  const { seed, node, streets, district, landmarks, lotAt } = site;
   const random = diceFor(seed, CROSSING_SALT, node.x, node.y);
   const builder = new FragmentBuilder(catalog);
   const ground = groundOf(node, streets, lotAt);
@@ -251,23 +308,21 @@ export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalo
   };
   const clear = (x: number, y: number): boolean => !kept.has(keyOf({ x, y }));
 
+  site.reserved.forEach(({ x, y }) => stand(x, y));
+
   for (const road of roads) {
     builder.ground(road.cell, pieceFor(road, random, streets));
   }
 
-  for (const barricade of barricadesOf(node, streets)) {
-    const [x0, y0, x1, y1] = barricade.span;
+  // Windows in the barricades it holds, and in those zombies here break through toward the start.
+  const ahead: TTileSpan[] = [];
+  const behind = windowsFrom(seed, node, streets);
 
-    if (insideWorld(barricade.leadsTo)) {
-      builder.door(`the ${barricade.way} road`, BARRICADE_COST.first + BARRICADE_COST.perRing * (ringOf(barricade.leadsTo) - 1), barricade.span, [node, barricade.leadsTo]);
-    }
-    else if (barricade.way === "north" || barricade.way === "south") {
-      // The world ends here: the street is walled off.
-      builder.horizontalWall(y0, x0, x1, new Set(), "red");
-    }
-    else {
-      builder.verticalWall(barricade.way === "east" ? x0 - 1 : x0, y0, y1, "red");
-    }
+  for (const barricade of barricadesOf(node, streets)) {
+    const windows = windowsIn(seed, node, barricade);
+
+    builder.door(`the ${barricade.way} road`, barricadeCost(barricade.leadsTo), barricade.span, [node, barricade.leadsTo], windows);
+    ahead.push(...windows);
   }
 
   // Landmarks take spots apart, so each crossing fits all it was given.
@@ -318,9 +373,24 @@ export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalo
     }
   }
 
-  furnish(builder, roads, random, (x, y) => clear(x, y) && !standing.has(keyOf({ x, y })), keep, FURNITURE[district], ring >= 2 ? streets : () => "gated");
-  parkCars(builder, roads, random, clear, keep, theme);
+  approachesTo([...ahead, ...behind]).forEach(({ x, y }) => keep(x, y));
+
+  if (behind.length > 0) {
+    const cell = nodeCell(node);
+    const spawn = { x: cell.x * CELL_TILES + SPAWN_AT.x, y: cell.y * CELL_TILES + SPAWN_AT.y };
+
+    builder.spawn(spawn);
+    [-1, 0, 1].forEach(dx => [-1, 0, 1].forEach(dy => stand(spawn.x + dx, spawn.y + dy)));
+  }
+
+  const empty = (x: number, y: number): boolean => clear(x, y) && !standing.has(keyOf({ x, y }));
+
+  lineQuays(builder, roads, site.isSea, empty, keep);
+  furnish(builder, roads, random, empty, keep, FURNITURE[district], ring >= 2 ? streets : () => "gated");
+  parkCars(builder, roads, random, clear, keep, theme, district);
   scatter(builder, roads, random, clear, keep, theme, district);
+  plantTrees(builder, roads, random, empty, keep, district, site.isSea);
+  growWeeds(builder, roads, random, clear, site.growthOn);
 
   return builder.build();
 }
@@ -496,9 +566,89 @@ export function curbTiles(road: { readonly kind: TRoadCell["kind"]; readonly cor
 }
 
 /**
+ * Stands bollards along the edge of every quay, right before the drop into the sea.
+ *
+ * @param builder The fragment
+ * @param roads The crossing's road cells
+ * @param isSea Whether a cell is sea
+ * @param clear Whether a tile is still clear, with nothing standing there
+ * @param keep Keeps a tile clear
+ */
+function lineQuays(builder: FragmentBuilder, roads: readonly TRoad[], isSea: (cell: TTile) => boolean, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void): void {
+  const last = CELL_TILES - 1;
+
+  for (const { cell, corner } of roads) {
+    for (const way of (["north", "south", "east", "west"] as const).filter(found => isSea({ x: cell.x + WAYS[found].x, y: cell.y + WAYS[found].y }))) {
+      for (const along of BOLLARDS) {
+        const tile = way === "north" || way === "south"
+          ? { x: corner.x + along, y: corner.y + (way === "north" ? 0 : last) }
+          : { x: corner.x + (way === "west" ? 0 : last), y: corner.y + along };
+
+        if (clear(tile.x, tile.y)) {
+          builder.placeOn("bollard", tile);
+          keep(tile.x, tile.y);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Plants trees along the curbs: on the top curb of streets across, and down both sides of streets
+ * running north to south, each on its own bit of clear ground, never at a street's ends, and never on
+ * a quay.
+ *
+ * @param builder The fragment
+ * @param roads The crossing's road cells
+ * @param random The dice
+ * @param clear Whether a tile is still clear, with nothing standing there
+ * @param keep Keeps a tile clear
+ * @param district The district, which sets how many there are and how many are in leaf
+ * @param isSea Whether a cell is sea
+ */
+function plantTrees(builder: FragmentBuilder, roads: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void, district: TDistrict, isSea: (cell: TTile) => boolean): void {
+  const last = CELL_TILES - 1;
+  const spots = roads.filter(({ kind }) => kind !== "crossing").flatMap(({ kind, cell, corner }) => (kind === "across"
+    ? (isSea({ x: cell.x, y: cell.y - 1 }) ? [] : [1, 4].map(along => ({ x: corner.x + along, y: corner.y })))
+    : [0, last].filter(side => !isSea({ x: cell.x + (side === 0 ? -1 : 1), y: cell.y })).flatMap(side => [1, 4].map(along => ({ x: corner.x + side, y: corner.y + along })))));
+
+  for (const spot of spots) {
+    if (random() < FURNITURE[district].trees && [-1, 0, 1].every(dx => clear(spot.x + dx, spot.y)) && clear(spot.x, spot.y + 1)) {
+      builder.placeOn(treeFor(DISTRICTS[district], random), spot);
+      keep(spot.x, spot.y);
+    }
+  }
+}
+
+/**
+ * Lets tufts of grass and flowers grow through the pavement at the curbs, the more the greener it
+ * is. They're nothing to walk into.
+ *
+ * @param builder The fragment
+ * @param roads The crossing's road cells
+ * @param random The dice
+ * @param clear Whether a tile is still clear
+ * @param growthOn Gets how overgrown a cell is, from 0 to 1
+ */
+function growWeeds(builder: FragmentBuilder, roads: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, growthOn: (cell: TTile) => number): void {
+  for (const road of roads) {
+    const growth = growthOn(road.cell);
+    const curb = curbTiles(road).filter(({ x, y }) => clear(x, y));
+
+    for (let count = growth < WEEDS.from || road.kind === "crossing" ? 0 : Math.round(growth * WEEDS.most * random()); count > 0; count--) {
+      const tile = pickOne(curb, random);
+
+      if (tile) {
+        builder.placeOn(pickOne(WEEDS.plants, random) ?? "grass-b", { x: tile.x + (random() - 0.5) * 0.6, y: tile.y + (random() - 0.5) * 0.5 });
+      }
+    }
+  }
+}
+
+/**
  * Parks cars along the curbs: one down a side of a street running north to south, or along the
  * bottom curb of one running east to west where no window opens onto it, armored ones too where
- * the district was fought over.
+ * the district was fought over. Some are on fire, in a district that burns.
  *
  * @param builder The fragment
  * @param roads The crossing's road cells
@@ -508,8 +658,9 @@ export function curbTiles(road: { readonly kind: TRoadCell["kind"]; readonly cor
  * @param theme What's left on the roads
  * @param theme.cars How likely each road is to have a car parked on it
  * @param theme.armored Whether armored cars are parked there too
+ * @param district The district, which sets how many are on fire
  */
-function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void, theme: { readonly cars: number; readonly armored: boolean }): void {
+function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void, theme: { readonly cars: number; readonly armored: boolean }, district: TDistrict): void {
   for (const road of roads) {
     if (road.kind === "crossing" || random() >= theme.cars) {
       continue;
@@ -519,6 +670,12 @@ function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRa
     const name = pickOne(theme.armored && random() < 0.5 ? ARMORED[road.kind] : CARS[road.kind], random);
 
     if (!name) {
+      continue;
+    }
+
+    const burnt = random() < DISTRICTS[district].burning ? burntCar(name) : null;
+
+    if (burnt !== null && burnCar(builder, burnt, road, random, clear, keep)) {
       continue;
     }
 
@@ -537,7 +694,45 @@ function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRa
 }
 
 /**
- * Leaves loose things on the roads, each on a tile of its own, and now and then a barrel that bursts.
+ * Leaves a wreck on fire by a street, where it's in plain sight: down one side of a street running
+ * north to south, or along the top curb of one running east to west, since what's below one hides its
+ * bottom curb. Its smoke hangs where no one has to stand.
+ *
+ * @param builder The fragment
+ * @param car The burned car's prop
+ * @param road The road cell
+ * @param random The dice
+ * @param clear Whether a tile is still clear
+ * @param keep Keeps a tile clear
+ * @returns Whether there was room for it
+ */
+function burnCar(builder: FragmentBuilder, car: string, road: TRoad, random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void): boolean {
+  const { kind, corner } = road;
+  const { width, depth } = builder.baseOf(car);
+  const left = corner.x + (kind === "down" ? (random() < 0.5 ? 0.15 : CELL_TILES - 0.15 - width) : 0.9 + random() * 0.6);
+  const top = corner.y + (kind === "down" ? 1.5 : 0.45);
+  const fire = ([-1, 1] as const).map(side => carFire(builder, car, left, top, side)).find(found => clear(smokeTile(found).x, smokeTile(found).y));
+
+  if (!fire) {
+    return false;
+  }
+
+  const taken = [...footprintTiles({ left, top, right: left + width, bottom: top + depth }), ...fireTiles(fire)];
+
+  if (!taken.every(({ x, y }) => clear(x, y))) {
+    return false;
+  }
+
+  builder.placeBase(car, left, top);
+  builder.fire(fire);
+  taken.forEach(({ x, y }) => keep(x, y));
+
+  return true;
+}
+
+/**
+ * Leaves loose things on the roads, each on a tile of its own, and now and then a heap on
+ * fire and a barrel that bursts.
  *
  * @param builder The fragment
  * @param roads The crossing's road cells
@@ -578,7 +773,22 @@ function scatter(builder: FragmentBuilder, roads: readonly TRoad[], random: TRan
     }
   }
 
-  // Explosive barrels stand in the upper rows of a street across, where nothing tall hangs over
+  // A heap burns at one side of a street, in plain sight, leaving the other to walk by on.
+  if (random() < DISTRICTS[district].burning * HEAPS_BURN) {
+    const spots = roads.filter(road => road.kind !== "crossing").flatMap(({ kind, corner }) => [1, 2, 3, 4].flatMap(along => (kind === "across"
+      ? [{ x: corner.x + along, y: corner.y + 1 }]
+      : [1, CELL_TILES - 2].map(side => ({ x: corner.x + side, y: corner.y + along })))));
+    const fires = spots.flatMap(tile => ([-1, 1] as const).map(side => ({ tile, fire: heapFire(tile, side) })));
+    const heap = pickOne(fires.filter(({ fire }) => [...fireTiles(fire), smokeTile(fire)].every(({ x, y }) => clear(x, y))), random);
+
+    if (heap) {
+      builder.placeOn("pallet-burnt", heap.tile);
+      builder.fire(heap.fire);
+      fireTiles(heap.fire).forEach(({ x, y }) => keep(x, y));
+    }
+  }
+
+  // Barrels that burst stand in the upper rows of a street across, where nothing tall hangs over
   // them to hide them from shots: lots' top walls and parked cars cast over the lower rows.
   const upper = roads.filter(road => road.kind === "across");
 

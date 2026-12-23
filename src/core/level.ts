@@ -29,26 +29,26 @@ export interface TDoor {
 }
 
 /**
- * A boarded gap in a wall, over a low sill: zombies tear the boards off and climb over the sill,
- * and the player rebuilds the boards. The player can never get past it.
- */
-/**
  * The most boards a window holds, and so the counts its baked looks cover, from none up.
  */
 export const MAX_BOARDS = 5;
 
 /**
- * How long each size of window running toward the camera is baked, in tiles: the game picks the
- * one that fills its gap, never stretching it. The short one fills a gap a container just south of
- * it half hides; the long one a whole gap, up to the wall above.
+ * How many tiles of its wall or barricade a window takes.
  */
-export const ALONG_WINDOW_LENGTHS = { short: 2.7, long: 5.1 } as const;
+export const WINDOW_TILES = 2;
 
+/**
+ * A boarded gap in a wall or a barricade, over a low sill: zombies tear the boards off and climb
+ * over the sill, and the player rebuilds the boards. The player can never get past it.
+ */
 export interface TWindow {
   readonly id: number;
   /** How many boards it holds when whole */
   readonly boards: number;
   readonly tiles: readonly TTile[];
+  /** The door whose barricade it stands in, which takes it along when it's cleared away */
+  readonly door?: number;
 }
 
 /**
@@ -105,6 +105,8 @@ export interface TLevel extends TParsedMap {
    * to bullets, which the bases stop instead, so nothing blocks where nothing is drawn.
    */
   readonly margins: ReadonlySet<number>;
+  /** Tiles those bases cover most of, though not all, by index: open to the player only, the same way */
+  readonly edges: ReadonlySet<number>;
   readonly stations: readonly TPlacedStation[];
   readonly doors: readonly TDoor[];
   readonly windows: readonly TWindow[];
@@ -162,6 +164,17 @@ export function boardsLeft(state: TLevelState, window: TWindow): number {
 }
 
 /**
+ * Checks whether a window still stands: one in a barricade's line is cleared away with its door.
+ *
+ * @param state The level state
+ * @param window The window
+ * @returns Whether it does
+ */
+export function isStanding(state: TLevelState, window: TWindow): boolean {
+  return !isDefined(window.door) || !state.open.has(window.door);
+}
+
+/**
  * Builds the grid one kind of mover sees: the level's walls, plus whatever else stops it now.
  *
  * @param level The level
@@ -179,7 +192,7 @@ export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGr
   }
 
   if (mover === "player" || mover === "bullet") {
-    for (const index of level.margins) {
+    for (const index of mover === "player" ? [...level.margins, ...level.edges] : level.margins) {
       solid[index] = false;
     }
   }
@@ -196,7 +209,7 @@ export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGr
     }
   }
 
-  for (const window of level.windows) {
+  for (const window of level.windows.filter(found => isStanding(state, found))) {
     if (mover === "player" || (mover === "zombie" && boardsLeft(state, window) > 0)) {
       block(window.tiles);
     }
@@ -338,7 +351,8 @@ export function spawnsByReach(level: TLevel, state: TLevelState, player: TTile):
   // the player walks them up to the bases.
   const grid = moverGrid(level, state, "zombie");
   const playerArea = regionOf(grid, player);
-  const feeding = level.windows.filter(window => besideWindow(grid, window).some(index => playerArea.has(index)));
+  const windows = level.windows.filter(window => isStanding(state, window));
+  const feeding = windows.filter(window => besideWindow(grid, window).some(index => playerArea.has(index)));
   // The pockets behind those windows: flooded from each window's other sides, once each.
   const pockets = new Set<number>();
 
@@ -350,7 +364,7 @@ export function spawnsByReach(level: TLevel, state: TLevelState, player: TTile):
 
   // A room zombies broke into the open from is still a room: only what's reached without climbing
   // through any window is out in the open.
-  const open = level.windows.some(window => boardsLeft(state, window) === 0) ? regionOf(shutWindows(grid, level.windows), player) : playerArea;
+  const open = windows.some(window => boardsLeft(state, window) === 0) ? regionOf(shutWindows(grid, windows), player) : playerArea;
   const at = (spawn: TTile): number => spawn.y * grid.width + spawn.x;
 
   return {
@@ -389,7 +403,7 @@ export function nearestCovering<T extends { readonly tiles: readonly TTile[] }>(
  * Each level's windows by the tiles they cover, filed as the level grows: its list of windows only
  * ever gets longer, so only the new ones are filed.
  */
-const WINDOW_TILES = new WeakMap<readonly TWindow[], { filed: number; readonly byTile: Map<number, TWindow> }>();
+const FILED_WINDOWS = new WeakMap<readonly TWindow[], { filed: number; readonly byTile: Map<number, TWindow> }>();
 
 /**
  * Finds the window covering a tile, without looking at every window.
@@ -399,11 +413,11 @@ const WINDOW_TILES = new WeakMap<readonly TWindow[], { filed: number; readonly b
  * @returns The window, or `null`
  */
 export function windowAt(level: TLevel, tile: TTile): TNullable<TWindow> {
-  let filed = WINDOW_TILES.get(level.windows);
+  let filed = FILED_WINDOWS.get(level.windows);
 
   if (!filed) {
     filed = { filed: 0, byTile: new Map() };
-    WINDOW_TILES.set(level.windows, filed);
+    FILED_WINDOWS.set(level.windows, filed);
   }
 
   if (filed.filed < level.windows.length) {
@@ -435,7 +449,7 @@ export function boardedWindowAhead(level: TLevel, state: TLevelState, tile: TTil
   const next = { x: tile.x + Math.sign(Math.round(heading.x)), y: tile.y + Math.sign(Math.round(heading.y)) };
   const window = windowAt(level, next);
 
-  return isDefined(window) && boardsLeft(state, window) > 0 ? window : null;
+  return isDefined(window) && isStanding(state, window) && boardsLeft(state, window) > 0 ? window : null;
 }
 
 /**

@@ -1,11 +1,13 @@
 import type { TPropPiece } from "../art/map-art";
-import type { TLevel, TWindow } from "../core/level";
+import type { TGrid } from "../core/grid";
+import type { TWindow } from "../core/level";
 
-import { Actor, vec } from "excalibur";
+import { vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
 import { standPiece } from "../art/map-art";
-import { shownDownTo } from "../core/see-through";
+import { tilesBox } from "../core/grid";
+import { BarricadeView } from "./barricade-view";
 
 
 
@@ -15,16 +17,17 @@ import { shownDownTo } from "../core/see-through";
 export interface TWindowPieces {
   /** For a window running left to right */
   readonly across: readonly TPropPiece[];
-  /** For a window running top to bottom, in each baked length, every one by count of boards */
-  readonly along: readonly (readonly TPropPiece[])[];
+  /** For a window running top to bottom, in a barricade across a street */
+  readonly along: readonly TPropPiece[];
 }
 
 /**
  * A boarded window: a low concrete sill across the gap between two posts, and a plank for every
  * board left, nailed over it, baked from 3D. The sill stays when the boards are gone: zombies climb
- * over it, but it shows the player the way is still shut.
+ * over it, but it shows the player the way is still shut. One in a barricade's line is thrown aside
+ * with its door.
  */
-export class WindowView extends Actor {
+export class WindowView extends BarricadeView {
   readonly window: TWindow;
 
   /**
@@ -43,32 +46,18 @@ export class WindowView extends Actor {
   /**
    * Builds the window.
    *
-   * @param level The level: its grid, the fronts of its walls, and what tall props hide behind them
+   * @param grid The map grid
    * @param window The window
    * @param pieces Its look for every count of boards, both ways
    * @param scale How large map art is drawn
    */
-  constructor(level: Pick<TLevel, "grid" | "covers" | "wallFront">, window: TWindow, pieces: TWindowPieces, scale: number) {
-    const { tileSize } = level.grid;
-    const xs = window.tiles.map(tile => tile.x);
-    const ys = window.tiles.map(tile => tile.y);
-    const left = Math.min(...xs) * tileSize;
-    const right = (Math.max(...xs) + 1) * tileSize;
-    const top = Math.min(...ys) * tileSize;
-    const bottom = (Math.max(...ys) + 1) * tileSize;
-    const along = right - left < bottom - top;
-    // A window running top to bottom fills the part of its gap that shows: from the front of the
-    // wall above it, which can end partway into its row, down to where a container just south of
-    // it starts hiding the rest under its roof. Of its baked lengths, the one closest to that.
-    const above = Math.max(0, ...xs.map(x => level.wallFront[(Math.min(...ys) - 1) * level.grid.width + x] ?? 0)) * tileSize;
-    const from = along && above > 0 && above < top + tileSize ? Math.min(top, above) : top;
-    const shown = along ? shownDownTo(level.covers, { left, top, right, bottom }) : bottom;
-    const fitting = (set: readonly TPropPiece[]): number => Math.abs((set[0]?.depth ?? 0) * scale - (shown - from));
+  constructor(grid: TGrid, window: TWindow, pieces: TWindowPieces, scale: number) {
+    const { left, top, right, bottom } = tilesBox(grid, window.tiles);
 
-    // It stands on the bottom edge of what shows of it, in the middle.
-    super({ pos: vec((left + right) / 2, shown), z: depthAt(shown) });
+    // It stands on the bottom edge of its tiles, in the middle.
+    super({ pos: vec((left + right) / 2, bottom), z: depthAt(bottom) });
     this.window = window;
-    this.#pieces = along ? pieces.along.reduce((best, set) => (fitting(set) < fitting(best) ? set : best)) : pieces.across;
+    this.#pieces = right - left < bottom - top ? pieces.along : pieces.across;
     this.#scale = scale;
     this.show(window.boards);
   }

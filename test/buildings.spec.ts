@@ -11,6 +11,7 @@ import { addFragment, createLevel } from "../src/core/fragment";
 import { CELL_TILES } from "../src/core/grid";
 import { propBase, propCatalog } from "../src/core/props";
 import { seedOf } from "../src/core/seed";
+import { groundBefore } from "../src/world/buildings";
 import { blocksAround, keyOf, WORLD_CELLS } from "../src/world/lattice";
 import { cellsBox } from "../src/world/lots";
 import { PIECES } from "../src/world/pieces";
@@ -41,7 +42,8 @@ function grown(text: string) {
   }
 
   const blocks = new Map<string, TBlock>(nodes.flatMap(node => blocksAround(node)).map(block => [keyOf(block), block]));
-  const layouts = [...blocks.values()].map(block => plan.layoutOf(block));
+  // Past the shore there's only water, never a block.
+  const layouts = [...blocks.values()].filter(block => plan.streets.land.holdsBlock(block)).map(block => plan.layoutOf(block));
   const built = layouts.filter((layout): layout is TBuildingsLayout => layout.kind === "buildings");
 
   return { fragments, level: growing.level, built, lots: layouts.filter(layout => layout.kind === "lot").length };
@@ -67,14 +69,20 @@ describe.each(SEEDS)("the town of seed %s", (text) => {
     }
   });
 
-  it("walls off every tile of a block of buildings, so no one walks among them", () => {
+  it("walls off every tile of a block of buildings, so no one walks among them, but for the ground before a front that steps back", () => {
     for (const layout of built) {
+      const { left, top } = cellsBox(layout.cells);
+      const fragment = fragments.find(found => found.walls.some(tile => tile.x === left && tile.y === top))!;
+      const before = new Set(fragment.props.filter(({ name }) => /^(?:shop|house|factory)-/.test(name)).flatMap(({ name, image }) => groundBefore(catalog.get(name)!.steps, propBase(catalog.get(name)!, image)!)).map(keyOf));
+
+      expect([...before].every(key => Number(key.split(",")[1]) >= top + CELL_TILES - 3)).toBe(true);
+
       for (const cell of layout.cells) {
         for (let index = 0; index < CELL_TILES * CELL_TILES; index++) {
           const x = cell.x * CELL_TILES + (index % CELL_TILES);
           const y = cell.y * CELL_TILES + Math.floor(index / CELL_TILES);
 
-          expect(level.grid.solid[y * level.grid.width + x]).toBe(true);
+          expect(level.grid.solid[y * level.grid.width + x] === true || before.has(keyOf({ x, y }))).toBe(true);
         }
       }
     }

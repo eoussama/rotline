@@ -12,17 +12,20 @@ import { invariant, isDefined } from "@eoussama/core";
 
 import { CELL_TILES } from "./grid";
 import { backingMiddle } from "./level";
-import { footprintTiles, isSmall, propBase, struckPart } from "./props";
+import { baseParts, footprintTiles, isSmall, propBase, SOLID_COVER, struckPart, tileCover } from "./props";
 import { standSpot } from "./stations";
 import { withTerminals } from "./traps";
 
 
 
 /**
- * How much of a tile, across and down, a prop's base must cover to fill it: a tile covered less is
- * solid for zombies and bullets, but the player walks into it up to the base's edge.
+ * How much of a tile, across and down, a prop's base must cover to stop shots all over it, and to
+ * fill it: a tile covered less is solid for zombies, but the player walks into it up to the base's
+ * edge, so nothing stops them where nothing stands. Shots are stopped sooner, since the gaps between
+ * containers in a row are hidden by the ones before them.
  */
-const FULL_COVER = 0.5;
+const SHOT_COVER = 0.5;
+const FULL_COVER = 0.95;
 
 /**
  * A prop placed in a fragment: which one, and the box its image is drawn over, in tiles.
@@ -33,21 +36,42 @@ export interface TPropPlacement {
 }
 
 /**
+ * A cell's ground: the street piece laid on it, by its index in the streets tileset, how overgrown
+ * its pavement is at each corner, and for the sea, the sides it laps against land.
+ */
+export interface TGround {
+  readonly cell: TTile;
+  readonly piece: number;
+  /** From 0, bare, to 1, all grass: top left, top right, bottom left, bottom right */
+  readonly grass?: readonly [number, number, number, number];
+  readonly shores?: readonly ("north" | "south" | "east" | "west")[];
+}
+
+/**
+ * A boarded window to add: how many boards it holds, and the tiles it takes.
+ */
+export type TWindowPlace = Pick<TWindow, "boards" | "tiles">;
+
+/**
  * A piece of the town to add to a level: its ground, its props and what the game reads from it,
  * all in the level's tiles. The start and every block the town grows by are fragments.
  */
 export interface TFragment {
   /** The street piece laid on each cell, by its index in the streets tileset */
-  readonly ground: readonly { readonly cell: TTile; readonly piece: number }[];
+  readonly ground: readonly TGround[];
   /** Tiles that are walls with no prop standing on them */
   readonly walls: readonly TTile[];
+  /** Tiles no one walks onto, though shots cross them, such as the sea or a wood */
+  readonly shut?: readonly TTile[];
   readonly props: readonly TPropPlacement[];
   /** Where the player starts, given by the first fragment only */
   readonly player: TNullable<TTile>;
   readonly spawns: readonly TTile[];
   readonly stations: readonly { readonly tile: TTile; readonly station: TStation }[];
-  readonly doors: readonly { readonly name: string; readonly cost: number; readonly tiles: readonly TTile[]; readonly opens?: readonly TTile[] }[];
-  readonly windows: readonly { readonly boards: number; readonly tiles: readonly TTile[] }[];
+  /** Paid doors, each with the windows standing in its barricade's line */
+  readonly doors: readonly { readonly name: string; readonly cost: number; readonly tiles: readonly TTile[]; readonly opens?: readonly TTile[]; readonly windows?: readonly TWindowPlace[] }[];
+  /** Windows in walls */
+  readonly windows: readonly TWindowPlace[];
   readonly perks: readonly { readonly tile: TTile; readonly perk: TPerkId }[];
   readonly boxes: readonly TTile[];
   readonly traps: readonly { readonly cost: number; readonly tiles: readonly TTile[]; readonly kind: TTrapKind }[];
@@ -103,8 +127,9 @@ export interface TGrowingLevel {
   readonly open: boolean;
   /** The cells ground has been laid on, by index */
   readonly laid: Set<number>;
-  /** Tiles bigger props' bases fill, and those they only partly cover, by index */
+  /** Tiles bigger props' bases fill, those they cover most of, and those they only partly cover, by index */
   readonly filled: Set<number>;
+  readonly mostly: Set<number>;
   readonly partly: Set<number>;
   /** The next id to hand out to a door, window or prop */
   nextId: number;
@@ -121,6 +146,7 @@ type TDraft = { -readonly [K in keyof TLevel]: TLevel[K] } & {
   readonly wallFront: number[];
   readonly low: Set<number>;
   readonly margins: Set<number>;
+  readonly edges: Set<number>;
   readonly covers: TBox[];
   readonly blockers: TBlocker[];
   readonly bases: TBox[];
@@ -155,6 +181,7 @@ export function createLevel(width: number, height: number, tileSize: number, ope
     bases: [],
     shields: [],
     margins: new Set(),
+    edges: new Set(),
     playerSpawn: { x: 0, y: 0 },
     enemySpawns: [],
     stations: [],
@@ -167,7 +194,7 @@ export function createLevel(width: number, height: number, tileSize: number, ope
     bounds: open ? { left: 0, top: 0, right: width, bottom: height } : { left: width, top: height, right: 0, bottom: 0 },
   };
 
-  return { level, open, laid: new Set(), filled: new Set(), partly: new Set(), nextId: 1, pending: [] };
+  return { level, open, laid: new Set(), filled: new Set(), mostly: new Set(), partly: new Set(), nextId: 1, pending: [] };
 }
 
 /**
@@ -198,7 +225,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
         const index = y * width + x;
 
         // Unless a prop from an earlier fragment already stands over it.
-        if (inside({ x, y }) && !growing.filled.has(index) && !growing.partly.has(index)) {
+        if (inside({ x, y }) && !isBuiltOn(growing, index)) {
           solid[index] = false;
         }
       }
@@ -221,6 +248,15 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
     touched.add(index);
   }
 
+  for (const tile of (fragment.shut ?? []).filter(inside)) {
+    const index = tile.y * width + tile.x;
+
+    solid[index] = true;
+    low.add(index);
+    growing.filled.add(index);
+    touched.add(index);
+  }
+
   // Solid props are walls wherever their base stands; small ones block just their base.
   const props: TAddedProp[] = fragment.props.map((placement) => {
     const spec = catalog.get(placement.name);
@@ -236,23 +272,29 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       return { id, spec, image: placement.image, base };
     }
 
-    if (base) {
-      const box = inWorld(base, tileSize);
+    const parts = base ? baseParts(spec, base) : [];
 
-      level.bases.push(box);
+    if (base) {
+      const boxes = parts.map(part => inWorld(part, tileSize));
+
+      level.bases.push(...boxes);
 
       if (!spec.low) {
         level.covers.push(inWorld({ ...placement.image, bottom: base.top }, tileSize));
-        level.shields.push(box);
+        level.shields.push(...boxes);
       }
     }
 
     for (const tile of base ? footprintTiles(base).filter(inside) : []) {
       const index = tile.y * width + tile.x;
-      const across = Math.min(base?.right ?? 0, tile.x + 1) - Math.max(base?.left ?? 0, tile.x);
-      const down = Math.min(base?.bottom ?? 0, tile.y + 1) - Math.max(base?.top ?? 0, tile.y);
+      const cover = tileCover(parts, tile);
 
-      (across >= FULL_COVER && down >= FULL_COVER ? growing.filled : growing.partly).add(index);
+      // The ground before a part of a building that stands back is open.
+      if (parts.length > 1 && cover < SOLID_COVER) {
+        continue;
+      }
+
+      (cover >= FULL_COVER ? growing.filled : cover >= SHOT_COVER ? growing.mostly : growing.partly).add(index);
       touched.add(index);
 
       if (!spec.low) {
@@ -263,18 +305,18 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       }
 
       solid[index] = true;
-      wallFront[index] = Math.max(wallFront[index] ?? 0, base?.bottom ?? 0);
+      wallFront[index] = Math.max(wallFront[index] ?? 0, ...parts.filter(part => part.left < tile.x + 1 && part.right > tile.x).map(part => part.bottom));
     }
 
     return { id, spec, image: placement.image, base };
   });
 
   for (const index of touched) {
-    if (growing.partly.has(index) && !growing.filled.has(index)) {
-      level.margins.add(index);
-    }
-    else {
-      level.margins.delete(index);
+    level.margins.delete(index);
+    level.edges.delete(index);
+
+    if (!growing.filled.has(index)) {
+      (growing.mostly.has(index) ? level.edges : level.margins).add(index);
     }
   }
 
@@ -299,7 +341,10 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 
   growing.pending = growing.pending.filter(waiting => !ready.includes(waiting));
   const doors: TDoor[] = fragment.doors.map(door => ({ id: nextId(), name: door.name, cost: door.cost, tiles: door.tiles, opens: door.opens ?? [] }));
-  const windows: TWindow[] = fragment.windows.map(window => ({ id: nextId(), boards: window.boards, tiles: window.tiles }));
+  const windows: TWindow[] = [
+    ...fragment.windows.map(({ boards, tiles }) => ({ id: nextId(), boards, tiles })),
+    ...doors.flatMap((door, index) => (fragment.doors[index]?.windows ?? []).map(({ boards, tiles }) => ({ id: nextId(), boards, tiles, door: door.id }))),
+  ];
   const traps = withTerminals(fragment.traps.map(trap => ({ id: nextId(), cost: trap.cost, tiles: trap.tiles, kind: trap.kind })), fragment.terminals);
   const barrels = fragment.barrels.map((_, index) => level.barrels.length + index);
 
@@ -325,7 +370,18 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 function standsReady(growing: TGrowingLevel, tile: TTile): boolean {
   const index = tile.y * growing.level.grid.width + tile.x;
 
-  return growing.open || ((growing.filled.has(index) || growing.partly.has(index)) && growing.laid.has(cellIndex(growing, { x: tile.x, y: tile.y + 1 })));
+  return growing.open || (isBuiltOn(growing, index) && growing.laid.has(cellIndex(growing, { x: tile.x, y: tile.y + 1 })));
+}
+
+/**
+ * Checks whether something stands on a tile: a wall, or a prop's base, over all of it or part.
+ *
+ * @param growing The level
+ * @param index The tile's index
+ * @returns Whether something does
+ */
+function isBuiltOn(growing: TGrowingLevel, index: number): boolean {
+  return growing.filled.has(index) || growing.mostly.has(index) || growing.partly.has(index);
 }
 
 /**

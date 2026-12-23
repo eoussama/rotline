@@ -6,14 +6,11 @@ import { isDefined } from "@eoussama/core";
 
 import { diceFor } from "../core/seed";
 import { districtOf, DISTRICTS } from "./districts";
-import { blockCells, holdsBarricade, insideWorld, keyOf, ringOf, START_CELL, WAYS } from "./lattice";
+import { Land, middleOf } from "./land";
+import { blockCells, holdsBarricade, keyOf, ringOf, START_CELL, WAYS } from "./lattice";
 
 
 
-/**
- * What a cell of the town is: a crossing or street the areas walk, or ground of a block's lot or
- * square, which may have taken a closed street into it.
- */
 /**
  * Open ground a cell is part of: its area's name, and how far out from the start it is, in rings.
  */
@@ -22,13 +19,19 @@ export interface TOpenGround {
   readonly ring: number;
 }
 
+/**
+ * What a cell of the town is: a crossing or street the areas walk, the sea, or ground of a block's
+ * lot or square, which may have taken a closed street into it.
+ */
 export type TCellUse
   = | { readonly kind: "road" }
+    | { readonly kind: "sea" }
     | { readonly kind: "block"; readonly block: TBlock };
 
 /**
  * Tells dice for streets and blocks apart from dice for anything else at the same coordinates.
  */
+const DISTRICT_SALT = 10;
 const PARENT_SALT = 11;
 const CLOSE_SALT = 12;
 const FREE_SALT = 13;
@@ -153,11 +156,14 @@ function placeOf(cell: TTile): { readonly node: TNode; readonly column: number; 
  * the lots beside them. Every crossing keeps one street toward the start that never closes, so the
  * whole town stays connected; quarters in open districts run free and may open a square in their
  * middle, and closed districts take most streets into their lots, leaving alleys with one way
- * through. Everything here is worked out from the seed and the coordinates alone, so it's the same
+ * through. Streets end at the sea. Everything here is worked out from the seed and the coordinates alone, so it's the same
  * whatever has been built.
  */
 export class Streets {
+  readonly land: Land;
   readonly #seed: number;
+  /** Each block's district, worked out once */
+  readonly #districts = new Map<string, TDistrict>();
   readonly #streets = new Map<string, TStreet>();
   /** Whether each street is closed, kept apart since a street across looks up the one above it */
   readonly #closings = new Map<string, boolean>();
@@ -171,6 +177,7 @@ export class Streets {
    */
   constructor(seed: number) {
     this.#seed = seed;
+    this.land = new Land(seed);
   }
 
   /**
@@ -180,25 +187,43 @@ export class Streets {
    * @returns The district
    */
   district(at: TTile): TDistrict {
-    return districtOf(this.#seed, quarterOf(at));
+    let district = this.#districts.get(keyOf(at));
+
+    if (!district) {
+      const middle = middleOf(at);
+
+      district = districtOf(this.land.climate(middle), this.land.inland(middle), diceFor(this.#seed, DISTRICT_SALT, at.x, at.y));
+      this.#districts.set(keyOf(at), district);
+    }
+
+    return district;
+  }
+
+  /**
+   * Gets the district a cell is in.
+   *
+   * @param cell The cell
+   * @returns The district of the block whose top left crossing is nearest up and left of it
+   */
+  districtAt(cell: TTile): TDistrict {
+    return this.district(placeOf(cell).node);
   }
 
   /**
    * Gets the street a crossing always keeps toward the start: west or east toward the start's
-   * column, or north or south toward its row, picked by the seed where both lead there.
+   * column, or north or south toward its row, picked by the seed where both lead there over land.
    *
    * @param node The crossing
    * @returns The way, or `null` for the start itself
    */
   homeward(node: TNode): TWay | null {
-    const across: TWay | null = node.x > 0 ? "west" : node.x < 0 ? "east" : null;
-    const down: TWay | null = node.y > 0 ? "north" : node.y < 0 ? "south" : null;
+    const [first, second] = this.land.homeward(node);
 
-    if (across && down) {
-      return diceFor(this.#seed, PARENT_SALT, node.x, node.y)() < 0.5 ? across : down;
+    if (first && second) {
+      return diceFor(this.#seed, PARENT_SALT, node.x, node.y)() < 0.5 ? first : second;
     }
 
-    return across ?? down;
+    return first ?? null;
   }
 
   /**
@@ -214,7 +239,7 @@ export class Streets {
     let street = this.#streets.get(key);
 
     if (!street) {
-      street = this.#closed(edge) ? "closed" : this.#free(edge) ? "free" : "gated";
+      street = !this.land.holds(edge.from) || !this.land.holds(endOf(edge)) ? "sea" : this.#closed(edge) ? "closed" : this.#free(edge) ? "free" : "gated";
       this.#streets.set(key, street);
     }
 
@@ -271,7 +296,7 @@ export class Streets {
   }
 
   /**
-   * Finds what a cell is: a crossing or street, or a block's ground.
+   * Finds what a cell is: a crossing or street, a block's ground, or the sea.
    *
    * @param cell The cell
    * @returns What it is
@@ -280,18 +305,25 @@ export class Streets {
     const { node, column, row } = placeOf(cell);
 
     if (row === 1 && column > 0) {
-      return { kind: "block", block: node };
+      return this.land.holdsBlock(node) ? { kind: "block", block: node } : { kind: "sea" };
     }
 
-    if (row === 0 && column > 0 && this.street(node, "east") === "closed") {
-      return { kind: "block", block: takerOf(edgeOf(node, "east")) };
+    if (row === 0 && column === 0) {
+      return { kind: this.land.holds(node) ? "road" : "sea" };
     }
 
-    if (row === 1 && column === 0 && this.street(node, "south") === "closed") {
-      return { kind: "block", block: takerOf(edgeOf(node, "south")) };
-    }
+    const way = row === 0 ? "east" : "south";
 
-    return { kind: "road" };
+    switch (this.street(node, way)) {
+      case "closed":
+        return { kind: "block", block: takerOf(edgeOf(node, way)) };
+
+      case "sea":
+        return { kind: "sea" };
+
+      default:
+        return { kind: "road" };
+    }
   }
 
   /**
@@ -300,7 +332,7 @@ export class Streets {
    * are kept apart by a barricade.
    *
    * @param cell The cell
-   * @returns Its area's name and ring, or `null` for a lot's or buildings' ground
+   * @returns Its area's name and ring, or `null` for a lot's or buildings' ground, or the sea
    */
   groundAt(cell: TTile): TOpenGround | null {
     const use = this.use(cell);
@@ -309,16 +341,15 @@ export class Streets {
       return this.plaza(use.block) ? { area: this.#areaOf(use.block), ring: ringOf(use.block) } : null;
     }
 
+    if (use.kind === "sea") {
+      return null;
+    }
+
     // A street across is held half by each end; a street down by the end holding its barricade.
     const { node, column, row } = placeOf(cell);
     const owner = row === 0
       ? (column === 2 ? { x: node.x + 1, y: node.y } : node)
       : (holdsBarricade(node, "south") ? node : { x: node.x, y: node.y + 1 });
-
-    // Road past the world's edge is never built: nothing opens onto it.
-    if (!insideWorld(owner)) {
-      return null;
-    }
 
     return { area: this.#areaOf(owner), ring: ringOf(owner) };
   }
@@ -386,9 +417,9 @@ export class Streets {
       return false;
     }
 
-    // A block on the world's top or bottom row keeps its street across: past it is never built,
-    // so without it the block would face nothing.
-    if (edge.across && (!insideWorld({ x: edge.from.x, y: edge.from.y - 1 }) || !insideWorld({ x: edge.from.x, y: edge.from.y + 1 }))) {
+    // By the sea a block keeps its street across, or it might be left facing nothing but water, and
+    // no street is taken by a block that isn't there.
+    if (!this.land.holdsBlock(taker) || (edge.across && ![-1, 0, 1].every(down => [0, 1].every(across => this.land.holds({ x: edge.from.x + across, y: edge.from.y + down }))))) {
       return false;
     }
 
@@ -429,7 +460,7 @@ export class Streets {
 
   /**
    * Checks whether a street inside a quarter rolled free, by the seed alone: never one of the
-   * start's, never a closed one, and never one leading out of the world.
+   * start's, never a closed one, and never one leading out to sea.
    *
    * @param edge The street
    * @returns Whether it did
@@ -439,8 +470,7 @@ export class Streets {
       return false;
     }
 
-    // A street out of the world is barricaded, and so walled off where the town ends.
-    if (!insideWorld(edge.from) || !insideWorld(endOf(edge))) {
+    if (!this.land.holds(edge.from) || !this.land.holds(endOf(edge))) {
       return false;
     }
 

@@ -1,21 +1,18 @@
 import type { TBarrelId } from "../content/barrels";
-import type { TTile } from "../core/grid";
 import type { TRandom } from "../core/random";
+import type { TWall } from "./builder";
+import type { TClimate } from "./land";
 
-import type { TWallColor } from "./builder";
-
-import { valueNoise } from "../core/noise";
 import { pickOne } from "../core/random";
-import { diceFor } from "../core/seed";
 
 
 
 /**
  * The kinds of neighborhood the town grows through, which set how its streets run and what's left
- * in them: a downtown of open squares and loops, roadworks, a wreck-strewn strip, slums and
- * industrial yards of closed-off alleys.
+ * in them: a downtown of shops and open squares, leafy streets of houses, parkland, roadworks, a
+ * wreck-strewn strip, slums, industrial yards of closed-off alleys, and docks by the sea.
  */
-export type TDistrict = "downtown" | "roadworks" | "wreck" | "slum" | "industrial";
+export type TDistrict = "downtown" | "suburb" | "park" | "roadworks" | "wreck" | "slum" | "industrial" | "docks";
 
 /**
  * What's been left on a crossing's roads.
@@ -33,9 +30,10 @@ export type TPlazaKind = "parking" | "square" | "depot" | "camp" | "yard" | "par
 export type TBuildingKind = "shops" | "houses" | "factories";
 
 /**
- * What a lot may keep inside, beside its zombies.
+ * What a lot is used for: storage, a camp, a scrapheap, parked cars, a garden, freight waiting to be
+ * moved, or nothing.
  */
-export type TInside = "storage" | "camp" | "junk" | "bare";
+export type TInside = "storage" | "camp" | "junk" | "carPark" | "garden" | "freight" | "bare";
 
 /**
  * How a district grows.
@@ -51,16 +49,20 @@ export interface TDistrictStyle {
   readonly plazas: readonly TPlazaKind[];
   /** What's left on its roads, the more likely the heavier */
   readonly themes: Readonly<Partial<Record<TTheme, number>>>;
-  /** What its lots keep inside */
+  /** What its lots are used for */
   readonly insides: readonly TInside[];
-  /** How likely a lot's containers are green rather than red */
-  readonly green: number;
+  /** What its lots are walled with, the more likely the heavier */
+  readonly walls: Readonly<Partial<Record<TWall, number>>>;
   /** How likely a lot is fenced along its long sides rather than walled with containers */
   readonly fenced: number;
   /** How likely a block of a single row of cells is built up with buildings rather than a lot */
   readonly built: number;
+  /** How likely such a block is left to trees instead */
+  readonly wooded: number;
   /** What its buildings are, the more likely the heavier */
   readonly buildings: Readonly<Partial<Record<TBuildingKind, number>>>;
+  /** How likely a wreck or a heap in it is on fire */
+  readonly burning: number;
   /** What's in the barrels standing about it, the more likely the heavier */
   readonly barrels: Readonly<Partial<Record<TBarrelId, number>>>;
   /** How likely a tree is in leaf rather than bare and dead */
@@ -74,54 +76,57 @@ export interface TDistrictStyle {
  * take their streets into their lots, leaving alleys with one way through.
  */
 export const DISTRICTS: Readonly<Record<TDistrict, TDistrictStyle>> = {
-  downtown: { free: 0.75, closed: 0.4, plaza: 0.75, plazas: ["park", "park", "square", "parking"], themes: { quiet: 2, parking: 3 }, insides: ["storage", "bare", "junk"], green: 0.7, fenced: 0.1, built: 0.45, buildings: { shops: 4, houses: 1 }, barrels: { explosive: 4, fuel: 2, sticky: 1, frost: 1 }, leafy: 0.85, ways: { second: 0.5, open: 0.35 } },
-  roadworks: { free: 0.45, closed: 0.6, plaza: 0.5, plazas: ["depot", "depot", "parking"], themes: { roadwork: 4, quiet: 1 }, insides: ["junk", "storage", "bare"], green: 0.5, fenced: 0.45, built: 0.3, buildings: { shops: 1, factories: 1, houses: 1 }, barrels: { sticky: 4, explosive: 3, fuel: 3 }, leafy: 0.5, ways: { second: 0.4, open: 0.3 } },
-  wreck: { free: 0.4, closed: 0.65, plaza: 0.4, plazas: ["parking", "camp", "park"], themes: { wreck: 4, parking: 1 }, insides: ["junk", "camp", "bare"], green: 0.4, fenced: 0.3, built: 0.35, buildings: { houses: 3, shops: 1 }, barrels: { explosive: 4, fuel: 4, acid: 1, frost: 1 }, leafy: 0.3, ways: { second: 0.4, open: 0.35 } },
-  slum: { free: 0.1, closed: 0.85, plaza: 0.3, plazas: ["camp", "park"], themes: { camp: 3, quiet: 1, wreck: 1 }, insides: ["camp", "camp", "junk"], green: 0.3, fenced: 0.55, built: 0.4, buildings: { houses: 1 }, barrels: { fuel: 3, explosive: 3, sticky: 2, acid: 2 }, leafy: 0.2, ways: { second: 0.3, open: 0.25 } },
-  industrial: { free: 0.05, closed: 0.95, plaza: 0.35, plazas: ["yard"], themes: { industry: 4, quiet: 1 }, insides: ["storage", "storage", "junk"], green: 0.5, fenced: 0.05, built: 0.45, buildings: { factories: 1 }, barrels: { acid: 4, explosive: 3, frost: 2, sticky: 2, fuel: 2 }, leafy: 0.3, ways: { second: 0.35, open: 0.2 } },
+  downtown: { free: 0.75, closed: 0.4, plaza: 0.75, plazas: ["park", "square", "square", "parking"], themes: { quiet: 2, parking: 3 }, insides: ["storage", "carPark", "garden", "bare"], walls: { green: 5, red: 2, blue: 2, hedge: 1 }, fenced: 0.1, built: 0.5, wooded: 0.05, buildings: { shops: 1 }, burning: 0.22, barrels: { explosive: 4, fuel: 2, sticky: 1, frost: 1 }, leafy: 0.85, ways: { second: 0.5, open: 0.35 } },
+  suburb: { free: 0.45, closed: 0.5, plaza: 0.7, plazas: ["park", "park", "parking"], themes: { quiet: 4, parking: 2 }, insides: ["garden", "garden", "garden", "carPark"], walls: { hedge: 5, green: 1 }, fenced: 0.2, built: 0.5, wooded: 0.15, buildings: { houses: 1 }, burning: 0.12, barrels: { explosive: 3, fuel: 2, sticky: 1 }, leafy: 0.9, ways: { second: 0.45, open: 0.4 } },
+  park: { free: 0.8, closed: 0.3, plaza: 1, plazas: ["park"], themes: { quiet: 1 }, insides: ["garden"], walls: { hedge: 1 }, fenced: 0, built: 0.1, wooded: 0.6, buildings: { houses: 1 }, burning: 0.06, barrels: { explosive: 2, sticky: 1 }, leafy: 0.95, ways: { second: 0.5, open: 0.5 } },
+  roadworks: { free: 0.45, closed: 0.6, plaza: 0.5, plazas: ["depot", "depot", "parking"], themes: { roadwork: 4, quiet: 1 }, insides: ["junk", "storage", "freight"], walls: { green: 1, red: 1, ochre: 2 }, fenced: 0.45, built: 0.3, wooded: 0.05, buildings: { shops: 1, factories: 1, houses: 1 }, burning: 0.2, barrels: { sticky: 4, explosive: 3, fuel: 3 }, leafy: 0.5, ways: { second: 0.4, open: 0.3 } },
+  wreck: { free: 0.4, closed: 0.65, plaza: 0.4, plazas: ["parking", "camp", "park"], themes: { wreck: 4, parking: 1 }, insides: ["carPark", "junk", "camp"], walls: { green: 2, red: 3, ochre: 1 }, fenced: 0.3, built: 0.35, wooded: 0.1, buildings: { houses: 3, shops: 1 }, burning: 0.6, barrels: { explosive: 4, fuel: 4, acid: 1, frost: 1 }, leafy: 0.3, ways: { second: 0.4, open: 0.35 } },
+  slum: { free: 0.1, closed: 0.85, plaza: 0.3, plazas: ["camp", "park"], themes: { camp: 3, quiet: 1, wreck: 1 }, insides: ["camp", "camp", "junk"], walls: { green: 1, red: 2, ochre: 1 }, fenced: 0.55, built: 0.4, wooded: 0.1, buildings: { houses: 1 }, burning: 0.45, barrels: { fuel: 3, explosive: 3, sticky: 2, acid: 2 }, leafy: 0.2, ways: { second: 0.3, open: 0.25 } },
+  industrial: { free: 0.05, closed: 0.95, plaza: 0.35, plazas: ["yard"], themes: { industry: 4, quiet: 1 }, insides: ["storage", "freight", "junk"], walls: { green: 1, red: 1, blue: 1, ochre: 1 }, fenced: 0.05, built: 0.45, wooded: 0, buildings: { factories: 1 }, burning: 0.35, barrels: { acid: 4, explosive: 3, frost: 2, sticky: 2, fuel: 2 }, leafy: 0.3, ways: { second: 0.35, open: 0.2 } },
+  docks: { free: 0.3, closed: 0.6, plaza: 0.6, plazas: ["yard", "yard", "depot"], themes: { industry: 3, quiet: 1 }, insides: ["freight", "freight", "storage"], walls: { blue: 4, red: 2, ochre: 2 }, fenced: 0.1, built: 0.3, wooded: 0, buildings: { factories: 1 }, burning: 0.25, barrels: { frost: 4, sticky: 3, explosive: 3, fuel: 2, acid: 1 }, leafy: 0.15, ways: { second: 0.45, open: 0.3 } },
 };
 
 /**
- * Tells the district noise apart from other dice.
+ * How near the sea a place is dockland, in cells, and how busy or green it is where one kind of
+ * district gives way to another.
  */
-const OPEN_SALT = 21;
-const GRIT_SALT = 22;
-const JITTER_SALT = 23;
+const LINES = { docks: 4, downtown: 0.74, middling: 0.46, suburb: 0.5, wreck: 0.34, park: 0.55, slum: 0.36 } as const;
 
 /**
- * How many quarters across one patch of the district noise spans: districts are a few quarters wide.
+ * How far a place's own roll shifts it, in busyness and green, and in cells from the sea: near a
+ * line, places fall on either side of it, so districts mix there instead of meeting at an edge.
  */
-const DISTRICT_SCALE = 2.2;
+const BLUR = { climate: 0.12, sea: 2 } as const;
 
 /**
- * How much a quarter's own roll shifts the noise, so districts' borders fray rather than run smooth.
- */
-const JITTER = 0.16;
-
-/**
- * Gets a quarter's district from two smooth noises: how open the town is there, and how rough.
- * Neighboring quarters mostly share a district, and districts shade into each other across their
- * borders: open downtown gives way to roadworks or wrecks before slums and yards.
+ * Gets a place's district from what it's like there: docks by the sea; where it's busy, downtown;
+ * then houses where it's green, wrecks and roadworks where it isn't; and where it's quiet, parks, slums
+ * and factories, the greener first. Since what a place is like changes smoothly, each district lies
+ * beside the ones most like it.
  *
- * @param seed The run's seed
- * @param quarter The quarter: four crossings, two across and two down
+ * @param climate How busy and how green it is
+ * @param inland How far from the sea it is, in cells
+ * @param random The place's dice
  * @returns Its district
  */
-export function districtOf(seed: number, quarter: TTile): TDistrict {
-  const jitter = diceFor(seed, JITTER_SALT, quarter.x, quarter.y);
-  const at = (salt: number): number => valueNoise(seed, salt, quarter.x / DISTRICT_SCALE, quarter.y / DISTRICT_SCALE) + (jitter() - 0.5) * JITTER;
-  const open = at(OPEN_SALT);
-  const grit = at(GRIT_SALT);
+export function districtOf(climate: TClimate, inland: number, random: TRandom): TDistrict {
+  const blurred = (value: number, blur: number): number => value + (random() - 0.5) * blur;
+  const busy = blurred(climate.busy, BLUR.climate);
+  const green = blurred(climate.green, BLUR.climate);
 
-  if (open > 0.6) {
+  if (blurred(inland, BLUR.sea) < LINES.docks) {
+    return "docks";
+  }
+
+  if (busy > LINES.downtown) {
     return "downtown";
   }
 
-  if (open < 0.42) {
-    return grit > 0.5 ? "industrial" : "slum";
+  if (busy > LINES.middling) {
+    return green > LINES.suburb ? "suburb" : green > LINES.wreck ? "wreck" : "roadworks";
   }
 
-  return grit > 0.5 ? "roadworks" : "wreck";
+  return green > LINES.park ? "park" : green > LINES.slum ? "slum" : "industrial";
 }
 
 /**
@@ -163,15 +168,4 @@ export const TREES = {
  */
 export function treeFor(style: TDistrictStyle, random: TRandom): string {
   return pickOne(random() < style.leafy ? TREES.leafy : TREES.bare, random) ?? "tree-bare-a";
-}
-
-/**
- * Picks a lot's container color by its district.
- *
- * @param style The district's style
- * @param roll A roll from 0 to 1
- * @returns The color
- */
-export function wallColor(style: TDistrictStyle, roll: number): TWallColor {
-  return roll < style.green ? "green" : "red";
 }

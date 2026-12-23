@@ -3,7 +3,7 @@ import type { TExplosive } from "../content/explosives";
 import type { TPerkId } from "../content/perks";
 import type { TTrapKind } from "../content/traps";
 import type { TGunId, TMeleeId } from "../content/weapons";
-import type { TFire, TFragment, TPropPlacement } from "../core/fragment";
+import type { TFire, TFragment, TGround, TPropPlacement, TWindowPlace } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TBarrelSpot } from "../core/level";
 import type { TPropCatalog, TPropSpec } from "../core/props";
@@ -22,9 +22,21 @@ import { ART_TILE_PIXELS, baseSize, imageForBase } from "../core/props";
 export type TTileSpan = readonly [number, number, number, number];
 
 /**
- * The container colors walls are built in.
+ * What walls are built of: containers in one of their colors, or a clipped hedge.
  */
-export type TWallColor = "green" | "red";
+export type TWall = "green" | "red" | "blue" | "ochre" | "hedge";
+
+/**
+ * What each kind of wall is laid with along a row, over as many tiles as it runs, and down two
+ * columns, over 3 rows; low barriers fill a row of containers where another doesn't fit.
+ */
+const WALLS: Readonly<Record<TWall, { readonly along: string; readonly length: number; readonly down: string }>> = {
+  green: { along: "container-green-0", length: 4, down: "container-green-1" },
+  red: { along: "container-red-0", length: 4, down: "container-red-1" },
+  blue: { along: "container-blue-0", length: 4, down: "container-blue-1" },
+  ochre: { along: "container-ochre-0", length: 4, down: "container-ochre-1" },
+  hedge: { along: "hedge-0", length: 1, down: "hedge-1" },
+};
 
 /**
  * Lists every tile in a span.
@@ -53,14 +65,15 @@ export class FragmentBuilder {
   readonly #catalog: TPropCatalog;
   /** How far the fragment's own tiles sit from the level's */
   readonly #offset: TTile;
-  readonly #ground: { cell: TTile; piece: number }[] = [];
+  readonly #ground: TGround[] = [];
   readonly #walls: TTile[] = [];
+  readonly #shut: TTile[] = [];
   readonly #props: TPropPlacement[] = [];
   #player: TTile | null = null;
   readonly #spawns: TTile[] = [];
   readonly #stations: { tile: TTile; station: TStation }[] = [];
-  readonly #doors: { name: string; cost: number; tiles: TTile[]; opens: readonly TTile[] }[] = [];
-  readonly #windows: { boards: number; tiles: TTile[] }[] = [];
+  readonly #doors: { name: string; cost: number; tiles: TTile[]; opens: readonly TTile[]; windows: readonly TWindowPlace[] }[] = [];
+  readonly #windows: TWindowPlace[] = [];
   readonly #perks: { tile: TTile; perk: TPerkId }[] = [];
   readonly #boxes: TTile[] = [];
   readonly #traps: { cost: number; tiles: TTile[]; kind: TTrapKind }[] = [];
@@ -84,10 +97,11 @@ export class FragmentBuilder {
    *
    * @param cell The cell, in the fragment's own cells
    * @param piece The piece, by its index in the streets tileset
+   * @param wear What else it takes to draw: the sides it laps against land, for the sea
    * @returns The builder
    */
-  ground(cell: TTile, piece: number): this {
-    this.#ground.push({ cell: { x: cell.x + this.#offset.x / CELL_TILES, y: cell.y + this.#offset.y / CELL_TILES }, piece });
+  ground(cell: TTile, piece: number, wear: Pick<TGround, "shores"> = {}): this {
+    this.#ground.push({ cell: { x: cell.x + this.#offset.x / CELL_TILES, y: cell.y + this.#offset.y / CELL_TILES }, piece, ...wear });
 
     return this;
   }
@@ -150,18 +164,31 @@ export class FragmentBuilder {
   }
 
   /**
+   * Shuts tiles to everyone on foot while shots still cross them, such as the sea or a wood.
+   *
+   * @param tiles The tiles
+   * @returns The builder
+   */
+  shut(tiles: readonly TTile[]): this {
+    this.#shut.push(...tiles.map(tile => this.#at(tile)));
+
+    return this;
+  }
+
+  /**
    * Builds a wall one tile thick along a row: a container over every 4 tiles, low barriers over the
-   * rest, or barriers all along for a fence, leaving gaps open.
+   * rest, or barriers all along for a fence, or a hedge, leaving gaps open.
    *
    * @param row The row
    * @param from Its first column
    * @param to Its last column
    * @param gaps Columns left open, for doors and windows
-   * @param color The containers' color
+   * @param wall What it's built of
    * @param fenced Whether it's a fence of low barriers only
    * @returns The builder
    */
-  horizontalWall(row: number, from: number, to: number, gaps: ReadonlySet<number>, color: TWallColor, fenced = false): this {
+  horizontalWall(row: number, from: number, to: number, gaps: ReadonlySet<number>, wall: TWall, fenced = false): this {
+    const { along, length } = WALLS[wall];
     let x = from;
 
     while (x <= to) {
@@ -179,8 +206,8 @@ export class FragmentBuilder {
       let start = x;
 
       // A fence is barriers all along.
-      for (let containers = fenced ? 0 : Math.floor(run / 4); containers > 0; containers--, run -= 4, start += 4) {
-        this.placeBase(`container-${color}-0`, start - 0.05, row - 0.1);
+      for (let pieces = fenced ? 0 : Math.floor(run / length); pieces > 0; pieces--, run -= length, start += length) {
+        this.placeBase(along, start - 0.05, row - 0.1);
       }
 
       for (; run > 0; run--, start++) {
@@ -194,19 +221,19 @@ export class FragmentBuilder {
   }
 
   /**
-   * Builds a wall two tiles thick down two columns: upright containers, each over 3 rows.
+   * Builds a wall two tiles thick down two columns: upright containers or thick hedges, each over 3 rows.
    *
    * @param column Its left column
    * @param from Its first row
    * @param to Its last row
-   * @param color The containers' color
+   * @param wall What it's built of
    * @returns The builder
    */
-  verticalWall(column: number, from: number, to: number, color: TWallColor): this {
+  verticalWall(column: number, from: number, to: number, wall: TWall): this {
     invariant((to - from + 1) % 3 === 0, `A wall down column ${column} from row ${from} to ${to} isn't a whole number of containers`);
 
     for (let y = from; y <= to; y += 3) {
-      this.placeBase(`container-${color}-1`, column - 0.04, y - 0.05);
+      this.placeBase(WALLS[wall].down, column - 0.04, y - 0.05);
     }
 
     return this;
@@ -283,16 +310,21 @@ export class FragmentBuilder {
   }
 
   /**
-   * Adds a paid door across a span of tiles.
+   * Adds a paid door across a span of tiles, with boarded windows in its line if any: opening it
+   * clears the whole line away.
    *
    * @param name What it opens onto, for the prompt
    * @param cost What it costs
-   * @param span The tiles it closes
+   * @param span The tiles it closes, its windows' among them
    * @param opens The crossings of the town it joins, which the town grows around once it's open
+   * @param windows The tiles of each window in its line
    * @returns The builder
    */
-  door(name: string, cost: number, span: TTileSpan, opens: readonly TTile[] = []): this {
-    this.#doors.push({ name, cost, tiles: this.#span(span), opens });
+  door(name: string, cost: number, span: TTileSpan, opens: readonly TTile[] = [], windows: readonly TTileSpan[] = []): this {
+    const places = windows.map(window => ({ boards: MAX_BOARDS, tiles: this.#span(window) }));
+    const boarded = places.flatMap(({ tiles }) => tiles);
+
+    this.#doors.push({ name, cost, tiles: this.#span(span).filter(({ x, y }) => !boarded.some(tile => tile.x === x && tile.y === y)), opens, windows: places });
 
     return this;
   }
@@ -385,6 +417,7 @@ export class FragmentBuilder {
     return {
       ground: this.#ground,
       walls: this.#walls,
+      shut: this.#shut,
       props: this.#props,
       player: this.#player,
       spawns: this.#spawns,

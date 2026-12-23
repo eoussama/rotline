@@ -13,7 +13,7 @@ import { CELL_TILES } from "../src/core/grid";
 import { createLevelState, moverGrid, regionOf } from "../src/core/level";
 import { propCatalog } from "../src/core/props";
 import { seedOf } from "../src/core/seed";
-import { keyOf, nodeCell, WAYS, WORLD_CELLS } from "../src/world/lattice";
+import { isLaid, keyOf, nodeCell, WAYS, WORLD_CELLS } from "../src/world/lattice";
 import { columnsOf, wallsOf, wallTiles } from "../src/world/lots";
 import { TownPlan } from "../src/world/plan";
 import { isStartBlock, quarterOf, Streets } from "../src/world/streets";
@@ -62,15 +62,28 @@ function areaOf(streets: Streets, node: TNode): Set<string> {
 
 describe.each(SEEDS)("the streets of seed %s", (text) => {
   const streets = new Streets(seedOf(text)!.value);
-  const nodes = within(REACH);
+  const nodes = within(REACH).filter(node => streets.land.holds(node));
+  const blocks = within(REACH - 1).filter(block => streets.land.holdsBlock(block));
 
   it("never closes a crossing's way toward the start, so every crossing joins the start", () => {
     for (const node of nodes) {
       const home = streets.homeward(node);
 
       if (home) {
-        expect(streets.street(node, home)).not.toBe("closed");
+        expect(isLaid(streets.street(node, home))).toBe(true);
       }
+    }
+  });
+
+  it("ends the town in the sea: no street leads there, and no cell of it is ground anyone walks", () => {
+    const sea = within(REACH * 2).filter(node => !streets.land.holds(node));
+
+    expect(sea.length).toBeGreaterThan(0);
+
+    for (const node of sea) {
+      expect(streets.use(nodeCell(node))).toEqual({ kind: "sea" });
+      expect(streets.groundAt(nodeCell(node))).toBeNull();
+      expect(WAY_LIST.map(way => streets.street(node, way))).toEqual(["sea", "sea", "sea", "sea"]);
     }
   });
 
@@ -110,7 +123,7 @@ describe.each(SEEDS)("the streets of seed %s", (text) => {
   it("hands every cell to one road or one block", () => {
     const plan = new TownPlan(seedOf(text)!.value, catalog);
 
-    for (const block of within(REACH - 1)) {
+    for (const block of blocks) {
       for (const cell of plan.streets.cellsOf(block)) {
         const use = plan.streets.use(cell);
 
@@ -122,7 +135,7 @@ describe.each(SEEDS)("the streets of seed %s", (text) => {
   it("gives every lot a way in, each onto open ground, its open ones all onto one area", () => {
     const plan = new TownPlan(seedOf(text)!.value, catalog);
 
-    for (const block of within(REACH - 1)) {
+    for (const block of blocks) {
       const layout = plan.layoutOf(block);
 
       if (layout.kind === "lot") {
@@ -141,7 +154,7 @@ describe.each(SEEDS)("the streets of seed %s", (text) => {
   it("opens every lot toward the side the player comes from: the open ground beside it nearest the start", () => {
     const plan = new TownPlan(seedOf(text)!.value, catalog);
 
-    for (const block of within(REACH - 1)) {
+    for (const block of blocks) {
       const layout = plan.layoutOf(block);
 
       if (layout.kind === "lot" && !isStartBlock(block)) {
@@ -165,8 +178,8 @@ describe("streets across seeds", () => {
     for (const text of SEEDS) {
       const streets = new Streets(seedOf(text)!.value);
 
-      for (const node of within(REACH)) {
-        const ways = WAY_LIST.filter(way => streets.street(node, way) !== "closed").join(" ");
+      for (const node of within(REACH).filter(found => streets.land.holds(found))) {
+        const ways = WAY_LIST.filter(way => isLaid(streets.street(node, way))).join(" ");
         const kind = ways.split(" ").length === 4 ? "four" : ways.split(" ").length === 3 ? "T" : ways.split(" ").length === 1 ? "end" : ways === "north south" || ways === "east west" ? "straight" : "corner";
 
         kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
@@ -186,7 +199,7 @@ describe("streets across seeds", () => {
     const lots = SEEDS.flatMap((text) => {
       const plan = new TownPlan(seedOf(text)!.value, catalog);
 
-      return within(REACH - 1).map(block => plan.layoutOf(block)).filter(layout => layout.kind === "lot");
+      return within(REACH - 1).filter(block => plan.streets.land.holdsBlock(block)).map(block => plan.layoutOf(block)).filter(layout => layout.kind === "lot");
     });
 
     expect(lots.filter(lot => lot.doors.length + lot.gaps.length > 1).length).toBeGreaterThan(lots.length / 10);
@@ -194,7 +207,7 @@ describe("streets across seeds", () => {
     expect(lots.filter(lot => lot.doors.length === 1 && lot.gaps.length === 0).length).toBeGreaterThan(lots.length / 3);
   });
 
-  it("group districts in patches, every one of them found somewhere", () => {
+  it("group districts in patches, each beside others like it, every one of them found somewhere", () => {
     const found = new Set<string>();
     let same = 0;
     let pairs = 0;
@@ -204,13 +217,14 @@ describe("streets across seeds", () => {
 
       for (const node of within(REACH)) {
         found.add(streets.district(node));
-        same += streets.district(node) === streets.district({ x: node.x + 2, y: node.y }) ? 1 : 0;
+        same += streets.district(node) === streets.district({ x: node.x + 1, y: node.y }) ? 1 : 0;
         pairs++;
       }
     }
 
-    expect(found.size).toBe(5);
-    expect(same / pairs).toBeGreaterThan(0.5);
+    // Eight kinds of district: laid out at random, one in eight neighbors at most would match.
+    expect(found.size).toBe(8);
+    expect(same / pairs).toBeGreaterThan(0.4);
   });
 });
 

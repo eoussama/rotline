@@ -9,12 +9,12 @@ import { SPIN_FRAMES } from "../../src/art/spin";
 import { DEFENSES } from "../../src/content/defenses";
 import { PERKS } from "../../src/content/perks";
 import { POWER_UP_IDS, POWER_UPS } from "../../src/content/power-ups";
-import { ALONG_WINDOW_LENGTHS, MAX_BOARDS } from "../../src/core/level";
+import { MAX_BOARDS, WINDOW_TILES } from "../../src/core/level";
 
 import { WEAPON_ART } from "./jobs";
 import { MADE } from "./kit";
 
-import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, fountainPiece, hedgePiece, lowWallPiece, medkitPiece, parkBenchPiece, perkPiece, rackPiece, supplyPiece, syringePiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
+import { alongWindowPiece, ammoPiece, bayLinePiece, benchPiece, bollardPiece, buoyPiece, clippedHedgePiece, coinPiece, cranePiece, fountainPiece, hedgePiece, jettyPiece, lowWallPiece, medkitPiece, parkBenchPiece, perkPiece, rackPiece, rowboatPiece, sinkingPiece, supplyPiece, syringePiece, terminalPiece, tokenPiece, trawlerPiece, turnedPiece, windowPiece } from "./set-pieces";
 
 
 
@@ -33,6 +33,11 @@ const BARREL_LOOKS = {
   fuel: "grayscale(1) sepia(1) hue-rotate(-14deg) saturate(560%) brightness(140%)",
   frost: "grayscale(1) sepia(0.35) hue-rotate(160deg) saturate(70%) brightness(290%) contrast(88%)",
 } as const;
+
+/**
+ * How a thing that burned out looks: charred, with a little of its color left.
+ */
+const BURNT = "grayscale(75%) sepia(35%) brightness(42%) contrast(115%)";
 
 /**
  * Where the building, tree and park packs' models are served from in development.
@@ -59,6 +64,11 @@ const MUTED = "saturate(55%) brightness(85%)";
  * How high up a tree's base is taken from, in model units: its trunk, under the canopy.
  */
 const TRUNK_FOOT = 0.6;
+
+/**
+ * How high up the crane's base is taken from, in model units: the feet of its legs.
+ */
+const CRANE_FOOT = 0.35;
 
 /**
  * How high up a post's base is taken from, in model units: its foot, below any arm or sign.
@@ -127,6 +137,8 @@ export const GROUND_PIECES: readonly TGroundPiece[] = [
   { name: "asphalt", turns: 0, fill: "#413f3f" },
   // A lawn, for parks and houses, gone dry and patchy.
   { name: "grass", turns: 0, fill: "#5a6340" },
+  { name: "dirt", turns: 0, fill: "#7d6c54" },
+  { name: "sea", turns: 0, fill: "#34505a" },
 ];
 
 /**
@@ -397,8 +409,8 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...prop("chest-special", `${ENVIRONMENT}/Chest_Special.gltf`, "solid"),
   // Set pieces the game places itself: windows with every count of boards, both ways, weapon
   // stands for each station, and the upgrade bench.
-  ...BOARD_COUNTS.map(boards => setPiece(`window-across-${boards}`, windowPiece(2, 1, boards))),
-  ...Object.entries(ALONG_WINDOW_LENGTHS).flatMap(([size, length]) => BOARD_COUNTS.map(boards => setPiece(`window-along-${size}-${boards}`, alongWindowPiece(length, 2, boards)))),
+  ...BOARD_COUNTS.map(boards => setPiece(`window-across-${boards}`, windowPiece(WINDOW_TILES, 1, boards))),
+  ...BOARD_COUNTS.map(boards => setPiece(`window-along-${boards}`, alongWindowPiece(WINDOW_TILES, 1.2, boards))),
   // A stand for every weapon sold, so a map can put a station for any of them.
   ...racks(id => !LATER_RACKS.has(id) && !LAST_RACKS.has(id) && !UNSOLD.has(id)),
   setPiece("bench", benchPiece()),
@@ -479,10 +491,31 @@ export const PROP_JOBS: readonly TPropJob[] = [
     ...prop("chest", `${ENVIRONMENT}/Chest.gltf`, "loose"),
     ...prop("chest-open", `${MADE}/chestOpen.glb`, "loose", [0], CHEST_FOOT),
   ]),
+  // The kit's containers in other colors, for the docks and the works.
+  ...prop("container-blue", `${ENVIRONMENT}/Container_Green.gltf`, "solid", [0, 1]).map(job => ({ ...job, look: "hue-rotate(118deg) saturate(72%) brightness(105%)" })),
+  ...prop("container-ochre", `${ENVIRONMENT}/Container_Green.gltf`, "solid", [0, 1]).map(job => ({ ...job, look: "hue-rotate(-46deg) saturate(92%) brightness(128%)" })),
   // The kit's barrel in red: the ones that explode.
   ...prop("barrel-explosive", `${ENVIRONMENT}/Barrel.gltf`, "solid").map(job => ({ ...job, look: "grayscale(1) sepia(1) hue-rotate(-50deg) saturate(480%) brightness(105%)" })),
+  // Clipped hedges round gardens: a tile's length, and a thick one for a lot's sides, as big as an
+  // upright container.
+  built("hedge-0", clippedHedgePiece(1.04, 1.5, 0.95), "low"),
+  built("hedge-1", clippedHedgePiece(2, 4.75, 0.98), "low"),
+  // What lies at the docks and off them.
+  built("rowboat", rowboatPiece(), "low"),
+  built("trawler", trawlerPiece(), "low"),
+  built("rowboat-sunk", sinkingPiece(rowboatPiece(), 0.22, 0.2, 0.25), "low"),
+  built("trawler-sunk", sinkingPiece(trawlerPiece(), 0.3, 0.24, 0.75), "low"),
+  setPiece("jetty", jettyPiece(4), true),
+  // Only its legs block: its boom reaches out over open ground.
+  { ...built("crane", cranePiece(), "low"), foot: CRANE_FOOT },
+  built("buoy", buoyPiece(), "low"),
+  built("bollard", bollardPiece(), "low"),
+  setPiece("bay-line", bayLinePiece(), true),
   // The kit's barrel in a color for whatever else is in one: nothing, acid, fuel and coolant.
   ...Object.entries(BARREL_LOOKS).flatMap(([name, look]) => prop(`barrel-${name}`, `${ENVIRONMENT}/Barrel.gltf`, "solid").map(job => ({ ...job, look }))),
+  // What burns around town: the kit's cars and a heap of pallets, burned black.
+  ...["pickup", "sports", "truck"].flatMap(car => prop(`car-${car}-burnt`, `${VEHICLES}/Vehicle_${car.charAt(0).toUpperCase()}${car.slice(1)}.gltf`, "solid", [0, 1]).map(job => ({ ...job, look: BURNT }))),
+  ...prop("pallet-burnt", `${ENVIRONMENT}/Pallet_Broken.gltf`, "flat").map(job => ({ ...job, look: BURNT })),
   // The heaviest guns' stands.
   ...racks(id => LAST_RACKS.has(id)),
 ];

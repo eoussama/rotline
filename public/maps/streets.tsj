@@ -193,6 +193,26 @@
           "value": "grass"
         }
       ]
+    },
+    {
+      "id": 558,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "dirt"
+        }
+      ]
+    },
+    {
+      "id": 564,
+      "properties": [
+        {
+          "name": "piece",
+          "type": "string",
+          "value": "sea"
+        }
+      ]
     }
   ]
 }

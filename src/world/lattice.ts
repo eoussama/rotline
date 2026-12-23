@@ -225,9 +225,20 @@ export function holdsBarricade(node: TNode, way: TWay): boolean {
 
 /**
  * How a street between two neighboring crossings runs: free, with no barricade, so both crossings
- * are one area; gated by a barricade bought to cross it; or closed, taken into the lot beside it.
+ * are one area; gated by a barricade bought to cross it; closed, taken into the lot beside it; or
+ * missing, where one of the crossings is out at sea.
  */
-export type TStreet = "free" | "gated" | "closed";
+export type TStreet = "free" | "gated" | "closed" | "sea";
+
+/**
+ * Checks whether a street is there to walk down, with a barricade across it or not.
+ *
+ * @param street How it runs
+ * @returns Whether it is
+ */
+export function isLaid(street: TStreet): boolean {
+  return street === "free" || street === "gated";
+}
 
 /**
  * Says how the street from a crossing runs one way, for every way.
@@ -244,7 +255,7 @@ export const ALL_GATED: TStreets = () => "gated";
 /**
  * Lists the road cells a crossing's area takes: the crossing, the street cells beside it across,
  * and the street cell above or below wherever it's the nearer of the street's ends to the start,
- * each only where its street isn't closed.
+ * each only where its street is there.
  *
  * @param node The crossing
  * @param streets How its streets run
@@ -253,7 +264,7 @@ export const ALL_GATED: TStreets = () => "gated";
 export function areaCells(node: TNode, streets: TStreets = ALL_GATED): TRoadCell[] {
   const cell = nodeCell(node);
   const cells: TRoadCell[] = [{ cell, kind: "crossing", way: null }];
-  const runs = (way: TWay): boolean => streets(way) !== "closed";
+  const runs = (way: TWay): boolean => isLaid(streets(way));
 
   for (const way of (["west", "east"] as const).filter(runs)) {
     cells.push({ cell: { x: cell.x + WAYS[way].x, y: cell.y }, kind: "across", way });

@@ -16,7 +16,7 @@ import { startFragment } from "../src/world/start";
 
 const catalog = propCatalog((JSON.parse(readFileSync("public/maps/props.tsj", "utf8")) as { tiles: TTilesetTile[] }).tiles);
 const size = WORLD_CELLS * CELL_TILES;
-const start = startFragment(catalog);
+const start = startFragment(1, catalog);
 // Everything the start's first step grows, as one piece.
 const grown = new TownPlan(7, catalog).start().slice(1);
 const outer: TFragment = {

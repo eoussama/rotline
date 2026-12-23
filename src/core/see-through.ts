@@ -49,16 +49,3 @@ export function hides(front: TDrawn, behind: TDrawn, least: number): boolean {
 export function fadeToward(current: number, target: number, step: number): number {
   return current < target ? Math.min(target, current + step) : Math.max(target, current - step);
 }
-
-/**
- * Finds how far down a box can be seen before something drawn in front starts hiding it, such as
- * a container's roof over the far end of a gap: the highest top of the covers across it below
- * its own top, or its own bottom with none.
- *
- * @param covers What tall props hide behind them
- * @param box The box
- * @returns How far down it shows
- */
-export function shownDownTo(covers: readonly TBox[], box: TBox): number {
-  return covers.reduce((lowest, cover) => (cover.left < box.right && box.left < cover.right && cover.top > box.top && cover.top < lowest ? cover.top : lowest), box.bottom);
-}

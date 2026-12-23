@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { coverage, fadeToward, hides, shownDownTo } from "../src/core/see-through";
+import { coverage, fadeToward, hides } from "../src/core/see-through";
 
 
 
@@ -26,18 +26,5 @@ describe("seeing through props", () => {
     expect(fadeToward(1, 0.4, 0.25)).toBe(0.75);
     expect(fadeToward(0.5, 0.4, 0.25)).toBe(0.4);
     expect(fadeToward(0.4, 1, 0.25)).toBe(0.65);
-  });
-});
-
-describe("what shows of a gap", () => {
-  const gap = { left: 0, top: 0, right: 64, bottom: 96 };
-
-  it("shows down to the roof of whatever stands in front of it", () => {
-    expect(shownDownTo([{ left: 0, top: 45, right: 64, bottom: 90 }], gap)).toBe(45);
-  });
-
-  it("shows whole with nothing in front, or only covers off to the side or above", () => {
-    expect(shownDownTo([], gap)).toBe(96);
-    expect(shownDownTo([{ left: 70, top: 45, right: 90, bottom: 90 }, { left: 0, top: -40, right: 64, bottom: 0 }], gap)).toBe(96);
   });
 });

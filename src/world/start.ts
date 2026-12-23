@@ -4,14 +4,15 @@ import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
-import type { TWallColor } from "./builder";
+import type { TWall } from "./builder";
 import type { TBlock } from "./lattice";
 import type { TLotLayout, TOpening } from "./lots";
 
 import { fillIn, FULL_STOCK, inStock } from "../core/armory";
 import { CELL_TILES } from "../core/grid";
 import { FragmentBuilder } from "./builder";
-import { barricadesOf, blockCells, nodeCell } from "./lattice";
+import { approachesTo, windowsIn } from "./gates";
+import { barricadesOf, blockCells, keyOf, nodeCell } from "./lattice";
 import { buildLot, openLot, wallsOf } from "./lots";
 import { PIECES } from "./pieces";
 import { STAND_BLADES, standGuns } from "./stands";
@@ -57,17 +58,17 @@ function opening(row: number, from: number, to: number): TOpening {
  *
  * @param block The block
  * @param name What its door's prompt calls it
- * @param color Its containers' color
+ * @param wall Its containers, by their color
  * @param door Its door
  * @param windows Its windows
  * @param spawn Its spawn, in the start's own tiles
  * @param taken Columns of its bottom wall stands hang on, in the start's own tiles
  * @returns The lot
  */
-function handLaid(block: TBlock, name: string, color: TWallColor, door: TOpening, windows: readonly TOpening[], spawn: TTile, taken: readonly number[]): TLotLayout {
+function handLaid(block: TBlock, name: string, wall: TWall, door: TOpening, windows: readonly TOpening[], spawn: TTile, taken: readonly number[]): TLotLayout {
   const cells = blockCells(block);
 
-  return { kind: "lot", block, district: "downtown", name, cost: 750, cells, walls: wallsOf(cells), color, fenced: false, doors: [door], gaps: [], windows, spawns: [at(spawn.x, spawn.y)], taken: taken.map(x => ORIGIN.x + x) };
+  return { kind: "lot", block, district: "downtown", name, cost: 750, cells, walls: wallsOf(cells), wall, fenced: false, doors: [door], gaps: [], windows, spawns: [at(spawn.x, spawn.y)], taken: taken.map(x => ORIGIN.x + x) };
 }
 
 /**
@@ -111,15 +112,19 @@ const START_BLADES: readonly (TTile & { readonly blade: TMeleeId })[] = [{ blade
  * Builds the start: the crossing where the player begins, its four arms up to their barricades,
  * and the four lots around them with their windows, doors, spawns and stands. Stands on the lots'
  * outer walls wait for the roads in front of them. A stand whose weapon is still locked shows
- * another the player unlocked, or isn't there.
+ * another the player unlocked, or isn't there. The seed gives some of its barricades boarded windows.
  *
+ * @param seed The run's seed
  * @param catalog Every baked prop, by name
  * @param stock What the player's runs can bring, everything when left out
  * @returns The fragment
  */
-export function startFragment(catalog: TPropCatalog, stock: TStock = FULL_STOCK): TFragment {
+export function startFragment(seed: number, catalog: TPropCatalog, stock: TStock = FULL_STOCK): TFragment {
   const builder = new FragmentBuilder(catalog);
   const crossing = nodeCell({ x: 0, y: 0 });
+  const barricades = barricadesOf(START_NODE).map(barricade => ({ ...barricade, windows: windowsIn(seed, START_NODE, barricade) }));
+  // Where zombies come through a barricade's window, nothing stands in their way.
+  const kept = new Set(approachesTo(barricades.flatMap(({ windows }) => windows)).map(keyOf));
 
   builder
     .ground(crossing, PIECES.crossing)
@@ -137,7 +142,9 @@ export function startFragment(catalog: TPropCatalog, stock: TStock = FULL_STOCK)
   }
 
   for (const [name, x, y] of [["cone", 13, 13], ["cone", 13, 16], ["cone", 28, 13], ["cone", 28, 16], ["wheels", 10, 9], ["barrel-plain", 28, 9], ["hydrant", 23, 22]] as const) {
-    builder.placeOn(name, at(x, y));
+    if (!kept.has(keyOf(at(x, y)))) {
+      builder.placeOn(name, at(x, y));
+    }
   }
 
   for (const [name, x, y] of [["trash-bags", 22, 9], ["trash-bag", 15, 14], ["blood-1", 20, 14]] as const) {
@@ -151,8 +158,8 @@ export function startFragment(catalog: TPropCatalog, stock: TStock = FULL_STOCK)
   }
 
   // Barricades across its four roads, where the lattice puts every crossing's.
-  for (const barricade of barricadesOf(START_NODE)) {
-    builder.door(`the ${barricade.way} road`, 500, barricade.span, [START_NODE, barricade.leadsTo]);
+  for (const { way, span, leadsTo, windows } of barricades) {
+    builder.door(`the ${way} road`, 500, span, [START_NODE, leadsTo], windows);
   }
 
   if (inStock(stock, "perk", START_PERK)) {

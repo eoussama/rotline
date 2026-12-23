@@ -21,6 +21,16 @@ export interface TTileRect {
 }
 
 /**
+ * A part of a building's front that stands back from the rest: from where to where along it, in
+ * shares of its base's width, and how far back, in shares of its depth.
+ */
+export interface TFrontStep {
+  readonly from: number;
+  readonly to: number;
+  readonly back: number;
+}
+
+/**
  * A baked prop: its image, and what the game needs to stand it on the ground.
  */
 export interface TPropSpec {
@@ -38,6 +48,8 @@ export interface TPropSpec {
   readonly flat: boolean;
   /** Its base, as fractions of its image: where it meets the ground */
   readonly foot: TNullable<{ readonly x: number; readonly y: number; readonly w: number; readonly h: number }>;
+  /** Where its front stands back from its base's front edge, left to right, for a building with a stepped one */
+  readonly steps: readonly TFrontStep[];
   /** Where its baked shadow's top-left sits from its image's, in the image's pixels */
   readonly shadowOffset: TNullable<{ readonly x: number; readonly y: number }>;
   /** Its baked shadow's image, relative to the props tileset */
@@ -59,6 +71,32 @@ export interface TTilesetTile {
  * Every baked prop, by name.
  */
 export type TPropCatalog = ReadonlyMap<string, TPropSpec>;
+
+/**
+ * Writes a front's steps down as one property of a tileset's tile.
+ *
+ * @param steps The steps
+ * @returns The property's value, such as `0.5 0.98 0.32, 0.98 1 0.1`
+ */
+export function writeSteps(steps: readonly TFrontStep[]): string {
+  return steps.map(({ from, to, back }) => `${from} ${to} ${back}`).join(", ");
+}
+
+/**
+ * Reads a front's steps back.
+ *
+ * @param value The property's value
+ * @returns The steps, none for a prop without the property
+ */
+function readSteps(value: unknown): TFrontStep[] {
+  return typeof value === "string" && value !== ""
+    ? value.split(", ").map((step) => {
+        const [from = 0, to = 0, back = 0] = step.split(" ").map(Number);
+
+        return { from, to, back };
+      })
+    : [];
+}
 
 /**
  * Reads the props tileset into a catalog of props by name, each with its shadow.
@@ -92,6 +130,7 @@ export function propCatalog(tiles: readonly TTilesetTile[]): TPropCatalog {
       low: property(tile, "low") === true,
       flat: property(tile, "flat") === true,
       foot: [x, y, w, h].every(value => typeof value === "number") ? { x: x as number, y: y as number, w: w as number, h: h as number } : null,
+      steps: readSteps(property(tile, "steps")),
       shadowOffset: typeof shadowX === "number" && typeof shadowY === "number" ? { x: shadowX, y: shadowY } : null,
       shadow: shadows.get(name) ?? null,
     };
@@ -113,7 +152,7 @@ export function baseSize(spec: TPropSpec): { readonly width: number; readonly de
 /**
  * How much of a tile, across and down, a prop's base must cover to make the tile solid.
  */
-const SOLID_COVER = 0.3;
+export const SOLID_COVER = 0.3;
 
 /**
  * Checks whether a prop's base is smaller than a tile both ways, such as a traffic cone's, so it
@@ -169,6 +208,61 @@ export function propBase(spec: Pick<TPropSpec, "foot">, image: TTileRect): TNull
   const top = image.top + spec.foot.y * height;
 
   return { left, top, right: left + spec.foot.w * width, bottom: top + spec.foot.h * height };
+}
+
+/**
+ * Splits a prop's base along its front: a building with a stepped front stands on several boxes side
+ * by side, each as deep as its part of the building, so the ground before a part standing back is
+ * open. Any other prop stands on its base as it is.
+ *
+ * @param spec The prop
+ * @param spec.steps How far back each part of its front stands, if it is stepped
+ * @param base Its base, in tiles
+ * @returns The boxes it stands on, left to right
+ */
+export function baseParts({ steps }: Pick<TPropSpec, "steps">, base: TTileRect): TTileRect[] {
+  const width = base.right - base.left;
+  const depth = base.bottom - base.top;
+  const parts: TTileRect[] = [];
+  let from = 0;
+
+  for (const step of [...steps, { from: 1, to: 1, back: 0 }]) {
+    if (step.from > from) {
+      parts.push({ ...base, left: base.left + from * width, right: base.left + step.from * width });
+    }
+
+    if (step.to > step.from) {
+      parts.push({ ...base, left: base.left + step.from * width, right: base.left + step.to * width, bottom: base.bottom - step.back * depth });
+    }
+
+    from = step.to;
+  }
+
+  return parts;
+}
+
+/**
+ * How much of a tile boxes side by side cover: the less of how far across and how far down.
+ *
+ * @param parts The boxes
+ * @param tile The tile
+ * @returns The share covered, from 0 to 1
+ */
+export function tileCover(parts: readonly TTileRect[], tile: TTile): number {
+  let across = 0;
+  let area = 0;
+
+  for (const { left, top, right, bottom } of parts) {
+    const wide = Math.min(right, tile.x + 1) - Math.max(left, tile.x);
+    const deep = Math.min(bottom, tile.y + 1) - Math.max(top, tile.y);
+
+    if (wide > 0 && deep > 0) {
+      across += wide;
+      area += wide * deep;
+    }
+  }
+
+  return across > 0 ? Math.min(across, area / across) : 0;
 }
 
 /**

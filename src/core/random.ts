@@ -105,3 +105,24 @@ export function pickBy<T>(items: readonly T[], weightOf: (item: T) => number, ra
 
   return picked === null ? null : items[picked] ?? null;
 }
+
+/**
+ * Shuffles a list with the given dice.
+ *
+ * @param items The list
+ * @param random The dice
+ * @returns A shuffled copy
+ */
+export function shuffled<T>(items: readonly T[], random: TRandom): T[] {
+  const copy = [...items];
+
+  for (let index = copy.length - 1; index > 0; index--) {
+    const other = Math.floor(random() * (index + 1));
+    const held = copy[index] as T;
+
+    copy[index] = copy[other] as T;
+    copy[other] = held;
+  }
+
+  return copy;
+}

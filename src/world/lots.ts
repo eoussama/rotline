@@ -5,8 +5,8 @@ import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TBox } from "../core/vec";
-import type { TWallColor } from "./builder";
-import type { TDistrict, TDistrictStyle, TInside } from "./districts";
+import type { TWall } from "./builder";
+import type { TDistrict, TDistrictStyle } from "./districts";
 import type { TLandmark } from "./landmarks";
 import type { TBlock } from "./lattice";
 import type { TOpenGround } from "./streets";
@@ -18,10 +18,10 @@ import { CELL_TILES } from "../core/grid";
 import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
 import { FragmentBuilder } from "./builder";
-import { DISTRICTS, wallColor } from "./districts";
+import { byWeight, DISTRICTS } from "./districts";
+import { dressLot, INSIDE_GROUND } from "./insides";
 import { placeLandmark } from "./landmarks";
 import { keyOf, ringOf } from "./lattice";
-import { PIECES } from "./pieces";
 import { hangStand } from "./stands";
 
 
@@ -73,7 +73,8 @@ export interface TLotLayout {
   /** The cells its ground covers: its block's two, and the streets it took */
   readonly cells: readonly TTile[];
   readonly walls: TWalls;
-  readonly color: TWallColor;
+  /** What it's walled with */
+  readonly wall: TWall;
   /** Whether its long walls are fences of low barriers rather than containers */
   readonly fenced: boolean;
   /** Its doors, each opened for its cost */
@@ -109,30 +110,24 @@ export interface TBuildingsLayout {
 }
 
 /**
- * What a block holds: a lot, a square, or buildings.
+ * A block left to trees behind a hedge: scenery, which no one walks into.
  */
-export type TBlockLayout = TLotLayout | TPlazaLayout | TBuildingsLayout;
+export interface TWoodLayout {
+  readonly kind: "wood";
+  readonly block: TBlock;
+  readonly district: TDistrict;
+  readonly cells: readonly TTile[];
+}
+
+/**
+ * What a block holds: a lot, a square, buildings, or a wood.
+ */
+export type TBlockLayout = TLotLayout | TPlazaLayout | TBuildingsLayout | TWoodLayout;
 
 /**
  * What a lot's door costs, in its first ring and more for each ring beyond, and more for a yard.
  */
 const LOT_COST = { first: 1000, perRing: 250 } as const;
-
-/**
- * What a lot may keep inside, beside its zombies, by what it's been used for: only things small
- * enough, or kept to the walls, that its zombies always find a way to the windows.
- */
-const INSIDES: Readonly<Record<TInside, readonly string[]>> = {
-  storage: ["barrel-plain", "barrel-plain", "wheels", "pallet", "pallet-broken", "cinder-block"],
-  camp: ["couch-1", "trash-bags", "trash-bag", "blood-0", "blood-1", "blood-2", "pallet-broken"],
-  junk: ["wheels", "wheel", "cinder-block", "trash-bag", "pipes-0"],
-  bare: [],
-};
-
-/**
- * How many roomy tiles inside a lot each thing left there takes, on average at most.
- */
-const TILES_PER_THING = 8;
 
 /**
  * How likely a lot keeps a weapon stand on the inside of its top wall, and, far enough out, a spot
@@ -429,7 +424,7 @@ export function blockRing(block: TBlock): number {
 }
 
 /**
- * Lays out a lot by the seed: its walls round its cells, its color or fence by its district, its
+ * Lays out a lot by the seed: its walls round its cells, what they're built of by its district, its
  * door and windows where it faces open ground, and its spawns.
  *
  * @param seed The run's seed
@@ -445,6 +440,7 @@ export function generatedLot(seed: number, block: TBlock, cells: readonly TTile[
   const walls = wallsOf(cells);
   const yard = cells.length > 2;
   const { doors, gaps, windows } = openingsOn(facing(cells, walls, groundAt), style.ways, random);
+  const wall = byWeight(style.walls, random());
 
   return {
     kind: "lot",
@@ -454,8 +450,8 @@ export function generatedLot(seed: number, block: TBlock, cells: readonly TTile[
     cost: LOT_COST.first + LOT_COST.perRing * (blockRing(block) - 1 + (yard ? 1 : 0)),
     cells,
     walls,
-    color: wallColor(style, random()),
-    fenced: random() < style.fenced,
+    wall,
+    fenced: random() < style.fenced && wall !== "hedge",
     doors,
     gaps,
     windows,
@@ -473,13 +469,13 @@ export function generatedLot(seed: number, block: TBlock, cells: readonly TTile[
  */
 export function buildLot(builder: FragmentBuilder, lot: TLotLayout): void {
   for (const run of lot.walls.down) {
-    builder.verticalWall(run.line, run.from, run.to, lot.color);
+    builder.verticalWall(run.line, run.from, run.to, lot.wall);
   }
 
   for (const run of lot.walls.along) {
     const gaps = new Set(openingsOf(lot).filter(opening => opening.row === run.line).flatMap(opening => columnsOf(opening)));
 
-    builder.horizontalWall(run.line, run.from, run.to, gaps, lot.color, lot.fenced);
+    builder.horizontalWall(run.line, run.from, run.to, gaps, lot.wall, lot.fenced);
   }
 
   for (const spawn of lot.spawns) {
@@ -546,9 +542,9 @@ export function findSpots(lot: TLotLayout): TTile[] {
 }
 
 /**
- * Builds a generated lot: its ground, walls, openings and spawns, against the inside of its top
- * wall the find the seed gave it, or else now and then a weapon stand or a box spot, and what it's
- * been left with inside, kept clear of the spawns, the walls and the ground in front of every
+ * Builds a generated lot: its walls, openings and spawns, against the inside of its top wall the
+ * find the seed gave it, or else now and then a weapon stand or a box spot, and its ground and what
+ * stands on it by what it's used for, kept clear of the spawns and the ground in front of every
  * opening.
  *
  * @param lot The lot
@@ -560,20 +556,19 @@ export function findSpots(lot: TLotLayout): TTile[] {
  */
 export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRandom, find: TNullable<TLandmark>, stock: TStock): TFragment {
   const builder = new FragmentBuilder(catalog);
+  const inside = pickOne(DISTRICTS[lot.district].insides, random) ?? "bare";
 
   for (const cell of lot.cells) {
-    builder.ground(cell, PIECES.lot);
+    builder.ground(cell, INSIDE_GROUND[inside]);
   }
 
   buildLot(builder, lot);
   openLot(builder, lot);
 
-  const covered = coveredBy(lot.cells);
   const walls = wallTiles(lot.walls);
-  const openings = openingsOf(lot);
   const kept = keptInside(lot);
-  const free = (x: number, y: number): boolean => covered(x, y) && !walls.has(keyOf({ x, y })) && !kept.has(keyOf({ x, y }));
-  const keepAround = (spot: TTile): void => [-1, 0, 1].forEach(dx => [0, 1].forEach(dy => kept.add(keyOf({ x: spot.x + dx, y: spot.y + dy }))));
+  // A machine centers on the wall behind it, up to half a tile along.
+  const keepAround = (spot: TTile): void => [-2, -1, 0, 1, 2].forEach(dx => [0, 1].forEach(dy => kept.add(keyOf({ x: spot.x + dx, y: spot.y + dy }))));
   const ring = blockRing(lot.block);
   const spot = pickOne(findSpots(lot), random);
 
@@ -590,22 +585,12 @@ export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRan
     keepAround(spot);
   }
 
-  // Off the walls by a tile, and off the rows right inside them, where zombies come and go.
-  const inside = INSIDES[pickOne(DISTRICTS[lot.district].insides, random) ?? "bare"];
-  const roomy = tilesOf(lot.cells).filter(({ x, y }) => [-1, 0, 1].every(dy => [-1, 0, 1].every(dx => free(x + dx, y + dy)))
-    && !openings.some(opening => opening.from - 1 <= x && x <= opening.to + 1));
-  const columns = new Set<number>();
+  const tiles = tilesOf(lot.cells).filter(tile => !walls.has(keyOf(tile)));
+  const ground = new Set(tiles.map(keyOf));
+  const doorsteps = openingsOf(lot).flatMap(opening => columnsOf(opening).flatMap(x => [-1, 1].map(dy => ({ x, y: opening.row + dy })))).filter(tile => ground.has(keyOf(tile)));
 
-  for (let count = Math.round((roomy.length / TILES_PER_THING) * random()); count > 0 && inside.length > 0; count--) {
-    const tile = pickOne(roomy, random);
-    const name = pickOne(inside, random);
-
-    // One thing to a column, so a way through always stays open.
-    if (tile && name && !columns.has(tile.x)) {
-      builder.placeOn(name, tile);
-      columns.add(tile.x);
-    }
-  }
+  // The openings' own tiles are walls' as far as anything standing inside goes.
+  dressLot(builder, inside, { lot, tiles, kept, ways: [...lot.spawns, ...doorsteps, ...(spot ? [spot] : [])] }, random);
 
   return builder.build();
 }

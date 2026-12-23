@@ -1,14 +1,16 @@
 import type { TFragment } from "../core/fragment";
-import type { TPropCatalog } from "../core/props";
+import type { TTile } from "../core/grid";
+import type { TFrontStep, TPropCatalog, TTileRect } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TBuildingKind } from "./districts";
 import type { TBuildingsLayout } from "./lots";
 
 import { CELL_TILES } from "../core/grid";
-import { ART_TILE_PIXELS, baseSize } from "../core/props";
+import { ART_TILE_PIXELS, baseParts, baseSize, footprintTiles, tileCover } from "../core/props";
 import { pickOne } from "../core/random";
 import { FragmentBuilder } from "./builder";
 import { byWeight, DISTRICTS } from "./districts";
+import { keyOf } from "./lattice";
 import { cellsBox, tilesOf } from "./lots";
 import { PIECES } from "./pieces";
 
@@ -31,6 +33,11 @@ const MOST_OVERHANG = 1.5;
  */
 const MOST_LEFT = 2.5;
 const TRIES = 24;
+
+/**
+ * How little of a tile a building may leave uncovered and still fill it.
+ */
+const SLIVER = 0.05;
 
 /**
  * What's left in the gaps between buildings, by what the buildings are.
@@ -156,8 +163,10 @@ function runsOf(from: number, to: number, passes: (at: number) => boolean): { re
  * @param run.last Its last tile
  * @param line The row along which, or the column down which, it runs
  * @param down Whether it runs down a column rather than along a row
+ * @param far Whether it stands on the far edge of that row or column, its bottom or right one,
+ * rather than its near one
  */
-function fence(builder: FragmentBuilder, name: string, run: { readonly first: number; readonly last: number }, line: number, down: boolean): void {
+function fence(builder: FragmentBuilder, name: string, run: { readonly first: number; readonly last: number }, line: number, down: boolean, far: boolean): void {
   const { width, depth } = builder.baseOf(name);
   const piece = down ? depth : width;
   const length = run.last - run.first + 1;
@@ -168,20 +177,39 @@ function fence(builder: FragmentBuilder, name: string, run: { readonly first: nu
     const at = run.first + index * step + (step - piece) / 2;
 
     if (down) {
-      builder.placeBase(name, line + (1 - width) / 2, at);
+      builder.placeBase(name, line + (far ? 1 - width : 0), at);
     }
     else {
-      builder.placeBase(name, at, line + (1 - depth) / 2);
+      builder.placeBase(name, at, line + (far ? 1 - depth : 0));
     }
   }
 }
 
 /**
+ * Lists the tiles before the parts of a building that stand back from its front, all or some of each
+ * open: its base blocks what it covers of them. A tile it only starts or ends on is left out, so no
+ * one gets in beside it.
+ *
+ * @param steps Where its front stands back
+ * @param base Its base, in tiles
+ * @returns The tiles
+ */
+export function groundBefore(steps: readonly TFrontStep[], base: TTileRect): TTile[] {
+  if (steps.length === 0) {
+    return [];
+  }
+
+  const parts = baseParts({ steps }, base);
+
+  return footprintTiles(base).filter(({ x, y }) => x >= base.left && x + 1 <= base.right && y >= base.top && tileCover(parts, { x, y }) < 1 - SLIVER);
+}
+
+/**
  * Builds a block of buildings standing side by side, fronting the street below: flush with the
  * block's ends, the ground left over spread between them as alleys. All along the block's edges
- * where no building stands, a fence closes it off, so wherever its ground shows, in an alley, past
- * a low roof or behind a building, nothing looks walkable that isn't: wooden round houses' yards,
- * a low concrete wall elsewhere. The whole block is walled off, since no one walks among them.
+ * where no building stands, a fence on the very edge closes it off, so wherever its ground shows, in
+ * an alley, past a low roof or behind a building, nothing looks walkable that isn't: wooden round
+ * houses' yards, a low concrete wall elsewhere. The whole block is walled off, since no one walks among them.
  *
  * @param layout The block
  * @param catalog Every baked prop, by name
@@ -203,13 +231,17 @@ export function buildingsFragment(layout: TBuildingsLayout, catalog: TPropCatalo
     builder.ground(cell, kind === "houses" ? PIECES.grass : PIECES.lot);
   }
 
-  builder.wall(tilesOf(layout.cells));
-
   let x = row.length > 1 ? left : left + (width - total) / 2;
+  // The ground before the parts of a building that stand back from its front, which is open.
+  const before = new Set<string>();
 
   for (const [index, building] of row.entries()) {
     builder.placeBase(building.name, x, bottom - building.depth);
     bases.push({ left: x, right: x + building.width, top: bottom - building.depth });
+
+    for (const tile of groundBefore(catalog.get(building.name)?.steps ?? [], { left: x, top: bottom - building.depth, right: x + building.width, bottom })) {
+      before.add(keyOf(tile));
+    }
 
     // Something left in the alley beside it, behind the fences.
     if (index < row.length - 1 && gap >= 1) {
@@ -219,6 +251,9 @@ export function buildingsFragment(layout: TBuildingsLayout, catalog: TPropCatalo
     x += building.width + gap;
   }
 
+  // Everyone's kept off the whole block, behind its buildings and fences.
+  builder.wall(tilesOf(layout.cells).filter(tile => !before.has(keyOf(tile))));
+
   // Ground a building stands on. Everywhere else along the edges is fenced, even behind a roof:
   // the fence sorts behind the building, hidden where the roof stands and closing the ground off
   // where its outline dips.
@@ -227,13 +262,13 @@ export function buildingsFragment(layout: TBuildingsLayout, catalog: TPropCatalo
 
   for (const line of [bottom - 1, top]) {
     for (const run of runsOf(left, right - 1, column => !hidden(column, line))) {
-      fence(builder, along, run, line, false);
+      fence(builder, along, run, line, false, line !== top);
     }
   }
 
   for (const column of [left, right - 1]) {
     for (const run of runsOf(top + 1, bottom - 2, line => !hidden(column, line))) {
-      fence(builder, down, run, column, true);
+      fence(builder, down, run, column, true, column !== left);
     }
   }
 

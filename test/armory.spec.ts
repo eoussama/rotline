@@ -230,7 +230,7 @@ describe("the armory", () => {
   });
 
   it("hangs a weapon just unlocked by the start, in the place of a locked one", () => {
-    const stations = startFragment(catalog, stockOf(having("gun:machineGun", "melee:sledge"))).stations.map(({ station }) => station);
+    const stations = startFragment(1, catalog, stockOf(having("gun:machineGun", "melee:sledge"))).stations.map(({ station }) => station);
 
     expect(stations).toContainEqual({ kind: "gun", gun: "machineGun" });
     expect(stations).toContainEqual({ kind: "melee", melee: "sledge" });

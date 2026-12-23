@@ -1,6 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { Sprite, Vector } from "excalibur";
-import type { TAdded, TAddedProp } from "../core/fragment";
+import type { TAdded, TAddedProp, TGround } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TLevel } from "../core/level";
 import type { TPropSpec } from "../core/props";
@@ -13,12 +13,15 @@ import { CELL_TILES } from "../core/grid";
 
 
 import { standMiddle } from "../core/level";
-import { ART_TILE_PIXELS } from "../core/props";
+import { ART_TILE_PIXELS, baseParts } from "../core/props";
 import { Art } from "../resources";
-import { SOFT_PIECES } from "../world/pieces";
+import { PIECES, SOFT_PIECES } from "../world/pieces";
 import { depthAt } from "./depth";
 import { paintGrit } from "./grit";
+import { growGrass } from "./overgrowth";
+import { paintSea } from "./sea";
 import { SPIN_FRAMES } from "./spin";
+import { Afloat, SeaSurface } from "./water";
 
 
 
@@ -41,6 +44,13 @@ const GRIT_SEED = 0x6F7A;
  * so the camera's fractional zoom never opens a hairline seam between cells.
  */
 const SKIRT = 1;
+
+/**
+ * What floats on the sea, and how far apart two of them are when they rise and fall in step again, in
+ * world units.
+ */
+const FLOATING: ReadonlySet<string> = new Set(["buoy", "rowboat", "rowboat-sunk", "trawler", "trawler-sunk"]);
+const BOAT_PHASE = 190;
 
 /**
  * How many cells' painted ground is kept for later towns: enough for a town of a good size.
@@ -312,7 +322,7 @@ export interface TShownFragment {
  * @returns What was drawn
  */
 export function showFragment(stage: Stage, added: TAdded, tileSize: number): TShownFragment {
-  const actors: Actor[] = added.ground.map(({ cell, piece }) => groundCell(cell, piece, tileSize));
+  const actors: Actor[] = added.ground.map(ground => groundCell(ground, tileSize));
   const standing: Actor[] = [];
   const props = new Map<number, TShownProp>();
 
@@ -335,34 +345,40 @@ export function showFragment(stage: Stage, added: TAdded, tileSize: number): TSh
 }
 
 /**
- * Paints one cell's ground: its street piece, worn with grit seeded by the cell.
+ * Paints one cell's ground: its street piece, worn with grit seeded by the cell and overgrown as far
+ * as the town has it, or the sea.
  *
- * @param cell The cell
- * @param piece The street piece, by its index in the streets tileset
+ * @param ground The cell's ground
  * @param tileSize The game's tile size, in world units
  * @returns Its actor
  */
-function groundCell(cell: TTile, piece: number, tileSize: number): Actor {
+function groundCell(ground: TGround, tileSize: number): Actor {
+  const { cell } = ground;
   const { tile } = Art.streets;
   const scale = tileSize / tile;
   const corner = vec(cell.x * CELL_TILES * tileSize - SKIRT * scale, cell.y * CELL_TILES * tileSize - SKIRT * scale);
   const actor = new Actor({ pos: corner, anchor: vec(0, 0), z: GROUND_DEPTH, scale: vec(scale, scale) });
 
-  actor.graphics.use(paintedGround(cell, piece));
+  const painted = paintedGround(ground);
+
+  actor.graphics.use(ground.piece === PIECES.sea ? new SeaSurface(painted, { ...cell, size: CELL_TILES * tile, tile }, SKIRT, ground.shores ?? []) : painted);
 
   return actor;
 }
 
 /**
- * Paints a cell's ground, or reuses it from an earlier town: the same cell with the same piece
+ * Paints a cell's ground, or reuses it from an earlier town: the same ground on the same cell
  * always looks the same, so a new run's town repaints only what's new.
  *
- * @param cell The cell
- * @param piece The street piece, by its index in the streets tileset
+ * @param laid The cell's ground
+ * @param laid.cell The cell
+ * @param laid.piece The street piece, by its index in the streets tileset
+ * @param laid.grass How overgrown its pavement is, at each corner
+ * @param laid.shores The sides the sea on it laps against land
  * @returns The painted ground
  */
-function paintedGround(cell: TTile, piece: number): Canvas {
-  const key = `${cell.x},${cell.y},${piece}`;
+function paintedGround({ cell, piece, grass, shores }: TGround): Canvas {
+  const key = `${cell.x},${cell.y},${piece},${grass?.map(level => level.toFixed(2)).join(" ") ?? ""},${shores?.join(" ") ?? ""}`;
   const kept = PAINTED.get(key);
 
   if (kept) {
@@ -389,10 +405,32 @@ function paintedGround(cell: TTile, piece: number): Canvas {
         context.drawImage(image, sourceX, sourceY, size, size, SKIRT + dx * SKIRT, SKIRT + dy * SKIRT, size, size);
       }
 
+      if (grass) {
+        growGrass(context, { x: cell.x, y: cell.y, size, tile, piece, grass }, SKIRT, SKIRT);
+      }
+
       context.save();
       context.translate(SKIRT, SKIRT);
-      paintGrit(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, !SOFT_PIECES.has(piece));
+
+      if (piece === PIECES.sea) {
+        paintSea(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, shores ?? []);
+      }
+      else {
+        paintGrit(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, !SOFT_PIECES.has(piece));
+      }
+
       context.restore();
+
+      // What was painted over the piece repeats out into the skirt too.
+      if (grass || piece === PIECES.sea) {
+        const { canvas } = context;
+        const far = SKIRT + size;
+
+        context.drawImage(canvas, SKIRT, SKIRT, size, 1, SKIRT, 0, size, SKIRT);
+        context.drawImage(canvas, SKIRT, far - 1, size, 1, SKIRT, far, size, SKIRT);
+        context.drawImage(canvas, SKIRT, 0, 1, far + SKIRT, 0, 0, SKIRT, far + SKIRT);
+        context.drawImage(canvas, far - 1, 0, 1, far + SKIRT, far, 0, SKIRT, far + SKIRT);
+      }
     },
   });
 
@@ -426,7 +464,10 @@ function showProp(prop: TAddedProp, tileSize: number): TShownProp {
   const scale = artScale(tileSize) * stretch;
   const body = new Actor({ pos: vec(image.left * tileSize, image.bottom * tileSize), anchor: vec(0, 1), scale: vec(scale, scale) });
 
-  body.graphics.use(Art.sprite(spec.name));
+  const sprite = Art.sprite(spec.name);
+
+  // Whatever floats rides the water, each out of step with the last.
+  body.graphics.use(FLOATING.has(spec.name) ? new Afloat(sprite, (body.pos.x + body.pos.y) / BOAT_PHASE) : sprite);
 
   if (spec.flat) {
     body.z = FLAT_DEPTH;
@@ -434,7 +475,9 @@ function showProp(prop: TAddedProp, tileSize: number): TShownProp {
     return { body, shadow: null };
   }
 
-  body.z = depthAt(base ? base.bottom * tileSize : body.pos.y);
+  // A building with a stepped front is sorted by the part farthest back: whoever stands before any of
+  // it is drawn over it, and no one stands anywhere else between its front and back.
+  body.z = depthAt(base ? Math.min(...baseParts(spec, base).map(part => part.bottom)) * tileSize : body.pos.y);
 
   const shadow = Art.shadow(spec.name);
 

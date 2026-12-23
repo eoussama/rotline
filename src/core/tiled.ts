@@ -209,6 +209,7 @@ function specOf(name: string, properties: ReadonlyMap<string, unknown>, object: 
     low: properties.get("low") === true,
     flat: properties.get("flat") === true,
     foot: [x, y, w, h].every(value => typeof value === "number") ? { x: x as number, y: y as number, w: w as number, h: h as number } : null,
+    steps: [],
     shadowOffset: null,
     shadow: null,
   };

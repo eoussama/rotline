@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { ARMORY } from "../src/content/armory";
 import { EXPLOSIVES } from "../src/content/explosives";
-import { buyItem, stockOf } from "../src/core/armory";
+import { buyItem, FULL_STOCK, stockOf } from "../src/core/armory";
 import { rollSupplies } from "../src/core/chest";
 import { createLoadout } from "../src/core/loadout";
 import { NO_PROGRESS } from "../src/core/progress";
@@ -71,6 +71,13 @@ describe.each(["rot", "K3F9QZ", "12345"])("the supply chests of seed %s", (text)
     expect(rings).toHaveLength(2);
     expect(Math.min(...rings)).toBeGreaterThan(0);
     expect(Math.min(...rings)).toBeLessThanOrEqual(2);
+  });
+
+  it("still have a place with everything else out there too, at a crossing or inside a lot", () => {
+    const plan = new TownPlan(seed, catalog, FULL_STOCK);
+    const lots = Array.from({ length: 64 }, (_, index) => ({ x: (index % 8) - 4, y: Math.floor(index / 8) - 4 })).filter(block => plan.findIn(block)?.kind === "chest");
+
+    expect(chests(plan).length + lots.length).toBeGreaterThan(0);
   });
 
   it("aren't there until they're unlocked", () => {

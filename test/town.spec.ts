@@ -179,7 +179,7 @@ describe.each(SEEDS)("the town grown from seed %s", (text) => {
     expect(level.grid.solid.filter(Boolean).length).toBeGreaterThan(500);
     expect(isSolid(level.grid, level.playerSpawn.x, level.playerSpawn.y)).toBe(false);
 
-    const start = regionOf(moverGrid(level, createLevelState(level), "player"), level.playerSpawn);
+    const start = regionOf(moverGrid(level, createLevelState(level), "zombie"), level.playerSpawn);
 
     // The crossing and its four short roads, a few hundred tiles at most: nothing leaks out.
     expect(start.size).toBeGreaterThan(100);
@@ -276,11 +276,11 @@ describe("growing the town", () => {
 
     add(plan.start());
 
-    let area = regionOf(level.grid("player"), level.data.playerSpawn);
+    let area = regionOf(level.grid("zombie"), level.data.playerSpawn);
 
     // Opens a dozen doors beside the player's ground, one at a time.
     for (let opened = 0; opened < 12; opened++) {
-      const grid = level.grid("player");
+      const grid = level.grid("zombie");
       const door = level.data.doors.find(found => !level.state.open.has(found.id) && found.tiles.some(tile => [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([dx = 0, dy = 0]) => area.has((tile.y + dy) * grid.width + tile.x + dx))));
 
       expect(door).toBeDefined();
@@ -290,7 +290,7 @@ describe("growing the town", () => {
         add(plan.reach(node));
       }
 
-      const grown = regionOf(level.grid("player"), level.data.playerSpawn);
+      const grown = regionOf(level.grid("zombie"), level.data.playerSpawn);
 
       expect(grown.size).toBeGreaterThan(area.size);
       area = grown;
@@ -355,10 +355,10 @@ describe("growing the town", () => {
 
       // Every spot the body reaches lies in the ground the walls' tiles close off, or the edges of
       // props it walks right up to.
-      escaped += tiles.has(tile) || level.margins.has(tile) ? 0 : 1;
+      escaped += tiles.has(tile) || (level.margins.has(tile) || level.edges.has(tile)) ? 0 : 1;
 
       // Up against a prop, such as a parked car, zombies still have ground to come at it from.
-      if (level.margins.has(tile)) {
+      if ((level.margins.has(tile) || level.edges.has(tile))) {
         const ground = tileAt(grid, town.groundNear({ x: column * step + step / 2, y: row * step + step / 2 }));
 
         against += 1;
