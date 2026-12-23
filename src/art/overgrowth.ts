@@ -126,19 +126,20 @@ export interface TPlot extends TGritCell {
  * by cell, and how green it is runs smoothly from corner to corner, so grass carries on from one
  * cell into the next.
  *
- * @param context The canvas context, with the street piece already painted from its origin
+ * @param context The canvas context to paint the overgrown street piece on
  * @param plot The cell
+ * @param pixels The street piece's pixels as they come
  * @param left Where the cell's left edge is on the canvas, in pixels
  * @param top Where its top edge is
  */
-export function growGrass(context: CanvasRenderingContext2D, plot: TPlot, left: number, top: number): void {
+export function growGrass(context: CanvasRenderingContext2D, plot: TPlot, pixels: Uint8ClampedArray, left: number, top: number): void {
   const { x, y, size, tile, piece, grass } = plot;
 
   if (Math.max(...grass) <= 0) {
     return;
   }
 
-  const image = context.getImageData(left, top, size, size);
+  const image = new ImageData(pixels.slice(), size);
   const { data } = image;
   const paved = PAVED.get(piece) ?? pavementOf(data, size);
 

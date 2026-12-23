@@ -139,6 +139,18 @@ export function explosiveSprite(look: TExplosiveLook): Sprite {
 }
 
 /**
+ * Paints every explosive ahead of time: a painted sprite takes a moment to load, so painted only when
+ * first needed, it would hold the game up and show blank for that moment.
+ */
+export function paintExplosives(): void {
+  for (const look of Object.keys(PAINTERS) as TExplosiveLook[]) {
+    explosiveSprite(look);
+  }
+
+  explosiveShadow();
+}
+
+/**
  * How many times sharper an explosive is painted for the HUD than in the world, so its icon stays
  * crisp at a slot's size on any screen.
  */

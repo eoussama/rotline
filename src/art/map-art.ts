@@ -16,6 +16,7 @@ import { standMiddle } from "../core/level";
 import { ART_TILE_PIXELS, baseParts } from "../core/props";
 import { Art } from "../resources";
 import { PIECES, SOFT_PIECES } from "../world/pieces";
+import { paintCanvas } from "./canvas";
 import { depthAt } from "./depth";
 import { paintGrit } from "./grit";
 import { growGrass } from "./overgrowth";
@@ -61,6 +62,16 @@ const PAINTED_KEPT = 96;
  * Cells' painted ground, by cell and piece, least recently used first.
  */
 const PAINTED = new Map<string, Canvas>();
+
+/**
+ * Ground laid but not painted yet, in the order it was laid.
+ */
+const UNPAINTED: Canvas[] = [];
+
+/**
+ * Each street piece's pixels, by its index in the streets tileset, for those grass has grown on.
+ */
+const PIECE_PIXELS = new Map<number, Uint8ClampedArray>();
 
 /**
  * Gets how large map art is drawn at the game's tile size.
@@ -367,6 +378,45 @@ function groundCell(ground: TGround, tileSize: number): Actor {
 }
 
 /**
+ * Paints the ground of one more cell, of those laid but not painted yet. Any still waiting when it comes
+ * into view is painted then.
+ *
+ * @returns Whether there was one to paint
+ */
+export function paintNextGround(): boolean {
+  const ground = UNPAINTED.shift();
+
+  if (ground?.dirty) {
+    ground.rasterize();
+  }
+
+  return isDefined(ground);
+}
+
+/**
+ * Gets a street piece's pixels, read once and kept: reading them back off each cell's canvas would make
+ * the game wait for the graphics card.
+ *
+ * @param piece The street piece, by its index in the streets tileset
+ * @returns Its pixels
+ */
+function piecePixels(piece: number): Uint8ClampedArray {
+  let pixels = PIECE_PIXELS.get(piece);
+
+  if (!pixels) {
+    const { image, tile, columns } = Art.streets;
+    const size = CELL_TILES * tile;
+    const perRow = columns / CELL_TILES;
+    const canvas = paintCanvas(size, size, context => context.drawImage(image, (piece % perRow) * size, Math.floor(piece / perRow) * size, size, size, 0, 0, size, size), true);
+
+    pixels = canvas.getContext("2d")?.getImageData(0, 0, size, size).data ?? new Uint8ClampedArray(size * size * 4);
+    PIECE_PIXELS.set(piece, pixels);
+  }
+
+  return pixels;
+}
+
+/**
  * Paints a cell's ground, or reuses it from an earlier town: the same ground on the same cell
  * always looks the same, so a new run's town repaints only what's new.
  *
@@ -406,7 +456,7 @@ function paintedGround({ cell, piece, grass, shores }: TGround): Canvas {
       }
 
       if (grass) {
-        growGrass(context, { x: cell.x, y: cell.y, size, tile, piece, grass }, SKIRT, SKIRT);
+        growGrass(context, { x: cell.x, y: cell.y, size, tile, piece, grass }, piecePixels(piece), SKIRT, SKIRT);
       }
 
       context.save();
@@ -434,8 +484,7 @@ function paintedGround({ cell, piece, grass, shores }: TGround): Canvas {
     },
   });
 
-  // Painted now, while the town is built, rather than on the first frame it shows.
-  ground.rasterize();
+  UNPAINTED.push(ground);
   PAINTED.set(key, ground);
 
   for (const oldest of PAINTED.keys()) {

@@ -7,7 +7,7 @@ import type { Level } from "./level";
 import { Actor, vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
-import { explosiveShadow, explosiveSprite } from "../art/explosives";
+import { explosiveShadow, explosiveSprite, paintExplosives } from "../art/explosives";
 import { GRENADE_THROW, MINE_SENSOR } from "../content/explosives";
 import { shellHeight, traceShot } from "../core/shot";
 import { distance } from "../core/vec";
@@ -105,6 +105,7 @@ export class Explosives {
     this.#scene = scene;
     this.#level = level;
     this.#on = on;
+    paintExplosives();
   }
 
   /**

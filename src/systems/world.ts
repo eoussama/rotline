@@ -15,7 +15,7 @@ import type { Level } from "./level";
 import type { TBoxListeners } from "./mystery-box";
 import type { TTrapListeners } from "./traps";
 
-import { showFragment } from "../art/map-art";
+import { paintNextGround, showFragment } from "../art/map-art";
 import { Stage } from "../art/stage";
 import { addFragment, createLevel } from "../core/fragment";
 import { CELL_TILES } from "../core/grid";
@@ -74,8 +74,8 @@ const FADE_IN_MS = 600;
 const BUILD_MARGIN = 1;
 
 /**
- * How long the town may spend growing in a frame, in milliseconds: at least one piece, then more
- * while there's time.
+ * How long the town may spend growing in a frame, in milliseconds: at least one piece, or the ground of
+ * one cell, then more while there's time.
  */
 const GROW_BUDGET_MS = 4;
 
@@ -134,6 +134,10 @@ export class World {
     for (const fragment of this.#plan.start()) {
       this.#add(fragment);
     }
+
+    while (paintNextGround()) {
+      // All of it now, before the run starts.
+    }
   }
 
   /**
@@ -168,8 +172,9 @@ export class World {
 
   /**
    * Grows the town out past what the camera shows, a few pieces a frame, fading each in: the
-   * crossings a door opened onto first, then those nearest the camera. Only the stretch of town
-   * near the camera is kept in the scene.
+   * crossings a door opened onto first, then those nearest the camera. A piece's ground is painted cell
+   * by cell before the next piece, since painting it all at once would take a few frames' time. Only
+   * the stretch of town near the camera is kept in the scene.
    *
    * @param view What the camera shows, in world units
    * @returns Whether the town grew this frame
@@ -184,6 +189,10 @@ export class World {
     this.#stage.fadeIn = FADE_IN_MS;
 
     do {
+      if (paintNextGround()) {
+        continue;
+      }
+
       const fragment = this.#queue.shift() ?? this.#next();
 
       if (!fragment) {
