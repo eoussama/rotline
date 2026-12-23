@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { ARMORY } from "../src/content/armory";
 import { BUILD_RULES, WALL_TIERS, WALLS } from "../src/content/building";
-import { armsOf, EDGES, edgesOf, lineTo, mendStep, nextTier, pieceGrounds, pieceHealth, piecePrice, runsAlong, salvageOf, tollOf, upgradePrice } from "../src/core/building";
+import { armsOf, EDGES, edgesOf, lineTo, mendStep, nextTier, pieceGrounds, pieceHealth, piecePrice, rejoined, rowTo, runsAlong, salvageOf, tollOf, upgradePrice } from "../src/core/building";
 
 
 
@@ -143,6 +143,52 @@ describe("how pieces join", () => {
     expect(lineTo(from, { x: 8, y: 6 })).toEqual({ x: 8, y: 5 });
     expect(lineTo(from, { x: 4, y: 9 })).toEqual({ x: 5, y: 9 });
     expect(lineTo(from, { x: 6, y: 6 })).toEqual(from);
+  });
+
+  it("sweeps a row tile by tile, however far the mouse jumps", () => {
+    const from = { x: 5, y: 5 };
+
+    expect(rowTo(from, { x: 9, y: 6 })).toEqual([5, 6, 7, 8, 9].map(x => ({ x, y: 5 })));
+    expect(rowTo(from, { x: 3, y: 5 })).toEqual([5, 4, 3].map(x => ({ x, y: 5 })));
+    expect(rowTo(from, { x: 6, y: 8 })).toEqual([5, 6, 7, 8].map(y => ({ x: 5, y })));
+    expect(rowTo(from, from)).toEqual([from]);
+  });
+});
+
+describe("what's left standing as a piece beside it goes", () => {
+  const { up, right, down, left } = EDGES;
+
+  it("never reaches over ground it didn't take before", () => {
+    for (let before = 0; before < 16; before++) {
+      for (let around = 0; around < 16; around++) {
+        for (const turned of [false, true]) {
+          expect(armsOf(rejoined(before, around, 0, turned), turned) & ~armsOf(before, turned)).toBe(0);
+        }
+      }
+    }
+  });
+
+  it("keeps a corner a corner, and lets the leg of a T go", () => {
+    expect(rejoined(right | down, right, 0, false)).toBe(right | down);
+    expect(rejoined(left | right | down, left | right, 0, false)).toBe(left | right);
+  });
+
+  it("joins what's built beside it", () => {
+    expect(rejoined(0, 0, down, false)).toBe(down);
+    expect(rejoined(left, left, up, false)).toBe(left | up);
+  });
+
+  it("lets go of a side it lost once something is built beside it, on that side or another", () => {
+    const kept = rejoined(right | up, up, 0, false);
+
+    expect(kept).toBe(right | up);
+    expect(rejoined(kept, up, left, false)).toBe(left | up);
+    expect(rejoined(rejoined(kept, 0, 0, false), 0, up, false)).toBe(up);
+  });
+
+  it("joins what it couldn't before only as something is built beside it, never as something goes", () => {
+    expect(rejoined(left, up, 0, false)).toBe(0);
+    expect(rejoined(left, up, right, false)).toBe(up | right);
   });
 });
 

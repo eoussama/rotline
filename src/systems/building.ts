@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { TPieceLook } from "../art/building";
 import type { TWallTier } from "../content/building";
+import type { TPieceKind } from "../core/building";
 import type { TTile } from "../core/grid";
 import type { TOffer } from "../core/stations";
 import type { TBox, TVec } from "../core/vec";
@@ -15,13 +16,14 @@ import { drawPiece } from "../art/building";
 import { depthAt } from "../art/depth";
 import { markerSprite, paintMarkers } from "../art/markers";
 import { WEAR_STAGES } from "../art/wear";
-import { BUILD_RULES, WALLS } from "../content/building";
-import { armsOf, EDGES, edgesOf, lineTo, mendStep, nextTier, pieceGrounds, pieceHealth, piecePrice, runsAlong, salvageOf, tollOf, upgradePrice } from "../core/building";
+import { BUILD_RULES, WALL_TIERS, WALLS } from "../content/building";
+import { armsOf, BESIDE, EDGES, edgesOf, mendStep, nextTier, pieceGrounds, pieceHealth, pieceName, piecePrice, rejoined, rowTo, runsAlong, salvageOf, tollOf, upgradePrice } from "../core/building";
 import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
-import { boxesOverlap, boxMiddle, circleTouchesBox, closestInBox, distance, dot, sub } from "../core/vec";
+import { circleTouchesBox, closest, closestInBox, distance, dot, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
+import { keyOf } from "../world/lattice";
 
 
 
@@ -71,10 +73,15 @@ export interface TPiece {
  * Something the player can do about their base where they are or point.
  */
 type TJob
-  = | { readonly kind: "build"; readonly tile: TTile; readonly turned: boolean }
+  = | { readonly kind: "build"; readonly tile: TTile; readonly turned: boolean; readonly meant: TTile }
     | { readonly kind: "upgrade"; readonly piece: TPiece; readonly tier: TWallTier }
     | { readonly kind: "mend"; readonly piece: TPiece }
     | { readonly kind: "none"; readonly piece: TNullable<TPiece> };
+
+/**
+ * Nothing to do.
+ */
+const IDLE: TJob = { kind: "none", piece: null };
 
 /**
  * What came of a press or a hold: a piece built, made over, mended a step or taken down, what it cost,
@@ -148,14 +155,17 @@ export class Building {
   #active = false;
   /** Whether a gate is up next, rather than a wall */
   #gate = false;
-  #job: TJob = { kind: "none", piece: null };
+  #job: TJob = IDLE;
   #site: TNullable<TBuildSite> = null;
-  /** While use is held, what it goes on doing from piece to piece, the tile it began on, and the last it was done on */
-  #sweep: TNullable<{ readonly kind: TJob["kind"]; readonly from: TNullable<TTile>; last: string }> = null;
+  /**
+   * While use is held, what it goes on doing from piece to piece, the tile it began on, whether the mouse
+   * points the way, and the tiles meant so far, each good for one piece a hold
+   */
+  #sweep: TNullable<{ readonly kind: TJob["kind"]; readonly from: TNullable<TTile>; readonly pointed: boolean; readonly done: Set<string> }> = null;
   /** Seconds spent on the next step of mending */
   #mending = 0;
-  /** The tile built on last, and for how many seconds more a press there does nothing: a double tap never makes a new wall over */
-  readonly #fresh = { key: "", left: 0 };
+  /** The tile built on last and the one meant, and for how many seconds more a press there does nothing: a double tap never makes a new wall over, or builds two */
+  readonly #fresh: { keys: readonly string[]; left: number } = { keys: [], left: 0 };
 
   /**
    * Readies the builder.
@@ -206,12 +216,21 @@ export class Building {
   }
 
   /**
+   * What goes up next: a wall or a gate of the first make.
+   *
+   * @returns The piece
+   */
+  get #next(): TPieceKind {
+    return { gate: this.#gate, tier: WALL_TIERS[0] };
+  }
+
+  /**
    * Whether the player points at a piece of theirs, which can be taken down.
    *
    * @returns Whether they do
    */
   get removable(): boolean {
-    return this.#active && isDefined(this.#pointed);
+    return isDefined(this.#pointed);
   }
 
   /**
@@ -229,7 +248,7 @@ export class Building {
    * @returns Its actor, or `null`
    */
   get view(): TNullable<Actor> {
-    return this.#active ? this.#pointed?.view ?? null : null;
+    return this.#pointed?.view ?? null;
   }
 
   /**
@@ -275,7 +294,7 @@ export class Building {
     this.#active = false;
     this.#sweep = null;
     this.#mending = 0;
-    this.#job = { kind: "none", piece: null };
+    this.#job = IDLE;
     this.#ghost.graphics.isVisible = false;
     this.#mark.graphics.isVisible = false;
   }
@@ -324,11 +343,11 @@ export class Building {
     }
 
     if (job.kind === "build") {
-      const look = this.#lookOf(job.tile, "wood", this.#gate, job.turned);
+      const look = this.#lookOf(job.tile, this.#next, job.turned);
 
       drawPiece(this.#ghost, look);
       this.#ghost.pos = vec(middle.x, middle.y);
-      this.#ghost.z = depthAt(frontOf(pieceGrounds(tilesBox(grid, [tile]), armsFor(look))));
+      this.#ghost.z = depthAt(frontOf(this.#groundsOf(tile, look)));
     }
   }
 
@@ -351,18 +370,18 @@ export class Building {
 
     switch (job.kind) {
       case "build":
-        return priced(WALLS.wood[this.#gate ? "gate" : "wall"], this.#priceOf(site), this.#occupied(job, site) ? { blocked: "occupied" } : {});
+        return priced(pieceName(this.#next), this.#costOf(job, site), this.#occupied(job, site) ? { blocked: "occupied" } : {});
 
       case "upgrade":
-        return priced(`Make it ${job.tier}`, upgradePrice(job.piece, job.tier, this.#pieces.size - 1, site.discount));
+        return priced(`Make it ${job.tier}`, this.#costOf(job, site));
 
       case "mend":
-        return priced(`Repair ${WALLS[job.piece.tier][job.piece.gate ? "gate" : "wall"].toLowerCase()}`, this.#mendPrice(job.piece, site), { hold: true });
+        return priced(repairLabel(job.piece), this.#costOf(job, site), { hold: true });
 
       case "none":
         return piece
-          ? { ...shared, label: WALLS[piece.tier][piece.gate ? "gate" : "wall"], price: 0, blocked: "whole" }
-          : { ...shared, label: WALLS.wood[this.#gate ? "gate" : "wall"], price: this.#priceOf(site), blocked: "noRoom" };
+          ? { ...shared, label: pieceName(piece), price: 0, blocked: "whole" }
+          : { ...shared, label: pieceName(this.#next), price: this.#priceOf(site), blocked: "noRoom" };
     }
   }
 
@@ -380,15 +399,17 @@ export class Building {
     const { offer } = this;
     const tile = job.kind === "build" ? job.tile : job.piece?.tile ?? null;
     const key = tile ? keyOf(tile) : "";
+    // The magnet can put a piece beside the tile meant, which stays open, so it's the one meant that's done.
+    const meant = job.kind === "build" ? keyOf(job.meant) : key;
 
     this.#fresh.left -= seconds;
 
-    if (pressed && this.#fresh.left > 0 && this.#fresh.key === key) {
+    if (pressed && this.#fresh.left > 0 && this.#fresh.keys.includes(meant)) {
       return null;
     }
 
     if (pressed) {
-      this.#sweep = { kind: job.kind, from: tile, last: "" };
+      this.#sweep = { kind: job.kind, from: tile, pointed: isDefined(this.#site && this.#under(this.#site)), done: new Set() };
       this.#mending = 0;
     }
     else if (!held) {
@@ -409,23 +430,23 @@ export class Building {
       return this.mend(job.piece, seconds);
     }
 
-    if (sweep.last === key) {
+    if (sweep.done.has(meant)) {
       return null;
     }
 
-    sweep.last = key;
+    sweep.done.add(meant);
 
     switch (job.kind) {
       case "build":
         this.#raise(job.tile, job.turned, offer.price);
-        Object.assign(this.#fresh, { key, left: BUILD_RULES.fresh });
+        Object.assign(this.#fresh, { keys: [key, meant], left: BUILD_RULES.fresh });
 
-        return { did: "built", price: offer.price, at: this.#middle(job.tile) };
+        return { did: "built", price: offer.price, at: this.#middleOf(job) };
 
       case "upgrade":
         this.#makeOver(job.piece, job.tier, offer.price);
 
-        return { did: "upgraded", price: offer.price, at: this.#middle(job.piece.tile) };
+        return { did: "upgraded", price: offer.price, at: this.#middleOf(job.piece) };
 
       case "none":
         return null;
@@ -454,7 +475,7 @@ export class Building {
     piece.health = step.health;
     this.#age(piece);
 
-    return { did: "mended", price: step.price, at: this.#middle(piece.tile) };
+    return { did: "mended", price: step.price, at: this.#middleOf(piece) };
   }
 
   /**
@@ -479,9 +500,9 @@ export class Building {
     const points = salvageOf(piece.paid, piece.health / this.#most(piece));
 
     this.#clear(piece);
-    this.#job = { kind: "none", piece: null };
+    this.#job = IDLE;
 
-    return { points, at: this.#middle(piece.tile), chips: WALLS[piece.tier].chips };
+    return { points, at: this.#middleOf(piece), chips: WALLS[piece.tier].chips };
   }
 
   /**
@@ -493,24 +514,22 @@ export class Building {
    * @returns It, or `null`
    */
   nearest(feet: TVec, points: number, discount: number): TNullable<TMendInReach> {
-    let best: TNullable<TMendInReach> = null;
+    const battered = this.#around(feet, BUILD_RULES.mendReach).filter(piece => piece.health < this.#most(piece));
+    const found = closest(battered, piece => Math.min(...piece.parts.map(part => distance(feet, closestInBox(feet, part.base)))), BUILD_RULES.mendReach);
 
-    for (const piece of this.#around(feet, BUILD_RULES.mendReach)) {
-      const gap = Math.min(...piece.parts.map(part => distance(feet, closestInBox(feet, part.base))));
-
-      if (gap <= BUILD_RULES.mendReach && piece.health < this.#most(piece) && (!best || gap < best.distance)) {
-        const { price } = mendStep(piece, piece.health, this.#most(piece), discount);
-
-        best = {
-          offer: { action: "mend", label: `Repair ${WALLS[piece.tier][piece.gate ? "gate" : "wall"].toLowerCase()}`, price, scoreGate: 0, blocked: points < price ? "points" : null, hold: true },
-          distance: gap,
-          view: piece.view,
-          piece,
-        };
-      }
+    if (!found) {
+      return null;
     }
 
-    return best;
+    const { item: piece } = found;
+    const price = this.#mendPrice(piece, discount);
+
+    return {
+      offer: { action: "mend", label: repairLabel(piece), price, scoreGate: 0, blocked: points < price ? "points" : null, hold: true },
+      distance: found.distance,
+      view: piece.view,
+      piece,
+    };
   }
 
   /**
@@ -545,7 +564,7 @@ export class Building {
    */
   blast(center: TVec, radius: number, damage: number): void {
     for (const piece of this.#around(center, radius)) {
-      const wear = blastDamage(distance(this.#middle(piece.tile), center), radius, damage) / SETTINGS.zombie.damage;
+      const wear = blastDamage(distance(this.#middleOf(piece), center), radius, damage) / SETTINGS.zombie.damage;
 
       if (wear > 0) {
         this.#strike(piece, wear);
@@ -571,13 +590,13 @@ export class Building {
       }
 
       const way = sub(closestInBox(feet, leaf.base), feet);
-      const pushed = circleTouchesBox(feet, SETTINGS.player.radius + opens, leaf.base) && dot(way, move) >= PUSH * Math.hypot(way.x, way.y) * Math.hypot(move.x, move.y) && (move.x !== 0 || move.y !== 0);
-      const clear = !circleTouchesBox(feet, SETTINGS.player.radius + shuts, leaf.base) && !occupied(leaf.base);
+      const pushed = (): boolean => circleTouchesBox(feet, SETTINGS.player.radius + opens, leaf.base) && dot(way, move) >= PUSH * Math.hypot(way.x, way.y) * Math.hypot(move.x, move.y) && (move.x !== 0 || move.y !== 0);
+      const clear = (): boolean => !circleTouchesBox(feet, SETTINGS.player.radius + shuts, leaf.base) && !occupied(leaf.base);
 
-      if (piece.open ? clear : pushed) {
+      if (piece.open ? clear() : pushed()) {
         piece.open = !piece.open;
         this.#show(piece);
-        this.#on.swung(this.#middle(piece.tile));
+        this.#on.swung(this.#middleOf(piece));
       }
     }
   }
@@ -591,7 +610,7 @@ export class Building {
     for (const piece of this.#pieces.values()) {
       if (piece.shaking > 0) {
         piece.shaking = Math.max(0, piece.shaking - seconds);
-        piece.view.pos.x = this.#middle(piece.tile).x + shakeSway(piece.shaking);
+        piece.view.pos.x = this.#middleOf(piece).x + shakeSway(piece.shaking);
       }
     }
   }
@@ -605,37 +624,109 @@ export class Building {
    */
   #jobAt(site: TBuildSite): TJob {
     const { grid } = this.#level.data;
-    const { feet, facing, pointer } = site;
-    const from = this.#sweep?.from;
-    const under = pointer && distance(pointer, feet) <= BUILD_RULES.reach ? tileAt(grid, pointer) : null;
-    // The view slides as the player aims, so a row swept with the mouse holds its line by itself.
-    const pointed = under && from ? lineTo(from, under) : under;
+    const { feet, facing } = site;
+    const sweep = this.#sweep;
+    const under = this.#under(site);
+
+    // The mouse says exactly where, and a row swept with it holds its line by itself, as the view slides
+    // while the player aims.
+    if (under) {
+      return sweep?.from ? this.#jobInRow(rowTo(sweep.from, under), site) : this.#jobOn(under, site);
+    }
+
+    // Drawn out past their reach, it waits for the mouse to come back.
+    if (sweep?.pointed) {
+      return IDLE;
+    }
+
+    // Otherwise it's the tile ahead, drawn into line with what stands there.
     const spots = setDownSpots(feet, facing, SETTINGS.carry.setDown).map(at => tileAt(grid, at));
-    const meant = pointed ?? spots[0];
+    const [meant] = spots;
     const piece = meant ? this.#at(meant) : null;
 
     if (piece) {
-      const tier = nextTier(piece.tier, this.#open);
-
-      return piece.health < this.#most(piece) ? { kind: "mend", piece } : tier ? { kind: "upgrade", piece, tier } : { kind: "none", piece };
+      return this.#jobFor(piece);
     }
 
     const clear = (tile: TTile): boolean => this.#fits(tile, site);
-
-    // The mouse says exactly where; otherwise it's the tile ahead, drawn into line with what stands there.
-    if (pointed) {
-      return clear(pointed) ? this.#buildAt(pointed, facing) : { kind: "none", piece: null };
-    }
-
     const ahead = spots.find(clear);
 
     if (!ahead) {
-      return { kind: "none", piece: null };
+      return IDLE;
     }
 
     const { tile } = snapTile(ahead, { clear, placed: at => isDefined(this.#at(at)), wall: at => this.#level.solidAt(tileCenter(grid, at)) }, SETTINGS.carry.magnet);
 
-    return this.#buildAt(tile, facing);
+    return this.#buildAt(tile, facing, meant ?? tile);
+  }
+
+  /**
+   * Finds the job on a tile pointed at: about the piece there, or to build one.
+   *
+   * @param tile The tile
+   * @param site Where the player is, and what's around
+   * @returns The job, idle where there's nothing to do or it's past their reach
+   */
+  #jobOn(tile: TTile, site: TBuildSite): TJob {
+    const { feet, facing } = site;
+    const piece = this.#at(tile);
+
+    if (distance(feet, closestInBox(feet, tilesBox(this.#level.data.grid, [tile]))) > BUILD_RULES.reach) {
+      return IDLE;
+    }
+
+    return piece ? this.#jobFor(piece) : this.#fits(tile, site) ? this.#buildAt(tile, facing, tile) : IDLE;
+  }
+
+  /**
+   * Finds the next job in a row being swept: the first tile of it still to do that can be, and paid for, so
+   * none is passed over, however fast it's drawn out, and one a zombie stood on is seen to once it's off it.
+   * Mending takes a while, so that stays on what they point at.
+   *
+   * @param row The row, from where it began to where it's pointed
+   * @param site Where the player is, what's around, and the points to spend
+   * @returns The job, or, with nothing in the row they can do, what's where they point
+   */
+  #jobInRow(row: readonly TTile[], site: TBuildSite): TJob {
+    for (const tile of row.filter(each => !this.#sweep?.done.has(keyOf(each)))) {
+      const job = this.#jobOn(tile, site);
+
+      if (job.kind !== this.#sweep?.kind || this.#costOf(job, site) > site.points) {
+        continue;
+      }
+
+      if (job.kind === "upgrade" || (job.kind === "build" && !this.#occupied(job, site))) {
+        return job;
+      }
+    }
+
+    const end = row.at(-1);
+
+    return end ? this.#jobOn(end, site) : IDLE;
+  }
+
+  /**
+   * Finds what there is to do about a piece: mend it, or, whole, make it over into the next make.
+   *
+   * @param piece The piece
+   * @returns The job
+   */
+  #jobFor(piece: TPiece): TJob {
+    const tier = nextTier(piece.tier, this.#open);
+
+    return piece.health < this.#most(piece) ? { kind: "mend", piece } : tier ? { kind: "upgrade", piece, tier } : { kind: "none", piece };
+  }
+
+  /**
+   * Finds the tile the mouse points at, close enough to build on.
+   *
+   * @param site Where the player stands and what they point at
+   * @param site.feet Where they stand
+   * @param site.pointer Where the mouse points
+   * @returns The tile, or `null` without one in reach
+   */
+  #under({ feet, pointer }: TBuildSite): TNullable<TTile> {
+    return pointer && distance(pointer, feet) <= BUILD_RULES.reach ? tileAt(this.#level.data.grid, pointer) : null;
   }
 
   /**
@@ -643,10 +734,22 @@ export class Building {
    *
    * @param tile The tile
    * @param facing The way the player faces
+   * @param meant The tile they face or point at, which the magnet may have drawn it from
    * @returns The job
    */
-  #buildAt(tile: TTile, facing: TVec): TJob {
-    return { kind: "build", tile, turned: runsAlong(edgesOf(tile, beside => isDefined(this.#at(beside))), facing) };
+  #buildAt(tile: TTile, facing: TVec, meant: TTile): TJob {
+    return { kind: "build", tile, turned: this.#turnedAt(tile, facing), meant };
+  }
+
+  /**
+   * Finds which way a new piece on a tile would run: in line with what's around it.
+   *
+   * @param tile The tile
+   * @param facing The way the player faces
+   * @returns Whether it would run up and down the screen
+   */
+  #turnedAt(tile: TTile, facing: TVec): boolean {
+    return runsAlong(edgesOf(tile, beside => isDefined(this.#at(beside))), facing);
   }
 
   /**
@@ -664,10 +767,9 @@ export class Building {
       return false;
     }
 
-    const turned = runsAlong(edgesOf(tile, beside => isDefined(this.#at(beside))), site.facing);
-    const look = this.#lookOf(tile, "wood", this.#gate, turned);
+    const look = this.#lookOf(tile, this.#next, this.#turnedAt(tile, site.facing));
 
-    return pieceGrounds(tilesBox(grid, [tile]), armsFor(look)).every(ground => this.#level.groundClear(ground, site.others))
+    return this.#groundsOf(tile, look).every(ground => this.#level.groundClear(ground, site.others))
       && !this.#groundsWith(tile, look).some(ground => circleTouchesBox(site.feet, SETTINGS.player.radius, ground));
   }
 
@@ -681,7 +783,7 @@ export class Building {
    * @returns Whether one does
    */
   #occupied({ tile, turned }: { readonly tile: TTile; readonly turned: boolean }, site: TBuildSite): boolean {
-    return this.#groundsWith(tile, this.#lookOf(tile, "wood", this.#gate, turned)).some(ground => site.taken(ground));
+    return this.#groundsWith(tile, this.#lookOf(tile, this.#next, turned)).some(ground => site.taken(ground));
   }
 
   /**
@@ -693,26 +795,37 @@ export class Building {
    * @returns The strips of ground
    */
   #groundsWith(tile: TTile, look: TPieceLook): TBox[] {
-    const { grid } = this.#level.data;
-    const beside = [EDGES.up, EDGES.right, EDGES.down, EDGES.left].flatMap((edge) => {
-      const piece = (look.edges & edge) !== 0 ? this.#at(stepTo(tile, edge)) : null;
+    const beside = BESIDE.flatMap(({ edge, dx, dy }) => {
+      const piece = (look.edges & edge) !== 0 ? this.#at({ x: tile.x + dx, y: tile.y + dy }) : null;
 
-      return piece && !piece.gate ? pieceGrounds(tilesBox(grid, [piece.tile]), armsOf(piece.edges | opposite(edge), piece.turned)) : [];
+      return piece && !piece.gate ? this.#groundsOf(piece.tile, { ...piece, edges: this.#sidesOf(piece, opposite(edge)) }) : [];
     });
 
-    return [...pieceGrounds(tilesBox(grid, [tile]), armsFor(look)), ...beside];
+    return [...this.#groundsOf(tile, look), ...beside];
+  }
+
+  /**
+   * Finds the ground a piece on a tile blocks.
+   *
+   * @param tile The tile
+   * @param look How it stands
+   * @returns The strips of ground
+   */
+  #groundsOf(tile: TTile, look: Pick<TPieceLook, "gate" | "edges" | "turned">): TBox[] {
+    return pieceGrounds(tilesBox(this.#level.data.grid, [tile]), armsFor(look));
   }
 
   /**
    * Finds how a piece on a tile would stand: joined to the pieces around it that carry on its way.
    *
    * @param tile The tile
-   * @param tier What it's made of
-   * @param gate Whether it's a gate
+   * @param kind The piece
+   * @param kind.gate Whether it's a gate
+   * @param kind.tier What it's made of
    * @param turned Whether it runs up and down the screen with nothing to join
    * @returns How it stands
    */
-  #lookOf(tile: TTile, tier: TWallTier, gate: boolean, turned: boolean): TPieceLook {
+  #lookOf(tile: TTile, { gate, tier }: TPieceKind, turned: boolean): TPieceLook {
     const edges = edgesOf(tile, (beside) => {
       const other = this.#at(beside);
 
@@ -732,8 +845,8 @@ export class Building {
    */
   #raise(tile: TTile, turned: boolean, paid: number): void {
     const view = new Actor();
-    const kind = { gate: this.#gate, tier: "wood" } as const;
-    const piece: TPiece = { tile, ...kind, turned, edges: 0, open: false, health: pieceHealth(kind, this.#lasting), paid, view, stage: 0, shaking: 0, parts: [] };
+    const look = this.#lookOf(tile, this.#next, turned);
+    const piece: TPiece = { tile, ...look, health: pieceHealth(look, this.#lasting), paid, view, stage: 0, shaking: 0, parts: [] };
 
     this.#pieces.set(keyOf(tile), piece);
     this.#scene.add(view);
@@ -756,7 +869,7 @@ export class Building {
   }
 
   /**
-   * Takes a piece away, and has those that joined it stand on their own again.
+   * Takes a piece away, and has those that joined it let go of it.
    *
    * @param piece The piece
    */
@@ -768,20 +881,35 @@ export class Building {
   }
 
   /**
-   * Works out how the piece on a tile and those beside it join up again.
+   * Finds the sides a piece carries on from with what stands beside it now. One that would turn over
+   * something else on its tile, such as a barrel or a stand, stays as it is.
+   *
+   * @param piece The piece
+   * @param coming The side something new joins it on, or none
+   * @returns The sides
+   */
+  #sidesOf(piece: TPiece, coming: number): number {
+    const edges = rejoined(piece.edges, this.#lookOf(piece.tile, piece, piece.turned).edges, coming, piece.turned);
+    const clear = this.#groundsOf(piece.tile, { ...piece, edges }).every(ground => this.#level.groundClear(ground, this.#site?.others ?? [], piece.tile));
+
+    return clear ? edges : piece.edges;
+  }
+
+  /**
+   * Works out how the piece just built on a tile, if it wasn't one just gone, and those beside it join up
+   * again.
    *
    * @param tile The tile
    */
   #refresh(tile: TTile): void {
-    for (const at of [tile, ...[EDGES.up, EDGES.right, EDGES.down, EDGES.left].map(edge => stepTo(tile, edge))]) {
-      const piece = this.#at(at);
+    const built = this.#at(tile);
+
+    for (const { edge, dx, dy } of [{ edge: 0, dx: 0, dy: 0 }, ...BESIDE]) {
+      const piece = this.#at({ x: tile.x + dx, y: tile.y + dy });
 
       if (piece) {
-        const { edges } = this.#lookOf(piece.tile, piece.tier, piece.gate, piece.turned);
-        const box = tilesBox(this.#level.data.grid, [piece.tile]);
-
-        piece.edges = edges;
-        piece.parts = pieceGrounds(box, armsFor(piece)).map(ground => ({ base: ground, blocks: ground, placed: true, struck: (amount: number) => this.#strike(piece, amount * this.might) }));
+        piece.edges = this.#sidesOf(piece, built && (built.edges & edge) !== 0 ? opposite(edge) : 0);
+        piece.parts = this.#groundsOf(piece.tile, piece).map(ground => ({ base: ground, blocks: ground, placed: true, struck: (amount: number) => this.#strike(piece, amount * this.might) }));
         this.#show(piece);
       }
     }
@@ -793,7 +921,7 @@ export class Building {
    * @param piece The piece
    */
   #show(piece: TPiece): void {
-    const middle = this.#middle(piece.tile);
+    const middle = this.#middleOf(piece);
     const boxes = piece.parts.map(part => part.blocks);
 
     drawPiece(piece.view, piece, piece.stage);
@@ -829,7 +957,7 @@ export class Building {
     }
 
     const worn = wearOf(piece.health, amount);
-    const at = this.#middle(piece.tile);
+    const at = this.#middleOf(piece);
 
     piece.health = worn.health;
 
@@ -856,24 +984,47 @@ export class Building {
   }
 
   /**
+   * Gets what a job costs: all of it, or the next step of mending.
+   *
+   * @param job The job
+   * @param site What makes it cheaper
+   * @returns The price
+   */
+  #costOf(job: TJob, site: TBuildSite): number {
+    switch (job.kind) {
+      case "build":
+        return this.#priceOf(site);
+
+      case "upgrade":
+        return upgradePrice(job.piece, job.tier, this.#pieces.size - 1, site.discount);
+
+      case "mend":
+        return this.#mendPrice(job.piece, site.discount);
+
+      case "none":
+        return 0;
+    }
+  }
+
+  /**
    * Gets what the next wall or gate costs.
    *
    * @param site What makes it cheaper
    * @returns The price
    */
   #priceOf(site: TBuildSite): number {
-    return piecePrice({ gate: this.#gate, tier: "wood" }, this.#pieces.size, site.discount);
+    return piecePrice(this.#next, this.#pieces.size, site.discount);
   }
 
   /**
    * Gets what the next step of mending a piece costs.
    *
    * @param piece The piece
-   * @param site What makes it cheaper
+   * @param discount Multiplies it
    * @returns The price
    */
-  #mendPrice(piece: TPiece, site: TBuildSite): number {
-    return mendStep(piece, piece.health, this.#most(piece), site.discount).price;
+  #mendPrice(piece: TPiece, discount: number): number {
+    return mendStep(piece, piece.health, this.#most(piece), discount).price;
   }
 
   /**
@@ -895,41 +1046,44 @@ export class Building {
    */
   #around(point: TVec, reach: number): TPiece[] {
     const { grid } = this.#level.data;
-    const area = { left: point.x - reach, top: point.y - reach, right: point.x + reach, bottom: point.y + reach };
+    const first = tileAt(grid, { x: point.x - reach, y: point.y - reach });
+    const last = tileAt(grid, { x: point.x + reach, y: point.y + reach });
+    const found: TPiece[] = [];
 
-    return [...this.#pieces.values()].filter(piece => boxesOverlap(area, tilesBox(grid, [piece.tile])));
+    // Every zombie a wall holds up asks this each frame, so it looks at the tiles in reach, not at every piece.
+    for (let y = first.y; y <= last.y; y++) {
+      for (let x = first.x; x <= last.x; x++) {
+        const piece = this.#at({ x, y });
+
+        if (piece) {
+          found.push(piece);
+        }
+      }
+    }
+
+    return found;
   }
 
   /**
-   * Finds the middle of a tile.
+   * Finds the middle of a piece's tile.
    *
-   * @param tile The tile
-   * @returns Its middle
+   * @param piece The piece
+   * @param piece.tile Its tile
+   * @returns The middle
    */
-  #middle(tile: TTile): TVec {
-    return boxMiddle(tilesBox(this.#level.data.grid, [tile]));
+  #middleOf({ tile }: Pick<TPiece, "tile">): TVec {
+    return tileCenter(this.#level.data.grid, tile);
   }
 }
 
 /**
- * Names a tile.
+ * Gets what the prompts call mending a piece.
  *
- * @param tile The tile
- * @returns Its name
+ * @param piece The piece
+ * @returns The label
  */
-function keyOf(tile: TTile): string {
-  return `${tile.x},${tile.y}`;
-}
-
-/**
- * Finds the tile on one side of another.
- *
- * @param tile The tile
- * @param edge The side, as an edge bit
- * @returns The tile there
- */
-function stepTo(tile: TTile, edge: number): TTile {
-  return { x: tile.x + (edge === EDGES.right ? 1 : 0) - (edge === EDGES.left ? 1 : 0), y: tile.y + (edge === EDGES.down ? 1 : 0) - (edge === EDGES.up ? 1 : 0) };
+function repairLabel(piece: TPieceKind): string {
+  return `Repair ${pieceName(piece).toLowerCase()}`;
 }
 
 /**

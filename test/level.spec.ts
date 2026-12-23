@@ -570,8 +570,10 @@ describe("what the player builds", () => {
 
     level.build({ tile, boxes: [strip], solid: false, toll: 7 });
     expect(level.playerBlockersNear({ x: 80, y: 80 }, 20)).not.toContainEqual(strip);
-    // Even open, nothing else goes up where it stands.
+    // Even open, nothing else goes up where it stands, though it can turn round there itself.
     expect(level.groundClear(strip, [])).toBe(false);
+    expect(level.groundClear(strip, [], tile)).toBe(true);
+    expect(level.groundClear(strip, [strip], tile)).toBe(false);
 
     level.unbuild(tile);
     expect(level.groundClear(strip, [])).toBe(true);

@@ -4,6 +4,7 @@ import type { TTile } from "./grid";
 import type { TBox, TVec } from "./vec";
 
 import { BUILD_RULES, WALL_TIERS, WALLS } from "../content/building";
+import { boxMiddle } from "./vec";
 
 
 
@@ -60,6 +61,16 @@ function rounded(price: number): number {
  */
 function worthOf(kind: TPieceKind): number {
   return WALLS[kind.tier].price * (kind.gate ? BUILD_RULES.gate.price : 1);
+}
+
+/**
+ * Gets what the prompts call a piece.
+ *
+ * @param kind The piece
+ * @returns Its name
+ */
+export function pieceName(kind: TPieceKind): string {
+  return WALLS[kind.tier][kind.gate ? "gate" : "wall"];
 }
 
 /**
@@ -183,6 +194,28 @@ export function armsOf(edges: number, turned: boolean): number {
 }
 
 /**
+ * Works out how a piece joins up once what's beside it changes. It joins what stands around it only as
+ * something is built beside it, and may turn right round to, over ground that has to be looked at first.
+ * With something gone it only lets go, and never takes ground it didn't stand on: a corner that loses a
+ * leg keeps its shape, as straightening out would run it over whatever stands there by now.
+ *
+ * @param before The sides it carried on from, as {@link EDGES} bits
+ * @param around The sides something that joins it stands on now
+ * @param coming The side something new joins it on, or none
+ * @param turned Whether it runs up and down the screen when nothing says otherwise
+ * @returns The sides it carries on from
+ */
+export function rejoined(before: number, around: number, coming: number, turned: boolean): number {
+  if (coming !== 0) {
+    return around | coming;
+  }
+
+  const left = before & around;
+
+  return (armsOf(left, turned) & ~armsOf(before, turned)) === 0 ? left : before;
+}
+
+/**
  * Decides which way something new runs: in line with what it joins on either side, or with nothing to
  * join, across the way the player faces, so a wall goes up in front of them and a gate is walked
  * straight through.
@@ -209,8 +242,7 @@ export function runsAlong(edges: number, facing: TVec): boolean {
  */
 export function pieceGrounds(tile: TBox, arms: number): TBox[] {
   const half = BUILD_RULES.thickness / 2;
-  const x = (tile.left + tile.right) / 2;
-  const y = (tile.top + tile.bottom) / 2;
+  const { x, y } = boxMiddle(tile);
 
   return [
     ...((arms & ACROSS) !== 0 ? [{ left: (arms & EDGES.left) !== 0 ? tile.left : x - half, right: (arms & EDGES.right) !== 0 ? tile.right : x + half, top: y - half, bottom: y + half }] : []),
@@ -231,4 +263,18 @@ export function lineTo(from: TTile, to: TTile): TTile {
   const down = Math.abs(to.y - from.y);
 
   return across > down ? { x: to.x, y: from.y } : down > across ? { x: from.x, y: to.y } : from;
+}
+
+/**
+ * Lists the tiles of a row being swept, from where it began to the tile pointed at, held to its line.
+ *
+ * @param from Where the row began
+ * @param to The tile pointed at
+ * @returns The tiles, in order, both ends among them
+ */
+export function rowTo(from: TTile, to: TTile): TTile[] {
+  const end = lineTo(from, to);
+  const [dx, dy] = [Math.sign(end.x - from.x), Math.sign(end.y - from.y)];
+
+  return Array.from({ length: Math.abs(end.x - from.x) + Math.abs(end.y - from.y) + 1 }, (_, step) => ({ x: from.x + dx * step, y: from.y + dy * step }));
 }

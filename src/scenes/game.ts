@@ -24,7 +24,7 @@ import type { TRunEvent, TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { TSeed } from "../core/seed";
 import type { TPlacedStation } from "../core/stations";
-import type { TBox, TVec } from "../core/vec";
+import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBarricadeInReach } from "../systems/barricades";
@@ -101,7 +101,7 @@ import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, sco
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
 import { rerollPrice, useStation } from "../core/stations";
-import { circleTouchesBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
+import { distance, length, normalize, offset, sub, ZERO } from "../core/vec";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
 import { DEBUG } from "../debug";
@@ -970,7 +970,10 @@ export class GameScene extends Scene {
     this.#player.haste = this.#ability.haste;
 
     if (!this.#player.dead) {
-      this.#building.swing(this.#player.pos, input.move, box => this.#trodden(box));
+      const { left, direction } = this.#player.dashing;
+
+      // A dash opens a gate as walking does, whatever the stick says by then.
+      this.#building.swing(this.#player.pos, left > 0 ? direction : input.move, box => this.#horde.treads(box));
     }
 
     if (sailing && this.#getaway) {
@@ -1076,8 +1079,12 @@ export class GameScene extends Scene {
 
     this.#pickups.update(this.#player.pos, seconds, hurt);
     this.#run.score = tickScore(this.#run.score, seconds);
-    this.#build(input, pressed.has("interact") && alive, seconds);
-    this.#interact(engine, pressed.has("interact") && alive, input.using && alive, seconds);
+
+    // What this frame brought may have killed them since, and the dead use nothing.
+    const able = !this.#player.dead;
+
+    this.#build(input, pressed.has("interact"), seconds);
+    this.#interact(engine, pressed.has("interact") && able, input.using && able, seconds);
     this.#world.barricades.update();
 
     // The player's death plays out in slow motion before the run ends.
@@ -1185,10 +1192,10 @@ export class GameScene extends Scene {
       points: this.#run.score.score,
       discount: this.#arsenal.loadout.defenseDiscount,
       others: this.#world.fixtures,
-      taken: box => this.#trodden(box) || this.#defenses.covers(box),
+      taken: box => this.#horde.treads(box) || this.#defenses.covers(box),
     });
 
-    if (!this.#building.active) {
+    if (!this.#building.active || this.#player.dead) {
       return;
     }
 
@@ -1221,16 +1228,6 @@ export class GameScene extends Scene {
     else {
       this.#feedback.nailBoard(done.at);
     }
-  }
-
-  /**
-   * Checks whether a zombie stands on some ground.
-   *
-   * @param box The ground
-   * @returns Whether one does
-   */
-  #trodden(box: TBox): boolean {
-    return this.#horde.zombies.some(zombie => circleTouchesBox(zombie.pos, SETTINGS.zombie.radius, box));
   }
 
   /**
@@ -1376,6 +1373,11 @@ export class GameScene extends Scene {
     if (isDefined(inReach.offer.blocked)) {
       this.#refuse();
 
+      return;
+    }
+
+    // Boards and walls are mended by holding, so a press too short to count costs nothing.
+    if (inReach.offer.hold) {
       return;
     }
 

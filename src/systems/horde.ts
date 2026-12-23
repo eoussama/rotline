@@ -39,7 +39,7 @@ import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
 import { chainTargets, traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
-import { add, boxMiddle, closest, distance, dot, inBox, length, normalize, rotate, scale, sub, ZERO } from "../core/vec";
+import { add, boxMiddle, circleTouchesBox, closest, distance, dot, inBox, length, normalize, rotate, scale, sub, ZERO } from "../core/vec";
 import { shaderMaterial } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -138,6 +138,12 @@ const DETOUR_GAIN = 2;
  * it isn't missed between two cells.
  */
 const DETOUR_SLIP = 1;
+
+/**
+ * How far over the edge of some ground a zombie must be to stand on it, in world units: one held off by a
+ * wall touches it all along.
+ */
+const LEANING = 1;
 
 /**
  * How far past a charging zombie's body a barrel's base middle can be and still be run into: about
@@ -369,6 +375,16 @@ export class Horde {
    */
   near(position: TVec, radius: number, visit: (zombie: Zombie) => void): void {
     this.#hash.query(position.x, position.y, radius + LARGEST_RADIUS, visit);
+  }
+
+  /**
+   * Checks whether any of them stands on some ground, more than leaning on what's built there.
+   *
+   * @param box The ground
+   * @returns Whether one does
+   */
+  treads(box: TBox): boolean {
+    return this.zombies.some(zombie => circleTouchesBox(zombie.pos, girth(zombie.kind) - LEANING, box));
   }
 
   /**

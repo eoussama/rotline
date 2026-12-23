@@ -367,15 +367,19 @@ export class Level {
    *
    * @param box The ground it would take
    * @param others Other ground it mustn't take, such as stands
+   * @param own The tile of what the player built there, for turning it round where it stands
    * @returns Whether it fits
    */
-  groundClear(box: TBox, others: readonly TBox[]): boolean {
+  groundClear(box: TBox, others: readonly TBox[], own: TNullable<TTile> = null): boolean {
     const grids = [this.grid("player"), this.grid("zombie")];
     const { tileSize } = this.data.grid;
+    const kept = own ? this.#indexOf(own) : null;
 
     for (let y = Math.floor(box.top / tileSize); y <= Math.floor((box.bottom - EDGE) / tileSize); y++) {
       for (let x = Math.floor(box.left / tileSize); x <= Math.floor((box.right - EDGE) / tileSize); x++) {
-        if (grids.some(grid => isSolid(grid, x, y)) || this.#built.has(this.#indexOf({ x, y }))) {
+        const index = this.#indexOf({ x, y });
+
+        if (grids.some(grid => isSolid(grid, x, y)) || (index !== kept && this.#built.has(index))) {
           return false;
         }
       }
