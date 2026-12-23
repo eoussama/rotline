@@ -12,8 +12,7 @@ import { SmoothShapes } from "./smooth-shapes";
 
 /**
  * Has the engine draw images, shapes and materials the game's own way, which looks the same and takes a
- * fraction of the time, from the game's own shelf of pictures and with shaders shared: from the start, and
- * again whenever the browser takes the graphics card away and gives it back.
+ * fraction of the time, from the game's own shelf of pictures and with shaders shared.
  */
 export class Renderers extends Plugin {
   /**
@@ -56,5 +55,14 @@ export class Renderers extends Plugin {
         context.register(new RoomyMaterials(context, materials));
       }
     }
+  }
+
+  /**
+   * Loads the page afresh once the browser gives the graphics card back after taking it away, as the
+   * engine asks the player to do: every picture and shader on it is gone. What the run earned is banked
+   * as the page goes.
+   */
+  override onGraphicsContextRestored(): void {
+    window.location.reload();
   }
 }

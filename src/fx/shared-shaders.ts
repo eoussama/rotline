@@ -56,13 +56,11 @@ class SharedShader extends Shader {
 }
 
 /**
- * Has every material made from here on share its program with those like it. Called again once the
- * browser has taken the graphics card away and given it back, and the programs with it.
+ * Has every material made from here on share its program with those like it.
  *
  * @param context The engine's context
  */
 export function shareShaders(context: ExcaliburGraphicsContextWebGL): void {
-  compiled.clear();
   context.createShader = (options) => {
     const shader = new SharedShader({ ...options, graphicsContext: context });
 

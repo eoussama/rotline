@@ -46,21 +46,16 @@ class Shelf {
   #last: Promise<void> = Promise.resolve();
 
   /**
-   * Has the engine draw from the shelf whatever is on it. Called again once the browser has taken the
-   * graphics card away and given it back, with nothing on it.
+   * Has the engine draw from the shelf whatever is on it.
    *
    * @param context The engine's context, just readied
    */
   attach(context: ExcaliburGraphicsContextWebGL): void {
-    if (context !== this.#context) {
-      const { textureLoader } = context;
-      const load = textureLoader.load.bind(textureLoader);
+    const { textureLoader } = context;
+    const load = textureLoader.load.bind(textureLoader);
 
-      textureLoader.load = (image, options, fresh) => this.#kept.get(image) ?? load(image, options, fresh);
-      this.#context = context;
-    }
-
-    this.#kept.clear();
+    textureLoader.load = (image, options, fresh) => this.#kept.get(image) ?? load(image, options, fresh);
+    this.#context = context;
   }
 
   /**
