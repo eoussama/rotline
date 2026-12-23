@@ -16,6 +16,15 @@
   --hazard: #e8b923;
   --blood: #e0443a;
   --gold: #ffd24a;
+  --good: #8fe07a;
+  --good-pale: #a5f07c;
+  --good-light: #9cf06a;
+  --good-lamp: #6ee04a;
+  --good-high: #5da83f;
+  --good-mid: #37792a;
+  --good-low: #1c4a17;
+  /* How much larger than usual small text is, from the settings. */
+  --type: 1;
   --shadow: 0 2px 0 rgb(0 0 0 / 80%), 0 0 6px rgb(0 0 0 / 60%);
   --tape: url("../../assets/ui/hazard.svg");
   --plate-steel: url("../../assets/ui/plate-steel.svg");
@@ -24,6 +33,19 @@
   --coin: url("../../assets/ui/coin.svg");
   --cursor: url("../../assets/ui/cursor.svg") 3 2, auto;
   --cursor-hand: url("../../assets/ui/cursor-hand.svg") 3 2, pointer;
+}
+
+/* For players who take green for red, what's good is blue. */
+:root[data-vision="protan"],
+:root[data-vision="deutan"] {
+  --good: #7cc4ff;
+  --good-pale: #9fd6ff;
+  --good-light: #8fd0ff;
+  --good-lamp: #4fb0ff;
+  --good-high: #3f8fd0;
+  --good-mid: #2a659b;
+  --good-low: #173c61;
+  --plate-green: url("../../assets/ui/plate-blue.svg");
 }
 
 /* The interface's own arrow everywhere, rust over anything that can be pressed. While playing with

@@ -1,10 +1,12 @@
 import type { BoundingBox, Engine } from "excalibur";
 import type { TWeatherSpec } from "../content/weather";
+import type { TColorVision } from "../core/preferences";
 import type { TVec } from "../core/vec";
 import type { Lamps } from "./lamps";
 
 import { BloomEffect, Color, ExcaliburGraphicsContextWebGL, glsl, ShaderPass, ShaderPipelinePostProcessor, Vector, Vector3, Vector4 } from "excalibur";
 
+import { colorShift } from "../core/color-vision";
 import { decayTrauma, hurtFlash, woundedness } from "../core/feel";
 import { RAYS } from "../core/shade";
 import { SETTINGS } from "../settings";
@@ -55,6 +57,10 @@ uniform vec2 u_light;
 uniform vec2 u_lightSize;
 uniform float u_aberration;
 uniform float u_bars;
+// What red, green and blue each become of a color's own, for players who don't tell them all apart.
+uniform vec3 u_red;
+uniform vec3 u_green;
+uniform vec3 u_blue;
 uniform float u_waveWidth;
 uniform vec4 u_wave0;
 uniform vec4 u_wave1;
@@ -231,6 +237,8 @@ void main() {
   tone = mix(tone, vec3(1.0, 0.42, 0.1), hot * 0.38);
   tone = mix(tone, vec3(1.0, 0.96, 0.88), u_flash);
 
+  tone = vec3(dot(tone, u_red), dot(tone, u_green), dot(tone, u_blue));
+
   // Black bars over the top and bottom, once they slide in at all.
   tone *= 1.0 - step(min(v_uv.y, 1.0 - v_uv.y) * shape.y, u_bars) * step(0.0001, u_bars);
   fragColor = vec4(clamp(tone, 0.0, 1.0), color.a);
@@ -375,6 +383,9 @@ export class PostFx {
         "u_weather": Vector4.Zero,
         "u_air": new Vector3(1, 1, 1),
         "u_airAmount": 0,
+        "u_red": new Vector3(1, 0, 0),
+        "u_green": new Vector3(0, 1, 0),
+        "u_blue": new Vector3(0, 0, 1),
         "u_aberration": 0,
         "u_bars": 0,
         "u_waveWidth": wave.width,
@@ -415,6 +426,23 @@ export class PostFx {
     if (this.#bloomOn !== on) {
       this.#bloomOn = on;
       this.#attach();
+    }
+  }
+
+  /**
+   * Shifts every color for how the player sees them.
+   *
+   * @param vision How they do
+   */
+  useVision(vision: TColorVision): void {
+    const uniforms = this.#chain?.gradePass.uniforms;
+
+    if (uniforms) {
+      const [red, green, blue] = colorShift(vision);
+
+      uniforms.u_red = new Vector3(...red);
+      uniforms.u_green = new Vector3(...green);
+      uniforms.u_blue = new Vector3(...blue);
     }
   }
 

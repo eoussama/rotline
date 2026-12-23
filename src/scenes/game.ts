@@ -109,6 +109,7 @@ import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
 import { warmShaders } from "../fx/materials";
+import { readLayout, useBindings } from "../input/controls";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
 import { BoatIconUrl, CompanionArt, gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
@@ -133,6 +134,7 @@ import { loadPreferences, savePreferences } from "../systems/saved-preferences";
 import { loadProgress, onSavedElsewhere, saveProgress } from "../systems/saved-progress";
 import { Vortexes } from "../systems/vortexes";
 import { World } from "../systems/world";
+import { applyComfort } from "../ui/comfort";
 import { Crosshair } from "../ui/crosshair";
 import { Hud } from "../ui/hud";
 import { Menu } from "../ui/menu";
@@ -718,6 +720,9 @@ export class GameScene extends Scene {
     });
     this.#menu.seed = this.#seed.text;
     this.#menu.progress = this.#progress;
+    useBindings(preferences.bindings);
+    applyComfort(preferences);
+    void readLayout();
 
     // Follow the player, shake, then keep the camera on the map.
     this.#rig.track(this.#player.pos, ZERO);
@@ -764,6 +769,9 @@ export class GameScene extends Scene {
     this.#feedback.usePreferences(preferences);
     this.#showFps = preferences.showFps;
     this.#input.assist = preferences.aimAssist;
+    useBindings(preferences.bindings);
+    applyComfort(preferences);
+
     savePreferences(preferences);
   }
 
@@ -846,6 +854,7 @@ export class GameScene extends Scene {
         this.#menu.control({
           navigate: input.navigate,
           adjust: input.adjust,
+          button: input.button,
           confirm: pressed.has("confirm"),
           back: pressed.has("pause") || pressed.has("back"),
         });

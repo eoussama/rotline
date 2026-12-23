@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TExplosive } from "../content/explosives";
 import type { TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TCallout } from "../core/feel";
+import type { TBindable } from "../core/bindings";
 import type { THealth } from "../core/health";
 import type { TStatChange } from "../core/loadout";
 import type { TBlockReason, TOffer } from "../core/stations";
@@ -15,6 +16,8 @@ import { explosiveIcon } from "../art/explosives";
 import { EXPLOSIVE_KINDS } from "../content/explosives";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
+import { t } from "../core/words";
+import { moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
 import { button, chip, element, icon, playButton, replay, setText } from "./dom";
 import { Waymarks } from "./waymarks";
@@ -25,21 +28,6 @@ import "./hud.css";
 
 
 /**
- * A control in the hint: what it says, and the explosive or the building it's for, if any, without which
- * it's left out.
- */
-type TControl = string | { readonly text: string; readonly explosive: TExplosive } | { readonly text: string; readonly building: true };
-
-/**
- * The controls shown at the bottom of the screen for each device.
- */
-const HINTS: Readonly<Record<TDevice, readonly TControl[]>> = {
-  keyboard: ["WASD moves", "Mouse aims", "Click shoots", "Right click or V swings", "C uses your ability", { text: "G throws a grenade", explosive: "grenade" }, { text: "F plants a bomb", explosive: "mine" }, "Q or wheel swaps", "R reloads", { text: "B builds", building: true }, "E uses", "Esc pauses"],
-  gamepad: ["Left stick moves", "Right stick aims", "RT shoots", "RB swings", "Right stick press uses your ability", { text: "LB throws a grenade", explosive: "grenade" }, { text: "LT plants a bomb", explosive: "mine" }, "Y swaps", "X reloads", { text: "D-pad up builds", building: true }, "A uses", "Start pauses"],
-  touch: ["Left thumb moves", "Right thumb aims and shoots", "Tap or hold a prompt to use it", "Kills charge your ability", { text: "The hammer builds", building: true }],
-};
-
-/**
  * Words the controls hint, leaving out explosives and building while they're still locked.
  *
  * @param device The device used last
@@ -48,56 +36,58 @@ const HINTS: Readonly<Record<TDevice, readonly TControl[]>> = {
  * @returns The hint
  */
 function hintFor(device: TDevice, pouch: THudWeapons["pouch"], builds: boolean): string {
-  const open = (control: Exclude<TControl, string>): boolean => ("explosive" in control ? pouch[control.explosive] > 0 : builds);
+  if (device === "touch") {
+    return [t("Left thumb moves"), t("Right thumb aims and shoots"), t("Tap or hold a prompt to use it"), t("Kills charge your ability"), ...(builds ? [t("The hammer builds")] : [])].join(" · ");
+  }
 
-  return HINTS[device].flatMap(control => (typeof control === "string" ? [control] : open(control) ? [control.text] : [])).join(" · ");
+  const mouse = device === "keyboard";
+  const press = (action: TBindable): string => pressFor(action, device);
+
+  return [
+    mouse ? t("{keys} moves", { keys: moveKeys() }) : t("Left stick moves"),
+    mouse ? t("Mouse aims") : t("Right stick aims"),
+    mouse ? t("Click shoots") : t("{key} shoots", { key: press("shoot") }),
+    mouse ? t("Right click or {key} swings", { key: press("melee") }) : t("{key} swings", { key: press("melee") }),
+    t("{key} uses your ability", { key: press("ability") }),
+    ...(pouch.grenade > 0 ? [t("{key} throws a grenade", { key: press("grenade") })] : []),
+    ...(pouch.mine > 0 ? [t("{key} plants a bomb", { key: press("plant") })] : []),
+    mouse ? t("{key} or wheel swaps", { key: press("swap") }) : t("{key} swaps", { key: press("swap") }),
+    t("{key} reloads", { key: press("reload") }),
+    ...(builds ? [t("{key} builds", { key: press("build") })] : []),
+    t("{key} uses", { key: press("interact") }),
+    mouse ? t("Esc pauses") : t("Start pauses"),
+  ].join(" · ");
 }
 
 /**
- * The button that uses a station, as shown in the prompt for each device.
+ * What using something is pressed with, on a device.
+ *
+ * @param device The device
+ * @returns The key or button, or what to do by touch
  */
-const USE_KEYS: Readonly<Record<TDevice, string>> = {
-  keyboard: "E",
-  gamepad: "A",
-  touch: "Tap",
-};
+function useKey(device: TDevice): string {
+  return device === "touch" ? t("Tap") : pressFor("interact", device);
+}
 
 /**
- * The button that throws what the player carries, as shown for each device.
+ * What throws what the player carries, on a device.
+ *
+ * @param device The device
+ * @returns The key or button, or what to do by touch
  */
-const THROW_KEYS: Readonly<Record<TDevice, string>> = {
-  keyboard: "Click",
-  gamepad: "RT",
-  touch: "Shoot",
-};
+function throwKey(device: TDevice): string {
+  return device === "gamepad" ? pressFor("shoot", device) : device === "touch" ? t("Shoot") : t("Click");
+}
 
 /**
- * The button that turns what the player carries, as shown for each device: the reload button.
+ * What turns what the player carries, on a device: what reloads.
+ *
+ * @param device The device
+ * @returns The key or button, or what to do by touch
  */
-const TURN_KEYS: Readonly<Record<TDevice, string>> = {
-  keyboard: "R",
-  gamepad: "X",
-  touch: "Reload",
-};
-
-/**
- * The button that takes down what the player points at while building, as shown for each device. By touch
- * its own button shows it.
- */
-const TAKE_DOWN_KEYS: Readonly<Record<TDevice, string>> = {
-  keyboard: "V",
-  gamepad: "RB",
-  touch: "",
-};
-
-/**
- * The button that starts the next round early, as shown for each device.
- */
-const EARLY_KEYS: Readonly<Record<TDevice, string>> = {
-  keyboard: "N",
-  gamepad: "View",
-  touch: "Tap",
-};
+function turnKey(device: TDevice): string {
+  return device === "touch" ? t("Reload") : pressFor("reload", device);
+}
 
 /**
  * How the score rolls up to what was earned: how fast, and how long points coming in close
@@ -311,13 +301,9 @@ export interface THudWeapons {
 type TSlot = TExplosive | "other" | "melee" | "ability" | "build";
 
 /**
- * The key that uses each slot, as shown for each device; touch has its own buttons.
+ * What each slot's key does.
  */
-const SLOT_KEYS: Readonly<Record<TDevice, Readonly<Record<TSlot, string>>>> = {
-  keyboard: { grenade: "G", mine: "F", other: "Q", melee: "V", ability: "C", build: "B" },
-  gamepad: { grenade: "LB", mine: "LT", other: "Y", melee: "RB", ability: "RS", build: "▲" },
-  touch: { grenade: "", mine: "", other: "", melee: "", ability: "", build: "" },
-};
+const SLOT_ACTIONS: Readonly<Record<TSlot, TBindable>> = { grenade: "grenade", mine: "plant", other: "swap", melee: "melee", ability: "ability", build: "build" };
 
 /**
  * Magazines up to this many rounds show each round under the count; bigger ones show a bar.
@@ -415,20 +401,15 @@ const PICK_BADGES = { mod: { text: "Mod", modifier: "picker__choice--mod" }, evo
  * What the picker's foot says to do with each device.
  */
 const PICK_HINTS: Readonly<Record<TDevice, string>> = {
-  keyboard: "Press 1, 2 or 3, or choose with the arrows and press Enter",
-  gamepad: "Choose with the D-pad and press A",
-  touch: "Tap a card to take it",
+  keyboard: t("Press 1, 2 or 3, or choose with the arrows and press Enter"),
+  gamepad: t("Choose with the D-pad and press A"),
+  touch: t("Tap a card to take it"),
 };
 
 /**
  * What cancelling is pressed with, on each device.
  */
-const CANCEL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: "Esc", gamepad: "B", touch: "" };
-
-/**
- * The key each device rolls the cards again with, or none by touch, where the button says it all.
- */
-const REROLL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: "R", gamepad: "X", touch: "" };
+const CANCEL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: t("Esc"), gamepad: "B", touch: "" };
 
 /**
  * The fuel a motor is low at, as a share of its tank.
@@ -1136,8 +1117,9 @@ export class Hud {
     if (state.device !== this.#device) {
       this.#device = state.device;
       this.root.dataset.device = state.device;
-      this.#showSlotKeys(state.device);
     }
+
+    this.#showSlotKeys(state.device);
   }
 
   /**
@@ -1175,7 +1157,7 @@ export class Hud {
     this.#pickerCancel.hidden = picker.free;
     showPickerButton(this.#pickerCancel, "Cancel", CANCEL_KEYS[device]);
     this.#pickerReroll.hidden = !isDefined(picker.reroll);
-    showPickerButton(this.#pickerReroll, "Reroll", REROLL_KEYS[device], picker.reroll);
+    showPickerButton(this.#pickerReroll, "Reroll", pressFor("reload", device), picker.reroll);
     [...this.#pickerChoices.children].forEach((card, index) => card.classList.toggle("picker__choice--highlighted", index === picker.highlighted));
   }
 
@@ -1333,16 +1315,9 @@ export class Hud {
    * @param device The device
    */
   #showSlotKeys(device: TDevice): void {
-    const keys = SLOT_KEYS[device];
-
-    for (const kind of EXPLOSIVE_KINDS) {
-      setText(this.#explosives[kind].key, keys[kind]);
+    for (const [slot, key] of [["other", this.#other.key], ["melee", this.#melee.key], ["ability", this.#abilityKey], ["build", this.#hammerKey], ...EXPLOSIVE_KINDS.map(kind => [kind, this.#explosives[kind].key] as const)] as const) {
+      setText(key, pressFor(SLOT_ACTIONS[slot], device));
     }
-
-    setText(this.#other.key, keys.other);
-    setText(this.#melee.key, keys.melee);
-    setText(this.#abilityKey, keys.ability);
-    setText(this.#hammerKey, keys.build);
   }
 
   /**
@@ -1649,7 +1624,7 @@ export class Hud {
       return;
     }
 
-    const key = EARLY_KEYS[device];
+    const key = device === "touch" ? t("Tap") : pressFor("nextRound", device);
 
     // Its parts stay as it counts down, so a press that spans a second still lands on it.
     if (key !== this.#earlyKey) {
@@ -1686,7 +1661,7 @@ export class Hud {
       return;
     }
 
-    const key = USE_KEYS[device];
+    const key = useKey(device);
     // Short on points shows the price in red, and how many more it needs; locked shows how near it
     // is to opening; any other reason is spelled out.
     const short = offer.blocked === "points";
@@ -1695,8 +1670,8 @@ export class Hud {
     const price = !isDefined(why) && offer.price > 0 ? points(offer.price) : null;
     const missing = short ? Math.max(0, offer.price - score) : 0;
     const progress = locked ? Math.round((earned / Math.max(offer.scoreGate, 1)) * 50) : 0;
-    const thrown = offer.throws === true ? THROW_KEYS[device] : null;
-    const turned = offer.turns === true ? TURN_KEYS[device] : null;
+    const thrown = offer.throws === true ? throwKey(device) : null;
+    const turned = offer.turns === true ? turnKey(device) : null;
     // By touch, the buttons themselves show what they do while building.
     const byKeys = device !== "touch";
     const switches = byKeys ? offer.switches ?? null : null;
@@ -1709,7 +1684,7 @@ export class Hud {
 
     this.#promptKey = shown;
     this.#promptPrice = isDefined(offer.blocked) ? 0 : offer.price;
-    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked) ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}` : `${key}: ${offer.label}${isDefined(price) ? `, ${price} points` : ""}${isDefined(thrown) ? `; ${thrown}: throw` : ""}${isDefined(turned) ? `; ${turned}: turn` : ""}${isDefined(switches) ? `; ${TURN_KEYS[device]}: ${switches}` : ""}${isDefined(salvage) ? `; ${TAKE_DOWN_KEYS[device]}: take down for ${points(salvage)} points` : ""}`);
+    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked) ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}` : `${key}: ${offer.label}${isDefined(price) ? `, ${price} points` : ""}${isDefined(thrown) ? `; ${thrown}: throw` : ""}${isDefined(turned) ? `; ${turned}: turn` : ""}${isDefined(switches) ? `; ${turnKey(device)}: ${switches}` : ""}${isDefined(salvage) ? `; ${pressFor("melee", device)}: take down for ${points(salvage)} points` : ""}`);
     this.#prompt.classList.toggle("hud__prompt--blocked", isDefined(offer.blocked));
 
     // Under what it does: what it does in more words, then its price (red when short, with how
@@ -1724,8 +1699,8 @@ export class Hud {
       ...(locked ? [progressOf(earned, offer.scoreGate)] : []),
       ...(isDefined(thrown) ? [chip("hud__key", thrown), chip("hud__detail", "Throw")] : []),
       ...(isDefined(turned) ? [chip("hud__key", turned), chip("hud__detail", "Turn")] : []),
-      ...(isDefined(switches) ? [chip("hud__key", TURN_KEYS[device]), chip("hud__detail", switches)] : []),
-      ...(isDefined(salvage) ? [chip("hud__key", TAKE_DOWN_KEYS[device]), chip("hud__detail", `Take down +${points(salvage)}`)] : []),
+      ...(isDefined(switches) ? [chip("hud__key", turnKey(device)), chip("hud__detail", switches)] : []),
+      ...(isDefined(salvage) ? [chip("hud__key", pressFor("melee", device)), chip("hud__detail", `Take down +${points(salvage)}`)] : []),
     ];
 
     fillPrompt(this.#prompt, isDefined(offer.blocked) || device === "touch" ? null : key, offer.label, details, offer.color);

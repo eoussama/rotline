@@ -381,6 +381,7 @@ export class Feedback {
     this.#mixer.setVolumes(preferences.musicVolume, preferences.effectsVolume);
     this.#fx.useQuality(preferences.highEffects);
     this.#post.useBloom(preferences.highEffects);
+    this.#post.useVision(preferences.colorVision);
   }
 
   /**

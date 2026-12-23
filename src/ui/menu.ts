@@ -4,7 +4,8 @@ import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TOutcome } from "../core/modes";
-import type { TLevelPreference, TPreferences, TTogglePreference } from "../core/preferences";
+import type { TBindable, TBindings } from "../core/bindings";
+import type { TColorVision, TLevelPreference, TOptionPreference, TPreferences, TTextSize, TTogglePreference } from "../core/preferences";
 import type { TProgress, TRecord } from "../core/progress";
 import type { TStatRow } from "../core/run-stats";
 
@@ -20,9 +21,12 @@ import { canBuy, neededFor, nextItem, unlockedOf } from "../core/armory";
 import { DAILY_BONUS, dayOf } from "../core/daily";
 import { clock, percent, points } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
-import { adjustLevel, clampLevel, LEVEL_STEPS, toggle } from "../core/preferences";
+import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
+import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
 import { NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
+import { t } from "../core/words";
+import { pressFor } from "../input/controls";
 import { PortraitUrls } from "../resources";
 import { armoryPicture } from "./armory-pictures";
 import { button, chip, element, icon, replay, setText } from "./dom";
@@ -36,7 +40,7 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "over" | "records" | "armory";
+export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "over" | "records" | "armory";
 
 /**
  * What the player picks before a run: who they play, and how.
@@ -87,6 +91,8 @@ export interface TMenuControls {
   readonly adjust: number;
   readonly confirm: boolean;
   readonly back: boolean;
+  /** The gamepad button pressed, by number, to have it do something else, or `null` for none */
+  readonly button: TNullable<number>;
 }
 
 /**
@@ -138,6 +144,7 @@ type TItem
   = | TButtonItem
     | { readonly kind: "level"; readonly label: string; readonly key: TLevelPreference }
     | { readonly kind: "toggle"; readonly label: string; readonly key: TTogglePreference }
+    | { readonly kind: "binding"; readonly label: string; readonly action: TBindable }
     | { readonly kind: "seed" }
     | { readonly kind: "tab"; readonly shelf: TShelf }
     | { readonly kind: "unlock"; readonly unlock: TArmoryItem }
@@ -185,6 +192,11 @@ const SURVIVOR_IDS = Object.keys(SURVIVORS) as readonly TSurvivorId[];
 const MODE_IDS = Object.keys(MODES) as readonly TModeId[];
 
 /**
+ * Every way each preference that's one of several can be, in the order they're stepped through.
+ */
+const TEXT_SIZE_IDS = Object.keys(TEXT_SIZES) as readonly TTextSize[];
+const COLOR_VISION_IDS = Object.keys(COLOR_VISIONS) as readonly TColorVision[];
+/**
  * How near two lines' edges are, in pixels, to count as level.
  */
 const SAME_LINE = 4;
@@ -231,7 +243,7 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", over: "You died", records: "Rotline", armory: "Armory" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", comfort: "Settings", controls: "Settings", over: "You died", records: "Rotline", armory: "Armory" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
@@ -239,10 +251,18 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   setup: "",
   paused: "",
   settings: "",
+  comfort: "",
+  controls: t("Press one, then the key or button you want for it. Whatever had it takes the old one."),
   over: "The line broke.",
   records: "",
   armory: "Everything you earn in a run is banked. What you unlock here is yours for good, and turns up in your next run.",
 };
+
+/**
+ * The settings' screens, which look the same.
+ */
+const SETTINGS_SCREENS: ReadonlySet<TMenuScreen> = new Set(["settings", "comfort", "controls"]);
+
 
 /**
  * How many of a mode's best runs the records screen lists.
@@ -355,6 +375,15 @@ function milestoneLine(milestone: TMilestoneSpec, reached: boolean): HTMLElement
 }
 
 /**
+ * Whether the player has keys or a gamepad's buttons to change, rather than a screen to touch alone.
+ *
+ * @returns Whether they do
+ */
+function hasButtons(): boolean {
+  return window.matchMedia("(any-pointer: fine)").matches || navigator.getGamepads().some(isDefined);
+}
+
+/**
  * Lists how a run went, as label and value pairs.
  *
  * @param summary The run
@@ -416,6 +445,8 @@ export class Menu {
   #daily = false;
   /** How far the run being started has loaded, or `null` with none on its way */
   #loading: TNullable<TRunLoading> = null;
+  /** What waits for a key or button to do it from now on, and stops waiting, or `null` */
+  #listening: TNullable<{ readonly action: TBindable; readonly stop: AbortController }> = null;
   /** How the last run ended, to come back to from the armory */
   #ended: TNullable<TRunSummary> = null;
   /** The player's milestones, best runs, bank and unlocks */
@@ -483,26 +514,28 @@ export class Menu {
       this.#cancelPlay();
     }
 
+    this.#stopListening();
     this.#screen = screen;
     this.#root.hidden = !isDefined(screen);
-    this.#root.dataset.screen = screen ?? "";
+    this.#root.dataset.screen = screen && SETTINGS_SCREENS.has(screen) ? "settings" : screen ?? "";
+    this.#root.toggleAttribute("data-wide", screen === "controls");
 
     if (!isDefined(screen)) {
       return;
     }
 
-    if (screen !== "settings" && screen !== "armory") {
+    if (!SETTINGS_SCREENS.has(screen) && screen !== "armory") {
       this.#returnTo = screen;
     }
 
     // The screens before a run keep the title's look, its logo over the dark veil, so moving
     // between them only changes what's listed.
-    const front = screen !== "paused" && screen !== "over" && (screen !== "settings" || this.#returnTo === "title");
+    const front = screen !== "paused" && screen !== "over" && (!SETTINGS_SCREENS.has(screen) || this.#returnTo === "title");
 
     this.#root.toggleAttribute("data-front", front);
     const tagline = screen === "setup" ? this.#setupLine() : TAGLINES[screen];
 
-    setText(this.#title, TITLES[front && screen === "settings" ? "title" : screen]);
+    setText(this.#title, TITLES[front && SETTINGS_SCREENS.has(screen) ? "title" : screen]);
     setText(this.#tagline, tagline);
     this.#tagline.hidden = tagline === "";
     this.#banked.hidden = screen !== "over" || this.#banked.childElementCount === 0;
@@ -703,6 +736,18 @@ export class Menu {
       return;
     }
 
+    // A gamepad's next button does what's waiting for one, or none does if it can't.
+    if (this.#listening) {
+      if (isDefined(controls.button) && onPad(this.#listening.action)) {
+        this.#bind(bindButton(this.#preferences.bindings, this.#listening.action, controls.button));
+      }
+      else if (controls.back) {
+        this.#stopListening();
+      }
+
+      return;
+    }
+
     if (controls.back) {
       this.#back();
 
@@ -725,7 +770,7 @@ export class Menu {
       this.#actions.moved();
     }
 
-    if ((item?.kind === "button" || item?.kind === "unlock" || item?.kind === "tab") && controls.adjust !== 0) {
+    if ((item?.kind === "button" || item?.kind === "binding" || item?.kind === "unlock" || item?.kind === "tab") && controls.adjust !== 0) {
       this.#highlight(this.#toward(controls.adjust, 0));
     }
 
@@ -879,9 +924,95 @@ export class Menu {
           { kind: "toggle", label: "Damage numbers", key: "damageNumbers" },
           { kind: "toggle", label: "High effects", key: "highEffects" },
           { kind: "toggle", label: "Show FPS", key: "showFps" },
+          { kind: "button", label: t("Comfort"), use: () => this.show("comfort") },
+          ...(hasButtons() ? [{ kind: "button" as const, label: t("Controls"), use: () => this.show("controls") }] : []),
+          { kind: "button", label: "Back", use: () => this.#back() },
+        ];
+
+      case "comfort":
+        return [
+          this.#option(t("Text size"), "textSize", TEXT_SIZE_IDS, id => TEXT_SIZES[id].name, () => t("For everything small enough to strain at")),
+          this.#option(t("Colors"), "colorVision", COLOR_VISION_IDS, id => COLOR_VISIONS[id], id => (id === "full" ? t("As they were painted") : t("Shifted, so what looks alike to you doesn't"))),
+          { kind: "button", label: "Back", use: () => this.#back() },
+        ];
+
+      case "controls":
+        return [
+          ...(Object.keys(BINDABLE_NAMES) as TBindable[]).map(action => ({ kind: "binding" as const, label: BINDABLE_NAMES[action], action })),
+          { kind: "button", label: t("Reset controls"), use: () => this.#bind(DEFAULT_BINDINGS) },
           { kind: "button", label: "Back", use: () => this.#back() },
         ];
     }
+  }
+
+  /**
+   * Builds a line that picks one of the ways a preference can be.
+   *
+   * @param label What the preference is called
+   * @param key The preference
+   * @param ids The ways it can be
+   * @param name Names one
+   * @param describe Says what one does
+   * @returns The line
+   */
+  #option<K extends TOptionPreference>(label: string, key: K, ids: readonly TPreferences[K][], name: (id: TPreferences[K]) => string, describe: (id: TPreferences[K]) => string): TChoiceItem {
+    const at = (index: number): TPreferences[K] => ids[index] ?? this.#preferences[key];
+
+    return {
+      kind: "choice",
+      label,
+      count: ids.length,
+      picked: () => ids.indexOf(this.#preferences[key]),
+      pick: index => this.#setPreferences({ ...this.#preferences, [key]: at(index) }),
+      name: index => name(at(index)),
+      describe: index => describe(at(index)),
+    };
+  }
+
+  /**
+   * Waits for the key or gamepad button that does something from now on.
+   *
+   * @param action What it does
+   */
+  #listen(action: TBindable): void {
+    const stop = new AbortController();
+
+    this.#listening = { action, stop };
+    // Before the game hears of it, so the key does nothing else.
+    window.addEventListener("keydown", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      if (event.code === "Escape") {
+        this.#stopListening();
+      }
+      else if (canBindKey(event.code)) {
+        this.#bind(bindKey(this.#preferences.bindings, action, event.code));
+      }
+    }, { capture: true, signal: stop.signal });
+    this.#refresh();
+  }
+
+  /**
+   * Stops waiting for a key or button.
+   */
+  #stopListening(): void {
+    if (this.#listening) {
+      this.#listening.stop.abort();
+      this.#listening = null;
+      this.#refresh();
+    }
+  }
+
+  /**
+   * Has the keys and buttons do something else from now on.
+   *
+   * @param bindings What does what
+   */
+  #bind(bindings: TBindings): void {
+    this.#stopListening();
+    this.#setPreferences({ ...this.#preferences, bindings });
+    this.#actions.used();
   }
 
   /**
@@ -929,7 +1060,7 @@ export class Menu {
       }
     }
 
-    if (item.kind === "toggle") {
+    if (item.kind === "toggle" || item.kind === "binding") {
       row.append(label(item.label), element("span", "menu__value"));
     }
     else if (item.kind === "button") {
@@ -1341,10 +1472,19 @@ export class Menu {
    * @param item The item
    */
   #use(item: TItem): void {
+    // Pressing the one that waits for a key again leaves it as it is.
+    const waiting = this.#listening?.action;
+
+    this.#stopListening();
     this.#actions.used();
 
     if (item.kind === "button") {
       item.use();
+    }
+    else if (item.kind === "binding") {
+      if (item.action !== waiting) {
+        this.#listen(item.action);
+      }
     }
     else if (item.kind === "toggle") {
       this.#setPreferences(toggle(this.#preferences, item.key));
@@ -1396,6 +1536,10 @@ export class Menu {
     else if (this.#screen === "settings") {
       this.#actions.used();
       this.show(this.#returnTo);
+    }
+    else if (this.#screen === "comfort" || this.#screen === "controls") {
+      this.#actions.used();
+      this.show("settings");
     }
     else if (this.#screen === "paused") {
       this.#actions.used();
@@ -1489,6 +1633,17 @@ export class Menu {
 
         if (value) {
           setText(value, on ? "On" : "Off");
+        }
+      }
+      else if (item.kind === "binding") {
+        const waiting = this.#listening?.action === item.action;
+        const caps = [pressFor(item.action, "keyboard"), ...(onPad(item.action) ? [pressFor(item.action, "gamepad")] : [])];
+
+        row.classList.toggle("menu__item--waiting-key", waiting);
+        row.setAttribute("aria-label", `${item.label}: ${waiting ? t("press a key") : caps.join(", ")}`);
+
+        if (value) {
+          value.replaceChildren(...(waiting ? [chip("menu__waiting", t("Press a key…"))] : caps.map((cap, index) => chip(`menu__cap${index === 1 ? " menu__cap--pad" : ""}`, cap))));
         }
       }
       else if (item.kind === "choice") {

@@ -1,6 +1,39 @@
+import type { TBindings } from "./bindings";
 import { isObject } from "@eoussama/core";
 
+import { DEFAULT_BINDINGS, readBindings } from "./bindings";
+import { t } from "./words";
 
+
+
+/**
+ * How large text is.
+ */
+export type TTextSize = "normal" | "large" | "largest";
+
+/**
+ * How the player sees colors: all of them, or with red, green or blue hard to tell apart.
+ */
+export type TColorVision = "full" | "protan" | "deutan" | "tritan";
+
+/**
+ * How much larger than usual each size of text is.
+ */
+export const TEXT_SIZES: Readonly<Record<TTextSize, { readonly name: string; readonly scale: number }>> = {
+  normal: { name: t("Normal"), scale: 1 },
+  large: { name: t("Large"), scale: 1.15 },
+  largest: { name: t("Largest"), scale: 1.3 },
+};
+
+/**
+ * What each way of seeing colors is called.
+ */
+export const COLOR_VISIONS: Readonly<Record<TColorVision, string>> = {
+  full: t("Standard"),
+  protan: t("Red-blind (protanopia)"),
+  deutan: t("Green-blind (deuteranopia)"),
+  tritan: t("Blue-blind (tritanopia)"),
+};
 
 /**
  * What the player sets in the settings screen, saved in the browser between visits.
@@ -18,6 +51,11 @@ export interface TPreferences {
   readonly highEffects: boolean;
   /** Whether the frame rate shows in a corner */
   readonly showFps: boolean;
+  readonly textSize: TTextSize;
+  /** How the player sees colors, which the game shifts its own to suit */
+  readonly colorVision: TColorVision;
+  /** What each key and gamepad button does */
+  readonly bindings: TBindings;
 }
 
 /**
@@ -29,6 +67,11 @@ export type TLevelPreference = "musicVolume" | "effectsVolume" | "aimAssist";
  * The preferences that are on or off.
  */
 export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects" | "showFps";
+
+/**
+ * The preferences that are one of several.
+ */
+export type TOptionPreference = "textSize" | "colorVision";
 
 /**
  * The steps a level has from 0 to 1: one press of left or right moves it one step.
@@ -51,6 +94,9 @@ export function defaultPreferences(reducedMotion: boolean, touch = false): TPref
     damageNumbers: true,
     highEffects: !touch,
     showFps: false,
+    textSize: "normal",
+    colorVision: "full",
+    bindings: DEFAULT_BINDINGS,
   };
 }
 
@@ -88,6 +134,11 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
 
     return typeof value === "boolean" ? value : defaults[key];
   };
+  const option = <K extends TOptionPreference>(key: K, known: Readonly<Record<TPreferences[K], unknown>>): TPreferences[K] => {
+    const value = saved[key];
+
+    return typeof value === "string" && Object.hasOwn(known, value) ? value as TPreferences[K] : defaults[key];
+  };
 
   return {
     musicVolume: level("musicVolume"),
@@ -97,6 +148,9 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
     damageNumbers: flag("damageNumbers"),
     highEffects: flag("highEffects"),
     showFps: flag("showFps"),
+    textSize: option("textSize", TEXT_SIZES),
+    colorVision: option("colorVision", COLOR_VISIONS),
+    bindings: readBindings(saved.bindings),
   };
 }
 

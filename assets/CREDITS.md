@@ -27,7 +27,7 @@ The Zombie Apocalypse Kit's `License.txt` is headed "Ultimate Platformer Pack", 
 | Files | Source | Author | License |
 | ----- | ------ | ------ | ------- |
 | `fonts/BlackOpsOne-Regular.ttf` | [Black Ops One](https://fonts.google.com/specimen/Black+Ops+One), the display face for titles, numbers and signs | The Black-Ops Project Authors | [SIL Open Font License 1.1](fonts/BlackOpsOne-OFL.txt) |
-| `ui/*.svg` | The steel, rust and green plates, hazard tape, coin, touch-button icons, mod and street trap emblems, and mouse cursors, drawn for this game | Rotline | MIT, with the rest of the project |
+| `ui/*.svg` | The steel, rust, green and blue plates, hazard tape, coin, touch-button icons, mod and street trap emblems, and mouse cursors, drawn for this game | Rotline | MIT, with the rest of the project |
 
 ## Sound and music
 

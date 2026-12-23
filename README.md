@@ -46,7 +46,7 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 | Menu back    | Esc or Backspace                         | B or Start  | Back button                |
 | Game over    | Arrows and Enter                         | D-pad and A | Tap a button               |
 
-In settings, left and right turn the highlighted volume or aim assist down or up.
+In settings, left and right turn the highlighted volume or aim assist down or up. Every key and gamepad button for moving, fighting, using, building and starting early can be changed there too; the table lists what they start as.
 
 Phones and tablets play either way up, and turning one mid-run carries on where it was. Held upright, the thumbs have the bottom corners, with the gun between them and three buttons over each. The buttons show the grenades, bombs, other gun and melee weapon you carry, and how many are left; one with nothing to use, or still locked, goes away.
 
@@ -118,6 +118,8 @@ The title screen and the pause menu open the settings, which the browser remembe
 - **Damage numbers:** the numbers that float up from zombies as they are hit.
 - **High effects:** the full load of particles, debris, blood and corpses, and bloom on bright light; off by default on phones and tablets, for a lighter load.
 - **Show FPS:** the frame rate in the top corner, over the count of kills and zombies still up; off by default.
+- **Comfort:** three sizes for the small text, and colors shifted for red-, green- and blue-blind players, in the world as well as the menus.
+- **Controls:** every key and gamepad button, each changed by picking it and pressing another. One already in use swaps places with it.
 
 ### Testing switches
 

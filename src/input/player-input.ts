@@ -1,13 +1,16 @@
 import type { TNullable } from "@eoussama/core";
 import type { Engine } from "excalibur";
+import type { TBindable, TPadBindable } from "../core/bindings";
 import type { TVec } from "../core/vec";
 import type { TouchSticks } from "./touch-sticks";
 
 import { Axes, Buttons, Keys } from "excalibur";
 
+import { canBindButton, keysOf } from "../core/bindings";
 import { length, normalize, ZERO } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { assistAim } from "./aim-assist";
+import { bindingsNow } from "./controls";
 import { applyDeadzone, moveFromKeys } from "./stick";
 
 
@@ -50,6 +53,8 @@ export interface TFrameInput {
   readonly zombieStep: number;
   /** How far the wheel was scrolled with Ctrl held since the last frame, in pixels, toward zooming in */
   readonly zoom: number;
+  /** A gamepad's button pressed this frame that something could be bound to, by number, or `null` */
+  readonly button: TNullable<number>;
   readonly device: TDevice;
 }
 
@@ -57,6 +62,16 @@ export interface TFrameInput {
  * How much the + and - debug keys change the zombie target.
  */
 const ZOMBIE_STEP = 25;
+
+/**
+ * How far a trigger is pulled to count as held, from 0 to 1. Any other button is all or nothing.
+ */
+const PULLED = 0.3;
+
+/**
+ * How many buttons a gamepad has that anything could be bound to.
+ */
+const PAD_BUTTONS = 16;
 
 /**
  * The number keys that pick an upgrade, in order.
@@ -205,27 +220,34 @@ export class PlayerInput {
   read(origin: TVec, targets: Iterable<TVec>): TFrameInput {
     const keyboard = this.#engine.input.keyboard;
     const pad = this.#engine.input.gamepads.at(0);
+    const bound = bindingsNow();
     const padMove = pad.isConnected ? applyDeadzone({ x: pad.getAxes(Axes.LeftStickX), y: pad.getAxes(Axes.LeftStickY) }) : ZERO;
     const padAim = pad.isConnected ? applyDeadzone({ x: pad.getAxes(Axes.RightStickX), y: pad.getAxes(Axes.RightStickY) }) : ZERO;
     const padPressed = (button: Buttons): boolean => pad.isConnected && pad.wasButtonPressed(button);
-    const padFire = pad.isConnected && pad.isButtonHeld(Buttons.RightTrigger, 0.3);
+    const padHeld = (action: TPadBindable): boolean => pad.isConnected && pad.isButtonHeld(bound.gamepad[action], PULLED);
+    const padFire = padHeld("shoot");
     const keyPressed = (...keys: Keys[]): boolean => keys.some(key => keyboard.wasPressed(key));
+    const keysFor = (action: TBindable): Keys[] => keysOf(bound.keyboard[action]) as Keys[];
+    const keyHeld = (action: TBindable): boolean => keysFor(action).some(key => keyboard.isHeld(key));
+    const either = (action: TPadBindable): [boolean, boolean] => [keyPressed(...keysFor(action)), padPressed(bound.gamepad[action])];
+    // P pauses too, unless the player gave it something else to do.
+    const pauses = Object.values(bound.keyboard).includes(Keys.P) ? [Keys.Escape] : [Keys.Escape, Keys.P];
     const pressed = new Set<TAction>(this.#mousePressed);
+    // Each action's keyboard and gamepad presses.
     const presses: Readonly<Record<TAction, [boolean, boolean]>> = {
-      // Each action's keyboard and gamepad presses.
-      pause: [keyPressed(Keys.Escape, Keys.P), padPressed(Buttons.Start)],
+      pause: [keyPressed(...pauses), padPressed(Buttons.Start)],
       confirm: [keyPressed(Keys.Enter, Keys.Space), padPressed(Buttons.Face1)],
       back: [keyPressed(Keys.Backspace), padPressed(Buttons.Face2)],
-      reload: [keyPressed(Keys.R), padPressed(Buttons.Face3)],
-      swap: [keyPressed(Keys.Q), padPressed(Buttons.Face4)],
-      dash: [keyPressed(Keys.ShiftLeft, Keys.ShiftRight), padPressed(Buttons.Face2)],
-      melee: [keyPressed(Keys.V), padPressed(Buttons.RightBumper)],
-      interact: [keyPressed(Keys.E), padPressed(Buttons.Face1)],
-      grenade: [keyPressed(Keys.G), padPressed(Buttons.LeftBumper)],
-      plant: [keyPressed(Keys.F), padPressed(Buttons.LeftTrigger)],
-      nextRound: [keyPressed(Keys.N), padPressed(Buttons.Select)],
-      ability: [keyPressed(Keys.C), padPressed(Buttons.RightStick)],
-      build: [keyPressed(Keys.B), padPressed(Buttons.DpadUp)],
+      reload: either("reload"),
+      swap: either("swap"),
+      dash: either("dash"),
+      melee: either("melee"),
+      interact: either("interact"),
+      grenade: either("grenade"),
+      plant: either("plant"),
+      nextRound: either("nextRound"),
+      ability: either("ability"),
+      build: either("build"),
     };
     const padUp = padPressed(Buttons.DpadUp);
     const padDown = padPressed(Buttons.DpadDown);
@@ -253,13 +275,14 @@ export class PlayerInput {
 
     const shared = {
       pressed,
-      meleeHeld: this.#rightDown || keyboard.isHeld(Keys.V) || (pad.isConnected && pad.isButtonHeld(Buttons.RightBumper)),
-      using: keyboard.isHeld(Keys.E) || (pad.isConnected && pad.isButtonHeld(Buttons.Face1)),
+      meleeHeld: this.#rightDown || keyHeld("melee") || padHeld("melee"),
+      using: keyHeld("interact") || padHeld("interact"),
       pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
-      navigate: (keyPressed(Keys.Down, Keys.S) || padDown ? 1 : 0) - (keyPressed(Keys.Up, Keys.W) || padUp ? 1 : 0),
-      adjust: (keyPressed(Keys.Right, Keys.D) || padRight ? 1 : 0) - (keyPressed(Keys.Left, Keys.A) || padLeft ? 1 : 0),
+      navigate: (keyPressed(Keys.Down, ...keysFor("down")) || padDown ? 1 : 0) - (keyPressed(Keys.Up, ...keysFor("up")) || padUp ? 1 : 0),
+      adjust: (keyPressed(Keys.Right, ...keysFor("right")) || padRight ? 1 : 0) - (keyPressed(Keys.Left, ...keysFor("left")) || padLeft ? 1 : 0),
       zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)
         - (keyboard.wasPressed(Keys.Minus) || keyboard.wasPressed(Keys.NumpadSubtract) ? ZOMBIE_STEP : 0),
+      button: firstPassing(Array.from({ length: PAD_BUTTONS }, (_, button) => canBindButton(button) && padPressed(button))),
       device: this.#device,
       zoom,
     };
@@ -282,16 +305,16 @@ export class PlayerInput {
 
       case "keyboard": {
         const move = moveFromKeys(
-          keyboard.isHeld(Keys.W) || keyboard.isHeld(Keys.Up),
-          keyboard.isHeld(Keys.S) || keyboard.isHeld(Keys.Down),
-          keyboard.isHeld(Keys.A) || keyboard.isHeld(Keys.Left),
-          keyboard.isHeld(Keys.D) || keyboard.isHeld(Keys.Right),
+          keyHeld("up") || keyboard.isHeld(Keys.Up),
+          keyHeld("down") || keyboard.isHeld(Keys.Down),
+          keyHeld("left") || keyboard.isHeld(Keys.Left),
+          keyHeld("right") || keyboard.isHeld(Keys.Right),
         );
         // From the screen position each frame: the world under a still mouse changes as the camera follows the player.
         const mouse = this.#engine.screen.screenToWorldCoordinates(this.#engine.input.pointers.primary.lastScreenPos);
         const aim = this.#mouseAim ? normalize({ x: mouse.x - origin.x, y: mouse.y - origin.y }) : ZERO;
 
-        return { ...shared, move, aim, target: this.#mouseAim ? { x: mouse.x, y: mouse.y } : null, fire: this.#mouseDown || keyboard.isHeld(Keys.Space) };
+        return { ...shared, move, aim, target: this.#mouseAim ? { x: mouse.x, y: mouse.y } : null, fire: this.#mouseDown || keyHeld("shoot") };
       }
     }
   }

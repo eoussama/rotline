@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="40" viewBox="0 0 64 40">
+  <!-- The green plate, in blue for players who take green for red: a bright top edge, a dark lower one and a rivet in each corner, inside the slice so it stays round. Slice at 14. -->
+  <defs>
+    <linearGradient id="green" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f8fd0"/>
+      <stop offset="0.55" stop-color="#2a659b"/>
+      <stop offset="1" stop-color="#173c61"/>
+    </linearGradient>
+    <radialGradient id="rivet" cx="0.35" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#d3ecff"/>
+      <stop offset="0.6" stop-color="#3c7eb0"/>
+      <stop offset="1" stop-color="#0b2236"/>
+    </radialGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="63" height="39" rx="5" fill="#060e16"/>
+  <rect x="2" y="2" width="60" height="36" rx="4" fill="url(#green)"/>
+  <path d="M4 6 Q4 4 6 4 H58" fill="none" stroke="#9fd6ff" stroke-width="1.5" opacity="0.8"/>
+  <path d="M60 8 V34 Q60 36 58 36 H6" fill="none" stroke="#0b2236" stroke-width="1.5" opacity="0.9"/>
+  <circle cx="7" cy="7" r="2.3" fill="url(#rivet)"/>
+  <circle cx="57" cy="7" r="2.3" fill="url(#rivet)"/>
+  <circle cx="7" cy="33" r="2.3" fill="url(#rivet)"/>
+  <circle cx="57" cy="33" r="2.3" fill="url(#rivet)"/>
+</svg>
