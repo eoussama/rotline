@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { Engine, Vector } from "excalibur";
+import type { Engine } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TArmoryItem } from "../content/armory";
 import type { TBarrelId } from "../content/barrels";
@@ -3038,16 +3038,17 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Measures how far apart two points in the world are on the page, in pixels.
+   * Measures how far apart two points in the world are on the page, in pixels: without asking the page
+   * where the canvas is, which makes it lay itself out again every frame.
    *
    * @param from One point
    * @param to The other
    * @returns The distance
    */
   #pageDistance(from: TVec, to: TVec): number {
-    const page = (point: TVec): Vector => this.engine.screen.worldToPageCoordinates(vec(point.x, point.y));
+    const { viewport, resolution } = this.engine.screen;
 
-    return page(from).distance(page(to));
+    return distance(from, to) * this.camera.zoom * viewport.width / resolution.width;
   }
 
   /**
