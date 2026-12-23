@@ -51,6 +51,14 @@ describe("the bank", () => {
     expect(bankRun(again.progress, 1000, "sam", "2026-12-23").bonus).toBe(true);
   });
 
+  it("leaves the progress before it as it was, so a run saved midway is banked whole at its end, once", () => {
+    const midway = bankRun(NO_PROGRESS, 1000, "sam", "2026-12-22");
+    const end = bankRun(NO_PROGRESS, 3000, "sam", "2026-12-22");
+
+    expect(midway.progress).toMatchObject({ bank: 1000 * DAILY_BONUS, daily: "2026-12-22" });
+    expect(end.progress).toMatchObject({ bank: 3000 * DAILY_BONUS, mastery: { sam: 3000 } });
+  });
+
   it("keeps what was just unlocked new past a daily run, which has everything anyway", () => {
     const fresh = { ...NO_PROGRESS, bought: ["gun:sniper" as const], fresh: ["gun:sniper" as const] };
 

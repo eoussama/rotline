@@ -736,6 +736,14 @@ export class GameScene extends Scene {
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         interrupt();
+        this.#stow();
+      }
+    });
+    // Older iPhones only tell of a page being closed this way. One that was hidden before has saved its
+    // run then, and mustn't write over what another tab saved since.
+    window.addEventListener("pagehide", () => {
+      if (!document.hidden) {
+        this.#stow();
       }
     });
 
@@ -2151,23 +2159,48 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Banks what the run earned, once, unless a testing switch shaped it.
+   * Works out what banking the run as it stands would bring, unless it's banked already or a testing
+   * switch shaped it.
    *
-   * @returns What it brought, or `null` with nothing to bank
+   * @returns What it would bring, or `null` with nothing to bank
    */
-  #bank(): TNullable<TBanked> {
+  #worth(): TNullable<TBanked> {
     const earned = this.#run.score.earned - this.#run.given;
 
     if (this.#run.banked || this.#endless || DEBUG.testing || earned <= 0) {
       return null;
     }
 
-    const banked = bankRun(this.#progress, earned, this.#choice.survivor, this.#daily);
+    return bankRun(this.#progress, earned, this.#choice.survivor, this.#daily);
+  }
 
-    this.#run.banked = true;
-    this.#keep(banked.progress);
+  /**
+   * Banks what the run earned, once.
+   *
+   * @returns What it brought, or `null` with nothing to bank
+   */
+  #bank(): TNullable<TBanked> {
+    const banked = this.#worth();
+
+    if (banked) {
+      this.#run.banked = true;
+      this.#keep(banked.progress);
+    }
 
     return banked;
+  }
+
+  /**
+   * Saves the progress as if the run was left now, for a player who closes the page in the middle of
+   * one. The progress in play stays as it was, so a run that goes on after all is banked whole at its
+   * end, over what was saved here, and never twice.
+   */
+  #stow(): void {
+    const banked = this.#worth();
+
+    if (banked) {
+      saveProgress(banked.progress);
+    }
   }
 
   /**
