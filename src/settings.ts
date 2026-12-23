@@ -1,3 +1,7 @@
+import { t } from "./core/words";
+
+
+
 /**
  * Tuning values for the game, in world units (pixels at 1× zoom) and seconds.
  */
@@ -257,15 +261,15 @@ export const SETTINGS = {
      * and weight take their share, so a brute shrugs off what fells a walker.
      */
     things: {
-      "cone-short": { name: "cone", damage: 0.2, knockback: 220, health: 1.5, chips: "#e0662e" },
-      "cone": { name: "cone", damage: 0.4, knockback: 280, health: 2, chips: "#e0662e" },
-      "wheel": { name: "tire", damage: 0.8, knockback: 340, health: 3, chips: "#2b2622" },
-      "wheels": { name: "tires", damage: 1.5, knockback: 400, health: 6, chips: "#2b2622" },
-      "barrel-plain": { name: "empty barrel", damage: 2, knockback: 420, health: 8, chips: "#8b8884" },
+      "cone-short": { name: t("cone"), damage: 0.2, knockback: 220, health: 1.5, chips: "#e0662e" },
+      "cone": { name: t("cone"), damage: 0.4, knockback: 280, health: 2, chips: "#e0662e" },
+      "wheel": { name: t("tire"), damage: 0.8, knockback: 340, health: 3, chips: "#2b2622" },
+      "wheels": { name: t("tires"), damage: 1.5, knockback: 400, health: 6, chips: "#2b2622" },
+      "barrel-plain": { name: t("empty barrel"), damage: 2, knockback: 420, health: 8, chips: "#8b8884" },
       // Building blocks: light plastic barriers, and cinder blocks that hold a wall a long while.
-      "barrier-plastic-0": { name: "barrier", damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
-      "barrier-plastic-1": { name: "barrier", damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
-      "cinder-block": { name: "cinder block", damage: 1.8, knockback: 300, health: 14, chips: "#8d877e" },
+      "barrier-plastic-0": { name: t("barrier"), damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
+      "barrier-plastic-1": { name: t("barrier"), damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
+      "cinder-block": { name: t("cinder block"), damage: 1.8, knockback: 300, health: 14, chips: "#8d877e" },
     },
     /** A barrel with something in it, which bursts where it hits instead, or once it's broken */
     barrel: { damage: 0, knockback: 0, health: 2 },

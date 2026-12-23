@@ -27,6 +27,7 @@ import { blastDamage } from "../core/hazards";
 import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
 import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
+import { t } from "../core/words";
 import { SETTINGS } from "../settings";
 import { keyOf } from "../world/lattice";
 
@@ -251,7 +252,7 @@ export class Carrying {
    * @returns The offer, or `null` with nothing carried
    */
   get heldOffer(): TNullable<TOffer> {
-    return this.#held ? { ...offer("setDown", `Set down ${this.#held.thing.name}`), throws: true, turns: this.#turnable } : null;
+    return this.#held ? { ...offer("setDown", t("Set down {name}", { name: this.#held.thing.name })), throws: true, turns: this.#turnable } : null;
   }
 
   /**
@@ -272,7 +273,7 @@ export class Carrying {
       const gap = distance(feet, boxMiddle(item.base));
 
       if (gap <= range && (!best || gap < best.distance)) {
-        best = { offer: offer("pickUp", `Pick up ${item.thing.name}`), distance: gap, view: item.body, item };
+        best = { offer: offer("pickUp", t("Pick up {name}", { name: item.thing.name })), distance: gap, view: item.body, item };
       }
     }
 

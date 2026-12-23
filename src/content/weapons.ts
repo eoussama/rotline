@@ -1,4 +1,5 @@
 import type { TBurn } from "../core/burn";
+import { t } from "../core/words";
 
 
 
@@ -264,7 +265,7 @@ const HEAVY_UPGRADES: readonly TUpgradeId[] = ["damage", "magazine", "reload", "
 export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   pistol: {
     id: "pistol",
-    name: "Pistol",
+    name: t("Pistol"),
     damage: 1,
     fireInterval: 0.22,
     pellets: 1,
@@ -310,7 +311,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   shotgun: {
     id: "shotgun",
-    name: "Shotgun",
+    name: t("Shotgun"),
     damage: 1,
     fireInterval: 0.7,
     pellets: 6,
@@ -333,7 +334,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   rifle: {
     id: "rifle",
-    name: "Assault rifle",
+    name: t("Assault rifle"),
     damage: 2,
     fireInterval: 0.12,
     pellets: 1,
@@ -356,7 +357,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   revolver: {
     id: "revolver",
-    name: "Revolver",
+    name: t("Revolver"),
     damage: 3.5,
     fireInterval: 0.45,
     pellets: 1,
@@ -379,7 +380,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   sawedOff: {
     id: "sawedOff",
-    name: "Sawed-off",
+    name: t("Sawed-off"),
     damage: 1.1,
     fireInterval: 0.25,
     pellets: 9,
@@ -402,7 +403,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   nailGun: {
     id: "nailGun",
-    name: "Nail gun",
+    name: t("Nail gun"),
     damage: 0.6,
     fireInterval: 0.07,
     pellets: 1,
@@ -425,7 +426,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   crossbow: {
     id: "crossbow",
-    name: "Crossbow",
+    name: t("Crossbow"),
     damage: 6,
     fireInterval: 0.2,
     pellets: 1,
@@ -448,7 +449,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   machineGun: {
     id: "machineGun",
-    name: "Machine gun",
+    name: t("Machine gun"),
     damage: 1.2,
     fireInterval: 0.055,
     pellets: 1,
@@ -471,7 +472,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   launcher: {
     id: "launcher",
-    name: "Grenade launcher",
+    name: t("Grenade launcher"),
     damage: 0,
     fireInterval: 0.6,
     pellets: 1,
@@ -494,7 +495,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   flamethrower: {
     id: "flamethrower",
-    name: "Flamethrower",
+    name: t("Flamethrower"),
     damage: 0.25,
     fireInterval: 0.04,
     pellets: 1,
@@ -517,7 +518,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   },
   railGun: {
     id: "railGun",
-    name: "Rail gun",
+    name: t("Rail gun"),
     damage: 14,
     fireInterval: 1,
     pellets: 1,
@@ -541,7 +542,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // Three quick, careful rounds a pull: between the SMG and the rifle, for those who aim.
   burstRifle: {
     id: "burstRifle",
-    name: "Burst rifle",
+    name: t("Burst rifle"),
     damage: 2.4,
     fireInterval: 0.4,
     pellets: 1,
@@ -565,7 +566,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // An automatic shotgun on a drum: it empties a street, then takes its time reloading.
   sweeper: {
     id: "sweeper",
-    name: "Street sweeper",
+    name: t("Street sweeper"),
     damage: 0.9,
     fireInterval: 0.27,
     pellets: 5,
@@ -589,7 +590,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // One round through a whole line of them, and often a critical one.
   sniper: {
     id: "sniper",
-    name: "Longshot",
+    name: t("Longshot"),
     damage: 13,
     fireInterval: 0.95,
     pellets: 1,
@@ -613,7 +614,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // Slow round blades that saw through everything and come back off the walls.
   ripper: {
     id: "ripper",
-    name: "Ripper",
+    name: t("Ripper"),
     damage: 3.2,
     fireInterval: 0.6,
     pellets: 1,
@@ -637,7 +638,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // A stream of cold: weak alone, but what it chills crawls, and breaks under anything else.
   cryoGun: {
     id: "cryoGun",
-    name: "Cryo gun",
+    name: t("Cryo gun"),
     damage: 0.22,
     fireInterval: 0.045,
     pellets: 1,
@@ -661,7 +662,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // Lightning that needs no aim to speak of, leaping from the nearest zombie to the next.
   arcCaster: {
     id: "arcCaster",
-    name: "Arc caster",
+    name: t("Arc caster"),
     damage: 0.85,
     fireInterval: 0.11,
     pellets: 1,
@@ -685,7 +686,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // A hole in the air that drags the crowd together, then closes on it.
   vortex: {
     id: "vortex",
-    name: "Vortex cannon",
+    name: t("Vortex cannon"),
     damage: 0,
     fireInterval: 1,
     pellets: 1,
@@ -710,7 +711,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // so it wants a clear line, and room between its burst and whoever fired it.
   rocketLauncher: {
     id: "rocketLauncher",
-    name: "Rocket launcher",
+    name: t("Rocket launcher"),
     damage: 8,
     fireInterval: 0.4,
     pellets: 1,
@@ -734,7 +735,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
   // It takes its time to turn and roots whoever holds it nearly to the spot; then nothing gets near.
   minigun: {
     id: "minigun",
-    name: "Minigun",
+    name: t("Minigun"),
     damage: 1.1,
     fireInterval: 0.032,
     pellets: 1,
@@ -761,18 +762,18 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
  * Every melee weapon.
  */
 export const MELEE: Readonly<Record<TMeleeId, TMeleeSpec>> = {
-  knife: { id: "knife", name: "Knife", damage: 2, reach: 30, arc: Math.PI / 2, cooldown: 0.45, swing: "stab", knockback: 90, price: 0, scoreGate: 0, boxOnly: false },
-  bat: { id: "bat", name: "Barbed bat", damage: 4, reach: 38, arc: Math.PI * 0.8, cooldown: 0.6, swing: "slash", knockback: 220, price: 400, scoreGate: 700, boxOnly: false },
-  spear: { id: "spear", name: "Spear", damage: 5, reach: 52, arc: Math.PI / 4, cooldown: 0.55, swing: "stab", knockback: 170, price: 600, scoreGate: 1200, boxOnly: false },
-  axe: { id: "axe", name: "Axe", damage: 7, reach: 36, arc: Math.PI * 0.7, cooldown: 0.75, swing: "slash", knockback: 240, price: 800, scoreGate: 1600, boxOnly: false },
-  guitar: { id: "guitar", name: "Spiked guitar", damage: 10, reach: 42, arc: Math.PI * 0.9, cooldown: 0.7, swing: "slash", knockback: 300, price: 0, scoreGate: 0, boxOnly: true },
-  sawBat: { id: "sawBat", name: "Saw bat", damage: 12, reach: 40, arc: Math.PI * 0.75, cooldown: 0.65, swing: "slash", knockback: 280, price: 0, scoreGate: 0, boxOnly: true },
-  machete: { id: "machete", name: "Machete", damage: 4, reach: 36, arc: Math.PI * 0.75, cooldown: 0.38, swing: "slash", knockback: 90, price: 700, scoreGate: 1300, boxOnly: false, crit: { chance: 0.1, times: 0 } },
-  sledge: { id: "sledge", name: "Sledgehammer", damage: 11, reach: 42, arc: Math.PI * 0.6, cooldown: 1.05, swing: "slash", knockback: 520, price: 1100, scoreGate: 2200, boxOnly: false, quake: { radius: 70, share: 0.4 } },
-  baton: { id: "baton", name: "Shock baton", damage: 5, reach: 38, arc: Math.PI * 0.7, cooldown: 0.55, swing: "slash", knockback: 120, price: 0, scoreGate: 0, boxOnly: true, shock: { seconds: 1, chain: { count: 3, reach: 90, share: 0.6 } } },
-  katana: { id: "katana", name: "Katana", damage: 9, reach: 50, arc: Math.PI * 1.05, cooldown: 0.42, swing: "slash", knockback: 110, price: 0, scoreGate: 0, boxOnly: true, crit: { chance: 0.2, times: 0.5 } },
+  knife: { id: "knife", name: t("Knife"), damage: 2, reach: 30, arc: Math.PI / 2, cooldown: 0.45, swing: "stab", knockback: 90, price: 0, scoreGate: 0, boxOnly: false },
+  bat: { id: "bat", name: t("Barbed bat"), damage: 4, reach: 38, arc: Math.PI * 0.8, cooldown: 0.6, swing: "slash", knockback: 220, price: 400, scoreGate: 700, boxOnly: false },
+  spear: { id: "spear", name: t("Spear"), damage: 5, reach: 52, arc: Math.PI / 4, cooldown: 0.55, swing: "stab", knockback: 170, price: 600, scoreGate: 1200, boxOnly: false },
+  axe: { id: "axe", name: t("Axe"), damage: 7, reach: 36, arc: Math.PI * 0.7, cooldown: 0.75, swing: "slash", knockback: 240, price: 800, scoreGate: 1600, boxOnly: false },
+  guitar: { id: "guitar", name: t("Spiked guitar"), damage: 10, reach: 42, arc: Math.PI * 0.9, cooldown: 0.7, swing: "slash", knockback: 300, price: 0, scoreGate: 0, boxOnly: true },
+  sawBat: { id: "sawBat", name: t("Saw bat"), damage: 12, reach: 40, arc: Math.PI * 0.75, cooldown: 0.65, swing: "slash", knockback: 280, price: 0, scoreGate: 0, boxOnly: true },
+  machete: { id: "machete", name: t("Machete"), damage: 4, reach: 36, arc: Math.PI * 0.75, cooldown: 0.38, swing: "slash", knockback: 90, price: 700, scoreGate: 1300, boxOnly: false, crit: { chance: 0.1, times: 0 } },
+  sledge: { id: "sledge", name: t("Sledgehammer"), damage: 11, reach: 42, arc: Math.PI * 0.6, cooldown: 1.05, swing: "slash", knockback: 520, price: 1100, scoreGate: 2200, boxOnly: false, quake: { radius: 70, share: 0.4 } },
+  baton: { id: "baton", name: t("Shock baton"), damage: 5, reach: 38, arc: Math.PI * 0.7, cooldown: 0.55, swing: "slash", knockback: 120, price: 0, scoreGate: 0, boxOnly: true, shock: { seconds: 1, chain: { count: 3, reach: 90, share: 0.6 } } },
+  katana: { id: "katana", name: t("Katana"), damage: 9, reach: 50, arc: Math.PI * 1.05, cooldown: 0.42, swing: "slash", knockback: 110, price: 0, scoreGate: 0, boxOnly: true, crit: { chance: 0.2, times: 0.5 } },
   // Held, not swung: it cuts for as long as it has fuel, and every kill tops it up.
-  chainsaw: { id: "chainsaw", name: "Chainsaw", damage: 1.6, reach: 48, arc: Math.PI * 0.5, cooldown: 0, swing: "slash", knockback: 34, price: 2400, scoreGate: 3000, boxOnly: false, motor: { tick: 0.09, fuel: 6, refill: 0.7, perKill: 0.35, restart: 0.25, walkSlow: 0.85 } },
+  chainsaw: { id: "chainsaw", name: t("Chainsaw"), damage: 1.6, reach: 48, arc: Math.PI * 0.5, cooldown: 0, swing: "slash", knockback: 34, price: 2400, scoreGate: 3000, boxOnly: false, motor: { tick: 0.09, fuel: 6, refill: 0.7, perKill: 0.35, restart: 0.25, walkSlow: 0.85 } },
 };
 
 /**
@@ -796,21 +797,21 @@ export interface TUpgradeSpec {
  * Every upgrade. Most go on growing forever; a gun's level never stops, only its price climbs.
  */
 export const UPGRADES: Readonly<Record<TUpgradeId, TUpgradeSpec>> = {
-  damage: { name: "Hollow points", description: "+20% damage", step: 0.2, cap: null },
-  fireRate: { name: "Hair trigger", description: "+12% fire rate", step: 0.12, cap: null },
-  magazine: { name: "Extended mag", description: "+25% magazine and reserve", step: 0.25, cap: null },
-  reload: { name: "Speed loader", description: "+10% reload speed", step: 0.1, cap: null },
-  pierce: { name: "Penetrator rounds", description: "Bullets pass through one more zombie", step: 1, cap: 4 },
-  accuracy: { name: "Rifled barrel", description: "+15% accuracy", step: 0.15, cap: null },
-  pellets: { name: "Wide choke", description: "+1 pellet per shot", step: 1, cap: 6 },
-  knockback: { name: "Stopping power", description: "+35% knockback", step: 0.35, cap: null },
-  blast: { name: "Heavier charge", description: "+20% blast radius", step: 0.2, cap: null },
-  burn: { name: "Hotter fuel", description: "+30% burn", step: 0.3, cap: null },
-  bounce: { name: "Hardened tips", description: "Nails glance off walls once more", step: 1, cap: 4 },
-  spin: { name: "Greased bearings", description: "+25% spin-up speed", step: 0.25, cap: null },
-  charge: { name: "Capacitors", description: "+20% charge speed", step: 0.2, cap: null },
-  arc: { name: "Extra coils", description: "Lightning leaps to one more zombie", step: 1, cap: 5 },
-  chill: { name: "Colder mix", description: "+25% chill time", step: 0.25, cap: null },
+  damage: { name: t("Hollow points"), description: t("+20% damage"), step: 0.2, cap: null },
+  fireRate: { name: t("Hair trigger"), description: t("+12% fire rate"), step: 0.12, cap: null },
+  magazine: { name: t("Extended mag"), description: t("+25% magazine and reserve"), step: 0.25, cap: null },
+  reload: { name: t("Speed loader"), description: t("+10% reload speed"), step: 0.1, cap: null },
+  pierce: { name: t("Penetrator rounds"), description: t("Bullets pass through one more zombie"), step: 1, cap: 4 },
+  accuracy: { name: t("Rifled barrel"), description: t("+15% accuracy"), step: 0.15, cap: null },
+  pellets: { name: t("Wide choke"), description: t("+1 pellet per shot"), step: 1, cap: 6 },
+  knockback: { name: t("Stopping power"), description: t("+35% knockback"), step: 0.35, cap: null },
+  blast: { name: t("Heavier charge"), description: t("+20% blast radius"), step: 0.2, cap: null },
+  burn: { name: t("Hotter fuel"), description: t("+30% burn"), step: 0.3, cap: null },
+  bounce: { name: t("Hardened tips"), description: t("Nails glance off walls once more"), step: 1, cap: 4 },
+  spin: { name: t("Greased bearings"), description: t("+25% spin-up speed"), step: 0.25, cap: null },
+  charge: { name: t("Capacitors"), description: t("+20% charge speed"), step: 0.2, cap: null },
+  arc: { name: t("Extra coils"), description: t("Lightning leaps to one more zombie"), step: 1, cap: 5 },
+  chill: { name: t("Colder mix"), description: t("+25% chill time"), step: 0.25, cap: null },
 };
 
 /**

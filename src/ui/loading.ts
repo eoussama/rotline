@@ -5,6 +5,7 @@ import { DefaultLoader } from "excalibur";
 
 import { version } from "../../package.json";
 import { DISPLAY_FAMILY } from "../art/plaque";
+import { percentage, t } from "../core/words";
 import { element } from "./dom";
 import { TITLE_BUTTONS } from "./title";
 
@@ -79,7 +80,7 @@ export class LoadingScreen {
     const percent = Math.round(Math.min(Math.max(share, 0), 1) * 100);
 
     this.#fill.style.width = `${percent}%`;
-    this.#label.textContent = `Loading ${percent}%`;
+    this.#label.textContent = t("Loading {share}", { share: percentage(percent / 100) });
   }
 
   /**

@@ -286,7 +286,7 @@
   text-shadow: inherit;
   cursor: var(--cursor-hand);
   display: grid;
-  grid-template: "picture name left" auto "picture bar bar" auto / auto 1fr auto;
+  grid-template: "picture name left" auto "picture bar bar" auto / auto minmax(0, 1fr) auto;
   gap: 3px 10px;
   align-items: center;
 }
@@ -969,6 +969,18 @@
   font-weight: 400;
   line-height: 1.15;
   white-space: normal;
+}
+
+/* A long name breaks where it has to rather than being cut, and German, which writes its names in one
+   word, where that word divides. */
+.menu__item--unlock .menu__label,
+.menu__next-name {
+  overflow-wrap: anywhere;
+}
+
+:lang(de) :is(.menu__item--unlock .menu__label, .menu__next-name) {
+  hyphenate-limit-chars: 10 4 4;
+  hyphens: auto;
 }
 
 .menu__item--unlock .menu__value {

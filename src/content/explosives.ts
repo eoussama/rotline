@@ -1,4 +1,5 @@
 import type { TBlast } from "./weapons";
+import { t } from "../core/words";
 
 
 
@@ -26,8 +27,8 @@ export interface TExplosiveSpec {
  * Every explosive the player carries.
  */
 export const EXPLOSIVES: Readonly<Record<TExplosive, TExplosiveSpec>> = {
-  grenade: { name: "Grenade", plural: "Grenades", blast: { radius: 85, damage: 14, playerDamage: 30 }, start: 2, most: 4, price: 350, scoreGate: 600 },
-  mine: { name: "Sensor bomb", plural: "Sensor bombs", blast: { radius: 78, damage: 18, playerDamage: 30 }, start: 1, most: 3, price: 450, scoreGate: 900 },
+  grenade: { name: t("Grenade"), plural: t("Grenades"), blast: { radius: 85, damage: 14, playerDamage: 30 }, start: 2, most: 4, price: 350, scoreGate: 600 },
+  mine: { name: t("Sensor bomb"), plural: t("Sensor bombs"), blast: { radius: 78, damage: 18, playerDamage: 30 }, start: 1, most: 3, price: 450, scoreGate: 900 },
 };
 
 /**

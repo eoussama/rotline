@@ -14,6 +14,7 @@ import { EXPLOSIVE_KINDS, EXPLOSIVES } from "../content/explosives";
 import { GUNS, MELEE, upgradePrice } from "../content/weapons";
 import { isSolid, tileCenter } from "./grid";
 import { activeGun, countDefense, gunName, levelOf, owns, refillGun, statsOf, stockExplosive, takeGun } from "./loadout";
+import { inSentence, t } from "./words";
 
 
 
@@ -113,7 +114,7 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
 
       if (!owns(loadout, station.gun)) {
         // With every slot taken, the new gun replaces the one in hand.
-        const label = loadout.guns.length >= loadout.slots ? `Swap ${gunName(activeGun(loadout))} for ${gun.name}` : `Buy ${gun.name}`;
+        const label = loadout.guns.length >= loadout.slots ? t("Swap {old} for {new}", { old: gunName(activeGun(loadout)), new: gun.name }) : t("Buy {name}", { name: gun.name });
 
         return offer({ action: "buyGun", label, price: gun.price, scoreGate: gun.scoreGate }, score);
       }
@@ -121,36 +122,36 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
       const carried = loadout.guns.find(owned => owned.id === station.gun);
       const full = carried && carried.ammo.reserve >= statsOf(carried).maxReserve && carried.ammo.magazine === carried.ammo.magazineSize;
 
-      return offer({ action: "refill", label: `Refill ${gun.name} ammo`, price: gun.ammoPrice, scoreGate: gun.scoreGate }, score, full ? "full" : null);
+      return offer({ action: "refill", label: t("Refill {name} ammo", { name: gun.name }), price: gun.ammoPrice, scoreGate: gun.scoreGate }, score, full ? "full" : null);
     }
 
     case "melee": {
       const melee = MELEE[station.melee];
 
-      return offer({ action: "buyMelee", label: `Buy ${melee.name}`, price: melee.price, scoreGate: melee.scoreGate }, score, loadout.melee === station.melee ? "owned" : null);
+      return offer({ action: "buyMelee", label: t("Buy {name}", { name: melee.name }), price: melee.price, scoreGate: melee.scoreGate }, score, loadout.melee === station.melee ? "owned" : null);
     }
 
     case "explosive": {
       const { plural, price, scoreGate } = EXPLOSIVES[station.explosive];
 
-      return offer({ action: "buyExplosive", label: `Fill up on ${plural.toLowerCase()}`, price, scoreGate }, score, loadout.explosives[station.explosive] >= loadout.pouch[station.explosive] ? "full" : null);
+      return offer({ action: "buyExplosive", label: t("Fill up on {names}", { names: inSentence(plural) }), price, scoreGate }, score, loadout.explosives[station.explosive] >= loadout.pouch[station.explosive] ? "full" : null);
     }
 
     case "bench": {
       const gun = activeGun(loadout);
       const level = levelOf(gun);
 
-      return offer({ action: "upgrade", label: `Upgrade ${gunName(gun)} · Lv ${level + 1}`, price: upgradePrice(level), scoreGate: 0 }, score, null);
+      return offer({ action: "upgrade", label: t("Upgrade {name} · Lv {level}", { name: gunName(gun), level: level + 1 }), price: upgradePrice(level), scoreGate: 0 }, score, null);
     }
 
     case "chest":
-      return offer({ action: "openChest", label: "Open the supply chest", price: 0, scoreGate: 0 }, score);
+      return offer({ action: "openChest", label: t("Open the supply chest"), price: 0, scoreGate: 0 }, score);
 
     case "defense": {
       const { name, scoreGate } = DEFENSES[station.defense];
       const price = defensePrice(station.defense, loadout.defenses[station.defense], loadout.defenseDiscount);
 
-      return offer({ action: "buyDefense", label: `Set down a ${name}`, price, scoreGate }, score);
+      return offer({ action: "buyDefense", label: t("Set down a {name}", { name }), price, scoreGate }, score);
     }
   }
 }

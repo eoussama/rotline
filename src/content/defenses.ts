@@ -1,4 +1,5 @@
 import type { TBurn } from "../core/burn";
+import { t } from "../core/words";
 
 
 
@@ -34,13 +35,13 @@ export interface TDefenseSpec {
  * Every defense.
  */
 export const DEFENSES: Readonly<Record<TDefenseId, TDefenseSpec>> = {
-  turret: { id: "turret", name: "Sentry turret", description: "Shoots the zombies it sees", price: 2000, scoreGate: 1500, color: "#ffc75a", wear: 180, toughness: 50, flat: false },
-  spikes: { id: "spikes", name: "Spike strip", description: "Shreds and slows what crosses it", price: 700, scoreGate: 400, color: "#c9ced3", wear: 90, toughness: 30, flat: true },
-  vent: { id: "vent", name: "Flame vent", description: "Bursts into flame when stepped on", price: 1400, scoreGate: 1000, color: "#ff7a2a", wear: 16, toughness: 24, flat: true },
-  blades: { id: "blades", name: "Blade trap", description: "Spinning blades shred all around", price: 1800, scoreGate: 1500, color: "#e0443a", wear: 80, toughness: 60, flat: false },
-  tesla: { id: "tesla", name: "Tesla coil", description: "Arcs from zombie to zombie and stuns them", price: 2600, scoreGate: 4000, color: "#7db8ff", wear: 60, toughness: 45, flat: false },
-  boombox: { id: "boombox", name: "Boombox", description: "Lures zombies in, then blows up", price: 1200, scoreGate: 2500, color: "#ff6bd0", wear: 14, toughness: 40, flat: false },
-  mortar: { id: "mortar", name: "Mortar", description: "Shells the thickest of the crowd from afar", price: 3200, scoreGate: 6000, color: "#a8c25a", wear: 30, toughness: 50, flat: false },
+  turret: { id: "turret", name: t("Sentry turret"), description: t("Shoots the zombies it sees"), price: 2000, scoreGate: 1500, color: "#ffc75a", wear: 180, toughness: 50, flat: false },
+  spikes: { id: "spikes", name: t("Spike strip"), description: t("Shreds and slows what crosses it"), price: 700, scoreGate: 400, color: "#c9ced3", wear: 90, toughness: 30, flat: true },
+  vent: { id: "vent", name: t("Flame vent"), description: t("Bursts into flame when stepped on"), price: 1400, scoreGate: 1000, color: "#ff7a2a", wear: 16, toughness: 24, flat: true },
+  blades: { id: "blades", name: t("Blade trap"), description: t("Spinning blades shred all around"), price: 1800, scoreGate: 1500, color: "#e0443a", wear: 80, toughness: 60, flat: false },
+  tesla: { id: "tesla", name: t("Tesla coil"), description: t("Arcs from zombie to zombie and stuns them"), price: 2600, scoreGate: 4000, color: "#7db8ff", wear: 60, toughness: 45, flat: false },
+  boombox: { id: "boombox", name: t("Boombox"), description: t("Lures zombies in, then blows up"), price: 1200, scoreGate: 2500, color: "#ff6bd0", wear: 14, toughness: 40, flat: false },
+  mortar: { id: "mortar", name: t("Mortar"), description: t("Shells the thickest of the crowd from afar"), price: 3200, scoreGate: 6000, color: "#a8c25a", wear: 30, toughness: 50, flat: false },
 };
 
 /**

@@ -1,8 +1,8 @@
 import type { TNullable } from "@eoussama/core";
 import type { TExplosive } from "../content/explosives";
 import type { TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
-import type { TCallout } from "../core/feel";
 import type { TBindable } from "../core/bindings";
+import type { TCallout } from "../core/feel";
 import type { THealth } from "../core/health";
 import type { TStatChange } from "../core/loadout";
 import type { TBlockReason, TOffer } from "../core/stations";
@@ -146,16 +146,16 @@ const PROMPT_REACTIONS = ["hud__prompt--success", "hud__prompt--fail"] as const;
  * Why a station can't be used, as the prompt says it.
  */
 const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
-  locked: offer => `Opens at ${points(offer.scoreGate)} earned`,
-  points: offer => `Needs ${points(offer.price)} points`,
-  owned: () => "Already yours",
-  full: () => "Ammo full",
-  occupied: () => "A zombie is in the way",
-  busy: () => "Running",
-  cooling: () => "Cooling down",
-  noRoom: () => "No room here",
-  empty: () => "You carry all it has",
-  whole: () => "In good shape",
+  locked: offer => t("Opens at {points} earned", { points: points(offer.scoreGate) }),
+  points: offer => t("Needs {points} points", { points: points(offer.price) }),
+  owned: () => t("Already yours"),
+  full: () => t("Ammo full"),
+  occupied: () => t("A zombie is in the way"),
+  busy: () => t("Running"),
+  cooling: () => t("Cooling down"),
+  noRoom: () => t("No room here"),
+  empty: () => t("You carry all it has"),
+  whole: () => t("In good shape"),
 };
 
 /**
@@ -417,7 +417,7 @@ export interface TPickerListeners {
 /**
  * What a card that isn't a stat upgrade is badged as, and the class it adds.
  */
-const PICK_BADGES = { mod: { text: "Mod", modifier: "picker__choice--mod" }, evolution: { text: "Evolve", modifier: "picker__choice--evolution" } } as const;
+const PICK_BADGES = { mod: { text: t("Mod"), modifier: "picker__choice--mod" }, evolution: { text: t("Evolve"), modifier: "picker__choice--evolution" } } as const;
 
 /**
  * What the picker's foot says to do with each device.
@@ -462,7 +462,7 @@ function rankOf(choice: TPickerUpgrade): HTMLElement {
   const rank = element("span", "picker__rank");
 
   if (choice.cap === null) {
-    rank.textContent = `Rank ${choice.rank}`;
+    rank.textContent = t("Rank {rank}", { rank: choice.rank });
 
     return rank;
   }
@@ -505,7 +505,7 @@ function statOf(stat: TStatChange): HTMLElement {
 function evolutionOf(evolution: NonNullable<TPicker["evolution"]>): HTMLElement {
   const line = element("span", "picker__evolution");
 
-  line.append(chip("picker__extra-label", `Evolves into ${evolution.name}`), ...evolution.needs.map(need => chip(need.owned ? "picker__need picker__need--owned" : "picker__need", need.name)));
+  line.append(chip("picker__extra-label", t("Evolves into {name}", { name: evolution.name })), ...evolution.needs.map(need => chip(need.owned ? "picker__need picker__need--owned" : "picker__need", need.name)));
 
   return line;
 }
@@ -827,13 +827,13 @@ export class Hud {
 
     this.#portrait = portrait;
     this.#abilityKey = element("span", "hud__slot-key hud__ability-key");
-    this.#survivor = playButton("hud__survivor", "Use your ability", () => onAction("ability"));
+    this.#survivor = playButton("hud__survivor", t("Use your ability"), () => onAction("ability"));
     this.#survivor.tabIndex = -1;
     this.#survivor.append(portrait, element("span", "hud__charge"), this.#abilityKey);
-    this.#ability = playButton("hud__touch hud__touch--ability", "Use your ability", () => onAction("ability"));
+    this.#ability = playButton("hud__touch hud__touch--ability", t("Use your ability"), () => onAction("ability"));
     this.#ability.append(element("span", "hud__charge"));
     this.#ability.hidden = true;
-    this.#build = playButton("hud__touch hud__touch--build", "Build", () => onAction("build"));
+    this.#build = playButton("hud__touch hud__touch--build", t("Build"), () => onAction("build"));
     this.#build.hidden = true;
 
     const health = element("div", "hud__health frame");
@@ -843,7 +843,7 @@ export class Hud {
 
     this.#healthFill = element("div", "hud__health-fill");
     health.append(this.#healthFill);
-    this.#perks = playButton("hud__perks", "Perks owned", () => this.#openPerks(!this.#perks.classList.contains(PERKS_OPEN)));
+    this.#perks = playButton("hud__perks", t("Perks owned"), () => this.#openPerks(!this.#perks.classList.contains(PERKS_OPEN)));
     // Only a tap or a click opens it, where the perks are dots: anywhere else they're always named.
     this.#perks.tabIndex = -1;
     this.#round = element("div", "hud__round stencil");
@@ -926,17 +926,17 @@ export class Hud {
     weapon.append(slots, plate);
 
     this.#carried = {
-      grenade: carriedButton("grenade", "Throw a grenade", () => onAction("grenade")),
-      mine: carriedButton("plant", "Plant a sensor bomb", () => onAction("plant")),
-      other: carriedButton("swap", "Swap guns", () => onAction("swap")),
-      melee: carriedButton("melee", "Swing melee weapon", () => onAction("melee")),
+      grenade: carriedButton("grenade", t("Throw a grenade"), () => onAction("grenade")),
+      mine: carriedButton("plant", t("Plant a sensor bomb"), () => onAction("plant")),
+      other: carriedButton("swap", t("Swap guns"), () => onAction("swap")),
+      melee: carriedButton("melee", t("Swing melee weapon"), () => onAction("melee")),
     };
 
     for (const kind of EXPLOSIVE_KINDS) {
       this.#carried[kind].picture.src = explosiveIcon(kind);
     }
 
-    this.#prompt = playButton("hud__prompt plate--steel", "Use", () => onAction("interact"));
+    this.#prompt = playButton("hud__prompt plate--steel", t("Use"), () => onAction("interact"));
 
     this.#banner = element("div", "hud__banner");
     this.#bannerTitle = element("div", "hud__banner-title stencil");
@@ -946,7 +946,7 @@ export class Hud {
     this.#bannerTwist.append(this.#bannerTwistName);
     this.#banner.append(this.#bannerTitle, this.#bannerSubtitle, this.#bannerTwist);
     // Starting the next round early is offered with the other prompts, over the station's.
-    this.#early = playButton("hud__prompt plate--steel", "Start the next round now", () => onAction("nextRound"));
+    this.#early = playButton("hud__prompt plate--steel", t("Start the next round now"), () => onAction("nextRound"));
 
     const prompts = element("div", "hud__prompts");
 
@@ -991,10 +991,10 @@ export class Hud {
     this.#pickerExtras = element("div", "picker__extras");
     this.#pickerChoices = element("div", "picker__choices");
     this.#pickerHint = element("span", "picker__hint");
-    this.#pickerCancel = button("picker__button plate--steel", "Cancel", () => onAction("back"));
+    this.#pickerCancel = button("picker__button plate--steel", t("Cancel"), () => onAction("back"));
     heading.append(this.#pickerTitle);
     head.append(this.#pickerGun, heading, this.#pickerLevel);
-    this.#pickerReroll = button("picker__button plate--steel", "Roll again", () => onAction("reload"));
+    this.#pickerReroll = button("picker__button plate--steel", t("Roll again"), () => onAction("reload"));
     foot.append(this.#pickerHint, this.#pickerReroll, this.#pickerCancel);
     this.#pickerPanel.append(head, this.#pickerRibbon, this.#pickerExtras, this.#pickerChoices, foot);
     this.#picker.append(this.#pickerPanel);
@@ -1007,10 +1007,10 @@ export class Hud {
       corner,
       // Over the score and the tally: on an upright screen the perks' names open out across them.
       left,
-      playButton("hud__pause plate--steel", "Pause", () => onAction("pause")),
+      playButton("hud__pause plate--steel", t("Pause"), () => onAction("pause")),
       weapon,
-      playButton("hud__touch hud__touch--reload", "Reload", () => onAction("reload")),
-      playButton("hud__touch hud__touch--dash", "Dash", () => onAction("dash")),
+      playButton("hud__touch hud__touch--reload", t("Reload"), () => onAction("reload")),
+      playButton("hud__touch hud__touch--dash", t("Dash"), () => onAction("dash")),
       ...Object.values(this.#carried).map(({ root }) => root),
       this.#build,
       this.#ability,
@@ -1075,7 +1075,7 @@ export class Hud {
 
     this.#healthFill.style.width = `${healthShare * 100}%`;
     this.#healthFill.classList.toggle("hud__health-fill--low", healthShare < 0.35);
-    setText(this.#round, isDefined(state.round) ? `Round ${state.round}${isDefined(state.goal) ? ` · ${state.goal}` : ""}` : "Endless");
+    setText(this.#round, isDefined(state.round) ? [t("Round {round}", { round: state.round }), ...(isDefined(state.goal) ? [state.goal] : [])].join(" · ") : t("Endless"));
     this.#showTwist(this.#twist, this.#twist, state.twist);
 
     if (this.#portrait.getAttribute("src") !== state.portrait) {
@@ -1092,7 +1092,7 @@ export class Hud {
 
     const { magazine, capacity, reserve, reload } = state.ammo;
 
-    const status = isDefined(reload) ? "Reloading" : magazine === 0 ? (reserve === 0 ? "No ammo" : "Reload!") : "";
+    const status = isDefined(reload) ? t("Reloading") : magazine === 0 ? (reserve === 0 ? t("No ammo") : t("Reload!")) : "";
 
     setText(this.#magazine, String(magazine));
     setText(this.#reserve, `/ ${reserve}`);
@@ -1134,8 +1134,8 @@ export class Hud {
     this.#showEarly(state.early, state.device);
 
     this.#showCall(state.call);
-    setText(this.#kills, `${points(state.kills)} kills`);
-    setText(this.#alive, `${points(state.alive)} alive`);
+    setText(this.#kills, t("{count} kills", { count: points(state.kills) }));
+    setText(this.#alive, t("{count} alive", { count: points(state.alive) }));
     this.#showCooldowns(state.cooldowns);
     this.#stats.hidden = !isDefined(state.fps);
     setText(this.#stats, isDefined(state.fps) ? `${Math.round(state.fps)} FPS` : "");
@@ -1211,9 +1211,9 @@ export class Hud {
     setText(this.#pickerHint, PICK_HINTS[device]);
     // Cancel takes nothing, so it names no price; rolling again does, in red when the player is short.
     this.#pickerCancel.hidden = picker.free;
-    showPickerButton(this.#pickerCancel, "Cancel", CANCEL_KEYS[device]);
+    showPickerButton(this.#pickerCancel, t("Cancel"), CANCEL_KEYS[device]);
     this.#pickerReroll.hidden = !isDefined(picker.reroll);
-    showPickerButton(this.#pickerReroll, "Reroll", pressFor("reload", device), picker.reroll);
+    showPickerButton(this.#pickerReroll, t("Reroll"), pressFor("reload", device), picker.reroll);
     [...this.#pickerChoices.children].forEach((card, index) => card.classList.toggle("picker__choice--highlighted", index === picker.highlighted));
   }
 
@@ -1258,16 +1258,16 @@ export class Hud {
    */
   #fillPicker(picker: TPicker): void {
     const kinds = new Set(picker.choices.map(choice => choice.kind));
-    const verb = kinds.has("evolution") ? "Evolve" : kinds.size === 1 && kinds.has("mod") ? "Mod" : "Upgrade";
+    const verb = kinds.has("evolution") ? t("Evolve") : kinds.size === 1 && kinds.has("mod") ? t("Mod") : t("Upgrade");
 
     this.#pickerPanel.style.setProperty("--tier", picker.tier.color);
     this.#pickerGun.src = picker.picture;
     setText(this.#pickerTitle, `${verb} ${picker.gun}`);
-    this.#pickerLevel.replaceChildren(chip("picker__lv", `Lv ${picker.level - 1}`), chip("picker__lv-arrow", "→"), chip("picker__lv picker__lv--next", `Lv ${picker.level}`), chip("picker__tier", picker.tier.name));
+    this.#pickerLevel.replaceChildren(chip("picker__lv", t("Lv {level}", { level: picker.level - 1 })), chip("picker__lv-arrow", "→"), chip("picker__lv picker__lv--next", t("Lv {level}", { level: picker.level })), chip("picker__tier", picker.tier.name));
     this.#pickerRibbon.hidden = !picker.tier.up;
-    this.#pickerRibbon.replaceChildren(chip("picker__ribbon-title", `New tier: ${picker.tier.name}`), ...(isDefined(picker.tier.brings) ? [chip("picker__ribbon-text", picker.tier.brings)] : []));
+    this.#pickerRibbon.replaceChildren(chip("picker__ribbon-title", t("New tier: {name}", { name: picker.tier.name })), ...(isDefined(picker.tier.brings) ? [chip("picker__ribbon-text", picker.tier.brings)] : []));
 
-    const mods = picker.mods.length > 0 ? [chip("picker__mods", `Fitted with ${picker.mods.join(", ")}`)] : [];
+    const mods = picker.mods.length > 0 ? [chip("picker__mods", t("Fitted with {names}", { names: picker.mods.join(", ") }))] : [];
 
     this.#pickerExtras.replaceChildren(...mods, ...(isDefined(picker.evolution) ? [evolutionOf(picker.evolution)] : []));
     this.#pickerExtras.hidden = this.#pickerExtras.childElementCount === 0;
@@ -1315,7 +1315,7 @@ export class Hud {
       this.#lastMagazine = 0;
     }
     setText(this.#gunName, weapons.gunName);
-    setText(this.#gunLevel, weapons.level > 0 ? `Lv ${weapons.level}` : "");
+    setText(this.#gunLevel, weapons.level > 0 ? t("Lv {level}", { level: weapons.level }) : "");
     this.#gunLevel.hidden = weapons.level === 0;
 
     if (this.#weaponPlate.style.getPropertyValue("--tier") !== weapons.tierColor) {
@@ -1685,16 +1685,16 @@ export class Hud {
     // Its parts stay as it counts down, so a press that spans a second still lands on it.
     if (key !== this.#earlyKey) {
       this.#earlyKey = key;
-      fillPrompt(this.#early, device === "touch" ? null : key, "Start now", [this.#earlyRound, this.#earlyBonus]);
+      fillPrompt(this.#early, device === "touch" ? null : key, t("Start now"), [this.#earlyRound, this.#earlyBonus]);
     }
 
     const bonus = `+${points(early.bonus)}`;
 
     if (bonus !== this.#earlyBonus.textContent) {
-      this.#early.setAttribute("aria-label", `${key}: start the next round now, for ${points(early.bonus)} points`);
+      this.#early.setAttribute("aria-label", t("{key}: start the next round now, for {points} points", { key, points: points(early.bonus) }));
     }
 
-    setText(this.#earlyRound, `${early.round} in ${early.seconds}`);
+    setText(this.#earlyRound, t("{round} in {seconds}", { round: early.round, seconds: early.seconds }));
     setText(this.#earlyBonus, bonus);
   }
 
@@ -1740,7 +1740,16 @@ export class Hud {
 
     this.#promptKey = shown;
     this.#promptPrice = isDefined(offer.blocked) ? 0 : offer.price;
-    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked) ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}` : `${key}: ${offer.label}${isDefined(price) ? `, ${price} points` : ""}${isDefined(thrown) ? `; ${thrown}: throw` : ""}${isDefined(turned) ? `; ${turned}: turn` : ""}${isDefined(switches) ? `; ${turnKey(device)}: ${switches}` : ""}${isDefined(salvage) ? `; ${pressFor("melee", device)}: take down for ${points(salvage)} points` : ""}`);
+    this.#prompt.setAttribute("aria-label", isDefined(offer.blocked)
+      ? `${offer.label}: ${BLOCKED[offer.blocked](offer)}`
+      : [
+          `${key}: ${offer.label}`,
+          ...(isDefined(price) ? [t("{points} points", { points: price })] : []),
+          ...(isDefined(thrown) ? [`${thrown}: ${t("Throw")}`] : []),
+          ...(isDefined(turned) ? [`${turned}: ${t("Turn")}`] : []),
+          ...(isDefined(switches) ? [`${turnKey(device)}: ${switches}`] : []),
+          ...(isDefined(salvage) ? [`${pressFor("melee", device)}: ${t("Take down +{points}", { points: points(salvage) })}`] : []),
+        ].join("; "));
     this.#prompt.classList.toggle("hud__prompt--blocked", isDefined(offer.blocked));
 
     // Under what it does: what it does in more words, then its price (red when short, with how
@@ -1748,15 +1757,15 @@ export class Hud {
     // opening; then the keys that throw and turn, for what's carried.
     const details = [
       ...(isDefined(offer.detail) ? [chip("hud__detail", offer.detail)] : []),
-      ...(offer.hold === true && !isDefined(offer.blocked) ? [chip("hud__tag", "Hold")] : []),
+      ...(offer.hold === true && !isDefined(offer.blocked) ? [chip("hud__tag", t("Hold"))] : []),
       ...(isDefined(price) ? [chip(short ? "hud__cost hud__cost--short" : "hud__cost", price)] : []),
-      ...(short ? [chip("hud__short", `${points(missing)} more`)] : []),
+      ...(short ? [chip("hud__short", t("{points} more", { points: points(missing) }))] : []),
       ...(isDefined(why) ? [chip(locked ? "hud__why hud__why--locked" : "hud__why", why)] : []),
       ...(locked ? [progressOf(earned, offer.scoreGate)] : []),
-      ...(isDefined(thrown) ? [chip("hud__key", thrown), chip("hud__detail", "Throw")] : []),
-      ...(isDefined(turned) ? [chip("hud__key", turned), chip("hud__detail", "Turn")] : []),
+      ...(isDefined(thrown) ? [chip("hud__key", thrown), chip("hud__detail", t("Throw"))] : []),
+      ...(isDefined(turned) ? [chip("hud__key", turned), chip("hud__detail", t("Turn"))] : []),
       ...(isDefined(switches) ? [chip("hud__key", turnKey(device)), chip("hud__detail", switches)] : []),
-      ...(isDefined(salvage) ? [chip("hud__key", pressFor("melee", device)), chip("hud__detail", `Take down +${points(salvage)}`)] : []),
+      ...(isDefined(salvage) ? [chip("hud__key", pressFor("melee", device)), chip("hud__detail", t("Take down +{points}", { points: points(salvage) }))] : []),
     ];
 
     fillPrompt(this.#prompt, isDefined(offer.blocked) || device === "touch" ? null : key, offer.label, details, offer.color);

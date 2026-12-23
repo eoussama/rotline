@@ -1,3 +1,7 @@
+import { t } from "../core/words";
+
+
+
 /**
  * What makes an elite zombie stand out: each has one.
  */
@@ -24,14 +28,14 @@ export interface TEliteSpec {
  * Every elite.
  */
 export const ELITES: Readonly<Record<TEliteKind, TEliteSpec>> = {
-  armored: { name: "Armored", color: "#9fb4c8", health: 2, speed: 0.9, armor: 0.5, points: 3 },
-  fast: { name: "Fast", color: "#ffd84a", health: 1.6, speed: 1.6, armor: 1, points: 3 },
+  armored: { name: t("Armored"), color: "#9fb4c8", health: 2, speed: 0.9, armor: 0.5, points: 3 },
+  fast: { name: t("Fast"), color: "#ffd84a", health: 1.6, speed: 1.6, armor: 1, points: 3 },
   // It bursts when it dies, so keep it at range.
-  explosive: { name: "Explosive", color: "#ff6a2a", health: 1.6, speed: 1, armor: 1, points: 3 },
+  explosive: { name: t("Explosive"), color: "#ff6a2a", health: 1.6, speed: 1, armor: 1, points: 3 },
   // It splits in two when it dies.
-  splitting: { name: "Splitting", color: "#c07cff", health: 1.6, speed: 1, armor: 1, points: 3 },
+  splitting: { name: t("Splitting"), color: "#c07cff", health: 1.6, speed: 1, armor: 1, points: 3 },
   // Never rolled: one zombie of a bounty round carries it, glowing gold, worth a fortune.
-  bounty: { name: "Bounty", color: "#ffd700", health: 3, speed: 1, armor: 1, points: 10 },
+  bounty: { name: t("Bounty"), color: "#ffd700", health: 3, speed: 1, armor: 1, points: 10 },
 };
 
 /**

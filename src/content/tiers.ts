@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import { t } from "../core/words";
 
 
 
@@ -18,19 +19,19 @@ export interface TTier {
  * and, past that, void. Coins wear the first ones too.
  */
 export const TIERS: readonly TTier[] = [
-  { name: "Steel", from: 0, gun: null, bullet: "#ffe27a" },
-  { name: "Bronze", from: 1, gun: "#ffae6b", bullet: "#ffae6b" },
-  { name: "Silver", from: 5, gun: "#cfe9ff", bullet: "#e6f3ff" },
-  { name: "Gold", from: 10, gun: "#ffd84a", bullet: "#ffd84a" },
-  { name: "Rot", from: 15, gun: "#8dff6a", bullet: "#8dff6a" },
-  { name: "Blood", from: 25, gun: "#ff4a4a", bullet: "#ff6a5a" },
-  { name: "Void", from: 40, gun: "#b98cff", bullet: "#c9a6ff" },
+  { name: t("Steel"), from: 0, gun: null, bullet: "#ffe27a" },
+  { name: t("Bronze"), from: 1, gun: "#ffae6b", bullet: "#ffae6b" },
+  { name: t("Silver"), from: 5, gun: "#cfe9ff", bullet: "#e6f3ff" },
+  { name: t("Gold"), from: 10, gun: "#ffd84a", bullet: "#ffd84a" },
+  { name: t("Rot"), from: 15, gun: "#8dff6a", bullet: "#8dff6a" },
+  { name: t("Blood"), from: 25, gun: "#ff4a4a", bullet: "#ff6a5a" },
+  { name: t("Void"), from: 40, gun: "#b98cff", bullet: "#c9a6ff" },
 ];
 
 /**
  * How an evolved gun looks, whatever its level: charged cyan, a color no tier wears.
  */
-export const EVOLVED: TTier = { name: "Evolved", from: Infinity, gun: "#46f0ff", bullet: "#aefcff" };
+export const EVOLVED: TTier = { name: t("Evolved"), from: Infinity, gun: "#46f0ff", bullet: "#aefcff" };
 
 /**
  * Gets how a gun looks: evolved, or its level's tier.

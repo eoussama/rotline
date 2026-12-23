@@ -9,6 +9,8 @@ import { TEXT_SIZES } from "../core/preferences";
  * bad in colors they tell apart.
  *
  * @param preferences The player's preferences
+ * @param preferences.textSize How large they like text
+ * @param preferences.colorVision Which colors they tell apart
  */
 export function applyComfort({ textSize, colorVision }: Pick<TPreferences, "textSize" | "colorVision">): void {
   const { dataset, style } = document.documentElement;

@@ -1,3 +1,7 @@
+import { t } from "../core/words";
+
+
+
 /**
  * The companions a player can unlock.
  */
@@ -45,8 +49,8 @@ export interface TCompanion {
  */
 export const COMPANIONS: Readonly<Record<TCompanionId, TCompanion>> = {
   pug: {
-    name: "Biscuit",
-    description: "A pug that fetches coins and drops, and bites zombies close to you",
+    name: t("Biscuit"),
+    description: t("A pug that fetches coins and drops, and bites zombies close to you"),
     radius: 5,
     heel: { near: 30, far: 46 },
     fetch: 190,

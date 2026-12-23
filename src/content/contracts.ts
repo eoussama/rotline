@@ -1,3 +1,7 @@
+import { t } from "../core/words";
+
+
+
 /**
  * The goals a round can set, one at a time.
  */
@@ -38,14 +42,14 @@ function growing(first: number, perRound: number, most: number): (round: number)
  * Every goal.
  */
 export const CONTRACTS: Readonly<Record<TContractId, TContractSpec>> = {
-  blades: { id: "blades", goal: target => `Kill ${target} with melee`, target: growing(3, 0.9, 18), from: 1, pay: 1.1 },
-  precision: { id: "precision", goal: target => `Land ${target} critical hits`, target: growing(3, 1, 25), from: 2, pay: 1 },
-  demolition: { id: "demolition", goal: target => `Blow up ${target}`, target: growing(3, 0.8, 16), from: 2, pay: 1.3 },
-  streak: { id: "streak", goal: target => `Reach a ${target} kill streak`, target: growing(6, 1.6, 45), from: 1, pay: 1.2 },
-  untouched: { id: "untouched", goal: target => `Take under ${target} damage`, target: () => 30, from: 2, pay: 1.5, lasting: true },
-  blitz: { id: "blitz", goal: target => `Kill ${target} in 30 seconds`, target: growing(5, 0.9, 22), from: 3, pay: 1.2, within: 30 },
-  hunter: { id: "hunter", goal: target => `Kill ${target} special zombies`, target: growing(1, 0.4, 10), from: 6, pay: 1.2 },
-  coins: { id: "coins", goal: target => `Pick up ${target} coins`, target: growing(5, 1.2, 30), from: 1, pay: 0.9 },
+  blades: { id: "blades", goal: target => t("Kill {count} with melee", { count: target }), target: growing(3, 0.9, 18), from: 1, pay: 1.1 },
+  precision: { id: "precision", goal: target => t("Land {count} critical hits", { count: target }), target: growing(3, 1, 25), from: 2, pay: 1 },
+  demolition: { id: "demolition", goal: target => t("Blow up {count}", { count: target }), target: growing(3, 0.8, 16), from: 2, pay: 1.3 },
+  streak: { id: "streak", goal: target => t("Reach a {count} kill streak", { count: target }), target: growing(6, 1.6, 45), from: 1, pay: 1.2 },
+  untouched: { id: "untouched", goal: target => t("Take under {count} damage", { count: target }), target: () => 30, from: 2, pay: 1.5, lasting: true },
+  blitz: { id: "blitz", goal: target => t("Kill {count} in 30 seconds", { count: target }), target: growing(5, 0.9, 22), from: 3, pay: 1.2, within: 30 },
+  hunter: { id: "hunter", goal: target => t("Kill {count} special zombies", { count: target }), target: growing(1, 0.4, 10), from: 6, pay: 1.2 },
+  coins: { id: "coins", goal: target => t("Pick up {count} coins", { count: target }), target: growing(5, 1.2, 30), from: 1, pay: 0.9 },
 };
 
 /**

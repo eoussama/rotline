@@ -1,3 +1,7 @@
+import { t } from "../core/words";
+
+
+
 /**
  * A part the boat needs before its engine starts.
  */
@@ -16,9 +20,9 @@ export interface TPartSpec {
  * Every part. Their order decides which lies where: changing it moves the parts in every town.
  */
 export const PARTS: Readonly<Record<TPartId, TPartSpec>> = {
-  fuel: { name: "fuel can", title: "Fuel can", color: "#e0563a" },
-  battery: { name: "battery", title: "Battery", color: "#e8b923" },
-  propeller: { name: "propeller", title: "Propeller", color: "#d99a4e" },
+  fuel: { name: t("fuel can"), title: t("Fuel can"), color: "#e0563a" },
+  battery: { name: t("battery"), title: t("Battery"), color: "#e8b923" },
+  propeller: { name: t("propeller"), title: t("Propeller"), color: "#d99a4e" },
 };
 
 /**

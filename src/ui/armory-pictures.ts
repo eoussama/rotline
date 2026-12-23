@@ -7,10 +7,10 @@ import type { TSurvivorId } from "../content/survivors";
 import type { TWeaponId } from "../resources";
 
 import { invariant } from "@eoussama/core";
+import threatEmblem from "../../assets/ui/threat.svg?url";
 import { wallPicture } from "../art/building";
 import { defensePicture } from "../art/defenses";
 import { explosiveIcon } from "../art/explosives";
-import threatEmblem from "../../assets/ui/threat.svg?url";
 import { Art, CompanionPortraits, IconUrls, PortraitUrls } from "../resources";
 
 

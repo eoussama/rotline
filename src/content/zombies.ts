@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TMoveSet } from "../core/powers";
 import type { TBlast } from "./weapons";
+import { t } from "../core/words";
 
 
 
@@ -77,15 +78,15 @@ const BRUTE_CHARGE = { range: 220, minRange: 60, windup: 0.8, duration: 0.9, rec
  * Every kind of zombie, from the baseline walker up.
  */
 export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
-  walker: { kind: "walker", name: "Walker", health: 1, speed: 1, damage: 1, radius: 9, hitRadius: 13, points: 1, firstRound: 1, weight: 10, frontArmor: 1, mass: 1, moves: {} },
-  runner: { kind: "runner", name: "Runner", health: 0.6, speed: 1.75, damage: 0.8, radius: 8, hitRadius: 11, points: 1.2, firstRound: 2, weight: 4, frontArmor: 1, mass: 0.8, moves: {} },
-  crawler: { kind: "crawler", name: "Crawler", health: 0.8, speed: 0.75, damage: 0.8, radius: 8, hitRadius: 9, points: 1.3, firstRound: 3, weight: 3, frontArmor: 1, mass: 1.3, moves: {} },
-  bloater: { kind: "bloater", name: "Bloater", health: 2, speed: 0.75, damage: 1.2, radius: 11, hitRadius: 16, points: 1.5, firstRound: 4, weight: 2, frontArmor: 1, mass: 2.4, moves: {}, tip: "Bursts into acid as it falls" },
-  brute: { kind: "brute", name: "Brute", health: 6, speed: 0.85, damage: 2.5, radius: 13, hitRadius: 19, points: 4, firstRound: 8, weight: 1, frontArmor: 0.35, mass: 3.5, moves: { charge: BRUTE_CHARGE }, tip: "Charges, and armored in front: hit its back" },
+  walker: { kind: "walker", name: t("Walker"), health: 1, speed: 1, damage: 1, radius: 9, hitRadius: 13, points: 1, firstRound: 1, weight: 10, frontArmor: 1, mass: 1, moves: {} },
+  runner: { kind: "runner", name: t("Runner"), health: 0.6, speed: 1.75, damage: 0.8, radius: 8, hitRadius: 11, points: 1.2, firstRound: 2, weight: 4, frontArmor: 1, mass: 0.8, moves: {} },
+  crawler: { kind: "crawler", name: t("Crawler"), health: 0.8, speed: 0.75, damage: 0.8, radius: 8, hitRadius: 9, points: 1.3, firstRound: 3, weight: 3, frontArmor: 1, mass: 1.3, moves: {} },
+  bloater: { kind: "bloater", name: t("Bloater"), health: 2, speed: 0.75, damage: 1.2, radius: 11, hitRadius: 16, points: 1.5, firstRound: 4, weight: 2, frontArmor: 1, mass: 2.4, moves: {}, tip: t("Bursts into acid as it falls") },
+  brute: { kind: "brute", name: t("Brute"), health: 6, speed: 0.85, damage: 2.5, radius: 13, hitRadius: 19, points: 4, firstRound: 8, weight: 1, frontArmor: 0.35, mass: 3.5, moves: { charge: BRUTE_CHARGE }, tip: t("Charges, and armored in front: hit its back") },
   // Hangs back and spits acid that burns where it lands.
   spitter: {
     kind: "spitter",
-    name: "Spitter",
+    name: t("Spitter"),
     health: 0.8,
     speed: 0.9,
     damage: 0.6,
@@ -99,12 +100,12 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
     moves: { spit: { range: 300, minRange: 50, windup: 0.55, duration: 0, recover: 0.5, cooldown: 2.6 } },
     projectile: "acid",
     keepAway: 170,
-    tip: "Spits acid from afar",
+    tip: t("Spits acid from afar"),
   },
   // Fragile, but its scream sends every zombie around into a frenzy: kill it first.
   screamer: {
     kind: "screamer",
-    name: "Screamer",
+    name: t("Screamer"),
     health: 0.7,
     speed: 1.25,
     damage: 0.6,
@@ -116,12 +117,12 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
     frontArmor: 1,
     mass: 0.8,
     moves: { scream: { range: 240, minRange: 0, windup: 0.8, duration: 0, recover: 0.8, cooldown: 7 } },
-    tip: "Its scream sends the rest into a frenzy",
+    tip: t("Its scream sends the rest into a frenzy"),
   },
   // Crouches, then springs at where the player stood: step aside, and it lands in the open.
   leaper: {
     kind: "leaper",
-    name: "Leaper",
+    name: t("Leaper"),
     health: 0.8,
     speed: 1.15,
     damage: 1,
@@ -133,12 +134,12 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
     frontArmor: 1,
     mass: 0.9,
     moves: { leap: { range: 210, minRange: 60, windup: 0.5, duration: 0.5, recover: 0.7, cooldown: 2.8 } },
-    tip: "Springs at where you stand: keep moving",
+    tip: t("Springs at where you stand: keep moving"),
   },
   // Behind a shield that stops nearly everything: get round it, blast it or burn it.
   riot: {
     kind: "riot",
-    name: "Riot guard",
+    name: t("Riot guard"),
     health: 1.8,
     speed: 0.8,
     damage: 1.3,
@@ -151,12 +152,12 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
     mass: 2.2,
     moves: {},
     turning: 1.5,
-    tip: "Its shield stops shots from the front: get behind it",
+    tip: t("Its shield stops shots from the front: get behind it"),
   },
   // Always alight, and leaves the ground burning where it falls.
   ember: {
     kind: "ember",
-    name: "Ember",
+    name: t("Ember"),
     health: 1.2,
     speed: 1.05,
     damage: 1.1,
@@ -169,12 +170,12 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
     mass: 1,
     moves: {},
     fiery: true,
-    tip: "Fireproof, and leaves the ground burning",
+    tip: t("Fireproof, and leaves the ground burning"),
   },
   // Keeps its distance and raises the dead for as long as it's left to.
   gravecaller: {
     kind: "gravecaller",
-    name: "Gravecaller",
+    name: t("Gravecaller"),
     health: 1.7,
     speed: 0.8,
     damage: 0.8,
@@ -188,13 +189,13 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
     moves: { summon: { range: 420, minRange: 0, windup: 1.3, duration: 0, recover: 0.9, cooldown: 7.5, count: 3 } },
     keepAway: 230,
     calls: "walker",
-    tip: "Raises the dead until you stop it",
+    tip: t("Raises the dead until you stop it"),
   },
-  hound: { kind: "hound", name: "Hound", health: 0.7, speed: 2.1, damage: 0.6, radius: 8, hitRadius: 11, points: 1.2, firstRound: null, weight: 0, frontArmor: 1, mass: 0.6, moves: {} },
+  hound: { kind: "hound", name: t("Hound"), health: 0.7, speed: 2.1, damage: 0.6, radius: 8, hitRadius: 11, points: 1.2, firstRound: null, weight: 0, frontArmor: 1, mass: 0.6, moves: {} },
   // A mini-boss that comes with its own round's wave, and drops a cache when it falls.
   butcher: {
     kind: "butcher",
-    name: "Butcher",
+    name: t("Butcher"),
     health: 14,
     speed: 1.1,
     damage: 3,
@@ -213,7 +214,7 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
   },
   boss: {
     kind: "boss",
-    name: "Hulk",
+    name: t("Hulk"),
     health: 40,
     speed: 0.8,
     damage: 4,
@@ -236,7 +237,7 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
   // The second boss: a vast spitter that sprays acid in fans and calls bloaters to her.
   matriarch: {
     kind: "matriarch",
-    name: "Matriarch",
+    name: t("Matriarch"),
     health: 36,
     speed: 0.7,
     damage: 3.5,
@@ -259,7 +260,7 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
   // The third boss: quick for his size, he never stops coming, and jumps at whoever runs.
   sawyer: {
     kind: "sawyer",
-    name: "Sawyer",
+    name: t("Sawyer"),
     health: 34,
     speed: 1.05,
     damage: 3.2,

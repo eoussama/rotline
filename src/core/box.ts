@@ -12,6 +12,7 @@ import { GUNS, MELEE, UPGRADES } from "../content/weapons";
 import { FULL_STOCK, inStock, isFresh } from "./armory";
 import { owns, stockExplosive, takeGun, upgradeActiveGun } from "./loadout";
 import { pickOne } from "./random";
+import { inSentence, t } from "./words";
 
 
 
@@ -240,7 +241,7 @@ export function prizeName(prize: TBoxPrize): string {
       return MELEE[prize.melee].name;
 
     case "explosive":
-      return EXPLOSIVES[prize.explosive].plural.toLowerCase();
+      return inSentence(EXPLOSIVES[prize.explosive].plural);
 
     case "gun":
       return `${GUNS[prize.gun].name} +${prize.upgrades.length}`;
@@ -292,7 +293,7 @@ export function boxOffer(score: TScore, loadout: TLoadout, { round = 1, stock = 
   const price = boxPrice(round);
   const empty = Object.values(contentsFor(loadout, stock)).every(things => things.length === 0);
 
-  return { action: "rollBox", label: "Roll the mystery box", price, scoreGate: 0, blocked: empty ? "empty" : score.score < price ? "points" : null };
+  return { action: "rollBox", label: t("Roll the mystery box"), price, scoreGate: 0, blocked: empty ? "empty" : score.score < price ? "points" : null };
 }
 
 /**

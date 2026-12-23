@@ -18,6 +18,7 @@ import { points, roman } from "../core/format";
 import { reachPoint } from "../core/grid";
 import { perkName, perkOffer, perkRank, perkRanks } from "../core/perks";
 import { nearestTo } from "../core/vec";
+import { t } from "../core/words";
 
 
 
@@ -161,8 +162,8 @@ export class PerkMachines {
       const { color } = PERKS[perk];
       const rank = this.rank(perk);
       const maxed = rank >= perkRanks(perk);
-      const price = `${points(perkRank(perk, rank + 1).price)} points`;
-      const detail = maxed ? "Owned" : rank >= 1 ? `Rank ${roman(rank + 1)} · ${price}` : price;
+      const price = t("{points} points", { points: points(perkRank(perk, rank + 1).price) });
+      const detail = maxed ? t("Owned") : rank >= 1 ? t("Rank {rank} · {price}", { rank: roman(rank + 1), price }) : price;
 
       sign.show({ title: perkName(perk, rank), detail, color, dim: maxed });
     }

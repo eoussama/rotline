@@ -3,13 +3,10 @@ import type { TPreferences } from "../core/preferences";
 import { tryCatchSync } from "@eoussama/core";
 
 import { defaultPreferences, readPreferences } from "../core/preferences";
+import { closestLanguage } from "../core/words";
+import { PREFERENCES_KEY } from "./storage-keys";
 
 
-
-/**
- * Where preferences are kept in the browser.
- */
-const STORAGE_KEY = "rotline.preferences";
 
 /**
  * Loads the player's preferences, or the defaults on a first visit. Storage can be unavailable
@@ -20,9 +17,9 @@ const STORAGE_KEY = "rotline.preferences";
 export function loadPreferences(): TPreferences {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const touch = window.matchMedia("(pointer: coarse)").matches;
-  const [, saved] = tryCatchSync(() => JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null") as unknown);
+  const [, saved] = tryCatchSync(() => JSON.parse(window.localStorage.getItem(PREFERENCES_KEY) ?? "null") as unknown);
 
-  return readPreferences(saved, defaultPreferences(reducedMotion, touch));
+  return readPreferences(saved, defaultPreferences(reducedMotion, touch, closestLanguage(navigator.languages)));
 }
 
 /**
@@ -31,5 +28,5 @@ export function loadPreferences(): TPreferences {
  * @param preferences The preferences
  */
 export function savePreferences(preferences: TPreferences): void {
-  tryCatchSync(() => window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences)));
+  tryCatchSync(() => window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences)));
 }

@@ -22,6 +22,7 @@ import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearSt
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { circleTouchesBox, closest, closestInBox, distance, dot, sub } from "../core/vec";
+import { inSentence, t } from "../core/words";
 import { SETTINGS } from "../settings";
 import { keyOf } from "../world/lattice";
 
@@ -365,7 +366,7 @@ export class Building {
 
     const job = this.#job;
     const piece = this.#pointed;
-    const shared = { action: "build", scoreGate: 0, switches: this.#gate ? "Wall" : "Gate", ...(piece && { salvage: salvageOf(piece.paid, piece.health / this.#most(piece)) }) } as const;
+    const shared = { action: "build", scoreGate: 0, switches: this.#gate ? t("Wall") : t("Gate"), ...(piece && { salvage: salvageOf(piece.paid, piece.health / this.#most(piece)) }) } as const;
     const priced = (label: string, price: number, more: Partial<TOffer> = {}): TOffer => ({ ...shared, label, price, blocked: site.points < price ? "points" : null, ...more });
 
     switch (job.kind) {
@@ -373,7 +374,7 @@ export class Building {
         return priced(pieceName(this.#next), this.#costOf(job, site), this.#occupied(job, site) ? { blocked: "occupied" } : {});
 
       case "upgrade":
-        return priced(`Make it ${job.tier}`, this.#costOf(job, site));
+        return priced(WALLS[job.tier].makeOver, this.#costOf(job, site));
 
       case "mend":
         return priced(repairLabel(job.piece), this.#costOf(job, site), { hold: true });
@@ -1083,7 +1084,7 @@ export class Building {
  * @returns The label
  */
 function repairLabel(piece: TPieceKind): string {
-  return `Repair ${pieceName(piece).toLowerCase()}`;
+  return t("Repair {name}", { name: inSentence(pieceName(piece)) });
 }
 
 /**

@@ -21,6 +21,7 @@ import { addAmmo, createAmmo } from "./ammo";
 import { FULL_STOCK, inStock, isFresh } from "./armory";
 import { pickDistinct } from "./random";
 import { recordOf } from "./record";
+import { decimal, fixed, percentage, t } from "./words";
 
 
 
@@ -561,21 +562,21 @@ interface TStatLook {
  * The stat each upgrade changes, and how it's written.
  */
 const UPGRADE_STATS: Readonly<Record<TUpgradeId, TStatLook>> = {
-  damage: { label: "Damage", read: hitDamage, show: value => value.toFixed(2) },
-  fireRate: { label: "Fire rate", read: stats => 1 / stats.fireInterval, show: value => `${value.toFixed(1)}/s` },
-  magazine: { label: "Magazine", read: stats => stats.magazine, show: String },
-  reload: { label: "Reload", read: stats => stats.reloadTime, show: value => `${value.toFixed(2)} s` },
-  pierce: { label: "Pierce", read: stats => stats.pierce, show: String },
-  accuracy: { label: "Spread", read: stats => (stats.spread * 180) / Math.PI, show: value => `${value.toFixed(1)}°` },
-  pellets: { label: "Pellets", read: stats => stats.pellets, show: String },
-  knockback: { label: "Knockback", read: stats => stats.knockback, show: value => String(Math.round(value)) },
-  blast: { label: "Blast", read: stats => stats.fire.blast?.radius ?? 0, show: value => String(Math.round(value)) },
-  burn: { label: "Burns for", read: stats => stats.fire.burn?.seconds ?? 0, show: value => `${value.toFixed(1)} s` },
-  bounce: { label: "Bounces", read: stats => stats.fire.bounces ?? 0, show: String },
-  spin: { label: "Spin-up", read: stats => stats.fire.spinUp ?? 0, show: value => `${value.toFixed(2)} s` },
-  charge: { label: "Charge", read: stats => stats.fire.charge ?? 0, show: value => `${value.toFixed(2)} s` },
-  arc: { label: "Arcs to", read: stats => stats.fire.chain?.count ?? 0, show: String },
-  chill: { label: "Chills for", read: stats => stats.fire.chill?.seconds ?? 0, show: value => `${value.toFixed(1)} s` },
+  damage: { label: t("Damage"), read: hitDamage, show: value => fixed(value, 2) },
+  fireRate: { label: t("Fire rate"), read: stats => 1 / stats.fireInterval, show: value => `${fixed(value, 1)}/s` },
+  magazine: { label: t("Magazine"), read: stats => stats.magazine, show: String },
+  reload: { label: t("Reload"), read: stats => stats.reloadTime, show: value => `${fixed(value, 2)} s` },
+  pierce: { label: t("Pierce"), read: stats => stats.pierce, show: String },
+  accuracy: { label: t("Spread"), read: stats => (stats.spread * 180) / Math.PI, show: value => `${fixed(value, 1)}°` },
+  pellets: { label: t("Pellets"), read: stats => stats.pellets, show: String },
+  knockback: { label: t("Knockback"), read: stats => stats.knockback, show: value => String(Math.round(value)) },
+  blast: { label: t("Blast"), read: stats => stats.fire.blast?.radius ?? 0, show: value => String(Math.round(value)) },
+  burn: { label: t("Burns for"), read: stats => stats.fire.burn?.seconds ?? 0, show: value => `${fixed(value, 1)} s` },
+  bounce: { label: t("Bounces"), read: stats => stats.fire.bounces ?? 0, show: String },
+  spin: { label: t("Spin-up"), read: stats => stats.fire.spinUp ?? 0, show: value => `${fixed(value, 2)} s` },
+  charge: { label: t("Charge"), read: stats => stats.fire.charge ?? 0, show: value => `${fixed(value, 2)} s` },
+  arc: { label: t("Arcs to"), read: stats => stats.fire.chain?.count ?? 0, show: String },
+  chill: { label: t("Chills for"), read: stats => stats.fire.chill?.seconds ?? 0, show: value => `${fixed(value, 1)} s` },
 };
 
 /**
@@ -599,12 +600,12 @@ export function statGain(before: number, after: number): TNullable<string> {
   if ((Number.isInteger(before) && Number.isInteger(after) && before < SMALL_COUNT) || before === 0) {
     const change = after - before;
 
-    return `${change > 0 ? "+" : "-"}${Math.abs(Number(change.toFixed(2)))}`;
+    return `${change > 0 ? "+" : "-"}${decimal(Math.abs(Number(change.toFixed(2))))}`;
   }
 
   const share = Math.round((after / before - 1) * 100);
 
-  return share === 0 ? null : `${share > 0 ? "+" : "-"}${Math.abs(share)}%`;
+  return share === 0 ? null : `${share > 0 ? "+" : "-"}${percentage(Math.abs(share) / 100)}`;
 }
 
 /**

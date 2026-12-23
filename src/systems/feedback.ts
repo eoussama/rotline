@@ -38,13 +38,13 @@ import { addCall, callSeconds, hypeDue, NO_CALLS, stepCalls } from "../core/call
 import { isHeal } from "../core/drops";
 import { addTrauma, beatsBetween, comboCall, countBurst, decayTrauma, kickTrauma, QUIET, shakeOffset, shotTrauma, smoothDamp, smoothDampVec, woundedness } from "../core/feel";
 import { points } from "../core/format";
-import { t } from "../core/words";
 import { easeHeat, fadeKills, heatOf } from "../core/heat";
 import { falloff, strides } from "../core/mix";
 import { pickWeighted } from "../core/random";
 import { stepWarps, warp, warpDepth, warpedSpeed } from "../core/time-warp";
 import { add, distance, ZERO } from "../core/vec";
 import { boltGlow, NO_LIGHTNING, stepLightning } from "../core/weather";
+import { t } from "../core/words";
 import { Fx } from "../fx/fx";
 import { PostFx } from "../fx/post";
 import { SETTINGS } from "../settings";
@@ -892,7 +892,7 @@ export class Feedback {
     this.#fx.ricochet(at, { x: 0, y: -1 });
     this.#playAt("meleeHit", at, 0.75);
     this.#playAt("board", at, 0.85);
-    this.#announce("word", `${name} fitted`, left === 0 ? 2 : 1, left === 0 ? "Start the engine" : `${left} to go`, { shown: () => this.#mixer.synth?.cheer(left === 0 ? CHEERS.cleared : CHEERS.goal) });
+    this.#announce("word", t("{name} fitted", { name }), left === 0 ? 2 : 1, left === 0 ? t("Start the engine") : t("{count} to go", { count: left }), { shown: () => this.#mixer.synth?.cheer(left === 0 ? CHEERS.cleared : CHEERS.goal) });
   }
 
   /**
@@ -904,14 +904,14 @@ export class Feedback {
     this.#fx.chug(at, 14);
     this.#mixer.synth?.boom(0.7);
     this.roar();
-    this.#announce("word", "Engine warming up", 2, "They heard it. Stay by the boat", { shown: () => this.#mixer.synth?.sting(STABS.twist, true) });
+    this.#announce("word", t("Engine warming up"), 2, t("They heard it. Stay by the boat"), { shown: () => this.#mixer.synth?.sting(STABS.twist, true) });
   }
 
   /**
    * The boat's engine is warm.
    */
   engineWarm(): void {
-    this.#announce("alarm", "Ready to sail", 3, "Get on board", { shown: () => this.#mixer.synth?.cheer(CHEERS.tierUp) });
+    this.#announce("alarm", t("Ready to sail"), 3, t("Get on board"), { shown: () => this.#mixer.synth?.cheer(CHEERS.tierUp) });
   }
 
   /**
@@ -1008,7 +1008,7 @@ export class Feedback {
    * @param inRow How many were met in a row with it
    */
   goalMet(goal: string, pay: number, inRow: number): void {
-    this.#announce("word", `Goal met: +${points(pay)}`, Math.min(4, 1 + inRow), inRow > 1 ? `${goal} · ${inRow} in a row` : goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.goal) });
+    this.#announce("word", t("Goal met: +{points}", { points: points(pay) }), Math.min(4, 1 + inRow), inRow > 1 ? t("{goal} · {count} in a row", { goal, count: inRow }) : goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.goal) });
   }
 
   /**
@@ -1027,7 +1027,7 @@ export class Feedback {
   newcomer(kind: TZombieKind): void {
     const { name, tip } = ZOMBIES[kind];
 
-    this.#announce("word", `New threat: ${name}`, 2, tip ?? null, { shown: () => this.#mixer.synth?.sting(STABS.twist, true) });
+    this.#announce("word", t("New threat: {name}", { name }), 2, tip ?? null, { shown: () => this.#mixer.synth?.sting(STABS.twist, true) });
   }
 
   /**
@@ -1479,7 +1479,7 @@ export class Feedback {
 
     // Late rounds burst like this all the time: only a bigger burst, or one after a while, is called.
     if (hypeDue(this.#calls, call.tier, SETTINGS.calls)) {
-      this.#announce("hype", call.name, call.tier, `${call.kills} kills at once`, { counts: "burst" });
+      this.#announce("hype", call.name, call.tier, t("{count} kills at once", { count: call.kills }), { counts: "burst" });
       this.#mixer.synth?.hype(call.tier);
       this.#say(call.line);
     }
@@ -1504,7 +1504,7 @@ export class Feedback {
     if (isDefined(call)) {
       const tier = COMBO_CALLS.indexOf(call);
 
-      this.#announce("hype", call.name, tier, `${call.kills} kill streak`, { counts: "streak" });
+      this.#announce("hype", call.name, tier, t("{count} kill streak", { count: call.kills }), { counts: "streak" });
       this.#mixer.synth?.hype(tier);
       this.#say(call.line);
     }
@@ -1596,7 +1596,7 @@ export class Feedback {
    * @param goal What was reached, such as "Reach round 10"
    */
   unlocked(name: string, goal: string): void {
-    this.#announce("news", `Unlocked: ${name}`, 4, goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.unlock) });
+    this.#announce("news", t("Unlocked: {name}", { name }), 4, goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.unlock) });
   }
 
   /**
@@ -1615,7 +1615,7 @@ export class Feedback {
    * @param name What it is, such as "SMG"
    */
   inReach(name: string): void {
-    this.#announce("news", `In reach: ${name}`, 2, "Unlock it in the Armory after this run", { shown: () => this.#mixer.synth?.cheer(CHEERS.goal) });
+    this.#announce("news", t("In reach: {name}", { name }), 2, t("Unlock it in the Armory after this run"), { shown: () => this.#mixer.synth?.cheer(CHEERS.goal) });
   }
 
   /**
@@ -1626,7 +1626,7 @@ export class Feedback {
   bounty(at: TVec): void {
     this.#fx.pulse(at, 70, BOUNTY_GOLD);
     this.#mixer.synth?.hype(3);
-    this.#announce("word", "Bounty claimed", 3, `${points(BOUNTY_REWARD.coins)} points and a medkit`);
+    this.#announce("word", t("Bounty claimed"), 3, t("{points} points and a medkit", { points: points(BOUNTY_REWARD.coins) }));
   }
 
   /**
@@ -1693,7 +1693,7 @@ export class Feedback {
     this.#mixer.synth?.cheer(CHEERS.secondWind);
     this.#mixer.synth?.boom(0.8);
     this.#mixer.play("explosion", 0.5, 1.4);
-    this.#announce("alarm", "Second wind", 2);
+    this.#announce("alarm", t("Second wind"), 2);
     this.#say("payback");
     this.impact("bigKill");
     this.#moment("secondWind");
@@ -1803,7 +1803,7 @@ export class Feedback {
     this.#playAt("board", at, 0.8);
     this.#fx.reveal(at, SUPPLY_GREEN);
     this.#mixer.synth?.cheer(CHEERS.reveal);
-    this.#announce("reply", "Supplies", 0, gained);
+    this.#announce("reply", t("Supplies"), 0, gained);
   }
 
   /**

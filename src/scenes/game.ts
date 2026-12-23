@@ -103,17 +103,17 @@ import { pickOne, seededRandom } from "../core/random";
 import { ransom, revivePrice } from "../core/revive";
 import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
-import { threatenedPlan } from "../core/threat";
-import { countToday, playDay } from "../core/today";
-import { t } from "../core/words";
 import { countEvent, createStats, statRows } from "../core/run-stats";
 import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
 import { rerollPrice, useStation } from "../core/stations";
+import { threatenedPlan } from "../core/threat";
+import { countToday, playDay } from "../core/today";
 import { distance, length, normalize, offset, sub, ZERO } from "../core/vec";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
+import { inSentence, t } from "../core/words";
 import { DEBUG } from "../debug";
 import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
@@ -135,10 +135,10 @@ import { Explosives } from "../systems/explosives";
 import { Feedback } from "../systems/feedback";
 import { Getaway } from "../systems/getaway";
 import { Goals } from "../systems/goals";
+import { Guide } from "../systems/guide";
 import { Horde } from "../systems/horde";
 import { Level } from "../systems/level";
 import { PerkKit } from "../systems/perk-kit";
-import { Guide } from "../systems/guide";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
@@ -184,8 +184,8 @@ const MAX_FRAME_SECONDS = 0.05;
  */
 function levelBrings(was: TOwnedGun, level: number, evolved: boolean): TNullable<string> {
   const had = gunParts(was.id, levelOf(was), was.evolved);
-  const fitted = gunParts(was.id, level, evolved).filter(part => !had.includes(part)).map(part => `${GUN_PARTS[part].name}: ${GUN_PARTS[part].description}`);
-  const lines = [...(tierAt(level) > tierAt(levelOf(was)) ? [`Every hit lands ${percent(TIER_POWER - 1)} harder`] : []), ...fitted];
+  const fitted = gunParts(was.id, level, evolved).filter(part => !had.includes(part)).map(part => t("{part}: {does}", { part: GUN_PARTS[part].name, does: GUN_PARTS[part].description }));
+  const lines = [...(tierAt(level) > tierAt(levelOf(was)) ? [t("Every hit lands {share} harder", { share: percent(TIER_POWER - 1) })] : []), ...fitted];
 
   return lines.length > 0 ? lines.join(". ") : null;
 }
@@ -292,10 +292,10 @@ const BARREL_REACH = 10;
  * @returns Its name, such as "Round 4" or "Hound round"
  */
 function roundName(round: number): string {
-  const names = { hounds: "Hound round", boss: "Boss round", butcher: "Butcher round" } as const;
+  const names = { hounds: t("Hound round"), boss: t("Boss round"), butcher: t("Butcher round") } as const;
   const special = specialRound(round);
 
-  return isDefined(special) ? names[special] : `Round ${round}`;
+  return isDefined(special) ? names[special] : t("Round {round}", { round });
 }
 
 /**
@@ -2647,7 +2647,7 @@ export class GameScene extends Scene {
 
     // A chest costs nothing, so no till rings: it throws out what it holds, before it.
     if (placed.station.kind === "chest") {
-      const gained = EXPLOSIVE_KINDS.filter(kind => used.loadout.explosives[kind] > had[kind]).map(kind => `+1 ${EXPLOSIVES[kind].name.toLowerCase()}`);
+      const gained = EXPLOSIVE_KINDS.filter(kind => used.loadout.explosives[kind] > had[kind]).map(kind => `+1 ${inSentence(EXPLOSIVES[kind].name)}`);
       const before = { x: placed.stand.x, y: placed.stand.y + SETTINGS.tileSize * 0.8 };
 
       this.#world.stations.empty(placed);
@@ -2831,7 +2831,7 @@ export class GameScene extends Scene {
     this.#count({ kind: pick.kind === "evolution" ? "evolve" : pick.kind, level });
     const tierUp = tierAt(level) > tierAt(levelOf(was));
     const calls: Readonly<Record<TBenchPick["kind"], string>> = {
-      upgrade: tierUp ? `${tierFor(level).name} ${gunName(gun)}` : `Lv ${level}`,
+      upgrade: tierUp ? `${tierFor(level).name} ${gunName(gun)}` : t("Lv {level}", { level }),
       mod: pick.kind === "mod" ? MODS[pick.id].name : "",
       evolution: gunName(gun),
     };
@@ -3139,7 +3139,7 @@ export class GameScene extends Scene {
     const left = timeLeft(this.#choice.mode, this.#run.seconds);
 
     if (isDefined(left)) {
-      return `${clock(left)} left`;
+      return t("{time} left", { time: clock(left) });
     }
 
     if (this.#getaway) {
@@ -3198,15 +3198,15 @@ export class GameScene extends Scene {
 
     if (phase === "break") {
       // Clearing a hound round refilled every gun.
-      return round < DEBUG.round ? { title: "Get ready", subtitle: this.#getaway ? "Find the boat's three parts" : undefined } : { title: `Round ${round} cleared`, subtitle: specialRound(round) === "hounds" ? "Ammo refilled" : undefined };
+      return round < DEBUG.round ? { title: t("Get ready"), subtitle: this.#getaway ? t("Find the boat's three parts") : undefined } : { title: t("Round {round} cleared", { round }), subtitle: specialRound(round) === "hounds" ? t("Ammo refilled") : undefined };
     }
 
     const special = specialRound(round);
-    const subtitles = { hounds: "The hounds are loose", boss: `The ${ZOMBIES[bossFor(round, this.#run.cast)].name} is coming`, butcher: "The Butcher is here" } as const;
+    const subtitles = { hounds: t("The hounds are loose"), boss: t("The {boss} is coming", { boss: ZOMBIES[bossFor(round, this.#run.cast)].name }), butcher: t("The Butcher is here") } as const;
 
     const twist = this.#twist ?? undefined;
 
-    return isDefined(special) ? { title: `Round ${round}`, subtitle: subtitles[special] } : { title: `Round ${round}`, twist };
+    return isDefined(special) ? { title: t("Round {round}", { round }), subtitle: subtitles[special] } : { title: t("Round {round}", { round }), twist };
   }
 
   /**

@@ -11,7 +11,7 @@ import type { TTrapKind } from "./traps";
 import type { TGunId, TMeleeId } from "./weapons";
 
 import { percent } from "../core/format";
-import { t } from "../core/words";
+import { inSentence, t } from "../core/words";
 import { WALL_TIERS, WALLS } from "./building";
 import { COMPANIONS } from "./companions";
 import { DEFENSES } from "./defenses";
@@ -82,7 +82,7 @@ type TPitch = Pick<TArmoryItem, "name" | "description" | "color"> & Partial<Pick
 /**
  * Says where a weapon no wall sells turns up.
  */
-const FROM_BOX = "From the mystery box";
+const FROM_BOX = t("From the mystery box");
 
 /**
  * Builds an item.
@@ -113,7 +113,7 @@ function survivor(id: TSurvivorId, price: number): TArmoryItem {
     ...(start.defense ? [{ key: `defense:${start.defense}`, name: DEFENSES[start.defense].name } as const] : []),
   ];
 
-  return item("survivor", id, price, { name, description: benefit, color: "#f2e6c9", note: `Also unlocks: ${gear.map(thing => thing.name).join(", ")}`, brings: gear.map(thing => thing.key) });
+  return item("survivor", id, price, { name, description: benefit, color: "#f2e6c9", note: t("Also unlocks: {names}", { names: gear.map(thing => thing.name).join(", ") }), brings: gear.map(thing => thing.key) });
 }
 
 /**
@@ -165,7 +165,7 @@ function defense(id: TDefenseId, price: number): TArmoryItem {
 
   const perk = TRAP_PERKS[id];
 
-  return item("defense", id, price, { name, description, color, note: `Also unlocks: ${PERKS[perk].name}`, brings: [`perk:${perk}`] });
+  return item("defense", id, price, { name, description, color, note: t("Also unlocks: {names}", { names: PERKS[perk].name }), brings: [`perk:${perk}`] });
 }
 
 /**
@@ -179,7 +179,7 @@ function defense(id: TDefenseId, price: number): TArmoryItem {
 function explosive(id: TExplosive, price: number, description: string): TArmoryItem {
   const { plural, start } = EXPLOSIVES[id];
 
-  return item("explosive", id, price, { name: plural, description, color: "#a9c26b", note: `Start every run with ${start}` });
+  return item("explosive", id, price, { name: plural, description, color: "#a9c26b", note: t("Start every run with {count}", { count: start }) });
 }
 
 /**
@@ -191,7 +191,7 @@ function explosive(id: TExplosive, price: number, description: string): TArmoryI
  * @returns The item
  */
 function trap(id: TTrapKind, price: number, description: string): TArmoryItem {
-  return item("trap", id, price, { name: TRAPS[id].name, description, color: TRAPS[id].color, note: "Street trap, switched on for points" });
+  return item("trap", id, price, { name: TRAPS[id].name, description, color: TRAPS[id].color, note: t("Street trap, switched on for points") });
 }
 
 /**
@@ -205,7 +205,7 @@ function wall(id: TWallTier, price: number): TArmoryItem {
   const { name, description, color } = WALLS[id];
   const before = WALL_TIERS[WALL_TIERS.indexOf(id) - 1];
 
-  return item("wall", id, price, { name, description, color, note: before ? `Made over from ${WALLS[before].name.toLowerCase()}` : "Built anywhere, a tile at a time, for points", needs: before ? `wall:${before}` : null });
+  return item("wall", id, price, { name, description, color, note: before ? t("Made over from {walls}", { walls: inSentence(WALLS[before].name) }) : t("Built anywhere, a tile at a time, for points"), needs: before ? `wall:${before}` : null });
 }
 
 /**
@@ -253,44 +253,44 @@ export const ARMORY: readonly TArmoryItem[] = [
   survivor("boone", 90_000),
   survivor("rook", 155_000),
   survivor("vex", 220_000),
-  item("companion", "pug", 25_000, { name: COMPANIONS.pug.name, description: COMPANIONS.pug.description, color: "#e3bd8b", note: "Along on every run, and never hurt" }),
-  gun("smg", 4000, "Light and fast, for a crowd up close"),
-  gun("shotgun", 7000, "A wide blast that stops a rush"),
-  gun("revolver", 13_000, "Six heavy rounds, each through two zombies"),
-  gun("sawedOff", 17_000, "Two huge blasts, point-blank"),
-  gun("burstRifle", 23_000, "Three quick, careful rounds a pull"),
-  gun("rifle", 29_000, "Hard and steady at any range"),
-  gun("nailGun", 33_000, "A stream of nails that bounce off walls"),
-  gun("crossbow", 37_000, "One bolt, through the whole line"),
-  gun("sniper", 45_000, "One shot, through one long line of zombies"),
-  gun("sweeper", 55_000, "An automatic shotgun that empties a street"),
-  gun("machineGun", 65_000, "A hundred rounds, once it spins up"),
-  gun("launcher", 75_000, "Lobs grenades into the thick of them"),
-  gun("flamethrower", 85_000, "Sets everything in front of it burning"),
-  gun("ripper", 95_000, "Fires saw blades that bounce off walls"),
-  gun("railGun", 110_000, "Charges, then goes through everything"),
-  gun("cryoGun", 125_000, "Freezes the crowd solid, to break apart"),
-  gun("rocketLauncher", 138_000, "Few rockets, and each clears half a street"),
-  gun("minigun", 150_000, "Two hundred rounds, once it turns"),
-  gun("arcCaster", 165_000, "Lightning that leaps from zombie to zombie"),
-  gun("vortex", 250_000, "Tears a hole that drags the crowd in, then bursts"),
-  melee("bat", 2500, "A wide swing with a hard shove"),
-  melee("spear", 5500, "A long stab that keeps them away"),
-  melee("axe", 9000, "Slower, but it cuts deep"),
-  melee("machete", 15_000, "Quick cuts, now and then critical"),
-  melee("guitar", 21_000, "A wide swing that sends them flying"),
-  melee("baton", 29_000, "Its shock stuns, and leaps on"),
-  melee("sledge", 35_000, "Slow, and shakes the ground where it lands"),
-  melee("sawBat", 40_000, "A bat with teeth that hits very hard"),
-  melee("chainsaw", 55_000, "Held down, it cuts as long as it has fuel"),
-  melee("katana", 75_000, "Wide, fast and often critical"),
-  item("station", "bench", 1000, { name: "Upgrade bench", description: "Levels up the gun in hand, a card at a time", color: "#ffd24a", note: "By the start, and all over town" }),
-  item("station", "chest", 6000, { name: "Supply chests", description: "Points, ammo and healing, free to take", color: "#9fd46a", note: "Behind the barricades, each opens once a run" }),
-  explosive("grenade", 4000, "Thrown at your aim, for a crowd"),
-  explosive("mine", 7000, "Set at your feet, for what's coming"),
-  trap("wires", 7000, "Shocks all who cross the street"),
-  trap("fire", 15_000, "Jets of flame that leave them burning"),
-  trap("frost", 23_000, "Slows them down and leaves them brittle"),
+  item("companion", "pug", 25_000, { name: COMPANIONS.pug.name, description: COMPANIONS.pug.description, color: "#e3bd8b", note: t("Along on every run, and never hurt") }),
+  gun("smg", 4000, t("Light and fast, for a crowd up close")),
+  gun("shotgun", 7000, t("A wide blast that stops a rush")),
+  gun("revolver", 13_000, t("Six heavy rounds, each through two zombies")),
+  gun("sawedOff", 17_000, t("Two huge blasts, point-blank")),
+  gun("burstRifle", 23_000, t("Three quick, careful rounds a pull")),
+  gun("rifle", 29_000, t("Hard and steady at any range")),
+  gun("nailGun", 33_000, t("A stream of nails that bounce off walls")),
+  gun("crossbow", 37_000, t("One bolt, through the whole line")),
+  gun("sniper", 45_000, t("One shot, through one long line of zombies")),
+  gun("sweeper", 55_000, t("An automatic shotgun that empties a street")),
+  gun("machineGun", 65_000, t("A hundred rounds, once it spins up")),
+  gun("launcher", 75_000, t("Lobs grenades into the thick of them")),
+  gun("flamethrower", 85_000, t("Sets everything in front of it burning")),
+  gun("ripper", 95_000, t("Fires saw blades that bounce off walls")),
+  gun("railGun", 110_000, t("Charges, then goes through everything")),
+  gun("cryoGun", 125_000, t("Freezes the crowd solid, to break apart")),
+  gun("rocketLauncher", 138_000, t("Few rockets, and each clears half a street")),
+  gun("minigun", 150_000, t("Two hundred rounds, once it turns")),
+  gun("arcCaster", 165_000, t("Lightning that leaps from zombie to zombie")),
+  gun("vortex", 250_000, t("Tears a hole that drags the crowd in, then bursts")),
+  melee("bat", 2500, t("A wide swing with a hard shove")),
+  melee("spear", 5500, t("A long stab that keeps them away")),
+  melee("axe", 9000, t("Slower, but it cuts deep")),
+  melee("machete", 15_000, t("Quick cuts, now and then critical")),
+  melee("guitar", 21_000, t("A wide swing that sends them flying")),
+  melee("baton", 29_000, t("Its shock stuns, and leaps on")),
+  melee("sledge", 35_000, t("Slow, and shakes the ground where it lands")),
+  melee("sawBat", 40_000, t("A bat with teeth that hits very hard")),
+  melee("chainsaw", 55_000, t("Held down, it cuts as long as it has fuel")),
+  melee("katana", 75_000, t("Wide, fast and often critical")),
+  item("station", "bench", 1000, { name: t("Upgrade bench"), description: t("Levels up the gun in hand, a card at a time"), color: "#ffd24a", note: t("By the start, and all over town") }),
+  item("station", "chest", 6000, { name: t("Supply chests"), description: t("Points, ammo and healing, free to take"), color: "#9fd46a", note: t("Behind the barricades, each opens once a run") }),
+  explosive("grenade", 4000, t("Thrown at your aim, for a crowd")),
+  explosive("mine", 7000, t("Set at your feet, for what's coming")),
+  trap("wires", 7000, t("Shocks all who cross the street")),
+  trap("fire", 15_000, t("Jets of flame that leave them burning")),
+  trap("frost", 23_000, t("Slows them down and leaves them brittle")),
   defense("spikes", 4000),
   defense("vent", 17_000),
   defense("turret", 29_000),

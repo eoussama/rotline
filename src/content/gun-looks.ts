@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TGunBase, TGunId } from "./weapons";
 
+import { t } from "../core/words";
 import { tierAt } from "./tiers";
 
 
@@ -30,38 +31,38 @@ export interface TGunPartSpec {
  */
 export const GUN_PARTS: Readonly<Record<TGunPart, TGunPartSpec>> = {
   light: {
-    name: "Flashlight",
-    description: "see farther in dark rounds",
+    name: t("Flashlight"),
+    description: t("see farther in dark rounds"),
     sight: 1.3,
   },
   silencer: {
-    name: "Silencer",
-    description: "hits 5% harder",
+    name: t("Silencer"),
+    description: t("hits 5% harder"),
     apply: stats => ({ damage: stats.damage * 1.05 }),
   },
   scope: {
-    name: "Scope",
-    description: "15% truer shots",
+    name: t("Scope"),
+    description: t("15% truer shots"),
     apply: stats => ({ spread: stats.spread * 0.85 }),
   },
   grip: {
-    name: "Foregrip",
-    description: "20% less recoil",
+    name: t("Foregrip"),
+    description: t("20% less recoil"),
     apply: stats => ({ recoil: stats.recoil * 0.8 }),
   },
   stock: {
-    name: "Stock",
-    description: "reloads 8% faster",
+    name: t("Stock"),
+    description: t("reloads 8% faster"),
     apply: stats => ({ reloadTime: stats.reloadTime * 0.92 }),
   },
   legs: {
-    name: "Bipod",
-    description: "steadier under long fire",
+    name: t("Bipod"),
+    description: t("steadier under long fire"),
     apply: stats => ({ maxRecoil: stats.maxRecoil * 0.7 }),
   },
   bayonet: {
-    name: "Bayonet",
-    description: "melee hits 20% harder",
+    name: t("Bayonet"),
+    description: t("melee hits 20% harder"),
     melee: 1.2,
   },
 };

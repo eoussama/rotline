@@ -1,3 +1,7 @@
+import { t } from "../core/words";
+
+
+
 /**
  * What a wall is made of, each tougher than the last.
  */
@@ -14,6 +18,7 @@ export interface TWallSpec {
   /** What the prompt calls a wall and a gate of it */
   readonly wall: string;
   readonly gate: string;
+  readonly makeOver: string;
   /** What a wall of it costs built from nothing: making a lesser one over costs the difference */
   readonly price: number;
   /** How many of a walker's blows break it */
@@ -35,9 +40,9 @@ export const WALL_TIERS = ["wood", "steel", "concrete"] as const satisfies reado
  * What each make is like.
  */
 export const WALLS: Readonly<Record<TWallTier, TWallSpec>> = {
-  wood: { name: "Wooden walls", description: "Build walls and gates that hold a crowd off for a while", wall: "Wooden wall", gate: "Wooden gate", price: 100, health: 22, toll: 7, chips: "#9a6b41", color: "#c98d55" },
-  steel: { name: "Steel walls", description: "Clad your walls and gates in steel", wall: "Steel wall", gate: "Steel gate", price: 300, health: 60, toll: 13, chips: "#7f8b93", color: "#9fb4c2" },
-  concrete: { name: "Concrete walls", description: "Cast your walls and gates in concrete", wall: "Concrete wall", gate: "Concrete gate", price: 700, health: 140, toll: 20, chips: "#a59f94", color: "#cfc8bb" },
+  wood: { name: t("Wooden walls"), description: t("Build walls and gates that hold a crowd off for a while"), wall: t("Wooden wall"), gate: t("Wooden gate"), makeOver: t("Make it wood"), price: 100, health: 22, toll: 7, chips: "#9a6b41", color: "#c98d55" },
+  steel: { name: t("Steel walls"), description: t("Clad your walls and gates in steel"), wall: t("Steel wall"), gate: t("Steel gate"), makeOver: t("Make it steel"), price: 300, health: 60, toll: 13, chips: "#7f8b93", color: "#9fb4c2" },
+  concrete: { name: t("Concrete walls"), description: t("Cast your walls and gates in concrete"), wall: t("Concrete wall"), gate: t("Concrete gate"), makeOver: t("Make it concrete"), price: 700, health: 140, toll: 20, chips: "#a59f94", color: "#cfc8bb" },
 };
 
 /**

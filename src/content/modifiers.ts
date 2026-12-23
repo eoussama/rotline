@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TZombieKind } from "./zombies";
+import { t } from "../core/words";
 
 
 
@@ -59,14 +60,14 @@ function modifier(spec: Pick<TModifierSpec, "id" | "name" | "description" | "col
  * Every round modifier. Each makes the round harder in one way and pays for it in another.
  */
 export const MODIFIERS: Readonly<Record<TModifierId, TModifierSpec>> = {
-  bloodMoon: modifier({ id: "bloodMoon", name: "Blood Moon", description: "Elites everywhere, every coin doubled", color: "#e0283c", elites: 3, coins: 2, tint: 0.2, starter: true }),
-  rushHour: modifier({ id: "rushHour", name: "Rush Hour", description: "Half again as many, twice as fast; triple clear bonus", color: "#ffb347", zombies: 1.5, spawns: 0.5, bonus: 3, starter: true }),
-  stampede: modifier({ id: "stampede", name: "Stampede", description: "Nothing but runners, and more of them; half again the points", color: "#ffd84a", kinds: ["runner"], zombies: 1.4, points: 1.5, starter: true }),
-  heavyweights: modifier({ id: "heavyweights", name: "Heavyweights", description: "Fewer zombies, twice as tough; every coin doubled", color: "#9fb4c8", zombies: 0.7, health: 2, coins: 2, starter: true }),
-  volatile: modifier({ id: "volatile", name: "Volatile", description: "Every zombie bursts as it dies; half again the points", color: "#ff6a2a", volatile: true, points: 1.5 }),
-  bounty: modifier({ id: "bounty", name: "Bounty", description: "Fell the gold one for 1,000 points and a medkit", color: "#ffd700", bounty: true }),
-  lightsOut: modifier({ id: "lightsOut", name: "Lights Out", description: "Darkness past arm's reach hides them; double points", color: "#7c8cff", dark: 0.82, points: 2, tint: 0.15 }),
-  goldenHour: modifier({ id: "goldenHour", name: "Golden Hour", description: "Every coin tripled; zombies a quarter tougher", color: "#ffcf5a", coins: 3, health: 1.25, tint: 0.2 }),
-  leapfrog: modifier({ id: "leapfrog", name: "Leapfrog", description: "Nothing but leapers; half again the points", color: "#a8ff6a", kinds: ["leaper"], points: 1.5, tint: 0.12, starter: true }),
-  inferno: modifier({ id: "inferno", name: "Inferno", description: "Embers in the crowd, and the ground burns; double points", color: "#ff7a2a", kinds: ["ember", "ember", "walker"], points: 2, tint: 0.22 }),
+  bloodMoon: modifier({ id: "bloodMoon", name: t("Blood Moon"), description: t("Elites everywhere, every coin doubled"), color: "#e0283c", elites: 3, coins: 2, tint: 0.2, starter: true }),
+  rushHour: modifier({ id: "rushHour", name: t("Rush Hour"), description: t("Half again as many, twice as fast; triple clear bonus"), color: "#ffb347", zombies: 1.5, spawns: 0.5, bonus: 3, starter: true }),
+  stampede: modifier({ id: "stampede", name: t("Stampede"), description: t("Nothing but runners, and more of them; half again the points"), color: "#ffd84a", kinds: ["runner"], zombies: 1.4, points: 1.5, starter: true }),
+  heavyweights: modifier({ id: "heavyweights", name: t("Heavyweights"), description: t("Fewer zombies, twice as tough; every coin doubled"), color: "#9fb4c8", zombies: 0.7, health: 2, coins: 2, starter: true }),
+  volatile: modifier({ id: "volatile", name: t("Volatile"), description: t("Every zombie bursts as it dies; half again the points"), color: "#ff6a2a", volatile: true, points: 1.5 }),
+  bounty: modifier({ id: "bounty", name: t("Bounty"), description: t("Fell the gold one for 1,000 points and a medkit"), color: "#ffd700", bounty: true }),
+  lightsOut: modifier({ id: "lightsOut", name: t("Lights Out"), description: t("Darkness past arm's reach hides them; double points"), color: "#7c8cff", dark: 0.82, points: 2, tint: 0.15 }),
+  goldenHour: modifier({ id: "goldenHour", name: t("Golden Hour"), description: t("Every coin tripled; zombies a quarter tougher"), color: "#ffcf5a", coins: 3, health: 1.25, tint: 0.2 }),
+  leapfrog: modifier({ id: "leapfrog", name: t("Leapfrog"), description: t("Nothing but leapers; half again the points"), color: "#a8ff6a", kinds: ["leaper"], points: 1.5, tint: 0.12, starter: true }),
+  inferno: modifier({ id: "inferno", name: t("Inferno"), description: t("Embers in the crowd, and the ground burns; double points"), color: "#ff7a2a", kinds: ["ember", "ember", "walker"], points: 2, tint: 0.22 }),
 };

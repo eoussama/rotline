@@ -4,13 +4,14 @@ import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
-import type { TOutcome } from "../core/modes";
 import type { TBindable, TBindings } from "../core/bindings";
+import type { TOutcome } from "../core/modes";
 import type { TColorVision, TLevelPreference, TOptionPreference, TPreferences, TTextSize, TTogglePreference } from "../core/preferences";
 import type { TProgress, TRecord } from "../core/progress";
 import type { TRansom } from "../core/revive";
 import type { TStatRow } from "../core/run-stats";
 import type { TStreakPay } from "../core/today";
+import type { TLanguageId } from "../core/words";
 import type { TShareable, TShared } from "./share";
 
 import { isDefined } from "@eoussama/core";
@@ -23,16 +24,16 @@ import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { STREAK_PAY, TASK_PAY } from "../content/tasks";
 import { canBuy, neededFor, nextItem, onShow, topThreat, unlockedOf } from "../core/armory";
+import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
 import { DAILY_BONUS, dayOf } from "../core/daily";
 import { clock, percent, points } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
-import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
 import { NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { threatOf } from "../core/threat";
 import { streakOn, streakPay, taskViews } from "../core/today";
-import { t } from "../core/words";
+import { LANGUAGES, locale, spokenLanguage, t } from "../core/words";
 import { pressFor } from "../input/controls";
 import { PortraitUrls } from "../resources";
 import { canRumble } from "../systems/rumble";
@@ -215,6 +216,8 @@ const MODE_IDS = Object.keys(MODES) as readonly TModeId[];
  */
 const TEXT_SIZE_IDS = Object.keys(TEXT_SIZES) as readonly TTextSize[];
 const COLOR_VISION_IDS = Object.keys(COLOR_VISIONS) as readonly TColorVision[];
+const LANGUAGE_IDS = Object.keys(LANGUAGES) as readonly TLanguageId[];
+
 /**
  * How near two lines' edges are, in pixels, to count as level.
  */
@@ -232,13 +235,13 @@ interface TShelf {
  * The armory's shelves, a tab each.
  */
 const SHELVES: readonly TShelf[] = [
-  { name: "Survivors", kinds: ["survivor", "companion"] },
-  { name: "Guns", kinds: ["gun"] },
-  { name: "Melee", kinds: ["melee"] },
-  { name: "Gear", kinds: ["station", "explosive", "wall", "trap", "defense"] },
-  { name: "Perks", kinds: ["perk"] },
-  { name: "Mods", kinds: ["mod"] },
-  { name: "Threat", kinds: ["threat"] },
+  { name: t("Survivors"), kinds: ["survivor", "companion"] },
+  { name: t("Guns"), kinds: ["gun"] },
+  { name: t("Melee"), kinds: ["melee"] },
+  { name: t("Gear"), kinds: ["station", "explosive", "wall", "trap", "defense"] },
+  { name: t("Perks"), kinds: ["perk"] },
+  { name: t("Mods"), kinds: ["mod"] },
+  { name: t("Threat"), kinds: ["threat"] },
 ];
 
 /**
@@ -251,10 +254,10 @@ const PINNED = 1e6;
  * What the game-over screen says for each way a run ends.
  */
 const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagline: string }>> = {
-  fell: { title: "You died", tagline: "The line broke." },
-  timeUp: { title: "Time's up", tagline: "You held the line to the end." },
-  held: { title: "You made it", tagline: "The line held." },
-  escaped: { title: "You got away", tagline: "The town is behind you." },
+  fell: { title: t("You died"), tagline: t("The line broke.") },
+  timeUp: { title: t("Time's up"), tagline: t("You held the line to the end.") },
+  held: { title: t("You made it"), tagline: t("The line held.") },
+  escaped: { title: t("You got away"), tagline: t("The town is behind you.") },
 };
 
 /**
@@ -268,7 +271,7 @@ const SHARED: Readonly<Record<TShared, string>> = { shared: t("Shared"), copied:
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", comfort: "Settings", controls: "Settings", fallen: "You died", over: "You died", records: "Rotline", armory: "Armory" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: t("Paused"), settings: t("Settings"), comfort: t("Settings"), controls: t("Settings"), fallen: t("You died"), over: t("You died"), records: "Rotline", armory: t("Armory") };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
@@ -280,9 +283,9 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   comfort: "",
   controls: t("Press one, then the key or button you want for it. Whatever had it takes the old one."),
   fallen: "",
-  over: "The line broke.",
+  over: t("The line broke."),
   records: "",
-  armory: "Everything you earn in a run is banked. What you unlock here is yours for good, and turns up in your next run.",
+  armory: t("Everything you earn in a run is banked. What you unlock here is yours for good, and turns up in your next run."),
 };
 
 /**
@@ -308,7 +311,7 @@ const RECORDS_SHOWN = 5;
  * @returns The text, such as `60%` or `Off`
  */
 function loudness(level: number): string {
-  return level === 0 ? "Off" : percent(level);
+  return level === 0 ? t("Off") : percent(level);
 }
 
 /**
@@ -360,10 +363,15 @@ const NEAR_BEST = 0.7;
  */
 function placeLine(place: number, summary: TRunSummary): string {
   const { mode, score, short } = summary;
-  const ordinals = ["", "", "2nd", "3rd"];
   const near = short > 0 && score >= (score + short) * NEAR_BEST;
 
-  return place === 1 ? `New best in ${mode}` : `${ordinals[place] ?? `${place}th`} best in ${mode}${near ? `, ${points(short)} short of the top` : ""}`;
+  if (place === 1) {
+    return t("New best in {mode}", { mode });
+  }
+
+  const nth = place === 2 ? t("2nd") : place === 3 ? t("3rd") : t("{place}th", { place });
+
+  return near ? t("{nth} best in {mode}, {points} short of the top", { nth, mode, points: points(short) }) : t("{nth} best in {mode}", { nth, mode });
 }
 
 /**
@@ -375,12 +383,12 @@ function placeLine(place: number, summary: TRunSummary): string {
  */
 function recordLine(record: TRecord, place: number): HTMLElement {
   const line = element("li", "menu__record");
-  const when = new Date(record.at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const when = new Date(record.at).toLocaleDateString(locale(), { month: "short", day: "numeric" });
 
   line.append(
     chip("menu__record-place stencil", String(place)),
     chip("menu__record-score stencil", points(record.score)),
-    chip("menu__record-detail", [`Round ${record.round}`, ...(record.threat > 0 ? [`Threat ${record.threat}`] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
+    chip("menu__record-detail", [t("Round {round}", { round: record.round }), ...(record.threat > 0 ? [t("Threat {threat}", { threat: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
   );
 
   return line;
@@ -479,11 +487,11 @@ function hasButtons(): boolean {
  */
 function summaryRows(summary: TRunSummary): readonly (readonly [string, string])[] {
   return [
-    ...(isDefined(summary.round) ? [["Round", String(summary.round)] as const] : []),
-    ["Score", points(summary.score)],
-    ["Kills", points(summary.kills)],
-    ["Best combo", `×${summary.bestCombo}`],
-    ["Survived", clock(summary.seconds)],
+    ...(isDefined(summary.round) ? [[t("Round"), String(summary.round)] as const] : []),
+    [t("Score"), points(summary.score)],
+    [t("Kills"), points(summary.kills)],
+    [t("Best combo"), `×${summary.bestCombo}`],
+    [t("Survived"), clock(summary.seconds)],
   ];
 }
 
@@ -738,14 +746,14 @@ export class Menu {
     this.#shared = null;
     this.#root.toggleAttribute("data-won", summary.outcome === "held" || summary.outcome === "escaped");
     this.#showBanked(summary);
-    fillPairs(this.#summary, summaryRows(summary), "Score");
+    fillPairs(this.#summary, summaryRows(summary), t("Score"));
     fillPairs(this.#details, summary.details);
-    setText(this.#place, isDefined(summary.place) ? placeLine(summary.place, summary) : summary.recorded ? "" : "Testing switches on: not recorded");
+    setText(this.#place, isDefined(summary.place) ? placeLine(summary.place, summary) : summary.recorded ? "" : t("Testing switches on: not recorded"));
     this.#place.classList.toggle("menu__place--best", summary.place === 1);
     this.#place.classList.toggle("menu__place--quiet", !summary.recorded);
     this.#unlocked.replaceChildren(
-      ...summary.unlocked.map(name => chip("menu__unlock", `Unlocked: ${name}`)),
-      ...(banked && isDefined(banked.rank) ? [chip("menu__unlock", `${banked.survivor} reached rank ${banked.rank}: a stronger ability`)] : []),
+      ...summary.unlocked.map(name => chip("menu__unlock", t("Unlocked: {name}", { name }))),
+      ...(banked && isDefined(banked.rank) ? [chip("menu__unlock", t("{survivor} reached rank {rank}: a stronger ability", { survivor: banked.survivor, rank: banked.rank }))] : []),
     );
     this.show("over");
     setText(this.#title, ending.title);
@@ -826,7 +834,7 @@ export class Menu {
    * @returns What it says, or `null` with none on its way
    */
   get #loadingText(): TNullable<string> {
-    return isDefined(this.#loading) ? this.#loading === "failed" ? "Couldn't load: try again" : `Loading ${percent(this.#loading)}` : null;
+    return isDefined(this.#loading) ? this.#loading === "failed" ? t("Couldn't load: try again") : t("Loading {share}", { share: percent(this.#loading) }) : null;
   }
 
   /**
@@ -929,43 +937,33 @@ export class Menu {
    * @returns Its items, top to bottom
    */
   #itemsOf(screen: TMenuScreen): readonly TItem[] {
-    const settings: TItem = { kind: "button", label: "Settings", use: () => this.show("settings") };
+    const settings: TButtonItem = { kind: "button", label: t("Settings"), use: () => this.show("settings") };
 
     switch (screen) {
       case "title": {
-        const uses: Readonly<Record<Exclude<(typeof TITLE_BUTTONS)[number], "Armory">, () => void>> = {
-          "Play": () => this.#setUp(null),
-          "Daily run": () => this.show("daily"),
-          "Load seed": () => this.show("seed"),
-          "Records": () => this.show("records"),
-          "Settings": () => this.show("settings"),
+        const buttons: Readonly<Record<(typeof TITLE_BUTTONS)[number], TButtonItem>> = {
+          play: { kind: "button", label: t("Play"), use: () => this.#setUp(null) },
+          daily: this.#dailyButton(t("Daily run"), () => this.show("daily")),
+          armory: this.#armoryButton(),
+          seed: { kind: "button", label: t("Load seed"), use: () => this.show("seed") },
+          records: { kind: "button", label: t("Records"), use: () => this.show("records") },
+          settings,
         };
 
-        return TITLE_BUTTONS.map((label) => {
-          switch (label) {
-            case "Daily run":
-              return this.#dailyButton(label, uses[label]);
-
-            case "Armory":
-              return this.#armoryButton();
-
-            default:
-              return { kind: "button", label, use: uses[label] };
-          }
-        });
+        return TITLE_BUTTONS.map(id => buttons[id]);
       }
 
       case "daily":
         return [
           this.#dailyButton(t("Start today's run"), () => this.#setUp(null, true)),
-          { kind: "button", label: "Return", use: () => this.#back() },
+          { kind: "button", label: t("Return"), use: () => this.#back() },
         ];
 
       case "records":
         return [
           {
             kind: "choice",
-            label: "Mode",
+            label: t("Mode"),
             count: MODE_IDS.length,
             picked: () => MODE_IDS.indexOf(this.#recordsMode),
             pick: (index) => {
@@ -975,17 +973,17 @@ export class Menu {
             name: index => MODES[MODE_IDS[index] ?? "survival"].name,
             describe: index => MODES[MODE_IDS[index] ?? "survival"].description,
           },
-          { kind: "button", label: "Return", use: () => this.#back() },
+          { kind: "button", label: t("Return"), use: () => this.#back() },
         ];
 
       case "armory":
-        return [...this.#shelves.map(shelf => ({ kind: "tab" as const, shelf })), ...this.#stockOn(this.#shelf).map(unlock => ({ kind: "unlock" as const, unlock })), { kind: "button", label: "Return", use: () => this.#back() }];
+        return [...this.#shelves.map(shelf => ({ kind: "tab" as const, shelf })), ...this.#stockOn(this.#shelf).map(unlock => ({ kind: "unlock" as const, unlock })), { kind: "button", label: t("Return"), use: () => this.#back() }];
 
       case "setup":
         return [
           {
             kind: "choice",
-            label: "Survivor",
+            label: t("Survivor"),
             count: SURVIVOR_IDS.length,
             picked: () => SURVIVOR_IDS.indexOf(this.#choice.survivor),
             pick: index => (this.#choice = { ...this.#choice, survivor: SURVIVOR_IDS[index] ?? "sam" }),
@@ -996,7 +994,7 @@ export class Menu {
           },
           {
             kind: "choice",
-            label: "Mode",
+            label: t("Mode"),
             count: MODE_IDS.length,
             picked: () => MODE_IDS.indexOf(this.#choice.mode),
             pick: index => (this.#choice = { ...this.#choice, mode: MODE_IDS[index] ?? "survival" }),
@@ -1006,7 +1004,7 @@ export class Menu {
           ...this.#threatChoice(),
           {
             kind: "button",
-            label: "Start",
+            label: t("Start"),
             use: () => this.#start(),
             ready: () => {
               const locked = this.#lockedBy(this.#choice.survivor);
@@ -1016,24 +1014,24 @@ export class Menu {
             text: () => {
               const locked = this.#lockedBy(this.#choice.survivor);
 
-              return this.#loadingText ?? (!locked ? "Start" : this.#canAfford(locked) ? `Unlock for ${points(locked.price)}` : `${points(locked.price - this.#progress.bank)} to go`);
+              return this.#loadingText ?? (!locked ? t("Start") : this.#canAfford(locked) ? t("Unlock for {price}", { price: points(locked.price) }) : t("{points} to go", { points: points(locked.price - this.#progress.bank) }));
             },
           },
-          { kind: "button", label: "Return", use: () => this.#back() },
+          { kind: "button", label: t("Return"), use: () => this.#back() },
         ];
 
       case "seed":
         return [
           { kind: "seed" },
-          { kind: "button", label: "Play", use: () => this.#setUp(this.#seedInput()?.value ?? "") },
-          { kind: "button", label: "Return", use: () => this.#back() },
+          { kind: "button", label: t("Play"), use: () => this.#setUp(this.#seedInput()?.value ?? "") },
+          { kind: "button", label: t("Return"), use: () => this.#back() },
         ];
 
       case "paused":
         return [
-          { kind: "button", label: "Resume", use: this.#actions.resume },
+          { kind: "button", label: t("Resume"), use: this.#actions.resume },
           settings,
-          { kind: "button", label: "Quit to title", use: this.#actions.quit },
+          { kind: "button", label: t("Quit to title"), use: this.#actions.quit },
         ];
 
       case "fallen":
@@ -1044,40 +1042,42 @@ export class Menu {
 
       case "over":
         return [
-          { kind: "button", label: "Try again", use: this.#actions.retry, text: () => this.#loadingText ?? "Try again" },
+          { kind: "button", label: t("Try again"), use: this.#actions.retry, text: () => this.#loadingText ?? t("Try again") },
           this.#armoryButton(),
           ...(this.#ended?.recorded ? [{ kind: "button" as const, label: t("Share result"), use: () => this.#share(), text: () => SHARED[this.#shared ?? "dropped"] }] : []),
-          { kind: "button", label: "Quit to title", use: this.#actions.quit },
+          { kind: "button", label: t("Quit to title"), use: this.#actions.quit },
         ];
 
       case "settings":
         return [
-          { kind: "level", label: "Ambiance volume", key: "musicVolume" },
-          { kind: "level", label: "Effects volume", key: "effectsVolume" },
-          { kind: "level", label: "Touch aim assist", key: "aimAssist" },
-          { kind: "toggle", label: "Screen shake", key: "screenShake" },
-          { kind: "toggle", label: "Damage numbers", key: "damageNumbers" },
-          { kind: "toggle", label: "High effects", key: "highEffects" },
+          { kind: "level", label: t("Ambiance volume"), key: "musicVolume" },
+          { kind: "level", label: t("Effects volume"), key: "effectsVolume" },
+          { kind: "level", label: t("Touch aim assist"), key: "aimAssist" },
+          { kind: "toggle", label: t("Screen shake"), key: "screenShake" },
+          { kind: "toggle", label: t("Damage numbers"), key: "damageNumbers" },
+          { kind: "toggle", label: t("High effects"), key: "highEffects" },
           ...(canRumble() ? [{ kind: "toggle" as const, label: t("Vibration"), key: "vibration" as const }] : []),
-          { kind: "toggle", label: "Show FPS", key: "showFps" },
-          { kind: "button", label: t("Comfort"), use: () => this.show("comfort") },
+          { kind: "toggle", label: t("Show FPS"), key: "showFps" },
+          { kind: "button", label: t("Comfort and language"), use: () => this.show("comfort") },
           ...(hasButtons() ? [{ kind: "button" as const, label: t("Controls"), use: () => this.show("controls") }] : []),
-          { kind: "button", label: "Back", use: () => this.#back() },
+          { kind: "button", label: t("Back"), use: () => this.#back() },
         ];
 
       case "comfort":
         return [
           this.#option(t("Text size"), "textSize", TEXT_SIZE_IDS, id => TEXT_SIZES[id].name, () => t("For everything small enough to strain at")),
           this.#option(t("Colors"), "colorVision", COLOR_VISION_IDS, id => COLOR_VISIONS[id], id => (id === "full" ? t("As they were painted") : t("Shifted, so what looks alike to you doesn't"))),
+          // The game starts over to speak another, which a run in the middle of it wouldn't survive.
+          ...(this.#returnTo === "title" ? [this.#option(t("Language"), "language", LANGUAGE_IDS, id => LANGUAGES[id].name, id => (id === spokenLanguage() ? t("What the game speaks") : t("The game restarts to speak it")))] : []),
           { kind: "toggle", label: t("Tips"), key: "tips" },
-          { kind: "button", label: "Back", use: () => this.#back() },
+          { kind: "button", label: t("Back"), use: () => this.#back() },
         ];
 
       case "controls":
         return [
           ...(Object.keys(BINDABLE_NAMES) as TBindable[]).map(action => ({ kind: "binding" as const, label: BINDABLE_NAMES[action], action })),
           { kind: "button", label: t("Reset controls"), use: () => this.#bind(DEFAULT_BINDINGS) },
-          { kind: "button", label: "Back", use: () => this.#back() },
+          { kind: "button", label: t("Back"), use: () => this.#back() },
         ];
     }
   }
@@ -1162,7 +1162,7 @@ export class Menu {
   #dailyButton(label: string, use: () => void): TButtonItem {
     const doubled = (): boolean => this.#progress.daily !== dayOf(Date.now());
 
-    return { kind: "button", label, use, badge: () => (doubled() ? `×${DAILY_BONUS}` : ""), aside: () => (doubled() ? "your first run today banks double" : "") };
+    return { kind: "button", label, use, badge: () => (doubled() ? `×${DAILY_BONUS}` : ""), aside: () => (doubled() ? t("your first run today banks double") : "") };
   }
 
   /**
@@ -1180,12 +1180,12 @@ export class Menu {
 
     return [{
       kind: "choice",
-      label: "Threat",
+      label: t("Threat"),
       count: top + 1,
       picked: () => this.#choice.threat,
       pick: tier => (this.#choice = { ...this.#choice, threat: tier }),
-      name: tier => (tier === 0 ? "None" : String(tier)),
-      describe: tier => (tier === 0 ? "The usual horde for the usual pay" : ARMORY.find(({ key }) => key === `threat:${tier}`)?.description ?? ""),
+      name: tier => (tier === 0 ? t("None") : String(tier)),
+      describe: tier => (tier === 0 ? t("The usual horde for the usual pay") : ARMORY.find(({ key }) => key === `threat:${tier}`)?.description ?? ""),
     }];
   }
 
@@ -1217,7 +1217,7 @@ export class Menu {
   #armoryButton(): TButtonItem {
     const count = (): number => SHELVES.reduce((sum, shelf) => sum + this.#readyOn(shelf).length, 0);
 
-    return { kind: "button", label: "Armory", use: () => this.show("armory"), aside: () => (count() > 0 ? `${count()} in reach` : ""), ready: () => count() > 0 };
+    return { kind: "button", label: t("Armory"), use: () => this.show("armory"), aside: () => (count() > 0 ? t("{count} in reach", { count: count() }) : ""), ready: () => count() > 0 };
   }
 
   /**
@@ -1289,8 +1289,8 @@ export class Menu {
     const field = element("input", "menu__seed-input");
 
     field.type = "text";
-    field.placeholder = "Type a seed";
-    field.ariaLabel = "Seed";
+    field.placeholder = t("Type a seed");
+    field.ariaLabel = t("Seed");
     field.maxLength = TYPED_SEED_LENGTH;
     field.spellcheck = false;
     field.autocomplete = "off";
@@ -1324,7 +1324,7 @@ export class Menu {
     const all = ARMORY.filter(({ kind }) => shelf.kinds.includes(kind));
     const ready = this.#readyOn(shelf).length;
     const count = row.querySelector<HTMLElement>(".menu__count");
-    const text = ready > 0 ? `${ready} in reach` : `${all.filter(({ key }) => this.#owned.has(key)).length} of ${all.length}`;
+    const text = ready > 0 ? t("{count} in reach", { count: ready }) : t("{count} of {all}", { count: all.filter(({ key }) => this.#owned.has(key)).length, all: all.length });
 
     row.classList.toggle("menu__item--open", shelf === this.#shelf);
     row.classList.toggle("menu__item--waiting", ready > 0);
@@ -1346,17 +1346,17 @@ export class Menu {
     const owned = this.#owned.has(unlock.key);
     const needed = owned ? null : neededFor(this.#owned, unlock);
     const share = needed ? 0 : Math.min(1, this.#progress.bank / unlock.price);
-    const note = needed ? `Unlock first: ${needed.name}` : unlock.note;
+    const note = needed ? t("Unlock first: {name}", { name: needed.name }) : unlock.note;
     const value = row.querySelector<HTMLElement>(".menu__value");
     const detail = row.querySelector<HTMLElement>(".menu__detail");
     const more = row.querySelector<HTMLElement>(".menu__more");
-    const state = this.#progress.fresh.includes(unlock.key) ? "In your next run" : owned ? "Unlocked" : points(unlock.price);
+    const state = this.#progress.fresh.includes(unlock.key) ? t("In your next run") : owned ? t("Unlocked") : points(unlock.price);
 
     row.classList.toggle("menu__item--owned", owned);
     row.classList.toggle("menu__item--short", !owned && share < 1);
     row.classList.toggle("menu__item--ready", !owned && share >= 1);
     row.style.setProperty("--share", share.toFixed(3));
-    row.setAttribute("aria-label", `${unlock.name}, ${state}${owned ? "" : " points"}. ${unlock.description}${note === null ? "" : `. ${note}`}`);
+    row.setAttribute("aria-label", [`${unlock.name}, ${owned ? state : t("{points} points", { points: state })}`, unlock.description, ...(note === null ? [] : [note])].join(". "));
 
     if (value && detail && more) {
       setText(value, state);
@@ -1405,12 +1405,12 @@ export class Menu {
    */
   #setupLine(): string {
     if (this.#daily) {
-      return this.#progress.daily === dayOf(Date.now()) ? "Today's town, the same for everyone, with everything unlocked. You've banked today's run, so this one is practice." : "Today's town, the same for everyone, with everything unlocked. Your first run in it banks double.";
+      return this.#progress.daily === dayOf(Date.now()) ? t("Today's town, the same for everyone, with everything unlocked. You've banked today's run, so this one is practice.") : t("Today's town, the same for everyone, with everything unlocked. Your first run in it banks double.");
     }
 
     const fresh = ARMORY.filter(item => this.#progress.fresh.includes(item.key)).map(item => item.name);
 
-    return fresh.length > 0 ? `New this run: ${fresh.join(", ")}` : "";
+    return fresh.length > 0 ? t("New this run: {names}", { names: fresh.join(", ") }) : "";
   }
 
   /**
@@ -1430,7 +1430,7 @@ export class Menu {
     title.style.color = color;
     ability.append(title, ` ${description}`);
     bar.style.setProperty("--share", share.toFixed(3));
-    mastery.append(chip("menu__rank", `Rank ${rank} of ${MASTERY.length}`), bar, chip("menu__rank-next", next === null ? "Mastered" : `${points(next)} earned`));
+    mastery.append(chip("menu__rank", t("Rank {rank} of {all}", { rank, all: MASTERY.length })), bar, chip("menu__rank-next", next === null ? t("Mastered") : t("{points} earned", { points: points(next) })));
 
     return [ability, mastery];
   }
@@ -1440,6 +1440,11 @@ export class Menu {
    * leads there.
    *
    * @param summary The run
+   * @param summary.banked What it banked, or `null` when it banked nothing
+   * @param summary.day The day, for a daily run
+   * @param summary.threat The threat it was played at
+   * @param summary.streak The days in a row it made, and what that paid
+   * @param summary.tasks The day's tasks it finished
    */
   #showBanked({ banked, day, threat, streak, tasks }: TRunSummary): void {
     const next = nextItem(this.#progress);
@@ -1448,7 +1453,7 @@ export class Menu {
     if (banked?.points === 0) {
       const line = element("p", "menu__banked-line");
 
-      line.append(chip("menu__banked-text", "Practice: today's daily run is banked already"), chip("menu__bank stencil", points(this.#progress.bank)));
+      line.append(chip("menu__banked-text", t("Practice: today's daily run is banked already")), chip("menu__bank stencil", points(this.#progress.bank)));
       lines.push(line);
     }
     else if (banked) {
@@ -1456,7 +1461,7 @@ export class Menu {
 
       line.append(
         chip("menu__banked-points stencil", `+${points(banked.points)}`),
-        chip("menu__banked-text", isDefined(day) ? "banked, doubled for today's first daily run" : threat > 0 ? `banked, ${percent(threatOf(threat).pay - 1)} more for threat ${threat}` : "banked"),
+        chip("menu__banked-text", isDefined(day) ? t("banked, doubled for today's first daily run") : threat > 0 ? t("banked, {share} more for threat {threat}", { share: percent(threatOf(threat).pay - 1), threat }) : t("banked")),
         chip("menu__bank stencil", points(this.#progress.bank)),
       );
       lines.push(line);
@@ -1474,14 +1479,14 @@ export class Menu {
     }
 
     if (next && (banked || this.#progress.bank > 0)) {
-      const goal = button(`menu__next${this.#canAfford(next) ? " menu__next--ready" : ""}`, `Armory: ${next.name}`, () => this.show("armory"));
+      const goal = button(`menu__next${this.#canAfford(next) ? " menu__next--ready" : ""}`, t("Armory: {name}", { name: next.name }), () => this.show("armory"));
       const picture = icon("menu__picture");
       const bar = element("span", "menu__bar");
       const left = next.price - this.#progress.bank;
 
       picture.src = armoryPicture(next);
       bar.style.setProperty("--share", Math.min(1, this.#progress.bank / next.price).toFixed(3));
-      goal.append(picture, chip("menu__next-name", next.name), chip("menu__next-left", left > 0 ? `${points(left)} to go` : "Ready to unlock"), bar);
+      goal.append(picture, chip("menu__next-name", next.name), chip("menu__next-left", left > 0 ? t("{points} to go", { points: points(left) }) : t("Ready to unlock")), bar);
       lines.push(goal);
     }
 
@@ -1570,12 +1575,12 @@ export class Menu {
     runs.append(...records.map((record, index) => recordLine(record, index + 1)));
 
     if (records.length === 0) {
-      runs.append(chip("menu__empty", "No runs yet"));
+      runs.append(chip("menu__empty", t("No runs yet")));
     }
 
     goals.append(...MILESTONES.map(milestone => milestoneLine(milestone, this.#progress.milestones.includes(milestone.id))));
-    best.append(chip("menu__heading stencil", `Best runs · ${MODES[this.#recordsMode].name}`), runs);
-    milestones.append(chip("menu__heading stencil", `Milestones · ${reached} of ${MILESTONES.length}`), goals);
+    best.append(chip("menu__heading stencil", t("Best runs · {mode}", { mode: MODES[this.#recordsMode].name })), runs);
+    milestones.append(chip("menu__heading stencil", t("Milestones · {count} of {all}", { count: reached, all: MILESTONES.length })), goals);
     this.#board.replaceChildren(best, milestones);
   }
 
@@ -1646,8 +1651,8 @@ export class Menu {
    * Shows the run's seed, ready to copy.
    */
   #showSeed(): void {
-    setText(this.#seedLine, `Seed ${this.#seed}`);
-    this.#seedLine.title = "Copy the seed";
+    setText(this.#seedLine, t("Seed {seed}", { seed: this.#seed }));
+    this.#seedLine.title = t("Copy the seed");
   }
 
   /**
@@ -1656,7 +1661,7 @@ export class Menu {
   #copySeed(): void {
     this.#actions.used();
     void navigator.clipboard?.writeText(this.#seed).then(() => {
-      setText(this.#seedLine, `Seed ${this.#seed} copied`);
+      setText(this.#seedLine, t("Seed {seed} copied", { seed: this.#seed }));
     }, () => {});
   }
 
@@ -1775,7 +1780,13 @@ export class Menu {
     }
     else if (this.#screen === "comfort" || this.#screen === "controls") {
       this.#actions.used();
-      this.show("settings");
+
+      if (this.#preferences.language === spokenLanguage()) {
+        this.show("settings");
+      }
+      else {
+        window.location.reload();
+      }
     }
     else if (this.#screen === "paused") {
       this.#actions.used();
@@ -1868,7 +1879,7 @@ export class Menu {
         row.setAttribute("aria-pressed", String(on));
 
         if (value) {
-          setText(value, on ? "On" : "Off");
+          setText(value, on ? t("On") : t("Off"));
         }
       }
       else if (item.kind === "binding") {

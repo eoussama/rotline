@@ -1,3 +1,7 @@
+import { t } from "../core/words";
+
+
+
 /**
  * How a run is played: on and on until the player falls, against the clock, to a target round, or out of
  * town by boat.
@@ -17,10 +21,10 @@ export interface TModeSpec {
  * Every mode, in the order they're shown.
  */
 export const MODES: Readonly<Record<TModeId, TModeSpec>> = {
-  survival: { id: "survival", name: "Survival", description: "Hold the line as long as you can" },
-  clock: { id: "clock", name: "Against the clock", description: "Score all you can in 12 minutes" },
-  target: { id: "target", name: "Target round", description: "Clear round 15 to win" },
-  escape: { id: "escape", name: "Escape by boat", description: "Find three parts, start the engine and sail away" },
+  survival: { id: "survival", name: t("Survival"), description: t("Hold the line as long as you can") },
+  clock: { id: "clock", name: t("Against the clock"), description: t("Score all you can in 12 minutes") },
+  target: { id: "target", name: t("Target round"), description: t("Clear round 15 to win") },
+  escape: { id: "escape", name: t("Escape by boat"), description: t("Find three parts, start the engine and sail away") },
 };
 
 /**

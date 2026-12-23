@@ -17,6 +17,7 @@ import { GETAWAY, PARTS } from "../content/getaway";
 import { castOff, fitPart, lastStand, MOORED, sailedBy, startEngine, stepGetaway } from "../core/getaway";
 import { propFrame } from "../core/props";
 import { add, closestInBox, distance, nearestTo, scale } from "../core/vec";
+import { t } from "../core/words";
 import { SETTINGS } from "../settings";
 import { hullOf } from "../world/harbor";
 import { WAYS } from "../world/lattice";
@@ -267,7 +268,7 @@ export class Getaway {
   heldOffer(feet: TVec): TNullable<TOffer> {
     const { held } = this;
 
-    return held ? offerOf(this.#atBoat(feet) ? `Fit the ${PARTS[held].name}` : `Set down the ${PARTS[held].name}`) : null;
+    return held ? offerOf(this.#atBoat(feet) ? t("Fit the {part}", { part: PARTS[held].name }) : t("Set down the {part}", { part: PARTS[held].name })) : null;
   }
 
   /**
@@ -283,7 +284,7 @@ export class Getaway {
     if ((phase === "ready" || phase === "boarding") && this.#atBoat(feet)) {
       const target = { kind: phase === "ready" ? "engine" : "board" } as const;
 
-      return { offer: offerOf(phase === "ready" ? "Start the engine" : "Get on board"), distance: 0, view: this.#boat, target };
+      return { offer: offerOf(phase === "ready" ? t("Start the engine") : t("Get on board")), distance: 0, view: this.#boat, target };
     }
 
     const found = nearestTo(this.#parts.filter(({ where }) => where === "lying"), ({ at }) => at, feet, GETAWAY.reach);
@@ -294,7 +295,7 @@ export class Getaway {
 
     const { part, view } = found.item;
 
-    return { offer: offerOf(`Pick up the ${PARTS[part].name}`), distance: found.distance, view, target: { kind: "part", part } };
+    return { offer: offerOf(t("Pick up the {part}", { part: PARTS[part].name })), distance: found.distance, view, target: { kind: "part", part } };
   }
 
   /**

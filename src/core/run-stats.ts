@@ -5,9 +5,9 @@ import type { TZombieKind } from "../content/zombies";
 
 import { isDefined } from "@eoussama/core";
 
-import { EXPLOSIVES } from "../content/explosives";
 import { GUNS } from "../content/weapons";
 import { percent, points } from "./format";
+import { t } from "./words";
 
 
 
@@ -267,28 +267,28 @@ export function statRows(stats: TRunStats): readonly TStatRow[] {
   const favorite = favoriteGun(stats);
 
   const rows: readonly TStatRow[] = [
-    ["Accuracy", percent(accuracy(stats))],
-    ["Bullets fired", points(stats.shots)],
-    ...(isDefined(favorite) ? [["Favorite gun", GUNS[favorite].name] as const] : []),
-    ["Critical hits", points(stats.criticals)],
-    ["Melee kills", points(stats.felled)],
-    ["Elites felled", points(stats.elites)],
-    ["Bosses felled", points(stats.bosses.length)],
-    [`${EXPLOSIVES.grenade.plural} thrown`, points(stats.explosives.grenade)],
-    [`${EXPLOSIVES.mine.plural} set`, points(stats.explosives.mine)],
-    ["Damage taken", points(stats.damageTaken)],
-    ["Health restored", points(stats.healed)],
-    ["Upgrades", points(stats.upgrades)],
-    ["Mods", points(stats.mods)],
-    ["Evolutions", points(stats.evolutions)],
-    ["Best gun level", points(stats.bestLevel)],
-    ["Perks bought", points(stats.perks)],
-    ["Doors opened", points(stats.doors)],
-    ["Box spins", points(stats.boxSpins)],
-    ["Points spent", points(stats.spent)],
-    ["Goals met", points(stats.goals)],
-    ["Abilities used", points(stats.abilities)],
-    ["Times back up", points(stats.revives)],
+    [t("Accuracy"), percent(accuracy(stats))],
+    [t("Bullets fired"), points(stats.shots)],
+    ...(isDefined(favorite) ? [[t("Favorite gun"), GUNS[favorite].name] as const] : []),
+    [t("Critical hits"), points(stats.criticals)],
+    [t("Melee kills"), points(stats.felled)],
+    [t("Elites felled"), points(stats.elites)],
+    [t("Bosses felled"), points(stats.bosses.length)],
+    [t("Grenades thrown"), points(stats.explosives.grenade)],
+    [t("Sensor bombs set"), points(stats.explosives.mine)],
+    [t("Damage taken"), points(stats.damageTaken)],
+    [t("Health restored"), points(stats.healed)],
+    [t("Upgrades"), points(stats.upgrades)],
+    [t("Mods"), points(stats.mods)],
+    [t("Evolutions"), points(stats.evolutions)],
+    [t("Best gun level"), points(stats.bestLevel)],
+    [t("Perks bought"), points(stats.perks)],
+    [t("Doors opened"), points(stats.doors)],
+    [t("Box spins"), points(stats.boxSpins)],
+    [t("Points spent"), points(stats.spent)],
+    [t("Goals met"), points(stats.goals)],
+    [t("Abilities used"), points(stats.abilities)],
+    [t("Times back up"), points(stats.revives)],
   ];
 
   return rows.filter(([, value]) => value !== NOTHING);

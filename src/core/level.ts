@@ -12,6 +12,7 @@ import { isDefined } from "@eoussama/core";
 
 import { isSolid } from "./grid";
 import { boxMiddle, closest, distance, inBox } from "./vec";
+import { t } from "./words";
 
 
 
@@ -462,7 +463,7 @@ export function boardedWindowAhead(level: TLevel, state: TLevelState, tile: TTil
 export function doorOffer(door: TDoor, score: TScore): TOffer {
   return {
     action: "openDoor",
-    label: door.name ? `Open ${door.name}` : "Clear the barricade",
+    label: door.name ? t("Open {door}", { door: door.name }) : t("Clear the barricade"),
     price: door.cost,
     scoreGate: 0,
     blocked: score.score < door.cost ? "points" : null,
@@ -498,7 +499,7 @@ export function windowOffer(state: TLevelState, window: TWindow, score: TScore, 
 
   const blocked = occupied ? "occupied" : score.score < price ? "points" : null;
 
-  return { action: "rebuild", label: "Nail a board back on", price, scoreGate: 0, blocked, hold: true };
+  return { action: "rebuild", label: t("Nail a board back on"), price, scoreGate: 0, blocked, hold: true };
 }
 
 /**

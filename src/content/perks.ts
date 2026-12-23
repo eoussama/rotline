@@ -2,6 +2,7 @@ import type { TDefenseId } from "./defenses";
 
 import { percent } from "../core/format";
 import { atRank } from "../core/ranks";
+import { decimal, t } from "../core/words";
 
 
 
@@ -170,44 +171,34 @@ function more(factor: number): string {
 }
 
 /**
- * Writes how many times over something is, such as `twice` or `3.5 times`.
- *
- * @param factor How many times
- * @returns The words
- */
-function times(factor: number): string {
-  return factor === 2 ? "twice" : `${factor} times`;
-}
-
-/**
  * Every perk.
  */
 export const PERKS: Readonly<Record<TPerkId, TPerkSpec>> = {
-  quickHands: { id: "quickHands", name: "Quick Hands", color: "#4fb3ff", ranks: ranksOf("reload", 1500, reload => `Reload ${percent(1 - reload)} faster`) },
-  toughSkin: { id: "toughSkin", name: "Tough Skin", color: "#e0443a", ranks: ranksOf("health", 2500, health => `${more(health)} more health`) },
-  fleetFoot: { id: "fleetFoot", name: "Fleet Foot", color: "#8dff6a", ranks: ranksOf("speed", 2000, speed => `Move ${more(speed)} faster`) },
-  packMule: { id: "packMule", name: "Pack Mule", color: "#ffd84a", ranks: ranksOf("slots", 4000, slots => `Carry ${slots} guns`) },
-  heavyHitter: { id: "heavyHitter", name: "Heavy Hitter", color: "#ff8a3d", ranks: ranksOf("heavy", 2000, ({ knockback, damage }) => `${knockback} times the knockback${damage > 1 ? `, and ${more(damage)} more damage` : ""}`) },
-  bloodthirst: { id: "bloodthirst", name: "Bloodthirst", color: "#d6339a", ranks: ranksOf("lifesteal", 3000, health => `Kills heal you ${health} health`) },
-  afterburner: { id: "afterburner", name: "Afterburner", color: "#a46bff", ranks: ranksOf("afterburner", 2500, (_, rank) => (rank === 1 ? "Your dash sets zombies alight" : "Your dash burns wider, hotter and longer")) },
-  kickback: { id: "kickback", name: "Kickback", color: "#2ee6c5", ranks: ranksOf("kickback", 2500, (_, rank) => (rank === 1 ? "Reloading blasts zombies back" : "Reloading blasts harder and wider")) },
-  secondWind: { id: "secondWind", name: "Second Wind", color: "#e8edf2", ranks: ranksOf("secondWind", 3500, ({ keep }) => `Once a round, survive a killing blow with ${percent(keep)} health`) },
-  footwork: { id: "footwork", name: "Footwork", color: "#8fa8ff", ranks: ranksOf("dashes", 3000, dashes => `Dash ${dashes} times in a row`) },
-  lifeline: { id: "lifeline", name: "Lifeline", color: "#ff8fa3", ranks: ranksOf("regen", 2000, ({ cap }, rank) => `${rank === 1 ? "Slowly heal" : "Heal faster,"} back to ${cap < 1 ? percent(cap) : "full"} health`) },
-  deadeye: { id: "deadeye", name: "Deadeye", color: "#c7ff3d", ranks: ranksOf("deadeye", 3500, ({ chance }) => `${percent(chance)} more critical hits, and harder ones`) },
-  frenzy: { id: "frenzy", name: "Frenzy", color: "#ff5f2e", ranks: ranksOf("frenzy", 3000, ({ most }) => `Kills speed up your fire, up to ${percent(most)}`) },
-  magnetism: { id: "magnetism", name: "Magnetism", color: "#5ad1e8", ranks: ranksOf("magnetism", 1500, ({ ammo }) => `Pickups fly to you from afar, and ammo gives ${more(ammo)} more`) },
-  tinkerer: { id: "tinkerer", name: "Tinkerer", color: "#c2a878", ranks: ranksOf("tinkerer", 2500, ({ price, strength }) => `Defenses cost ${percent(1 - price)} less and are ${more(strength)} stronger`) },
-  berserker: { id: "berserker", name: "Berserker", color: "#c8425f", ranks: ranksOf("berserker", 2500, ({ damage, heal }) => `Melee hits ${times(damage)} as hard, and its kills heal ${heal}`) },
-  luckyCharm: { id: "luckyCharm", name: "Lucky Charm", color: "#3fcf78", ranks: ranksOf("luckyCharm", 3000, ({ powerUps, levels }) => `${more(powerUps)} more power-ups, more coins, and boxed guns come ${levels} level${levels > 1 ? "s" : ""} up`) },
-  bloodMoney: { id: "bloodMoney", name: "Blood Money", color: "#a9dba0", ranks: ranksOf("revives", 4000, revives => (revives === 1 ? "Once a run, pay to get back up after you die" : `Pay to get back up after you die, ${revives} times a run`)) },
-  overwatch: { id: "overwatch", name: "Overwatch", color: "#ffc75a", ranks: ranksOf("overwatch", 2500, ({ rate, pierce }) => `Turrets fire ${more(rate)} faster, through ${pierce} more`) },
-  razorWire: { id: "razorWire", name: "Razor Wire", color: "#dfe5ea", ranks: ranksOf("razorWire", 1500, ({ damage }) => `Spike strips cut ${times(damage)} as deep and slow more`) },
-  pyromaniac: { id: "pyromaniac", name: "Pyromaniac", color: "#ff7a2a", ranks: ranksOf("pyromaniac", 2000, ({ radius }) => `Flame vents reach ${more(radius)} farther, hotter and more often`) },
-  buzzsaw: { id: "buzzsaw", name: "Buzzsaw", color: "#ff5a4a", ranks: ranksOf("buzzsaw", 2000, ({ reach, damage }) => `Blade traps reach ${more(reach)} farther and cut ${more(damage)} deeper`) },
-  highVoltage: { id: "highVoltage", name: "High Voltage", color: "#7db8ff", ranks: ranksOf("highVoltage", 2500, ({ leaps }) => `Tesla bolts leap to ${leaps} more, and live cables run longer`) },
-  heavyBass: { id: "heavyBass", name: "Heavy Bass", color: "#ff6bd0", ranks: ranksOf("heavyBass", 2000, ({ reach, damage }) => `Boomboxes lure from ${more(reach)} farther and blow ${more(damage)} harder`) },
-  bombardier: { id: "bombardier", name: "Bombardier", color: "#a8c25a", ranks: ranksOf("bombardier", 3000, ({ shells }) => `Mortars lob ${shells} shells at a time`) },
+  quickHands: { id: "quickHands", name: t("Quick Hands"), color: "#4fb3ff", ranks: ranksOf("reload", 1500, reload => t("Reload {share} faster", { share: percent(1 - reload) })) },
+  toughSkin: { id: "toughSkin", name: t("Tough Skin"), color: "#e0443a", ranks: ranksOf("health", 2500, health => t("{health} more health", { health: more(health) })) },
+  fleetFoot: { id: "fleetFoot", name: t("Fleet Foot"), color: "#8dff6a", ranks: ranksOf("speed", 2000, speed => t("Move {share} faster", { share: more(speed) })) },
+  packMule: { id: "packMule", name: t("Pack Mule"), color: "#ffd84a", ranks: ranksOf("slots", 4000, slots => t("Carry {count} guns", { count: slots })) },
+  heavyHitter: { id: "heavyHitter", name: t("Heavy Hitter"), color: "#ff8a3d", ranks: ranksOf("heavy", 2000, ({ knockback, damage }) => (damage > 1 ? t("{times} times the knockback, and {damage} more damage", { times: decimal(knockback), damage: more(damage) }) : t("{times} times the knockback", { times: decimal(knockback) }))) },
+  bloodthirst: { id: "bloodthirst", name: t("Bloodthirst"), color: "#d6339a", ranks: ranksOf("lifesteal", 3000, health => t("Kills heal you {health} health", { health })) },
+  afterburner: { id: "afterburner", name: t("Afterburner"), color: "#a46bff", ranks: ranksOf("afterburner", 2500, (_, rank) => (rank === 1 ? t("Your dash sets zombies alight") : t("Your dash burns wider, hotter and longer"))) },
+  kickback: { id: "kickback", name: t("Kickback"), color: "#2ee6c5", ranks: ranksOf("kickback", 2500, (_, rank) => (rank === 1 ? t("Reloading blasts zombies back") : t("Reloading blasts harder and wider"))) },
+  secondWind: { id: "secondWind", name: t("Second Wind"), color: "#e8edf2", ranks: ranksOf("secondWind", 3500, ({ keep }) => t("Once a round, survive a killing blow with {share} health", { share: percent(keep) })) },
+  footwork: { id: "footwork", name: t("Footwork"), color: "#8fa8ff", ranks: ranksOf("dashes", 3000, dashes => t("Dash {count} times in a row", { count: dashes })) },
+  lifeline: { id: "lifeline", name: t("Lifeline"), color: "#ff8fa3", ranks: ranksOf("regen", 2000, ({ cap }, rank) => (rank === 1 ? t("Slowly heal back to {health} health", { health: percent(cap) }) : cap < 1 ? t("Heal faster, back to {health} health", { health: percent(cap) }) : t("Heal faster, back to full health"))) },
+  deadeye: { id: "deadeye", name: t("Deadeye"), color: "#c7ff3d", ranks: ranksOf("deadeye", 3500, ({ chance }) => t("{share} more critical hits, and harder ones", { share: percent(chance) })) },
+  frenzy: { id: "frenzy", name: t("Frenzy"), color: "#ff5f2e", ranks: ranksOf("frenzy", 3000, ({ most }) => t("Kills speed up your fire, up to {share}", { share: percent(most) })) },
+  magnetism: { id: "magnetism", name: t("Magnetism"), color: "#5ad1e8", ranks: ranksOf("magnetism", 1500, ({ ammo }) => t("Pickups fly to you from afar, and ammo gives {share} more", { share: more(ammo) })) },
+  tinkerer: { id: "tinkerer", name: t("Tinkerer"), color: "#c2a878", ranks: ranksOf("tinkerer", 2500, ({ price, strength }) => t("Defenses cost {price} less and are {strength} stronger", { price: percent(1 - price), strength: more(strength) })) },
+  berserker: { id: "berserker", name: t("Berserker"), color: "#c8425f", ranks: ranksOf("berserker", 2500, ({ damage, heal }) => (damage === 2 ? t("Melee hits twice as hard, and its kills heal {health}", { health: heal }) : t("Melee hits {times} times as hard, and its kills heal {health}", { times: decimal(damage), health: heal }))) },
+  luckyCharm: { id: "luckyCharm", name: t("Lucky Charm"), color: "#3fcf78", ranks: ranksOf("luckyCharm", 3000, ({ powerUps, levels }) => (levels === 1 ? t("{share} more power-ups, more coins, and boxed guns come 1 level up", { share: more(powerUps) }) : t("{share} more power-ups, more coins, and boxed guns come {levels} levels up", { share: more(powerUps), levels }))) },
+  bloodMoney: { id: "bloodMoney", name: t("Blood Money"), color: "#a9dba0", ranks: ranksOf("revives", 4000, revives => (revives === 1 ? t("Once a run, pay to get back up after you die") : t("Pay to get back up after you die, {count} times a run", { count: revives }))) },
+  overwatch: { id: "overwatch", name: t("Overwatch"), color: "#ffc75a", ranks: ranksOf("overwatch", 2500, ({ rate, pierce }) => t("Turrets fire {share} faster, through {count} more", { share: more(rate), count: pierce })) },
+  razorWire: { id: "razorWire", name: t("Razor Wire"), color: "#dfe5ea", ranks: ranksOf("razorWire", 1500, ({ damage }) => (damage === 2 ? t("Spike strips cut twice as deep and slow more") : t("Spike strips cut {times} times as deep and slow more", { times: decimal(damage) }))) },
+  pyromaniac: { id: "pyromaniac", name: t("Pyromaniac"), color: "#ff7a2a", ranks: ranksOf("pyromaniac", 2000, ({ radius }) => t("Flame vents reach {share} farther, hotter and more often", { share: more(radius) })) },
+  buzzsaw: { id: "buzzsaw", name: t("Buzzsaw"), color: "#ff5a4a", ranks: ranksOf("buzzsaw", 2000, ({ reach, damage }) => t("Blade traps reach {reach} farther and cut {damage} deeper", { reach: more(reach), damage: more(damage) })) },
+  highVoltage: { id: "highVoltage", name: t("High Voltage"), color: "#7db8ff", ranks: ranksOf("highVoltage", 2500, ({ leaps }) => t("Tesla bolts leap to {count} more, and live cables run longer", { count: leaps })) },
+  heavyBass: { id: "heavyBass", name: t("Heavy Bass"), color: "#ff6bd0", ranks: ranksOf("heavyBass", 2000, ({ reach, damage }) => t("Boomboxes lure from {reach} farther and blow {damage} harder", { reach: more(reach), damage: more(damage) })) },
+  bombardier: { id: "bombardier", name: t("Bombardier"), color: "#a8c25a", ranks: ranksOf("bombardier", 3000, ({ shells }) => t("Mortars lob {count} shells at a time", { count: shells })) },
 };
 
 /**

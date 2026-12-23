@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TPoolKind } from "../core/hazards";
+import { t } from "../core/words";
 
 
 
@@ -25,9 +26,9 @@ export interface TBarrel {
  * Every barrel. Each has a color of its own, so the player knows what they're shooting at.
  */
 export const BARRELS: Readonly<Record<TBarrelId, TBarrel>> = {
-  explosive: { name: "explosive barrel", prop: "barrel-explosive", chips: "#a32a22", spill: null },
-  sticky: { name: "glue barrel", prop: "barrel", chips: "#3d5f86", spill: { kind: "glue", radius: 66, life: 16 } },
-  acid: { name: "acid barrel", prop: "barrel-acid", chips: "#4c8a2a", spill: { kind: "acid", radius: 56, life: 9 } },
-  fuel: { name: "fuel barrel", prop: "barrel-fuel", chips: "#d96a1a", spill: { kind: "fire", radius: 60, life: 8 } },
-  frost: { name: "coolant barrel", prop: "barrel-frost", chips: "#c9d8e2", spill: { kind: "frost", radius: 74, life: 6 } },
+  explosive: { name: t("explosive barrel"), prop: "barrel-explosive", chips: "#a32a22", spill: null },
+  sticky: { name: t("glue barrel"), prop: "barrel", chips: "#3d5f86", spill: { kind: "glue", radius: 66, life: 16 } },
+  acid: { name: t("acid barrel"), prop: "barrel-acid", chips: "#4c8a2a", spill: { kind: "acid", radius: 56, life: 9 } },
+  fuel: { name: t("fuel barrel"), prop: "barrel-fuel", chips: "#d96a1a", spill: { kind: "fire", radius: 60, life: 8 } },
+  frost: { name: t("coolant barrel"), prop: "barrel-frost", chips: "#c9d8e2", spill: { kind: "frost", radius: 74, life: 6 } },
 };

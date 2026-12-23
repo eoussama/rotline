@@ -1,5 +1,6 @@
 import type { TBurn } from "../core/burn";
 import type { TChill } from "./weapons";
+import { t } from "../core/words";
 
 
 
@@ -33,8 +34,8 @@ export interface TTrapSpec {
  * Every trap.
  */
 export const TRAPS: Readonly<Record<TTrapKind, TTrapSpec>> = {
-  wires: { name: "Live wires", action: "Switch on the live wires", color: "#4fb3ff", weight: 5, damage: 0.8, playerDamage: 40 },
-  fire: { name: "Fire jets", action: "Light the gas main", color: "#ff7a2a", weight: 4, damage: 0.2, playerDamage: 30, burn: { seconds: 2.5, perSecond: 0.55 } },
+  wires: { name: t("Live wires"), action: t("Switch on the live wires"), color: "#4fb3ff", weight: 5, damage: 0.8, playerDamage: 40 },
+  fire: { name: t("Fire jets"), action: t("Light the gas main"), color: "#ff7a2a", weight: 4, damage: 0.2, playerDamage: 30, burn: { seconds: 2.5, perSecond: 0.55 } },
   // It freezes rather than kills: what crawls through it breaks under anything else.
-  frost: { name: "Coolant leak", action: "Open the coolant line", color: "#9fe4ff", weight: 3, damage: 0.12, playerDamage: 0, chill: { seconds: 2.5, slow: 0.22, brittle: 2 } },
+  frost: { name: t("Coolant leak"), action: t("Open the coolant line"), color: "#9fe4ff", weight: 3, damage: 0.12, playerDamage: 0, chill: { seconds: 2.5, slow: 0.22, brittle: 2 } },
 };

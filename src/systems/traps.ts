@@ -23,6 +23,7 @@ import { reachPoint, tileAt, tilesBox } from "../core/grid";
 import { pickOne } from "../core/random";
 import { createTrap, stepTrap, switchOn, trapOffer } from "../core/traps";
 import { nearestTo } from "../core/vec";
+import { t } from "../core/words";
 import { shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 
@@ -560,7 +561,7 @@ export class Traps {
       terminal.show(state.phase);
       sign.show({
         title: name,
-        detail: on ? "Running" : state.phase === "cooling" ? "Cooling down" : `${points(trap.cost)} points`,
+        detail: on ? t("Running") : state.phase === "cooling" ? t("Cooling down") : t("{points} points", { points: points(trap.cost) }),
         color,
         dim: !on && state.phase === "cooling",
       });

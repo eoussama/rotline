@@ -40,7 +40,7 @@ export const BINDABLE_NAMES: Readonly<Record<TBindable, string>> = {
   down: t("Move down"),
   right: t("Move right"),
   shoot: t("Shoot"),
-  melee: t("Melee"),
+  melee: t("Melee attack"),
   dash: t("Dash"),
   interact: t("Use"),
   reload: t("Reload"),

@@ -1,6 +1,7 @@
 import type { TPartId } from "../content/getaway";
 
 import { GETAWAY, PART_IDS } from "../content/getaway";
+import { t } from "./words";
 
 
 
@@ -134,20 +135,20 @@ export function lastStand(state: TGetawayState): boolean {
 export function getawayGoal(state: TGetawayState): string {
   switch (state.phase) {
     case "parts":
-      return `Parts ${state.fitted.length}/${PART_IDS.length}`;
+      return t("Parts {count}/{all}", { count: state.fitted.length, all: PART_IDS.length });
 
     case "ready":
-      return "Start the engine";
+      return t("Start the engine");
 
     case "warming":
-      return state.minded ? `Engine ${Math.floor(state.warmth * 100)}%` : "Back to the boat!";
+      return state.minded ? t("Engine {share}%", { share: Math.floor(state.warmth * 100) }) : t("Back to the boat!");
 
     case "boarding":
-      return "Get on board!";
+      return t("Get on board!");
 
     case "sailing":
 
     case "gone":
-      return "Away";
+      return t("Away");
   }
 }

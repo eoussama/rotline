@@ -1,3 +1,7 @@
+import { t } from "../core/words";
+
+
+
 /**
  * Every power-up a kill can drop.
  */
@@ -19,10 +23,10 @@ export interface TPowerUpSpec {
  * Every power-up.
  */
 export const POWER_UPS: Readonly<Record<TPowerUpId, TPowerUpSpec>> = {
-  doublePoints: { id: "doublePoints", name: "Double points", seconds: 30, color: "#ffd84a" },
-  instakill: { id: "instakill", name: "Instakill", seconds: 30, color: "#e0443a" },
-  maxAmmo: { id: "maxAmmo", name: "Max ammo", seconds: 0, color: "#4fb3ff" },
-  nuke: { id: "nuke", name: "Nuke", seconds: 0, color: "#ff7a3d" },
+  doublePoints: { id: "doublePoints", name: t("Double points"), seconds: 30, color: "#ffd84a" },
+  instakill: { id: "instakill", name: t("Instakill"), seconds: 30, color: "#e0443a" },
+  maxAmmo: { id: "maxAmmo", name: t("Max ammo"), seconds: 0, color: "#4fb3ff" },
+  nuke: { id: "nuke", name: t("Nuke"), seconds: 0, color: "#ff7a3d" },
 };
 
 /**

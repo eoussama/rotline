@@ -8,6 +8,7 @@ import { Actor, Canvas, vec } from "excalibur";
 
 import { paintPlaque, PLAQUE_INK, plaqueText } from "../art/plaque";
 import { points } from "../core/format";
+import { t } from "../core/words";
 import { revealLabel } from "./sign";
 
 
@@ -43,13 +44,13 @@ const ACCENTS = {
 function caption(offer: TOffer): { text: string; color: string } {
   switch (offer.blocked) {
     case "locked":
-      return { text: `${points(offer.scoreGate)} pts`, color: PLAQUE_INK.dim };
+      return { text: t("{points} pts", { points: points(offer.scoreGate) }), color: PLAQUE_INK.dim };
 
     case "owned":
-      return { text: "OWNED", color: PLAQUE_INK.dim };
+      return { text: t("OWNED"), color: PLAQUE_INK.dim };
 
     default:
-      return { text: offer.price > 0 ? points(offer.price) : "FREE", color: PLAQUE_INK.gold };
+      return { text: offer.price > 0 ? points(offer.price) : t("FREE"), color: PLAQUE_INK.gold };
   }
 }
 

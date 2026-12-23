@@ -1,4 +1,4 @@
-import { wholeNumber } from "./words";
+import { percentage, wholeNumber } from "./words";
 
 
 
@@ -31,7 +31,7 @@ export function points(value: number): string {
  * @returns The percentage, such as `35%`
  */
 export function percent(share: number): string {
-  return `${Math.round(share * 100)}%`;
+  return percentage(share);
 }
 
 /**

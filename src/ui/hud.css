@@ -1718,6 +1718,7 @@
   font-size: calc(17px * var(--type));
   font-weight: 400;
   line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 /* Its rank once taken: pips out of its top rank, or the rank's number when it has none. */

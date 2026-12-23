@@ -19,6 +19,7 @@ import { setDownSpots, SHAKE, shakeSway } from "../core/carry";
 import { footprint, pickTarget, spikesReach, thickest, wornStage } from "../core/defenses";
 import { blastDamage } from "../core/hazards";
 import { boxesOverlap, distance, normalize, offset, sub } from "../core/vec";
+import { t } from "../core/words";
 import { SETTINGS } from "../settings";
 import { DefenseView, standingDepth, turns } from "./defense-view";
 
@@ -268,7 +269,7 @@ export class Defenses {
   get heldOffer(): TNullable<TOffer> {
     const held = this.#held;
 
-    return held ? { ...offer("setDown", `Place ${DEFENSES[held.id].name}`, isDefined(held.spot) ? null : "noRoom"), turns: turns(held.id) } : null;
+    return held ? { ...offer("setDown", t("Place {name}", { name: DEFENSES[held.id].name }), isDefined(held.spot) ? null : "noRoom"), turns: turns(held.id) } : null;
   }
 
   /**
@@ -320,7 +321,7 @@ export class Defenses {
       const gap = distance(feet, device.at);
 
       if (gap <= range && (!best || gap < best.distance)) {
-        best = { offer: offer("pickUp", `Pick up ${DEFENSES[device.id].name}`, null), distance: gap, view: device.view.base, device };
+        best = { offer: offer("pickUp", t("Pick up {name}", { name: DEFENSES[device.id].name }), null), distance: gap, view: device.view.base, device };
       }
     }
 

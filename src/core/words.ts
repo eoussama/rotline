@@ -41,10 +41,11 @@ export const GAP = /\{(\w+)\}/g;
  * The language spoken, and what it says. The game writes everything in English, and looks each text up
  * as it's shown or as its content is read, so the language is set once, before anything else loads.
  */
-const spoken: { language: TLanguageId; dictionary: TDictionary; numbers: Intl.NumberFormat } = {
+const spoken: { language: TLanguageId; dictionary: TDictionary; numbers: Intl.NumberFormat; shares: Intl.NumberFormat } = {
   language: "en",
   dictionary: {},
   numbers: new Intl.NumberFormat(LANGUAGES.en.locale),
+  shares: new Intl.NumberFormat(LANGUAGES.en.locale, { style: "percent" }),
 };
 
 /**
@@ -57,6 +58,7 @@ export function speak(language: TLanguageId, dictionary: TDictionary = {}): void
   spoken.language = language;
   spoken.dictionary = dictionary;
   spoken.numbers = new Intl.NumberFormat(LANGUAGES[language].locale);
+  spoken.shares = new Intl.NumberFormat(LANGUAGES[language].locale, { style: "percent" });
 }
 
 /**
@@ -78,13 +80,61 @@ export function locale(): string {
 }
 
 /**
+ * A space too narrow for the display font, which French puts between its thousands: the font has none,
+ * so they'd run together.
+ */
+const NARROW_SPACE = /\u202F/g;
+
+/**
  * Writes a whole number the way the language spoken does.
  *
  * @param value The number
  * @returns It, with the thousands apart
  */
 export function wholeNumber(value: number): string {
-  return spoken.numbers.format(Math.floor(value));
+  return spoken.numbers.format(Math.floor(value)).replace(NARROW_SPACE, "\u00A0");
+}
+
+/**
+ * Writes a number with its fraction, such as how many times harder something hits.
+ *
+ * @param value The number
+ * @returns It, such as `4.5`, or `4,5` where that's how it's written
+ */
+export function decimal(value: number): string {
+  return spoken.numbers.format(value);
+}
+
+/**
+ * Writes a number with just so many digits after its point, such as how long a gun takes to reload.
+ *
+ * @param value The number
+ * @param digits How many
+ * @returns It, such as `1.80`
+ */
+export function fixed(value: number, digits: number): string {
+  return value.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+}
+
+/**
+ * Writes a share as a whole percentage.
+ *
+ * @param share The share, 1 for all of it
+ * @returns It, such as `35%`, or `35 %` where that's how it's written
+ */
+export function percentage(share: number): string {
+  return spoken.shares.format(Math.round(share * 100) / 100).replace(NARROW_SPACE, "\u00A0");
+}
+
+/**
+ * Writes a name the way it goes in the middle of a sentence: small, but for German, which writes its
+ * nouns large anywhere.
+ *
+ * @param name The name, such as "Grenades"
+ * @returns It, such as "grenades"
+ */
+export function inSentence(name: string): string {
+  return spoken.language === "de" ? name : name.toLowerCase();
 }
 
 /**

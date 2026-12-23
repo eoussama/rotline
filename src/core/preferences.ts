@@ -1,8 +1,10 @@
 import type { TBindings } from "./bindings";
+import type { TLanguageId } from "./words";
+
 import { isObject } from "@eoussama/core";
 
 import { DEFAULT_BINDINGS, readBindings } from "./bindings";
-import { t } from "./words";
+import { LANGUAGES, t } from "./words";
 
 
 
@@ -58,6 +60,7 @@ export interface TPreferences {
   readonly textSize: TTextSize;
   /** How the player sees colors, which the game shifts its own to suit */
   readonly colorVision: TColorVision;
+  readonly language: TLanguageId;
   /** What each key and gamepad button does */
   readonly bindings: TBindings;
 }
@@ -75,7 +78,7 @@ export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects" 
 /**
  * The preferences that are one of several.
  */
-export type TOptionPreference = "textSize" | "colorVision";
+export type TOptionPreference = "textSize" | "colorVision" | "language";
 
 /**
  * The steps a level has from 0 to 1: one press of left or right moves it one step.
@@ -87,9 +90,10 @@ export const LEVEL_STEPS = 10;
  *
  * @param reducedMotion Whether the device asks for less motion, which turns screen shake off
  * @param touch Whether it is a phone or tablet, which starts with lighter effects
+ * @param language The language the device asks for
  * @returns The preferences
  */
-export function defaultPreferences(reducedMotion: boolean, touch = false): TPreferences {
+export function defaultPreferences(reducedMotion: boolean, touch = false, language: TLanguageId = "en"): TPreferences {
   return {
     musicVolume: 0.6,
     effectsVolume: 0.8,
@@ -102,6 +106,7 @@ export function defaultPreferences(reducedMotion: boolean, touch = false): TPref
     tips: true,
     textSize: "normal",
     colorVision: "full",
+    language,
     bindings: DEFAULT_BINDINGS,
   };
 }
@@ -158,6 +163,7 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
     tips: flag("tips"),
     textSize: option("textSize", TEXT_SIZES),
     colorVision: option("colorVision", COLOR_VISIONS),
+    language: option("language", LANGUAGES),
     bindings: readBindings(saved.bindings),
   };
 }

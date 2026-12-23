@@ -8,6 +8,7 @@ import { Color, vec } from "excalibur";
 import { paintCanvas } from "../art/canvas";
 import { ELITES } from "../content/elites";
 import { isBoss, ZOMBIES } from "../content/zombies";
+import { t } from "../core/words";
 import { SETTINGS } from "../settings";
 
 
@@ -242,7 +243,7 @@ function share(zombie: Zombie): number {
 function nameOf(zombie: Zombie): string {
   const kind = ZOMBIES[zombie.kind].name;
 
-  return isDefined(zombie.elite) ? `${ELITES[zombie.elite].name} ${kind}` : kind;
+  return isDefined(zombie.elite) ? t("{elite} {zombie}", { elite: ELITES[zombie.elite].name, zombie: kind }) : kind;
 }
 
 /**

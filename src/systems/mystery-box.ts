@@ -28,6 +28,7 @@ import { boxOffer, boxPrice, boxWeapons, nextSpot, prizeName, reelStep, rollPriz
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
 import { distance } from "../core/vec";
+import { t } from "../core/words";
 import { Resources } from "../resources";
 import { SETTINGS } from "../settings";
 
@@ -241,7 +242,7 @@ export class MysteryBox {
         return { offer: { ...offer, blocked: "busy" }, distance: gap, view: spot.body };
 
       case "offering":
-        return { offer: { action: "takePrize", label: `Take the ${this.#prize ? prizeName(this.#prize) : "prize"}`, price: 0, scoreGate: 0, blocked: null }, distance: gap, view: spot.body };
+        return { offer: { action: "takePrize", label: this.#prize ? t("Take the {name}", { name: prizeName(this.#prize) }) : t("Take the prize"), price: 0, scoreGate: 0, blocked: null }, distance: gap, view: spot.body };
 
       default:
         return { offer, distance: gap, view: spot.body };
@@ -378,7 +379,7 @@ export class MysteryBox {
     const offering = this.#phase === "offering";
 
     this.#icon.pos.setTo(at.x, at.y);
-    this.#sign.show({ title: "Mystery box", detail: offering ? `Take it! ${Math.ceil(this.#timer)}` : `${points(boxPrice(this.round))} points`, color: BOX_COLOR, dim: false });
+    this.#sign.show({ title: t("Mystery box"), detail: offering ? t("Take it! {seconds}", { seconds: Math.ceil(this.#timer) }) : t("{points} points", { points: points(boxPrice(this.round)) }), color: BOX_COLOR, dim: false });
 
     // The chest trembles while it spins: a look only, so it never draws on the run's dice.
     spot.body.graphics.offset = vec(this.#phase === "spinning" ? (Math.random() * 2 - 1) * SHAKE : 0, 0);

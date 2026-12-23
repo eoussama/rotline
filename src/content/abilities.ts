@@ -1,6 +1,7 @@
 import type { TBurn } from "../core/burn";
 import type { TSurvivorId } from "./survivors";
 import type { TBlast } from "./weapons";
+import { t } from "../core/words";
 
 
 
@@ -59,57 +60,57 @@ function fiveRanks(build: (between: (first: number, last: number) => number) => 
  */
 export const ABILITIES: Readonly<Record<TSurvivorId, TAbilitySpec>> = {
   sam: {
-    name: "Supply drop",
-    description: "Refills every gun, then fires without spending ammo",
+    name: t("Supply drop"),
+    description: t("Refills every gun, then fires without spending ammo"),
     color: "#ffd84a",
     kills: 26,
     ranks: fiveRanks(between => ({ kind: "supply", seconds: between(7, 13) })),
   },
   lis: {
-    name: "Bullet time",
-    description: "The world slows to a crawl while you don't",
+    name: t("Bullet time"),
+    description: t("The world slows to a crawl while you don't"),
     color: "#8dff6a",
     kills: 28,
     ranks: fiveRanks(between => ({ kind: "slow", seconds: between(4.5, 8), speed: between(0.35, 0.25) })),
   },
   matt: {
-    name: "Rampage",
-    description: "Blows land far harder and heal, and nothing touches you at first",
+    name: t("Rampage"),
+    description: t("Blows land far harder and heal, and nothing touches you at first"),
     color: "#e0443a",
     kills: 26,
     ranks: fiveRanks(between => ({ kind: "rampage", seconds: between(7, 12), melee: between(3, 6), guard: between(2, 4), heal: between(4, 10), haste: between(1.25, 1.45) })),
   },
   shaun: {
-    name: "Bullet ring",
-    description: "Fires rings of bullets every way at once",
+    name: t("Bullet ring"),
+    description: t("Fires rings of bullets every way at once"),
     color: "#ff8a3d",
     kills: 24,
     ranks: fiveRanks(between => ({ kind: "ring", rings: Math.round(between(3, 7)), bullets: Math.round(between(28, 40)), damage: between(0.9, 1.6), gap: 0.16 })),
   },
   nia: {
-    name: "Field surgery",
-    description: "Heals in an instant, throws zombies back, and nothing touches you for a while",
+    name: t("Field surgery"),
+    description: t("Heals in an instant, throws zombies back, and nothing touches you for a while"),
     color: "#6fe08a",
     kills: 28,
     ranks: fiveRanks(between => ({ kind: "heal", share: between(0.6, 1), guard: between(2.5, 5), radius: between(120, 190), push: 800 })),
   },
   boone: {
-    name: "Backdraft",
-    description: "A wall of flame rolls out and sets everything alight",
+    name: t("Backdraft"),
+    description: t("A wall of flame rolls out and sets everything alight"),
     color: "#ff7a2a",
     kills: 28,
     ranks: fiveRanks(between => ({ kind: "fire", radius: between(170, 260), damage: between(0.8, 1.6), burn: { seconds: between(4, 7), perSecond: between(0.4, 0.9) }, push: 620 })),
   },
   rook: {
-    name: "Fire mission",
-    description: "Calls a rain of mortar shells down on the crowd",
+    name: t("Fire mission"),
+    description: t("Calls a rain of mortar shells down on the crowd"),
     color: "#a8c25a",
     kills: 32,
     ranks: fiveRanks(between => ({ kind: "shells", count: Math.round(between(9, 20)), gap: between(0.24, 0.16), reach: 280, blast: { radius: between(52, 74), damage: between(2, 3.6), playerDamage: 0 } })),
   },
   vex: {
-    name: "Power chord",
-    description: "A wall of noise stuns every zombie in earshot",
+    name: t("Power chord"),
+    description: t("A wall of noise stuns every zombie in earshot"),
     color: "#ff4fa3",
     kills: 28,
     ranks: fiveRanks(between => ({ kind: "stun", radius: between(210, 330), seconds: between(3, 6), damage: between(0.5, 1.4), push: 420 })),

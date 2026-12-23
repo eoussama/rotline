@@ -1,6 +1,7 @@
 import type { TRunStats } from "../core/run-stats";
 import type { TModifierId } from "./modifiers";
 
+import { t } from "../core/words";
 import { MODIFIERS } from "./modifiers";
 
 
@@ -23,15 +24,15 @@ export interface TBoonSpec {
  * Every boon. They're kept small: each helps, none decides a run.
  */
 export const BOONS: Readonly<Record<TBoonId, TBoonSpec>> = {
-  deepPockets: { id: "deepPockets", name: "Deep Pockets", description: "Start every run with 250 more points" },
-  fieldKit: { id: "fieldKit", name: "Field Kit", description: "Start every run with one more of each explosive you've unlocked" },
-  hardened: { id: "hardened", name: "Hardened", description: "10% more health" },
-  steadyHands: { id: "steadyHands", name: "Steady Hands", description: "Reload 10% faster" },
-  sharpEdge: { id: "sharpEdge", name: "Sharp Edge", description: "Melee weapons hit 15% harder" },
-  keenEye: { id: "keenEye", name: "Keen Eye", description: "3% more critical hits" },
-  chargedUp: { id: "chargedUp", name: "Charged Up", description: "Start every run with your ability half charged" },
-  wellSupplied: { id: "wellSupplied", name: "Well Supplied", description: "Start every run with 500 more points" },
-  seaLegs: { id: "seaLegs", name: "Sea Legs", description: "Walk 4% faster" },
+  deepPockets: { id: "deepPockets", name: t("Deep Pockets"), description: t("Start every run with 250 more points") },
+  fieldKit: { id: "fieldKit", name: t("Field Kit"), description: t("Start every run with one more of each explosive you've unlocked") },
+  hardened: { id: "hardened", name: t("Hardened"), description: t("10% more health") },
+  steadyHands: { id: "steadyHands", name: t("Steady Hands"), description: t("Reload 10% faster") },
+  sharpEdge: { id: "sharpEdge", name: t("Sharp Edge"), description: t("Melee weapons hit 15% harder") },
+  keenEye: { id: "keenEye", name: t("Keen Eye"), description: t("3% more critical hits") },
+  chargedUp: { id: "chargedUp", name: t("Charged Up"), description: t("Start every run with your ability half charged") },
+  wellSupplied: { id: "wellSupplied", name: t("Well Supplied"), description: t("Start every run with 500 more points") },
+  seaLegs: { id: "seaLegs", name: t("Sea Legs"), description: t("Walk 4% faster") },
 };
 
 /**
@@ -77,20 +78,20 @@ export interface TMilestoneSpec {
  * Every milestone, roughly from the first a player reaches to the last.
  */
 export const MILESTONES: readonly TMilestoneSpec[] = [
-  { id: "round5", goal: "Reach round 5", unlock: { kind: "boon", boon: "deepPockets" }, reached: stats => stats.round >= 5 },
-  { id: "butcher", goal: "Fell the Butcher", unlock: { kind: "boon", boon: "fieldKit" }, reached: stats => stats.bosses.includes("butcher") },
-  { id: "goals", goal: "Meet 5 round goals in one run", unlock: { kind: "boon", boon: "chargedUp" }, reached: stats => stats.goals >= 5 },
-  { id: "criticals", goal: "Land 60 critical hits in one run", unlock: { kind: "boon", boon: "keenEye" }, reached: stats => stats.criticals >= 60 },
-  { id: "round10", goal: "Reach round 10", unlock: { kind: "modifier", modifier: "volatile" }, reached: stats => stats.round >= 10 },
-  { id: "hulk", goal: "Fell the Hulk", unlock: { kind: "modifier", modifier: "bounty" }, reached: stats => stats.bosses.includes("boss") },
-  { id: "evolution", goal: "Evolve a gun", unlock: { kind: "boon", boon: "steadyHands" }, reached: stats => stats.evolutions > 0 },
-  { id: "streak", goal: "Reach a 100 kill streak", unlock: { kind: "modifier", modifier: "goldenHour" }, reached: stats => stats.bestCombo >= 100 },
-  { id: "felled", goal: "Fell 100 with melee in one run", unlock: { kind: "boon", boon: "sharpEdge" }, reached: stats => stats.felled >= 100 },
-  { id: "escape", goal: "Get away by boat", unlock: { kind: "boon", boon: "seaLegs" }, reached: stats => stats.escapes > 0 },
-  { id: "round20", goal: "Reach round 20", unlock: { kind: "modifier", modifier: "lightsOut" }, reached: stats => stats.round >= 20 },
-  { id: "matriarch", goal: "Fell the Matriarch", unlock: { kind: "boon", boon: "hardened" }, reached: stats => stats.bosses.includes("matriarch") },
-  { id: "sawyer", goal: "Fell the Sawyer", unlock: { kind: "modifier", modifier: "inferno" }, reached: stats => stats.bosses.includes("sawyer") },
-  { id: "round30", goal: "Reach round 30", unlock: { kind: "boon", boon: "wellSupplied" }, reached: stats => stats.round >= 30 },
+  { id: "round5", goal: t("Reach round 5"), unlock: { kind: "boon", boon: "deepPockets" }, reached: stats => stats.round >= 5 },
+  { id: "butcher", goal: t("Fell the Butcher"), unlock: { kind: "boon", boon: "fieldKit" }, reached: stats => stats.bosses.includes("butcher") },
+  { id: "goals", goal: t("Meet 5 round goals in one run"), unlock: { kind: "boon", boon: "chargedUp" }, reached: stats => stats.goals >= 5 },
+  { id: "criticals", goal: t("Land 60 critical hits in one run"), unlock: { kind: "boon", boon: "keenEye" }, reached: stats => stats.criticals >= 60 },
+  { id: "round10", goal: t("Reach round 10"), unlock: { kind: "modifier", modifier: "volatile" }, reached: stats => stats.round >= 10 },
+  { id: "hulk", goal: t("Fell the Hulk"), unlock: { kind: "modifier", modifier: "bounty" }, reached: stats => stats.bosses.includes("boss") },
+  { id: "evolution", goal: t("Evolve a gun"), unlock: { kind: "boon", boon: "steadyHands" }, reached: stats => stats.evolutions > 0 },
+  { id: "streak", goal: t("Reach a 100 kill streak"), unlock: { kind: "modifier", modifier: "goldenHour" }, reached: stats => stats.bestCombo >= 100 },
+  { id: "felled", goal: t("Fell 100 with melee in one run"), unlock: { kind: "boon", boon: "sharpEdge" }, reached: stats => stats.felled >= 100 },
+  { id: "escape", goal: t("Get away by boat"), unlock: { kind: "boon", boon: "seaLegs" }, reached: stats => stats.escapes > 0 },
+  { id: "round20", goal: t("Reach round 20"), unlock: { kind: "modifier", modifier: "lightsOut" }, reached: stats => stats.round >= 20 },
+  { id: "matriarch", goal: t("Fell the Matriarch"), unlock: { kind: "boon", boon: "hardened" }, reached: stats => stats.bosses.includes("matriarch") },
+  { id: "sawyer", goal: t("Fell the Sawyer"), unlock: { kind: "modifier", modifier: "inferno" }, reached: stats => stats.bosses.includes("sawyer") },
+  { id: "round30", goal: t("Reach round 30"), unlock: { kind: "boon", boon: "wellSupplied" }, reached: stats => stats.round >= 30 },
 ];
 
 /**
@@ -100,7 +101,7 @@ export const MILESTONES: readonly TMilestoneSpec[] = [
  * @returns The name
  */
 export function unlockName(unlock: TUnlock): string {
-  return unlock.kind === "modifier" ? `${MODIFIERS[unlock.modifier].name} rounds` : BOONS[unlock.boon].name;
+  return unlock.kind === "modifier" ? t("{name} rounds", { name: MODIFIERS[unlock.modifier].name }) : BOONS[unlock.boon].name;
 }
 
 /**
