@@ -108,6 +108,7 @@ import { DEBUG } from "../debug";
 import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
+import { warmShaders } from "../fx/materials";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
 import { BoatIconUrl, CompanionArt, gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
@@ -741,6 +742,7 @@ export class GameScene extends Scene {
     this.#setPhase(engine, "title");
     // What only turns up later is loaded and painted while the title shows, so the first run doesn't wait for it.
     void loadLate();
+    void warmShaders(this);
     void paintDefenses().then(paintWalls);
   }
 

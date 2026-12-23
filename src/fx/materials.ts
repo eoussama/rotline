@@ -276,6 +276,40 @@ export function shaderMaterial(scene: Scene, shader: TShader, uniforms: UniformD
 }
 
 /**
+ * Where to draw what mustn't be seen, in world units: far off any town.
+ */
+const OUT_OF_SIGHT = -1e6;
+
+/**
+ * Readies every shader ahead of time, one a frame: compiled, and drawn with once out of sight, since the
+ * graphics card only finishes a shader as it first draws with it. Otherwise the game would stop for that
+ * the first time each effect shows.
+ *
+ * @param scene The scene, whose engine draws them
+ * @returns When they're all ready
+ */
+export async function warmShaders(scene: Scene): Promise<void> {
+  const speck = new Rectangle({ width: 1, height: 1, color: Color.White });
+
+  for (const shader of Object.keys(SHADERS) as TShader[]) {
+    await new Promise(requestAnimationFrame);
+
+    const material = shaderMaterial(scene, shader);
+
+    if (!material) {
+      return;
+    }
+
+    scene.once("postdraw", ({ ctx }) => {
+      ctx.save();
+      ctx.material = material;
+      speck.draw(ctx, OUT_OF_SIGHT, OUT_OF_SIGHT);
+      ctx.restore();
+    });
+  }
+}
+
+/**
  * Sets a tone uniform, for shaders tinted per actor.
  *
  * @param material The material, if any
