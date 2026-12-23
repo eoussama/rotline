@@ -64,6 +64,8 @@ export class Player extends Character {
   #pace = 1;
   /** Multiplies walking speed for now, such as while firing a heavy gun */
   burden = 1;
+  /** The share of their pace they keep on what they stand in, such as glue */
+  grip = 1;
   /** Whether burning ground never hurts them, as for one survivor */
   #fireproof = false;
   /** Multiplies walking speed for a while, such as from the survivor's ability */
@@ -250,6 +252,7 @@ export class Player extends Character {
     this.#health = createHealth(SETTINGS.player.health);
     this.#speedFactor = 1;
     this.haste = 1;
+    this.grip = 1;
     this.#carrying = false;
     this.#flash = 0;
     this.#swing = 0;
@@ -287,7 +290,7 @@ export class Player extends Character {
     // A dash carries the player its own way, faster than walking, whatever the stick says.
     const dashing = this.#dash.left > 0;
     const going = dashing ? scale(this.#dash.direction, SETTINGS.dash.speed) : move;
-    const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * this.haste * this.burden * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
+    const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * this.haste * this.burden * this.grip * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
     const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
     const resolved = slideCircle(grid, this.pos, next, SETTINGS.player.radius, blockers);
 

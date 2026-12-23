@@ -51,12 +51,12 @@ const CHANCES = { stand: 0.4, trap: 0.6, extraBox: 0.08 } as const;
  * things are small enough never to close a road.
  */
 const THEMES: Readonly<Record<TTheme, { readonly clutter: readonly string[]; readonly loose: readonly [number, number]; readonly cars: number; readonly armored: boolean; readonly barrels: number }>> = {
-  quiet: { clutter: ["cone", "cone-short", "wheels", "barrel", "trash-bag", "trash-bags", "cinder-block", "blood-1"], loose: [2, 4], cars: 0.35, armored: false, barrels: 1 },
+  quiet: { clutter: ["cone", "cone-short", "wheels", "barrel-plain", "trash-bag", "trash-bags", "cinder-block", "blood-1"], loose: [2, 4], cars: 0.35, armored: false, barrels: 2 },
   parking: { clutter: ["cone", "cone", "trash-bag"], loose: [1, 3], cars: 1, armored: false, barrels: 1 },
-  roadwork: { clutter: ["cone", "cone", "cone-short", "barrier-plastic-0", "barrier-plastic-1", "cinder-block", "pipes-1", "pallet"], loose: [5, 8], cars: 0.15, armored: true, barrels: 1 },
-  wreck: { clutter: ["blood-0", "blood-1", "blood-2", "wheel", "wheels", "trash-bags", "barrel", "pallet-broken"], loose: [4, 7], cars: 0.8, armored: true, barrels: 2 },
-  camp: { clutter: ["couch-0", "trash-bags", "trash-bags", "pallet", "pallet-broken", "blood-0", "blood-1", "barrel"], loose: [4, 7], cars: 0.3, armored: false, barrels: 1 },
-  industry: { clutter: ["pallet", "pallet", "pallet-broken", "wheel", "wheels", "cinder-block", "pipes-1", "barrel"], loose: [3, 6], cars: 0.4, armored: false, barrels: 2 },
+  roadwork: { clutter: ["cone", "cone", "cone-short", "barrier-plastic-0", "barrier-plastic-1", "cinder-block", "pipes-1", "pallet"], loose: [5, 8], cars: 0.15, armored: true, barrels: 2 },
+  wreck: { clutter: ["blood-0", "blood-1", "blood-2", "wheel", "wheels", "trash-bags", "barrel-plain", "pallet-broken"], loose: [4, 7], cars: 0.8, armored: true, barrels: 3 },
+  camp: { clutter: ["couch-0", "trash-bags", "trash-bags", "pallet", "pallet-broken", "blood-0", "blood-1", "barrel-plain"], loose: [4, 7], cars: 0.3, armored: false, barrels: 2 },
+  industry: { clutter: ["pallet", "pallet", "pallet-broken", "wheel", "wheels", "cinder-block", "pipes-1", "barrel-plain"], loose: [3, 6], cars: 0.4, armored: false, barrels: 3 },
 };
 
 /**
@@ -320,7 +320,7 @@ export function crossingFragment(seed: number, node: TNode, catalog: TPropCatalo
 
   furnish(builder, roads, random, (x, y) => clear(x, y) && !standing.has(keyOf({ x, y })), keep, FURNITURE[district], ring >= 2 ? streets : () => "gated");
   parkCars(builder, roads, random, clear, keep, theme);
-  scatter(builder, roads, random, clear, keep, theme);
+  scatter(builder, roads, random, clear, keep, theme, district);
 
   return builder.build();
 }
@@ -537,19 +537,20 @@ function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRa
 }
 
 /**
- * Leaves loose things on the roads, each on a tile of its own, and now and then an explosive barrel.
+ * Leaves loose things on the roads, each on a tile of its own, and now and then a barrel that bursts.
  *
  * @param builder The fragment
  * @param roads The crossing's road cells
  * @param random The dice
  * @param clear Whether a tile is still clear
  * @param keep Keeps a tile clear
- * @param theme What's left on the roads, how much, and how many explosive barrels at most
+ * @param theme What's left on the roads, how much, and how many barrels that burst at most
  * @param theme.clutter What's left on the roads
  * @param theme.loose How many things, at least and at most
- * @param theme.barrels The most explosive barrels
+ * @param theme.barrels The most barrels that burst
+ * @param district The district, which sets what's in them
  */
-function scatter(builder: FragmentBuilder, roads: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void, theme: { readonly clutter: readonly string[]; readonly loose: readonly [number, number]; readonly barrels: number }): void {
+function scatter(builder: FragmentBuilder, roads: readonly TRoad[], random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void, theme: { readonly clutter: readonly string[]; readonly loose: readonly [number, number]; readonly barrels: number }, district: TDistrict): void {
   const spot = (): TTile | null => {
     const road = pickOne(roads, random);
 
@@ -586,7 +587,7 @@ function scatter(builder: FragmentBuilder, roads: readonly TRoad[], random: TRan
     const tile = { x: corner.x + 1 + Math.floor(random() * (CELL_TILES - 2)), y: corner.y + 1 + Math.floor(random() * 2) };
 
     if (clear(tile.x, tile.y)) {
-      builder.barrel(tile);
+      builder.barrel(tile, byWeight(DISTRICTS[district].barrels, random()));
       keep(tile.x, tile.y);
     }
   }

@@ -9,7 +9,7 @@ import type { TLotLayout, TPlazaLayout } from "./lots";
 import { CELL_TILES } from "../core/grid";
 import { pickOne } from "../core/random";
 import { FragmentBuilder } from "./builder";
-import { DISTRICTS, treeFor } from "./districts";
+import { byWeight, DISTRICTS, treeFor } from "./districts";
 import { keyOf } from "./lattice";
 import { beforeOpenings, blockRing, cellsBox, coveredBy, tilesOf } from "./lots";
 import { PIECES } from "./pieces";
@@ -248,7 +248,7 @@ export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random
     const tile = pickOne(spots.filter(({ x, y }) => clear(x, y)), random);
 
     if (tile) {
-      builder.barrel(tile);
+      builder.barrel(tile, byWeight(DISTRICTS[plaza.district].barrels, random()));
     }
   }
 

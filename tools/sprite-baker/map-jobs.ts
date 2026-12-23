@@ -24,6 +24,16 @@ const ENVIRONMENT = "/art-sources/quaternius-zombie-kit/Environment/glTF";
 const VEHICLES = "/art-sources/quaternius-zombie-kit/Vehicles/glTF";
 
 /**
+ * The barrels' colors by what's in them, besides the kit's own blue and the red of those that explode.
+ */
+const BARREL_LOOKS = {
+  plain: "grayscale(1) brightness(150%)",
+  acid: "hue-rotate(-105deg) saturate(150%) brightness(125%)",
+  fuel: "grayscale(1) sepia(1) hue-rotate(-14deg) saturate(560%) brightness(140%)",
+  frost: "grayscale(1) sepia(0.35) hue-rotate(160deg) saturate(70%) brightness(290%) contrast(88%)",
+} as const;
+
+/**
  * Where the building, tree and park packs' models are served from in development.
  */
 const SUBURBAN = "/art-sources/kenney-city-kit-suburban/unpacked/Models";
@@ -455,6 +465,10 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...racks(id => LATER_RACKS.has(id)),
   ...LATER_PERKS.map(perkMachine),
   ...LATER_SUPPLIES.map(supplyCrate),
+  // The kit's barrel in red: the ones that explode.
+  ...prop("barrel-explosive", `${ENVIRONMENT}/Barrel.gltf`, "solid").map(job => ({ ...job, look: "grayscale(1) sepia(1) hue-rotate(-50deg) saturate(480%) brightness(105%)" })),
+  // The kit's barrel in a color for whatever else is in one: nothing, acid, fuel and coolant.
+  ...Object.entries(BARREL_LOOKS).flatMap(([name, look]) => prop(`barrel-${name}`, `${ENVIRONMENT}/Barrel.gltf`, "solid").map(job => ({ ...job, look }))),
   // The heaviest guns' stands.
   ...racks(id => LAST_RACKS.has(id)),
 ];

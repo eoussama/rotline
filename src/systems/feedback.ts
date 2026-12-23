@@ -3,6 +3,7 @@ import type { BoundingBox, CameraStrategy, Engine, Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TAbilityEffect } from "../content/abilities";
+import type { TBarrelId } from "../content/barrels";
 import type { TModifierSpec } from "../content/modifiers";
 import type { TAnnouncerLine, TSoundId } from "../content/sounds";
 import type { TTrapKind } from "../content/traps";
@@ -189,6 +190,16 @@ const GLARE_SECONDS = 0.14;
 const BITE_SECONDS = 0.14;
 
 /**
+ * How dark smoke draws in round the player once it has all their breath, from 0 to 1.
+ */
+const CHOKED = 0.55;
+
+/**
+ * How loud a fire crackles right by the player, from 0 to 1, and how far off it's heard, in world units.
+ */
+const HEARTH = { level: 0.9, reach: 260 } as const;
+
+/**
  * Seconds between the sounds of what goes off many times a second, such as a row of fire jets.
  */
 const JET_GAP = 0.32;
@@ -253,6 +264,10 @@ export interface TFeedbackScene {
   /** Where the player's light shines from, for a dark round, and how much farther than usual */
   readonly light: TVec;
   readonly sight: number;
+  /** How much of the player's breath smoke has taken, from 0 to 1 */
+  readonly choking: number;
+  /** How far off the nearest fire burns, or `Infinity` */
+  readonly fire: number;
 }
 
 /**
@@ -759,6 +774,61 @@ export class Feedback {
     if (this.#due("jet", JET_GAP)) {
       this.#playAt("flamethrower", at, cold ? 1.9 : 1, 0.7);
     }
+  }
+
+  /**
+   * A barrel burst and spilled what was in it.
+   *
+   * @param kind What was in it
+   * @param at Where
+   * @param radius How far it runs
+   */
+  spilled(kind: TBarrelId, at: TVec, radius: number): void {
+    this.#fx.spilled(kind, at, radius);
+    this.#playAt("boardTear", at, 0.7);
+
+    switch (kind) {
+      case "fuel":
+        this.impact("pulse");
+        this.#playAt("pop", at, 0.55, 1.6);
+        this.#playAt("flamethrower", at, 0.7, 2);
+        break;
+
+      case "frost":
+        this.#playAt("flamethrower", at, 1.9, 2);
+        break;
+
+      default:
+        this.#playAt("splat", at, kind === "sticky" ? 0.7 : 1, 1.3);
+    }
+  }
+
+  /**
+   * The rain put a fire out before it took: a hiss of steam.
+   *
+   * @param at Where
+   */
+  doused(at: TVec): void {
+    this.#fx.steamed(at, 10);
+    this.#playAt("flamethrower", at, 2.4, 0.8);
+  }
+
+  /**
+   * Something on fire around town flickered.
+   *
+   * @param at Where its flames start
+   */
+  flicker(at: TVec): void {
+    this.#fx.flicker(at);
+  }
+
+  /**
+   * A burned-out wreck steamed in the rain.
+   *
+   * @param at Where
+   */
+  steamed(at: TVec): void {
+    this.#fx.steamed(at, 1);
   }
 
   /**
@@ -1828,8 +1898,9 @@ export class Feedback {
     const glare = this.#preferences.screenShake ? 1 : STILL_GLARE;
 
     this.#stormOn(real, scene.weather);
+    this.#mixer.hearth(HEARTH.level * Math.max(0, 1 - scene.fire / HEARTH.reach));
 
-    this.#post.update(real, { health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark), light: scene.light, sight: scene.sight, lamps: this.#fx.lamps, glare });
+    this.#post.update(real, { health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark, scene.choking * CHOKED), light: scene.light, sight: scene.sight, lamps: this.#fx.lamps, glare });
     // The dead's heart is still.
     this.#heartbeat(beat, this.#post.clock, this.#falling ? 0 : hurt);
 

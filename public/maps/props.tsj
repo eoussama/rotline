@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 463,
+  "tilecount": 473,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -16920,6 +16920,361 @@
           "name": "shadowof",
           "type": "string",
           "value": "supply-mortar"
+        }
+      ]
+    },
+    {
+      "id": 583,
+      "image": "art/props/barrel-explosive.png",
+      "imagewidth": 35,
+      "imageheight": 65,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "barrel-explosive"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.016
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.673
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.967
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.321
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 584,
+      "image": "art/props/barrel-explosive-shadow.png",
+      "imagewidth": 59,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "barrel-explosive"
+        }
+      ]
+    },
+    {
+      "id": 589,
+      "image": "art/props/barrel-plain.png",
+      "imagewidth": 35,
+      "imageheight": 65,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "barrel-plain"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.016
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.673
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.967
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.321
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 590,
+      "image": "art/props/barrel-acid.png",
+      "imagewidth": 35,
+      "imageheight": 65,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "barrel-acid"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.016
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.673
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.967
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.321
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 591,
+      "image": "art/props/barrel-fuel.png",
+      "imagewidth": 35,
+      "imageheight": 65,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "barrel-fuel"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.016
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.673
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.967
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.321
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 592,
+      "image": "art/props/barrel-frost.png",
+      "imagewidth": 35,
+      "imageheight": 65,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "barrel-frost"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.016
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.673
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.967
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.321
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 600,
+      "image": "art/props/barrel-plain-shadow.png",
+      "imagewidth": 59,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "barrel-plain"
+        }
+      ]
+    },
+    {
+      "id": 601,
+      "image": "art/props/barrel-acid-shadow.png",
+      "imagewidth": 59,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "barrel-acid"
+        }
+      ]
+    },
+    {
+      "id": 602,
+      "image": "art/props/barrel-fuel-shadow.png",
+      "imagewidth": 59,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "barrel-fuel"
+        }
+      ]
+    },
+    {
+      "id": 603,
+      "image": "art/props/barrel-frost-shadow.png",
+      "imagewidth": 59,
+      "imageheight": 63,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "barrel-frost"
         }
       ]
     },

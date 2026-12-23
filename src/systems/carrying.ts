@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Vector } from "excalibur";
 import type { TPlacedPiece, TShownProp } from "../art/map-art";
 import type { Stage } from "../art/stage";
+import type { TBarrelId } from "../content/barrels";
 import type { TDebris } from "../core/debris";
 import type { TTile } from "../core/grid";
 import type { TBlocker } from "../core/level";
@@ -17,6 +18,7 @@ import { depthAt } from "../art/depth";
 import { propLook } from "../art/map-art";
 import { markerSprite, paintMarkers } from "../art/markers";
 import { WEAR_STAGES, wornSprite } from "../art/wear";
+import { BARRELS } from "../content/barrels";
 import { BoxIndex } from "../core/box-index";
 import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
 import { flyStep, launch, restingPoint } from "../core/debris";
@@ -48,7 +50,7 @@ const SHOT_REACH = 40;
 /**
  * The marks shown while carrying: how opaque the faint copy where it would go is, how the tile
  * under it pulses, and their colors: the tile on open ground, lined up by the magnet, and where a
- * throw lands, an explosive barrel's in warning red.
+ * throw lands, a barrel's in warning red.
  */
 const MARKS = {
   ghost: 0.4,
@@ -75,15 +77,15 @@ interface TCarriedThing {
 }
 
 /**
- * Something the player can pick up: a small map prop, or an explosive barrel.
+ * Something the player can pick up: a small map prop, or a barrel that bursts.
  */
 interface TCarryable {
   readonly thing: TCarriedThing;
   readonly body: Actor;
   readonly shadow: TNullable<Actor>;
-  /** For a small prop, the prop as the map stands it, turned as the player turned it; `null` for an explosive barrel */
+  /** For a small prop, the prop as the map stands it, turned as the player turned it; `null` for a barrel that bursts */
   prop: TNullable<TBlocker>;
-  /** For an explosive barrel, its index in the level's list */
+  /** For a barrel that bursts, its index in the level's list */
   readonly barrel: TNullable<number>;
   /** Where its base lies now, and its body as drawn, in world units */
   base: TBox;
@@ -107,9 +109,9 @@ interface TCarryable {
  * What carrying tells the scene, for blasts and sound.
  */
 export interface TCarryListeners {
-  /** A thrown explosive barrel blew up */
-  readonly blast: (center: TVec) => void;
-  /** A standing explosive barrel was broken, and blows up where it stands */
+  /** A thrown barrel burst */
+  readonly blast: (center: TVec, kind: TBarrelId) => void;
+  /** A standing barrel was broken, and bursts where it stands */
   readonly detonate: (barrel: number) => void;
   /** A thrown or set-down thing came to rest on the ground */
   readonly land: (at: TVec) => void;
@@ -130,9 +132,9 @@ export interface TCarryInReach {
 }
 
 /**
- * Picking up small props and explosive barrels, carrying them over the head, setting them down
+ * Picking up small props and barrels, carrying them over the head, setting them down
  * in the nearest clear spot, and throwing them: a thrown prop knocks down the first zombie it hits,
- * and an explosive barrel blows up where it hits or lands. Each wears down with every throw, blast
+ * and a barrel with something in it bursts where it hits or lands. Each wears down with every throw, blast
  * and zombie's blow, and breaks for good once it has nothing left.
  */
 export class Carrying {
@@ -167,7 +169,7 @@ export class Carrying {
    * @param stage The town's stage, which files things again where they're put down
    * @param level The level, which tracks where props and barrels stand
    * @param horde The horde thrown props hit
-   * @param on Called when a thrown barrel blows up and when a thing lands
+   * @param on Called when a thrown barrel bursts and when a thing lands
    */
   constructor(stage: Stage, level: Level, horde: Horde, on: TCarryListeners) {
     this.#stage = stage;
@@ -187,7 +189,7 @@ export class Carrying {
   }
 
   /**
-   * Adds what the town grew by that can be carried: its small carryable props, and its explosive
+   * Adds what the town grew by that can be carried: its small carryable props, and its
    * barrels.
    *
    * @param props The new props as drawn, by their id in the level
@@ -212,7 +214,9 @@ export class Carrying {
       const base = this.#level.barrelBase(index);
 
       if (base) {
-        added.push(carryable(carry.barrel, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }));
+        const { name, chips } = BARRELS[this.#level.data.barrels[index]?.kind ?? "explosive"];
+
+        added.push(carryable({ ...carry.barrel, name, chips }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }));
       }
     }
 
@@ -270,7 +274,7 @@ export class Carrying {
 
   /**
    * Finds the things standing on the ground around a point: not carried, not flying, and for an
-   * explosive barrel, not blown up.
+   * barrel, not burst.
    *
    * @param point The point
    * @param reach How far around it to look
@@ -342,7 +346,7 @@ export class Carrying {
   }
 
   /**
-   * Swings at the things in a melee weapon's reach and arc, explosive barrels aside: each takes the
+   * Swings at the things in a melee weapon's reach and arc, barrels that burst aside: each takes the
    * weapon's damage where the swing touches it.
    *
    * @param origin Where the swing comes from
@@ -374,7 +378,7 @@ export class Carrying {
   }
 
   /**
-   * Wears down every thing a blast reaches, more the nearer it stands. Explosive barrels are left
+   * Wears down every thing a blast reaches, more the nearer it stands. Barrels that burst are left
    * to the blast's own chain.
    *
    * @param center Where the blast is
@@ -720,8 +724,8 @@ export class Carrying {
   }
 
   /**
-   * Breaks a thing for good: it bursts into bits and leaves the ground it blocked. An explosive
-   * barrel blows up where it stands instead.
+   * Breaks a thing for good: it bursts into bits and leaves the ground it blocked. A barrel with
+   * something in it bursts where it stands instead.
    *
    * @param item The thing
    */
@@ -779,7 +783,7 @@ export class Carrying {
   }
 
   /**
-   * Blows a thrown explosive barrel up where it is, gone for the rest of the run.
+   * Bursts a thrown barrel where it is, gone for the rest of the run.
    *
    * @param item The barrel
    */
@@ -788,12 +792,12 @@ export class Carrying {
 
     this.#flying = null;
 
+    this.#discard(item);
+
     if (isDefined(item.barrel)) {
       this.#level.dropBarrel(item.barrel);
+      this.#on.blast({ x: at.x, y: at.y }, this.#level.data.barrels[item.barrel]?.kind ?? "explosive");
     }
-
-    this.#discard(item);
-    this.#on.blast({ x: at.x, y: at.y });
   }
 
   /**
@@ -873,7 +877,7 @@ export class Carrying {
  * @param body Its actor
  * @param shadow Its shadow, if it casts one
  * @param prop The prop it is, for a small prop
- * @param barrel Its index, for an explosive barrel
+ * @param barrel Its index, for a barrel that bursts
  * @param base Its base, in world units
  * @param top Its body as drawn, in world units
  * @returns The thing

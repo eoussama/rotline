@@ -1,0 +1,212 @@
+import type { TNullable } from "@eoussama/core";
+import type { Material } from "excalibur";
+import type { Stage } from "../art/stage";
+import type { TFire } from "../core/fragment";
+import type { TPool, TSmoke } from "../core/hazards";
+import type { TBox, TVec } from "../core/vec";
+
+import { Actor, Circle, Color, vec } from "excalibur";
+
+import { depthAt } from "../art/depth";
+import { circleTouchesBox, distance } from "../core/vec";
+import { FLAME_FOOT, SMOKE_START } from "../fx/ground-shaders";
+import { shaderMaterial, useShader } from "../fx/materials";
+import { SETTINGS } from "../settings";
+
+
+
+/**
+ * What fires tell the scene, for light, embers and steam.
+ */
+export interface TFireListeners {
+  /** A fire in view flickered */
+  readonly flicker: (at: TVec) => void;
+  /** A wreck the rain put out steamed */
+  readonly steam: (at: TVec) => void;
+}
+
+/**
+ * How large each fire's flames are drawn, in world units, and in how many sizes, a unit apart, which sets
+ * each flickering its own way.
+ */
+const FLAMES = { width: 60, height: 74, sizes: 7 } as const;
+
+/**
+ * Smoke's reach over the ground where it chokes, in world units; how large its plume is drawn, in how many
+ * sizes, and how far up the flames it starts; and how high it hangs, over everyone.
+ */
+const SMOKE = { reach: 40, width: 190, height: 150, sizes: 7, up: 14, depth: 8.2, color: Color.fromHex("#2a2724") } as const;
+
+/**
+ * How far out of view a fire still burns, so it's burning before it comes into view.
+ */
+const NEAR = 120;
+
+/**
+ * Seconds between a fire's flickers, and between the puffs of steam off a wreck in the rain.
+ */
+const FLICKER_EVERY = 0.13;
+const STEAM_EVERY = 0.9;
+
+/**
+ * One fire: where it burns, and its patch of burning ground and cloud of smoke.
+ */
+interface TBurning {
+  readonly at: TVec;
+  /** Where its flames start, up off the ground */
+  readonly flames: TVec;
+  readonly pool: TPool;
+  readonly smoke: TSmoke;
+}
+
+/**
+ * What burns around the town: wrecks and heaps on fire, each with a patch of ground no one crosses
+ * unhurt and a cloud of smoke beside it. In the rain nothing burns, and wrecks only steam.
+ */
+export class Fires {
+  readonly #stage: Stage;
+  readonly #on: TFireListeners;
+  /** Whether it's raining, which puts them all out */
+  readonly #wet: boolean;
+  readonly #flame: TNullable<Material>;
+  readonly #smog: TNullable<Material>;
+  readonly #burning: TBurning[] = [];
+  /** Those near what the camera shows */
+  #near: readonly TBurning[] = [];
+  #since = 0;
+
+  /**
+   * Starts with nothing burning; the town adds fires as it's built.
+   *
+   * @param stage The town's stage
+   * @param wet Whether it's raining
+   * @param on What to call as they burn
+   */
+  constructor(stage: Stage, wet: boolean, on: TFireListeners) {
+    this.#stage = stage;
+    this.#wet = wet;
+    this.#on = on;
+    this.#flame = wet ? null : shaderMaterial(stage.scene, "flame");
+    this.#smog = wet ? null : shaderMaterial(stage.scene, "smog");
+  }
+
+  /**
+   * Lights new fires.
+   *
+   * @param fires Where they burn, in tiles
+   */
+  add(fires: readonly TFire[]): void {
+    const { tileSize } = SETTINGS;
+    const { reach } = SETTINGS.fires;
+
+    for (const { x, y, up, smoke } of fires) {
+      const at = { x: x * tileSize, y: y * tileSize };
+      const flames = { x: at.x, y: at.y - up * tileSize };
+      const cloud = { position: { x: at.x + smoke.x * tileSize, y: at.y + smoke.y * tileSize }, radius: SMOKE.reach };
+      // Told from the last by its size, which has its flames flicker and its smoke billow their own way.
+      const own = this.#burning.length;
+
+      this.#burning.push({ at, flames, pool: { kind: "fire", position: at, radius: reach, life: Infinity, wild: true }, smoke: cloud });
+
+      if (!this.#wet) {
+        this.#stand(flames, depthAt(at.y + reach), own);
+        this.#hang(cloud, flames, own);
+      }
+    }
+  }
+
+  /**
+   * The burning ground near the player.
+   *
+   * @returns The pools of fire
+   */
+  get pools(): readonly TPool[] {
+    return this.#wet ? [] : this.#near.map(({ pool }) => pool);
+  }
+
+  /**
+   * The smoke near the player.
+   *
+   * @returns The clouds
+   */
+  get smoke(): readonly TSmoke[] {
+    return this.#wet ? [] : this.#near.map(({ smoke }) => smoke);
+  }
+
+  /**
+   * Finds how close the nearest fire is, for how loud it crackles.
+   *
+   * @param at Where from
+   * @returns How far off it is, or `Infinity` with none near
+   */
+  closest(at: TVec): number {
+    return this.#wet ? Infinity : Math.min(Infinity, ...this.#near.map(fire => distance(fire.at, at)));
+  }
+
+  /**
+   * Lets the fires near the camera flicker, or steam in the rain.
+   *
+   * @param view What the camera shows, in world units
+   * @param seconds The frame time
+   */
+  update(view: TBox, seconds: number): void {
+    this.#near = this.#burning.filter(({ at }) => circleTouchesBox(at, NEAR, view));
+    this.#since += seconds;
+
+    if (this.#since < (this.#wet ? STEAM_EVERY : FLICKER_EVERY)) {
+      return;
+    }
+
+    this.#since = 0;
+
+    for (const { flames } of this.#near) {
+      (this.#wet ? this.#on.steam : this.#on.flicker)(flames);
+    }
+  }
+
+  /**
+   * Stands a fire's flames up.
+   *
+   * @param at Where they start
+   * @param depth Their draw order
+   * @param own Which fire it is
+   */
+  #stand(at: TVec, depth: number, own: number): void {
+    if (!this.#flame) {
+      return;
+    }
+
+    const flames = new Actor({ pos: vec(at.x, at.y + FLAME_FOOT), anchor: vec(0.5, 1), z: depth });
+
+    useShader(flames, this.#flame, FLAMES.width + (own % FLAMES.sizes), FLAMES.height);
+    this.#stage.add(flames);
+  }
+
+  /**
+   * Hangs a fire's smoke over the ground: a plume off its flames, drifting to the side it chokes.
+   *
+   * @param cloud Where it chokes
+   * @param flames Where the flames start
+   * @param own Which fire it is
+   */
+  #hang(cloud: TSmoke, flames: TVec, own: number): void {
+    const plume = new Actor({ pos: vec(cloud.position.x, cloud.position.y), z: SMOKE.depth });
+
+    if (this.#smog) {
+      const width = SMOKE.width + (own % SMOKE.sizes);
+      const left = cloud.position.x < flames.x;
+
+      useShader(plume, this.#smog, width, SMOKE.height);
+      // It leaves the flames near its quad's lower corner.
+      plume.pos.setTo(flames.x + (left ? SMOKE_START.left : -SMOKE_START.left), flames.y - SMOKE.up + SMOKE_START.bottom);
+      plume.anchor.setTo(left ? 1 : 0, 1);
+      plume.graphics.flipHorizontal = left;
+    }
+    else {
+      plume.graphics.use(new Circle({ radius: cloud.radius, color: SMOKE.color }));
+      plume.graphics.opacity = 0.4;
+    }
+
+    this.#stage.add(plume);
+  }
+}

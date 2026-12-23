@@ -1,3 +1,4 @@
+import type { TBarrelId } from "../content/barrels";
 import type { TTile } from "../core/grid";
 import type { TRandom } from "../core/random";
 
@@ -60,6 +61,8 @@ export interface TDistrictStyle {
   readonly built: number;
   /** What its buildings are, the more likely the heavier */
   readonly buildings: Readonly<Partial<Record<TBuildingKind, number>>>;
+  /** What's in the barrels standing about it, the more likely the heavier */
+  readonly barrels: Readonly<Partial<Record<TBarrelId, number>>>;
   /** How likely a tree is in leaf rather than bare and dead */
   readonly leafy: number;
   /** How likely a lot has a second way in, and each way in is left open, with no barricade */
@@ -71,11 +74,11 @@ export interface TDistrictStyle {
  * take their streets into their lots, leaving alleys with one way through.
  */
 export const DISTRICTS: Readonly<Record<TDistrict, TDistrictStyle>> = {
-  downtown: { free: 0.75, closed: 0.4, plaza: 0.75, plazas: ["park", "park", "square", "parking"], themes: { quiet: 2, parking: 3 }, insides: ["storage", "bare", "junk"], green: 0.7, fenced: 0.1, built: 0.45, buildings: { shops: 4, houses: 1 }, leafy: 0.85, ways: { second: 0.5, open: 0.35 } },
-  roadworks: { free: 0.45, closed: 0.6, plaza: 0.5, plazas: ["depot", "depot", "parking"], themes: { roadwork: 4, quiet: 1 }, insides: ["junk", "storage", "bare"], green: 0.5, fenced: 0.45, built: 0.3, buildings: { shops: 1, factories: 1, houses: 1 }, leafy: 0.5, ways: { second: 0.4, open: 0.3 } },
-  wreck: { free: 0.4, closed: 0.65, plaza: 0.4, plazas: ["parking", "camp", "park"], themes: { wreck: 4, parking: 1 }, insides: ["junk", "camp", "bare"], green: 0.4, fenced: 0.3, built: 0.35, buildings: { houses: 3, shops: 1 }, leafy: 0.3, ways: { second: 0.4, open: 0.35 } },
-  slum: { free: 0.1, closed: 0.85, plaza: 0.3, plazas: ["camp", "park"], themes: { camp: 3, quiet: 1, wreck: 1 }, insides: ["camp", "camp", "junk"], green: 0.3, fenced: 0.55, built: 0.4, buildings: { houses: 1 }, leafy: 0.2, ways: { second: 0.3, open: 0.25 } },
-  industrial: { free: 0.05, closed: 0.95, plaza: 0.35, plazas: ["yard"], themes: { industry: 4, quiet: 1 }, insides: ["storage", "storage", "junk"], green: 0.5, fenced: 0.05, built: 0.45, buildings: { factories: 1 }, leafy: 0.3, ways: { second: 0.35, open: 0.2 } },
+  downtown: { free: 0.75, closed: 0.4, plaza: 0.75, plazas: ["park", "park", "square", "parking"], themes: { quiet: 2, parking: 3 }, insides: ["storage", "bare", "junk"], green: 0.7, fenced: 0.1, built: 0.45, buildings: { shops: 4, houses: 1 }, barrels: { explosive: 4, fuel: 2, sticky: 1, frost: 1 }, leafy: 0.85, ways: { second: 0.5, open: 0.35 } },
+  roadworks: { free: 0.45, closed: 0.6, plaza: 0.5, plazas: ["depot", "depot", "parking"], themes: { roadwork: 4, quiet: 1 }, insides: ["junk", "storage", "bare"], green: 0.5, fenced: 0.45, built: 0.3, buildings: { shops: 1, factories: 1, houses: 1 }, barrels: { sticky: 4, explosive: 3, fuel: 3 }, leafy: 0.5, ways: { second: 0.4, open: 0.3 } },
+  wreck: { free: 0.4, closed: 0.65, plaza: 0.4, plazas: ["parking", "camp", "park"], themes: { wreck: 4, parking: 1 }, insides: ["junk", "camp", "bare"], green: 0.4, fenced: 0.3, built: 0.35, buildings: { houses: 3, shops: 1 }, barrels: { explosive: 4, fuel: 4, acid: 1, frost: 1 }, leafy: 0.3, ways: { second: 0.4, open: 0.35 } },
+  slum: { free: 0.1, closed: 0.85, plaza: 0.3, plazas: ["camp", "park"], themes: { camp: 3, quiet: 1, wreck: 1 }, insides: ["camp", "camp", "junk"], green: 0.3, fenced: 0.55, built: 0.4, buildings: { houses: 1 }, barrels: { fuel: 3, explosive: 3, sticky: 2, acid: 2 }, leafy: 0.2, ways: { second: 0.3, open: 0.25 } },
+  industrial: { free: 0.05, closed: 0.95, plaza: 0.35, plazas: ["yard"], themes: { industry: 4, quiet: 1 }, insides: ["storage", "storage", "junk"], green: 0.5, fenced: 0.05, built: 0.45, buildings: { factories: 1 }, barrels: { acid: 4, explosive: 3, frost: 2, sticky: 2, fuel: 2 }, leafy: 0.3, ways: { second: 0.35, open: 0.2 } },
 };
 
 /**

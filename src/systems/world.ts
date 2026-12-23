@@ -7,6 +7,7 @@ import type { TRandom } from "../core/random";
 import type { TBox } from "../core/vec";
 import type { TNode } from "../world/lattice";
 import type { TCarryListeners } from "./carrying";
+import type { TFireListeners } from "./fires";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
 import type { TBoxListeners } from "./mystery-box";
@@ -24,6 +25,7 @@ import { TownPlan } from "../world/plan";
 import { Barrels } from "./barrels";
 import { Barricades } from "./barricades";
 import { Carrying } from "./carrying";
+import { Fires } from "./fires";
 import { MysteryBox } from "./mystery-box";
 import { PerkMachines } from "./perk-machines";
 import { Stations } from "./stations";
@@ -44,12 +46,15 @@ export interface TWorldNeeds {
   readonly horde: Horde;
   /** The run's dice, for the box */
   readonly random: TRandom;
-  /** Called when a thrown barrel blows up and when a carried thing lands */
+  /** Called when a thrown barrel bursts and when a carried thing lands */
   readonly carry: TCarryListeners;
   /** Called as the mystery box's reel ticks and lands */
   readonly box: TBoxListeners;
   /** What to call as the streets' traps run */
   readonly traps: TTrapListeners;
+  /** What to call as what's on fire around town burns, and whether it's raining, which puts it out */
+  readonly fires: TFireListeners;
+  readonly wet: boolean;
   /** What the player's runs can bring */
   readonly stock: TStock;
 }
@@ -82,6 +87,7 @@ export class World {
   readonly traps: Traps;
   readonly barricades: Barricades;
   readonly barrels: Barrels;
+  readonly fires: Fires;
   readonly carrying: Carrying;
   readonly seeThrough: SeeThrough;
   readonly #stage: Stage;
@@ -116,6 +122,7 @@ export class World {
     this.traps = new Traps(this.#stage, level.data, needs.traps);
     this.barricades = new Barricades(this.#stage, level);
     this.barrels = new Barrels(this.#stage, level);
+    this.fires = new Fires(this.#stage, needs.wet, needs.fires);
     this.carrying = new Carrying(this.#stage, level, horde, carry);
     this.seeThrough = new SeeThrough();
     this.#plan = new TownPlan(seed, Art.catalog, needs.stock);
@@ -238,6 +245,7 @@ export class World {
     this.box.add(added.boxes);
     this.traps.add(added.traps);
     this.barricades.add(added.doors, added.windows);
+    this.fires.add(added.fires);
 
     // Props that can be carried move, so they're left out of fading: small enough to hide no one.
     const carried = new Set(this.carrying.add(shown.props, new Map(added.barrels.flatMap((index, at) => {

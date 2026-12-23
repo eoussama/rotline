@@ -288,7 +288,7 @@ export function tiledFragment(map: TTiledMap, tilesets: readonly TTiledTileset[]
       boxes: ofClass(TILED.classes.box).map(toTile),
       traps: ofClass(TILED.classes.trap).map(object => ({ cost: Number(property(object, "cost") ?? 0), tiles: covered(object), kind: "wires" as const })),
       terminals: ofClass(TILED.classes.terminal).map(toTile),
-      barrels: ofClass(TILED.classes.barrel).map(toTile),
+      barrels: ofClass(TILED.classes.barrel).map(object => ({ ...toTile(object), kind: "explosive" as const })),
     },
   };
 }

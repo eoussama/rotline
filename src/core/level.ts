@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TBarrelId } from "../content/barrels";
 import type { TPerkId } from "../content/perks";
 import type { TGrid, TParsedMap, TTile } from "./grid";
 import type { TTileRect } from "./props";
@@ -54,7 +55,7 @@ export interface TWindow {
  * A prop that blocks with its own base rather than whole tiles.
  */
 export interface TBlocker {
-  /** The map object it is, or for an explosive barrel its index */
+  /** The map object it is, or for a barrel that bursts its index */
   readonly id: number;
   /** The prop's name, such as `cone` */
   readonly prop: string;
@@ -64,6 +65,13 @@ export interface TBlocker {
   readonly body: TBox;
   /** Whether bullets fly over it */
   readonly low: boolean;
+}
+
+/**
+ * Where a barrel that bursts stands, and what's in it.
+ */
+export interface TBarrelSpot extends TTile {
+  readonly kind: TBarrelId;
 }
 
 /**
@@ -105,8 +113,8 @@ export interface TLevel extends TParsedMap {
   /** Spots the mystery box can stand on; it starts on the first */
   readonly boxes: readonly TTile[];
   readonly traps: readonly TTrap[];
-  /** Where explosive barrels stand */
-  readonly barrels: readonly TTile[];
+  /** Where barrels that burst stand */
+  readonly barrels: readonly TBarrelSpot[];
   /** The tiles the town covers so far, right and bottom exclusive: everything past them is solid */
   readonly bounds: TTileRect;
 }
@@ -117,7 +125,7 @@ export interface TLevel extends TParsedMap {
 export interface TLevelState {
   readonly open: ReadonlySet<number>;
   readonly boards: ReadonlyMap<number, number>;
-  /** The explosive barrels still standing, by their index in the level's list */
+  /** The barrels still standing, by their index in the level's list */
   readonly barrels: ReadonlySet<number>;
 }
 

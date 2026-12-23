@@ -32,6 +32,11 @@ const AUDIO_FOLDER = `${import.meta.env.BASE_URL}audio/`;
 const CUT_FADE = 0.03;
 
 /**
+ * How many steps of loudness a fire close by crackles in, so walking by one doesn't set it anew every frame.
+ */
+const HEARTH_STEPS = 12;
+
+/**
  * How the effects are squeezed before the speakers, so a pile of shots and blasts hits hard
  * without clipping.
  */
@@ -133,6 +138,8 @@ export class Mixer {
   #graph: TNullable<TGraph> = null;
   /** The weather whose sounds play under it all */
   #weather: TNullable<TWeatherSpec> = null;
+  /** How loud a fire close by crackles, from 0 to 1 */
+  #hearth = 0;
   #levels: TMusicLevels = SILENT;
   /** Seconds since sound started, which the wind's gusts follow */
   #clock = 0;
@@ -200,8 +207,32 @@ export class Mixer {
   setWeather(weather: TWeatherSpec): void {
     if (weather !== this.#weather) {
       this.#weather = weather;
-      this.#graph?.weather.play(weather.sounds);
+      this.#graph?.weather.play(this.#heard(weather));
     }
+  }
+
+  /**
+   * Sets how loud a fire close by crackles, over the weather's own.
+   *
+   * @param level From 0, none near, to 1
+   */
+  hearth(level: number): void {
+    const near = Math.round(level * HEARTH_STEPS) / HEARTH_STEPS;
+
+    if (near !== this.#hearth && isDefined(this.#weather)) {
+      this.#hearth = near;
+      this.#graph?.weather.play(this.#heard(this.#weather));
+    }
+  }
+
+  /**
+   * Gets how loud each of a weather's sounds plays, with a fire close by.
+   *
+   * @param weather The weather
+   * @returns Their levels
+   */
+  #heard(weather: TWeatherSpec): TWeatherSpec["sounds"] {
+    return { ...weather.sounds, crackle: Math.max(weather.sounds.crackle, this.#hearth) };
   }
 
   /**
@@ -445,7 +476,7 @@ export class Mixer {
     this.setVolumes(this.#musicVolume, this.#effectsVolume);
 
     if (isDefined(this.#weather)) {
-      this.#graph.weather.play(this.#weather.sounds);
+      this.#graph.weather.play(this.#heard(this.#weather));
     }
 
     void context.resume();

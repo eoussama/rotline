@@ -54,6 +54,8 @@ export class Zombie extends Character {
   readonly push: TPush = { x: 0, y: 0 };
   /** Seconds left reeling from a hit */
   flinch = 0;
+  /** The share of its pace it keeps on what it stands in, such as glue */
+  grip = 1;
   /** Seconds left chilled, and the share of its speed it keeps meanwhile */
   chill = 0;
   slow = 1;
@@ -128,6 +130,7 @@ export class Zombie extends Character {
     this.push.y = 0;
     this.flinch = 0;
     this.chill = 0;
+    this.grip = 1;
     this.slow = 1;
     this.brittle = 1;
     this.stun = 0;

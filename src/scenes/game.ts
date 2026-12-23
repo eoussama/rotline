@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Engine, Vector } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TArmoryItem } from "../content/armory";
+import type { TBarrelId } from "../content/barrels";
 import type { TDefenseId } from "../content/defenses";
 import type { TMilestoneId } from "../content/milestones";
 import type { TModifierId, TModifierSpec } from "../content/modifiers";
@@ -45,6 +46,7 @@ import { paintDefenses } from "../art/defenses";
 import { tierGlow } from "../art/tiers";
 import { createSurvivorSkin, survivorBody } from "../art/wardrobe";
 import { ABILITIES } from "../content/abilities";
+import { BARRELS } from "../content/barrels";
 import { BOUNTY_REWARD, ELITES } from "../content/elites";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
@@ -241,7 +243,7 @@ const DICE_SALT = 7;
 const PLAYER_REACH = 64;
 
 /**
- * How much past a swing's reach an explosive barrel's middle can be and still be caught: about
+ * How much past a swing's reach a barrel's middle can be and still be caught: about
  * half a barrel, since the swing only needs to touch it.
  */
 const BARREL_REACH = 10;
@@ -826,6 +828,8 @@ export class GameScene extends Scene {
       modifier: this.#fighting && !this.#endless ? this.#modifier : null,
       light: this.#player.bodyCenter,
       sight: partsBoost(this.#arsenal.gun, "sight"),
+      choking: this.#player.dead ? 0 : this.#effects.choking,
+      fire: this.#world.fires.closest(this.#player.pos),
     });
     this.#world.seeThrough.update(this.#player, real);
 
@@ -978,7 +982,8 @@ export class GameScene extends Scene {
     this.#spawn(seconds);
     this.#horde.sight = this.#sight;
     this.#horde.update(this.#player, seconds, this.camera.viewport, this.#world.carrying, this.#defenses);
-    this.#effects.update(this.#horde.zombies, this.#player, seconds);
+    this.#world.fires.update(this.camera.viewport, seconds);
+    this.#effects.update({ horde: this.#horde, player: this.#player, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#world.traps.update(this.#horde, this.#player, seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
     this.#world.box.update(seconds);
@@ -1230,9 +1235,7 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Handles a bullet striking something solid. An explosive barrel there blows up, hurting every
-   * zombie and the player within reach, harder the closer they are, and throwing zombies back;
-   * anything else throws sparks.
+   * Handles a bullet striking something solid. A barrel there bursts; anything else throws sparks.
    *
    * @param position Where the bullet struck
    * @param direction The way it flew
@@ -1250,19 +1253,20 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Sets off an explosive barrel where it stands.
+   * Bursts a barrel where it stands.
    *
    * @param barrel The barrel's index
    */
   #detonate(barrel: number): void {
-    const center = this.#world.barrels.center(barrel);
+    const { barrels } = this.#world;
+    const center = barrels.center(barrel);
 
     this.#level.explode(barrel);
-    this.#blowUp(center);
+    this.#burst(center, barrels.kind(barrel));
   }
 
   /**
-   * Sets off the explosive barrels a melee swing catches in its reach and arc.
+   * Bursts the barrels a melee swing catches in its reach and arc.
    *
    * @param melee The weapon
    * @param origin Where the swing starts
@@ -1280,7 +1284,7 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Sets off every standing explosive barrel a blast reaches.
+   * Bursts every standing barrel a blast reaches.
    *
    * @param center Where the blast is
    * @param radius How far it reaches
@@ -1295,14 +1299,30 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Blows up an explosive barrel.
+   * Lets out what's in a barrel: an explosive one blows up, hurting every zombie and the player
+   * within reach, harder the closer they are, and throwing zombies back; any other spills over the
+   * ground, unless it's fuel in the rain, which only steams.
    *
-   * @param center Where it blows up
+   * @param center Where it bursts
+   * @param kind What's in it
    */
-  #blowUp(center: TVec): void {
-    const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
+  #burst(center: TVec, kind: TBarrelId): void {
+    const { spill } = BARRELS[kind];
 
-    this.#explode(center, { radius, damage: zombieDamage, playerDamage });
+    if (!spill) {
+      const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
+
+      this.#explode(center, { radius, damage: zombieDamage, playerDamage });
+
+      return;
+    }
+
+    if (this.#effects.pour(center, spill)) {
+      this.#feedback.spilled(kind, center, spill.radius);
+    }
+    else {
+      this.#feedback.doused(center);
+    }
   }
 
   /**
@@ -1353,7 +1373,6 @@ export class GameScene extends Scene {
       else {
         this.#explode(at, blast);
       }
-
 
       return;
     }
@@ -2328,7 +2347,9 @@ export class GameScene extends Scene {
 
     // An ember leaves the ground burning where it falls.
     if (ZOMBIES[zombie.kind].fiery) {
-      this.#effects.spill(position, "fire");
+      if (!this.#effects.spill(position, "fire")) {
+        this.#feedback.doused(position);
+      }
     }
 
     if (zombie.kind === "bloater") {
@@ -2730,6 +2751,7 @@ export class GameScene extends Scene {
     this.#seed = this.#chosen ?? randomSeed();
     this.#dice = seededRandom(mixSeed(this.#seed.value, DICE_SALT));
     this.#weather = WEATHERS[DEBUG.weather ?? weatherOf(this.#seed.value)];
+    this.#effects.wet = this.#weather.rain > 0;
 
     // The menu doesn't exist yet for the very first town.
     if (isDefined(this.#menu)) {
@@ -2747,7 +2769,7 @@ export class GameScene extends Scene {
       horde: this.#horde,
       random: this.#random,
       carry: {
-        blast: center => this.#blowUp(center),
+        blast: (center, kind) => this.#burst(center, kind),
         detonate: barrel => this.#detonate(barrel),
         land: () => this.#feedback.sound("board"),
         struck: at => this.#feedback.knock(at),
@@ -2758,6 +2780,11 @@ export class GameScene extends Scene {
         reveal: (at, color) => this.#feedback.reveal(at, color),
       },
       traps: { jet: (kind, at) => this.#feedback.jet(kind, at) },
+      fires: {
+        flicker: at => this.#feedback.flicker(at),
+        steam: at => this.#feedback.steamed(at),
+      },
+      wet: this.#effects.wet,
       stock: this.#stock,
     });
 

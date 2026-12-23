@@ -2,13 +2,17 @@ import type { TNullable } from "@eoussama/core";
 import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
-import type { TPool } from "../core/hazards";
+import type { TPool, TPoolKind, TSmoke } from "../core/hazards";
 import type { TVec } from "../core/vec";
+import type { Horde } from "./horde";
 
+import { isDefined } from "@eoussama/core";
 import { Actor, Circle, Color, Rectangle, vec } from "excalibur";
 
 import { ZOMBIES } from "../content/zombies";
-import { agePools, poolAt } from "../core/hazards";
+import { agePools, breathe, poolAt } from "../core/hazards";
+import { distance } from "../core/vec";
+import { POOL_ROOM } from "../fx/ground-shaders";
 import { shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -32,6 +36,8 @@ const COLORS = {
   warning: Color.fromHex("#e0443a"),
   acid: Color.fromHex("#8dff6a"),
   fire: Color.fromHex("#ff7a2a"),
+  glue: Color.fromHex("#2f6c9c"),
+  frost: Color.fromHex("#bfe6fa"),
 } as const;
 
 /**
@@ -127,23 +133,31 @@ class Warning extends Actor {
 }
 
 /**
- * A pool of acid bubbling on the ground, or a patch of it on fire.
+ * How many sizes pools' quads come in, a world unit apart, so no two near each other have the same shape,
+ * and the seconds one takes to spread out.
+ */
+const POOL_SIZES = 7;
+const POOL_SPREADS = 0.3;
+
+/**
+ * A pool on the ground: acid bubbling, a patch of fire, glue or ice.
  */
 class Pool extends Actor {
+  readonly #kind: TPoolKind;
+  readonly #material: TNullable<Material>;
+  /** Where the pool it shows lies */
+  #shown: TNullable<TVec> = null;
+
   /**
    * Creates a pool.
    *
    * @param kind What's in it
    * @param material The shader every pool of its kind shares, or `null` without WebGL
    */
-  constructor(kind: TPool["kind"], material: TNullable<Material>) {
+  constructor(kind: TPoolKind, material: TNullable<Material>) {
     super({ z: GROUND_DEPTH });
-    if (material) {
-      useShader(this, material, ZONE_SIZE, ZONE_SIZE);
-    }
-    else {
-      this.graphics.use(new Circle({ radius: ZONE_SIZE / 2, color: COLORS[kind] }));
-    }
+    this.#kind = kind;
+    this.#material = material;
   }
 
   /**
@@ -152,11 +166,40 @@ class Pool extends Actor {
    * @param pool The pool
    */
   show(pool: TPool): void {
-    const size = (pool.radius * 2) / ZONE_SIZE;
+    if (this.#shown !== pool.position) {
+      this.#shown = pool.position;
+      this.pos.setTo(pool.position.x, pool.position.y);
+      this.#draw(pool);
+    }
 
-    this.pos.setTo(pool.position.x, pool.position.y);
+    // It spreads out from where it started, fast and then slower.
+    const left = 1 - Math.min(1, (pool.age ?? POOL_SPREADS) / POOL_SPREADS);
+    const size = 1 - 0.7 * left * left;
+
     this.scale.setTo(size, size);
-    this.graphics.opacity = (this.graphics.material ? 0.9 : 0.45) * Math.min(1, pool.life / POOL_FADE);
+    this.graphics.opacity = (this.#material ? 1 : 0.45) * Math.min(1, pool.life / POOL_FADE);
+  }
+
+  /**
+   * Fits its graphic to a pool.
+   *
+   * @param pool The pool
+   * @param pool.radius How far it reaches
+   * @param pool.position Where it lies
+   */
+  #draw({ radius, position }: TPool): void {
+    if (!this.#material) {
+      this.graphics.use(new Circle({ radius, color: COLORS[this.#kind] }));
+
+      return;
+    }
+
+    const size = Math.round(radius * 2 * POOL_ROOM.round) + (Math.abs(Math.round(position.x * 3 + position.y * 5)) % POOL_SIZES);
+    const over = this.#kind === "fire" ? POOL_ROOM.over : 0;
+
+    // The pool's middle stays put however tall its flames.
+    this.anchor.setTo(0.5, (size / 2 + over) / (size + over));
+    useShader(this, this.#material, size, size + over);
   }
 }
 
@@ -187,13 +230,43 @@ function showAll<V, T>(views: ActorPool<V>, items: readonly T[], show: (view: V,
 }
 
 /**
- * What happens on the ground besides the fighting: warnings before big zombies' moves, and the
- * pools of acid and fire zombies leave behind, which burn the player.
+ * Whoever the ground can hurt or hold back this frame, and what burns around town.
+ */
+export interface TGrounded {
+  readonly horde: Horde;
+  readonly player: Player;
+  /** A walker's health this round, which what zombies take is measured against */
+  readonly walkerHealth: number;
+  /** The ground burning around the town, which never goes out */
+  readonly burning: readonly TPool[];
+  /** The smoke hanging around the town */
+  readonly smoke: readonly TSmoke[];
+}
+
+/**
+ * What a pool does to zombies, by what's in it.
+ */
+type TTouch = (horde: Horde, zombie: Zombie, walkerHealth: number) => void;
+
+/**
+ * What happens on the ground besides the fighting: warnings before big zombies' moves, the pools of
+ * acid and fire zombies leave behind, which burn the player, and what barrels spill, which gets
+ * everyone; and the smoke of what burns around town, which chokes the player.
  */
 export class Effects {
   readonly #warnings: ActorPool<Warning>;
-  readonly #poolViews: Readonly<Record<TPool["kind"], ActorPool<Pool>>>;
+  readonly #poolViews: Readonly<Record<TPoolKind, ActorPool<Pool>>>;
+  /** Whether it's raining, which keeps the ground from burning */
+  wet = false;
   #pools: TPool[] = [];
+  /** Those of the frame, with what burns around town */
+  #lying: readonly TPool[] = [];
+  /** The zombies glue holds back this frame */
+  #mired: Zombie[] = [];
+  /** Seconds since acid last bit zombies, of breath the player has left, and since they last coughed */
+  #sinceBite = 0;
+  #breath: number = SETTINGS.fires.smoke.breath;
+  #sinceCough = 0;
 
   /**
    * Creates the effects.
@@ -201,26 +274,77 @@ export class Effects {
    * @param scene The scene they're drawn in
    */
   constructor(scene: Scene) {
-    const views = (kind: TPool["kind"]): ActorPool<Pool> => {
+    const views = (kind: TPoolKind): ActorPool<Pool> => {
       const material = shaderMaterial(scene, kind);
 
       return new ActorPool<Pool>(scene, () => new Pool(kind, material));
     };
 
     this.#warnings = new ActorPool<Warning>(scene, () => new Warning(scene)).stock(WARNINGS_STOCKED);
-    this.#poolViews = { acid: views("acid"), fire: views("fire") };
+    this.#poolViews = { acid: views("acid"), fire: views("fire"), glue: views("glue"), frost: views("frost") };
   }
 
   /**
-   * Leaves a pool on the ground.
+   * Leaves a pool where a zombie fell or spat, which hurts only the player. The rain puts fire out
+   * before it takes.
    *
    * @param position Where
    * @param kind What's in it
+   * @returns Whether it took
    */
-  spill(position: TVec, kind: TPool["kind"] = "acid"): void {
-    const { radius, life } = SETTINGS.pools[kind];
+  spill(position: TVec, kind: "acid" | "fire" = "acid"): boolean {
+    return this.#lay({ kind, position, radius: SETTINGS.pools[kind].radius, life: SETTINGS.pools[kind].life, wild: false });
+  }
 
-    this.#pools.push({ kind, position: { x: position.x, y: position.y }, radius, life });
+  /**
+   * Spills what was in a barrel, which gets whoever stands in it, zombies too. The rain puts fire out
+   * before it takes.
+   *
+   * @param position Where
+   * @param spill What it was, how far it runs and how long it lasts
+   * @returns Whether it took
+   */
+  pour(position: TVec, spill: Pick<TPool, "kind" | "radius" | "life">): boolean {
+    return this.#lay({ ...spill, position, wild: true });
+  }
+
+  /**
+   * Lays a pool on the ground.
+   *
+   * @param pool The pool
+   * @returns Whether it took, as fire doesn't in the rain
+   */
+  #lay(pool: TPool): boolean {
+    if (pool.kind === "fire" && this.wet) {
+      return false;
+    }
+
+    this.#pools.push({ ...pool, position: { x: pool.position.x, y: pool.position.y } });
+
+    return true;
+  }
+
+  /**
+   * Gets how well feet hold on the ground: the share of its pace whoever walks there keeps.
+   *
+   * @param at Where
+   * @returns The share, 1 on dry ground
+   */
+  grip(at: TVec): number {
+    return this.#lying.reduce((least, pool) => {
+      const { grip } = SETTINGS.pools[pool.kind];
+
+      return grip < least && distance(pool.position, at) <= pool.radius ? grip : least;
+    }, 1);
+  }
+
+  /**
+   * How much of their breath smoke has taken from the player, for the screen to darken by.
+   *
+   * @returns From 0, breathing freely, to 1, choking
+   */
+  get choking(): number {
+    return 1 - this.#breath / SETTINGS.fires.smoke.breath;
   }
 
   /**
@@ -228,31 +352,114 @@ export class Effects {
    */
   reset(): void {
     this.#warnings.reset();
-    this.#poolViews.acid.reset();
-    this.#poolViews.fire.reset();
+
+    for (const views of Object.values(this.#poolViews)) {
+      views.reset();
+    }
+
     this.#pools = [];
+    this.#lying = [];
+    this.#mired = [];
+    this.#breath = SETTINGS.fires.smoke.breath;
+    this.#sinceBite = 0;
+    this.#sinceCough = 0;
   }
 
   /**
-   * Ages pools, shows the warnings of zombies warming up, and hurts a player standing in one.
+   * Ages pools, shows the warnings of zombies warming up, and lets the ground get whoever stands on
+   * it.
    *
-   * @param zombies The living zombies
-   * @param player The player
+   * @param on Who's there, and what burns around them
    * @param seconds The frame time
    */
-  update(zombies: readonly Zombie[], player: Player, seconds: number): void {
-    showAll(this.#warnings, zombies.filter(zombie => zombie.powers.phase === "windup"), (view, zombie) => view.showFor(zombie));
+  update(on: TGrounded, seconds: number): void {
+    const { horde, player, burning } = on;
+
+    showAll(this.#warnings, horde.zombies.filter(zombie => zombie.powers.phase === "windup"), (view, zombie) => view.showFor(zombie));
     this.#pools = agePools(this.#pools, seconds);
+    this.#lying = [...this.#pools, ...burning];
 
-    for (const kind of ["acid", "fire"] as const) {
-      const pools = this.#pools.filter(pool => pool.kind === kind);
+    for (const [kind, views] of Object.entries(this.#poolViews) as [TPoolKind, ActorPool<Pool>][]) {
+      const pools = this.#lying.filter(pool => pool.kind === kind);
+      const { damage } = SETTINGS.pools[kind];
 
-      showAll(this.#poolViews[kind], pools, (view, pool) => view.show(pool));
+      showAll(views, pools, (view, pool) => view.show(pool));
 
       // Acid eats at them in the middle of a fire too.
-      if (poolAt(pools, player.pos)) {
-        player.hurt(SETTINGS.pools[kind].damage * seconds, kind === "fire");
+      if (damage > 0 && poolAt(pools, player.pos)) {
+        player.hurt(damage * seconds, kind === "fire");
       }
+    }
+
+    player.grip = this.grip(player.pos);
+    this.#getZombies(on, seconds);
+    this.#choke(player, on.smoke, seconds);
+  }
+
+  /**
+   * Lets what lies on the ground get the zombies standing in it: acid eats at them, fire catches,
+   * glue holds them back and frost chills them. Zombies in the air are over it.
+   *
+   * @param on Who's there
+   * @param on.horde The horde
+   * @param on.walkerHealth A walker's health this round
+   * @param seconds The frame time
+   */
+  #getZombies({ horde, walkerHealth }: TGrounded, seconds: number): void {
+    const { every } = SETTINGS.pools;
+
+    this.#sinceBite += seconds;
+
+    const bites = this.#sinceBite >= every;
+
+    if (bites) {
+      this.#sinceBite = 0;
+    }
+
+    for (const zombie of this.#mired) {
+      zombie.grip = 1;
+    }
+
+    this.#mired = [];
+
+    const touches: Readonly<Record<TPoolKind, TTouch>> = {
+      acid: (among, zombie, health) => bites && among.hit(zombie, SETTINGS.pools.acid.bites * health * every, null, 0, { steady: true }),
+      fire: (among, zombie, health) => among.ignite(zombie, { seconds: SETTINGS.pools.fire.burns.seconds, perSecond: SETTINGS.pools.fire.burns.perSecond * health }),
+      frost: (among, zombie) => among.chill(zombie, SETTINGS.pools.frost.chill),
+      glue: (_, zombie) => {
+        zombie.grip = SETTINGS.pools.glue.grip;
+        this.#mired.push(zombie);
+      },
+    };
+
+    for (const pool of this.#lying.filter(lying => lying.wild)) {
+      const standing: Zombie[] = [];
+
+      horde.near(pool.position, pool.radius, (zombie) => {
+        if (zombie.health > 0 && !zombie.leap && distance(zombie.pos, pool.position) <= pool.radius) {
+          standing.push(zombie);
+        }
+      });
+      standing.forEach(zombie => touches[pool.kind](horde, zombie, walkerHealth));
+    }
+  }
+
+  /**
+   * Lets smoke take the player's breath while they stand in it, and choke them once it's gone.
+   *
+   * @param player The player
+   * @param smoke The smoke near them
+   * @param seconds The frame time
+   */
+  #choke(player: Player, smoke: readonly TSmoke[], seconds: number): void {
+    const { damage, every } = SETTINGS.fires.smoke;
+
+    this.#breath = breathe(this.#breath, !player.dead && isDefined(poolAt(smoke, player.pos)), seconds, SETTINGS.fires.smoke);
+    this.#sinceCough += seconds;
+
+    if (this.#breath <= 0 && this.#sinceCough >= every) {
+      this.#sinceCough = 0;
+      player.hurt(damage);
     }
   }
 }

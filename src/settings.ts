@@ -130,10 +130,28 @@ export const SETTINGS = {
     blastRadius: 72,
     blastDamage: 35,
   },
-  /** What's left burning or bubbling on the ground: how wide, for how long, and its damage each second to the player standing in it */
+  /**
+   * What lies on the ground: how wide what zombies leave is and for how long, and what each does to
+   * whoever stands in it. Damage is each second, to the player in health and to zombies as a share
+   * of a walker's; `burns` is how zombies catch fire, hit as hard a second; `grip` is the share of
+   * their pace the player and their companion keep, and zombies in glue; `chill` how zombies freeze.
+   */
   pools: {
-    acid: { radius: 34, life: 6, damage: 15 },
-    fire: { radius: 28, life: 3.5, damage: 14 },
+    acid: { radius: 34, life: 6, damage: 15, bites: 0.4, grip: 1 },
+    fire: { radius: 28, life: 3.5, damage: 14, burns: { seconds: 2, perSecond: 0.2 }, grip: 1 },
+    glue: { damage: 0, grip: 0.42 },
+    frost: { damage: 0, grip: 0.6, chill: { seconds: 1.6, slow: 0.16, brittle: 1.5 } },
+    /** Seconds between the bites acid takes out of zombies */
+    every: 0.25,
+  },
+  /**
+   * What burns around town: how far its flames reach, in world units, and how thick smoke chokes the
+   * player: the seconds a breath lasts in it, how many times as fast it comes back, and the damage
+   * each cough does and the seconds between them once it's gone.
+   */
+  fires: {
+    reach: 30,
+    smoke: { breath: 2.5, recovers: 2, damage: 4, every: 0.7 },
   },
   powerUps: {
     /** The chance a kill drops one */
@@ -243,14 +261,14 @@ export const SETTINGS = {
       "cone": { name: "cone", damage: 0.4, knockback: 280, health: 2, chips: "#e0662e" },
       "wheel": { name: "tire", damage: 0.8, knockback: 340, health: 3, chips: "#2b2622" },
       "wheels": { name: "tires", damage: 1.5, knockback: 400, health: 6, chips: "#2b2622" },
-      "barrel": { name: "barrel", damage: 2, knockback: 420, health: 8, chips: "#3d5f86" },
+      "barrel-plain": { name: "empty barrel", damage: 2, knockback: 420, health: 8, chips: "#8b8884" },
       // Building blocks: light plastic barriers, and cinder blocks that hold a wall a long while.
       "barrier-plastic-0": { name: "barrier", damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
       "barrier-plastic-1": { name: "barrier", damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
       "cinder-block": { name: "cinder block", damage: 1.8, knockback: 300, health: 14, chips: "#8d877e" },
     },
-    /** An explosive barrel, which blows up where it hits instead, or once it's broken */
-    barrel: { name: "explosive barrel", damage: 0, knockback: 0, health: 2, chips: "#6e2219" },
+    /** A barrel with something in it, which bursts where it hits instead, or once it's broken */
+    barrel: { damage: 0, knockback: 0, health: 2 },
     /** How much a throw wears off what's thrown, once it comes to rest */
     wear: 1,
     /** How much a blast wears off things at its middle, less the farther they stand */

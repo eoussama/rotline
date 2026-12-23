@@ -59,11 +59,11 @@ const SIGHT_STEP = 6;
  */
 export class Level {
   #data: TLevel;
-  /** Each explosive barrel's base and body where the map stands it, by its index in the level's list */
+  /** Each barrel's base and body where the map stands it, by its index in the level's list */
   readonly #homeBarrels: Pick<TBlocker, "box" | "body">[] = [];
-  /** Each explosive barrel's base and body where it stands now, moved as the player carries it */
+  /** Each barrel's base and body where it stands now, moved as the player carries it */
   #barrels: Pick<TBlocker, "box" | "body">[] = [];
-  /** The explosive barrels being carried, which stand nowhere until set down or blown up */
+  /** The barrels being carried, which stand nowhere until set down or burst */
   readonly #lifted = new Set<number>();
   /** The small props where they stand now, by map object: moved or lifted as the player carries them */
   readonly #props = new Map<number, TBlocker>();
@@ -179,7 +179,7 @@ export class Level {
   }
 
   /**
-   * Lifts an explosive barrel off the ground without blowing it up.
+   * Lifts a barrel off the ground without bursting it.
    *
    * @param index The barrel's index in the level's list
    */
@@ -190,7 +190,7 @@ export class Level {
   }
 
   /**
-   * Stands a carried explosive barrel where it was set down.
+   * Stands a carried barrel where it was set down.
    *
    * @param index The barrel's index in the level's list
    * @param barrel Its base and body at the new place
@@ -203,7 +203,7 @@ export class Level {
   }
 
   /**
-   * Lets go of a carried explosive barrel without standing it anywhere, such as when it's thrown
+   * Lets go of a carried barrel without standing it anywhere, such as when it's thrown
    * and blows up.
    *
    * @param index The barrel's index in the level's list
@@ -213,7 +213,7 @@ export class Level {
   }
 
   /**
-   * Whether an explosive barrel is being carried or thrown.
+   * Whether a barrel is being carried or thrown.
    *
    * @param index The barrel's index in the level's list
    * @returns Whether it is
@@ -431,7 +431,7 @@ export class Level {
   }
 
   /**
-   * Adds where new explosive barrels stand, once they're drawn: each one's base, which blocks
+   * Adds where new barrels stand, once they're drawn: each one's base, which blocks
    * walkers, and its body, which bullets strike.
    *
    * @param barrels Each new barrel's base and body, in the order of the level's list
@@ -443,7 +443,7 @@ export class Level {
   }
 
   /**
-   * Gets where an explosive barrel's base is now.
+   * Gets where a barrel's base is now.
    *
    * @param index The barrel's index in the level's list
    * @returns Its base, or `null` before barrels are stood up
@@ -547,7 +547,7 @@ export class Level {
   }
 
   /**
-   * Blows up an explosive barrel, clearing its tile.
+   * Bursts a barrel, clearing its tile.
    *
    * @param barrel The barrel's index in the level's list
    */

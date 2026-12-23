@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Engine, ExcaliburGraphicsContext, Scene } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TGore } from "../art/gore";
+import type { TBarrelId } from "../content/barrels";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TRandom } from "../core/random";
@@ -16,6 +17,7 @@ import { Color } from "excalibur";
 
 import { goreOf } from "../art/gore";
 
+import { BARRELS } from "../content/barrels";
 import { MELEE } from "../content/weapons";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { pickOne } from "../core/random";
@@ -58,6 +60,7 @@ const TINTS = {
   fire: Color.fromHex("#ffb347"),
   powder: Color.fromHex("#ffa65a"),
   acid: Color.fromHex("#9dff5a"),
+  glue: Color.fromHex("#5a9cc8"),
   white: Color.fromHex("#fff6e0"),
   dust: Color.fromHex("#cfc6b8"),
   barrel: Color.fromHex("#6e2219"),
@@ -791,6 +794,71 @@ export class Fx {
     this.#particles.burst(cold ? "steam" : "fire", at, cold ? 5 : 6, -Math.PI / 2, 0.7);
     this.#particles.burst(cold ? "frost" : "embers", at, 2, -Math.PI / 2, 0.9);
     this.#blasts.light(at, cold ? 30 : 44, cold ? TINTS.cold : TINTS.fire, 0.16);
+  }
+
+  /**
+   * A barrel burst and spilled what was in it: glue and acid splash out, fuel goes up in flames and
+   * coolant in vapor, and bits of the barrel fly.
+   *
+   * @param kind What was in it
+   * @param at Where
+   * @param radius How far it runs
+   */
+  spilled(kind: TBarrelId, at: TVec, radius: number): void {
+    this.#scatter(at, 6, Color.fromHex(BARRELS[kind].chips), 0.6);
+
+    switch (kind) {
+      case "sticky":
+        this.#particles.burst("glue", at, 34);
+        this.#blasts.splash(at, radius, TINTS.glue, 0.35);
+        break;
+
+      case "acid":
+        this.#particles.burst("acid", at, 40);
+        this.#blasts.splash(at, radius, TINTS.acid, 0.35);
+        this.#blasts.light(at, radius * 1.2, TINTS.acid, 0.3);
+        break;
+
+      case "fuel":
+        this.#particles.burst("fire", at, 30);
+        this.#particles.burst("embers", at, 22);
+        this.#particles.burst("smoke", at, 6);
+        this.#blasts.ring(at, radius, TINTS.fire, 0.35);
+        this.#blasts.light(at, radius * 1.6, TINTS.fire, 0.4);
+        this.#scorch(at, radius * 0.8);
+        break;
+
+      case "frost":
+        this.#particles.burst("steam", at, 30);
+        this.#particles.burst("frost", at, 40);
+        this.#blasts.ring(at, radius, TINTS.cold, 0.4);
+        this.#blasts.light(at, radius * 1.3, TINTS.cold, 0.35);
+        break;
+    }
+  }
+
+  /**
+   * Something on fire around town flickered: its light jumps over what's near, and now and then an
+   * ember rises off it.
+   *
+   * @param at Where its flames start
+   */
+  flicker(at: TVec): void {
+    this.#blasts.lamps.light({ at: { x: at.x, y: at.y - 8 }, reach: 150, color: TINTS.fire, strength: 0.34 + 0.16 * this.#random(), seconds: 0.5, way: null });
+
+    if (this.#random() < 0.3) {
+      this.#particles.burst("embers", { x: at.x, y: at.y - 20 }, 1, -Math.PI / 2, 0.9);
+    }
+  }
+
+  /**
+   * Steam rose where the rain got to something hot.
+   *
+   * @param at Where
+   * @param puffs How much of it
+   */
+  steamed(at: TVec, puffs: number): void {
+    this.#particles.burst("barrelSmoke", at, puffs, -Math.PI / 2, 0.8);
   }
 
   /**

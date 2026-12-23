@@ -1,26 +1,13 @@
 import type { TNullable } from "@eoussama/core";
-import type { Actor, Material, Scene, UniformDictionary } from "excalibur";
+import type { Actor, ImageSource, Material, Scene, UniformDictionary } from "excalibur";
 
 import { Color, ExcaliburGraphicsContextWebGL, glsl, Rectangle, ShaderPass } from "excalibur";
 
+import { GROUND_SHADERS } from "./ground-shaders";
+import { noiseSheet } from "./noise";
+import { HEADER } from "./shader-header";
 
 
-/**
- * The start every shader shares: its version, precision, the quad's coordinates from 0 to 1, the
- * engine's clock and opacity, and a small hash for noise.
- */
-const HEADER = `#version 300 es
-precision mediump float;
-
-in vec2 v_uv;
-uniform float u_time_ms;
-uniform float u_opacity;
-out vec4 fragColor;
-
-float hash(float n) {
-  return fract(sin(n) * 43758.5453);
-}
-`;
 
 /**
  * A danger zone, sized in world units by \`u_area\`. A lane, running from \`v_uv.x\` 0 at the
@@ -77,78 +64,11 @@ void main() {
 `;
 
 /**
- * Ground on fire: tongues of flame licking up off a ragged patch, over charred, glowing ground.
- */
-const FIRE = `${HEADER}
-float puff(vec2 at) {
-  vec2 cell = floor(at);
-  vec2 inside = fract(at);
-  vec2 ease = inside * inside * (3.0 - 2.0 * inside);
-  float a = hash(dot(cell, vec2(12.9898, 78.233)));
-  float b = hash(dot(cell + vec2(1.0, 0.0), vec2(12.9898, 78.233)));
-  float c = hash(dot(cell + vec2(0.0, 1.0), vec2(12.9898, 78.233)));
-  float d = hash(dot(cell + vec2(1.0, 1.0), vec2(12.9898, 78.233)));
-
-  return mix(mix(a, b, ease.x), mix(c, d, ease.x), ease.y);
-}
-
-void main() {
-  vec2 point = v_uv * 2.0 - 1.0;
-  float distance = length(point);
-  float time = u_time_ms / 1000.0;
-  // The flames climb, which is up the screen.
-  vec2 drift = vec2(point.x * 4.0, point.y * 3.0 + time * 2.6);
-  float flicker = puff(drift) * 0.6 + puff(drift * 2.1 + 7.0) * 0.4;
-  float heat = (1.0 - distance) * 1.25 + (flicker - 0.5) * 1.1;
-
-  if (heat <= 0.0 || distance > 1.0) {
-    discard;
-  }
-
-  vec3 color = mix(vec3(0.35, 0.05, 0.0), vec3(1.0, 0.42, 0.05), smoothstep(0.05, 0.45, heat));
-  color = mix(color, vec3(1.0, 0.9, 0.5), smoothstep(0.55, 1.05, heat));
-  float alpha = smoothstep(0.0, 0.3, heat) * 0.9 * u_opacity;
-
-  fragColor = vec4(color * alpha, alpha);
-}
-`;
-
-/**
- * A pool of acid: a wobbling edge, a bright rim, and bubbles that swell and pop.
- */
-const ACID = `${HEADER}
-void main() {
-  vec2 point = v_uv * 2.0 - 1.0;
-  float distance = length(point);
-  float time = u_time_ms / 1000.0;
-  float angle = atan(point.y, point.x);
-  float edge = 0.86 + 0.06 * sin(angle * 5.0 + time * 1.3) + 0.04 * sin(angle * 9.0 - time * 2.1);
-
-  if (distance > edge) {
-    discard;
-  }
-
-  float rim = smoothstep(edge - 0.18, edge, distance);
-  vec2 grid = point * 3.5 + vec2(0.0, time * 0.25);
-  vec2 cell = fract(grid) - 0.5;
-  float seed = hash(dot(floor(grid), vec2(12.9898, 78.233)));
-  float phase = fract(time * 0.7 + seed);
-  float bubble = step(0.45, seed) * (1.0 - phase) * (1.0 - smoothstep(0.2 * phase, 0.2 * phase + 0.05, length(cell)));
-  vec3 color = mix(vec3(0.16, 0.42, 0.05), vec3(0.7, 1.0, 0.4), clamp(rim * 0.55 + bubble, 0.0, 1.0));
-  float alpha = (0.5 + 0.3 * rim + 0.35 * bubble) * (1.0 - smoothstep(edge - 0.04, edge, distance)) * u_opacity;
-
-  fragColor = vec4(color * alpha, alpha);
-}
-`;
-
-/**
  * An electrified floor: jagged arcs that jump to new paths several times a second, with a blue
  * haze. Arcs run along the floor's longer side. The floor's size is the quad's own, \`u_size\`, so
  * every floor shares one material whatever its size.
  */
 const ELECTRIC = `${HEADER}
-uniform vec2 u_size;
-
 void main() {
   bool tall = u_size.y > u_size.x;
   vec2 point = tall ? vec2(v_uv.y, v_uv.x) : v_uv;
@@ -281,9 +201,6 @@ void main() {
 `;
 
 /**
- * Every shader, by name.
- */
-/**
  * A character moving too fast to hold together: its red pulled one way along \`u_split\` and its
  * blue the other, in the graphic's own pixels, the color fringes trailing its outline.
  */
@@ -303,7 +220,10 @@ void main() {
 }
 `;
 
-const SHADERS = { hazard: HAZARD, acid: ACID, fire: FIRE, electric: ELECTRIC, glow: GLOW, shockwave: SHOCKWAVE, outline: OUTLINE, hitFlash: HIT_FLASH, chroma: CHROMA } as const;
+/**
+ * Every shader, by name.
+ */
+const SHADERS = { ...GROUND_SHADERS, hazard: HAZARD, electric: ELECTRIC, glow: GLOW, shockwave: SHOCKWAVE, outline: OUTLINE, hitFlash: HIT_FLASH, chroma: CHROMA } as const;
 
 /**
  * The shaders the effects draw with.
@@ -347,7 +267,9 @@ export function shaderMaterial(scene: Scene, shader: TShader, uniforms: UniformD
   // Room around the graphic takes a pass that draws it there first.
   const room = padding > 0 ? { passes: [new ShaderPass({ graphicsContext: context, name: `${shader} room`, fragmentSource: COPY })], padding } : {};
 
-  return context.createMaterial({ name: shader, fragmentSource: SHADERS[shader], uniforms, ...room });
+  const images: Record<string, ImageSource> = shader in GROUND_SHADERS ? { u_noise: noiseSheet() } : {};
+
+  return context.createMaterial({ name: shader, fragmentSource: SHADERS[shader], uniforms, images, ...room });
 }
 
 /**

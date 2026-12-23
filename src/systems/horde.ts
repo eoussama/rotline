@@ -179,7 +179,7 @@ export interface THordeListeners {
   readonly step: (zombie: Zombie) => void;
   /** A zombie broke down under its wounds into another kind, which took its place */
   readonly broke: (zombie: Zombie, into: TZombieKind) => void;
-  /** A charging zombie ran into a standing explosive barrel */
+  /** A charging zombie ran into a standing barrel */
   readonly rammed: (barrel: number) => void;
   /** A burning zombie took its fire's damage, for flames */
   readonly burning: (zombie: Zombie) => void;
@@ -1362,7 +1362,7 @@ export class Horde {
     }
 
     // Charging: a straight dash, stopped by walls or by running into the player.
-    const dash = zombie.speed * SETTINGS.powers.chargeSpeed * seconds;
+    const dash = zombie.speed * zombie.grip * SETTINGS.powers.chargeSpeed * seconds;
     const ahead = add(zombie.pos, scale(direction, dash));
     const next = this.#slide(zombie, ahead);
     const moved = distance(next, zombie.pos);
@@ -1370,7 +1370,7 @@ export class Horde {
     zombie.pos.setTo(next.x, next.y);
     zombie.rush(direction);
 
-    // Running into an explosive barrel sets it off.
+    // Running into a barrel bursts it.
     for (const barrel of this.#level.barrelsWithin(zombie.pos, radius + RAM_REACH)) {
       this.#on.rammed(barrel);
     }
@@ -1522,7 +1522,7 @@ export class Horde {
 
     // A reeling zombie staggers forward slower, a chilled one drags its feet, and a frenzied one
     // rushes.
-    const step = zombie.speed * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1) * (zombie.rage > 0 ? SCREAM.haste : 1);
+    const step = zombie.speed * zombie.grip * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1) * (zombie.rage > 0 ? SCREAM.haste : 1);
     const goal = this.#nextTurn(zombie, step) ?? machine ?? (flowDistance(path, field, tile) <= DIRECT_CHASE_TILES ? this.#ground : null);
     const heading = goal ? normalize(sub(goal, position)) : route;
 

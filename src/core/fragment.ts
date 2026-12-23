@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TTrapKind } from "../content/traps";
 import type { TTile } from "./grid";
-import type { TBlocker, TDoor, TLevel, TWindow } from "./level";
+import type { TBarrelSpot, TBlocker, TDoor, TLevel, TWindow } from "./level";
 import type { TPropCatalog, TPropSpec, TTileRect } from "./props";
 import type { TPlacedStation, TStation } from "./stations";
 import type { TTrap } from "./traps";
@@ -53,7 +53,17 @@ export interface TFragment {
   readonly traps: readonly { readonly cost: number; readonly tiles: readonly TTile[]; readonly kind: TTrapKind }[];
   /** Where the traps' terminals stand, each paired with the closest trap */
   readonly terminals: readonly TTile[];
-  readonly barrels: readonly TTile[];
+  readonly barrels: readonly TBarrelSpot[];
+  readonly fires?: readonly TFire[];
+}
+
+/**
+ * Something burning: where, in tiles, how high over the ground its flames start, in tiles, as on a
+ * car's hood, and which way its smoke hangs from it, in tiles.
+ */
+export interface TFire extends TTile {
+  readonly up: number;
+  readonly smoke: TTile;
 }
 
 /**
@@ -79,8 +89,9 @@ export interface TAdded {
   readonly perks: TLevel["perks"];
   readonly boxes: readonly TTile[];
   readonly traps: readonly TTrap[];
-  /** The new explosive barrels' indices in the level's list */
+  /** The new barrels' indices in the level's list */
   readonly barrels: readonly number[];
+  readonly fires: readonly TFire[];
 }
 
 /**
@@ -120,7 +131,7 @@ type TDraft = { -readonly [K in keyof TLevel]: TLevel[K] } & {
   readonly perks: { readonly tile: TTile; readonly perk: TPerkId }[];
   readonly boxes: TTile[];
   readonly traps: TTrap[];
-  readonly barrels: TTile[];
+  readonly barrels: TBarrelSpot[];
   readonly enemySpawns: TTile[];
 };
 
@@ -300,7 +311,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
   level.traps.push(...traps);
   level.barrels.push(...fragment.barrels);
 
-  return { ground: fragment.ground, props, stations, doors, windows, perks: fragment.perks, boxes: fragment.boxes, traps, barrels };
+  return { ground: fragment.ground, props, stations, doors, windows, perks: fragment.perks, boxes: fragment.boxes, traps, barrels, fires: fragment.fires ?? [] };
 }
 
 /**

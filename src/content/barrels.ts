@@ -1,0 +1,33 @@
+import type { TNullable } from "@eoussama/core";
+import type { TPoolKind } from "../core/hazards";
+
+
+
+/**
+ * The barrels that do something when they burst. A plain gray one holds nothing, and is a prop like
+ * any other.
+ */
+export type TBarrelId = "explosive" | "sticky" | "acid" | "fuel" | "frost";
+
+/**
+ * A barrel: what it's called, the prop it's drawn with, the color of its broken bits, and what it
+ * spills over the ground when it bursts: how far, in world units, and for how many seconds. One
+ * that spills nothing blows up.
+ */
+export interface TBarrel {
+  readonly name: string;
+  readonly prop: string;
+  readonly chips: string;
+  readonly spill: TNullable<{ readonly kind: TPoolKind; readonly radius: number; readonly life: number }>;
+}
+
+/**
+ * Every barrel. Each has a color of its own, so the player knows what they're shooting at.
+ */
+export const BARRELS: Readonly<Record<TBarrelId, TBarrel>> = {
+  explosive: { name: "explosive barrel", prop: "barrel-explosive", chips: "#a32a22", spill: null },
+  sticky: { name: "glue barrel", prop: "barrel", chips: "#3d5f86", spill: { kind: "glue", radius: 66, life: 16 } },
+  acid: { name: "acid barrel", prop: "barrel-acid", chips: "#4c8a2a", spill: { kind: "acid", radius: 56, life: 9 } },
+  fuel: { name: "fuel barrel", prop: "barrel-fuel", chips: "#d96a1a", spill: { kind: "fire", radius: 60, life: 8 } },
+  frost: { name: "coolant barrel", prop: "barrel-frost", chips: "#c9d8e2", spill: { kind: "frost", radius: 74, life: 6 } },
+};

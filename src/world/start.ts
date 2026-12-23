@@ -136,7 +136,7 @@ export function startFragment(catalog: TPropCatalog, stock: TStock = FULL_STOCK)
     buildLot(builder, lot);
   }
 
-  for (const [name, x, y] of [["cone", 13, 13], ["cone", 13, 16], ["cone", 28, 13], ["cone", 28, 16], ["wheels", 10, 9], ["barrel", 28, 9], ["hydrant", 23, 22]] as const) {
+  for (const [name, x, y] of [["cone", 13, 13], ["cone", 13, 16], ["cone", 28, 13], ["cone", 28, 16], ["wheels", 10, 9], ["barrel-plain", 28, 9], ["hydrant", 23, 22]] as const) {
     builder.placeOn(name, at(x, y));
   }
 
@@ -160,8 +160,8 @@ export function startFragment(catalog: TPropCatalog, stock: TStock = FULL_STOCK)
   }
 
   builder
-    .barrel(at(16, 15))
-    .barrel(at(25, 13))
+    .barrel(at(16, 15), "explosive")
+    .barrel(at(25, 13), "sticky")
     .gun("pistol", at(17, 11));
 
   if (inStock(stock, "station", "bench")) {

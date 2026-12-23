@@ -2,7 +2,7 @@ import type { TMoveSet, TPowerState } from "../src/core/powers";
 
 import { describe, expect, it } from "vitest";
 
-import { agePools, blastDamage, poolAt } from "../src/core/hazards";
+import { agePools, blastDamage, breathe, poolAt } from "../src/core/hazards";
 import { createPowers, endCharge, stepPowers } from "../src/core/powers";
 
 
@@ -121,14 +121,29 @@ describe("hazards", () => {
   });
 
   it("dries acid pools up over time", () => {
-    const pools = [{ kind: "acid" as const, position: { x: 0, y: 0 }, radius: 20, life: 1 }];
+    const pools = [{ kind: "acid" as const, position: { x: 0, y: 0 }, radius: 20, life: 1, wild: false }];
 
     expect(agePools(pools, 0.5)).toHaveLength(1);
     expect(agePools(pools, 1.5)).toHaveLength(0);
   });
 
+  it("counts how long a pool has lain there, so it can spread out from where it was spilled", () => {
+    const spilled = [{ kind: "glue" as const, position: { x: 0, y: 0 }, radius: 20, life: 5, wild: true }];
+
+    expect(agePools(agePools(spilled, 0.25), 0.5)[0]?.age).toBeCloseTo(0.75);
+  });
+
+  it("holds a breath in smoke until it runs out, and gets it back faster outside", () => {
+    const rules = { breath: 2.5, recovers: 2, damage: 4, every: 0.7 };
+
+    expect(breathe(2.5, true, 1, rules)).toBeCloseTo(1.5);
+    expect(breathe(0.5, true, 1, rules)).toBe(0);
+    expect(breathe(0, false, 1, rules)).toBeCloseTo(2);
+    expect(breathe(2, false, 1, rules)).toBe(2.5);
+  });
+
   it("tells what pool someone stands in", () => {
-    const pools = [{ kind: "acid" as const, position: { x: 0, y: 0 }, radius: 20, life: 1 }, { kind: "fire" as const, position: { x: 60, y: 0 }, radius: 20, life: 1 }];
+    const pools = [{ kind: "acid" as const, position: { x: 0, y: 0 }, radius: 20, life: 1, wild: false }, { kind: "fire" as const, position: { x: 60, y: 0 }, radius: 20, life: 1, wild: false }];
 
     expect(poolAt(pools, { x: 10, y: 10 })?.kind).toBe("acid");
     expect(poolAt(pools, { x: 55, y: 0 })?.kind).toBe("fire");

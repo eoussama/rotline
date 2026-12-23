@@ -1,27 +1,23 @@
-import type { TPlacedPiece, TPropPiece } from "../art/map-art";
+import type { TPlacedPiece } from "../art/map-art";
 import type { Stage } from "../art/stage";
+import type { TBarrelId } from "../content/barrels";
 import type { TVec } from "../core/vec";
 import type { Level } from "./level";
 
-import { Actor, Color, vec } from "excalibur";
+import { Actor, vec } from "excalibur";
 
 import { artScale, placePiece, propPiece, showPiece } from "../art/map-art";
+import { BARRELS } from "../content/barrels";
 import { boxMiddle } from "../core/vec";
 
 
 
 /**
- * Explosive barrels are tinted red, so they read as dangerous.
- */
-const TINT = Color.fromHex("#ff8a7a");
-
-/**
- * The level's explosive barrels: standing until shot, then gone until they're set up again.
+ * The level's barrels with something in them: standing until shot, then gone until they're set up again.
  */
 export class Barrels {
   readonly #stage: Stage;
   readonly #level: Level;
-  readonly #piece: TPropPiece;
   readonly #views: TPlacedPiece[] = [];
 
   /**
@@ -33,8 +29,6 @@ export class Barrels {
   constructor(stage: Stage, level: Level) {
     this.#stage = stage;
     this.#level = level;
-    this.#piece = propPiece("barrel");
-    this.#piece.sprite.tint = TINT;
   }
 
   /**
@@ -47,10 +41,10 @@ export class Barrels {
   add(indices: readonly number[]): readonly TPlacedPiece[] {
     const { barrels, grid } = this.#level.data;
     const { tileSize } = grid;
-    const piece = this.#piece;
     const scale = artScale(tileSize);
     const placed = indices.flatMap((index) => {
       const tile = barrels[index];
+      const piece = propPiece(BARRELS[tile?.kind ?? "explosive"].prop);
 
       return tile ? [placePiece(this.#stage, new Actor({ pos: vec((tile.x + 0.5) * tileSize, (tile.y + 0.5) * tileSize + (piece.depth * scale) / 2) }), piece, scale)] : [];
     });
@@ -59,6 +53,16 @@ export class Barrels {
     this.#level.addBarrels(placed.map(({ base, top }) => ({ box: base, body: { ...base, top } })));
 
     return placed;
+  }
+
+  /**
+   * Gets what's in a barrel.
+   *
+   * @param index The barrel's index
+   * @returns Its kind
+   */
+  kind(index: number): TBarrelId {
+    return this.#level.data.barrels[index]?.kind ?? "explosive";
   }
 
   /**

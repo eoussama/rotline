@@ -123,7 +123,7 @@ const LOT_COST = { first: 1000, perRing: 250 } as const;
  * enough, or kept to the walls, that its zombies always find a way to the windows.
  */
 const INSIDES: Readonly<Record<TInside, readonly string[]>> = {
-  storage: ["barrel", "barrel", "wheels", "pallet", "pallet-broken", "cinder-block"],
+  storage: ["barrel-plain", "barrel-plain", "wheels", "pallet", "pallet-broken", "cinder-block"],
   camp: ["couch-1", "trash-bags", "trash-bag", "blood-0", "blood-1", "blood-2", "pallet-broken"],
   junk: ["wheels", "wheel", "cinder-block", "trash-bag", "pipes-0"],
   bare: [],

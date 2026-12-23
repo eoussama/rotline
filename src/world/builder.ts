@@ -1,9 +1,11 @@
+import type { TBarrelId } from "../content/barrels";
 import type { TExplosive } from "../content/explosives";
 import type { TPerkId } from "../content/perks";
 import type { TTrapKind } from "../content/traps";
 import type { TGunId, TMeleeId } from "../content/weapons";
-import type { TFragment, TPropPlacement } from "../core/fragment";
+import type { TFire, TFragment, TPropPlacement } from "../core/fragment";
 import type { TTile } from "../core/grid";
+import type { TBarrelSpot } from "../core/level";
 import type { TPropCatalog, TPropSpec } from "../core/props";
 import type { TStation } from "../core/stations";
 
@@ -63,7 +65,8 @@ export class FragmentBuilder {
   readonly #boxes: TTile[] = [];
   readonly #traps: { cost: number; tiles: TTile[]; kind: TTrapKind }[] = [];
   readonly #terminals: TTile[] = [];
-  readonly #barrels: TTile[] = [];
+  readonly #barrels: TBarrelSpot[] = [];
+  readonly #fires: TFire[] = [];
 
   /**
    * Starts a fragment.
@@ -349,13 +352,26 @@ export class FragmentBuilder {
   }
 
   /**
-   * Adds an explosive barrel.
+   * Adds a barrel that bursts.
    *
    * @param tile The tile it stands on
+   * @param kind What's in it
    * @returns The builder
    */
-  barrel(tile: TTile): this {
-    this.#barrels.push(this.#at(tile));
+  barrel(tile: TTile, kind: TBarrelId): this {
+    this.#barrels.push({ ...this.#at(tile), kind });
+
+    return this;
+  }
+
+  /**
+   * Sets something burning.
+   *
+   * @param fire Where, how high its flames start and which way its smoke hangs, in tiles
+   * @returns The builder
+   */
+  fire(fire: TFire): this {
+    this.#fires.push({ ...fire, ...this.#at(fire) });
 
     return this;
   }
@@ -380,6 +396,7 @@ export class FragmentBuilder {
       traps: this.#traps,
       terminals: this.#terminals,
       barrels: this.#barrels,
+      fires: this.#fires,
     };
   }
 
