@@ -478,6 +478,11 @@ export class Menu {
    * @param screen The screen, or `null`
    */
   show(screen: TNullable<TMenuScreen>): void {
+    // Going anywhere else calls off a run still on its way.
+    if (screen !== this.#screen) {
+      this.#cancelPlay();
+    }
+
     this.#screen = screen;
     this.#root.hidden = !isDefined(screen);
     this.#root.dataset.screen = screen ?? "";
@@ -655,9 +660,18 @@ export class Menu {
   set loading(loading: TNullable<TRunLoading>) {
     this.#loading = loading;
 
-    if (this.#screen === "setup") {
+    if (this.#screen === "setup" || this.#screen === "over") {
       this.#refresh();
     }
+  }
+
+  /**
+   * Says how far the run being started has loaded, for the button that started it.
+   *
+   * @returns What it says, or `null` with none on its way
+   */
+  get #loadingText(): TNullable<string> {
+    return isDefined(this.#loading) ? this.#loading === "failed" ? "Couldn't load: try again" : `Loading ${percent(this.#loading)}` : null;
   }
 
   /**
@@ -827,13 +841,9 @@ export class Menu {
               return locked !== null && this.#canAfford(locked);
             },
             text: () => {
-              if (isDefined(this.#loading)) {
-                return this.#loading === "failed" ? "Couldn't load: try again" : `Loading ${percent(this.#loading)}`;
-              }
-
               const locked = this.#lockedBy(this.#choice.survivor);
 
-              return !locked ? "Start" : this.#canAfford(locked) ? `Unlock for ${points(locked.price)}` : `${points(locked.price - this.#progress.bank)} to go`;
+              return this.#loadingText ?? (!locked ? "Start" : this.#canAfford(locked) ? `Unlock for ${points(locked.price)}` : `${points(locked.price - this.#progress.bank)} to go`);
             },
           },
           { kind: "button", label: "Return", use: () => this.#back() },
@@ -855,7 +865,7 @@ export class Menu {
 
       case "over":
         return [
-          { kind: "button", label: "Try again", use: this.#actions.retry },
+          { kind: "button", label: "Try again", use: this.#actions.retry, text: () => this.#loadingText ?? "Try again" },
           this.#armoryButton(),
           { kind: "button", label: "Quit to title", use: this.#actions.quit },
         ];
@@ -1381,7 +1391,6 @@ export class Menu {
     }
     else if (this.#screen === "setup") {
       this.#actions.used();
-      this.#cancelPlay();
       this.show(isDefined(this.#pendingSeed) ? "seed" : "title");
     }
     else if (this.#screen === "settings") {

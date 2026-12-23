@@ -705,7 +705,7 @@ export class GameScene extends Scene {
       cancelPlay: () => this.#stopStarting(),
       buy: item => this.#unlock(item),
       resume: () => this.#setPhase(engine, "playing"),
-      retry: () => this.#restart(engine),
+      retry: () => this.#ready(this.#choice, this.#daily, () => this.#restart(engine)),
       quit: () => {
         // Leaving a run early still banks what it earned.
         this.#bank();
@@ -3196,9 +3196,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Starts a run as the player picked, once all its art has loaded, which the menu shows: on the
-   * town behind the menu, refitted for that survivor, unless it isn't the town wanted, which is
-   * built first. Without the zombies' art there's no run, and the menu says to try again.
+   * Starts a run as the player picked, once its art is in: on the town behind the menu, refitted for
+   * that survivor, unless it isn't the town wanted, which is built first.
    *
    * @param engine The engine object
    * @param choice Who to play as, and how
@@ -3206,6 +3205,30 @@ export class GameScene extends Scene {
    * @param daily The day whose daily run it is, or `null` for any other
    */
   #choose(engine: Engine, choice: TRunChoice, loaded: TSeed | null, daily: TNullable<string> = null): void {
+    this.#ready(choice, daily, (able) => {
+      this.#loaded = loaded;
+      this.#daily = daily;
+      this.#choice = able;
+
+      // Another seed, or something unlocked since this town was built, builds another.
+      if (this.#chosenSeed()?.value !== this.#chosen?.value || this.#stocked !== this.#stockKey) {
+        this.#restart(engine);
+      }
+      else {
+        this.#refit(engine);
+      }
+    });
+  }
+
+  /**
+   * Loads all the art a run needs, which the menu shows, then starts it. Without the zombies' art there's
+   * no run, and the menu says to try again.
+   *
+   * @param choice Who to play as, and how
+   * @param daily The day whose daily run it is, or `null` for any other
+   * @param start Starts the run, as whoever's art loaded
+   */
+  #ready(choice: TRunChoice, daily: TNullable<string>, start: (able: TRunChoice) => void): void {
     // Pressed again while it loads, the first press goes on.
     if (this.#starting) {
       return;
@@ -3235,18 +3258,8 @@ export class GameScene extends Scene {
         return;
       }
 
-      this.#loaded = loaded;
-      this.#daily = daily;
       // A body that won't load leaves the run to Sam, who loads with the game.
-      this.#choice = survivor ? choice : { ...choice, survivor: "sam" };
-
-      // Another seed, or something unlocked since this town was built, builds another.
-      if (this.#chosenSeed()?.value !== this.#chosen?.value || this.#stocked !== this.#stockKey) {
-        this.#restart(engine);
-      }
-      else {
-        this.#refit(engine);
-      }
+      start(survivor ? choice : { ...choice, survivor: "sam" });
     });
   }
 

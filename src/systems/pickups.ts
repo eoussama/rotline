@@ -47,6 +47,18 @@ function scaled(sprite: Sprite, scale: number): Sprite {
 export type TCollectListener = (kind: TDropKind, amount: number, at: TVec, tint: TNullable<Color>) => void;
 
 /**
+ * Checks whether the player has a use for a pickup now: one that heals waits until they're hurt, rather
+ * than being wasted.
+ *
+ * @param kind What it is
+ * @param hurt Whether the player is hurt
+ * @returns Whether they do
+ */
+function wanted(kind: TDropKind, hurt: boolean): boolean {
+  return hurt || !isHeal(kind);
+}
+
+/**
  * How far apart drops from one kill land, so they don't stack.
  */
 const SCATTER = 10;
@@ -149,18 +161,19 @@ export class Pickups {
   waiting(player: TVec, hurt: boolean): Pickup[] {
     const reach = SETTINGS.drops.magnetRadius * this.reach;
 
-    return this.#gathering ? [] : this.#pickups.active.filter(pickup => pickup.hop.resting && !pickup.fetched && (hurt || !isHeal(pickup.kind)) && distance(pickup.pos, player) > reach);
+    return this.#gathering ? [] : this.#pickups.active.filter(pickup => pickup.hop.resting && !pickup.fetched && wanted(pickup.kind, hurt) && distance(pickup.pos, player) > reach);
   }
 
   /**
-   * Sends everything lying at a companion's feet flying to the player.
+   * Sends everything wanted that lies at a companion's feet flying to the player.
    *
    * @param at Where the companion is
    * @param reach How far from it counts
+   * @param hurt Whether the player is hurt, which healing pickups wait for
    */
-  fetch(at: TVec, reach: number): void {
+  fetch(at: TVec, reach: number, hurt: boolean): void {
     for (const pickup of this.#pickups.active) {
-      pickup.fetched ||= pickup.hop.resting && distance(pickup.pos, at) <= reach;
+      pickup.fetched ||= pickup.hop.resting && wanted(pickup.kind, hurt) && distance(pickup.pos, at) <= reach;
     }
   }
 
@@ -185,7 +198,6 @@ export class Pickups {
     const { blink, collectRadius, magnetSpeed } = SETTINGS.drops;
     // Once a round is cleared, everything left flies to the player wherever it lies.
     const magnetRadius = this.#gathering ? Infinity : SETTINGS.drops.magnetRadius * this.reach;
-    const wanted = (kind: TDropKind): boolean => hurt || !isHeal(kind);
 
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
@@ -200,11 +212,11 @@ export class Pickups {
 
       pickup.graphics.offset.y = 0;
 
-      const position = wanted(pickup.kind) ? magnetStep(pickup.pos, player, pickup.fetched ? Infinity : magnetRadius, magnetSpeed, seconds) : pickup.pos;
+      const position = wanted(pickup.kind, hurt) ? magnetStep(pickup.pos, player, pickup.fetched ? Infinity : magnetRadius, magnetSpeed, seconds) : pickup.pos;
 
       pickup.pos.setTo(position.x, position.y);
 
-      if (wanted(pickup.kind) && distance(player, position) <= collectRadius) {
+      if (wanted(pickup.kind, hurt) && distance(player, position) <= collectRadius) {
         this.#onCollect(pickup.kind, pickup.amount, position, pickup.tint);
 
         return false;
@@ -218,7 +230,7 @@ export class Pickups {
       }
 
       // Blink while about to disappear.
-      const shown = wanted(pickup.kind) ? 1 : HEAL_LOOK.waiting;
+      const shown = wanted(pickup.kind, hurt) ? 1 : HEAL_LOOK.waiting;
 
       pickup.graphics.opacity = pickup.life < blink && Math.floor(pickup.life * 6) % 2 === 0 ? 0.3 : shown;
 
@@ -226,7 +238,7 @@ export class Pickups {
     });
 
     // Gathering ends once everything wanted is in; healing left for later doesn't hold it open.
-    if (!this.#pickups.active.some(pickup => wanted(pickup.kind))) {
+    if (!this.#pickups.active.some(pickup => wanted(pickup.kind, hurt))) {
       this.#gathering = false;
     }
   }

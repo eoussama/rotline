@@ -77,6 +77,14 @@ const GETTING_THERE = 0.25;
 const SULK_SECONDS = 2;
 
 /**
+ * A companion along on a run: what it's like, and it, on the ground.
+ */
+interface TAlong {
+  readonly companion: TCompanion;
+  readonly body: Follower;
+}
+
+/**
  * The player's companion: it follows them around, brings what zombies drop and bites those that get
  * close. Nothing in the game can hurt it or gets in its way.
  */
@@ -87,7 +95,7 @@ export class Companion {
   /** The followers made so far, kept from run to run */
   readonly #followers = new Map<TCompanionId, Follower>();
   /** Who's along on this run */
-  #along: TNullable<{ readonly companion: TCompanion; readonly body: Follower }> = null;
+  #along: TNullable<TAlong> = null;
   #errand: TErrand<Zombie, Pickup> = { kind: "settle" };
   /** Seconds until it looks at what to do next, until it can bite again, and it leaves drops alone */
   #thinking = 0;
@@ -137,7 +145,7 @@ export class Companion {
 
       body.graphics.isVisible = true;
       this.#along = { companion: COMPANIONS[id], body };
-      this.#rejoin(owner);
+      this.#rejoin(this.#along, owner);
     }
   }
 
@@ -153,7 +161,8 @@ export class Companion {
       return;
     }
 
-    const { companion, body } = this.#along;
+    const along = this.#along;
+    const { companion, body } = along;
 
     this.#resting = Math.max(0, this.#resting - seconds);
     this.#sulking = Math.max(0, this.#sulking - seconds);
@@ -167,29 +176,29 @@ export class Companion {
         settled: this.#errand.kind === "settle",
         zombies: this.#resting > 0 || owner.dead ? [] : this.#world.horde.bodiesWithin(owner.pos, companion.bite.guard).filter(zombie => !zombie.leap),
         drops: this.#sulking > 0 || owner.dead ? [] : this.#world.pickups.waiting(owner.pos, owner.hurt),
-        clear: to => this.#world.level.clearBetween(body.pos, to),
+        clear: to => this.#world.level.openBetween(body.pos, to),
       });
     }
 
     const errand = this.#errand;
 
     if (errand.kind === "lost") {
-      this.#rejoin(owner.pos);
+      this.#rejoin(along, owner.pos);
 
       return;
     }
 
     if (errand.kind === "bite" && errand.target.health > 0 && distance(body.pos, errand.target.pos) <= companion.bite.reach + ZOMBIES[errand.target.kind].radius) {
-      this.#bite(errand.target, walkerHealth);
+      this.#bite(along, errand.target, walkerHealth);
     }
 
     if (errand.kind === "fetch" && distance(body.pos, errand.target.pos) <= FETCH_REACH) {
-      this.#world.pickups.fetch(body.pos, FETCH_REACH * 2);
+      this.#world.pickups.fetch(body.pos, FETCH_REACH * 2, owner.hurt);
       this.#on.fetched(body.pos);
       this.#thinking = 0;
     }
 
-    this.#walk(owner.pos, seconds);
+    this.#walk(along, owner.pos, seconds);
   }
 
   /**
@@ -205,15 +214,13 @@ export class Companion {
   /**
    * Bites a zombie: it hurts a little, and holds one light enough where it stands.
    *
+   * @param along The companion
+   * @param along.companion What it's like
+   * @param along.body It, on the ground
    * @param zombie The zombie
    * @param walkerHealth A walker's health this round
    */
-  #bite(zombie: Zombie, walkerHealth: number): void {
-    if (!this.#along) {
-      return;
-    }
-
-    const { companion, body } = this.#along;
+  #bite({ companion, body }: TAlong, zombie: Zombie, walkerHealth: number): void {
     const { damage, cooldown, hold, heaviest } = companion.bite;
     const { horde } = this.#world;
 
@@ -232,20 +239,17 @@ export class Companion {
    * Walks toward what it's after: straight there with nothing in the way, else the way the horde
    * would come at the player.
    *
+   * @param along The companion
    * @param owner Where the player is
    * @param seconds The frame time
    */
-  #walk(owner: TVec, seconds: number): void {
-    if (!this.#along) {
-      return;
-    }
-
-    const { companion, body } = this.#along;
+  #walk(along: TAlong, owner: TVec, seconds: number): void {
+    const { companion, body } = along;
     const { level, horde, fixtures } = this.#world;
     const errand = this.#errand;
     const pace = paceOf(companion, errand.kind, distance(body.pos, owner)) * this.#world.grip(body.pos);
     const goal = errand.kind === "bite" || errand.kind === "fetch" ? errand.target.pos : owner;
-    const straight = errand.kind !== "heel" || level.clearBetween(body.pos, goal);
+    const straight = errand.kind !== "heel" || level.openBetween(body.pos, goal);
     const round = straight ? null : horde.wayToPlayer(body.pos);
     const heading = round && length(round) > 0 ? round : normalize(sub(goal, body.pos));
     const step = Math.min(pace * seconds, straight ? distance(body.pos, goal) : Infinity);
@@ -261,7 +265,7 @@ export class Companion {
 
       // Nothing leads it to its owner from here, so it turns up by them.
       if (errand.kind === "heel") {
-        this.#rejoin(owner);
+        this.#rejoin(along, owner);
       }
     }
   }
@@ -269,14 +273,13 @@ export class Companion {
   /**
    * Turns up beside the player, on ground it can stand on.
    *
+   * @param along The companion
+   * @param along.companion What it's like
+   * @param along.body It, on the ground
    * @param owner Where the player is
    */
-  #rejoin(owner: TVec): void {
-    if (!this.#along) {
-      return;
-    }
-
-    const { companion: { radius, heel }, body } = this.#along;
+  #rejoin({ companion, body }: TAlong, owner: TVec): void {
+    const { radius, heel } = companion;
     const { level, fixtures } = this.#world;
 
     body.appear(slideCircle(level.grid("player"), owner, offset(owner, Math.PI * 0.8, heel.near), radius, [...level.playerBlockersNear(owner, LOOK_AROUND), ...fixtures()]));
