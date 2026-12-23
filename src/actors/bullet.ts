@@ -6,6 +6,8 @@ import type { TVec } from "../core/vec";
 
 import { Actor, Color } from "excalibur";
 
+import { rocketSpeed } from "../core/shot";
+
 
 
 /**
@@ -80,9 +82,10 @@ export const PLAIN_SHOT: TShot = {
 
 /**
  * What flies from a gun's muzzle: a bullet, a tongue of flame or of cold, which leave no streak and
- * lick past what they don't hurt, or a round saw blade.
+ * lick past what they don't hurt, a round saw blade, or a rocket, which gathers speed on a trail of
+ * smoke and bursts at the end of its flight too.
  */
-export type TBulletKind = "bullet" | "flame" | "frost" | "blade";
+export type TBulletKind = "bullet" | "flame" | "frost" | "blade" | "rocket";
 
 /**
  * A bullet in flight. The bullet system moves it and checks hits; the actor holds its state,
@@ -134,7 +137,7 @@ export class Bullet extends Actor {
     this.pos.setTo(position.x, position.y);
     this.direction = direction;
     this.damage = shot.damage;
-    this.speed = shot.speed;
+    this.speed = shot.kind === "rocket" ? rocketSpeed(0, shot.speed, 0) : shot.speed;
     this.life = shot.life;
     this.span = shot.life;
     this.pierce = shot.pierce;

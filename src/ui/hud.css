@@ -1310,9 +1310,11 @@
   text-align: left;
 }
 
+/* The picture is square with the gun across its middle, so it reaches past its row rather than shrink. */
 .picker__gun {
-  width: 120px;
-  height: 60px;
+  width: 108px;
+  height: 108px;
+  margin-block: -24px;
   object-fit: contain;
   filter: drop-shadow(0 3px 2px rgb(0 0 0 / 60%));
   animation: picker-gun 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) both;
@@ -1700,8 +1702,9 @@
   }
 
   .picker__gun {
-    width: 72px;
-    height: 36px;
+    width: 64px;
+    height: 64px;
+    margin-block: -14px;
   }
 
   .picker__title {
@@ -1787,7 +1790,8 @@
   .picker__gun {
     grid-row: span 2;
     width: min(88px, 19vw);
-    height: 56px;
+    height: min(88px, 19vw);
+    margin-block: -12px;
   }
 
   .picker__title {

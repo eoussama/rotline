@@ -1,8 +1,10 @@
+import type { TNullable } from "@eoussama/core";
 import type { Loadable } from "excalibur";
 import type { TDefenseSheet } from "./art/defenses";
 import type { TGoreSheet } from "./art/gore";
 import type { TSheetData } from "./art/sheet";
 
+import type { TLookName } from "./content/gun-looks";
 import type { TSurvivorId } from "./content/survivors";
 import type { TGunId, TMeleeId } from "./content/weapons";
 import type { LoadingScreen } from "./ui/loading";
@@ -18,6 +20,7 @@ import survivorBodySheet from "../assets/baked/survivor-body.json";
 import survivorBodyUrl from "../assets/baked/survivor-body.webp";
 import { Atlas } from "./art/atlas";
 import { DISPLAY_FAMILY } from "./art/plaque";
+import { gunLook } from "./content/gun-looks";
 import { SURVIVORS } from "./content/survivors";
 import { GUNS, MELEE } from "./content/weapons";
 import { recordOf } from "./core/record";
@@ -41,6 +44,12 @@ export const WEAPON_IDS = [...Object.keys(GUNS), ...Object.keys(MELEE)] as reado
  */
 const layerImages = import.meta.glob<string>("../assets/baked/weapon-*.webp", { eager: true, query: "?url", import: "default" });
 const layerSheets = import.meta.glob<TSheetData>("../assets/baked/weapon-*.json", { eager: true, import: "default" });
+/**
+ * What guns turn into as they climb the tiers, `look-<gun>-<look>`. Each loads only once a gun is
+ * about to turn into it, its layout too, so the game starts no heavier for them.
+ */
+const lookImages = import.meta.glob<string>("../assets/baked/look-*.webp", { eager: true, query: "?url", import: "default" });
+const lookSheets = import.meta.glob<TSheetData>("../assets/baked/look-*.json", { import: "default" });
 const creatureImages = import.meta.glob<string>(["../assets/baked/zombie-*.webp", "../assets/baked/dog-*.webp"], { eager: true, query: "?url", import: "default" });
 const creatureSheets = import.meta.glob<TSheetData>(["../assets/baked/zombie-*.json", "../assets/baked/dog-*.json"], { eager: true, import: "default" });
 const survivorImages = import.meta.glob<string>("../assets/baked/survivor-body-*.webp", { eager: true, query: "?url", import: "default" });
@@ -130,6 +139,20 @@ function perCreature<T>(build: (name: TCreatureSheet) => T): Readonly<Record<TCr
  * The weapon icons' addresses, for the HUD.
  */
 export const IconUrls = perWeapon(id => baked(iconImages, `icon-${id}.png`));
+
+/**
+ * Gets the address of a gun's icon as it looks at a level.
+ *
+ * @param id The gun
+ * @param level Its level
+ * @param evolved Whether it has evolved
+ * @returns The icon's address
+ */
+export function gunIconUrl(id: TGunId, level: number, evolved: boolean): string {
+  const look = gunLook(id, level, evolved);
+
+  return look ? baked(iconImages, `icon-${id}-${look.name}.png`) : IconUrls[id];
+}
 
 /**
  * Every image the game loads before it starts.
@@ -282,6 +305,28 @@ export async function loadLate(arrived?: () => void): Promise<void> {
   };
 
   await Promise.all(Array.from({ length: LATE_AT_ONCE }, next));
+}
+
+/**
+ * A sheet that has loaded: its image and its layout.
+ */
+export interface TLoadedSheet {
+  readonly image: ImageSource;
+  readonly sheet: TSheetData;
+}
+
+/**
+ * Loads what a gun turns into at some tier, held in the survivor's hands.
+ *
+ * @param id The gun
+ * @param look The look's name
+ * @returns Its sheet, or `null` if it won't load
+ */
+export async function loadLook(id: TGunId, look: TLookName): Promise<TNullable<TLoadedSheet>> {
+  const image = new ImageSource(baked(lookImages, `look-${id}-${look}.webp`));
+  const [[error, sheet]] = await Promise.all([tryCatch(baked(lookSheets, `look-${id}-${look}.json`)()), insist(image)]);
+
+  return error || !image.isLoaded ? null : { image, sheet };
 }
 
 /**

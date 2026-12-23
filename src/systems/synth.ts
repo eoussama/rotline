@@ -104,6 +104,8 @@ export class Synth {
   #noise: AudioBuffer | undefined;
   /** The curve that drives gritty voices into distortion, made on first use */
   #drive: Float32Array<ArrayBuffer> | undefined;
+  /** A spinning gun's whir, for as long as its barrels turn */
+  #whir: { readonly tones: readonly OscillatorNode[]; readonly gain: GainNode } | undefined;
   /** The chainsaw's motor, for as long as it runs */
   #motor: { readonly pistons: readonly OscillatorNode[]; readonly gain: GainNode; cutting: boolean | null } | undefined;
   /** When it last zapped, on the audio clock */
@@ -243,6 +245,43 @@ export class Synth {
     this.#motor.cutting = cutting;
     this.#motor.gain.gain.setTargetAtTime(level * (cutting ? 1.25 : 1), now, 0.04);
     this.#motor.pistons.forEach((piston, index) => piston.frequency.setTargetAtTime(pitch * (PISTONS[index]?.ratio ?? 1), now, 0.05));
+  }
+
+  /**
+   * Whirs as a spinning gun's barrels turn, higher and louder the faster they go, and dies away as they
+   * stop.
+   *
+   * @param speed How fast they turn, from 0, still, to 1
+   */
+  whir(speed: number): void {
+    const { level, from, to } = SETTINGS.audio.synth.whir;
+    const context = this.#context;
+    const now = context.currentTime;
+
+    if (speed <= 0) {
+      const whir = this.#whir;
+
+      this.#whir = undefined;
+      whir?.gain.gain.setTargetAtTime(0, now, 0.05);
+      whir?.tones.forEach(tone => tone.stop(now + 0.35));
+
+      return;
+    }
+
+    if (!this.#whir) {
+      const gain = new GainNode(context, { gain: 0 });
+      const tone = new BiquadFilterNode(context, { type: "lowpass", frequency: 1500, Q: 0.8 });
+      const tones = ([["sawtooth", 0], ["triangle", 1200]] as const).map(([type, detune]) => new OscillatorNode(context, { type, frequency: from, detune }));
+
+      tones.forEach(source => source.connect(tone));
+      tone.connect(gain).connect(this.#output);
+      tones[0]?.addEventListener("ended", () => gain.disconnect());
+      tones.forEach(source => source.start(now));
+      this.#whir = { tones, gain };
+    }
+
+    this.#whir.gain.gain.setTargetAtTime(level * (0.3 + 0.7 * speed), now, 0.04);
+    this.#whir.tones.forEach(source => source.frequency.setTargetAtTime(from + (to - from) * speed, now, 0.04));
   }
 
   /**

@@ -45,7 +45,8 @@ export function startReload(ammo: TAmmo): TAmmo {
 }
 
 /**
- * Tries to fire one round. An empty magazine starts a reload instead.
+ * Tries to fire one round. An empty magazine starts a reload instead, and a gun that holds a single
+ * round loads the next by itself.
  *
  * @param ammo The ammunition
  * @returns The new ammunition and whether a round was fired
@@ -59,7 +60,9 @@ export function fire(ammo: TAmmo): { ammo: TAmmo; fired: boolean } {
     return { ammo: startReload(ammo), fired: false };
   }
 
-  return { ammo: { ...ammo, magazine: ammo.magazine - 1 }, fired: true };
+  const spent = { ...ammo, magazine: ammo.magazine - 1 };
+
+  return { ammo: ammo.magazineSize === 1 ? startReload(spent) : spent, fired: true };
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { TGunId, TUpgradeId } from "../src/content/weapons";
-import type { TLoadout, TOwnedGun } from "../src/core/loadout";
+import type { TGunStats, TLoadout, TOwnedGun } from "../src/core/loadout";
 
 import { isDefined } from "@eoussama/core";
 import { describe, expect, it } from "vitest";
@@ -32,10 +32,11 @@ describe("gunStats", () => {
 
   it("grows damage steadily and shrinks times ever more slowly, never to nothing, over 50 ranks", () => {
     const fifty = (upgrade: TUpgradeId): TUpgradeId[] => Array.from<TUpgradeId>({ length: 50 }).fill(upgrade);
-    const stats = gunStats("smg", [...fifty("damage"), ...fifty("fireRate"), ...fifty("reload"), ...fifty("accuracy")]);
+    // A gun that fits no parts as it climbs, so the ranks are all that count.
+    const stats = gunStats("nailGun", [...fifty("damage"), ...fifty("fireRate"), ...fifty("reload"), ...fifty("accuracy")]);
 
-    expect(stats.damage).toBeCloseTo(GUNS.smg.damage * (1 + 50 * UPGRADES.damage.step) * tierPower(200));
-    expect(stats.fireInterval).toBeCloseTo(GUNS.smg.fireInterval / (1 + 50 * UPGRADES.fireRate.step));
+    expect(stats.damage).toBeCloseTo(GUNS.nailGun.damage * (1 + 50 * UPGRADES.damage.step) * tierPower(200));
+    expect(stats.fireInterval).toBeCloseTo(GUNS.nailGun.fireInterval / (1 + 50 * UPGRADES.fireRate.step));
     expect(stats.fireInterval).toBeGreaterThan(0);
     expect(stats.reloadTime).toBeGreaterThan(0);
     expect(stats.spread).toBeGreaterThan(0);
@@ -115,13 +116,13 @@ describe("loadout", () => {
   });
 
   it("hits harder for every tier the gun climbs, on top of its upgrades", () => {
-    const at = (level: number): number => gunStats("pistol", Array.from<TUpgradeId>({ length: level }).fill("magazine")).damage;
+    const at = (level: number): number => gunStats("nailGun", Array.from<TUpgradeId>({ length: level }).fill("magazine")).damage;
 
-    expect(at(0)).toBe(GUNS.pistol.damage);
-    expect(at(1)).toBeCloseTo(GUNS.pistol.damage * TIER_POWER);
+    expect(at(0)).toBe(GUNS.nailGun.damage);
+    expect(at(1)).toBeCloseTo(GUNS.nailGun.damage * TIER_POWER);
     expect(at(4)).toBeCloseTo(at(1));
-    expect(at(5)).toBeCloseTo(GUNS.pistol.damage * TIER_POWER ** 2);
-    expect(at(10)).toBeCloseTo(GUNS.pistol.damage * TIER_POWER ** 3);
+    expect(at(5)).toBeCloseTo(GUNS.nailGun.damage * TIER_POWER ** 2);
+    expect(at(10)).toBeCloseTo(GUNS.nailGun.damage * TIER_POWER ** 3);
     expect(gunStats("launcher", ["magazine"]).fire.blast?.damage).toBeCloseTo((GUNS.launcher.fire.blast?.damage ?? 0) * TIER_POWER);
   });
 });
@@ -219,9 +220,31 @@ describe("how guns fire", () => {
     for (const gun of Object.values(GUNS)) {
       const { fire } = gun;
 
-      expect(fire.kind !== "shell" || isDefined(fire.blast)).toBe(true);
+      expect((fire.kind !== "shell" && fire.kind !== "rocket") || isDefined(fire.blast)).toBe(true);
       expect(fire.kind !== "beam" || isDefined(fire.charge)).toBe(true);
       expect(gun.upgrades.every(upgrade => upgrade in UPGRADES)).toBe(true);
+    }
+  });
+
+  it("makes a rocket hit far harder and wider than a launcher's shell, with few to carry", () => {
+    const rocket = GUNS.rocketLauncher;
+    const shell = GUNS.launcher;
+
+    expect(rocket.fire.blast?.damage).toBeGreaterThan((shell.fire.blast?.damage ?? 0) * 2);
+    expect(rocket.fire.blast?.radius).toBeGreaterThan(shell.fire.blast?.radius ?? 0);
+    expect(rocket.magazine + rocket.maxReserve).toBeLessThan(shell.magazine + shell.maxReserve);
+    expect(hitDamage(gunStats("rocketLauncher", []))).toBe(rocket.fire.blast?.damage);
+  });
+
+  it("makes the minigun fire fastest, from a belt of 200, while whoever holds it barely walks", () => {
+    const { minigun, ...others } = GUNS;
+
+    expect(minigun.magazine).toBe(200);
+
+    for (const gun of Object.values(others).filter(({ fire }) => fire.kind === "bullet")) {
+      expect(minigun.fireInterval).toBeLessThan(gun.fireInterval);
+      expect(minigun.fire.spinUp).toBeGreaterThan(gun.fire.spinUp ?? 0);
+      expect(minigun.fire.walkSlow).toBeLessThan(gun.fire.walkSlow ?? 1);
     }
   });
 
@@ -337,6 +360,13 @@ describe("mods", () => {
     expect(activeGun(refundRound(createLoadout(), "pistol")).ammo.magazine).toBe(GUNS.pistol.magazine);
   });
 
+  it("end a reload once the round given back fills the magazine", () => {
+    const reloading = (magazine: number): TLoadout => updateActiveGun(createLoadout(), gun => ({ ...gun, ammo: { ...gun.ammo, magazine, reloading: 1 } }));
+
+    expect(activeGun(refundRound(reloading(GUNS.pistol.magazine - 1), "pistol")).ammo).toMatchObject({ magazine: GUNS.pistol.magazine, reloading: 0 });
+    expect(activeGun(refundRound(reloading(2), "pistol")).ammo).toMatchObject({ magazine: 3, reloading: 1 });
+  });
+
   it("show a bullet's damage where it hits, even with explosive tips, and a shell's where it bursts", () => {
     expect(hitDamage(gunStats("pistol", [], ["explosive"]))).toBeCloseTo(GUNS.pistol.damage * TIER_POWER);
     expect(hitDamage(gunStats("launcher", []))).toBe(GUNS.launcher.fire.blast?.damage);
@@ -351,6 +381,20 @@ describe("evolutions", () => {
       expect(modsFor(GUNS[id])).toContain(EVOLUTIONS[id].mod);
       expect(gunStats(id, [], [EVOLUTIONS[id].mod], true)).not.toEqual(gunStats(id, [], [EVOLUTIONS[id].mod]));
     }
+  });
+
+  it("each have a name of their own", () => {
+    const names = Object.values(EVOLUTIONS).map(({ name }) => name);
+
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("turn the rocket launcher's one rocket into three, and let the minigun's bearer walk", () => {
+    const evolved = (id: TGunId): TGunStats => gunStats(id, [], [EVOLUTIONS[id].mod], true);
+
+    expect(evolved("rocketLauncher").pellets).toBe(3);
+    expect(3 * hitDamage(evolved("rocketLauncher"))).toBeGreaterThan(hitDamage(gunStats("rocketLauncher", [])));
+    expect(evolved("minigun").fire.walkSlow).toBe(1);
   });
 
   it("need both the mod on the gun and the perk, and happen once", () => {

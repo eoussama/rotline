@@ -1,12 +1,13 @@
 import type { Material, Object3D } from "three";
 
-import type { THeldArt } from "./kit";
+import type { TFittedPart, THeldArt } from "./kit";
 
-import { Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3 } from "three";
+import { invariant } from "@eoussama/core";
+import { Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, Raycaster, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3 } from "three";
 
 import { paintCanvas } from "../../src/art/canvas";
 
-import { WEAPONS } from "./kit";
+import { GUN_PARTS_FOLDER, WEAPONS } from "./kit";
 import { STREET_TILES } from "./map-jobs";
 
 
@@ -596,6 +597,97 @@ const BUILT_GUNS: Readonly<Record<string, () => Group>> = {
 };
 
 /**
+ * How far off the ray that finds a gun's surface starts: well past any gun.
+ */
+const FAR = 20;
+
+/**
+ * Fits parts to a gun, each on the gun's surface where it's fixed on.
+ *
+ * @param gun The gun, its barrel along x, its top along y and its grip at its origin
+ * @param parts The parts
+ * @param load Loads a model
+ * @returns When they're on
+ */
+async function fitParts(gun: Object3D, parts: readonly TFittedPart[], load: (url: string) => Promise<Object3D>): Promise<void> {
+  const caster = new Raycaster();
+  const fitted: Group[] = [];
+
+  gun.updateMatrixWorld(true);
+
+  const tip = muzzleOf(gun);
+  const surface = (from: Vector3, way: Vector3): Vector3 => {
+    caster.set(from, way);
+
+    const hit = caster.intersectObject(gun, true)[0];
+
+    invariant(hit, `Nothing of the gun is at ${from.x.toFixed(2)}, ${from.y.toFixed(2)} to fit a part to`);
+
+    return hit.point;
+  };
+
+  for (const { part, side, at = 0, up = 0, off = 0, turn = 0, flip = false, size = 1 } of parts) {
+    const holder = new Group();
+
+    holder.add(await load(`${GUN_PARTS_FOLDER}/${part}.glb`));
+    holder.scale.setScalar(size);
+    holder.rotation.set(flip ? Math.PI : 0, 0, MathUtils.degToRad(turn));
+
+    switch (side) {
+      case "top":
+        holder.position.copy(surface(new Vector3(at, FAR, 0), new Vector3(0, -1, 0)));
+        holder.position.y += off;
+        break;
+
+      case "bottom":
+        holder.position.copy(surface(new Vector3(at, -FAR, 0), new Vector3(0, 1, 0)));
+        holder.position.y -= off;
+        break;
+
+      case "muzzle":
+        holder.position.copy(tip);
+        holder.position.x += off;
+        break;
+
+      case "rear":
+        holder.position.copy(surface(new Vector3(-FAR, up, 0), new Vector3(1, 0, 0)));
+        holder.position.x -= off;
+        break;
+    }
+
+    fitted.push(holder);
+  }
+
+  // Only once each has found its spot, so none is fixed to another.
+  gun.add(...fitted);
+}
+
+/**
+ * Finds the middle of a gun's muzzle: the farthest it reaches along x, at the height it does.
+ *
+ * @param gun The gun
+ * @returns The point
+ */
+function muzzleOf(gun: Object3D): Vector3 {
+  const points: Vector3[] = [];
+
+  gun.traverse((object) => {
+    if (object instanceof Mesh) {
+      const { position } = object.geometry.attributes;
+
+      for (let index = 0; index < position.count; index++) {
+        points.push(new Vector3().fromBufferAttribute(position, index).applyMatrix4(object.matrixWorld));
+      }
+    }
+  });
+
+  const far = Math.max(...points.map(point => point.x));
+  const heights = points.filter(point => point.x > far - 0.02).map(point => point.y);
+
+  return new Vector3(far, (Math.min(...heights) + Math.max(...heights)) / 2, 0);
+}
+
+/**
  * Loads or builds a weapon from outside the kit: a gun pack model with any materials repainted,
  * or one built in the kit's style. Either way its barrel runs along x, its top along y, and its
  * grip sits at its origin.
@@ -613,6 +705,12 @@ export async function heldModel(art: THeldArt, load: (url: string) => Promise<Ob
 
   const model = await load(art.model);
 
+  if (art.parts) {
+    // The gun's own length, before anything sticks out of either end.
+    model.userData.span = new Box3().setFromObject(model).getSize(new Vector3()).x;
+    await fitParts(model, art.parts, load);
+  }
+
   // Each load makes its own materials, so they're repainted where they are.
   model.traverse((part) => {
     if (!(part instanceof Mesh)) {
@@ -625,6 +723,8 @@ export async function heldModel(art: THeldArt, load: (url: string) => Promise<Ob
       if (color && material.color) {
         material.color.set(color);
       }
+
+      material.color?.multiplyScalar(art.bright ?? 1);
     }
   });
 

@@ -184,6 +184,10 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   // Its crackle is synthesized; this is only the snap under it.
   arcCaster: sound({ volume: 0.22, maxVoices: 4, minGap: 0.04, steal: true, pitchSpread: 0.12, rate: 2.1 }, numbered("guns/nail-gun", 2)),
   vortex: sound({ volume: 0.9, maxVoices: 2, minGap: 0.1, steal: true, pitchSpread: 0.04, echo: 0.5, thump: 0.9, rate: 0.72 }, numbered("guns/launcher", 2)),
+  // A deep cough out of the tube; the rush as it flies off is synthesized.
+  rocketLauncher: sound({ volume: 1, maxVoices: 2, minGap: 0.05, steal: true, pitchSpread: 0.04, echo: 0.55, thump: 0.8, rate: 0.85 }, numbered("guns/launcher", 2)),
+  // The machine gun's crack, lighter and closer together, so held it tears like cloth.
+  minigun: sound({ volume: 0.55, maxVoices: 9, minGap: 0.024, steal: true, pitchSpread: 0.04, echo: 0.25, thump: 0.25, rate: 1.12 }, numbered("guns/machine-gun", 4)),
   dryFire: sound({ volume: 0.5, maxVoices: 1, minGap: 0.15, pitchSpread: 0 }, numbered("weapons/dry", 6)),
   reloadPistol: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-pistol", 1)),
   reloadSmg: sound({ volume: 0.6, maxVoices: 1, minGap: 0.1, pitchSpread: 0 }, numbered("weapons/reload-smg", 2)),

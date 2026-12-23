@@ -235,6 +235,7 @@ const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
  * order they were: they join its end, so they never move another prop's tile.
  */
 const LATER_RACKS = new Set(["burstRifle", "sweeper", "sniper", "ripper", "cryoGun", "machete", "sledge", "chainsaw"]);
+const LAST_RACKS = new Set(["rocketLauncher", "minigun"]);
 const UNSOLD = new Set(["arcCaster", "vortex", "katana", "baton"]);
 const LATER_PERKS: readonly TPerkId[] = ["deadeye", "frenzy", "magnetism", "tinkerer", "berserker", "luckyCharm", "overwatch", "razorWire", "pyromaniac", "buzzsaw", "highVoltage", "heavyBass", "bombardier"];
 const LATER_SUPPLIES: readonly TDefenseId[] = ["tesla", "boombox", "mortar"];
@@ -381,7 +382,7 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...BOARD_COUNTS.map(boards => setPiece(`window-across-${boards}`, windowPiece(2, 1, boards))),
   ...Object.entries(ALONG_WINDOW_LENGTHS).flatMap(([size, length]) => BOARD_COUNTS.map(boards => setPiece(`window-along-${size}-${boards}`, alongWindowPiece(length, 2, boards)))),
   // A stand for every weapon sold, so a map can put a station for any of them.
-  ...racks(id => !LATER_RACKS.has(id) && !UNSOLD.has(id)),
+  ...racks(id => !LATER_RACKS.has(id) && !LAST_RACKS.has(id) && !UNSOLD.has(id)),
   setPiece("bench", benchPiece()),
   // Pickups: a coin and power-up tokens spun through half a turn, and an ammo crate.
   ...SPIN.map((angle, frame) => setPiece(`coin-${frame}`, coinPiece(angle), true)),
@@ -454,4 +455,6 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...racks(id => LATER_RACKS.has(id)),
   ...LATER_PERKS.map(perkMachine),
   ...LATER_SUPPLIES.map(supplyCrate),
+  // The heaviest guns' stands.
+  ...racks(id => LAST_RACKS.has(id)),
 ];

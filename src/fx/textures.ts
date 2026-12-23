@@ -32,6 +32,8 @@ export interface TFxTextures {
   readonly scorches: readonly HTMLImageElement[];
   /** A round saw blade in flight */
   readonly blade: HTMLCanvasElement;
+  /** A rocket in flight, its nose to the right */
+  readonly rocket: HTMLCanvasElement;
 }
 
 /**
@@ -170,6 +172,30 @@ export function fxTextures(): TFxTextures {
         context.fillStyle = color;
         context.fill();
       }
+    }),
+    // Painted in the launcher's own flat shades: a red nose, a brass band, an olive body and dark fins.
+    rocket: canvas(48, (context, size) => {
+      const middle = size / 2;
+      const shape = (color: string, points: readonly (readonly [number, number])[]): void => {
+        context.beginPath();
+        points.forEach(([x, y]) => context.lineTo(x, middle + y));
+        context.closePath();
+        context.fillStyle = color;
+        context.fill();
+      };
+      const body = [[4, -8], [13, -5], [27, -5], [30, -7], [36, -7], [45, 0], [36, 7], [30, 7], [27, 5], [13, 5], [4, 8]] as const;
+
+      shape("#1c1a17", body);
+      context.strokeStyle = "#1c1a17";
+      context.lineWidth = 3;
+      context.lineJoin = "round";
+      context.stroke();
+      shape("#33363a", [[4, -8], [13, -5], [13, 5], [4, 8]]);
+      shape("#5c6547", [[11, -5], [28, -5], [28, 5], [11, 5]]);
+      shape("#76805b", [[11, -5], [28, -5], [28, -1.5], [11, -1.5]]);
+      shape("#c08a34", [[27, -5], [30, -7], [30, 7], [27, 5]]);
+      shape("#a8281e", [[30, -7], [36, -7], [45, 0], [36, 7], [30, 7]]);
+      shape("#d3452f", [[30, -7], [36, -7], [45, 0], [30, -1]]);
     }),
     scorches: Resources.fx.scorches.map(scorch => scorch.image),
   };

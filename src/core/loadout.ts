@@ -13,6 +13,7 @@ import { isDefined } from "@eoussama/core";
 import { DEFENSES } from "../content/defenses";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVE_KINDS, EXPLOSIVES } from "../content/explosives";
+import { GUN_PARTS, gunParts } from "../content/gun-looks";
 import { MODS, modsFor } from "../content/mods";
 import { tierPower, TIERS } from "../content/tiers";
 import { GUNS, UPGRADES } from "../content/weapons";
@@ -99,7 +100,8 @@ export function ranksOf(upgrades: readonly TUpgradeId[]): Readonly<Record<TUpgra
  * Applies a gun's mods, then its upgrades, to its base stats. Mods change the base, so upgrades
  * grow what they add. Upgrades go rank by rank: damage, the magazine and knockback grow by a share
  * of the base each, while fire rate, reload and accuracy speed up by a share of the base rate, so
- * times and spread shrink ever more slowly and never reach nothing.
+ * times and spread shrink ever more slowly and never reach nothing. The parts its tier fits to it
+ * come last.
  *
  * @param id The gun
  * @param upgrades Its upgrades, in the order they were picked
@@ -114,10 +116,11 @@ export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[], mods: read
   const ranks = ranksOf(upgrades);
   // Every tier the gun climbs makes each hit land harder, on top of its damage upgrades: its blast
   // and its burn too.
-  const power = tierPower(upgrades.length + mods.length + (evolved ? 1 : 0));
+  const level = upgrades.length + mods.length + (evolved ? 1 : 0);
+  const power = tierPower(level);
   const grown = (upgrade: TUpgradeId): number => (1 + UPGRADES[upgrade].step * ranks[upgrade]) * (upgrade === "damage" ? power : 1);
 
-  return {
+  const grownStats: TGunStats = {
     ...base,
     damage: base.damage * grown("damage"),
     fireInterval: base.fireInterval / grown("fireRate"),
@@ -133,6 +136,9 @@ export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[], mods: read
     knockback: base.knockback * grown("knockback"),
     fire: upgradedFire(base.fire, ranks, grown),
   };
+
+  // Then whatever is fitted to it by that tier.
+  return gunParts(id, level, evolved).reduce<TGunStats>((stats, part) => ({ ...stats, ...GUN_PARTS[part].apply?.(stats) }), grownStats);
 }
 
 /**
@@ -143,6 +149,18 @@ export function gunStats(id: TGunId, upgrades: readonly TUpgradeId[], mods: read
  */
 export function statsOf(gun: TOwnedGun): TGunStats {
   return gunStats(gun.id, gun.upgrades, gun.mods, gun.evolved);
+}
+
+/**
+ * Gets what the parts fitted to a carried gun do for the player past the gun's own stats, while
+ * it's in hand.
+ *
+ * @param gun The gun
+ * @param what What they do: how hard melee hits land, or how far the player sees in the dark
+ * @returns The factor to multiply it by
+ */
+export function partsBoost(gun: TOwnedGun, what: "melee" | "sight"): number {
+  return gunParts(gun.id, levelOf(gun), gun.evolved).reduce((boost, part) => boost * (GUN_PARTS[part][what] ?? 1), 1);
 }
 
 /**
@@ -254,14 +272,25 @@ export function stockExplosive(loadout: TLoadout, kind: TExplosive, count: numbe
 }
 
 /**
+ * Checks whether a gun's shots are all burst: shells and rockets, rather than bullets a mod has burst.
+ *
+ * @param fire How it fires
+ * @param fire.kind The kind of shot
+ * @returns Whether they are
+ */
+function bursts({ kind }: TGunFire): boolean {
+  return kind === "shell" || kind === "rocket";
+}
+
+/**
  * Checks whether the player carries anything that blows up: an explosive unlocked, whether or not one
- * is left, or a gun that fires shells.
+ * is left, or a gun that fires shells or rockets.
  *
  * @param loadout The loadout
  * @returns Whether they do
  */
 export function canBlowUp(loadout: TLoadout): boolean {
-  return Object.values(loadout.pouch).some(most => most > 0) || loadout.guns.some(gun => statsOf(gun).fire.kind === "shell");
+  return Object.values(loadout.pouch).some(most => most > 0) || loadout.guns.some(gun => bursts(statsOf(gun).fire));
 }
 
 /**
@@ -383,14 +412,19 @@ export function refillGun(loadout: TLoadout, id: TGunId): TLoadout {
 }
 
 /**
- * Puts a round back in a carried gun's magazine, up to its size, such as for a kill with a mod.
+ * Puts a round back in a carried gun's magazine, up to its size, such as for a kill with a mod. One
+ * that fills it ends its reload.
  *
  * @param loadout The loadout
  * @param id The gun
  * @returns The new loadout
  */
 export function refundRound(loadout: TLoadout, id: TGunId): TLoadout {
-  const guns = loadout.guns.map(gun => (gun.id === id ? { ...gun, ammo: { ...gun.ammo, magazine: Math.min(gun.ammo.magazineSize, gun.ammo.magazine + 1) } } : gun)) as TNonEmptyArray<TOwnedGun>;
+  const guns = loadout.guns.map((gun) => {
+    const magazine = Math.min(gun.ammo.magazineSize, gun.ammo.magazine + 1);
+
+    return gun.id === id ? { ...gun, ammo: { ...gun.ammo, magazine, reloading: magazine === gun.ammo.magazineSize ? 0 : gun.ammo.reloading } } : gun;
+  }) as TNonEmptyArray<TOwnedGun>;
 
   return { ...loadout, guns };
 }
@@ -574,13 +608,13 @@ export function statGain(before: number, after: number): TNullable<string> {
 }
 
 /**
- * Gets the damage a gun's shot deals where it lands: a shell's burst, or a bullet's hit.
+ * Gets the damage a gun's shot deals where it lands: a shell's or a rocket's burst, or a bullet's hit.
  *
  * @param stats The gun's stats
  * @returns The damage
  */
 export function hitDamage(stats: TGunStats): number {
-  return stats.fire.kind === "shell" && stats.fire.blast ? stats.fire.blast.damage : stats.damage;
+  return bursts(stats.fire) && stats.fire.blast ? stats.fire.blast.damage : stats.damage;
 }
 
 /**

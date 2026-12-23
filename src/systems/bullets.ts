@@ -1,5 +1,5 @@
 import type { Scene } from "excalibur";
-import type { TShot } from "../actors/bullet";
+import type { TBulletKind, TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TBlast, TGunId, TShatter } from "../content/weapons";
 import type { TVec } from "../core/vec";
@@ -13,7 +13,7 @@ import { Bullet } from "../actors/bullet";
 import { isBoss } from "../content/zombies";
 import { rollCrit } from "../core/crit";
 import { pickTarget } from "../core/defenses";
-import { bendToward, bounceDirection, ShotPath, traceBeam, traceShot } from "../core/shot";
+import { bendToward, bounceDirection, rocketSpeed, ShotPath, traceBeam, traceShot } from "../core/shot";
 import { closest, distance, dot, normalize, rotate, scale, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -65,8 +65,10 @@ export interface TBulletListeners {
   readonly shattered: (at: TVec, shatter: TShatter, damage: number) => void;
   /** A bullet stopped, for any reason: where it was fired from and each point it turned at, and where it ended */
   readonly ended: (path: readonly TVec[], end: TVec) => void;
-  /** A shot that bursts went off: where, and its blast */
-  readonly burst: (at: TVec, blast: TBlast) => void;
+  /** A shot that bursts went off: where, its blast, and what flew */
+  readonly burst: (at: TVec, blast: TBlast, kind: TBulletKind) => void;
+  /** A rocket flew on: where it is, and the way it flies, in radians */
+  readonly rocket: (at: TVec, angle: number) => void;
   /** A hit arced on to another zombie: from where, to where */
   readonly arc: (from: TVec, to: TVec) => void;
   /** A shot slowed a zombie with cold, at its body */
@@ -187,7 +189,7 @@ export class Bullets {
     this.#bullets.sweep((bullet) => {
       const flying = this.#fly(bullet, horde, seconds);
 
-      if (!flying) {
+      if (!flying && bullet.kind !== "rocket") {
         this.#on.ended(bullet.path, bullet.pos);
       }
 
@@ -231,8 +233,19 @@ export class Bullets {
   #fly(bullet: Bullet, horde: Horde, seconds: number): boolean {
     bullet.life -= seconds;
 
+    const rocket = bullet.kind === "rocket";
+
     if (bullet.life <= 0) {
+      if (rocket) {
+        this.#burst(bullet.pos, bullet.shot);
+      }
+
       return false;
+    }
+
+    if (rocket) {
+      bullet.speed = rocketSpeed(bullet.speed, bullet.shot.speed, seconds);
+      this.#on.rocket({ x: bullet.pos.x, y: bullet.pos.y }, Math.atan2(bullet.direction.y, bullet.direction.x));
     }
 
     if (isDefined(bullet.shot.homing)) {
@@ -396,7 +409,7 @@ export class Bullets {
    */
   #burst(at: TVec, shot: TShot): void {
     if (shot.blast) {
-      this.#on.burst({ x: at.x, y: at.y }, shot.blast);
+      this.#on.burst({ x: at.x, y: at.y }, shot.blast, shot.kind);
     }
   }
 

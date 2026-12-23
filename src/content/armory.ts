@@ -223,6 +223,8 @@ export const ARMORY: readonly TArmoryItem[] = [
   gun("ripper", 26_000, "Fires saw blades that bounce off walls"),
   gun("railGun", 30_000, "Charges, then goes through everything"),
   gun("cryoGun", 35_000, "Freezes the crowd solid, to break apart"),
+  gun("rocketLauncher", 40_000, "Few rockets, and each clears half a street"),
+  gun("minigun", 45_000, "Two hundred rounds, once it turns"),
   gun("arcCaster", 50_000, "Lightning that leaps from zombie to zombie"),
   gun("vortex", 80_000, "Tears a hole that drags the crowd in, then bursts"),
   melee("bat", 1250, "A wide swing with a hard shove"),

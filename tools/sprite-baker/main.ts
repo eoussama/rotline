@@ -456,7 +456,10 @@ async function hold(root: Object3D, art: THeldArt): Promise<void> {
   const model = await heldModel(art, loadModel);
   const held = new Group();
 
-  model.scale.setScalar(art.length / new Box3().setFromObject(model).getSize(new Vector3()).x);
+  // Parts fitted to a gun don't shrink it.
+  const span: unknown = model.userData.span;
+
+  model.scale.setScalar(art.length / (typeof span === "number" ? span : new Box3().setFromObject(model).getSize(new Vector3()).x));
   model.quaternion.copy(GRIPS[art.grip ?? "gun"]);
   held.name = HELD;
   held.position.copy(kit?.position ?? KIT_GRIP.position);
@@ -479,10 +482,15 @@ async function bakeIcon(job: TIconJob): Promise<void> {
   const box = new Box3().setFromObject(model);
   const size = box.getSize(new Vector3());
   const center = box.getCenter(new Vector3());
-  // Axes from thinnest to longest: look down the thinnest, with the middle one pointing up.
-  const axes = ([new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)] as const)
-    .map(axis => ({ axis, extent: Math.abs(axis.dot(size)) }))
-    .sort((a, b) => a.extent - b.extent);
+  // Axes from thinnest to longest: look down the thinnest, with the middle one pointing up. A gun with
+  // parts fitted lies along x and stands along y, however wide a bipod's legs make it.
+  const axes = ([new Vector3(0, 0, 1), new Vector3(0, 1, 0), new Vector3(1, 0, 0)] as const)
+    .map(axis => ({ axis, extent: Math.abs(axis.dot(size)) }));
+
+  if (typeof job.art === "string" || !job.art.parts) {
+    axes.sort((a, b) => a.extent - b.extent);
+  }
+
   const [thinnest, middle, longest] = axes;
 
   invariant(thinnest && middle && longest, "Could not sort the model's axes");
@@ -493,7 +501,7 @@ async function bakeIcon(job: TIconJob): Promise<void> {
   // Models from outside the kit point along +x: keep that way pointing right, whichever side is thinnest.
   const right = thinnest.axis.clone().negate().cross(middle.axis);
 
-  camera.position.copy(center).addScaledVector(thinnest.axis, 10);
+  camera.position.copy(center).addScaledVector(thinnest.axis, job.turned ? -10 : 10);
   camera.up.copy(middle.axis).multiplyScalar(typeof job.art !== "string" && right.dot(longest.axis) < 0 ? -1 : 1);
   camera.lookAt(center);
   camera.updateMatrixWorld();

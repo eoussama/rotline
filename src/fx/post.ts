@@ -273,6 +273,8 @@ export interface TPostState {
   readonly dark: number;
   /** Where the player's light shines from, in the world */
   readonly light: TVec;
+  /** How much farther than usual it reaches, such as with a flashlight on the gun */
+  readonly sight: number;
   /** The lamps that light up the town around them */
   readonly lamps: Lamps;
   /** How brightly those lamps burn, from 0 to 1: less for players who'd rather the screen held still */
@@ -328,6 +330,7 @@ export class PostFx {
   /** The modifier's tint and darkness as shown, easing toward the round's, and the tint's color */
   #mood = 0;
   #dark = 0;
+  #sight = 1;
   #moodColor = new Vector3(1, 1, 1);
   /** The weather last shown, and its color, so it's only read once */
   #weather: TWeatherSpec | null = null;
@@ -502,6 +505,7 @@ export class PostFx {
 
     this.#mood += ((state.mood?.amount ?? 0) - this.#mood) * ease;
     this.#dark += (state.dark - this.#dark) * ease;
+    this.#sight += (state.sight - this.#sight) * ease;
 
     if (state.mood) {
       this.#moodColor = shaderColor(state.mood.color);
@@ -529,6 +533,7 @@ export class PostFx {
     uniforms.u_mood = this.#moodColor;
     uniforms.u_moodAmount = this.#mood;
     uniforms.u_dark = this.#dark;
+    uniforms.u_lightSize = new Vector(SETTINGS.post.light.lit * this.#sight, SETTINGS.post.light.dark * this.#sight);
     uniforms.u_light = this.#light(state.light, state.view);
     uniforms.u_frame = new Vector4(view.left, view.top, view.width, view.height);
     uniforms.u_weather = new Vector4(weather.rain, weather.fog, weather.ash, state.bolt);

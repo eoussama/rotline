@@ -100,6 +100,20 @@ export const EVOLUTIONS: Readonly<Record<TGunId, TEvolution>> = {
     perk: "kickback",
     apply: ({ fire, ...stats }) => ({ ...stats, fire: { ...fire, ...(fire.blast && { blast: { ...fire.blast, cluster: 8 } }) } }),
   },
+  rocketLauncher: {
+    name: "Cerberus",
+    description: "Three rockets at once, each two thirds as hard",
+    mod: "seeker",
+    perk: "bombardier",
+    apply: ({ fire, ...stats }) => ({ ...stats, pellets: 3, spread: 0.32, fire: { ...fire, ...(fire.blast && { blast: { ...fire.blast, damage: fire.blast.damage * 2 / 3 } }) } }),
+  },
+  minigun: {
+    name: "Perfect Storm",
+    description: "Walk at full speed as it fires, every bullet through one more zombie",
+    mod: "doubleTap",
+    perk: "fleetFoot",
+    apply: stats => firing({ ...stats, pierce: stats.pierce + 1 }, { walkSlow: 1 }),
+  },
   flamethrower: {
     name: "Inferno",
     description: "Flames reach farther and burn three times as hot",

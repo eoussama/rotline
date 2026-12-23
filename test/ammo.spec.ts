@@ -37,6 +37,14 @@ describe("ammo", () => {
     expect(shot.ammo.reloading).toBe(1.5);
   });
 
+  it("loads the next round by itself in a gun that holds only one", () => {
+    const single = createAmmo(1, 5, 10, 2);
+
+    expect(fire(single)).toEqual({ ammo: { ...single, magazine: 0, reloading: 2 }, fired: true });
+    expect(fire({ ...single, reserve: 0 }).ammo.reloading).toBe(0);
+    expect(fire(full).ammo.reloading).toBe(0);
+  });
+
   it("can't fire while reloading", () => {
     expect(fire(startReload(fire(full).ammo)).fired).toBe(false);
   });

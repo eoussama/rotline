@@ -377,6 +377,8 @@ export const SETTINGS = {
       cryoGun: { kick: 0.4, punch: 0, back: 0.7, shove: 0, report: 0, weight: 0.35, stop: 0 },
       arcCaster: { kick: 1.4, punch: 0, back: 1.3, shove: 0, report: 0, weight: 0.45, stop: 0 },
       vortex: { kick: 9, punch: 0.02, back: 8.5, shove: 80, report: 0.8, weight: 0.9, stop: 0 },
+      rocketLauncher: { kick: 11, punch: 0.024, back: 9, shove: 90, report: 0.9, weight: 1, stop: 0.03 },
+      minigun: { kick: 1.9, punch: 0, back: 1.8, shove: 9, report: 0.25, weight: 0.4, stop: 0 },
     },
     /**
      * How the gun moves in the hands as it kicks: how much of the kick the body takes with it, as a
@@ -559,6 +561,8 @@ export const SETTINGS = {
       crit: { level: 0.17, pitch: 2640 },
       /** A chainsaw's motor: how loud, and its pitch idling and cutting, in hertz */
       motor: { level: 0.13, idle: 62, cutting: 94 },
+      /** A spinning gun's barrels: how loud at full speed, and their pitch as they start and at full speed, in hertz */
+      whir: { level: 0.05, from: 70, to: 310 },
       /** The least time between two zaps, in seconds, so a held stream of lightning crackles rather than screams */
       zapGap: 0.045,
       /** A call's hit: its chord's root, in hertz, how loud the chord is, and how long it rings */

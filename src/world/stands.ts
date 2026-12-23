@@ -30,6 +30,8 @@ const GUNS_BY_RING: readonly (readonly [number, TGunId])[] = [
   [4, "launcher"],
   [4, "ripper"],
   [4, "cryoGun"],
+  [5, "rocketLauncher"],
+  [5, "minigun"],
 ];
 
 /**

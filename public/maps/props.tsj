@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 459,
+  "tilecount": 463,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -16920,6 +16920,148 @@
           "name": "shadowof",
           "type": "string",
           "value": "supply-mortar"
+        }
+      ]
+    },
+    {
+      "id": 610,
+      "image": "art/props/rack-rocketLauncher.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-rocketLauncher"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 611,
+      "image": "art/props/rack-minigun.png",
+      "imagewidth": 101,
+      "imageheight": 102,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "rack-minigun"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.791
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.976
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.199
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 612,
+      "image": "art/props/rack-rocketLauncher-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-rocketLauncher"
+        }
+      ]
+    },
+    {
+      "id": 613,
+      "image": "art/props/rack-minigun-shadow.png",
+      "imagewidth": 140,
+      "imageheight": 97,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "rack-minigun"
         }
       ]
     }

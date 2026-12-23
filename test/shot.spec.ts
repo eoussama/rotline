@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseMap } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
-import { aimFrom, bendToward, bounceDirection, chainTargets, kickRecoil, settleRecoil, shellFlight, shellHeight, ShotPath, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
+import { aimFrom, bendToward, bounceDirection, chainTargets, kickRecoil, rocketSpeed, settleRecoil, shellFlight, shellHeight, ShotPath, spinInterval, spreadShot, stepSpin, stepTrigger, traceBeam, traceShot } from "../src/core/shot";
 import { distance } from "../src/core/vec";
 
 
@@ -293,6 +293,22 @@ describe("bendToward", () => {
     expect(bendToward(right, { x: 0, y: 1 }, 0.2).y).toBeCloseTo(Math.sin(0.2));
     expect(bendToward(right, { x: 0, y: -1 }, 0.2).y).toBeCloseTo(-Math.sin(0.2));
     expect(bendToward(right, { x: Math.cos(0.1), y: Math.sin(0.1) }, 0.2)).toEqual({ x: Math.cos(0.1), y: Math.sin(0.1) });
+  });
+});
+
+describe("rocketSpeed", () => {
+  it("leaves the tube slowly, gathers speed and never flies past its fastest", () => {
+    const speeds = [rocketSpeed(0, 700, 0)];
+
+    for (let frame = 0; frame < 60; frame++) {
+      speeds.push(rocketSpeed(speeds.at(-1) ?? 0, 700, 1 / 60));
+    }
+
+    expect(speeds[0]).toBeGreaterThan(0);
+    expect(speeds[0]).toBeLessThan(350);
+    expect(speeds.every((speed, index) => index === 0 || speed >= (speeds[index - 1] ?? 0))).toBe(true);
+    expect(speeds[12]).toBeLessThan(700);
+    expect(speeds.at(-1)).toBe(700);
   });
 });
 

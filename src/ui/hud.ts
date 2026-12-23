@@ -266,13 +266,15 @@ function carriedButton(name: string, label: string, use: () => void): { readonly
  */
 export interface THudWeapons {
   readonly gun: TGunId;
+  /** Its icon's address, as it looks at its level */
+  readonly picture: string;
   readonly gunName: string;
   /** How many upgrades the gun has taken */
   readonly level: number;
   /** The color of the tier its level falls in, as CSS */
   readonly tierColor: string;
-  /** The other gun carried, or `null` */
-  readonly other: TNullable<TGunId>;
+  /** The icon's address of the other gun carried, or `null` */
+  readonly other: TNullable<string>;
   readonly melee: TMeleeId;
   /** How many grenades and sensor bombs are carried */
   readonly explosives: Readonly<Record<TExplosive, number>>;
@@ -312,8 +314,8 @@ const LOW_AMMO = 0.25;
 export interface TPicker {
   /** The gun's name */
   readonly gun: string;
-  /** The gun, for its picture */
-  readonly gunId: TGunId;
+  /** The address of the gun's icon, as it looks once upgraded */
+  readonly picture: string;
   /** Whether the pick is free, so it can't be cancelled */
   readonly free: boolean;
   /** The level the gun reaches with the pick */
@@ -618,17 +620,17 @@ function showPickerButton(target: HTMLButtonElement, name: string, key: string, 
 }
 
 /**
- * Points an icon at a weapon's image, only when it changes.
+ * Points an icon at a picture, only when it changes.
  *
  * @param target The icon
- * @param weapon The weapon, or `null` to hide the icon
+ * @param url The picture's address, or `null` to hide the icon
  */
-function setIcon(target: HTMLImageElement, weapon: TNullable<TGunId | TMeleeId>): void {
-  target.hidden = !isDefined(weapon);
+function setIcon(target: HTMLImageElement, url: TNullable<string>): void {
+  target.hidden = !isDefined(url);
 
-  if (isDefined(weapon) && target.dataset.weapon !== weapon) {
-    target.dataset.weapon = weapon;
-    target.src = IconUrls[weapon];
+  if (isDefined(url) && target.dataset.url !== url) {
+    target.dataset.url = url;
+    target.src = url;
   }
 }
 
@@ -1167,7 +1169,7 @@ export class Hud {
     const verb = kinds.has("evolution") ? "Evolve" : kinds.size === 1 && kinds.has("mod") ? "Mod" : "Upgrade";
 
     this.#pickerPanel.style.setProperty("--tier", picker.tier.color);
-    this.#pickerGun.src = IconUrls[picker.gunId];
+    this.#pickerGun.src = picker.picture;
     setText(this.#pickerTitle, `${verb} ${picker.gun}`);
     this.#pickerLevel.replaceChildren(chip("picker__lv", `Lv ${picker.level - 1}`), chip("picker__lv-arrow", "→"), chip("picker__lv picker__lv--next", `Lv ${picker.level}`), chip("picker__tier", picker.tier.name));
     this.#pickerRibbon.hidden = !picker.tier.up;
@@ -1186,11 +1188,11 @@ export class Hud {
    * @param weapons The weapons
    */
   #showWeapons(weapons: THudWeapons): void {
-    setIcon(this.#gunIcon, weapons.gun);
+    setIcon(this.#gunIcon, weapons.picture);
     setIcon(this.#other.picture, weapons.other);
-    setIcon(this.#melee.picture, weapons.melee);
+    setIcon(this.#melee.picture, IconUrls[weapons.melee]);
     setIcon(this.#carried.other.picture, weapons.other);
-    setIcon(this.#carried.melee.picture, weapons.melee);
+    setIcon(this.#carried.melee.picture, IconUrls[weapons.melee]);
     this.#showFuel(weapons.fuel);
     this.#other.slot.hidden = !isDefined(weapons.other);
     this.#carried.other.root.hidden = !isDefined(weapons.other);

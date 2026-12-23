@@ -412,3 +412,21 @@ export function bendToward(direction: TVec, toward: TVec, most: number): TVec {
 
   return Math.abs(turn) <= most ? toward : rotate(direction, Math.sign(turn) * most);
 }
+
+/**
+ * How a rocket gathers speed: the share of its full speed it leaves the tube at, and the seconds it
+ * takes to reach the rest.
+ */
+const ROCKET = { start: 0.4, seconds: 0.45 } as const;
+
+/**
+ * Speeds a rocket up: it leaves the tube slowly, then gathers speed until it flies its fastest.
+ *
+ * @param speed How fast it flies now, 0 as it leaves the tube
+ * @param fastest The fastest it flies
+ * @param seconds The frame time
+ * @returns How fast it flies next
+ */
+export function rocketSpeed(speed: number, fastest: number, seconds: number): number {
+  return Math.min(fastest, Math.max(speed, fastest * ROCKET.start) + (fastest * (1 - ROCKET.start) * seconds) / ROCKET.seconds);
+}

@@ -160,6 +160,86 @@ def vortex():
         bent("Black", round_corners([(1.7, side * 0.12, 0.9), (1.95, side * 0.22, 0.98), (2.3, side * 0.24, 0.94)]), 0.034)
 
 
+def rocket_launcher():
+    """A shoulder tube with a flared back, a sight on top and a fat red warhead out front."""
+    tube("Olive", -1.1, 1.9, 0.2, (0, 0.68), 16)
+    turned("OliveDark", [(-1.14, 0.2), (-1.1, 0.235), (-0.9, 0.235), (-0.86, 0.2)], 16, (0, 0, 0.68))
+    turned("OliveDark", [(1.2, 0.2), (1.23, 0.23), (1.42, 0.23), (1.45, 0.2)], 16, (0, 0, 0.68))
+    turned("Yellow", [(1.0, 0.2), (1.01, 0.208), (1.09, 0.208), (1.1, 0.2)], 16, (0, 0, 0.68))
+    # Wrapped in canvas where the cheek rests.
+    turned("Canvas", [(-0.5, 0.2), (-0.47, 0.222), (0.12, 0.222), (0.15, 0.2)], 16, (0, 0, 0.68))
+
+    for x in (-0.3, -0.1):
+        turned("Leather", [(x, 0.22), (x + 0.01, 0.23), (x + 0.05, 0.23), (x + 0.06, 0.22)], 16, (0, 0, 0.68))
+
+    # The back flares out where the blast leaves.
+    turned("DarkMetal", [(-1.1, 0.19), (-1.16, 0.15), (-1.3, 0.15), (-1.6, 0.3), (-1.68, 0.31), (-1.68, 0.26), (-1.36, 0.1)], 16, (0, 0, 0.68))
+    turned("DarkMetal", [(1.86, 0.2), (1.89, 0.25), (2.0, 0.25), (2.04, 0.21), (2.04, 0.12)], 16, (0, 0, 0.68))
+    # The warhead, a brass ring round its widest.
+    turned("DarkMetal", [(1.98, 0.09), (2.12, 0.1), (2.16, 0.18)], 14, (0, 0, 0.68))
+    turned("Red", [(2.12, 0.14), (2.22, 0.27), (2.44, 0.3), (2.62, 0.25), (2.86, 0.12), (2.94, 0.06)], 14, (0, 0, 0.68))
+    turned("Brass", [(2.36, 0.29), (2.38, 0.312), (2.47, 0.312), (2.49, 0.285)], 14, (0, 0, 0.68))
+    turned("Brass", [(2.92, 0.06), (2.94, 0.075), (3.02, 0.06), (3.06, 0)], 12, (0, 0, 0.68))
+    # Two grips, a trigger between its guard, and a rest for the shoulder.
+    plate("Black", [(-0.12, 0.46), (0.2, 0.46), (0.06, -0.12), (-0.02, -0.18), (-0.22, -0.14), (-0.24, -0.06)], 0.17, bevel=0.035)
+    plate("DarkMetal", [(-0.24, 0.56), (0.98, 0.56), (0.92, 0.42), (-0.18, 0.42)], 0.2, bevel=0.03)
+    bent("DarkMetal", round_corners([(0.18, 0, 0.43), (0.2, 0, 0.2), (0.46, 0, 0.2), (0.5, 0, 0.43)]), 0.026)
+    box("LightMetal", (0.04, 0.05, 0.14), (0.3, 0, 0.35), bevel=0.01)
+    plate("Black", [(0.68, 0.44), (0.92, 0.44), (0.88, -0.02), (0.82, -0.06), (0.7, -0.06), (0.66, 0.0)], 0.17, bevel=0.035)
+    plate("Black", [(-0.98, 0.52), (-0.4, 0.52), (-0.46, 0.36), (-0.62, 0.3), (-0.98, 0.3)], 0.26, bevel=0.04)
+    # The sight, off to one side of the tube, and the post out front it lines up with.
+    box("DarkMetal", (0.5, 0.09, 0.09), (0.44, 0, 0.92), bevel=0.02)
+    box("Black", (0.36, 0.17, 0.2), (0.42, 0, 1.05), bevel=0.03)
+    box("Ice", (0.02, 0.11, 0.12), (0.605, 0, 1.06), bevel=0.006)
+    box("Red", (0.1, 0.18, 0.05), (0.32, 0, 1.13), bevel=0.012)
+    box("DarkMetal", (0.07, 0.06, 0.26), (1.33, 0, 1.0), bevel=0.012)
+    screws("LightMetal", [(-0.1, 0.49), (0.6, 0.49)], 0.1, 0.03)
+
+
+def minigun():
+    """Six barrels turning in their clamps, a drum of shells slung under, and a bar to carry it by."""
+    axis = (0, 0, 0.42)
+
+    for step in range(6):
+        angle = math.radians(step * 60)
+        tube("Metal", 1.0, 3.12, 0.066, (math.cos(angle) * 0.165, 0.42 + math.sin(angle) * 0.165), 10, rim=0.014)
+        turned("Black", [(3.13, 0.046), (3.125, 0.046), (3.125, 0)], 10, (0, math.cos(angle) * 0.165, 0.42 + math.sin(angle) * 0.165))
+
+    turned("DarkMetal", [(1.0, 0.07), (3.02, 0.07), (3.05, 0.04)], 12, axis)
+
+    for x, out in ((1.28, 0.265), (2.12, 0.255), (2.88, 0.265)):
+        turned("DarkMetal", [(x, 0.09), (x, out - 0.02), (x + 0.02, out), (x + 0.1, out), (x + 0.12, out - 0.02), (x + 0.12, 0.09)], 18, axis)
+
+    # The housing they turn in, with the motor behind and a red band round it.
+    turned("Olive", [(0.1, 0.24), (0.16, 0.32), (0.86, 0.32), (0.98, 0.28), (1.1, 0.28), (1.14, 0.24), (1.14, 0.1)], 18, axis)
+    turned("Red", [(0.72, 0.32), (0.73, 0.33), (0.81, 0.33), (0.82, 0.32)], 18, axis)
+    turned("DarkMetal", [(-0.36, 0.12), (-0.33, 0.19), (-0.04, 0.19), (0.0, 0.25), (0.12, 0.25)], 16, axis)
+
+    for step in range(3):
+        x = -0.28 + step * 0.09
+        turned("Black", [(x, 0.18), (x + 0.01, 0.21), (x + 0.04, 0.21), (x + 0.05, 0.18)], 16, axis)
+
+    # The grip behind, its trigger, and the bar over the top.
+    plate("Black", [(-0.26, 0.26), (0.04, 0.26), (-0.04, -0.3), (-0.12, -0.35), (-0.32, -0.31), (-0.34, -0.23)], 0.17, bevel=0.035)
+    bent("DarkMetal", round_corners([(0.0, 0, 0.2), (0.04, 0, 0.0), (0.22, 0, 0.0), (0.24, 0, 0.18)]), 0.026)
+
+    for x in (0.3, 0.98):
+        plate("DarkMetal", [(x - 0.07, 0.68), (x + 0.07, 0.68), (x + 0.045, 1.0), (x - 0.045, 1.0)], 0.1, bevel=0.02)
+
+    tube("Black", 0.2, 1.08, 0.062, (0, 0.98), 12)
+    turned("DarkMetal", [(0.44, 0.06), (0.45, 0.072), (0.5, 0.072), (0.51, 0.06)], 12, (0, 0, 0.98))
+    turned("DarkMetal", [(0.77, 0.06), (0.78, 0.072), (0.83, 0.072), (0.84, 0.06)], 12, (0, 0, 0.98))
+    # The drum, ribbed round its rim, and the belt that climbs out of it.
+    turned("OliveDark", [(-0.25, 0.32), (-0.21, 0.41), (-0.08, 0.41), (-0.06, 0.38), (0.06, 0.38), (0.08, 0.41), (0.21, 0.41), (0.25, 0.32)], 20, (0.62, 0, -0.26), "y")
+    turned("DarkMetal", [(-0.29, 0.09), (-0.27, 0.13), (0.27, 0.13), (0.29, 0.09)], 12, (0.62, 0, -0.26), "y")
+    box("DarkMetal", (0.34, 0.2, 0.18), (0.56, 0, 0.1), bevel=0.03)
+
+    for step in range(5):
+        turned("Brass", [(-0.13, 0.026), (-0.12, 0.034), (0.08, 0.034), (0.13, 0.016)], 8, (0.92 + math.sin(step * 0.5) * 0.09, 0.03, -0.12 + step * 0.075), "y")
+
+    screws("LightMetal", [(0.24, 0.42), (0.6, 0.42)], 0.31, 0.035)
+
+
 def machete():
     """A long flat blade, broad toward its slanted tip, riveted to a black grip."""
     blade("Steel", "Edge", [(0.12, -0.075, 0.07), (0.2, -0.08, 0.1), (0.5, -0.085, 0.115), (0.85, -0.09, 0.15), (1.02, -0.08, 0.165), (1.12, -0.03, 0.14), (1.2, 0.05, 0.08)], 0.035)
@@ -325,6 +405,8 @@ MODELS = {
     "cryoGun": cryo_gun,
     "arcCaster": arc_caster,
     "vortex": vortex,
+    "rocketLauncher": rocket_launcher,
+    "minigun": minigun,
     "machete": machete,
     "sledge": sledge,
     "katana": katana,

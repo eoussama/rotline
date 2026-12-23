@@ -56,7 +56,7 @@ export interface TTracer {
   readonly path: readonly TVec[];
   readonly pos: TVec;
   readonly streak: Color;
-  /** A bullet, drawn as a streak; a tongue of flame or cold, swelling as it flies; or a saw blade, spinning */
+  /** A bullet, drawn as a streak; a tongue of flame or cold, swelling as it flies; a saw blade, spinning; or a rocket */
   readonly kind: TBulletKind;
   /** Seconds left in its flight, and in all */
   readonly life: number;
@@ -82,6 +82,12 @@ const STREAMS = {
  * second.
  */
 const BLADE = { size: 17, spin: 34 } as const;
+
+/**
+ * How long a flying rocket is drawn, in world units, and the fire behind it: how large, against a muzzle
+ * flash, how far behind its middle, and how many times a second it flickers.
+ */
+const ROCKET = { size: 30, fire: 0.5, behind: 12, flicker: 28 } as const;
 
 /**
  * Seconds a bolt of lightning crackles, how far apart its kinks are, and how far each strays.
@@ -286,6 +292,11 @@ export class Gunfire {
         continue;
       }
 
+      if (tracer.kind === "rocket") {
+        this.#rocket(context, tracer);
+        continue;
+      }
+
       // The tail and slug follow the way the bullet really flew, turning where it glanced off a
       // wall rather than pointing back at the gun.
       const tail = tailOf(tracer.path, tracer.pos, TAIL);
@@ -329,6 +340,24 @@ export class Gunfire {
     this.#trails.length = 0;
     this.#beams.length = 0;
     this.#bolts.length = 0;
+  }
+
+  /**
+   * Draws a rocket, its fire flickering behind it.
+   *
+   * @param context The graphics context
+   * @param tracer The rocket
+   */
+  #rocket(context: ExcaliburGraphicsContext, tracer: TTracer): void {
+    const { rocket } = fxTextures();
+    const { size, fire, behind, flicker } = ROCKET;
+    const { x, y } = tracer.pos;
+    const way = normalize(sub(tracer.pos, tracer.path.at(-1) ?? tracer.pos));
+    const angle = Math.atan2(way.y, way.x);
+    const beat = Math.floor((tracer.span - tracer.life) * flicker);
+
+    stamp(context, flashPicture("tongue", "powder", beat % FLASH_ROLLS, beat % 2), { x: x - way.x * behind, y: y - way.y * behind, rotation: angle + Math.PI, scale: (fire * FLASH_LENGTH) / FLASH_UNIT, opacity: 1 });
+    stamp(context, rocket, { x, y, rotation: angle, scale: size / rocket.width, opacity: 1 });
   }
 
   /**

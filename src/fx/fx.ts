@@ -94,6 +94,8 @@ interface TGunLook {
   readonly tint?: Color;
   /** How much cold vapor it leaves */
   readonly steam?: number;
+  /** How much smoke it blows out of its back */
+  readonly back?: number;
 }
 
 /**
@@ -120,6 +122,8 @@ const GUN_LOOKS: Readonly<Record<TGunId, TGunLook>> = {
   cryoGun: { flash: 0, smoke: 0, sparks: 0, casing: null, glow: 0.4, tint: TINTS.cold, steam: 1 },
   arcCaster: { flash: 0.55, heat: "arc", smoke: 0, sparks: 0, casing: null, tint: TINTS.arc },
   vortex: { flash: 1.1, shape: "burst", heat: "void", smoke: 5, sparks: 0, casing: null, tint: TINTS.void },
+  rocketLauncher: { flash: 1.05, shape: "burst", smoke: 10, sparks: 10, casing: null, back: 16 },
+  minigun: { flash: 0.95, shape: "tongue", smoke: 1, sparks: 4, casing: { scale: 0.85, tint: null } },
 };
 
 /**
@@ -127,6 +131,16 @@ const GUN_LOOKS: Readonly<Record<TGunId, TGunLook>> = {
  * to die away, and how much each flash strays, so held fire flickers.
  */
 const MUZZLE_LAMP = { reach: 165, strength: 0.85, seconds: 0.1, flicker: 0.3 } as const;
+
+/**
+ * How long a tube open at both ends is, such as a rocket launcher, in world units.
+ */
+const TUBE = 44;
+
+/**
+ * A rocket's trail: how far behind it the smoke leaves it, and how its fire lights the town.
+ */
+const ROCKET_TRAIL = { behind: 16, reach: 110, strength: 0.6, seconds: 0.09 } as const;
 
 /**
  * How far behind its muzzle a gun throws out its casings, in world units.
@@ -269,6 +283,14 @@ export class Fx {
     this.#particles.burst("muzzleSmoke", muzzle, look.smoke, angle, 0.8);
     this.#particles.burst("muzzleSparks", muzzle, look.sparks, angle, 0.5);
     this.#particles.burst("steam", offset(muzzle, angle, 20), look.steam ?? 0, angle, 0.6);
+
+    if (look.back) {
+      const rear = offset(muzzle, angle, -TUBE);
+
+      this.#particles.burst("muzzleSmoke", rear, look.back, angle + Math.PI, 0.7);
+      this.#particles.burst("footDust", rear, look.back, angle + Math.PI, 1.4);
+    }
+
     this.#barrel.heat = Math.min(BARREL.most, this.#barrel.heat + look.smoke * BARREL.perPuff);
     this.#barrel.rested = 0;
 
@@ -280,6 +302,21 @@ export class Fx {
         { image: fxTextures().casing, scale: look.casing.scale, tint: look.casing.tint, linger: 1.6, landed: (x, y) => this.#onCasing({ x, y }) },
       );
     }
+  }
+
+  /**
+   * A rocket flew on: smoke and embers stream out behind it, and its fire lights the town as it goes by.
+   *
+   * @param at Where it is
+   * @param angle The way it flies, in radians
+   */
+  rocket(at: TVec, angle: number): void {
+    const { behind, reach, strength, seconds } = ROCKET_TRAIL;
+    const tail = offset(at, angle, -behind);
+
+    this.#particles.burst("muzzleSmoke", tail, 2, angle + Math.PI, 0.5);
+    this.#particles.burst("muzzleSparks", tail, 1, angle + Math.PI, 0.4);
+    this.#blasts.lamps.light({ at: tail, reach, color: TINTS.powder, strength: strength * (0.8 + 0.2 * this.#random()), seconds, way: null });
   }
 
   /**

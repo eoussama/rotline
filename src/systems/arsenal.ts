@@ -19,7 +19,7 @@ import { SHELL_PEAK } from "../content/explosives";
 import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
 import { addCrit, rollCrit } from "../core/crit";
-import { activeGun, collectAmmo, createLoadout, evolveActiveGun, hitDamage, levelOf, modActiveGun, refundRound, rollBench, statsOf, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
+import { activeGun, collectAmmo, createLoadout, evolveActiveGun, hitDamage, levelOf, modActiveGun, partsBoost, refundRound, rollBench, statsOf, swapGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { inSwing, stepMotor } from "../core/melee";
 import { aimFrom, kickRecoil, settleRecoil, shellFlight, spinInterval, spreadShot, stepSpin, stepTrigger } from "../core/shot";
 import { add, scale } from "../core/vec";
@@ -48,6 +48,11 @@ const SHELL_LEAST = 50;
  * The streak a magazine's last round leaves when it hits harder: white-hot.
  */
 const HAMMER_COLOR = Color.fromHex("#fff4d6");
+
+/**
+ * A beam's color until its gun is improved, which colors it by its tier, as bullets are.
+ */
+const BEAM_COLOR = Color.fromHex("#6fe8ff");
 
 /**
  * How soon after a shot the free one that echoes it follows, in seconds.
@@ -279,7 +284,13 @@ export class Arsenal {
    */
   update(player: Player, aim: TVec, input: TArsenalInput, seconds: number): void {
     for (const gun of this.#refunds.splice(0)) {
+      const wasReloading = this.gun.ammo.reloading > 0;
+
       this.#loadout = refundRound(this.#loadout, gun);
+
+      if (wasReloading && this.gun.ammo.reloading === 0) {
+        this.#on.reloadEnd();
+      }
     }
 
     if (input.swap) {
@@ -423,6 +434,15 @@ export class Arsenal {
   }
 
   /**
+   * How fast the barrels of a spinning gun turn.
+   *
+   * @returns How fast, from 0, still, to 1
+   */
+  get spin(): number {
+    return this.#spin;
+  }
+
+  /**
    * How full the tank of the melee weapon carried is.
    *
    * @returns Its share, from 0 to 1, or `null` for one without a motor
@@ -498,11 +518,12 @@ export class Arsenal {
       pierce: stats.pierce,
       knockback: stats.knockback * this.knockbackBoost,
       color: hammer > 1 ? HAMMER_COLOR : bulletColor(levelOf(gun), gun.evolved),
-      kind: firing.kind === "flame" ? (firing.burn ? "flame" : "frost") : firing.blade ? "blade" : "bullet",
+      kind: firing.kind === "flame" ? (firing.burn ? "flame" : "frost") : firing.kind === "rocket" ? "rocket" : firing.blade ? "blade" : "bullet",
       bounces: firing.bounces ?? 0,
       burn: firing.burn ?? null,
       gun: gun.id,
-      blast: firing.blast ?? null,
+      // A rocket's burst is all of its hit, so what makes shots hit harder is in it.
+      blast: firing.blast ? { ...firing.blast, damage: firing.blast.damage * (firing.kind === "rocket" ? this.power : 1) } : null,
       split: firing.split ?? 0,
       chain: firing.chain ?? null,
       chill: firing.chill ?? null,
@@ -523,7 +544,7 @@ export class Arsenal {
     }
 
     if (firing.kind === "beam") {
-      this.#on.beam(muzzle, this.#bullets.beam(muzzle, toward, reach, bullet, this.#horde, feet), bullet.color);
+      this.#on.beam(muzzle, this.#bullets.beam(muzzle, toward, reach, bullet, this.#horde, feet), levelOf(gun) > 1 || gun.evolved ? bullet.color : BEAM_COLOR);
 
       return;
     }
@@ -586,7 +607,7 @@ export class Arsenal {
    * @returns The damage
    */
   #blow(melee: TMeleeSpec): number {
-    return melee.damage * this.meleeBoost * this.rage;
+    return melee.damage * this.meleeBoost * this.rage * partsBoost(this.gun, "melee");
   }
 
   /**

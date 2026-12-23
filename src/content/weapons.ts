@@ -7,7 +7,7 @@ import type { TBurn } from "../core/burn";
  */
 export type TGunId
   = | "pistol" | "smg" | "shotgun" | "rifle" | "revolver" | "sawedOff" | "nailGun" | "crossbow" | "machineGun" | "launcher" | "flamethrower" | "railGun"
-    | "burstRifle" | "sweeper" | "sniper" | "ripper" | "cryoGun" | "arcCaster" | "vortex";
+    | "burstRifle" | "sweeper" | "sniper" | "ripper" | "cryoGun" | "arcCaster" | "vortex" | "rocketLauncher" | "minigun";
 
 /**
  * The melee weapons sold or carried.
@@ -21,11 +21,11 @@ export type TMeleeId = "knife" | "bat" | "axe" | "spear" | "guitar" | "sawBat" |
 export type TUpgradeId = "damage" | "fireRate" | "magazine" | "reload" | "pierce" | "accuracy" | "pellets" | "knockback" | "blast" | "burn" | "bounce" | "spin" | "charge" | "arc" | "chill";
 
 /**
- * How a gun's shots fly: plain bullets, lobbed shells that burst where they land, a short stream
- * of flame or cold, a beam that strikes all along its line at once, or lightning that leaps to
+ * How a gun's shots fly: plain bullets, lobbed shells that burst where they land, rockets that fly
+ * straight and burst on whatever they meet, a short stream of flame or cold, a beam that strikes all along its line at once, or lightning that leaps to
  * whatever is nearest ahead.
  */
-export type TFireKind = "bullet" | "shell" | "flame" | "beam" | "arc";
+export type TFireKind = "bullet" | "shell" | "rocket" | "flame" | "beam" | "arc";
 
 /**
  * How a burst drags zombies in before it goes off: from how far, for how long, and how fast they
@@ -700,6 +700,55 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     scoreGate: 0,
     upgrades: ["damage", "magazine", "reload", "blast"],
     fire: { kind: "shell", blast: { radius: 80, damage: 15, playerDamage: 10, pull: { radius: 165, seconds: 1.3, speed: 210 } } },
+  },
+  // One rocket at a time and only a few to carry, each enough to clear half a street. It flies straight,
+  // so it wants a clear line, and room between its burst and whoever fired it.
+  rocketLauncher: {
+    id: "rocketLauncher",
+    name: "Rocket launcher",
+    damage: 8,
+    fireInterval: 0.4,
+    pellets: 1,
+    spread: 0.004,
+    recoil: 0,
+    maxRecoil: 0,
+    bulletSpeed: 720,
+    bulletLife: 1.4,
+    pierce: 0,
+    knockback: 500,
+    magazine: 1,
+    reserve: 7,
+    maxReserve: 10,
+    reloadTime: 1.9,
+    price: 3000,
+    ammoPrice: 1200,
+    scoreGate: 6000,
+    upgrades: ["damage", "reload", "blast"],
+    fire: { kind: "rocket", blast: { radius: 115, damage: 30, playerDamage: 45 } },
+  },
+  // It takes its time to turn and roots whoever holds it nearly to the spot; then nothing gets near.
+  minigun: {
+    id: "minigun",
+    name: "Minigun",
+    damage: 1.1,
+    fireInterval: 0.032,
+    pellets: 1,
+    spread: 0.085,
+    recoil: 0.003,
+    maxRecoil: 0.08,
+    bulletSpeed: 920,
+    bulletLife: 0.85,
+    pierce: 0,
+    knockback: 110,
+    magazine: 200,
+    reserve: 400,
+    maxReserve: 600,
+    reloadTime: 4.6,
+    price: 3500,
+    ammoPrice: 1100,
+    scoreGate: 7000,
+    upgrades: [...COMMON_UPGRADES, "spin"],
+    fire: { kind: "bullet", spinUp: 1.5, walkSlow: 0.35 },
   },
 };
 

@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TVec } from "../core/vec";
@@ -13,6 +14,7 @@ import { MELEE } from "../content/weapons";
 import { clampLength, offset } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { FrameAnimation } from "./frame-animation";
+import { gunFrames } from "./gun-looks";
 import { directionAngle } from "./sheet";
 import { gunTint } from "./tiers";
 
@@ -80,8 +82,10 @@ export class SurvivorSkin implements TCharacterSkin {
   readonly #recoil = { x: 0, y: 0 };
   readonly #lean = { x: 0, y: 0 };
   #shown = "";
-  /** Each gun's barrel tip in each direction, from the feet, found once */
-  readonly #muzzles = new Map<string, TVec>();
+  /** The weapon layer shown last, which changes as a gun turns into another */
+  #layer: TNullable<SheetFrames> = null;
+  /** The barrel tip in each direction, from the feet, of each gun as it looks, found once */
+  readonly #muzzles = new Map<SheetFrames, Map<number, TVec>>();
   /** The top of the raised hands in each direction while carrying, from the feet, found once */
   readonly #hands = new Map<number, TVec>();
 
@@ -177,19 +181,30 @@ export class SurvivorSkin implements TCharacterSkin {
    * @returns The barrel's tip, in world units from the feet
    */
   muzzle(gun: TGunId, facing: TVec): TVec {
-    const sheet = this.#weapons[gun];
+    const sheet = gun === this.#gear.gun ? this.#gunLayer : this.#weapons[gun];
     const direction = sheet.facing(facing);
-    const key = `${gun}|${direction}`;
-    let muzzle = this.#muzzles.get(key);
+    const tips = this.#muzzles.get(sheet) ?? new Map<number, TVec>();
+    let muzzle = tips.get(direction);
 
     if (!isDefined(muzzle)) {
       const tip = sheet.reach(GUN_POSE.idle, direction, directionAngle(direction, sheet.directions)) ?? { x: this.bodyOffset.x / this.#scale, y: this.bodyOffset.y / this.#scale };
 
       muzzle = { x: tip.x * this.#scale, y: tip.y * this.#scale };
-      this.#muzzles.set(key, muzzle);
+      this.#muzzles.set(sheet, tips.set(direction, muzzle));
     }
 
     return muzzle;
+  }
+
+  /**
+   * The gun in hand's layer, as it looks at its level.
+   *
+   * @returns The layer
+   */
+  get #gunLayer(): SheetFrames {
+    const { gun, level, evolved } = this.#gear;
+
+    return gunFrames(gun, level, evolved) ?? this.#weapons[gun];
   }
 
   /**
@@ -234,23 +249,24 @@ export class SurvivorSkin implements TCharacterSkin {
     const posed = (carrying ? CARRY_POSE : GUN_POSE)[pose];
     const animation = swinging && !BODY_ONLY.has(posed) ? MELEE[melee].swing : posed;
     const bladed = swinging || sawing;
-    const weapon = bladed ? melee : gun;
+    const layer = bladed ? this.#weapons[melee] : this.#gunLayer;
     const direction = this.#body.facing(facing);
-    const key = `${animation}|${weapon}|${bladed ? 0 : evolved ? -1 : tierAt(level)}|${direction}`;
+    const key = `${animation}|${bladed ? melee : gun}|${bladed ? 0 : evolved ? -1 : tierAt(level)}|${direction}`;
 
-    if (key === this.#shown) {
+    if (key === this.#shown && layer === this.#layer) {
       return;
     }
 
     const { frameDurationMs, loop } = this.#body.timing(animation);
 
     this.#shown = key;
+    this.#layer = layer;
     actor.graphics.use(new FrameAnimation({
       layers: BODY_ONLY.has(animation)
         ? [this.#body.layer(animation, direction)]
         : [
             { ...this.#body.layer(animation, direction), offset: this.#lean },
-            { ...this.#weapons[weapon].layer(animation, this.#weapons[weapon].facing(facing), bladed ? null : gunTint(level, evolved)), offset: this.#recoil },
+            { ...layer.layer(animation, layer.facing(facing), bladed ? null : gunTint(level, evolved)), offset: this.#recoil },
           ],
       frameDurationMs,
       loop,

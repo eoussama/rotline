@@ -48,6 +48,7 @@ import { ABILITIES } from "../content/abilities";
 import { BOUNTY_REWARD, ELITES } from "../content/elites";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
+import { GUN_PARTS, gunParts } from "../content/gun-looks";
 import { BOON_EFFECTS, MILESTONES, unlockName } from "../content/milestones";
 import { MODE_RULES, MODES } from "../content/modes";
 import { MODIFIERS } from "../content/modifiers";
@@ -71,7 +72,7 @@ import { createLevel } from "../core/fragment";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { canBlowUp, canEvolve, canReroll, gunName, levelOf, modActiveGun, otherGun, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
+import { canBlowUp, canEvolve, canReroll, gunName, levelOf, modActiveGun, otherGun, partsBoost, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
 import { masteryOf } from "../core/mastery";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
@@ -97,7 +98,7 @@ import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
-import { loadLate, loadRun, PortraitUrls } from "../resources";
+import { gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
@@ -144,12 +145,20 @@ const PHONE_SCREEN = "(pointer: coarse) and (max-height: 500px), (pointer: coars
 const MAX_FRAME_SECONDS = 0.05;
 
 /**
- * Says what reaching a new tier brings a gun: every hit lands that much harder.
+ * Says what a gun gains as it levels up: at a new tier every hit lands that much harder, and whatever
+ * is fitted to it as it changes its look.
  *
- * @returns The line
+ * @param was The gun before
+ * @param level Its level after
+ * @param evolved Whether it has evolved after
+ * @returns The line, or `null` with nothing to say
  */
-function tierBrings(): string {
-  return `Every hit lands ${percent(TIER_POWER - 1)} harder`;
+function levelBrings(was: TOwnedGun, level: number, evolved: boolean): TNullable<string> {
+  const had = gunParts(was.id, levelOf(was), was.evolved);
+  const fitted = gunParts(was.id, level, evolved).filter(part => !had.includes(part)).map(part => `${GUN_PARTS[part].name}: ${GUN_PARTS[part].description}`);
+  const lines = [...(tierAt(level) > tierAt(levelOf(was)) ? [`Every hit lands ${percent(TIER_POWER - 1)} harder`] : []), ...fitted];
+
+  return lines.length > 0 ? lines.join(". ") : null;
 }
 
 /**
@@ -545,7 +554,8 @@ export class GameScene extends Scene {
         this.#shockwave(at, radius, damage * share, 0);
       },
       ended: (path, end) => this.#feedback.trail(path, end),
-      burst: (at, blast) => this.#explode(at, blast, "pop"),
+      burst: (at, blast, kind) => (kind === "rocket" ? this.#landed(at, blast, "shell") : this.#explode(at, blast, "pop")),
+      rocket: (at, angle) => this.#feedback.rocket(at, angle),
       arc: (from, to) => this.#feedback.arc(from, to),
       chilled: at => this.#feedback.chilled(at),
       refund: gun => this.#arsenal.refund(gun),
@@ -795,6 +805,7 @@ export class GameScene extends Scene {
     this.#feedback.update(real, seconds, {
       muzzle: this.#phase === "playing" && !this.#player.dead && !this.#player.swinging && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
       sawing: this.#phase === "playing" && !this.#player.dead && this.#arsenal.sawing,
+      spin: this.#phase === "playing" && !this.#player.dead ? this.#arsenal.spin : 0,
       mood: musicMood(this.#fighting),
       weather: this.#weather,
       alive: { zombies: zombies.length, hounds: zombies.filter(zombie => zombie.kind === "hound").length },
@@ -808,6 +819,7 @@ export class GameScene extends Scene {
       // The town takes on a modifier's look only while its round is fought.
       modifier: this.#fighting && !this.#endless ? this.#modifier : null,
       light: this.#player.bodyCenter,
+      sight: partsBoost(this.#arsenal.gun, "sight"),
     });
     this.#world.seeThrough.update(this.#player, real);
 
@@ -1675,7 +1687,7 @@ export class GameScene extends Scene {
    */
   get #sight(): TNullable<{ readonly from: number; readonly to: number }> {
     const dark = this.#fighting && !this.#endless && (this.#modifier?.dark ?? 0) > 0;
-    const reach = shortSide(this.camera.viewport);
+    const reach = shortSide(this.camera.viewport) * partsBoost(this.#arsenal.gun, "sight");
     const { sight, dark: deepest } = SETTINGS.post.light;
 
     // A shot's flash shows for a moment what the dark hides.
@@ -2093,14 +2105,14 @@ export class GameScene extends Scene {
     }
 
     if (isDefined(pick)) {
-      const was = levelOf(this.#arsenal.gun);
+      const was = this.#arsenal.gun;
 
       this.#hud.closePicker(picked);
       this.#run.dealt.delete(this.#handKey);
       this.#arsenal.improve(pick);
       this.#run.choices = [];
       this.#setPhase(engine, "playing");
-      this.#celebrate(was, levelOf(this.#arsenal.gun), pick);
+      this.#celebrate(was, pick);
 
       return;
     }
@@ -2120,25 +2132,22 @@ export class GameScene extends Scene {
    * Celebrates the gun in hand leveling up: a chime and a ring of its tier's color, with the new
    * level called out, the new tier when it reaches one, or the mod it took.
    *
-   * @param was The gun's level before
-   * @param level Its level now
+   * @param was The gun before
    * @param pick What was picked
    */
-  #celebrate(was: number, level: number, pick: TBenchPick): void {
+  #celebrate(was: TOwnedGun, pick: TBenchPick): void {
     const gun = this.#arsenal.gun;
+    const level = levelOf(gun);
 
     this.#count({ kind: pick.kind === "evolution" ? "evolve" : pick.kind, level });
-    const tierUp = tierAt(level) > tierAt(was);
+    const tierUp = tierAt(level) > tierAt(levelOf(was));
     const calls: Readonly<Record<TBenchPick["kind"], string>> = {
       upgrade: tierUp ? `${tierFor(level).name} ${gunName(gun)}` : `Lv ${level}`,
       mod: pick.kind === "mod" ? MODS[pick.id].name : "",
       evolution: gunName(gun),
     };
 
-    // A new tier says what it brings: every hit lands that much harder.
-    const brings = tierUp ? tierBrings() : null;
-
-    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level, gun.evolved), calls[pick.kind], tierUp || pick.kind !== "upgrade", brings);
+    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level, gun.evolved), calls[pick.kind], tierUp || pick.kind !== "upgrade", levelBrings(was, level, gun.evolved));
 
     // An evolution is the biggest moment a gun has: it lands like a boss kill.
     if (pick.kind === "evolution") {
@@ -2507,11 +2516,12 @@ export class GameScene extends Scene {
 
     return {
       gun: gunName(gun),
-      gunId: gun.id,
+      // As it looks once upgraded, so a new tier shows what it turns into.
+      picture: gunIconUrl(gun.id, level, gun.evolved),
       free: !isDefined(this.#run.pickPrice),
       reroll: isDefined(again) ? { price: again, short: this.#run.score.score < again } : null,
       level,
-      tier: { name: tier.name, color: tierColor(tier), up: tierUp, brings: tierUp ? tierBrings() : null },
+      tier: { name: tier.name, color: tierColor(tier), up: tierUp, brings: tierUp ? levelBrings(gun, level, gun.evolved) : null },
       choices: this.#run.choices.map(choice => this.#offered(choice, gun, ranks)),
       mods: gun.mods.map(mod => MODS[mod].name),
       // What the gun can become, and what it still needs, until it has.
@@ -2598,6 +2608,7 @@ export class GameScene extends Scene {
     const { ammo } = gun;
     const level = levelOf(gun);
     const tier = lookOf(level, gun.evolved);
+    const other = otherGun(loadout);
     const playing = this.#phase === "playing";
 
     this.#hud.update({
@@ -2619,10 +2630,11 @@ export class GameScene extends Scene {
       },
       weapons: {
         gun: gun.id,
+        picture: gunIconUrl(gun.id, level, gun.evolved),
         gunName: gunName(gun),
         level,
         tierColor: tierColor(tier),
-        other: otherGun(loadout)?.id ?? null,
+        other: other ? gunIconUrl(other.id, levelOf(other), other.evolved) : null,
         melee: loadout.melee,
         explosives: loadout.explosives,
         pouch: loadout.pouch,

@@ -143,6 +143,8 @@ const RELOADS: Readonly<Record<TGunId, TSoundId>> = {
   burstRifle: "reloadRifle",
   sweeper: "reloadShotgun",
   sniper: "reloadRifle",
+  rocketLauncher: "reloadShotgun",
+  minigun: "reloadRifle",
   ripper: "reloadShotgun",
   cryoGun: "reloadSmg",
   arcCaster: "reloadSmg",
@@ -219,6 +221,8 @@ export interface TFeedbackScene {
   readonly muzzle: TNullable<TVec>;
   /** Whether a chainsaw is running */
   readonly sawing: boolean;
+  /** How fast a spinning gun's barrels turn, from 0, still, to 1 */
+  readonly spin: number;
   /** The weather over the town */
   readonly weather: TWeatherSpec;
   /** The music's mood */
@@ -241,8 +245,9 @@ export interface TFeedbackScene {
   readonly view: BoundingBox;
   /** The modifier the round being fought comes with, which tints and darkens the town, or `null` */
   readonly modifier: TNullable<TModifierSpec>;
-  /** Where the player's light shines from, for a dark round */
+  /** Where the player's light shines from, for a dark round, and how much farther than usual */
   readonly light: TVec;
+  readonly sight: number;
 }
 
 /**
@@ -448,11 +453,25 @@ export class Feedback {
       this.#mixer.synth?.gunshot(report);
     }
 
+    if (gun === "rocketLauncher") {
+      this.#mixer.synth?.whoosh(false, 0.7, 1.1);
+    }
+
     this.#kickBack(angle, kick);
 
     if (punch > 0) {
       this.#punchIn(punch);
     }
+  }
+
+  /**
+   * A rocket flew on, on its fire and smoke.
+   *
+   * @param at Where it is
+   * @param angle The way it flies, in radians
+   */
+  rocket(at: TVec, angle: number): void {
+    this.#fx.rocket(at, angle);
   }
 
   /**
@@ -1790,7 +1809,7 @@ export class Feedback {
 
     this.#stormOn(real, scene.weather);
 
-    this.#post.update(real, { health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark), light: scene.light, lamps: this.#fx.lamps, glare });
+    this.#post.update(real, { health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark), light: scene.light, sight: scene.sight, lamps: this.#fx.lamps, glare });
     // The dead's heart is still.
     this.#heartbeat(beat, this.#post.clock, this.#falling ? 0 : hurt);
 
@@ -1803,6 +1822,7 @@ export class Feedback {
     this.#punchVelocity = punch.velocity;
     this.#mixer.update(scene.mood, real, { heat: this.#heat, wounded: hurt, slowed });
     this.#fx.update(game, scene.muzzle);
+    this.#mixer.synth?.whir(scene.spin);
     this.#mixer.synth?.motor(scene.sawing, this.#clock - this.#lastBite < BITE_SECONDS);
 
     if (isDefined(this.#call)) {

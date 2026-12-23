@@ -5,6 +5,8 @@ import type { THeldArt } from "./kit";
 import type { TOutfit } from "./outfits";
 import type { TRgba } from "./outline";
 
+import { GUNS } from "../../src/content/weapons";
+import { LOOKS } from "./gun-looks";
 import { CHARACTERS, GUN_PACK, HELD, MADE, ULTIMATE_GUNS } from "./kit";
 
 
@@ -65,6 +67,8 @@ export interface TIconJob {
   readonly art: string | THeldArt;
   /** The icon's width and height, in pixels */
   readonly size: number;
+  /** Whether it's seen from its other side, for the kit's guns, which would point left of the rest */
+  readonly turned: boolean;
 }
 
 /**
@@ -202,6 +206,8 @@ export const WEAPON_ART: Readonly<Record<TGunId | TMeleeId, string | THeldArt>> 
   cryoGun: { model: `${MADE}/cryoGun.glb`, like: "Rifle", length: 1.35 },
   arcCaster: { model: `${MADE}/arcCaster.glb`, like: "Rifle", length: 1.4 },
   vortex: { model: `${MADE}/vortex.glb`, like: "Rifle", length: 1.5 },
+  rocketLauncher: { model: `${MADE}/rocketLauncher.glb`, like: "Rifle", length: 1.7 },
+  minigun: { model: `${MADE}/minigun.glb`, like: "Rifle", length: 1.5 },
   machete: { model: `${MADE}/machete.glb`, like: "Axe", length: 1.15, grip: "blade" },
   sledge: { model: `${MADE}/sledge.glb`, like: "Axe", length: 1.5, grip: "blade" },
   katana: { model: `${MADE}/katana.glb`, like: "Axe", length: 1.6, grip: "blade" },
@@ -307,6 +313,22 @@ const WEAPON_VIEW_SIZE = 4.6;
 const LONG_VIEW_SIZE = 5.8;
 
 /**
+ * A frame for what guns turn into, whose silencers and bayonets reach past any gun's own barrel.
+ */
+const LOOK_VIEW_SIZE = 6.6;
+
+/**
+ * How many times brighter they're baked than the gun pack has them, so a tier's tint shows on them as
+ * it does on the kit's own guns.
+ */
+const LOOK_BRIGHTNESS = 2.4;
+
+/**
+ * How many times brighter their icons are, which have no tint, to stand out on the HUD's dark steel.
+ */
+const ICON_BRIGHTNESS = 1.9;
+
+/**
  * Bakes a weapon as a layer over the survivor's body, with the body hiding whatever it covers.
  *
  * @param weapon The weapon
@@ -315,10 +337,21 @@ const LONG_VIEW_SIZE = 5.8;
  * @returns The job
  */
 function weaponLayer(weapon: TGunId | TMeleeId, animations: readonly TClipSpec[], viewSize = WEAPON_VIEW_SIZE): TBakeJob {
-  const art = WEAPON_ART[weapon];
+  return heldLayer(`weapon-${weapon}`, WEAPON_ART[weapon], animations, viewSize);
+}
 
+/**
+ * Bakes something held as a layer over the survivor's body, with the body hiding whatever it covers.
+ *
+ * @param name The file name
+ * @param art What's held: a kit weapon's mesh, or a model from outside the kit
+ * @param animations The poses it is drawn in
+ * @param viewSize How much of the world its frame shows
+ * @returns The job
+ */
+function heldLayer(name: string, art: string | THeldArt, animations: readonly TClipSpec[], viewSize: number): TBakeJob {
   return {
-    name: `weapon-${weapon}`,
+    name,
     model: SURVIVOR_MODEL,
     height: 1.8,
     viewSize,
@@ -420,6 +453,8 @@ export const BAKE_JOBS: readonly TBakeJob[] = [
   ...(["revolver", "sawedOff", "nailGun", "crossbow", "machineGun", "launcher", "flamethrower", "railGun", "sweeper", "ripper", "cryoGun", "arcCaster", "vortex"] as const).map(gun => weaponLayer(gun, GUN_POSES)),
   weaponLayer("burstRifle", GUN_POSES, LONG_VIEW_SIZE),
   weaponLayer("sniper", GUN_POSES, LONG_VIEW_SIZE),
+  weaponLayer("rocketLauncher", GUN_POSES, LONG_VIEW_SIZE),
+  weaponLayer("minigun", GUN_POSES, LONG_VIEW_SIZE),
   weaponLayer("knife", [SWINGS.stab]),
   weaponLayer("bat", [SWINGS.slash]),
   weaponLayer("spear", [SWINGS.stab], LONG_VIEW_SIZE),
@@ -429,6 +464,8 @@ export const BAKE_JOBS: readonly TBakeJob[] = [
   ...(["machete", "sledge", "katana", "baton"] as const).map(blade => weaponLayer(blade, [SWINGS.slash], LONG_VIEW_SIZE)),
   // The chainsaw is held out like a gun for as long as it runs.
   weaponLayer("chainsaw", GUN_POSES),
+  // What guns turn into as they climb the tiers, each drawn in its tier's color.
+  ...LOOKS.map(({ name, art }) => heldLayer(`look-${name}`, { ...art, bright: LOOK_BRIGHTNESS }, GUN_POSES, LOOK_VIEW_SIZE)),
   { name: "zombie-basic", model: `${CHARACTERS}/Zombie_Basic.gltf`, height: 1.8, viewSize: 5.8, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
   { name: "zombie-chubby", model: `${CHARACTERS}/Zombie_Chubby.gltf`, height: 2, viewSize: 5.6, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
   { name: "zombie-ribcage", model: `${CHARACTERS}/Zombie_Ribcage.gltf`, height: 1.7, viewSize: 5, animations: RIBCAGE, directions: CREATURE_DIRECTIONS },
@@ -489,8 +526,8 @@ export const DEFENSE_JOBS: readonly TDefenseJob[] = [
 /**
  * Icons for every weapon, for the HUD and the wall stations.
  */
-export const ICON_JOBS: readonly TIconJob[] = (Object.entries(WEAPON_ART) as [TGunId | TMeleeId, string | THeldArt][])
-  .map(([weapon, art]) => ({ name: `icon-${weapon}`, art, size: 96 }));
+export const ICON_JOBS: readonly TIconJob[] = [...Object.entries(WEAPON_ART).map(([name, art]) => ({ name, art })), ...LOOKS.map(({ name, art }) => ({ name, art: { ...art, bright: ICON_BRIGHTNESS } }))]
+  .map(({ name, art }) => ({ name: `icon-${name}`, art, size: 96, turned: name in GUNS && typeof art === "string" }));
 
 /**
  * A close-up still of a character's head and shoulders, turned slightly toward the viewer.
