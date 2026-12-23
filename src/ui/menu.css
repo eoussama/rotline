@@ -70,7 +70,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.menu[data-screen="over"] .menu__item:first-child,
+.menu[data-screen="over"] .menu__item:first-child:not(:nth-last-child(4)),
 .menu[data-screen="title"] .menu__item:first-child,
 .menu[data-screen="title"] .menu__item:last-child {
   grid-column: 1 / -1;

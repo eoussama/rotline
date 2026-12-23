@@ -10,6 +10,7 @@ import type { TColorVision, TLevelPreference, TOptionPreference, TPreferences, T
 import type { TProgress, TRecord } from "../core/progress";
 import type { TStatRow } from "../core/run-stats";
 import type { TStreakPay } from "../core/today";
+import type { TShareable, TShared } from "./share";
 
 import { isDefined } from "@eoussama/core";
 
@@ -35,6 +36,7 @@ import { pressFor } from "../input/controls";
 import { PortraitUrls } from "../resources";
 import { armoryPicture } from "./armory-pictures";
 import { button, chip, element, icon, replay, setText } from "./dom";
+import { share, shareLink, shareText } from "./share";
 import { TITLE_BUTTONS } from "./title";
 
 import "./theme.css";
@@ -105,22 +107,11 @@ export interface TMenuControls {
 /**
  * How a run went, for the game-over screen.
  */
-export interface TRunSummary {
-  /** The round reached, or `null` in endless mode */
-  readonly round: TNullable<number>;
-  /** Every point earned, spent or not */
-  readonly score: number;
-  readonly kills: number;
+export interface TRunSummary extends TShareable {
   readonly bestCombo: number;
   readonly seconds: number;
   /** How the run ended */
   readonly outcome: TOutcome;
-  /** The mode played, by name */
-  readonly mode: string;
-  /** The day, for a daily run, or `null` */
-  readonly day: TNullable<string>;
-  /** The tier of threat, 0 for none */
-  readonly threat: number;
   /** How the run went in detail */
   readonly details: readonly TStatRow[];
   /** Where the run placed among the mode's best, from 1, or `null` if it didn't */
@@ -250,6 +241,11 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
   held: { title: "You made it", tagline: "The line held." },
   escaped: { title: "You got away", tagline: "The town is behind you." },
 };
+
+/**
+ * What the button that shares a run says after each way that went.
+ */
+const SHARED: Readonly<Record<TShared, string>> = { shared: t("Shared"), copied: t("Copied: paste it"), dropped: t("Share result"), failed: t("Couldn't share") };
 
 /**
  * Keys whose native action inside the menu would repeat what the game's own menu controls do,
@@ -518,6 +514,8 @@ export class Menu {
   #loading: TNullable<TRunLoading> = null;
   /** What waits for a key or button to do it from now on, and stops waiting, or `null` */
   #listening: TNullable<{ readonly action: TBindable; readonly stop: AbortController }> = null;
+  /** How sharing the last run went, or `null` before it was */
+  #shared: TNullable<TShared> = null;
   /** How the last run ended, to come back to from the armory */
   #ended: TNullable<TRunSummary> = null;
   /** The player's milestones, best runs, bank and unlocks */
@@ -690,6 +688,7 @@ export class Menu {
     const { banked } = summary;
 
     this.#ended = summary;
+    this.#shared = null;
     this.#root.toggleAttribute("data-won", summary.outcome === "held" || summary.outcome === "escaped");
     this.#showBanked(summary);
     fillPairs(this.#summary, summaryRows(summary), "Score");
@@ -992,6 +991,7 @@ export class Menu {
         return [
           { kind: "button", label: "Try again", use: this.#actions.retry, text: () => this.#loadingText ?? "Try again" },
           this.#armoryButton(),
+          ...(this.#ended?.recorded ? [{ kind: "button" as const, label: t("Share result"), use: () => this.#share(), text: () => SHARED[this.#shared ?? "dropped"] }] : []),
           { kind: "button", label: "Quit to title", use: this.#actions.quit },
         ];
 
@@ -1602,6 +1602,25 @@ export class Menu {
     void navigator.clipboard?.writeText(this.#seed).then(() => {
       setText(this.#seedLine, `Seed ${this.#seed} copied`);
     }, () => {});
+  }
+
+  /**
+   * Shares how the last run went, with a link to its town, and says how that went on the button.
+   */
+  #share(): void {
+    const run = this.#ended;
+
+    if (!run) {
+      return;
+    }
+
+    void share(shareText(run), shareLink(run, this.#seed)).then((shared) => {
+      this.#shared = shared;
+
+      if (this.#screen === "over") {
+        this.#refresh();
+      }
+    });
   }
 
   /**
