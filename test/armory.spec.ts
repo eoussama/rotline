@@ -1,4 +1,5 @@
 import type { modActiveGun } from "../src/core/loadout";
+import type { TEarnings } from "../src/core/progress";
 
 import type { TTilesetTile } from "../src/core/props";
 
@@ -17,7 +18,7 @@ import { GUNS, MELEE } from "../src/content/weapons";
 import { buyItem, fillIn, freshFirst, FULL_STOCK, inStock, isFresh, neededFor, nextItem, stockOf, unlockedOf } from "../src/core/armory";
 import { DAILY_BONUS, dailySeed, dayOf } from "../src/core/daily";
 import { createLoadout, newGun, refillAll, rollBench, stockExplosive, upgradeActiveGun } from "../src/core/loadout";
-import { bankRun, NO_PROGRESS, readProgress } from "../src/core/progress";
+import { bankRun, NO_PROGRESS, owed, readProgress } from "../src/core/progress";
 import { propCatalog } from "../src/core/props";
 import { seededRandom } from "../src/core/random";
 import { seedOf } from "../src/core/seed";
@@ -29,41 +30,73 @@ import { startFragment } from "../src/world/start";
 
 const catalog = propCatalog((JSON.parse(readFileSync("public/maps/props.tsj", "utf8")) as { tiles: TTilesetTile[] }).tiles);
 
+/**
+ * Makes a run to bank.
+ *
+ * @param earned Every point it earned so far
+ * @param day The day, for a daily run, or `null`
+ * @param survivor Who it's played as
+ * @param brought What was new in the armory and it brought early
+ * @returns The run
+ */
+function run(earned: number, day: TEarnings["day"], survivor: TEarnings["survivor"] = "sam", brought: TEarnings["brought"] = []): TEarnings {
+  return { earned, survivor, day, brought };
+}
+
 describe("the bank", () => {
   it("keeps what each run earned, for good, and counts it toward the survivor's rank", () => {
-    const first = bankRun(NO_PROGRESS, 5000.4, "sam", null);
-    const second = bankRun(first.progress, 4000, "sam", null);
+    const first = bankRun(NO_PROGRESS, run(5000.4, null));
+    const second = bankRun(first.progress, run(4000, null));
 
-    expect(first).toMatchObject({ points: 5000, bonus: false, rank: null });
+    expect(first).toMatchObject({ earned: 5000, points: 5000, rate: 1, rank: null });
     expect(second.progress).toMatchObject({ bank: 9000, mastery: { sam: 9000 } });
     expect(second.rank).toBe(2);
-    expect(bankRun(NO_PROGRESS, -5, "lis", null).points).toBe(0);
+    expect(bankRun(NO_PROGRESS, run(-5, null, "lis")).points).toBe(0);
   });
 
   it("doubles the first daily run of a day, and banks nothing for the rest, without ranking up twice as fast", () => {
-    const first = bankRun(NO_PROGRESS, 1000, "sam", "2026-12-22");
-    const again = bankRun(first.progress, 1000, "sam", "2026-12-22");
+    const first = bankRun(NO_PROGRESS, run(1000, "2026-12-22"));
+    const again = bankRun(first.progress, run(1000, "2026-12-22"));
 
-    expect(first).toMatchObject({ points: 1000 * DAILY_BONUS, bonus: true });
+    expect(first).toMatchObject({ points: 1000 * DAILY_BONUS, rate: DAILY_BONUS });
     expect(first.progress.mastery.sam).toBe(1000);
-    expect(again).toMatchObject({ points: 0, bonus: false });
+    expect(again).toMatchObject({ points: 0, rate: 0 });
     expect(again.progress).toMatchObject({ bank: 2000, mastery: { sam: 2000 } });
-    expect(bankRun(again.progress, 1000, "sam", "2026-12-23").bonus).toBe(true);
+    expect(bankRun(again.progress, run(1000, "2026-12-23")).rate).toBe(DAILY_BONUS);
   });
 
-  it("leaves the progress before it as it was, so a run saved midway is banked whole at its end, once", () => {
-    const midway = bankRun(NO_PROGRESS, 1000, "sam", "2026-12-22");
-    const end = bankRun(NO_PROGRESS, 3000, "sam", "2026-12-22");
+  it("banks a run left in the middle and gone on with only for what it earned since, and says what it brought in all", () => {
+    const midway = bankRun(NO_PROGRESS, run(6000.4, null));
+    const later = bankRun(midway.progress, run(6000.4, null), midway);
+    const end = bankRun(later.progress, run(9000, null), later);
+
+    expect(owed(midway.progress, run(6000.4, null), midway).worth).toBe(0);
+    expect(later.progress).toEqual(midway.progress);
+    expect(end).toMatchObject({ earned: 9000, points: 9000, rate: 1, rank: 2, progress: { bank: 9000, mastery: { sam: 9000 } } });
+    expect(bankRun(end.progress, run(9100, null), end).rank).toBe(2);
+  });
+
+  it("keeps a daily run's bonus to its end, though leaving it in the middle marks its day as played", () => {
+    const midway = bankRun(NO_PROGRESS, run(1000, "2026-12-22"));
+    const end = bankRun(midway.progress, run(3000, "2026-12-22"), midway);
 
     expect(midway.progress).toMatchObject({ bank: 1000 * DAILY_BONUS, daily: "2026-12-22" });
-    expect(end.progress).toMatchObject({ bank: 3000 * DAILY_BONUS, mastery: { sam: 3000 } });
+    expect(owed(midway.progress, run(3000, "2026-12-22"), midway)).toEqual({ worth: 2000, rate: DAILY_BONUS });
+    expect(end).toMatchObject({ points: 3000 * DAILY_BONUS, progress: { bank: 3000 * DAILY_BONUS, mastery: { sam: 3000 } } });
   });
 
-  it("keeps what was just unlocked new past a daily run, which has everything anyway", () => {
-    const fresh = { ...NO_PROGRESS, bought: ["gun:sniper" as const], fresh: ["gun:sniper" as const] };
+  it("keeps what was bought and earned elsewhere while a run went on", () => {
+    const midway = bankRun({ ...NO_PROGRESS, bank: 5000 }, run(1000, null));
+    const elsewhere = { ...midway.progress, bank: 300, bought: ["gun:shotgun" as const], fresh: ["gun:shotgun" as const] };
 
-    expect(bankRun(fresh, 1000, "sam", "2026-12-22").progress.fresh).toEqual(["gun:sniper"]);
-    expect(bankRun(fresh, 1000, "sam", null).progress.fresh).toEqual([]);
+    expect(bankRun(elsewhere, run(3000, null), midway).progress).toMatchObject({ bank: 2300, bought: ["gun:shotgun"], fresh: ["gun:shotgun"], mastery: { sam: 3000 } });
+  });
+
+  it("ends what a run brought early being new, and leaves what it didn't: all of it for a daily run, and what was bought since it started", () => {
+    const fresh = { ...NO_PROGRESS, bought: ["gun:sniper" as const, "gun:shotgun" as const], fresh: ["gun:sniper" as const, "gun:shotgun" as const] };
+
+    expect(bankRun(fresh, run(1000, "2026-12-22")).progress.fresh).toEqual(["gun:sniper", "gun:shotgun"]);
+    expect(bankRun(fresh, run(1000, null, "sam", ["gun:sniper"])).progress.fresh).toEqual(["gun:shotgun"]);
   });
 
   it("credits runs from before there was a bank, only so much", () => {

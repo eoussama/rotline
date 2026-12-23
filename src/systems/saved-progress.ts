@@ -33,3 +33,16 @@ export function loadProgress(): TProgress {
 export function saveProgress(progress: TProgress): void {
   tryCatchSync(() => window.localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)));
 }
+
+/**
+ * Tells whenever the game saves progress in another tab.
+ *
+ * @param saved Told what it saved
+ */
+export function onSavedElsewhere(saved: (progress: TProgress) => void): void {
+  window.addEventListener("storage", ({ key, newValue }) => {
+    if (key === STORAGE_KEY && newValue !== null) {
+      saved(loadProgress());
+    }
+  });
+}

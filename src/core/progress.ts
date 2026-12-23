@@ -145,41 +145,81 @@ export function bankRate(progress: TProgress, day: TNullable<string>): number {
 }
 
 /**
- * What a finished run brought the player's progress.
+ * A run as it stands, to bank.
  */
-export interface TBanked {
-  readonly progress: TProgress;
-  /** The points banked, with any bonus, none for a day's daily run played again */
+export interface TEarnings {
+  /** Every point it earned so far */
+  readonly earned: number;
+  /** Who it's played as */
+  readonly survivor: TSurvivorId;
+  /** The day, for a daily run, or `null` */
+  readonly day: TNullable<string>;
+  /** What was new in the armory as it started and it brought early, which isn't new after it */
+  readonly brought: readonly TArmoryKey[];
+}
+
+/**
+ * What a run has banked so far.
+ */
+export interface TTally {
+  /** The points it earned that are banked, before any bonus */
+  readonly earned: number;
+  /** The points that put in the bank, with any bonus, none for a day's daily run played again */
   readonly points: number;
-  /** Whether it was the day's first daily run, which banks more */
-  readonly bonus: boolean;
+  /** How many times over it banks its points: more than once for the day's first daily run */
+  readonly rate: number;
   /** The rank its survivor reached with it, or `null` when they stayed at theirs */
   readonly rank: TNullable<number>;
 }
 
 /**
- * Banks everything a finished run earned, and counts it toward its survivor's rank. A daily run has
- * everything, so what was just unlocked is still new after it.
+ * What banking a run brought: the player's progress after it, and all the run has banked with it.
+ */
+export interface TBanked extends TTally {
+  readonly progress: TProgress;
+}
+
+/**
+ * Works out what a run earned that isn't banked yet, in whole points.
+ *
+ * @param progress The progress
+ * @param run The run
+ * @param run.earned Every point it earned so far
+ * @param run.day The day, for a daily run, or `null`
+ * @param tally What it banked so far, or `null` with nothing
+ * @returns The points, and how many times over they're banked
+ */
+export function owed(progress: TProgress, { earned, day }: Pick<TEarnings, "earned" | "day">, tally: TNullable<TTally>): { readonly worth: number; readonly rate: number } {
+  // Banking the first of a daily run marks its day as played, which the rest of it mustn't lose its bonus to.
+  return { worth: Math.max(0, Math.round(earned) - (tally?.earned ?? 0)), rate: tally?.rate ?? bankRate(progress, day) };
+}
+
+/**
+ * Banks what a run earned that isn't banked yet, and counts it toward its survivor's rank: all of it at
+ * its end, or what there is so far when the player may be leaving in the middle of it.
  *
  * @param progress The progress before
- * @param earned The points it earned
- * @param survivor Who it was played as
- * @param day The day, for a daily run, or `null`
- * @returns What it brought
+ * @param run The run
+ * @param run.earned Every point it earned so far
+ * @param run.survivor Who it's played as
+ * @param run.day The day, for a daily run, or `null`
+ * @param run.brought What was new in the armory and it brought early
+ * @param tally What it banked so far, or `null` the first time
+ * @returns What that brought
  */
-export function bankRun(progress: TProgress, earned: number, survivor: TSurvivorId, day: TNullable<string>): TBanked {
-  const rate = bankRate(progress, day);
-  const worth = Math.round(Math.max(0, earned));
+export function bankRun(progress: TProgress, { earned, survivor, day, brought }: TEarnings, tally: TNullable<TTally> = null): TBanked {
+  const { worth, rate } = owed(progress, { earned, day }, tally);
   const points = worth * rate;
   const before = progress.mastery[survivor] ?? 0;
   const after = before + worth;
   const { rank } = masteryOf(after);
 
   return {
-    progress: { ...progress, bank: progress.bank + points, mastery: { ...progress.mastery, [survivor]: after }, daily: day ?? progress.daily, fresh: day === null ? [] : progress.fresh },
-    points,
-    bonus: rate > 1,
-    rank: rank > masteryOf(before).rank ? rank : null,
+    progress: { ...progress, bank: progress.bank + points, mastery: { ...progress.mastery, [survivor]: after }, daily: day ?? progress.daily, fresh: progress.fresh.filter(key => !brought.includes(key)) },
+    earned: (tally?.earned ?? 0) + worth,
+    points: (tally?.points ?? 0) + points,
+    rate,
+    rank: rank > masteryOf(before).rank ? rank : tally?.rank ?? null,
   };
 }
 

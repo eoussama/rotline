@@ -16,7 +16,7 @@ import type { TWindow } from "../core/level";
 import type { TBenchPick, TOwnedGun } from "../core/loadout";
 import type { TOutcome } from "../core/modes";
 import type { TPreferences } from "../core/preferences";
-import type { TBanked, TProgress, TRecord } from "../core/progress";
+import type { TEarnings, TProgress, TRecord, TTally } from "../core/progress";
 import type { TRandom } from "../core/random";
 import type { TCast } from "../core/roster";
 import type { TRoundPlan, TRoundState } from "../core/rounds";
@@ -92,7 +92,7 @@ import { modeOutcome, timeLeft } from "../core/modes";
 import { availableModifiers, fairModifiers, modifiedPlan, rollModifier } from "../core/modifiers";
 import { perkName, perkRank } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
-import { addRecord, bankRate, bankRun, newMilestones, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
+import { addRecord, bankRun, newMilestones, owed, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
 import { pickOne, seededRandom } from "../core/random";
 import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
@@ -130,7 +130,7 @@ import { PerkKit } from "../systems/perk-kit";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
-import { loadProgress, saveProgress } from "../systems/saved-progress";
+import { loadProgress, onSavedElsewhere, saveProgress } from "../systems/saved-progress";
 import { Vortexes } from "../systems/vortexes";
 import { World } from "../systems/world";
 import { Crosshair } from "../ui/crosshair";
@@ -320,8 +320,8 @@ interface TRun {
   cast: TCast;
   /** The points it started with, which were given rather than earned */
   given: number;
-  /** Whether what the run earned was banked, which happens once */
-  banked: boolean;
+  /** What the run banked so far: all of it at its end, and before that whenever the player may be leaving */
+  banked: TNullable<TTally>;
   /** The next thing in the armory the bank doesn't cover yet, until the run has earned the rest */
   goal: TNullable<TArmoryItem>;
   /** Seconds spent nailing the next board onto a window */
@@ -368,7 +368,7 @@ function createRun(): TRun {
     dealt: new Map(),
     cast: USUAL_CAST,
     given: 0,
-    banked: false,
+    banked: null,
     goal: null,
     rebuilding: 0,
     endlessTarget: DEBUG.zombies,
@@ -736,15 +736,16 @@ export class GameScene extends Scene {
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         interrupt();
-        this.#stow();
+        // The page may be closed without another word, so what the run earned so far is kept.
+        this.#bank();
       }
     });
-    // Older iPhones only tell of a page being closed this way. One that was hidden before has saved its
-    // run then, and mustn't write over what another tab saved since.
-    window.addEventListener("pagehide", () => {
-      if (!document.hidden) {
-        this.#stow();
-      }
+    // Older iPhones only tell of a page being closed this way.
+    window.addEventListener("pagehide", () => this.#bank());
+    // Nothing bought or earned in another tab is lost to what this one saves next.
+    onSavedElsewhere((progress) => {
+      this.#progress = progress;
+      this.#menu.progress = progress;
     });
 
     this.#setPhase(engine, "title");
@@ -2137,9 +2138,15 @@ export class GameScene extends Scene {
    * lacked for it. Runs that bank nothing call nothing.
    */
   #checkGoal(): void {
-    const { goal, score, given } = this.#run;
+    const { goal, banked } = this.#run;
 
-    if (!goal || this.#endless || DEBUG.testing || this.#progress.bank + (score.earned - given) * bankRate(this.#progress, this.#daily) < goal.price) {
+    if (!goal || this.#endless || DEBUG.testing) {
+      return;
+    }
+
+    const { worth, rate } = owed(this.#progress, this.#earnings, banked);
+
+    if (this.#progress.bank + worth * rate < goal.price) {
       return;
     }
 
@@ -2159,48 +2166,30 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Works out what banking the run as it stands would bring, unless it's banked already or a testing
-   * switch shaped it.
+   * The run as it stands, to bank.
    *
-   * @returns What it would bring, or `null` with nothing to bank
+   * @returns It
    */
-  #worth(): TNullable<TBanked> {
-    const earned = this.#run.score.earned - this.#run.given;
+  get #earnings(): TEarnings {
+    const { score, given } = this.#run;
 
-    if (this.#run.banked || this.#endless || DEBUG.testing || earned <= 0) {
-      return null;
-    }
-
-    return bankRun(this.#progress, earned, this.#choice.survivor, this.#daily);
+    return { earned: score.earned - given, survivor: this.#choice.survivor, day: this.#daily, brought: this.#stock.fresh };
   }
 
   /**
-   * Banks what the run earned, once.
+   * Banks what the run earned and hasn't banked yet, unless a testing switch shaped it.
    *
-   * @returns What it brought, or `null` with nothing to bank
+   * @returns All it banked, or `null` with nothing
    */
-  #bank(): TNullable<TBanked> {
-    const banked = this.#worth();
+  #bank(): TNullable<TTally> {
+    if (!this.#endless && !DEBUG.testing && owed(this.#progress, this.#earnings, this.#run.banked).worth > 0) {
+      const { progress, ...tally } = bankRun(this.#progress, this.#earnings, this.#run.banked);
 
-    if (banked) {
-      this.#run.banked = true;
-      this.#keep(banked.progress);
+      this.#run.banked = tally;
+      this.#keep(progress);
     }
 
-    return banked;
-  }
-
-  /**
-   * Saves the progress as if the run was left now, for a player who closes the page in the middle of
-   * one. The progress in play stays as it was, so a run that goes on after all is banked whole at its
-   * end, over what was saved here, and never twice.
-   */
-  #stow(): void {
-    const banked = this.#worth();
-
-    if (banked) {
-      saveProgress(banked.progress);
-    }
+    return this.#run.banked;
   }
 
   /**
@@ -3187,7 +3176,7 @@ export class GameScene extends Scene {
         short: place === null ? 0 : (recordsFor(this.#progress, this.#choice.mode)[0]?.score ?? 0) - earned,
         unlocked: this.#run.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
         recorded,
-        banked: banked && { points: banked.points, bonus: banked.bonus, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
+        banked: banked && { points: banked.points, bonus: banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
       });
     }
     else {
