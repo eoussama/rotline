@@ -1,4 +1,5 @@
-import type { ExcaliburGraphicsContextWebGL, HTMLImageSource, RendererPlugin } from "excalibur";
+import type { TNullable } from "@eoussama/core";
+import type { AffineMatrix, Color, ExcaliburGraphicsContextWebGL, HTMLImageSource, RendererPlugin } from "excalibur";
 
 import { ImageSourceAttributeConstants, parseImageFiltering, parseImageWrapping, Shader, VertexBuffer } from "excalibur";
 
@@ -7,7 +8,7 @@ import { ImageSourceAttributeConstants, parseImageFiltering, parseImageWrapping,
 /**
  * The engine's renderer for plain images, whose place this one takes.
  */
-export const IMAGES = "ex.image-v2";
+const IMAGES = "ex.image-v2";
 
 /**
  * How many images are drawn at once at most, before a new batch starts.
@@ -24,6 +25,11 @@ const PARTS = { a_offset: 2, a_across: 2, a_down: 2, a_origin: 2, a_opacity: 1, 
  * How many numbers an image takes in all.
  */
 const STRIDE = Object.values(PARTS).reduce((sum: number, count) => sum + count, 0);
+
+/**
+ * Stands for no picture: plain color all over.
+ */
+const PLAIN = -1;
 
 /**
  * Places each image, half a drawn pixel larger on every side, so the pixels its edges only partly
@@ -57,13 +63,14 @@ void main() {
 }`;
 
 /**
- * Colors each image from its picture, its edges by how much of each pixel it covers.
+ * Colors each image from its picture, or plainly without one, its edges by how much of each pixel it
+ * covers.
  *
  * @param pictures How many pictures are bound at once
  * @returns The shader
  */
 function fragment(pictures: number): string {
-  const picks = Array.from({ length: pictures }, (_, index) => `${index === 0 ? "if" : "else if"} (v_picture < ${index}.5) {
+  const picks = Array.from({ length: pictures }, (_, index) => `else if (v_picture < ${index}.5) {
     color = texture(u_pictures[${index}], uv);
   }`).join("\n  ");
 
@@ -81,6 +88,10 @@ void main() {
   highp vec2 uv = clamp(v_uv, v_within.xy, v_within.zw);
   vec4 color = vec4(0.0);
 
+  // Plain color leaves out pixels whose middle it misses, as the engine does, so thin bars stay crisp.
+  if (v_picture < -0.5) {
+    color = vec4(all(greaterThanEqual(v_inside, vec4(0.0))) ? 1.0 : 0.0);
+  }
   ${picks}
 
   highp vec2 covered = clamp(min(v_inside.xy, 0.5) + min(v_inside.zw, 0.5), 0.0, 1.0);
@@ -90,10 +101,11 @@ void main() {
 }
 
 /**
- * An image in the batch: which of the bound pictures is its own, and its size, read once a batch since
- * asking the browser takes a while.
+ * An image in the batch: its picture on the graphics card, which of the bound ones that is, and its size,
+ * read once a batch since asking the browser takes a while.
  */
 interface TBound {
+  readonly texture: TNullable<WebGLTexture>;
   readonly slot: number;
   readonly width: number;
   readonly height: number;
@@ -112,11 +124,10 @@ export class SmoothImages implements RendererPlugin {
   #context!: ExcaliburGraphicsContextWebGL;
   #shader!: Shader;
   #numbers!: VertexBuffer;
-  #corners: WebGLBuffer | null = null;
-  #layout: WebGLVertexArrayObject | null = null;
-  /** How many pictures are bound at once at most, the ones bound for this batch, and the images they're of */
+  #corners!: VertexBuffer;
+  #layout: TNullable<WebGLVertexArrayObject> = null;
+  /** How many pictures are bound at once at most, and the images in this batch they're of */
   #most = 0;
-  readonly #bound: WebGLTexture[] = [];
   readonly #images = new Map<HTMLImageSource, TBound>();
   #count = 0;
 
@@ -150,9 +161,8 @@ export class SmoothImages implements RendererPlugin {
     this.#layout = gl.createVertexArray();
     gl.bindVertexArray(this.#layout);
 
-    this.#corners = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.#corners);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0, 1, 1, 0, 1, 1]), gl.STATIC_DRAW);
+    this.#corners = new VertexBuffer({ gl, type: "static", data: new Float32Array([0, 0, 0, 1, 1, 0, 1, 1]) });
+    this.#corners.bind();
 
     const corner = gl.getAttribLocation(program, "a_corner");
 
@@ -191,42 +201,58 @@ export class SmoothImages implements RendererPlugin {
    * @param dh How tall to draw it
    */
   draw(image: HTMLImageSource, sx: number, sy: number, sw?: number, sh?: number, dx?: number, dy?: number, dw?: number, dh?: number): void {
-    if (this.#count >= MOST || (this.#bound.length >= this.#most && !this.#images.has(image))) {
+    if (this.#count >= MOST || (this.#images.size >= this.#most && !this.#images.has(image))) {
       this.flush();
     }
 
     const bound = this.#images.get(image) ?? this.#bind(image);
-    const { opacity, tint, uvPadding } = this.#context;
-    const { data } = this.#context.getTransform();
-    const numbers = this.#numbers.bufferData;
-    // Given only a place, the whole image is drawn there as it is.
-    const whole = dx === undefined || dy === undefined || dw === undefined || dh === undefined;
-    const left = whole ? 0 : sx;
-    const top = whole ? 0 : sy;
     const width = sw ?? bound.width;
     const height = sh ?? bound.height;
-    let index = this.#count * STRIDE;
 
-    numbers[index++] = whole ? sx : dx;
-    numbers[index++] = whole ? sy : dy;
+    // Given only a place, the whole image is drawn there as it is.
+    if (dx === undefined || dy === undefined || dw === undefined || dh === undefined) {
+      this.draw(image, 0, 0, width, height, sx, sy, bound.width, bound.height);
 
-    for (let part = 0; part < 6; part++) {
-      numbers[index++] = data[part] ?? 0;
+      return;
     }
 
-    numbers[index++] = opacity;
-    numbers[index++] = whole ? bound.width : dw;
-    numbers[index++] = whole ? bound.height : dh;
-    numbers[index++] = bound.slot;
-    numbers[index++] = (left + uvPadding) / bound.width;
-    numbers[index++] = (top + uvPadding) / bound.height;
-    numbers[index++] = (left + width - uvPadding) / bound.width;
-    numbers[index++] = (top + height - uvPadding) / bound.height;
+    const { tint, uvPadding } = this.#context;
+    const numbers = this.#numbers.bufferData;
+    let index = this.#place(this.#context.getTransform(), dx, dy, dw, dh, bound.slot);
+
+    numbers[index++] = (sx + uvPadding) / bound.width;
+    numbers[index++] = (sy + uvPadding) / bound.height;
+    numbers[index++] = (sx + width - uvPadding) / bound.width;
+    numbers[index++] = (sy + height - uvPadding) / bound.height;
     numbers[index++] = tint ? tint.r / 255 : 1;
     numbers[index++] = tint ? tint.g / 255 : 1;
     numbers[index++] = tint ? tint.b / 255 : 1;
     numbers[index] = tint ? tint.a : 1;
-    this.#count++;
+  }
+
+  /**
+   * Adds a rectangle of plain color to the batch.
+   *
+   * @param turn How the world turns it
+   * @param x Where to draw it, across
+   * @param y Where to draw it, down
+   * @param width How wide to draw it
+   * @param height How tall to draw it
+   * @param color Its color
+   */
+  fill(turn: AffineMatrix, x: number, y: number, width: number, height: number, color: Color): void {
+    if (this.#count >= MOST) {
+      this.flush();
+    }
+
+    const numbers = this.#numbers.bufferData;
+    // Without a picture, where it lies on one is never read.
+    let index = this.#place(turn, x, y, width, height, PLAIN) + PARTS.a_from + PARTS.a_to;
+
+    numbers[index++] = (color.r / 255) * color.a;
+    numbers[index++] = (color.g / 255) * color.a;
+    numbers[index++] = (color.b / 255) * color.a;
+    numbers[index] = color.a;
   }
 
   /**
@@ -243,8 +269,8 @@ export class SmoothImages implements RendererPlugin {
     this.#shader.setUniformMatrix("u_matrix", this.#context.ortho);
     this.#shader.setUniformFloat("u_ratio", this.#context.width / this.#context.resolutionWidth);
 
-    for (const [index, texture] of this.#bound.entries()) {
-      gl.activeTexture(gl.TEXTURE0 + index);
+    for (const { slot, texture } of this.#images.values()) {
+      gl.activeTexture(gl.TEXTURE0 + slot);
       gl.bindTexture(gl.TEXTURE_2D, texture);
     }
 
@@ -254,7 +280,6 @@ export class SmoothImages implements RendererPlugin {
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.#count);
     gl.bindVertexArray(null);
     this.#count = 0;
-    this.#bound.length = 0;
     this.#images.clear();
   }
 
@@ -264,17 +289,47 @@ export class SmoothImages implements RendererPlugin {
   dispose(): void {
     this.#numbers.dispose();
     this.#shader.dispose();
-    this.#gl.deleteBuffer(this.#corners);
+    this.#corners.dispose();
     this.#gl.deleteVertexArray(this.#layout);
-    this.#bound.length = 0;
     this.#images.clear();
+  }
+
+  /**
+   * Starts the next image in the batch, with every number up to where it lies on its picture.
+   *
+   * @param turn How the world turns it
+   * @param x Where to draw it, across
+   * @param y Where to draw it, down
+   * @param width How wide to draw it
+   * @param height How tall to draw it
+   * @param slot Its picture among those bound, or `PLAIN`
+   * @returns Where its next number goes
+   */
+  #place(turn: AffineMatrix, x: number, y: number, width: number, height: number, slot: number): number {
+    const numbers = this.#numbers.bufferData;
+    let index = this.#count * STRIDE;
+
+    numbers[index++] = x;
+    numbers[index++] = y;
+
+    for (let part = 0; part < 6; part++) {
+      numbers[index++] = turn.data[part] ?? 0;
+    }
+
+    numbers[index++] = this.#context.opacity;
+    numbers[index++] = width;
+    numbers[index++] = height;
+    numbers[index++] = slot;
+    this.#count++;
+
+    return index;
   }
 
   /**
    * Binds an image's picture for the batch, sending it to the graphics card the first time.
    *
    * @param image The image
-   * @returns Which one it is among those bound, and its size
+   * @returns The picture, which one it is among those bound, and its size
    */
   #bind(image: HTMLImageSource): TBound {
     const { Filtering, ForceUpload, WrappingX, WrappingY } = ImageSourceAttributeConstants;
@@ -286,10 +341,7 @@ export class SmoothImages implements RendererPlugin {
 
     image.removeAttribute(ForceUpload);
 
-    // Without a graphics card to put it on, it takes no place.
-    const slot = texture ? this.#bound.push(texture) - 1 : 0;
-
-    const bound = { slot, width: image.width, height: image.height };
+    const bound = { texture, slot: this.#images.size, width: image.width, height: image.height };
 
     this.#images.set(image, bound);
 

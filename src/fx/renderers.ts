@@ -1,18 +1,19 @@
-import type { ExcaliburGraphicsContext } from "excalibur";
+import type { ExcaliburGraphicsContext, RendererPlugin } from "excalibur";
 
 import { ExcaliburGraphicsContextWebGL, Plugin } from "excalibur";
 
 import { MATERIALS, RoomyMaterials } from "./roomy-materials";
 import { shareShaders } from "./shared-shaders";
 import { shelf } from "./shelf";
-import { IMAGES, SmoothImages } from "./smooth-images";
+import { SmoothImages } from "./smooth-images";
+import { SmoothShapes } from "./smooth-shapes";
 
 
 
 /**
- * Has the engine draw images and materials with the game's own renderers, which look the same and take
- * a fraction of the time, from the game's own shelf of pictures and with shaders shared: from the start,
- * and again whenever the browser takes the graphics card away and gives it back.
+ * Has the engine draw images, shapes and materials the game's own way, which looks the same and takes a
+ * fraction of the time, from the game's own shelf of pictures and with shaders shared: from the start, and
+ * again whenever the browser takes the graphics card away and gives it back.
  */
 export class Renderers extends Plugin {
   /**
@@ -23,29 +24,37 @@ export class Renderers extends Plugin {
   }
 
   /**
-   * Takes the places of the engine's renderers.
+   * Has the engine take the game's renderers for images and shapes in place of its own, before it
+   * readies those for nothing.
+   *
+   * @param context The context, about to be readied
+   */
+  override onGraphicsPreInitialize(context: ExcaliburGraphicsContext): void {
+    if (context instanceof ExcaliburGraphicsContextWebGL) {
+      const images = new SmoothImages();
+      const own = new Map<string, RendererPlugin>([images, new SmoothShapes(images)].map(renderer => [renderer.type, renderer]));
+
+      context.register = renderer => ExcaliburGraphicsContextWebGL.prototype.register.call(context, own.get(renderer.type) ?? renderer);
+    }
+  }
+
+  /**
+   * Has the engine draw the rest the game's way.
    *
    * @param context The context, just readied
    */
   override onGraphicsPostInitialize(context: ExcaliburGraphicsContext): void {
-    if (!(context instanceof ExcaliburGraphicsContextWebGL)) {
-      return;
-    }
+    if (context instanceof ExcaliburGraphicsContextWebGL) {
+      shelf.attach(context);
+      shareShaders(context);
+      // The engine only readies its particles once something draws them, which would stop the game then.
+      context.get("ex.particle");
 
-    shelf.attach(context);
-    shareShaders(context);
+      const materials = context.get(MATERIALS);
 
-    // The engine only readies these once something draws with them, which would stop the game then.
-    context.get("ex.rectangle");
-    context.get("ex.particle");
-
-    const materials = context.get(MATERIALS);
-
-    context.get(IMAGES)?.dispose();
-    context.register(new SmoothImages());
-
-    if (materials) {
-      context.register(new RoomyMaterials(context, materials));
+      if (materials) {
+        context.register(new RoomyMaterials(context, materials));
+      }
     }
   }
 }
