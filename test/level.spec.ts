@@ -2,6 +2,7 @@ import type { TTiledMap, TTiledObject } from "../src/core/tiled";
 
 import { describe, expect, it } from "vitest";
 
+import { computeFlowField, flowDirection, flowDistance } from "../src/core/flow-field";
 import { isSolid } from "../src/core/grid";
 import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, spawnsByReach, standingBases, windowAt, windowOffer } from "../src/core/level";
 import { footprintTiles } from "../src/core/props";
@@ -563,6 +564,25 @@ describe("what the player builds", () => {
     expect(level.solidToShots({ x: 80, y: 80 })).toBe(false);
     expect(isSolid(level.grid("zombie"), 2, 2)).toBe(false);
     expect([...level.tolls]).toEqual([[2 * 12 + 2, 7]]);
+  });
+
+  it("is come at from the side whoever leans on it stands, so the way round it still counts", () => {
+    const level = ready();
+    const middle = { x: 80, y: 80 };
+
+    level.build({ tile, boxes: [strip], solid: true, toll: 7 });
+
+    expect(level.wayTile({ x: middle.x, y: middle.y + 15 })).toEqual({ x: 2, y: 3 });
+    expect(level.wayTile({ x: middle.x, y: middle.y - 15 })).toEqual({ x: 2, y: 1 });
+    expect(level.wayTile({ x: middle.x, y: middle.y + 32 })).toEqual({ x: 2, y: 3 });
+    expect(level.openBetween({ x: middle.x, y: middle.y - 15 }, { x: middle.x, y: middle.y + 15 })).toBe(false);
+    expect(level.clearBetween({ x: middle.x, y: middle.y - 15 }, { x: middle.x, y: middle.y + 15 })).toBe(true);
+
+    // From above, it's walked round to whoever leans on it from below, rather than broken through.
+    const field = computeFlowField(level.grid("path"), level.wayTile({ x: middle.x, y: middle.y + 15 }), undefined, Infinity, level.tolls);
+
+    expect(flowDistance(level.grid("path"), field, { x: 2, y: 1 })).toBeLessThan(7);
+    expect(flowDirection(level.grid("path"), field, { x: 2, y: 1 }).y).toBe(0);
   });
 
   it("lets walkers through a gate standing open, and leaves nothing behind once it's gone", () => {

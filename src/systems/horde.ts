@@ -396,7 +396,7 @@ export class Horde {
   wayToPlayer(from: TVec): TVec {
     const path = this.#level.grid("path");
 
-    return this.#field ? flowDirection(path, this.#field, tileAt(path, from)) : ZERO;
+    return this.#field ? flowDirection(path, this.#field, this.#level.wayTile(from)) : ZERO;
   }
 
   /**
@@ -1000,7 +1000,7 @@ export class Horde {
     // Out at sea, the player is chased as far as where they left the ground.
     this.#ground = player.riding ? this.#ground : this.#level.groundNear(player.pos);
 
-    const goal = tileAt(path, this.#ground);
+    const goal = this.#level.wayTile(this.#ground);
 
     // Routes change when the player moves to another tile, a door opens, or a wall goes up or comes down.
     if (!this.#field || this.#fieldVersion !== this.#level.version || this.#field.target.x !== goal.x || this.#field.target.y !== goal.y) {
@@ -1558,7 +1558,7 @@ export class Horde {
   #move(zombie: Zombie, target: TVec, machine: TNullable<TVec>, field: TFlowField, seconds: number, breakables: TBreakables): void {
     const position = zombie.pos;
     const path = this.#level.grid("path");
-    const tile = tileAt(path, position);
+    const tile = this.#level.wayTile(position);
     const route = flowDirection(path, field, tile);
     const window = boardedWindowAhead(this.#level.data, this.#level.state, tile, route);
     const radius = ZOMBIES[zombie.kind].radius;
@@ -1583,7 +1583,7 @@ export class Horde {
     const goal = this.#nextTurn(zombie, step) ?? machine ?? (flowDistance(path, field, tile) <= DIRECT_CHASE_TILES ? this.#ground : null);
     const heading = goal ? normalize(sub(goal, position)) : route;
 
-    if (this.#smash(zombie, heading, target, field, breakables, seconds)) {
+    if (this.#smash(zombie, heading, target, machine, field, breakables, seconds)) {
       return;
     }
 
@@ -1651,18 +1651,20 @@ export class Horde {
   }
 
   /**
-   * Has a zombie held up a while against a prop the player set down ahead, or a wall they built, strike it, a blow at a
-   * time for its kind's damage, until it breaks. Held up by anything else, it looks for a way round.
+   * Has a zombie held up a while against a prop the player set down ahead, or a wall they built in its
+   * way, strike it, a blow at a time for its kind's damage, until it breaks. Held up by anything else, such
+   * as the end of a wall it's walking round, it looks for a way round.
    *
    * @param zombie The zombie
    * @param heading The way it heads, a unit vector
    * @param target The player's position
+   * @param machine The machine it turned on instead, or `null`: no route leads there, so it breaks what's between
    * @param field The flow field toward the player
    * @param breakables The props it can break through
    * @param seconds The frame time
    * @returns Whether it's striking a prop
    */
-  #smash(zombie: Zombie, heading: TVec, target: TVec, field: TFlowField, breakables: TBreakables, seconds: number): boolean {
+  #smash(zombie: Zombie, heading: TVec, target: TVec, machine: TNullable<TVec>, field: TFlowField, breakables: TBreakables, seconds: number): boolean {
     const { stallSeconds, reach, blowSeconds } = SETTINGS.zombie.smash;
 
     if (zombie.stalled < stallSeconds) {
@@ -1672,7 +1674,7 @@ export class Horde {
     const { radius, damage } = ZOMBIES[zombie.kind];
     const prop = breakables.blocking(zombie.pos, heading, radius + reach);
 
-    if (!prop) {
+    if (!prop || (!machine && this.#passing(zombie, prop, field))) {
       if (this.#touches(zombie, target)) {
         zombie.stalled = 0;
       }
@@ -1692,6 +1694,24 @@ export class Horde {
     }
 
     return true;
+  }
+
+  /**
+   * Checks whether a zombie only brushes a wall the player built as its route leads past, rather than
+   * through it. One already on its way round something isn't, so it breaks what still holds it up.
+   *
+   * @param zombie The zombie
+   * @param item What holds it up
+   * @param field The flow field toward the player
+   * @returns Whether it does
+   */
+  #passing(zombie: Zombie, item: TBreakable, field: TFlowField): boolean {
+    const path = this.#level.grid("path");
+    const tile = this.#level.wayTile(zombie.pos);
+    const way = flowDirection(path, field, tile);
+    const next = { x: tile.x + Math.round(way.x), y: tile.y + Math.round(way.y) };
+
+    return zombie.detour.length === 0 && this.#level.walled(tileAt(path, boxMiddle(item.base))) && !this.#level.walled(next);
   }
 
   /**
@@ -1742,7 +1762,7 @@ export class Horde {
     const grid = this.#level.grid("zombie");
     const path = this.#level.grid("path");
     const from = { x: zombie.pos.x, y: zombie.pos.y };
-    const walk = (at: TVec): number => flowDistance(path, field, tileAt(path, at));
+    const walk = (at: TVec): number => flowDistance(path, field, this.#level.wayTile(at));
     const near = walk(from) - DETOUR_GAIN;
     const touching = radius + SETTINGS.player.radius;
     const fits = (at: TVec): boolean => resolveCircle(grid, at, girth(zombie.kind) - DETOUR_SLIP, boxes) === at;
@@ -1804,8 +1824,9 @@ export class Horde {
       return true;
     }
 
-    // Past the prop in its way, or, with no way round, out of whatever gap it's wedged in.
-    return (zombie.stalled < 0 || isDefined(this.#smallPropAhead(zombie, normalize(sub(target, zombie.pos))))) && this.#level.clearBetween(zombie.pos, target);
+    // Past the prop in its way, or, with no way round, out of whatever gap it's wedged in, but never through a
+    // wall the player built, which has to break first.
+    return (zombie.stalled < 0 || isDefined(this.#smallPropAhead(zombie, normalize(sub(target, zombie.pos))))) && this.#level.openBetween(zombie.pos, target);
   }
 
   /**

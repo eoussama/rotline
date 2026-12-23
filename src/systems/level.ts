@@ -9,7 +9,7 @@ import type { TBox, TVec } from "../core/vec";
 
 import { BoxIndex } from "../core/box-index";
 import { hitsWall } from "../core/collision";
-import { isSolid, tileAt, tilesBox } from "../core/grid";
+import { isSolid, tileAt, tileCenter, tilesBox } from "../core/grid";
 import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
 import { ShotPath, traceShot } from "../core/shot";
@@ -458,6 +458,38 @@ export class Level {
   }
 
   /**
+   * Checks whether a wall or a shut gate the player built stands on a tile.
+   *
+   * @param tile The tile
+   * @returns Whether one does
+   */
+  walled(tile: TTile): boolean {
+    return this.#tolls.has(this.#indexOf(tile));
+  }
+
+  /**
+   * Finds the tile a way to or from a point starts at: its own, or, right up against a wall the player
+   * built, which is thinner than the tile it takes, the open one beside it on the point's side.
+   *
+   * @param point The point
+   * @returns The tile
+   */
+  wayTile(point: TVec): TTile {
+    const { grid } = this.data;
+    const own = tileAt(grid, point);
+
+    if (!this.walled(own)) {
+      return own;
+    }
+
+    const around = [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => ({ x: own.x + dx, y: own.y + dy })));
+    const away = (tile: TTile): number => distance(point, tileCenter(grid, tile));
+
+    return around.sort((a, b) => away(a) - away(b))
+      .find(tile => !isSolid(this.grid("path"), tile.x, tile.y) && !this.walled(tile) && this.openBetween(point, tileCenter(grid, tile))) ?? own;
+  }
+
+  /**
    * Checks whether nothing big stands between two points: no wall, window, closed door or bigger
    * prop's base, however thin, such as a bench's.
    *
@@ -466,9 +498,34 @@ export class Level {
    * @returns Whether the way is clear
    */
   clearBetween(from: TVec, to: TVec): boolean {
+    return this.#unbroken(from, to, at => this.#bases.holds(at));
+  }
+
+  /**
+   * Checks whether someone could go straight from one point to another: nothing big between them, nor
+   * anything the player built that stands shut.
+   *
+   * @param from The first point
+   * @param to The second point
+   * @returns Whether the way is open
+   */
+  openBetween(from: TVec, to: TVec): boolean {
+    return this.#unbroken(from, to, at => this.#bases.holds(at) || this.#standing.holds(at));
+  }
+
+  /**
+   * Follows the line between two points until something stops it: a wall, window or closed door, or
+   * whatever else is asked about.
+   *
+   * @param from The first point
+   * @param to The second point
+   * @param stops Whether something else stops it at a point
+   * @returns Whether nothing does
+   */
+  #unbroken(from: TVec, to: TVec, stops: (at: TVec) => boolean): boolean {
     const gap = sub(to, from);
 
-    return !traceShot(this.grid("player"), from, normalize(gap), length(gap), CLEAR_STEP, () => null, at => this.#bases.at(at).length > 0).blocked;
+    return !traceShot(this.grid("player"), from, normalize(gap), length(gap), CLEAR_STEP, () => null, stops).blocked;
   }
 
   /**
