@@ -16,6 +16,7 @@ import { SURVIVORS } from "../content/survivors";
 import { TIPS } from "../content/tips";
 import { DAILY_BONUS } from "./daily";
 import { masteryOf } from "./mastery";
+import { threatOf } from "./threat";
 
 
 
@@ -32,6 +33,8 @@ export interface TRecord {
   readonly mode: TModeId;
   /** The town's seed, as the player would type it */
   readonly seed: string;
+  /** The tier of threat it was played at, 0 for none */
+  readonly threat: number;
   /** When it was played, as milliseconds since 1970 */
   readonly at: number;
 }
@@ -172,6 +175,8 @@ export interface TEarnings {
   readonly survivor: TSurvivorId;
   /** The day, for a daily run, or `null` */
   readonly day: TNullable<string>;
+  /** The tier of threat it's played at, 0 for none */
+  readonly threat: number;
   /** What was new in the armory as it started and it brought early, which isn't new after it */
   readonly brought: readonly TArmoryKey[];
 }
@@ -184,7 +189,7 @@ export interface TTally {
   readonly earned: number;
   /** The points that put in the bank, with any bonus, none for a day's daily run played again */
   readonly points: number;
-  /** How many times over it banks its points: more than once for the day's first daily run */
+  /** How many times over it banks its points: more than once for the day's first daily run, or under threat */
   readonly rate: number;
   /** The rank its survivor reached with it, or `null` when they stayed at theirs */
   readonly rank: TNullable<number>;
@@ -204,12 +209,13 @@ export interface TBanked extends TTally {
  * @param run The run
  * @param run.earned Every point it earned so far
  * @param run.day The day, for a daily run, or `null`
+ * @param run.threat The tier of threat it's played at
  * @param tally What it banked so far, or `null` with nothing
  * @returns The points, and how many times over they're banked
  */
-export function owed(progress: TProgress, { earned, day }: Pick<TEarnings, "earned" | "day">, tally: TNullable<TTally>): { readonly worth: number; readonly rate: number } {
+export function owed(progress: TProgress, { earned, day, threat }: Pick<TEarnings, "earned" | "day" | "threat">, tally: TNullable<TTally>): { readonly worth: number; readonly rate: number } {
   // Banking the first of a daily run marks its day as played, which the rest of it mustn't lose its bonus to.
-  return { worth: Math.max(0, Math.round(earned) - (tally?.earned ?? 0)), rate: tally?.rate ?? bankRate(progress, day) };
+  return { worth: Math.max(0, Math.round(earned) - (tally?.earned ?? 0)), rate: tally?.rate ?? bankRate(progress, day) * threatOf(threat).pay };
 }
 
 /**
@@ -222,12 +228,13 @@ export function owed(progress: TProgress, { earned, day }: Pick<TEarnings, "earn
  * @param run.survivor Who it's played as
  * @param run.day The day, for a daily run, or `null`
  * @param run.brought What was new in the armory and it brought early
+ * @param run.threat The tier of threat it's played at
  * @param tally What it banked so far, or `null` the first time
  * @returns What that brought
  */
-export function bankRun(progress: TProgress, { earned, survivor, day, brought }: TEarnings, tally: TNullable<TTally> = null): TBanked {
-  const { worth, rate } = owed(progress, { earned, day }, tally);
-  const points = worth * rate;
+export function bankRun(progress: TProgress, { earned, survivor, day, brought, threat }: TEarnings, tally: TNullable<TTally> = null): TBanked {
+  const { worth, rate } = owed(progress, { earned, day, threat }, tally);
+  const points = Math.round(worth * rate);
   const before = progress.mastery[survivor] ?? 0;
   const after = before + worth;
   const { rank } = masteryOf(after);
@@ -252,7 +259,7 @@ function readRecord(saved: unknown): TNullable<TRecord> {
     return null;
   }
 
-  const { score, round, kills, seconds, survivor, mode, seed, at } = saved;
+  const { score, round, kills, seconds, survivor, mode, seed, threat, at } = saved;
 
   if (!isAmount(score) || !isAmount(round) || !isAmount(kills) || !isAmount(seconds) || !isAmount(at) || typeof seed !== "string") {
     return null;
@@ -262,7 +269,8 @@ function readRecord(saved: unknown): TNullable<TRecord> {
     return null;
   }
 
-  return { score, round, kills, seconds, survivor: survivor as TSurvivorId, mode: mode as TModeId, seed, at };
+  // Runs from before there was any threat had none.
+  return { score, round, kills, seconds, survivor: survivor as TSurvivorId, mode: mode as TModeId, seed, threat: isAmount(threat) ? threat : 0, at };
 }
 
 /**

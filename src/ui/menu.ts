@@ -17,7 +17,7 @@ import { ARMORY } from "../content/armory";
 import { MILESTONES, unlockDescription, unlockName } from "../content/milestones";
 import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
-import { canBuy, neededFor, nextItem, unlockedOf } from "../core/armory";
+import { canBuy, neededFor, nextItem, onShow, topThreat, unlockedOf } from "../core/armory";
 import { DAILY_BONUS, dayOf } from "../core/daily";
 import { clock, percent, points } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
@@ -25,6 +25,7 @@ import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPa
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
 import { NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
+import { threatOf } from "../core/threat";
 import { t } from "../core/words";
 import { pressFor } from "../input/controls";
 import { PortraitUrls } from "../resources";
@@ -48,6 +49,8 @@ export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "
 export interface TRunChoice {
   readonly survivor: TSurvivorId;
   readonly mode: TModeId;
+  /** The tier of threat, 0 for none */
+  readonly threat: number;
 }
 
 /**
@@ -110,6 +113,10 @@ export interface TRunSummary {
   readonly outcome: TOutcome;
   /** The mode played, by name */
   readonly mode: string;
+  /** The day, for a daily run, or `null` */
+  readonly day: TNullable<string>;
+  /** The tier of threat, 0 for none */
+  readonly threat: number;
   /** How the run went in detail */
   readonly details: readonly TStatRow[];
   /** Where the run placed among the mode's best, from 1, or `null` if it didn't */
@@ -130,8 +137,6 @@ export interface TRunSummary {
 export interface TBankedLine {
   /** The points banked, none for a day's daily run played again */
   readonly points: number;
-  /** Whether it was the day's first daily run, which banks double */
-  readonly bonus: boolean;
   /** The rank reached with the survivor, if it's a new one */
   readonly rank: TNullable<number>;
   readonly survivor: string;
@@ -219,6 +224,7 @@ const SHELVES: readonly TShelf[] = [
   { name: "Gear", kinds: ["station", "explosive", "wall", "trap", "defense"] },
   { name: "Perks", kinds: ["perk"] },
   { name: "Mods", kinds: ["mod"] },
+  { name: "Threat", kinds: ["threat"] },
 ];
 
 /**
@@ -348,7 +354,7 @@ function recordLine(record: TRecord, place: number): HTMLElement {
   line.append(
     chip("menu__record-place stencil", String(place)),
     chip("menu__record-score stencil", points(record.score)),
-    chip("menu__record-detail", `Round ${record.round} · ${SURVIVORS[record.survivor].name} · ${when}`),
+    chip("menu__record-detail", [`Round ${record.round}`, ...(record.threat > 0 ? [`Threat ${record.threat}`] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
   );
 
   return line;
@@ -438,7 +444,7 @@ export class Menu {
   #rows: HTMLElement[] = [];
   #highlighted = 0;
   /** Who the next run is played as, and how */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival" };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0 };
   /** The seed typed before picking, which the run then grows its town from, or `null` for a random town */
   #pendingSeed: TNullable<string> = null;
   /** Whether the run being set up is today's */
@@ -623,7 +629,7 @@ export class Menu {
 
     this.#ended = summary;
     this.#root.toggleAttribute("data-won", summary.outcome === "held" || summary.outcome === "escaped");
-    this.#showBanked(banked);
+    this.#showBanked(summary);
     fillPairs(this.#summary, summaryRows(summary), "Score");
     fillPairs(this.#details, summary.details);
     setText(this.#place, isDefined(summary.place) ? placeLine(summary.place, summary) : summary.recorded ? "" : "Testing switches on: not recorded");
@@ -658,11 +664,21 @@ export class Menu {
     this.#progress = progress;
     this.#owned = unlockedOf(progress);
 
+    // A tier of threat just bought is the one the next run is set to.
+    if (bought?.startsWith("threat:")) {
+      this.#choice = { ...this.#choice, threat: topThreat(progress) };
+    }
+
     if (this.#screen === "records") {
       this.#showBoard();
     }
 
     if (this.#screen === "armory" || this.#screen === "setup") {
+      // Buying one thing may put another out.
+      if (this.#screen === "armory" && this.#stockOn(this.#shelf).length !== this.#items.filter(item => item.kind === "unlock").length) {
+        this.#fill("armory");
+      }
+
       this.#refresh();
       setText(this.#tagline, this.#screen === "setup" ? this.#setupLine() : TAGLINES.armory);
       this.#tagline.hidden = this.#tagline.textContent === "";
@@ -852,7 +868,7 @@ export class Menu {
         ];
 
       case "armory":
-        return [...SHELVES.map(shelf => ({ kind: "tab" as const, shelf })), ...ARMORY.filter(({ kind }) => this.#shelf.kinds.includes(kind)).map(unlock => ({ kind: "unlock" as const, unlock })), { kind: "button", label: "Return", use: () => this.#back() }];
+        return [...this.#shelves.map(shelf => ({ kind: "tab" as const, shelf })), ...this.#stockOn(this.#shelf).map(unlock => ({ kind: "unlock" as const, unlock })), { kind: "button", label: "Return", use: () => this.#back() }];
 
       case "setup":
         return [
@@ -876,6 +892,7 @@ export class Menu {
             name: index => MODES[MODE_IDS[index] ?? "survival"].name,
             describe: index => MODES[MODE_IDS[index] ?? "survival"].description,
           },
+          ...this.#threatChoice(),
           {
             kind: "button",
             label: "Start",
@@ -1014,6 +1031,50 @@ export class Menu {
     this.#stopListening();
     this.#setPreferences({ ...this.#preferences, bindings });
     this.#actions.used();
+  }
+
+  /**
+   * Builds the line that picks a run's threat, once the player has unlocked any. A daily run is the same
+   * for everyone, so it has none.
+   *
+   * @returns The line, or nothing
+   */
+  #threatChoice(): readonly TItem[] {
+    const top = topThreat(this.#progress);
+
+    if (top === 0 || this.#daily) {
+      return [];
+    }
+
+    return [{
+      kind: "choice",
+      label: "Threat",
+      count: top + 1,
+      picked: () => this.#choice.threat,
+      pick: tier => (this.#choice = { ...this.#choice, threat: tier }),
+      name: tier => (tier === 0 ? "None" : String(tier)),
+      describe: tier => (tier === 0 ? "The usual horde for the usual pay" : ARMORY.find(({ key }) => key === `threat:${tier}`)?.description ?? ""),
+    }];
+  }
+
+  /**
+   * Lists the armory's shelves with anything on them: threat has none until the player has held out long
+   * enough to want it.
+   *
+   * @returns The shelves
+   */
+  get #shelves(): readonly TShelf[] {
+    return SHELVES.filter(shelf => this.#stockOn(shelf).length > 0);
+  }
+
+  /**
+   * Lists what's on one of the armory's shelves.
+   *
+   * @param shelf The shelf
+   * @returns The things
+   */
+  #stockOn(shelf: TShelf): readonly TArmoryItem[] {
+    return ARMORY.filter(item => shelf.kinds.includes(item.kind) && onShow(this.#progress, item, this.#owned));
   }
 
   /**
@@ -1246,9 +1307,9 @@ export class Menu {
    * Shows what a run banked, and how near that brings the cheapest thing left in the armory, which
    * leads there.
    *
-   * @param banked What it banked, or `null` for nothing
+   * @param summary The run
    */
-  #showBanked(banked: TNullable<TBankedLine>): void {
+  #showBanked({ banked, day, threat }: TRunSummary): void {
     const next = nextItem(this.#progress);
     const lines: HTMLElement[] = [];
 
@@ -1263,7 +1324,7 @@ export class Menu {
 
       line.append(
         chip("menu__banked-points stencil", `+${points(banked.points)}`),
-        chip("menu__banked-text", banked.bonus ? "banked, doubled for today's first daily run" : "banked"),
+        chip("menu__banked-text", isDefined(day) ? "banked, doubled for today's first daily run" : threat > 0 ? `banked, ${percent(threatOf(threat).pay - 1)} more for threat ${threat}` : "banked"),
         chip("menu__bank stencil", points(this.#progress.bank)),
       );
       lines.push(line);
@@ -1395,7 +1456,7 @@ export class Menu {
       this.#actions.buy(locked);
     }
     else if (this.#daily) {
-      this.#actions.playDaily(this.#choice);
+      this.#actions.playDaily({ ...this.#choice, threat: 0 });
     }
     else if (isDefined(this.#pendingSeed)) {
       this.#actions.playSeed(this.#pendingSeed, this.#choice);

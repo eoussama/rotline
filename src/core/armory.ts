@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
 import type { TCompanionId } from "../content/companions";
+import type { TMilestoneId } from "../content/milestones";
 import type { TProgress } from "./progress";
 
 import { ARMORY } from "../content/armory";
@@ -17,6 +18,11 @@ export interface TStock {
   /** What was unlocked since the last run, to turn up early */
   readonly fresh: readonly TArmoryKey[];
 }
+
+/**
+ * The milestone a player reaches before the armory offers them threat.
+ */
+const THREAT_AFTER: TMilestoneId = "round10";
 
 /**
  * A stock with nothing held back.
@@ -124,6 +130,29 @@ export function fillIn<T extends string>(stock: TStock, kind: TArmoryKind, own: 
 }
 
 /**
+ * Checks whether the armory has something out for a player yet: threat only once they've held out long
+ * enough to want it, a tier at a time.
+ *
+ * @param progress The player's progress
+ * @param item It
+ * @param unlocked Everything they've unlocked, where it's worked out already
+ * @returns Whether it's on show
+ */
+export function onShow(progress: TProgress, item: TArmoryItem, unlocked: ReadonlySet<TArmoryKey> = unlockedOf(progress)): boolean {
+  return item.kind !== "threat" || unlocked.has(item.key) || (progress.milestones.includes(THREAT_AFTER) && neededFor(unlocked, item) === null);
+}
+
+/**
+ * Finds the highest tier of threat a player has unlocked.
+ *
+ * @param progress Their progress
+ * @returns The tier, or 0 for none
+ */
+export function topThreat(progress: TProgress): number {
+  return progress.bought.filter(key => key.startsWith("threat:")).length;
+}
+
+/**
  * Finds what has to be unlocked before something in the armory can be.
  *
  * @param unlocked Everything the player has unlocked
@@ -143,7 +172,7 @@ export function neededFor(unlocked: ReadonlySet<TArmoryKey>, item: TArmoryItem):
  * @returns Whether it's still to unlock, nothing has to come before it, and the bank covers it
  */
 export function canBuy(progress: TProgress, item: TArmoryItem, unlocked: ReadonlySet<TArmoryKey> = unlockedOf(progress)): boolean {
-  return !unlocked.has(item.key) && neededFor(unlocked, item) === null && progress.bank >= item.price;
+  return !unlocked.has(item.key) && neededFor(unlocked, item) === null && progress.bank >= item.price && onShow(progress, item, unlocked);
 }
 
 /**
@@ -158,7 +187,7 @@ export function buyItem(progress: TProgress, item: TArmoryItem): TNullable<TProg
     return null;
   }
 
-  return { ...progress, bank: progress.bank - item.price, bought: [...progress.bought, item.key], fresh: [...progress.fresh, item.key] };
+  return { ...progress, bank: progress.bank - item.price, bought: [...progress.bought, item.key], fresh: item.kind === "threat" ? progress.fresh : [...progress.fresh, item.key] };
 }
 
 /**
@@ -171,5 +200,5 @@ export function buyItem(progress: TProgress, item: TArmoryItem): TNullable<TProg
 export function nextItem(progress: TProgress, over = 0): TNullable<TArmoryItem> {
   const unlocked = unlockedOf(progress);
 
-  return ARMORY.filter(item => item.price > over && !unlocked.has(item.key) && neededFor(unlocked, item) === null).toSorted((a, b) => a.price - b.price)[0] ?? null;
+  return ARMORY.filter(item => item.price > over && !unlocked.has(item.key) && neededFor(unlocked, item) === null && onShow(progress, item, unlocked)).toSorted((a, b) => a.price - b.price)[0] ?? null;
 }

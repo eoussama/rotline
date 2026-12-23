@@ -98,6 +98,7 @@ import { addRecord, bankRun, newMilestones, owed, reach, recordsFor, unlockedBoo
 import { pickOne, seededRandom } from "../core/random";
 import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
+import { threatenedPlan } from "../core/threat";
 import { countEvent, createStats, statRows } from "../core/run-stats";
 import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
@@ -404,7 +405,7 @@ export class GameScene extends Scene {
   /** The seed the player loaded, which every run replays until they play a random town again */
   #loaded: TSeed | null = null;
   /** Who the run is played as, and how, as picked before it */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival" };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0 };
   /** The run about to start, while its art loads, or `null` with none */
   #starting: TNullable<AbortController> = null;
   /** The seed the player chose for the town standing, or `null` for a random one */
@@ -1089,8 +1090,8 @@ export class GameScene extends Scene {
       swap: pressed.has("swap") && alive && !building,
       melee: (pressed.has("melee") || input.meleeHeld) && armed,
     }, own);
-    const plan = roundPlan(this.#roundNumber);
-    const walkerHealth = kindHealth("walker", plan.zombieHealth);
+    // What hurts zombies by their own toughness goes by the round's alone: threat toughens them against it too.
+    const walkerHealth = kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth);
 
     this.#ability.update(own, walkerHealth);
     this.#world.carrying.update(this.#player.pos, this.#player.hands, this.#player.z, this.#run.aim, seconds, this.#world.fixtures);
@@ -1113,8 +1114,10 @@ export class GameScene extends Scene {
     this.#powerUps.update(this.#player.pos, seconds, this.#pickups.reach);
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
     this.#horde.round = this.#roundNumber;
-    this.#horde.might = plan.blowFactor;
-    this.#building.might = plan.blowFactor;
+    const { blowFactor } = this.#threatened(this.#roundNumber);
+
+    this.#horde.might = blowFactor;
+    this.#building.might = blowFactor;
     this.#world.barrels.update();
     this.#bullets.update(this.#horde, own);
     this.#explosives.update(this.#horde, seconds);
@@ -1852,7 +1855,7 @@ export class GameScene extends Scene {
    * @param count How many
    */
   #summon(zombie: Zombie, count: number): void {
-    const plan = roundPlan(this.#roundNumber);
+    const plan = this.#threatened(this.#roundNumber);
     const called = ZOMBIES[zombie.kind].calls ?? "walker";
     // What a boss calls is a fight of its own; what a gravecaller digs up is worth next to nothing.
     const raised = !isBoss(zombie.kind);
@@ -2168,13 +2171,23 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Gets a round's plan, changed by its modifier.
+   * Gets a round's plan, as hard as the run's threat makes it.
+   *
+   * @param round The round
+   * @returns The plan
+   */
+  #threatened(round: number): TRoundPlan {
+    return threatenedPlan(roundPlan(round), this.#choice.threat);
+  }
+
+  /**
+   * Gets a round's plan, changed by the run's threat and the round's modifier.
    *
    * @param round The round
    * @returns The plan
    */
   #plan(round: number): TRoundPlan {
-    return modifiedPlan(roundPlan(round), this.#modifier);
+    return modifiedPlan(this.#threatened(round), this.#modifier);
   }
 
   /**
@@ -2299,7 +2312,7 @@ export class GameScene extends Scene {
   get #earnings(): TEarnings {
     const { score, given } = this.#run;
 
-    return { earned: score.earned - given, survivor: this.#choice.survivor, day: this.#daily, brought: this.#stock.fresh };
+    return { earned: score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#choice.threat, brought: this.#stock.fresh };
   }
 
   /**
@@ -3289,7 +3302,7 @@ export class GameScene extends Scene {
       // The run is ranked by everything earned, not what was left unspent, and only kept when no
       // testing switch shaped it.
       const banked = this.#bank();
-      const place = recorded ? this.#record({ score: earned, round, kills, seconds: this.#run.seconds, survivor: this.#choice.survivor, mode: this.#choice.mode, seed: this.#seed.text, at: Date.now() }) : null;
+      const place = recorded ? this.#record({ score: earned, round, kills, seconds: this.#run.seconds, survivor: this.#choice.survivor, mode: this.#choice.mode, seed: this.#seed.text, threat: this.#choice.threat, at: Date.now() }) : null;
 
       this.#menu.showSummary({
         round: this.#endless ? null : round,
@@ -3304,7 +3317,9 @@ export class GameScene extends Scene {
         short: place === null ? 0 : (recordsFor(this.#progress, this.#choice.mode)[0]?.score ?? 0) - earned,
         unlocked: this.#run.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
         recorded,
-        banked: banked && { points: banked.points, bonus: banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
+        banked: banked && { points: banked.points, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
+        day: this.#daily,
+        threat: this.#choice.threat,
       });
     }
     else {

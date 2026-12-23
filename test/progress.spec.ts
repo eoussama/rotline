@@ -17,7 +17,7 @@ import { accuracy, countEvent, createStats, favoriteGun, statRows } from "../src
  * @returns The record
  */
 function run(score: number, at = 0): TRecord {
-  return { score, round: 5, kills: 40, seconds: 300, survivor: "sam", mode: "survival", seed: "ROT", at };
+  return { score, round: 5, kills: 40, seconds: 300, survivor: "sam", mode: "survival", seed: "ROT", threat: 0, at };
 }
 
 describe("run stats", () => {

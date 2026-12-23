@@ -6,9 +6,12 @@ import type { TExplosive } from "./explosives";
 import type { TModId } from "./mods";
 import type { TPerkId } from "./perks";
 import type { TSurvivorId } from "./survivors";
+import type { TThreatId } from "./threat";
 import type { TTrapKind } from "./traps";
 import type { TGunId, TMeleeId } from "./weapons";
 
+import { percent } from "../core/format";
+import { t } from "../core/words";
 import { WALL_TIERS, WALLS } from "./building";
 import { COMPANIONS } from "./companions";
 import { DEFENSES } from "./defenses";
@@ -16,6 +19,7 @@ import { EXPLOSIVES } from "./explosives";
 import { MODS } from "./mods";
 import { PERKS, TRAP_PERKS } from "./perks";
 import { SURVIVORS } from "./survivors";
+import { THREAT_EFFECTS, THREAT_IDS, THREAT_PRICES } from "./threat";
 import { TRAPS } from "./traps";
 import { GUNS, MELEE } from "./weapons";
 
@@ -36,6 +40,7 @@ interface TArmoryIds {
   readonly defense: TDefenseId;
   readonly wall: TWallTier;
   readonly mod: TModId;
+  readonly threat: TThreatId;
 }
 
 /**
@@ -215,6 +220,26 @@ function mod(id: TModId, price: number): TArmoryItem {
 }
 
 /**
+ * Builds a tier of threat's item. Each opens the next: they're what's left to buy once there's nothing
+ * else, and each pays more of what it makes harder to earn.
+ *
+ * @param id The tier
+ * @returns The item
+ */
+function threat(id: TThreatId): TArmoryItem {
+  const tier = Number(id);
+  const { health, blows, pay } = THREAT_EFFECTS;
+
+  return item("threat", id, THREAT_PRICES.first + THREAT_PRICES.each * (tier - 1), {
+    name: t("Threat {tier}", { tier }),
+    description: t("Zombies {health} tougher that hit {blows} harder. Runs bank {pay} more", { health: percent(health * tier), blows: percent(blows * tier), pay: percent(pay * tier) }),
+    color: "#e0443a",
+    note: t("Picked before a run, or left off"),
+    needs: tier > 1 ? `threat:${tier - 1}` : null,
+  });
+}
+
+/**
  * Everything the armory unlocks, cheapest first within each kind. A new player has Sam, the pistol
  * and the knife, and nothing else. Even a poor first run buys the bench; from then on a run buys a
  * thing or two, or saves toward one, and the dearest take several. Mods that fit only a gun or two
@@ -308,4 +333,5 @@ export const ARMORY: readonly TArmoryItem[] = [
   mod("explosive", 65_000),
   mod("midas", 75_000),
   mod("vacuum", 80_000),
+  ...THREAT_IDS.map(threat),
 ];

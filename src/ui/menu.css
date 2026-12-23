@@ -591,7 +591,8 @@
 
 .menu__tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: 4px;
 }
 
@@ -1252,6 +1253,10 @@
     grid-row: span 3;
   }
 
+  .menu[data-screen="setup"] .menu__item:first-child:nth-last-child(5) {
+    grid-row: span 4;
+  }
+
   .menu[data-screen="setup"] .menu__value {
     min-width: 0;
   }
@@ -1366,7 +1371,17 @@
    stand three to a row. */
 @media (orientation: portrait) and (max-width: 600px) {
   .menu__tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+
+  .menu__item--tab {
+    grid-column: span 4;
+  }
+
+  /* With a seventh, the last four share the second row. */
+  .menu__tabs:has(:nth-child(7)) .menu__item--tab:nth-child(n + 4) {
+    grid-column: span 3;
   }
 
   .menu__item--unlock {

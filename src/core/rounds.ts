@@ -52,6 +52,11 @@ const GROWTH = {
 } as const;
 
 /**
+ * How much faster than in the first round zombies ever get.
+ */
+export const FASTEST = GROWTH.speed.most;
+
+/**
  * How much of a regular wave comes along with a boss, and with the Butcher.
  */
 const ESCORT = { boss: 0.5, butcher: 0.75 } as const;

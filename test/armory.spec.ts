@@ -1,5 +1,5 @@
 import type { modActiveGun } from "../src/core/loadout";
-import type { TEarnings } from "../src/core/progress";
+import type { TEarnings, TProgress } from "../src/core/progress";
 
 import type { TTilesetTile } from "../src/core/props";
 
@@ -40,7 +40,7 @@ const catalog = propCatalog((JSON.parse(readFileSync("public/maps/props.tsj", "u
  * @returns The run
  */
 function run(earned: number, day: TEarnings["day"], survivor: TEarnings["survivor"] = "sam", brought: TEarnings["brought"] = []): TEarnings {
-  return { earned, survivor, day, brought };
+  return { earned, survivor, day, threat: 0, brought };
 }
 
 describe("the bank", () => {
@@ -171,8 +171,9 @@ describe("the armory", () => {
   });
 
   it("points at the cheapest thing left, until there's nothing", () => {
-    // What came along with something else is unlocked already.
-    const all = ARMORY.reduce((progress, item) => buyItem(progress, item) ?? progress, rich);
+    // What came along with something else is unlocked already, and threat is only for those who've held out long enough.
+    const seasoned: TProgress = { ...rich, milestones: ["round10"], bank: 1e9 };
+    const all = ARMORY.reduce((progress, item) => buyItem(progress, item) ?? progress, seasoned);
 
     expect(nextItem(NO_PROGRESS)!.price).toBe(Math.min(...ARMORY.map(item => item.price)));
     expect(ARMORY.filter(item => !unlockedOf(all).has(item.key))).toEqual([]);
