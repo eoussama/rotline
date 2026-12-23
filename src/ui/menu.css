@@ -252,6 +252,12 @@
   animation: menu-slam 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) 0.25s both;
 }
 
+/* What the day paid on top of the run. */
+.menu__banked-line--extra .menu__banked-points {
+  font-size: calc(15px * var(--type));
+  -webkit-text-stroke-width: 2px;
+}
+
 .menu__banked-text,
 .menu__next-left {
   color: var(--ink-dim);
@@ -548,6 +554,95 @@
   grid-area: text;
   color: var(--ink-dim);
   font-size: calc(11px * var(--type));
+}
+
+/* The daily screen: the days played in a row, a plate each up to a week, beside today's tasks. */
+.menu[data-screen="daily"] .menu__panel {
+  width: min(760px, 100%);
+}
+
+.menu[data-screen="daily"] .menu__title {
+  font-size: clamp(40px, 8vw, 64px);
+}
+
+.menu[data-front][data-screen="daily"] .menu__tape {
+  margin-bottom: 26px;
+}
+
+.menu__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.menu__day {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  border: 2px solid rgb(243 239 226 / 16%);
+  border-radius: 4px;
+  background: rgb(0 0 0 / 35%);
+  color: var(--ink-dim);
+  font-size: calc(15px * var(--type));
+}
+
+.menu__day--played {
+  border-color: #14100c;
+  background: linear-gradient(#ffd95f, #d99a22);
+  color: #fff6d8;
+}
+
+.menu__day--next {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.menu__tasks {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0 0;
+  list-style: none;
+}
+
+.menu__task {
+  display: grid;
+  grid-template: "goal pay" auto "bar count" auto / minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  align-items: center;
+}
+
+.menu__task-goal {
+  grid-area: goal;
+  font-size: calc(14px * var(--type));
+}
+
+.menu__task-pay {
+  grid-area: pay;
+  color: var(--gold);
+  font-size: calc(15px * var(--type));
+  text-align: right;
+}
+
+.menu__task .menu__bar {
+  grid-area: bar;
+}
+
+.menu__task-count {
+  grid-area: count;
+  color: var(--ink-dim);
+  font-size: calc(11px * var(--type));
+  text-align: right;
+}
+
+.menu__task--done .menu__task-count,
+.menu__task--done .menu__task-pay {
+  color: var(--good);
+}
+
+.menu__task--done .menu__bar::after {
+  background: var(--good);
 }
 
 /* The armory: a card for each thing it unlocks, as many to a row as fit, under what kind they are. */
@@ -1309,6 +1404,7 @@
 
   .menu[data-front][data-screen="settings"] .menu__title,
   .menu[data-screen="armory"] .menu__title,
+  .menu[data-screen="daily"] .menu__title,
   .menu[data-screen="records"] .menu__title {
     font-size: clamp(28px, 11vw, 64px);
   }
@@ -1324,6 +1420,7 @@
 
   .menu[data-screen="settings"] .menu__version,
   .menu[data-screen="armory"] .menu__version,
+  .menu[data-screen="daily"] .menu__version,
   .menu[data-screen="records"] .menu__version {
     display: none;
   }

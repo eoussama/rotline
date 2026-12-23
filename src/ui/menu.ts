@@ -3,11 +3,13 @@ import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
 import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
+import type { TTaskSpec } from "../content/tasks";
 import type { TOutcome } from "../core/modes";
 import type { TBindable, TBindings } from "../core/bindings";
 import type { TColorVision, TLevelPreference, TOptionPreference, TPreferences, TTextSize, TTogglePreference } from "../core/preferences";
 import type { TProgress, TRecord } from "../core/progress";
 import type { TStatRow } from "../core/run-stats";
+import type { TStreakPay } from "../core/today";
 
 import { isDefined } from "@eoussama/core";
 
@@ -17,6 +19,7 @@ import { ARMORY } from "../content/armory";
 import { MILESTONES, unlockDescription, unlockName } from "../content/milestones";
 import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
+import { STREAK_PAY, TASK_PAY } from "../content/tasks";
 import { canBuy, neededFor, nextItem, onShow, topThreat, unlockedOf } from "../core/armory";
 import { DAILY_BONUS, dayOf } from "../core/daily";
 import { clock, percent, points } from "../core/format";
@@ -26,6 +29,7 @@ import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle
 import { NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { threatOf } from "../core/threat";
+import { streakOn, streakPay, taskViews } from "../core/today";
 import { t } from "../core/words";
 import { pressFor } from "../input/controls";
 import { PortraitUrls } from "../resources";
@@ -41,7 +45,7 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "over" | "records" | "armory";
+export type TMenuScreen = "title" | "daily" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "over" | "records" | "armory";
 
 /**
  * What the player picks before a run: who they play, and how.
@@ -129,6 +133,10 @@ export interface TRunSummary {
   readonly recorded: boolean;
   /** What the run banked, or `null` when it banked nothing */
   readonly banked: TNullable<TBankedLine>;
+  /** The days in a row it made, and what that paid, or `null` when it wasn't the day's first run */
+  readonly streak: TNullable<TStreakPay>;
+  /** The day's tasks it finished */
+  readonly tasks: readonly TTaskSpec[];
 }
 
 /**
@@ -249,10 +257,11 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", comfort: "Settings", controls: "Settings", over: "You died", records: "Rotline", armory: "Armory" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", comfort: "Settings", controls: "Settings", over: "You died", records: "Rotline", armory: "Armory" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
+  daily: "",
   seed: "",
   setup: "",
   paused: "",
@@ -378,6 +387,62 @@ function milestoneLine(milestone: TMilestoneSpec, reached: boolean): HTMLElement
   );
 
   return line;
+}
+
+/**
+ * Builds a line of what the day paid on top of a run.
+ *
+ * @param paid The points
+ * @param text What for
+ * @returns The line
+ */
+function extraLine(paid: number, text: string): HTMLElement {
+  const line = element("p", "menu__banked-line menu__banked-line--extra");
+
+  line.append(chip("menu__banked-points stencil", `+${points(paid)}`), chip("menu__banked-text", text));
+
+  return line;
+}
+
+/**
+ * Builds the daily screen's board: the days played in a row, and how today's tasks stand.
+ *
+ * @param progress The player's progress
+ * @param day Today
+ * @returns Its two parts
+ */
+function dayBoard(progress: TProgress, day: string): readonly HTMLElement[] {
+  const { days, played } = streakOn(progress, day);
+  const views = taskViews(progress, day);
+  const row = element("section", "menu__board-part");
+  const pips = element("div", "menu__days");
+  const tasks = element("section", "menu__board-part");
+  const list = element("ul", "menu__tasks");
+  const next = points(streakPay(days + 1));
+
+  pips.ariaHidden = "true";
+  pips.append(...Array.from({ length: STREAK_PAY.days }, (_, index) => chip(`menu__day stencil${index < days ? " menu__day--played" : index === days && !played ? " menu__day--next" : ""}`, String(index + 1))));
+  row.append(
+    chip("menu__heading stencil", t("Days in a row · {days}", { days })),
+    pips,
+    chip("menu__empty", played ? t("Today is paid. Come back tomorrow for {points} more", { points: next }) : t("Any run today banks {points} more", { points: next })),
+  );
+  list.append(...views.map(({ task, done, paid }) => {
+    const line = element("li", `menu__task${paid ? " menu__task--done" : ""}`);
+    const bar = element("span", "menu__bar");
+
+    bar.style.setProperty("--share", (done / task.target).toFixed(3));
+    line.append(chip("menu__task-goal", task.goal), chip("menu__task-pay stencil", `+${points(TASK_PAY.each)}`), bar, chip("menu__task-count", paid ? t("Done") : t("{done} of {target}", { done: points(done), target: points(task.target) })));
+
+    return line;
+  }));
+  tasks.append(
+    chip("menu__heading stencil", t("Today's tasks · {done} of {count}", { done: views.filter(({ paid }) => paid).length, count: views.length })),
+    list,
+    chip("menu__empty", t("Any run counts. All of them pay {points} more", { points: points(TASK_PAY.all) })),
+  );
+
+  return [row, tasks];
 }
 
 /**
@@ -550,11 +615,8 @@ export class Menu {
     this.#details.hidden = screen !== "over";
     this.#place.hidden = screen !== "over" || this.#place.textContent === "";
     this.#unlocked.hidden = screen !== "over" || this.#unlocked.childElementCount === 0;
-    this.#board.hidden = screen !== "records";
-
-    if (screen === "records") {
-      this.#showBoard();
-    }
+    this.#board.hidden = screen !== "records" && screen !== "daily";
+    this.#showBoard();
 
     if (screen === "armory") {
       this.#shelf = this.#bestShelf();
@@ -669,9 +731,7 @@ export class Menu {
       this.#choice = { ...this.#choice, threat: topThreat(progress) };
     }
 
-    if (this.#screen === "records") {
-      this.#showBoard();
-    }
+    this.#showBoard();
 
     if (this.#screen === "armory" || this.#screen === "setup") {
       // Buying one thing may put another out.
@@ -827,7 +887,7 @@ export class Menu {
       case "title": {
         const uses: Readonly<Record<Exclude<(typeof TITLE_BUTTONS)[number], "Armory">, () => void>> = {
           "Play": () => this.#setUp(null),
-          "Daily run": () => this.#setUp(null, true),
+          "Daily run": () => this.show("daily"),
           "Load seed": () => this.show("seed"),
           "Records": () => this.show("records"),
           "Settings": () => this.show("settings"),
@@ -835,11 +895,8 @@ export class Menu {
 
         return TITLE_BUTTONS.map((label) => {
           switch (label) {
-            case "Daily run": {
-              const doubled = (): boolean => this.#progress.daily !== dayOf(Date.now());
-
-              return { kind: "button", label, use: uses[label], badge: () => (doubled() ? `×${DAILY_BONUS}` : ""), aside: () => (doubled() ? "your first run today banks double" : "") };
-            }
+            case "Daily run":
+              return this.#dailyButton(label, uses[label]);
 
             case "Armory":
               return this.#armoryButton();
@@ -849,6 +906,12 @@ export class Menu {
           }
         });
       }
+
+      case "daily":
+        return [
+          this.#dailyButton(t("Start today's run"), () => this.#setUp(null, true)),
+          { kind: "button", label: "Return", use: () => this.#back() },
+        ];
 
       case "records":
         return [
@@ -1031,6 +1094,19 @@ export class Menu {
     this.#stopListening();
     this.#setPreferences({ ...this.#preferences, bindings });
     this.#actions.used();
+  }
+
+  /**
+   * Builds a button toward today's run, with a badge while it still banks more.
+   *
+   * @param label What it says
+   * @param use What it does
+   * @returns The button
+   */
+  #dailyButton(label: string, use: () => void): TButtonItem {
+    const doubled = (): boolean => this.#progress.daily !== dayOf(Date.now());
+
+    return { kind: "button", label, use, badge: () => (doubled() ? `×${DAILY_BONUS}` : ""), aside: () => (doubled() ? "your first run today banks double" : "") };
   }
 
   /**
@@ -1309,7 +1385,7 @@ export class Menu {
    *
    * @param summary The run
    */
-  #showBanked({ banked, day, threat }: TRunSummary): void {
+  #showBanked({ banked, day, threat, streak, tasks }: TRunSummary): void {
     const next = nextItem(this.#progress);
     const lines: HTMLElement[] = [];
 
@@ -1328,6 +1404,17 @@ export class Menu {
         chip("menu__bank stencil", points(this.#progress.bank)),
       );
       lines.push(line);
+    }
+
+    // What the day paid on top: for playing it, and for the tasks done.
+    if (streak) {
+      lines.push(extraLine(streak.points, streak.days === 1 ? t("First run today") : t("Day {days} in a row", { days: streak.days })));
+    }
+
+    lines.push(...tasks.map(({ goal }) => extraLine(TASK_PAY.each, goal)));
+
+    if (tasks.length > 0 && taskViews(this.#progress, dayOf(Date.now())).every(({ paid }) => paid)) {
+      lines.push(extraLine(TASK_PAY.all, t("All of today's tasks")));
     }
 
     if (next && (banked || this.#progress.bank > 0)) {
@@ -1402,9 +1489,21 @@ export class Menu {
   }
 
   /**
-   * Shows the records screen's board: the mode's best runs, and every milestone, lit once reached.
+   * Shows what the records and daily screens have over their buttons.
    */
   #showBoard(): void {
+    if (this.#screen === "records") {
+      this.#showRecords();
+    }
+    else if (this.#screen === "daily") {
+      this.#board.replaceChildren(...dayBoard(this.#progress, dayOf(Date.now())));
+    }
+  }
+
+  /**
+   * Shows the records screen's board: the mode's best runs, and every milestone, lit once reached.
+   */
+  #showRecords(): void {
     const records = recordsFor(this.#progress, this.#recordsMode).slice(0, RECORDS_SHOWN);
     const best = element("section", "menu__board-part");
     const runs = element("ol", "menu__records");
@@ -1572,11 +1671,7 @@ export class Menu {
    * title, and the pause screen resumes.
    */
   #back(): void {
-    if (this.#screen === "seed") {
-      this.#actions.used();
-      this.show("title");
-    }
-    else if (this.#screen === "records") {
+    if (this.#screen === "seed" || this.#screen === "records" || this.#screen === "daily") {
       this.#actions.used();
       this.show("title");
     }
@@ -1593,7 +1688,7 @@ export class Menu {
     }
     else if (this.#screen === "setup") {
       this.#actions.used();
-      this.show(isDefined(this.#pendingSeed) ? "seed" : "title");
+      this.show(isDefined(this.#pendingSeed) ? "seed" : this.#daily ? "daily" : "title");
     }
     else if (this.#screen === "settings") {
       this.#actions.used();

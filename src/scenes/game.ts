@@ -7,6 +7,7 @@ import type { TDefenseId } from "../content/defenses";
 import type { TMilestoneId } from "../content/milestones";
 import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TPowerUpId } from "../content/power-ups";
+import type { TTaskSpec } from "../content/tasks";
 import type { TDeed, TNearby } from "../content/tips";
 import type { TBlast, TCrit, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
@@ -25,6 +26,7 @@ import type { TRunEvent, TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { TSeed } from "../core/seed";
 import type { TPlacedStation } from "../core/stations";
+import type { TStreakPay } from "../core/today";
 import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
@@ -67,6 +69,7 @@ import { MODS } from "../content/mods";
 import { perkEffect, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { SURVIVORS } from "../content/survivors";
+import { TASK_PAY } from "../content/tasks";
 import { lookOf, TIER_POWER, tierAt, tierColor, tierFor } from "../content/tiers";
 import { TIPS } from "../content/tips";
 import { MELEE, UPGRADES } from "../content/weapons";
@@ -99,6 +102,7 @@ import { pickOne, seededRandom } from "../core/random";
 import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
 import { threatenedPlan } from "../core/threat";
+import { countToday, playDay } from "../core/today";
 import { countEvent, createStats, statRows } from "../core/run-stats";
 import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
@@ -354,6 +358,11 @@ interface TRun {
   bounty: boolean;
   /** How the run is going, counted as it's played */
   stats: TRunStats;
+  /** Its stats as they last counted toward the day's tasks */
+  counted: TRunStats;
+  /** The day's tasks it finished, and the days in a row it was the first of today to make, for its end */
+  readonly tasks: TTaskSpec[];
+  streak: TNullable<TStreakPay>;
   /** The milestones this run reached for the first time */
   reached: TMilestoneId[];
 }
@@ -365,6 +374,8 @@ interface TRun {
  * @returns The run
  */
 function createRun(): TRun {
+  const stats = createStats();
+
   return {
     aim: { x: 0, y: 1 },
     seconds: 0,
@@ -390,7 +401,10 @@ function createRun(): TRun {
     outcome: "fell",
     modifier: null,
     bounty: false,
-    stats: createStats(),
+    stats,
+    counted: stats,
+    tasks: [],
+    streak: null,
     reached: [],
   };
 }
@@ -981,6 +995,7 @@ export class GameScene extends Scene {
 
     this.#run.seconds += own;
     this.#checkMilestones();
+    this.#checkTasks();
     this.#checkGoal();
 
     // Once the boat's off, all there is to do is shoot back at the pier.
@@ -2273,6 +2288,31 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Checks whether the run has done one of the day's tasks: it's paid at once, and called out. Runs under
+   * testing switches do none.
+   */
+  #checkTasks(): void {
+    const { stats, counted } = this.#run;
+
+    if (DEBUG.testing || this.#endless || stats === counted) {
+      return;
+    }
+
+    const { progress, finished } = countToday(this.#progress, dayOf(Date.now()), counted, stats);
+
+    // Short of finishing one, it's all counted as the run is banked.
+    if (finished.length > 0) {
+      this.#keep(progress);
+      this.#run.counted = stats;
+      this.#run.tasks.push(...finished);
+
+      for (const { goal } of finished) {
+        this.#feedback.taskDone(goal, TASK_PAY.each);
+      }
+    }
+  }
+
+  /**
    * Calls out, once a run, the next thing in the armory as soon as the run has earned what the bank
    * lacked for it. Runs that bank nothing call nothing.
    */
@@ -2316,16 +2356,38 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Banks what the run earned and hasn't banked yet, unless a testing switch shaped it.
+   * Banks what the run earned and hasn't banked yet, which makes its day one played, and counts the run
+   * toward the day's tasks, unless a testing switch shaped it.
    *
    * @returns All it banked, or `null` with nothing
    */
   #bank(): TNullable<TTally> {
-    if (!this.#endless && !DEBUG.testing && owed(this.#progress, this.#earnings, this.#run.banked).worth > 0) {
-      const { progress, ...tally } = bankRun(this.#progress, this.#earnings, this.#run.banked);
+    if (this.#endless || DEBUG.testing) {
+      return null;
+    }
+
+    const day = dayOf(Date.now());
+    let kept = this.#progress;
+
+    if (owed(kept, this.#earnings, this.#run.banked).worth > 0) {
+      const { progress, ...tally } = bankRun(kept, this.#earnings, this.#run.banked);
+      const played = playDay(progress, day);
 
       this.#run.banked = tally;
-      this.#keep(progress);
+      this.#run.streak = played.streak ?? this.#run.streak;
+      kept = played.progress;
+    }
+
+    if (this.#run.stats !== this.#run.counted) {
+      const { progress, finished } = countToday(kept, day, this.#run.counted, this.#run.stats);
+
+      this.#run.counted = this.#run.stats;
+      this.#run.tasks.push(...finished);
+      kept = progress;
+    }
+
+    if (kept !== this.#progress) {
+      this.#keep(kept);
     }
 
     return this.#run.banked;
@@ -3320,6 +3382,8 @@ export class GameScene extends Scene {
         banked: banked && { points: banked.points, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
         day: this.#daily,
         threat: this.#choice.threat,
+        streak: this.#run.streak,
+        tasks: this.#run.tasks,
       });
     }
     else {

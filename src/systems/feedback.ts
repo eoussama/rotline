@@ -37,6 +37,7 @@ import { addCall, callSeconds, hypeDue, NO_CALLS, stepCalls } from "../core/call
 import { isHeal } from "../core/drops";
 import { addTrauma, beatsBetween, comboCall, countBurst, decayTrauma, kickTrauma, QUIET, shakeOffset, shotTrauma, smoothDamp, smoothDampVec, woundedness } from "../core/feel";
 import { points } from "../core/format";
+import { t } from "../core/words";
 import { easeHeat, fadeKills, heatOf } from "../core/heat";
 import { falloff, strides } from "../core/mix";
 import { pickWeighted } from "../core/random";
@@ -1580,6 +1581,16 @@ export class Feedback {
    */
   unlocked(name: string, goal: string): void {
     this.#announce("news", `Unlocked: ${name}`, 4, goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.unlock) });
+  }
+
+  /**
+   * One of the day's tasks was done: it's called with what it pays into the bank.
+   *
+   * @param goal What it asked, such as "Kill 150 zombies"
+   * @param pay The points it banks
+   */
+  taskDone(goal: string, pay: number): void {
+    this.#announce("news", t("Task done: +{points}", { points: points(pay) }), 3, goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.unlock) });
   }
 
   /**

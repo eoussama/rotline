@@ -1,0 +1,168 @@
+import type { TNullable } from "@eoussama/core";
+import type { TTaskId, TTaskSpec } from "../content/tasks";
+import type { TProgress } from "./progress";
+import type { TRunStats } from "./run-stats";
+
+import { STREAK_PAY, TASK_PAY, TASKS } from "../content/tasks";
+import { pickDistinct } from "./random";
+import { diceFor, seedOf } from "./seed";
+
+
+
+/**
+ * How far a day's tasks are: what counted toward each so far, and which are paid.
+ */
+export interface TToday {
+  readonly day: string;
+  readonly counts: Readonly<Partial<Record<TTaskId, number>>>;
+  readonly paid: readonly TTaskId[];
+}
+
+/**
+ * Days played in a row: how many, up to the last.
+ */
+export interface TStreak {
+  readonly day: string;
+  readonly days: number;
+}
+
+/**
+ * What a day's first run is paid for how many days in a row it makes.
+ */
+export interface TStreakPay {
+  readonly days: number;
+  readonly points: number;
+}
+
+/**
+ * A day, in milliseconds.
+ */
+const DAY_MS = 86_400_000;
+
+/**
+ * Lists a day's tasks, the same for every player.
+ *
+ * @param day The day, such as `2026-12-22`
+ * @returns The tasks
+ */
+export function tasksOf(day: string): readonly TTaskSpec[] {
+  return pickDistinct(TASKS, TASK_PAY.count, diceFor(seedOf(`TASKS ${day}`)?.value ?? 0));
+}
+
+/**
+ * Finds how far a day's tasks are.
+ *
+ * @param progress The player's progress
+ * @param day The day
+ * @returns How far, from nothing on a new day
+ */
+export function todayOf(progress: TProgress, day: string): TToday {
+  return progress.today?.day === day ? progress.today : { day, counts: {}, paid: [] };
+}
+
+/**
+ * How a task stands on a day.
+ */
+export interface TTaskView {
+  readonly task: TTaskSpec;
+  /** How much of it is done, up to its target */
+  readonly done: number;
+  readonly paid: boolean;
+}
+
+/**
+ * Lists how each of a day's tasks stands.
+ *
+ * @param progress The player's progress
+ * @param day The day
+ * @returns How they stand
+ */
+export function taskViews(progress: TProgress, day: string): readonly TTaskView[] {
+  const { counts, paid } = todayOf(progress, day);
+
+  return tasksOf(day).map((task) => {
+    const done = paid.includes(task.id);
+
+    return { task, done: done ? task.target : Math.min(task.target, Math.floor(counts[task.id] ?? 0)), paid: done };
+  });
+}
+
+/**
+ * Counts what happened in a run toward the day's tasks, and pays for those it finishes, and more for the
+ * last of them.
+ *
+ * @param progress The player's progress
+ * @param day The day
+ * @param before The run's stats when they were last counted, or as it started
+ * @param stats The run's stats now
+ * @returns The progress after, and the tasks just finished
+ */
+export function countToday(progress: TProgress, day: string, before: TRunStats, stats: TRunStats): { readonly progress: TProgress; readonly finished: readonly TTaskSpec[] } {
+  const today = todayOf(progress, day);
+  const open = tasksOf(day).filter(task => !today.paid.includes(task.id));
+  const counts = { ...today.counts };
+
+  for (const { id, of, best } of open) {
+    const had = counts[id] ?? 0;
+
+    // What was given back, such as points for something canceled, comes off again.
+    counts[id] = best ? Math.max(had, of(stats)) : Math.max(0, had + of(stats) - of(before));
+  }
+
+  const finished = open.filter(({ id, target }) => (counts[id] ?? 0) >= target);
+  const last = finished.length > 0 && finished.length === open.length;
+
+  return {
+    progress: { ...progress, bank: progress.bank + finished.length * TASK_PAY.each + (last ? TASK_PAY.all : 0), today: { day, counts, paid: [...today.paid, ...finished.map(({ id }) => id)] } },
+    finished,
+  };
+}
+
+/**
+ * Works out what a day in a row pays.
+ *
+ * @param days Which day in a row it is, from 1
+ * @returns The points
+ */
+export function streakPay(days: number): number {
+  return STREAK_PAY.perDay * Math.min(days, STREAK_PAY.days);
+}
+
+/**
+ * Finds how many days in a row a player has played, as it stands on a day: a day missed starts it over.
+ *
+ * @param progress The player's progress
+ * @param day The day
+ * @returns The days in a row, counting that one if they've played on it, and whether they have
+ */
+export function streakOn(progress: TProgress, day: string): { readonly days: number; readonly played: boolean } {
+  const { streak } = progress;
+
+  if (!streak) {
+    return { days: 0, played: false };
+  }
+
+  // A clock set back never plays a day twice.
+  const played = streak.day >= day;
+
+  return { days: played || Date.parse(day) - Date.parse(streak.day) === DAY_MS ? streak.days : 0, played };
+}
+
+/**
+ * Counts a day as played, and pays for how many that makes in a row, the first time on that day.
+ *
+ * @param progress The player's progress
+ * @param day The day
+ * @returns The progress after, and the days in a row and what they paid, or `null` on a day counted already
+ */
+export function playDay(progress: TProgress, day: string): { readonly progress: TProgress; readonly streak: TNullable<TStreakPay> } {
+  const { days, played } = streakOn(progress, day);
+
+  if (played) {
+    return { progress, streak: null };
+  }
+
+  const points = streakPay(days + 1);
+
+  return { progress: { ...progress, bank: progress.bank + points, streak: { day, days: days + 1 } }, streak: { days: days + 1, points } };
+}

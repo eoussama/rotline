@@ -4,8 +4,10 @@ import type { TBoonId, TMilestoneId } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TModifierId } from "../content/modifiers";
 import type { TSurvivorId } from "../content/survivors";
+import type { TTaskId } from "../content/tasks";
 import type { TTipId } from "../content/tips";
 import type { TRunStats } from "./run-stats";
+import type { TStreak, TToday } from "./today";
 
 import { isObject } from "@eoussama/core";
 
@@ -13,6 +15,7 @@ import { ARMORY } from "../content/armory";
 import { MILESTONES } from "../content/milestones";
 import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
+import { TASKS } from "../content/tasks";
 import { TIPS } from "../content/tips";
 import { DAILY_BONUS } from "./daily";
 import { masteryOf } from "./mastery";
@@ -56,6 +59,10 @@ export interface TProgress {
   readonly mastery: Readonly<Partial<Record<TSurvivorId, number>>>;
   /** The day whose daily run was last finished, or `null` */
   readonly daily: TNullable<string>;
+  /** How far the day's tasks are, or `null` before any */
+  readonly today: TNullable<TToday>;
+  /** The days played in a row, or `null` before the first */
+  readonly streak: TNullable<TStreak>;
   /** The tips learned, which never show again */
   readonly learned: readonly TTipId[];
 }
@@ -68,7 +75,7 @@ const WELCOME_BACK = 25_000;
 /**
  * Progress before a first run.
  */
-export const NO_PROGRESS: TProgress = { milestones: [], records: [], bank: 0, bought: [], fresh: [], mastery: {}, daily: null, learned: [] };
+export const NO_PROGRESS: TProgress = { milestones: [], records: [], bank: 0, bought: [], fresh: [], mastery: {}, daily: null, today: null, streak: null, learned: [] };
 
 /**
  * How many of a mode's best runs are kept.
@@ -105,8 +112,56 @@ export function readProgress(saved: unknown): TProgress {
     fresh: readKeys(saved.fresh).filter(key => bought.includes(key)),
     mastery: readMastery(saved.mastery, records),
     daily: typeof saved.daily === "string" ? saved.daily : null,
+    today: readToday(saved.today),
+    streak: readStreak(saved.streak),
     learned: readLearned(saved.learned, records.length > 0 || bought.length > 0),
   };
+}
+
+/**
+ * A day's name, such as `2026-12-22`.
+ */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Checks that a saved value names a day.
+ *
+ * @param value The value
+ * @returns Whether it does
+ */
+function isDay(value: unknown): value is string {
+  return typeof value === "string" && DAY.test(value) && Number.isFinite(Date.parse(value));
+}
+
+/**
+ * Reads how far a day's tasks were.
+ *
+ * @param saved What was saved
+ * @returns How far, or `null` with nothing readable
+ */
+function readToday(saved: unknown): TNullable<TToday> {
+  if (!isObject(saved) || !isDay(saved.day)) {
+    return null;
+  }
+
+  const counts = isObject(saved.counts) ? saved.counts as Readonly<Record<string, unknown>> : {};
+  const paid = Array.isArray(saved.paid) ? saved.paid : [];
+
+  return {
+    day: saved.day,
+    counts: Object.fromEntries(TASKS.flatMap(({ id }) => (isAmount(counts[id]) ? [[id, counts[id]]] : []))),
+    paid: [...new Set(paid.filter((id): id is TTaskId => TASKS.some(task => task.id === id)))],
+  };
+}
+
+/**
+ * Reads the days played in a row.
+ *
+ * @param saved What was saved
+ * @returns Them, or `null` with nothing readable
+ */
+function readStreak(saved: unknown): TNullable<TStreak> {
+  return isObject(saved) && isDay(saved.day) && isAmount(saved.days) ? { day: saved.day, days: Math.floor(saved.days) } : null;
 }
 
 /**
