@@ -3,6 +3,7 @@ import type { TRecord } from "../src/core/progress";
 import { describe, expect, it } from "vitest";
 
 import { MILESTONES } from "../src/content/milestones";
+import { TIPS } from "../src/content/tips";
 import { addRecord, newMilestones, NO_PROGRESS, reach, readProgress, RECORDS_KEPT, recordsFor, unlockedBoons, unlockedModifiers } from "../src/core/progress";
 import { accuracy, countEvent, createStats, favoriteGun, statRows } from "../src/core/run-stats";
 
@@ -129,6 +130,7 @@ describe("saved progress", () => {
   it("leaves out whatever is unreadable or unknown", () => {
     expect(readProgress(null)).toEqual(NO_PROGRESS);
     expect(readProgress({ milestones: ["round5", "nonsense", 3], records: [run(100), { score: "lots" }, { ...run(5), mode: "chaos" }] })).toMatchObject({ milestones: ["round5"], records: [run(100)] });
-    expect(readProgress({ bank: -5, bought: ["gun:sniper", "gun:bazooka", 4, "gun:sniper"], fresh: ["gun:ripper", "gun:sniper"], mastery: { sam: 90, lis: "lots", bob: 7 }, daily: 12 })).toEqual({ ...NO_PROGRESS, bought: ["gun:sniper"], fresh: ["gun:sniper"], mastery: { sam: 90 } });
+    // Someone who has played before there were any tips needs none.
+    expect(readProgress({ bank: -5, bought: ["gun:sniper", "gun:bazooka", 4, "gun:sniper"], fresh: ["gun:ripper", "gun:sniper"], mastery: { sam: 90, lis: "lots", bob: 7 }, daily: 12 })).toEqual({ ...NO_PROGRESS, bought: ["gun:sniper"], fresh: ["gun:sniper"], mastery: { sam: 90 }, learned: TIPS.map(tip => tip.id) });
   });
 });

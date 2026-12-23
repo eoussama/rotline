@@ -6,6 +6,7 @@ import type { TBindable } from "../core/bindings";
 import type { THealth } from "../core/health";
 import type { TStatChange } from "../core/loadout";
 import type { TBlockReason, TOffer } from "../core/stations";
+import type { TTips } from "../core/tips";
 import type { TAction, TDevice } from "../input/player-input";
 import type { TAbilityView } from "../systems/ability";
 import type { TGoalView } from "../systems/goals";
@@ -14,6 +15,7 @@ import type { TWaymark } from "./waymarks";
 import { isDefined } from "@eoussama/core";
 import { explosiveIcon } from "../art/explosives";
 import { EXPLOSIVE_KINDS } from "../content/explosives";
+import { TIP_KEYS, tipText } from "../content/tips";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
 import { t } from "../core/words";
@@ -87,6 +89,26 @@ function throwKey(device: TDevice): string {
  */
 function turnKey(device: TDevice): string {
   return device === "touch" ? t("Reload") : pressFor("reload", device);
+}
+
+/**
+ * Lays out a tip: its words, with each key or button it names in a cap of its own.
+ *
+ * @param text What it says, with a gap for each key, such as `{reload}`
+ * @param device The device used last
+ * @returns Its parts, in reading order
+ */
+function tipParts(text: string, device: TDevice): (string | HTMLElement)[] {
+  // Split around a gap's name, every other part is one.
+  return text.split(/\{(\w+)\}/).map((part, index) => {
+    if (index % 2 === 0) {
+      return part;
+    }
+
+    const action = TIP_KEYS[part];
+
+    return chip("hud__key", action ? pressFor(action, device) : part === "move" ? moveKeys() : device === "keyboard" ? t("click") : pressFor("shoot", device));
+  }).filter(part => part !== "");
 }
 
 /**
@@ -590,6 +612,8 @@ export interface THudState {
   readonly device: TDevice;
   /** Whether the controls hint shows, at the start of a run */
   readonly hint: boolean;
+  /** The tip up, for what the player hasn't learned yet, or `null` */
+  readonly tip: TTips["up"];
 }
 
 /**
@@ -739,6 +763,9 @@ export class Hud {
   readonly #prompt: HTMLButtonElement;
   /** Where the prompts stand, which what was paid floats up from */
   readonly #prompts: HTMLElement;
+  /** What to know about what's going on, over the prompts, and what it shows now */
+  readonly #tip: HTMLElement;
+  #tipKey = "";
   readonly #banner: HTMLElement;
   readonly #bannerTitle: HTMLElement;
   readonly #bannerSubtitle: HTMLElement;
@@ -924,7 +951,10 @@ export class Hud {
     const prompts = element("div", "hud__prompts");
 
     this.#prompts = prompts;
-    prompts.append(this.#early, this.#prompt);
+    this.#tip = element("div", "hud__tip legible");
+    this.#tip.role = "status";
+    this.#tip.hidden = true;
+    prompts.append(this.#tip, this.#early, this.#prompt);
     this.#call = element("div", "hud__call");
     this.#callName = element("div", "hud__call-name stencil");
     this.#callDetail = element("div", "hud__call-detail legible");
@@ -1113,6 +1143,7 @@ export class Hud {
     this.#hint.classList.toggle("hud__hint--shown", state.hint);
 
     setText(this.#hint, hintFor(state.device, state.weapons.pouch, isDefined(state.building)));
+    this.#showTip(state.tip, state.device);
 
     if (state.device !== this.#device) {
       this.#device = state.device;
@@ -1120,6 +1151,31 @@ export class Hud {
     }
 
     this.#showSlotKeys(state.device);
+  }
+
+  /**
+   * Shows the tip that's up, ticked once the player did what it asks.
+   *
+   * @param up The tip, or `null` for none
+   * @param device The device used last, which words it
+   */
+  #showTip(up: TTips["up"], device: TDevice): void {
+    const text = up ? tipText(up.tip, device) : "";
+    const key = up ? `${device}|${text}` : "";
+
+    this.#tip.classList.toggle("hud__tip--done", up?.done === true);
+
+    if (key === this.#tipKey) {
+      return;
+    }
+
+    this.#tipKey = key;
+    this.#tip.hidden = !up;
+
+    if (up) {
+      this.#tip.replaceChildren(...tipParts(text, device));
+      replay(this.#tip, "hud__tip--in");
+    }
   }
 
   /**

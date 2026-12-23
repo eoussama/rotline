@@ -933,6 +933,7 @@ export class Menu {
         return [
           this.#option(t("Text size"), "textSize", TEXT_SIZE_IDS, id => TEXT_SIZES[id].name, () => t("For everything small enough to strain at")),
           this.#option(t("Colors"), "colorVision", COLOR_VISION_IDS, id => COLOR_VISIONS[id], id => (id === "full" ? t("As they were painted") : t("Shifted, so what looks alike to you doesn't"))),
+          { kind: "toggle", label: t("Tips"), key: "tips" },
           { kind: "button", label: "Back", use: () => this.#back() },
         ];
 

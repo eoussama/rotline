@@ -51,6 +51,8 @@ export interface TPreferences {
   readonly highEffects: boolean;
   /** Whether the frame rate shows in a corner */
   readonly showFps: boolean;
+  /** Whether a tip shows as each thing first matters */
+  readonly tips: boolean;
   readonly textSize: TTextSize;
   /** How the player sees colors, which the game shifts its own to suit */
   readonly colorVision: TColorVision;
@@ -66,7 +68,7 @@ export type TLevelPreference = "musicVolume" | "effectsVolume" | "aimAssist";
 /**
  * The preferences that are on or off.
  */
-export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects" | "showFps";
+export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects" | "showFps" | "tips";
 
 /**
  * The preferences that are one of several.
@@ -94,6 +96,7 @@ export function defaultPreferences(reducedMotion: boolean, touch = false): TPref
     damageNumbers: true,
     highEffects: !touch,
     showFps: false,
+    tips: true,
     textSize: "normal",
     colorVision: "full",
     bindings: DEFAULT_BINDINGS,
@@ -148,6 +151,7 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
     damageNumbers: flag("damageNumbers"),
     highEffects: flag("highEffects"),
     showFps: flag("showFps"),
+    tips: flag("tips"),
     textSize: option("textSize", TEXT_SIZES),
     colorVision: option("colorVision", COLOR_VISIONS),
     bindings: readBindings(saved.bindings),

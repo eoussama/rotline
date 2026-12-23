@@ -7,6 +7,7 @@ import type { TDefenseId } from "../content/defenses";
 import type { TMilestoneId } from "../content/milestones";
 import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TPowerUpId } from "../content/power-ups";
+import type { TDeed, TNearby } from "../content/tips";
 import type { TBlast, TCrit, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
 import type { TStock } from "../core/armory";
@@ -67,6 +68,7 @@ import { perkEffect, PERKS } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { SURVIVORS } from "../content/survivors";
 import { lookOf, TIER_POWER, tierAt, tierColor, tierFor } from "../content/tiers";
+import { TIPS } from "../content/tips";
 import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
@@ -128,6 +130,7 @@ import { Goals } from "../systems/goals";
 import { Horde } from "../systems/horde";
 import { Level } from "../systems/level";
 import { PerkKit } from "../systems/perk-kit";
+import { Guide } from "../systems/guide";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
@@ -236,6 +239,11 @@ const BOMBLET = { share: 0.55, reach: 35, seconds: 0.45, peak: 18 } as const;
  * Seconds the controls hint shows at the start of a run.
  */
 const HINT_SECONDS = 5;
+
+/**
+ * How much longer the wait before a first run's first round is, in seconds, to learn to move and shoot in.
+ */
+const LEARNING_SECONDS = 10;
 
 /**
  * How much the + and - testing keys change the endless zombie count.
@@ -446,6 +454,13 @@ export class GameScene extends Scene {
   readonly #vortexes = new Vortexes({
     swirl: (at, radius, share) => this.#feedback.swirl(at, radius, share),
     close: (at, blast) => this.#explode(at, blast),
+  });
+
+  /** Shows a new player around */
+  readonly #guide = new Guide((learned) => {
+    if (!DEBUG.testing) {
+      this.#keep({ ...this.#progress, learned });
+    }
   });
 
   #effects!: Effects;
@@ -720,6 +735,8 @@ export class GameScene extends Scene {
     });
     this.#menu.seed = this.#seed.text;
     this.#menu.progress = this.#progress;
+    this.#guide.on = preferences.tips;
+    this.#recall();
     useBindings(preferences.bindings);
     applyComfort(preferences);
     void readLayout();
@@ -751,6 +768,7 @@ export class GameScene extends Scene {
     onSavedElsewhere((progress) => {
       this.#progress = progress;
       this.#menu.progress = progress;
+      this.#recall();
     });
 
     this.#setPhase(engine, "title");
@@ -772,7 +790,22 @@ export class GameScene extends Scene {
     useBindings(preferences.bindings);
     applyComfort(preferences);
 
+    // Turned back on, tips start over: it's how to see them again.
+    if (preferences.tips && !this.#guide.on) {
+      this.#keep({ ...this.#progress, learned: [] });
+    }
+
+    this.#guide.on = preferences.tips;
+    this.#recall();
     savePreferences(preferences);
+  }
+
+  /**
+   * Tells the guide what the player has learned: everything, under a testing switch, unless it's tips
+   * being tested.
+   */
+  #recall(): void {
+    this.#guide.recall(DEBUG.tips ? [] : DEBUG.testing ? TIPS.map(tip => tip.id) : this.#progress.learned);
   }
 
   /**
@@ -1104,6 +1137,7 @@ export class GameScene extends Scene {
     // What this frame brought may have killed them since, and the dead use nothing.
     const able = !this.#player.dead;
 
+    this.#teach(input, pressed, own);
     this.#build(input, pressed.has("interact"), seconds);
     this.#interact(engine, pressed.has("interact") && able, input.using && able, seconds);
     this.#world.barricades.update();
@@ -1138,6 +1172,84 @@ export class GameScene extends Scene {
 
       this.#feedback.ended(outcome !== "timeUp");
       this.#setPhase(engine, "over");
+    }
+  }
+
+  /**
+   * Has the guide show the player around: what's going on, and what they do about it.
+   *
+   * @param input The frame's input
+   * @param pressed The buttons pressed this frame
+   * @param seconds The frame time
+   */
+  #teach(input: TFrameInput, pressed: ReadonlySet<TAction>, seconds: number): void {
+    if (!this.#guide.busy || this.#player.dead) {
+      return;
+    }
+
+    const { loadout, gun: { ammo } } = this.#arsenal;
+    const refused = isDefined(this.#inReach?.offer.blocked) && !this.#handsFull;
+    const did = new Set<TDeed>([...pressed].filter((action): action is TAction & TDeed => action !== "pause" && action !== "confirm" && action !== "back" && !(action === "interact" && refused)));
+
+    if (length(input.move) > 0) {
+      did.add("move");
+    }
+
+    if (input.fire) {
+      did.add("shoot");
+    }
+
+    this.#guide.update({
+      seconds: this.#run.seconds,
+      round: this.#run.rounds.round,
+      onBreak: this.#run.rounds.phase === "break",
+      nearby: this.#nearby,
+      holding: this.#defenses.heldOffer ? "defense" : this.#world.carrying.carrying ? "prop" : null,
+      magazine: ammo.reloading > 0 ? 1 : ammo.magazine / Math.max(1, ammo.magazineSize),
+      spare: ammo.reserve > 0,
+      health: this.#player.health.current / this.#player.health.max,
+      close: this.#horde.bodiesWithin(this.#player.bodyCenter, SETTINGS.feel.heat.nearRadius).length,
+      kills: this.#run.score.kills,
+      grenades: loadout.explosives.grenade,
+      mines: loadout.explosives.mine,
+      spareGun: isDefined(otherGun(loadout)),
+      charged: this.#ability.view.charge >= 1,
+      builds: this.#building.unlocked,
+      goal: this.#goals.view?.state === "open",
+    }, did, seconds, { taken: isDefined(this.#banner()) || isDefined(this.#feedback.call), hot: this.#feedback.heat >= SETTINGS.calls.hot });
+  }
+
+  /**
+   * What's in the player's reach, for the guide to tell about.
+   *
+   * @returns It, or `null` with nothing
+   */
+  get #nearby(): TNullable<TNearby> {
+    const inReach = this.#inReach;
+
+    if (!inReach) {
+      return null;
+    }
+
+    switch (inReach.kind) {
+      case "station":
+        return inReach.placed.station.kind;
+
+      case "carry":
+        return isDefined(inReach.item.barrel) ? "barrel" : "prop";
+
+      // Only a window short of a board is worth stopping at.
+      case "window":
+        return isDefined(inReach.offer.blocked) ? null : "window";
+
+      case "defense":
+        return "device";
+
+      case "mend":
+        return "wall";
+
+      default:
+        return inReach.kind;
     }
   }
 
@@ -1889,6 +2001,7 @@ export class GameScene extends Scene {
     this.#defenses.tune({ lasting: survivor.building ?? 1 });
     this.#building.reset(new Set(WALL_TIERS.filter(tier => DEBUG.build || inStock(this.#stock, "wall", tier))), survivor.building ?? 1);
     this.#perks.reset();
+    this.#guide.reset();
     this.#goals.reset();
     this.#vortexes.reset();
     this.#ability.arm(survivor.id, masteryOf(this.#progress.mastery[survivor.id] ?? 0).rank, boons.has("chargedUp") ? BOON_EFFECTS.charge : 0);
@@ -1911,6 +2024,10 @@ export class GameScene extends Scene {
 
     this.#run.given = this.#run.score.earned;
     this.#run.goal = nextItem(this.#progress, this.#progress.bank);
+
+    if (this.#guide.teaches("move")) {
+      this.#run.rounds = { ...this.#run.rounds, timer: this.#run.rounds.timer + LEARNING_SECONDS };
+    }
 
     this.#castRound(this.#run.rounds.round + 1);
 
@@ -3142,7 +3259,9 @@ export class GameScene extends Scene {
       cooldowns: this.#player.dashReadiness,
       fps: this.#showFps ? this.#fps : null,
       device,
-      hint: this.#run.seconds < HINT_SECONDS,
+      // The guide shows someone new around, a thing at a time.
+      hint: this.#run.seconds < HINT_SECONDS && !this.#guide.teaches("move"),
+      tip: playing ? this.#guide.up : null,
     });
     this.#hud.showPicker(this.#picker());
   }

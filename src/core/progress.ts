@@ -4,6 +4,7 @@ import type { TBoonId, TMilestoneId } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TModifierId } from "../content/modifiers";
 import type { TSurvivorId } from "../content/survivors";
+import type { TTipId } from "../content/tips";
 import type { TRunStats } from "./run-stats";
 
 import { isObject } from "@eoussama/core";
@@ -12,6 +13,7 @@ import { ARMORY } from "../content/armory";
 import { MILESTONES } from "../content/milestones";
 import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
+import { TIPS } from "../content/tips";
 import { DAILY_BONUS } from "./daily";
 import { masteryOf } from "./mastery";
 
@@ -51,6 +53,8 @@ export interface TProgress {
   readonly mastery: Readonly<Partial<Record<TSurvivorId, number>>>;
   /** The day whose daily run was last finished, or `null` */
   readonly daily: TNullable<string>;
+  /** The tips learned, which never show again */
+  readonly learned: readonly TTipId[];
 }
 
 /**
@@ -61,7 +65,7 @@ const WELCOME_BACK = 25_000;
 /**
  * Progress before a first run.
  */
-export const NO_PROGRESS: TProgress = { milestones: [], records: [], bank: 0, bought: [], fresh: [], mastery: {}, daily: null };
+export const NO_PROGRESS: TProgress = { milestones: [], records: [], bank: 0, bought: [], fresh: [], mastery: {}, daily: null, learned: [] };
 
 /**
  * How many of a mode's best runs are kept.
@@ -98,7 +102,21 @@ export function readProgress(saved: unknown): TProgress {
     fresh: readKeys(saved.fresh).filter(key => bought.includes(key)),
     mastery: readMastery(saved.mastery, records),
     daily: typeof saved.daily === "string" ? saved.daily : null,
+    learned: readLearned(saved.learned, records.length > 0 || bought.length > 0),
   };
+}
+
+/**
+ * Reads the tips learned. Someone who played before there were any knows their way around already.
+ *
+ * @param saved What was saved
+ * @param played Whether they've finished a run or unlocked anything
+ * @returns The tips
+ */
+function readLearned(saved: unknown, played: boolean): readonly TTipId[] {
+  const every = TIPS.map(tip => tip.id);
+
+  return Array.isArray(saved) ? every.filter(id => saved.includes(id)) : played ? every : [];
 }
 
 /**
