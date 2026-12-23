@@ -20,6 +20,7 @@ import type { TOutcome } from "../core/modes";
 import type { TPreferences } from "../core/preferences";
 import type { TEarnings, TProgress, TRecord, TTally } from "../core/progress";
 import type { TRandom } from "../core/random";
+import type { TRansom } from "../core/revive";
 import type { TCast } from "../core/roster";
 import type { TRoundPlan, TRoundState } from "../core/rounds";
 import type { TRunEvent, TRunStats } from "../core/run-stats";
@@ -66,7 +67,7 @@ import { BOON_EFFECTS, MILESTONES, unlockName } from "../content/milestones";
 import { MODE_RULES, MODES } from "../content/modes";
 import { MODIFIERS } from "../content/modifiers";
 import { MODS } from "../content/mods";
-import { perkEffect, PERKS } from "../content/perks";
+import { perkEffect, PERKS, REVIVE } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
@@ -99,10 +100,12 @@ import { perkName, perkRank } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
 import { addRecord, bankRun, newMilestones, owed, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
 import { pickOne, seededRandom } from "../core/random";
+import { ransom, revivePrice } from "../core/revive";
 import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
+import { t } from "../core/words";
 import { countEvent, createStats, statRows } from "../core/run-stats";
 import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
@@ -153,7 +156,7 @@ import { Menu } from "../ui/menu";
  * Whether the game is on its title screen, running, waiting for an upgrade pick at the bench,
  * paused or over.
  */
-type TPhase = "title" | "playing" | "picking" | "paused" | "over";
+type TPhase = "title" | "playing" | "picking" | "paused" | "fallen" | "over";
 
 /**
  * A screen driven by touch, such as a phone or tablet.
@@ -738,6 +741,8 @@ export class GameScene extends Scene {
       cancelPlay: () => this.#stopStarting(),
       buy: item => this.#unlock(item),
       resume: () => this.#setPhase(engine, "playing"),
+      revive: () => this.#revive(engine),
+      giveUp: () => this.#setPhase(engine, "over"),
       retry: () => this.#ready(this.#choice, this.#daily, () => this.#restart(engine)),
       quit: () => {
         // Leaving a run early still banks what it earned.
@@ -898,6 +903,8 @@ export class GameScene extends Scene {
 
       case "paused":
 
+      case "fallen":
+
       case "over":
         this.#menu.control({
           navigate: input.navigate,
@@ -976,7 +983,7 @@ export class GameScene extends Scene {
    * @returns Whether fighting
    */
   get #fighting(): boolean {
-    return this.#phase !== "title" && this.#phase !== "over" && (this.#endless || this.#run.rounds.phase === "fighting");
+    return this.#phase !== "title" && this.#phase !== "fallen" && this.#phase !== "over" && (this.#endless || this.#run.rounds.phase === "fighting");
   }
 
   /**
@@ -1170,7 +1177,7 @@ export class GameScene extends Scene {
       this.#run.dying -= own / SETTINGS.player.deathSlow;
 
       if (this.#run.dying <= 0) {
-        this.#setPhase(engine, "over");
+        this.#setPhase(engine, this.#revivals > 0 && this.#ransom ? "fallen" : "over");
       }
 
       return;
@@ -1191,6 +1198,67 @@ export class GameScene extends Scene {
       this.#feedback.ended(outcome !== "timeUp");
       this.#setPhase(engine, "over");
     }
+  }
+
+  /**
+   * How many more times this run the player can pay to get back up.
+   *
+   * @returns How many
+   */
+  get #revivals(): number {
+    return this.#perks.owns("bloodMoney") ? Math.max(0, perkEffect("revives", this.#perks.rank("bloodMoney")) - this.#run.stats.revives) : 0;
+  }
+
+  /**
+   * What it would cost the player to get back up now, and where that comes from. Runs that bank nothing
+   * leave the bank alone too.
+   *
+   * @returns It, or `null` when they can't cover it
+   */
+  get #ransom(): TNullable<TRansom> {
+    return ransom(this.#revivePrice, this.#run.score.score, this.#endless || DEBUG.testing ? 0 : this.#progress.bank);
+  }
+
+  /**
+   * What it would cost the player to get back up now.
+   *
+   * @returns The price
+   */
+  get #revivePrice(): number {
+    return revivePrice(this.#roundNumber, this.#run.stats.revives);
+  }
+
+  /**
+   * Pays to get the player back up where they fell, throwing back whatever stands over them.
+   *
+   * @param engine The engine object
+   */
+  #revive(engine: Engine): void {
+    const paid = this.#ransom;
+
+    // Another tab may have spent what the bank had.
+    if (this.#phase !== "fallen" || this.#revivals === 0 || !paid) {
+      this.#feedback.sound("denied");
+
+      return;
+    }
+
+    const { keep, guard, radius, damage, push } = REVIVE;
+
+    this.#spend(paid.hand);
+
+    if (paid.bank > 0) {
+      this.#keep({ ...this.#progress, bank: this.#progress.bank - paid.bank });
+    }
+
+    this.#count({ kind: "revive" });
+    this.#run.dying = SETTINGS.player.deathSeconds;
+    this.#run.fallen = false;
+    this.#player.revive(keep, guard);
+    this.#setPhase(engine, "playing");
+    this.#triggerSpent = true;
+    this.#shockwave(this.#player.pos, radius, damage, push);
+    this.#feedback.revived(this.#player.pos, radius, this.#revivals);
   }
 
   /**
@@ -3325,7 +3393,7 @@ export class GameScene extends Scene {
       early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,
       boss: this.#aboard ? null : this.#bossBar(),
-      perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perkName(perk, this.#world.perks.rank(perk)) })),
+      perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perk === "bloodMoney" ? t("{perk} · {left} left", { perk: PERKS[perk].name, left: this.#revivals }) : perkName(perk, this.#world.perks.rank(perk)) })),
       buffs: (["doublePoints", "instakill"] as const)
         .filter(id => this.#powerUps.buffs[id] > 0)
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
@@ -3339,6 +3407,15 @@ export class GameScene extends Scene {
       tip: playing ? this.#guide.up : null,
     });
     this.#hud.showPicker(this.#picker());
+  }
+
+  /**
+   * How far short the player fell of what getting back up costs, with times left to.
+   *
+   * @returns The points, or `null` when that isn't why the run ended
+   */
+  get #lacked(): TNullable<number> {
+    return this.#player.dead && this.#revivals > 0 && !this.#ransom ? this.#revivePrice - this.#run.score.score - (DEBUG.testing ? 0 : this.#progress.bank) : null;
   }
 
   /**
@@ -3357,7 +3434,19 @@ export class GameScene extends Scene {
 
     this.#hud.show(phase !== "title");
 
-    if (phase === "over") {
+    if (phase === "fallen") {
+      // What the run earned so far is there to pay with.
+      this.#bank();
+      const paid = this.#ransom;
+
+      if (paid) {
+        this.#menu.offerRevival({ ...paid, left: this.#revivals });
+      }
+      else {
+        this.#setPhase(engine, "over");
+      }
+    }
+    else if (phase === "over") {
       const { earned, kills, bestCombo } = this.#run.score;
       const recorded = !this.#endless && !DEBUG.testing;
       const round = this.#roundNumber;
@@ -3380,6 +3469,7 @@ export class GameScene extends Scene {
         unlocked: this.#run.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
         recorded,
         banked: banked && { points: banked.points, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
+        lacked: this.#lacked,
         day: this.#daily,
         threat: this.#choice.threat,
         streak: this.#run.streak,

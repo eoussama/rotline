@@ -1686,6 +1686,28 @@ export class Feedback {
   }
 
   /**
+   * The player paid to get back up: the world comes back to life around them, under a ring that throws the
+   * zombies back.
+   *
+   * @param at Where the player stands
+   * @param radius How far the blast reached
+   * @param left How many more times they can this run
+   */
+  revived(at: TVec, radius: number, left: number): void {
+    this.#falling = false;
+    this.#fx.pulse(at, radius, Color.fromHex(PERKS.bloodMoney.color));
+    this.#mixer.synth?.cheer(CHEERS.secondWind);
+    this.#mixer.synth?.boom(1);
+    this.#mixer.play("explosion", 0.6, 1.2);
+    this.#announce("alarm", t("Back on your feet"), 3, left > 0 ? t("{left} more this run", { left }) : t("There's no next time"));
+    this.#say("payback");
+    this.impact("bigKill");
+    this.#moment("secondWind");
+    this.#bend(at, 0.8);
+    this.#split(0.8);
+  }
+
+  /**
    * A dash went by in flames: fire licks off the ground behind it.
    *
    * @param at Where the player is

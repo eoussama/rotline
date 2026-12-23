@@ -55,6 +55,8 @@ export interface TRunStats {
   /** Points spent on anything */
   readonly spent: number;
   readonly bestCombo: number;
+  /** Times the player paid to get back up */
+  readonly revives: number;
 }
 
 /**
@@ -79,6 +81,7 @@ export type TRunEvent
     | { readonly kind: "perk" }
     | { readonly kind: "door" }
     | { readonly kind: "escape" }
+    | { readonly kind: "revive" }
     | { readonly kind: "spin" }
     | { readonly kind: "coin" }
     | { readonly kind: "spend"; readonly points: number }
@@ -117,6 +120,7 @@ export function createStats(): TRunStats {
     coins: 0,
     spent: 0,
     bestCombo: 0,
+    revives: 0,
   };
 }
 
@@ -189,6 +193,9 @@ export function countEvent(stats: TRunStats, event: TRunEvent): TRunStats {
 
     case "door":
       return { ...stats, doors: stats.doors + 1 };
+
+    case "revive":
+      return { ...stats, revives: stats.revives + 1 };
 
     case "escape":
       return { ...stats, escapes: stats.escapes + 1 };
@@ -281,6 +288,7 @@ export function statRows(stats: TRunStats): readonly TStatRow[] {
     ["Points spent", points(stats.spent)],
     ["Goals met", points(stats.goals)],
     ["Abilities used", points(stats.abilities)],
+    ["Times back up", points(stats.revives)],
   ];
 
   return rows.filter(([, value]) => value !== NOTHING);

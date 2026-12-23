@@ -467,6 +467,22 @@ export class Player extends Character {
   }
 
   /**
+   * Gets the player back up after dying: with a share of their most health, and out of harm's way for a while.
+   *
+   * @param share The share of their most health
+   * @param guard The seconds nothing can touch them
+   */
+  revive(share: number, guard: number): void {
+    this.#health = spare(this.#health, share);
+    this.#guard = guard;
+    this.#flash = HURT_FLASH;
+    this.#reel = 0;
+    this.#push.x = 0;
+    this.#push.y = 0;
+    this.pose = "idle";
+  }
+
+  /**
    * Heals the player, such as for a kill with a perk, never past their most health.
    *
    * @param amount The health to give back

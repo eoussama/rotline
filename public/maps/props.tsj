@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 506,
+  "tilecount": 508,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -18701,6 +18701,77 @@
           "name": "shadowof",
           "type": "string",
           "value": "rack-minigun"
+        }
+      ]
+    },
+    {
+      "id": 614,
+      "image": "art/props/perk-bloodMoney.png",
+      "imagewidth": 55,
+      "imageheight": 90,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "perk-bloodMoney"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.743
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.25
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 615,
+      "image": "art/props/perk-bloodMoney-shadow.png",
+      "imagewidth": 89,
+      "imageheight": 86,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "perk-bloodMoney"
         }
       ]
     }

@@ -317,6 +317,7 @@ export const ARMORY: readonly TArmoryItem[] = [
   perk("secondWind", 55_000),
   perk("tinkerer", 60_000),
   perk("deadeye", 70_000),
+  perk("bloodMoney", 90_000),
   perk("luckyCharm", 110_000),
   mod("hammer", 5500),
   mod("scavenger", 9000),

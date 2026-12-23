@@ -138,6 +138,10 @@ export class PerkKit {
         world().traps.longer = perkEffect("highVoltage", rank).cables;
         break;
 
+      // Paid for as the player dies.
+      case "bloodMoney":
+        break;
+
       case "overwatch":
 
       case "razorWire":

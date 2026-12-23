@@ -14,7 +14,7 @@ export type TTrapPerkId = "overwatch" | "razorWire" | "pyromaniac" | "buzzsaw" |
  * Every perk a machine sells. Each lasts the rest of the run.
  */
 export type TPerkId = "quickHands" | "toughSkin" | "fleetFoot" | "packMule" | "heavyHitter" | "bloodthirst" | "afterburner" | "kickback" | "secondWind" | "footwork" | "lifeline"
-  | "deadeye" | "frenzy" | "magnetism" | "tinkerer" | "berserker" | "luckyCharm" | TTrapPerkId;
+  | "deadeye" | "frenzy" | "magnetism" | "tinkerer" | "berserker" | "luckyCharm" | "bloodMoney" | TTrapPerkId;
 
 /**
  * One rank of a perk: what it does then, and what it costs.
@@ -103,6 +103,8 @@ export const PERK_EFFECTS = {
   berserker: [{ damage: 2, heal: 4 }, { damage: 3, heal: 8 }, { damage: 4.5, heal: 12 }, { damage: 6.5, heal: 16 }, { damage: 9, heal: 22 }],
   /** Multiplies how often power-ups and coins drop with Lucky Charm, and the levels a boxed gun comes with */
   luckyCharm: [{ powerUps: 1.5, coins: 1.25, levels: 1 }, { powerUps: 2, coins: 1.5, levels: 2 }, { powerUps: 2.5, coins: 1.75, levels: 3 }, { powerUps: 3, coins: 2, levels: 5 }, { powerUps: 3.5, coins: 2.5, levels: 7 }],
+  /** The times a run the player can pay to get back up after dying with Blood Money */
+  revives: [1, 2, 3],
   /** Turrets with Overwatch: how much faster they fire, how many zombies each shot goes through, and how much farther they see */
   overwatch: [{ rate: 1.4, pierce: 1, range: 1.1 }, { rate: 1.8, pierce: 2, range: 1.2 }, { rate: 2.2, pierce: 3, range: 1.3 }, { rate: 2.7, pierce: 4, range: 1.4 }, { rate: 3.3, pierce: 6, range: 1.5 }],
   /** Spike strips with Razor Wire: how much harder they cut, and how much they slow what crosses, as a share */
@@ -118,6 +120,13 @@ export const PERK_EFFECTS = {
   /** Mortars with Bombardier: how many shells they lob at once, and how much bigger each blast is */
   bombardier: [{ shells: 2, blast: 1.1 }, { shells: 3, blast: 1.2 }, { shells: 4, blast: 1.25 }, { shells: 5, blast: 1.3 }, { shells: 7, blast: 1.4 }],
 } as const;
+
+/**
+ * Getting back up with Blood Money: what it costs at first, how much more each round adds, how many times
+ * over it costs each time after, and what it rounds to; then the share of health it gives back, the seconds
+ * nothing can touch the player, and the blast that throws zombies back, its damage in pistol hits.
+ */
+export const REVIVE = { base: 3000, perRound: 750, again: 2.5, step: 250, keep: 0.6, guard: 3, radius: 190, damage: 4, push: 950 } as const;
 
 /**
  * Something a perk changes.
@@ -191,6 +200,7 @@ export const PERKS: Readonly<Record<TPerkId, TPerkSpec>> = {
   tinkerer: { id: "tinkerer", name: "Tinkerer", color: "#c2a878", ranks: ranksOf("tinkerer", 2500, ({ price, strength }) => `Defenses cost ${percent(1 - price)} less and are ${more(strength)} stronger`) },
   berserker: { id: "berserker", name: "Berserker", color: "#c8425f", ranks: ranksOf("berserker", 2500, ({ damage, heal }) => `Melee hits ${times(damage)} as hard, and its kills heal ${heal}`) },
   luckyCharm: { id: "luckyCharm", name: "Lucky Charm", color: "#3fcf78", ranks: ranksOf("luckyCharm", 3000, ({ powerUps, levels }) => `${more(powerUps)} more power-ups, more coins, and boxed guns come ${levels} level${levels > 1 ? "s" : ""} up`) },
+  bloodMoney: { id: "bloodMoney", name: "Blood Money", color: "#a9dba0", ranks: ranksOf("revives", 4000, revives => (revives === 1 ? "Once a run, pay to get back up after you die" : `Pay to get back up after you die, ${revives} times a run`)) },
   overwatch: { id: "overwatch", name: "Overwatch", color: "#ffc75a", ranks: ranksOf("overwatch", 2500, ({ rate, pierce }) => `Turrets fire ${more(rate)} faster, through ${pierce} more`) },
   razorWire: { id: "razorWire", name: "Razor Wire", color: "#dfe5ea", ranks: ranksOf("razorWire", 1500, ({ damage }) => `Spike strips cut ${times(damage)} as deep and slow more`) },
   pyromaniac: { id: "pyromaniac", name: "Pyromaniac", color: "#ff7a2a", ranks: ranksOf("pyromaniac", 2000, ({ radius }) => `Flame vents reach ${more(radius)} farther, hotter and more often`) },

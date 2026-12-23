@@ -1552,7 +1552,7 @@ export function syringePiece(): TPieceBuilder {
  * The emblems perk machines show on their screens.
  */
 export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "streaks" | "turret" | "spikes" | "vent" | "blades" | "pulse"
-  | "crosshair" | "claws" | "magnet" | "wrench" | "axe" | "clover" | "eye" | "wire" | "match" | "teeth" | "bolt" | "speaker" | "shell" | "coil" | "boombox" | "mortar";
+  | "crosshair" | "claws" | "magnet" | "wrench" | "axe" | "clover" | "eye" | "wire" | "match" | "teeth" | "bolt" | "speaker" | "shell" | "ransom" | "coil" | "boombox" | "mortar";
 
 /**
  * Paints a perk machine's screen: dark glass with a soft wash of the perk's color, scan lines,
@@ -1598,6 +1598,32 @@ function perkScreen(color: string, emblem: TPerkEmblem): CanvasTexture {
         context.bezierCurveTo(108, 24, 114, 74, 64, 104);
         context.fill();
         break;
+
+      case "ransom": {
+        // A heart paid for: a coin set in it, a star on its face.
+        context.beginPath();
+        context.moveTo(64, 114);
+        context.bezierCurveTo(2, 78, 8, 12, 64, 40);
+        context.bezierCurveTo(120, 12, 126, 78, 64, 114);
+        context.fill();
+        context.fillStyle = glass;
+        context.beginPath();
+        context.arc(64, 66, 27, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = color;
+        context.beginPath();
+
+        for (let point = 0; point < 10; point++) {
+          const angle = (point * Math.PI) / 5 - Math.PI / 2;
+          const reach = point % 2 === 0 ? 21 : 9;
+
+          context.lineTo(64 + Math.cos(angle) * reach, 66 + Math.sin(angle) * reach);
+        }
+
+        context.closePath();
+        context.fill();
+        break;
+      }
 
       case "chevrons":
         context.lineWidth = 15;

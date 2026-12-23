@@ -8,6 +8,7 @@ import type { TOutcome } from "../core/modes";
 import type { TBindable, TBindings } from "../core/bindings";
 import type { TColorVision, TLevelPreference, TOptionPreference, TPreferences, TTextSize, TTogglePreference } from "../core/preferences";
 import type { TProgress, TRecord } from "../core/progress";
+import type { TRansom } from "../core/revive";
 import type { TStatRow } from "../core/run-stats";
 import type { TStreakPay } from "../core/today";
 import type { TShareable, TShared } from "./share";
@@ -47,7 +48,7 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "daily" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "over" | "records" | "armory";
+export type TMenuScreen = "title" | "daily" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "fallen" | "over" | "records" | "armory";
 
 /**
  * What the player picks before a run: who they play, and how.
@@ -79,6 +80,9 @@ export interface TMenuActions {
   /** Unlocks something from the armory */
   readonly buy: (item: TArmoryItem) => void;
   readonly resume: () => void;
+  /** Pays to get back up after dying, or ends the run instead */
+  readonly revive: () => void;
+  readonly giveUp: () => void;
   /** Starts a fresh run after dying */
   readonly retry: () => void;
   /** Ends the run and goes back to the title screen */
@@ -105,6 +109,14 @@ export interface TMenuControls {
 }
 
 /**
+ * What the player can pay to get back up after dying.
+ */
+export interface TRevival extends TRansom {
+  /** How many times they can this run, this one among them */
+  readonly left: number;
+}
+
+/**
  * How a run went, for the game-over screen.
  */
 export interface TRunSummary extends TShareable {
@@ -124,6 +136,8 @@ export interface TRunSummary extends TShareable {
   readonly recorded: boolean;
   /** What the run banked, or `null` when it banked nothing */
   readonly banked: TNullable<TBankedLine>;
+  /** The points it fell short of getting the player back up, or `null` when that isn't why it ended */
+  readonly lacked: TNullable<number>;
   /** The days in a row it made, and what that paid, or `null` when it wasn't the day's first run */
   readonly streak: TNullable<TStreakPay>;
   /** The day's tasks it finished */
@@ -253,7 +267,7 @@ const SHARED: Readonly<Record<TShared, string>> = { shared: t("Shared"), copied:
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", comfort: "Settings", controls: "Settings", over: "You died", records: "Rotline", armory: "Armory" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: "Paused", settings: "Settings", comfort: "Settings", controls: "Settings", fallen: "You died", over: "You died", records: "Rotline", armory: "Armory" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
@@ -264,6 +278,7 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   settings: "",
   comfort: "",
   controls: t("Press one, then the key or button you want for it. Whatever had it takes the old one."),
+  fallen: "",
   over: "The line broke.",
   records: "",
   armory: "Everything you earn in a run is banked. What you unlock here is yours for good, and turns up in your next run.",
@@ -274,6 +289,11 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
  */
 const SETTINGS_SCREENS: ReadonlySet<TMenuScreen> = new Set(["settings", "comfort", "controls"]);
 
+/**
+ * How long a screen that costs something takes no presses once it's up, in milliseconds and in frames, for
+ * when those are slow to come: so keys still pressed from the fight buy nothing.
+ */
+const HELD_BACK = { ms: 700, frames: 12 } as const;
 
 /**
  * How many of a mode's best runs the records screen lists.
@@ -514,6 +534,10 @@ export class Menu {
   #loading: TNullable<TRunLoading> = null;
   /** What waits for a key or button to do it from now on, and stops waiting, or `null` */
   #listening: TNullable<{ readonly action: TBindable; readonly stop: AbortController }> = null;
+  /** What getting back up costs, while the player lies dead, and when that was put to them */
+  #revival: TNullable<TRevival> = null;
+  #offeredAt = 0;
+  #offeredFrames = 0;
   /** How sharing the last run went, or `null` before it was */
   #shared: TNullable<TShared> = null;
   /** How the last run ended, to come back to from the armory */
@@ -599,7 +623,7 @@ export class Menu {
 
     // The screens before a run keep the title's look, its logo over the dark veil, so moving
     // between them only changes what's listed.
-    const front = screen !== "paused" && screen !== "over" && (!SETTINGS_SCREENS.has(screen) || this.#returnTo === "title");
+    const front = screen !== "paused" && screen !== "fallen" && screen !== "over" && (!SETTINGS_SCREENS.has(screen) || this.#returnTo === "title");
 
     this.#root.toggleAttribute("data-front", front);
     const tagline = screen === "setup" ? this.#setupLine() : TAGLINES[screen];
@@ -679,6 +703,28 @@ export class Menu {
   }
 
   /**
+   * Offers the player, who just died, to pay to get back up.
+   *
+   * @param revival What it costs
+   */
+  offerRevival(revival: TRevival): void {
+    const { hand, bank, left } = revival;
+    const banked = points(this.#progress.bank);
+    const from = bank === 0
+      ? t("Blood Money takes it all from the points you carry.")
+      : hand === 0
+        ? t("Blood Money takes it all from the {banked} in your bank.", { banked })
+        : t("Blood Money takes {hand} from the points you carry and {bank} from the {banked} in your bank.", { hand: points(hand), bank: points(bank), banked });
+
+    this.#revival = revival;
+    this.#offeredAt = performance.now();
+    this.#offeredFrames = 0;
+    this.show("fallen");
+    setText(this.#tagline, `${from} ${left > 1 ? t("{left} more after this one.", { left: left - 1 }) : t("It's the last one this run.")}`);
+    this.#tagline.hidden = false;
+  }
+
+  /**
    * Shows the game-over screen with how the run went.
    *
    * @param summary The run
@@ -702,7 +748,7 @@ export class Menu {
     );
     this.show("over");
     setText(this.#title, ending.title);
-    setText(this.#tagline, ending.tagline);
+    setText(this.#tagline, isDefined(summary.lacked) ? t("You were {points} short of getting back up.", { points: points(summary.lacked) }) : ending.tagline);
   }
 
   /**
@@ -810,6 +856,8 @@ export class Menu {
     if (!isDefined(this.#screen)) {
       return;
     }
+
+    this.#offeredFrames += 1;
 
     // A gamepad's next button does what's waiting for one, or none does if it can't.
     if (this.#listening) {
@@ -985,6 +1033,12 @@ export class Menu {
           { kind: "button", label: "Resume", use: this.#actions.resume },
           settings,
           { kind: "button", label: "Quit to title", use: this.#actions.quit },
+        ];
+
+      case "fallen":
+        return [
+          { kind: "button", label: t("Get back up"), use: this.#actions.revive, ready: () => true, text: () => t("Get back up for {price}", { price: points(this.#revival?.price ?? 0) }) },
+          { kind: "button", label: t("End the run"), use: this.#actions.giveUp },
         ];
 
       case "over":
@@ -1652,6 +1706,10 @@ export class Menu {
    * @param item The item
    */
   #use(item: TItem): void {
+    if (this.#screen === "fallen" && (performance.now() - this.#offeredAt < HELD_BACK.ms || this.#offeredFrames < HELD_BACK.frames)) {
+      return;
+    }
+
     // Pressing the one that waits for a key again leaves it as it is.
     const waiting = this.#listening?.action;
 
