@@ -543,7 +543,7 @@
 
 /* The armory: a card for each thing it unlocks, as many to a row as fit, under what kind they are. */
 .menu[data-screen="armory"] .menu__panel {
-  width: min(960px, 100%);
+  width: min(1060px, 100%);
 }
 
 .menu[data-screen="armory"] .menu__title {
@@ -556,7 +556,8 @@
 
 .menu[data-screen="armory"] .menu__list {
   width: 100%;
-  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
+  container: cards / inline-size;
 }
 
 .menu[data-screen="armory"] .menu__item--button {
@@ -885,6 +886,17 @@
 /* Where it turns up, or what comes along with it, under what it does. */
 .menu__item--unlock {
   grid-template-areas: "picture label value" "picture detail detail" "picture more more";
+}
+
+/* Where a card is too narrow for a long name beside its price, the price goes under the name. */
+@container cards (max-width: 309px) {
+  .menu__item--unlock {
+    grid-template: "picture label" auto "picture value" auto "picture detail" auto "picture more" auto / auto minmax(0, 1fr);
+  }
+
+  .menu__item--unlock .menu__value {
+    justify-self: start;
+  }
 }
 
 .menu__item--unlock .menu__more {

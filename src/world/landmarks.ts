@@ -14,12 +14,14 @@ import { hangStand } from "./stands";
 
 /**
  * Something a seed puts at a chosen crossing or inside a lot: a perk machine, a spot the mystery
- * box stands on, an upgrade bench, a stand with whatever weapon suits it or one melee weapon, or a supply crate selling a defense.
+ * box stands on, an upgrade bench, a supply chest, a stand with whatever weapon suits it or one
+ * melee weapon, or a supply crate selling a defense.
  */
 export type TLandmark
   = | { readonly kind: "perk"; readonly perk: TPerkId }
     | { readonly kind: "box" }
     | { readonly kind: "bench" }
+    | { readonly kind: "chest" }
     | { readonly kind: "stand" }
     | { readonly kind: "melee"; readonly melee: TMeleeId }
     | { readonly kind: "defense"; readonly defense: TDefenseId };
@@ -47,7 +49,9 @@ export function isOpen(landmark: TLandmark, stock: TStock): boolean {
       return hasBox(stock);
 
     case "bench":
-      return inStock(stock, "station", "bench");
+
+    case "chest":
+      return inStock(stock, "station", landmark.kind);
 
     default:
       return true;
@@ -56,7 +60,7 @@ export function isOpen(landmark: TLandmark, stock: TStock): boolean {
 
 /**
  * Puts a landmark on its spot before a lot's wall: a perk machine or the box's spot on the ground,
- * a bench, a stand or a supply crate on the wall behind.
+ * a bench, a chest, a stand or a supply crate on the wall behind.
  *
  * @param builder The fragment
  * @param landmark The landmark
@@ -78,7 +82,9 @@ export function placeLandmark(builder: FragmentBuilder, landmark: TLandmark, slo
       break;
 
     case "bench":
-      builder.station({ kind: "bench" }, wall);
+
+    case "chest":
+      builder.station({ kind: landmark.kind }, wall);
       break;
 
     case "stand":

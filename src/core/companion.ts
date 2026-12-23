@@ -1,0 +1,115 @@
+import type { TCompanion } from "../content/companions";
+import type { TVec } from "./vec";
+
+import { distance } from "./vec";
+
+
+
+/**
+ * Something standing or lying somewhere.
+ */
+interface TPlaced {
+  readonly pos: TVec;
+}
+
+/**
+ * What a companion sees when it makes up its mind.
+ */
+export interface TCompanionView<Z extends TPlaced, D extends TPlaced> {
+  /** Where it is, and where its owner is */
+  readonly at: TVec;
+  readonly owner: TVec;
+  /** Whether it's settled by its owner already */
+  readonly settled: boolean;
+  /** The zombies it could bite: none while it has only just bitten one */
+  readonly zombies: readonly Z[];
+  /** What lies about for it to bring */
+  readonly drops: readonly D[];
+  /** Whether nothing's in the way from where it is to a position */
+  readonly clear: (to: TVec) => boolean;
+}
+
+/**
+ * What a companion does next: bite a zombie, bring a drop, come along with its owner, settle by
+ * them, or turn up at their side when it's been left behind.
+ */
+export type TErrand<Z extends TPlaced, D extends TPlaced>
+  = | { readonly kind: "bite"; readonly target: Z }
+    | { readonly kind: "fetch"; readonly target: D }
+    | { readonly kind: "heel" }
+    | { readonly kind: "settle" }
+    | { readonly kind: "lost" };
+
+/**
+ * Finds the thing nearest to a companion that it has a clear way to, among those close enough to
+ * its owner.
+ *
+ * @param things The things
+ * @param view What it sees
+ * @param reach How far from its owner still counts
+ * @returns The thing, if there's one
+ */
+function nearestClear<T extends TPlaced>(things: readonly T[], view: Pick<TCompanionView<TPlaced, TPlaced>, "at" | "owner" | "clear">, reach: number): T | undefined {
+  return things
+    .filter(thing => distance(thing.pos, view.owner) <= reach)
+    .sort((a, b) => distance(a.pos, view.at) - distance(b.pos, view.at))
+    .find(thing => view.clear(thing.pos));
+}
+
+/**
+ * Decides what a companion does next. A zombie near its owner comes first, then what lies about
+ * for it to bring, and with nothing to do it stays by its owner.
+ *
+ * @param companion The companion
+ * @param view What it sees
+ * @returns Its errand
+ */
+export function errandOf<Z extends TPlaced, D extends TPlaced>(companion: TCompanion, view: TCompanionView<Z, D>): TErrand<Z, D> {
+  const away = distance(view.at, view.owner);
+
+  if (away > companion.lost) {
+    return { kind: "lost" };
+  }
+
+  const zombie = nearestClear(view.zombies, view, companion.bite.guard);
+
+  if (zombie) {
+    return { kind: "bite", target: zombie };
+  }
+
+  const drop = nearestClear(view.drops, view, companion.fetch);
+
+  if (drop) {
+    return { kind: "fetch", target: drop };
+  }
+
+  return { kind: away > (view.settled ? companion.heel.far : companion.heel.near) ? "heel" : "settle" };
+}
+
+/**
+ * Works out how fast a companion goes: flat out on an errand, and easing off as it comes up to its
+ * owner, so it settles by them rather than running into them.
+ *
+ * @param companion The companion
+ * @param errand What it's doing
+ * @param away How far it is from its owner
+ * @returns Its pace, in pixels a second
+ */
+export function paceOf(companion: TCompanion, errand: TErrand<TPlaced, TPlaced>["kind"], away: number): number {
+  const { pace, heel } = companion;
+
+  switch (errand) {
+    case "bite":
+
+    case "fetch":
+      return pace.run;
+
+    case "heel":
+      return Math.min(pace.run, Math.max(pace.trot, (away - heel.near) * 4));
+
+    case "settle":
+
+    case "lost":
+      return 0;
+  }
+}

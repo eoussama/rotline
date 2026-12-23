@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 import { ARMORY } from "../src/content/armory";
+import { COMPANIONS } from "../src/content/companions";
 import { DEFENSES } from "../src/content/defenses";
 import { EXPLOSIVES } from "../src/content/explosives";
 import { modsFor } from "../src/content/mods";
@@ -39,13 +40,14 @@ describe("the bank", () => {
     expect(bankRun(NO_PROGRESS, -5, "lis", null).points).toBe(0);
   });
 
-  it("doubles the first daily run of a day, and only the first, without ranking up twice as fast", () => {
+  it("doubles the first daily run of a day, and banks nothing for the rest, without ranking up twice as fast", () => {
     const first = bankRun(NO_PROGRESS, 1000, "sam", "2026-12-22");
     const again = bankRun(first.progress, 1000, "sam", "2026-12-22");
 
     expect(first).toMatchObject({ points: 1000 * DAILY_BONUS, bonus: true });
     expect(first.progress.mastery.sam).toBe(1000);
-    expect(again).toMatchObject({ points: 1000, bonus: false });
+    expect(again).toMatchObject({ points: 0, bonus: false });
+    expect(again.progress).toMatchObject({ bank: 2000, mastery: { sam: 2000 } });
     expect(bankRun(again.progress, 1000, "sam", "2026-12-23").bonus).toBe(true);
   });
 
@@ -90,7 +92,8 @@ describe("the armory", () => {
     expect(open("defense", DEFENSES)).toEqual([]);
     expect(open("explosive", EXPLOSIVES)).toEqual([]);
     expect(open("trap", TRAPS)).toEqual([]);
-    expect(inStock(stock, "station", "bench")).toBe(false);
+    expect(open("station", { bench: null, chest: null })).toEqual([]);
+    expect(open("companion", COMPANIONS)).toEqual([]);
     expect(modsFor(GUNS.pistol).filter(mod => inStock(stock, "mod", mod))).toEqual([]);
   });
 

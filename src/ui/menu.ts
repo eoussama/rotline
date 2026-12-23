@@ -122,6 +122,7 @@ export interface TRunSummary {
  * What a finished run brought the player to keep.
  */
 export interface TBankedLine {
+  /** The points banked, none for a day's daily run played again */
   readonly points: number;
   /** Whether it was the day's first daily run, which banks double */
   readonly bonus: boolean;
@@ -200,7 +201,7 @@ interface TShelf {
  * The armory's shelves, a tab each.
  */
 const SHELVES: readonly TShelf[] = [
-  { name: "Survivors", kinds: ["survivor"] },
+  { name: "Survivors", kinds: ["survivor", "companion"] },
   { name: "Guns", kinds: ["gun"] },
   { name: "Melee", kinds: ["melee"] },
   { name: "Gear", kinds: ["station", "explosive", "trap", "defense"] },
@@ -1067,7 +1068,7 @@ export class Menu {
    */
   #setupLine(): string {
     if (this.#daily) {
-      return this.#progress.daily === dayOf(Date.now()) ? "Today's town, the same for everyone, with everything unlocked." : "Today's town, the same for everyone, with everything unlocked. Your first run in it banks double.";
+      return this.#progress.daily === dayOf(Date.now()) ? "Today's town, the same for everyone, with everything unlocked. You've banked today's run, so this one is practice." : "Today's town, the same for everyone, with everything unlocked. Your first run in it banks double.";
     }
 
     const fresh = ARMORY.filter(item => this.#progress.fresh.includes(item.key)).map(item => item.name);
@@ -1107,7 +1108,13 @@ export class Menu {
     const next = nextItem(this.#progress);
     const lines: HTMLElement[] = [];
 
-    if (banked) {
+    if (banked?.points === 0) {
+      const line = element("p", "menu__banked-line");
+
+      line.append(chip("menu__banked-text", "Practice: today's daily run is banked already"), chip("menu__bank stencil", points(this.#progress.bank)));
+      lines.push(line);
+    }
+    else if (banked) {
       const line = element("p", "menu__banked-line");
 
       line.append(

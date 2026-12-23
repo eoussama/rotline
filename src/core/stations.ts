@@ -10,7 +10,7 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { defensePrice, DEFENSES } from "../content/defenses";
-import { EXPLOSIVES } from "../content/explosives";
+import { EXPLOSIVE_KINDS, EXPLOSIVES } from "../content/explosives";
 import { GUNS, MELEE, upgradePrice } from "../content/weapons";
 import { isSolid, tileCenter } from "./grid";
 import { activeGun, countDefense, gunName, levelOf, owns, refillGun, statsOf, stockExplosive, takeGun } from "./loadout";
@@ -19,13 +19,15 @@ import { activeGun, countDefense, gunName, levelOf, owns, refillGun, statsOf, st
 
 /**
  * Something the player can use on a wall: a gun for sale, a melee weapon for sale, grenades or
- * sensor bombs for sale, the upgrade bench, or a supply crate selling a defense.
+ * sensor bombs for sale, the upgrade bench, a supply crate selling a defense, or a supply chest that
+ * opens once, for free.
  */
 export type TStation
   = | { readonly kind: "gun"; readonly gun: TGunId }
     | { readonly kind: "melee"; readonly melee: TMeleeId }
     | { readonly kind: "explosive"; readonly explosive: TExplosive }
     | { readonly kind: "bench" }
+    | { readonly kind: "chest" }
     | { readonly kind: "defense"; readonly defense: TDefenseId };
 
 /**
@@ -42,7 +44,7 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown";
 
 /**
  * Why a station can't be used right now.
@@ -93,8 +95,8 @@ function offer(offer: Omit<TOffer, "blocked">, score: TScore, blocked: TNullable
 
 /**
  * Works out what a station offers: buying a gun not carried, refilling one that is, buying a
- * different melee weapon, filling up on grenades or sensor bombs, or upgrading the gun in hand at
- * the bench.
+ * different melee weapon, filling up on grenades or sensor bombs, upgrading the gun in hand at the
+ * bench, or opening a supply chest.
  *
  * @param station The station
  * @param loadout What the player carries
@@ -138,6 +140,9 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
       return offer({ action: "upgrade", label: `Upgrade ${gunName(gun)} · Lv ${level + 1}`, price: upgradePrice(level), scoreGate: 0 }, score, null);
     }
 
+    case "chest":
+      return offer({ action: "openChest", label: "Open the supply chest", price: 0, scoreGate: 0 }, score);
+
     case "defense": {
       const { name, scoreGate } = DEFENSES[station.defense];
       const price = defensePrice(station.defense, loadout.defenses[station.defense], loadout.defenseDiscount);
@@ -173,6 +178,8 @@ export interface TStationUse {
   readonly price: number;
   /** Whether the upgrade picker opens: the bench is paid for up front, then one upgrade is picked */
   readonly pick: boolean;
+  /** Whether its supplies come flying out: a chest was opened */
+  readonly supplies?: boolean;
   /** The defense bought, which comes into the player's hands to set down, if one was */
   readonly deploy?: TDefenseId;
 }
@@ -204,6 +211,9 @@ export function useStation(station: TStation, loadout: TLoadout, score: TScore):
 
     case "bench":
       return { loadout, price, pick: true };
+
+    case "chest":
+      return { loadout: EXPLOSIVE_KINDS.reduce((held, kind) => stockExplosive(held, kind, 1), loadout), price, pick: false, supplies: true };
 
     case "defense":
       return { loadout: countDefense(loadout, station.defense), price, pick: false, deploy: station.defense };

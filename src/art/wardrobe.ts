@@ -1,3 +1,4 @@
+import type { TCompanionId } from "../content/companions";
 import type { TSurvivorId } from "../content/survivors";
 import type { TZombieKind } from "../content/zombies";
 import type { TCreatureSheet } from "../resources";
@@ -6,7 +7,7 @@ import type { TCharacterSkin } from "./skin";
 
 import { Color } from "excalibur";
 
-import { perWeapon, Resources, Sheets, SurvivorBodies, SurvivorSheets } from "../resources";
+import { CompanionArt, perWeapon, Resources, Sheets, SurvivorBodies, SurvivorSheets } from "../resources";
 import { BakedSkin, WALKING } from "./baked-skin";
 import { SheetFrames } from "./sheet-frames";
 import { SurvivorSkin } from "./survivor-skin";
@@ -97,6 +98,18 @@ export function survivorBody(id: TSurvivorId): SheetFrames {
   }
 
   return body;
+}
+
+/**
+ * Creates a companion's skin, once their sheet has loaded.
+ *
+ * @param id The companion
+ * @returns The skin
+ */
+export function companionSkin(id: TCompanionId): TCharacterSkin {
+  const { image, sheet } = CompanionArt[id];
+
+  return new BakedSkin(image, sheet, CHARACTER_SCALE);
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { TArmoryItem, TArmoryKey } from "../content/armory";
+import type { TCompanionId } from "../content/companions";
 import type { TDefenseId } from "../content/defenses";
 import type { TExplosive } from "../content/explosives";
 import type { TSurvivorId } from "../content/survivors";
@@ -7,7 +8,7 @@ import type { TWeaponId } from "../resources";
 import { invariant } from "@eoussama/core";
 import { defensePicture } from "../art/defenses";
 import { explosiveIcon } from "../art/explosives";
-import { Art, IconUrls, PortraitUrls } from "../resources";
+import { Art, CompanionPortraits, IconUrls, PortraitUrls } from "../resources";
 
 
 
@@ -22,7 +23,7 @@ const emblems = import.meta.glob<string>(["../../assets/ui/mod-*.svg", "../../as
 const painted = new Map<TArmoryKey, string>();
 
 /**
- * Finds the picture of something in the armory: a survivor's portrait, a weapon's icon, a perk's
+ * Finds the picture of something in the armory: a survivor's or companion's portrait, a weapon's icon, a perk's
  * machine, the bench, an explosive or a defense as it stands, or a mod's or street trap's emblem.
  *
  * @param item What to picture
@@ -35,6 +36,9 @@ export function armoryPicture({ key, kind, id }: TArmoryItem): string {
   switch (kind) {
     case "survivor":
       return PortraitUrls[id as TSurvivorId];
+
+    case "companion":
+      return CompanionPortraits[id as TCompanionId];
 
     case "gun":
 

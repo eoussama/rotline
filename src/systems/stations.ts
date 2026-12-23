@@ -12,7 +12,7 @@ import { vec } from "excalibur";
 
 import { StationView } from "../actors/station-view";
 import { groundGlow, prepareGlows } from "../art/lit-piece";
-import { artScale, frontAgainst, pieceTop, placePiece, propPiece } from "../art/map-art";
+import { artScale, frontAgainst, pieceTop, placePiece, propPiece, standPiece } from "../art/map-art";
 import { stationOffer } from "../core/stations";
 import { nearestTo } from "../core/vec";
 import { SETTINGS } from "../settings";
@@ -22,7 +22,7 @@ import { SETTINGS } from "../settings";
 /**
  * The color of the light under each kind of station.
  */
-const GLOWS: Readonly<Record<TStation["kind"], string>> = { gun: "#ffc75a", melee: "#ff7a4d", explosive: "#ff9a3a", bench: "#62c8ff", defense: "#9fd46a" };
+const GLOWS: Readonly<Record<TStation["kind"], string>> = { gun: "#ffc75a", melee: "#ff7a4d", explosive: "#ff9a3a", bench: "#62c8ff", chest: "#9fd46a", defense: "#9fd46a" };
 
 /**
  * The station the player stands at, and what it offers.
@@ -37,7 +37,7 @@ export interface TStationInReach {
 }
 
 /**
- * Names the baked piece a station stands as: the bench, a supply crate, or a rack holding its
+ * Names the baked piece a station stands as: the bench, a supply chest or crate, or a rack holding its
  * weapon or its explosives.
  *
  * @param station The station
@@ -46,7 +46,9 @@ export interface TStationInReach {
 function pieceOf(station: TStation): string {
   switch (station.kind) {
     case "bench":
-      return "bench";
+
+    case "chest":
+      return station.kind;
 
     case "defense":
       return `supply-${station.defense}`;
@@ -71,6 +73,8 @@ export class Stations {
   readonly #tileSize: number;
   readonly #views = new Map<TPlacedStation, StationView>();
   readonly #bases: TBox[] = [];
+  /** The supply chests opened, which have nothing more to give */
+  readonly #emptied = new Set<TPlacedStation>();
 
   /**
    * The stations' price plaques, shown only near the player.
@@ -125,6 +129,22 @@ export class Stations {
   }
 
   /**
+   * Leaves a supply chest standing open, with nothing more to give.
+   *
+   * @param placed The chest
+   */
+  empty(placed: TPlacedStation): void {
+    const view = this.#views.get(placed);
+
+    this.#emptied.add(placed);
+
+    if (view) {
+      view.close();
+      standPiece(view, propPiece("chest-open"), artScale(this.#tileSize));
+    }
+  }
+
+  /**
    * Updates every plaque and finds the station in reach.
    *
    * @param loadout What the player carries
@@ -138,7 +158,7 @@ export class Stations {
     }
 
     // Reach is measured from the stand, where it's drawn.
-    const found = nearestTo(this.#views, ([, view]) => view.pos, feet, SETTINGS.stations.range);
+    const found = nearestTo([...this.#views].filter(([placed]) => !this.#emptied.has(placed)), ([, view]) => view.pos, feet, SETTINGS.stations.range);
 
     if (!isDefined(found)) {
       return null;

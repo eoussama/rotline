@@ -355,6 +355,18 @@ export class Horde {
   }
 
   /**
+   * Finds the way to the player round what's in the way, as the horde would walk it.
+   *
+   * @param from Where from
+   * @returns The direction, or zero where no way is known
+   */
+  wayToPlayer(from: TVec): TVec {
+    const path = this.#level.grid("path");
+
+    return this.#field ? flowDirection(path, this.#field, tileAt(path, from)) : ZERO;
+  }
+
+  /**
    * Finds a living zombie whose drawn body covers a position, by each kind's own size.
    *
    * @param position The position

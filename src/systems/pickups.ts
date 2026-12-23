@@ -139,6 +139,32 @@ export class Pickups {
   }
 
   /**
+   * Lists what lies out of the player's reach for a companion to bring: settled, wanted, and not on
+   * its way already.
+   *
+   * @param player Where the player stands
+   * @param hurt Whether the player is hurt, which healing pickups wait for
+   * @returns The pickups
+   */
+  waiting(player: TVec, hurt: boolean): Pickup[] {
+    const reach = SETTINGS.drops.magnetRadius * this.reach;
+
+    return this.#gathering ? [] : this.#pickups.active.filter(pickup => pickup.hop.resting && !pickup.fetched && (hurt || !isHeal(pickup.kind)) && distance(pickup.pos, player) > reach);
+  }
+
+  /**
+   * Sends everything lying at a companion's feet flying to the player.
+   *
+   * @param at Where the companion is
+   * @param reach How far from it counts
+   */
+  fetch(at: TVec, reach: number): void {
+    for (const pickup of this.#pickups.active) {
+      pickup.fetched ||= pickup.hop.resting && distance(pickup.pos, at) <= reach;
+    }
+  }
+
+  /**
    * Removes every pickup.
    */
   reset(): void {
@@ -174,7 +200,7 @@ export class Pickups {
 
       pickup.graphics.offset.y = 0;
 
-      const position = wanted(pickup.kind) ? magnetStep(pickup.pos, player, magnetRadius, magnetSpeed, seconds) : pickup.pos;
+      const position = wanted(pickup.kind) ? magnetStep(pickup.pos, player, pickup.fetched ? Infinity : magnetRadius, magnetSpeed, seconds) : pickup.pos;
 
       pickup.pos.setTo(position.x, position.y);
 

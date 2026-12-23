@@ -470,6 +470,7 @@ export const BAKE_JOBS: readonly TBakeJob[] = [
   { name: "zombie-chubby", model: `${CHARACTERS}/Zombie_Chubby.gltf`, height: 2, viewSize: 5.6, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
   { name: "zombie-ribcage", model: `${CHARACTERS}/Zombie_Ribcage.gltf`, height: 1.7, viewSize: 5, animations: RIBCAGE, directions: CREATURE_DIRECTIONS },
   { name: "zombie-brute", model: `${CHARACTERS}/Zombie_Arm.gltf`, height: 2.8, viewSize: 8, animations: ZOMBIE, directions: CREATURE_DIRECTIONS },
+  { name: "dog-pug", model: `${CHARACTERS}/Characters_Pug.gltf`, height: 0.72, viewSize: 3, animations: DOG, directions: CREATURE_DIRECTIONS },
   { name: "dog-shepherd", model: `${CHARACTERS}/Characters_GermanShepherd.gltf`, height: 1, viewSize: 3.6, animations: DOG, directions: CREATURE_DIRECTIONS },
   ...DRESSED_ZOMBIES,
 ];
@@ -607,4 +608,18 @@ export const PORTRAITS: readonly TPortraitJob[] = [
   },
   survivorPortrait("portrait-survivor", SURVIVOR_MODEL, [SURVIVOR_BODY]),
   ...OTHER_SURVIVORS.map(({ id, model, meshes, outfit }) => survivorPortrait(`portrait-${id}`, model, meshes, outfit)),
+  // The pug that tags along, for the armory: all of it, turned to show its pack.
+  {
+    name: "portrait-pug",
+    model: `${CHARACTERS}/Characters_Pug.gltf`,
+    height: 1,
+    viewSize: 1.45,
+    focusHeight: 0.5,
+    elevation: 14,
+    size: 192,
+    clip: /^Idle$/,
+    progress: 0.2,
+    angle: Math.PI * 0.3,
+    outline: { thickness: 3, color: OUTLINE.color },
+  },
 ];

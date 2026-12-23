@@ -133,11 +133,23 @@ function readMastery(saved: unknown, records: readonly TRecord[]): TProgress["ma
 }
 
 /**
+ * Works out how many times over a run banks its points: once, or for a daily run more the first time
+ * that day, and nothing after.
+ *
+ * @param progress The progress
+ * @param day The day, for a daily run, or `null`
+ * @returns How many times over
+ */
+export function bankRate(progress: TProgress, day: TNullable<string>): number {
+  return day === null ? 1 : progress.daily === day ? 0 : DAILY_BONUS;
+}
+
+/**
  * What a finished run brought the player's progress.
  */
 export interface TBanked {
   readonly progress: TProgress;
-  /** The points banked, with any bonus */
+  /** The points banked, with any bonus, none for a day's daily run played again */
   readonly points: number;
   /** Whether it was the day's first daily run, which banks more */
   readonly bonus: boolean;
@@ -156,9 +168,9 @@ export interface TBanked {
  * @returns What it brought
  */
 export function bankRun(progress: TProgress, earned: number, survivor: TSurvivorId, day: TNullable<string>): TBanked {
-  const bonus = day !== null && progress.daily !== day;
+  const rate = bankRate(progress, day);
   const worth = Math.round(Math.max(0, earned));
-  const points = worth * (bonus ? DAILY_BONUS : 1);
+  const points = worth * rate;
   const before = progress.mastery[survivor] ?? 0;
   const after = before + worth;
   const { rank } = masteryOf(after);
@@ -166,7 +178,7 @@ export function bankRun(progress: TProgress, earned: number, survivor: TSurvivor
   return {
     progress: { ...progress, bank: progress.bank + points, mastery: { ...progress.mastery, [survivor]: after }, daily: day ?? progress.daily, fresh: day === null ? [] : progress.fresh },
     points,
-    bonus,
+    bonus: rate > 1,
     rank: rank > masteryOf(before).rank ? rank : null,
   };
 }

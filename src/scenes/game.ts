@@ -23,7 +23,7 @@ import type { TRoundPlan, TRoundState } from "../core/rounds";
 import type { TRunEvent, TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { TSeed } from "../core/seed";
-import type { TStation } from "../core/stations";
+import type { TPlacedStation } from "../core/stations";
 import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
@@ -49,7 +49,7 @@ import { ABILITIES } from "../content/abilities";
 import { BARRELS } from "../content/barrels";
 import { BOUNTY_REWARD, ELITES } from "../content/elites";
 import { EVOLUTIONS } from "../content/evolutions";
-import { EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
+import { EXPLOSIVE_KINDS, EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
 import { GUN_PARTS, gunParts } from "../content/gun-looks";
 import { BOON_EFFECTS, MILESTONES, unlockName } from "../content/milestones";
 import { MODE_RULES, MODES } from "../content/modes";
@@ -63,8 +63,9 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
-import { buyItem, FULL_STOCK, nextItem, stockOf } from "../core/armory";
+import { buyItem, companionOf, FULL_STOCK, nextItem, stockOf } from "../core/armory";
 import { takePrize } from "../core/box";
+import { rollSupplies } from "../core/chest";
 import { addCrit } from "../core/crit";
 import { dailySeed, dayOf } from "../core/daily";
 import { rollDrops } from "../core/drops";
@@ -82,7 +83,7 @@ import { modeOutcome, timeLeft } from "../core/modes";
 import { availableModifiers, fairModifiers, modifiedPlan, rollModifier } from "../core/modifiers";
 import { perkName, perkRank } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
-import { addRecord, bankRun, newMilestones, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
+import { addRecord, bankRate, bankRun, newMilestones, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
 import { pickOne, seededRandom } from "../core/random";
 import { bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
@@ -100,11 +101,12 @@ import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
-import { gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
+import { CompanionArt, gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
 import { Bullets } from "../systems/bullets";
+import { Companion } from "../systems/companion";
 import { Defenses } from "../systems/defenses";
 import { Effects } from "../systems/effects";
 import { Explosives } from "../systems/explosives";
@@ -403,6 +405,7 @@ export class GameScene extends Scene {
   #defenses!: Defenses;
   #arsenal!: Arsenal;
   #pickups!: Pickups;
+  #companion!: Companion;
   #powerUps!: PowerUps;
   #perks!: PerkKit;
   #ability!: Ability;
@@ -623,6 +626,10 @@ export class GameScene extends Scene {
       charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
     });
     this.#pickups = new Pickups(this, (kind, amount, at, tint) => this.#onCollect(kind, amount, at, tint));
+    this.#companion = new Companion(this, { level: this.#level, horde: this.#horde, pickups: this.#pickups, grip: at => this.#effects.grip(at), fixtures: () => this.#world.fixtures }, {
+      fetched: at => this.#feedback.companion("fetched", at),
+      bit: zombie => this.#feedback.companion("bit", zombie.pos),
+    });
     this.#perks = new PerkKit({
       player: this.#player,
       arsenal: this.#arsenal,
@@ -996,7 +1003,11 @@ export class GameScene extends Scene {
     this.#explosives.update(this.#horde, seconds);
     this.#vortexes.update(this.#horde, seconds);
     this.#defenses.update(this.#horde, seconds);
-    this.#pickups.update(this.#player.pos, seconds, this.#player.health.current < this.#player.health.max);
+    const hurt = this.#player.health.current < this.#player.health.max;
+
+    this.#companion.update({ pos: this.#player.pos, hurt, dead: this.#player.dead }, walkerHealth, seconds);
+
+    this.#pickups.update(this.#player.pos, seconds, hurt);
     this.#run.score = tickScore(this.#run.score, seconds);
     this.#interact(engine, pressed.has("interact") && alive, input.using && alive, seconds);
     this.#world.barricades.update();
@@ -1097,7 +1108,7 @@ export class GameScene extends Scene {
     }
 
     if (inReach.kind === "station") {
-      this.#use(engine, inReach.placed.station);
+      this.#use(engine, inReach.placed);
 
       return;
     }
@@ -1590,6 +1601,11 @@ export class GameScene extends Scene {
 
     this.#castRound(this.#run.rounds.round + 1);
 
+    // One whose art didn't load stays home.
+    const companion = companionOf(this.#stock);
+
+    this.#companion.join(companion && CompanionArt[companion].image.isLoaded ? companion : null, this.#player.pos);
+
     // What they brought along stands a step away as the run starts, for them to move.
     if (isDefined(defense)) {
       this.#deploy(defense);
@@ -1820,7 +1836,7 @@ export class GameScene extends Scene {
   #checkGoal(): void {
     const { goal, score, given } = this.#run;
 
-    if (!goal || this.#endless || DEBUG.testing || this.#progress.bank + score.earned - given < goal.price) {
+    if (!goal || this.#endless || DEBUG.testing || this.#progress.bank + (score.earned - given) * bankRate(this.#progress, this.#daily) < goal.price) {
       return;
     }
 
@@ -2021,13 +2037,15 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Uses a station: buys or refills a weapon, or pays the bench and opens the upgrade picker.
+   * Uses a station: buys or refills a weapon, pays the bench and opens the upgrade picker, or opens a
+   * supply chest.
    *
    * @param engine The engine object
-   * @param station The station
+   * @param placed The station
    */
-  #use(engine: Engine, station: TStation): void {
-    const used = useStation(station, this.#arsenal.loadout, this.#run.score);
+  #use(engine: Engine, placed: TPlacedStation): void {
+    const had = this.#arsenal.loadout.explosives;
+    const used = useStation(placed.station, this.#arsenal.loadout, this.#run.score);
 
     if (!isDefined(used)) {
       this.#refuse();
@@ -2036,6 +2054,19 @@ export class GameScene extends Scene {
     }
 
     this.#arsenal.loadout = used.loadout;
+
+    // A chest costs nothing, so no till rings: it throws out what it holds, before it.
+    if (used.supplies === true) {
+      const gained = EXPLOSIVE_KINDS.filter(kind => used.loadout.explosives[kind] > had[kind]).map(kind => `+1 ${EXPLOSIVES[kind].name.toLowerCase()}`);
+      const before = { x: placed.stand.x, y: placed.stand.y + SETTINGS.tileSize * 0.8 };
+
+      this.#world.stations.empty(placed);
+      this.#pickups.drop(rollSupplies(this.#roundNumber, this.#random), before);
+      this.#feedback.supplies(before, gained.length > 0 ? gained.join(", ") : null);
+
+      return;
+    }
+
     this.#spend(used.price);
     this.#paid();
 
@@ -2829,7 +2860,7 @@ export class GameScene extends Scene {
       }
     };
 
-    void loadRun(choice.survivor, showProgress).then(({ survivor, horde }) => {
+    void loadRun(choice.survivor, companionOf(isDefined(daily) ? FULL_STOCK : stockOf(this.#progress)), showProgress).then(({ survivor, horde }) => {
       // The player went back, or picked someone else, while it loaded.
       if (this.#starting !== starting) {
         return;

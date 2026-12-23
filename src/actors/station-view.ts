@@ -29,12 +29,13 @@ const QUALITY = 4;
 const ACCENTS = {
   stand: "#ff7a3d",
   bench: "#ffd84a",
+  chest: "#9fd46a",
   defense: "#9fd46a",
   locked: "#6d655d",
 } as const;
 
 /**
- * Gets what a station's plaque says: the score a locked station needs, or its price.
+ * Gets what a station's plaque says: the score a locked station needs, its price, or that it's free.
  *
  * @param offer What the station offers
  * @returns The text and its color
@@ -48,12 +49,12 @@ function caption(offer: TOffer): { text: string; color: string } {
       return { text: "OWNED", color: PLAQUE_INK.dim };
 
     default:
-      return { text: points(offer.price), color: PLAQUE_INK.gold };
+      return { text: offer.price > 0 ? points(offer.price) : "FREE", color: PLAQUE_INK.gold };
   }
 }
 
 /**
- * A wall station: a weapon stand showing its weapon, or the upgrade bench, baked from 3D and set
+ * A wall station: a weapon stand showing its weapon, the upgrade bench or a supply chest, baked from 3D and set
  * against the wall, with a plaque over it showing what it costs.
  */
 export class StationView extends Actor implements TLabel {
@@ -61,6 +62,8 @@ export class StationView extends Actor implements TLabel {
   readonly #canvas: Canvas;
   readonly #plaque: Actor;
   #offer: TNullable<TOffer> = null;
+  /** Whether it has nothing more to offer, so its plaque is gone */
+  #closed = false;
 
   /**
    * Builds the station with its plaque; its stand or bench is stood as a placed piece.
@@ -86,7 +89,17 @@ export class StationView extends Actor implements TLabel {
    * @param feet Where the player stands
    */
   reveal(feet: TVec): void {
-    revealLabel(this.#plaque, this.pos, feet);
+    if (!this.#closed) {
+      revealLabel(this.#plaque, this.pos, feet);
+    }
+  }
+
+  /**
+   * Takes the plaque down for good, once it has nothing more to offer.
+   */
+  close(): void {
+    this.#closed = true;
+    this.#plaque.graphics.isVisible = false;
   }
 
   /**
@@ -118,7 +131,7 @@ export class StationView extends Actor implements TLabel {
     }
 
     const { kind } = this.#station;
-    const accent = offer.blocked === "locked" ? ACCENTS.locked : ACCENTS[kind === "bench" || kind === "defense" ? kind : "stand"];
+    const accent = offer.blocked === "locked" ? ACCENTS.locked : ACCENTS[kind === "bench" || kind === "chest" || kind === "defense" ? kind : "stand"];
     const { text, color } = caption(offer);
 
     paintPlaque(context, WIDTH, HEIGHT, accent);

@@ -4,6 +4,7 @@ import type { TDefenseSheet } from "./art/defenses";
 import type { TGoreSheet } from "./art/gore";
 import type { TSheetData } from "./art/sheet";
 
+import type { TCompanionId } from "./content/companions";
 import type { TLookName } from "./content/gun-looks";
 import type { TSurvivorId } from "./content/survivors";
 import type { TGunId, TMeleeId } from "./content/weapons";
@@ -196,6 +197,18 @@ export const SurvivorBodies: Readonly<Record<TSurvivorId, ImageSource>> = record
 export const SurvivorSheets: Readonly<Record<TSurvivorId, TSheetData>> = recordOf(SURVIVOR_IDS, id => (id === "sam" ? survivorBodySheet as TSheetData : baked(survivorSheets, `survivor-body-${id}.json`)));
 
 /**
+ * The companions' sheets and layouts. Each loads only for a run it comes along on.
+ */
+export const CompanionArt: Readonly<Record<TCompanionId, TLoadedSheet>> = {
+  pug: { image: new ImageSource(baked(creatureImages, "dog-pug.webp")), sheet: baked(creatureSheets, "dog-pug.json") },
+};
+
+/**
+ * Each companion's close-up, for the armory.
+ */
+export const CompanionPortraits: Readonly<Record<TCompanionId, string>> = { pug: baked(portraitImages, "portrait-pug.png") };
+
+/**
  * Each survivor's close-up, for the HUD and the screen they're picked on.
  */
 export const PortraitUrls: Readonly<Record<TSurvivorId, string>> = recordOf(SURVIVOR_IDS, id => baked(portraitImages, id === "sam" ? "portrait-survivor.png" : `portrait-${id}.png`));
@@ -272,18 +285,21 @@ export interface TRunArt {
 }
 
 /**
- * Loads what a run needs past what the title does: the survivor's body, and the art that comes late.
+ * Loads what a run needs past what the title does: the survivor's body, the companion coming along,
+ * and the art that comes late. A companion that won't load stays home.
  *
  * @param id The survivor
+ * @param companion The companion coming along, if any
  * @param progress Told how much of it is in, from 0 to 1, at first and as each file arrives
  * @returns What of it loaded, once all of it has or was given up on
  */
-export async function loadRun(id: TSurvivorId, progress: (share: number) => void): Promise<TRunArt> {
-  const needed = [SurvivorBodies[id], ...LATE_IMAGES];
+export async function loadRun(id: TSurvivorId, companion: TNullable<TCompanionId>, progress: (share: number) => void): Promise<TRunArt> {
+  const own = [SurvivorBodies[id], ...(companion ? [CompanionArt[companion].image] : [])];
+  const needed = [...own, ...LATE_IMAGES];
   const tell = (): void => progress(needed.filter(image => image.isLoaded).length / needed.length);
 
   tell();
-  await Promise.all([insist(SurvivorBodies[id]).then(tell), loadLate(tell)]);
+  await Promise.all([...own.map(image => insist(image).then(tell)), loadLate(tell)]);
 
   return { survivor: SurvivorBodies[id].isLoaded, horde: CREATURE_SHEETS.every(name => Resources.creatures[name].isLoaded) };
 }

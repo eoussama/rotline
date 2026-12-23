@@ -53,7 +53,7 @@ const SECTOR = 3;
  * How likely each of a sector's finds is each kind: a perk machine, an upgrade bench, a spot for
  * the box, a weapon stand, or a supply crate.
  */
-const SECTOR_FINDS: Readonly<Record<Exclude<TLandmark["kind"], "melee">, number>> = { perk: 0.3, bench: 0.22, box: 0.2, stand: 0.13, defense: 0.15 };
+const SECTOR_FINDS: Readonly<Record<Exclude<TLandmark["kind"], "melee">, number>> = { perk: 0.3, bench: 0.22, box: 0.2, stand: 0.13, defense: 0.15, chest: 0.12 };
 
 /**
  * The perk machines the seed places around the start; the start keeps the last one.
@@ -196,11 +196,14 @@ export function landmarksOf(seed: number, room: (node: TNode) => number, stock: 
   machine(lifeline, corners, near, far);
   machine(fleetFoot, corners, far, farther);
   machine(packMule, far, farther);
+  // Something free behind the first barricades, where there's room left.
+  place({ kind: "chest" }, corners, far, farther);
   place({ kind: "box" }, far, farther);
   place({ kind: "box" }, far, farther);
   // A cheap defense near the start, and a turret a ring farther out.
   crate("spikes", corners, far);
   crate("turret", far, farther);
+  place({ kind: "chest" }, farther, far);
   // Then something to come on at every few crossings: perks that change how you fight first,
   // then the other crates, benches and stands.
   machine(farPerks[0], far, farther);
@@ -270,7 +273,7 @@ function rollFind(random: TRandom, stock: TStock): TLandmark {
   const perks = openPerks(stock);
   const defenses = openDefenses(stock);
   const { stand, ...rest } = SECTOR_FINDS;
-  const kind = byWeight({ perk: perks.length > 0 ? rest.perk : 0, bench: inStock(stock, "station", "bench") ? rest.bench : 0, box: hasBox(stock) ? rest.box : 0, stand, defense: defenses.length > 0 ? rest.defense : 0 }, random());
+  const kind = byWeight({ perk: perks.length > 0 ? rest.perk : 0, bench: inStock(stock, "station", "bench") ? rest.bench : 0, box: hasBox(stock) ? rest.box : 0, stand, defense: defenses.length > 0 ? rest.defense : 0, chest: inStock(stock, "station", "chest") ? rest.chest : 0 }, random());
   const perk = pickOne(perks, random);
   const defense = pickOne(defenses, random);
 

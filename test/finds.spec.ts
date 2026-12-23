@@ -64,8 +64,8 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
     }
   });
 
-  it("finds every kind out there: perk machines, benches, box spots, stands and supply crates", () => {
-    expect(new Set(finds.map(({ landmark }) => landmark.kind))).toEqual(new Set(["perk", "bench", "box", "stand", "defense"]));
+  it("finds every kind out there: perk machines, benches, box spots, stands, supply crates and chests", () => {
+    expect(new Set(finds.map(({ landmark }) => landmark.kind))).toEqual(new Set(["perk", "bench", "box", "stand", "defense", "chest"]));
   });
 
   it("sells perks that change how you fight out there, the start's own perks being near it", () => {
@@ -94,6 +94,7 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
       perk: lot.perks.length,
       box: lot.boxes.length,
       bench: lot.stations.filter(({ station }) => station.kind === "bench").length,
+      chest: lot.stations.filter(({ station }) => station.kind === "chest").length,
       defense: lot.stations.filter(({ station }) => station.kind === "defense").length,
       stand: lot.stations.filter(({ station }) => station.kind === "gun" || station.kind === "melee").length,
       melee: lot.stations.filter(({ station }) => station.kind === "melee").length,

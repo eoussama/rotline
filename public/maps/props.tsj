@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 473,
+  "tilecount": 477,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -16920,6 +16920,148 @@
           "name": "shadowof",
           "type": "string",
           "value": "supply-mortar"
+        }
+      ]
+    },
+    {
+      "id": 531,
+      "image": "art/props/chest.png",
+      "imagewidth": 49,
+      "imageheight": 43,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "chest"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.028
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.519
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.945
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.501
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 0
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": 532,
+      "image": "art/props/chest-open.png",
+      "imagewidth": 48,
+      "imageheight": 70,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "chest-open"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.019
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.702
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.963
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.29
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 533,
+      "image": "art/props/chest-shadow.png",
+      "imagewidth": 61,
+      "imageheight": 44,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "chest"
+        }
+      ]
+    },
+    {
+      "id": 534,
+      "image": "art/props/chest-open-shadow.png",
+      "imagewidth": 69,
+      "imageheight": 68,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "chest-open"
         }
       ]
     },

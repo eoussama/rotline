@@ -27,6 +27,8 @@ export class Pickup extends Actor {
   life = 0;
   /** Its hop out of the kill, until it settles on the ground */
   hop: TDebris = launch(0, 0, 0, 0, 0, 0);
+  /** Whether a companion got to it, which sends it flying to the player from wherever it lay */
+  fetched = false;
   /** The color it's tinted, such as a coin's tier, or `null` for its own */
   tint: TNullable<Color> = null;
 
@@ -57,6 +59,7 @@ export class Pickup extends Actor {
     this.amount = amount;
     this.life = life;
     this.hop = hop;
+    this.fetched = false;
     this.pos.setTo(position.x, position.y);
     this.graphics.use(this.#looks[kind]);
     this.graphics.opacity = 1;

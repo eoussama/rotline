@@ -12,6 +12,7 @@ import { POWER_UP_IDS, POWER_UPS } from "../../src/content/power-ups";
 import { ALONG_WINDOW_LENGTHS, MAX_BOARDS } from "../../src/core/level";
 
 import { WEAPON_ART } from "./jobs";
+import { MADE } from "./kit";
 
 import { alongWindowPiece, ammoPiece, benchPiece, coinPiece, fountainPiece, hedgePiece, lowWallPiece, medkitPiece, parkBenchPiece, perkPiece, rackPiece, supplyPiece, syringePiece, terminalPiece, tokenPiece, turnedPiece, windowPiece } from "./set-pieces";
 
@@ -251,6 +252,13 @@ const LATER_PERKS: readonly TPerkId[] = ["deadeye", "frenzy", "magnetism", "tink
 const LATER_SUPPLIES: readonly TDefenseId[] = ["tesla", "boombox", "mortar"];
 
 /**
+ * How much larger than the kit has it the supply chest stands, to be seen across a street, and how
+ * high up its base is taken from.
+ */
+const CHEST_SCALE = 1.5;
+const CHEST_FOOT = 0.2;
+
+/**
  * Lists a perk's machine, in its color with its emblem.
  *
  * @param id The perk
@@ -465,6 +473,12 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...racks(id => LATER_RACKS.has(id)),
   ...LATER_PERKS.map(perkMachine),
   ...LATER_SUPPLIES.map(supplyCrate),
+  // The supply chest, shut and then opened, its lid behind it out of the way of its base. The game
+  // places it itself, as it does stands, so its base blocks without the map saying so.
+  ...scaled(CHEST_SCALE, [
+    ...prop("chest", `${ENVIRONMENT}/Chest.gltf`, "loose"),
+    ...prop("chest-open", `${MADE}/chestOpen.glb`, "loose", [0], CHEST_FOOT),
+  ]),
   // The kit's barrel in red: the ones that explode.
   ...prop("barrel-explosive", `${ENVIRONMENT}/Barrel.gltf`, "solid").map(job => ({ ...job, look: "grayscale(1) sepia(1) hue-rotate(-50deg) saturate(480%) brightness(105%)" })),
   // The kit's barrel in a color for whatever else is in one: nothing, acid, fuel and coolant.

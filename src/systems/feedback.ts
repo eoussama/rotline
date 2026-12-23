@@ -101,6 +101,11 @@ const BOUNTY_GOLD = Color.fromHex("#ffd700");
 const HEAL_GREEN = Color.fromHex("#6fe08a");
 
 /**
+ * The color of the sparks that fly from a supply chest: the green of its glow.
+ */
+const SUPPLY_GREEN = Color.fromHex("#9fd46a");
+
+/**
  * The color of what's collected without a tint of its own, such as ammo: warm white.
  */
 const COLLECT_GLINT = Color.fromHex("#fff2c8");
@@ -1459,6 +1464,17 @@ export class Feedback {
   }
 
   /**
+   * The player's companion brought something, or bit a zombie: a yap or a nip, quieter than the
+   * fight.
+   *
+   * @param did Which
+   * @param at Where it is
+   */
+  companion(did: "fetched" | "bit", at: TVec): void {
+    this.#playAt(did === "bit" ? "pugBite" : "pugBark", at);
+  }
+
+  /**
    * A milestone was reached for the first time: what it unlocked is called out, big, over the
    * brightest chord.
    *
@@ -1628,6 +1644,20 @@ export class Feedback {
   reveal(at: TVec, color: string): void {
     this.#fx.reveal(at, Color.fromHex(color));
     this.#mixer.synth?.cheer(CHEERS.reveal);
+  }
+
+  /**
+   * A supply chest was opened: the lid knocks back, sparks fly and a warm chord rings, over what
+   * went straight into the player's hands.
+   *
+   * @param at Where the chest stands
+   * @param gained What went into their hands, if anything
+   */
+  supplies(at: TVec, gained: TNullable<string>): void {
+    this.#playAt("board", at, 0.8);
+    this.#fx.reveal(at, SUPPLY_GREEN);
+    this.#mixer.synth?.cheer(CHEERS.reveal);
+    this.#announce("reply", "Supplies", 0, gained);
   }
 
   /**

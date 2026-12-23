@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
+import type { TCompanionId } from "../content/companions";
 import type { TProgress } from "./progress";
 
 import { ARMORY } from "../content/armory";
@@ -68,6 +69,16 @@ export function stockOf(progress: TProgress): TStock {
  */
 export function inStock(stock: TStock, kind: TArmoryKind, id: string): boolean {
   return !stock.locked.has(`${kind}:${id}`);
+}
+
+/**
+ * Finds the companion that comes along on a run.
+ *
+ * @param stock What the run can bring
+ * @returns The companion, or `null` with none unlocked
+ */
+export function companionOf(stock: TStock): TNullable<TCompanionId> {
+  return inStock(stock, "companion", "pug") ? "pug" : null;
 }
 
 /**
