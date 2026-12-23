@@ -19,6 +19,12 @@ describe("modeOutcome", () => {
     expect(modeOutcome("target", 600, MODE_RULES.targetRound - 1)).toBeNull();
     expect(modeOutcome("target", 600, MODE_RULES.targetRound)).toBe("held");
   });
+
+  it("ends an escape only once the boat's away, and nothing else by it", () => {
+    expect(modeOutcome("escape", 99999, 99)).toBeNull();
+    expect(modeOutcome("escape", 600, 9, true)).toBe("escaped");
+    expect(modeOutcome("survival", 600, 9, true)).toBeNull();
+  });
 });
 
 describe("timeLeft", () => {

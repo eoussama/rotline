@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { TLabel } from "../actors/sign";
 import type { TStock } from "../core/armory";
@@ -5,6 +6,7 @@ import type { TFragment, TGrowingLevel } from "../core/fragment";
 import type { TDoor } from "../core/level";
 import type { TRandom } from "../core/random";
 import type { TBox } from "../core/vec";
+import type { THarbor } from "../world/harbor";
 import type { TNode } from "../world/lattice";
 import type { TCarryListeners } from "./carrying";
 import type { TFireListeners } from "./fires";
@@ -57,6 +59,8 @@ export interface TWorldNeeds {
   readonly wet: boolean;
   /** What the player's runs can bring */
   readonly stock: TStock;
+  /** Whether there's a boat to get away on */
+  readonly harbor: boolean;
 }
 
 /**
@@ -125,7 +129,7 @@ export class World {
     this.fires = new Fires(this.#stage, needs.wet, needs.fires);
     this.carrying = new Carrying(this.#stage, level, horde, carry);
     this.seeThrough = new SeeThrough();
-    this.#plan = new TownPlan(seed, Art.catalog, needs.stock);
+    this.#plan = new TownPlan(seed, Art.catalog, needs.stock, needs.harbor);
 
     for (const fragment of this.#plan.start()) {
       this.#add(fragment);
@@ -139,6 +143,15 @@ export class World {
    */
   get seed(): number {
     return this.#plan.seed;
+  }
+
+  /**
+   * Where the boat out of town lies.
+   *
+   * @returns The harbor, or `null` in a town without one
+   */
+  get harbor(): TNullable<THarbor> {
+    return this.#plan.harbor;
   }
 
   /**

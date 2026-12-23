@@ -106,6 +106,8 @@ export class Synth {
   #drive: Float32Array<ArrayBuffer> | undefined;
   /** A spinning gun's whir, for as long as its barrels turn */
   #whir: { readonly tones: readonly OscillatorNode[]; readonly gain: GainNode } | undefined;
+  /** The boat's engine, for as long as it runs */
+  #engine: { readonly tones: readonly OscillatorNode[]; readonly beat: OscillatorNode; readonly tone: BiquadFilterNode; readonly gain: GainNode } | undefined;
   /** The chainsaw's motor, for as long as it runs */
   #motor: { readonly pistons: readonly OscillatorNode[]; readonly gain: GainNode; cutting: boolean | null } | undefined;
   /** When it last zapped, on the audio clock */
@@ -282,6 +284,51 @@ export class Synth {
 
     this.#whir.gain.gain.setTargetAtTime(level * (0.3 + 0.7 * speed), now, 0.04);
     this.#whir.tones.forEach(source => source.frequency.setTargetAtTime(from + (to - from) * speed, now, 0.04));
+  }
+
+  /**
+   * Chugs along as a boat's old diesel does, faster and brighter the harder it runs, or falls silent.
+   *
+   * @param loud How loud it is from here, from 0 to 1
+   * @param power How hard it runs, from 0, still, to 1
+   */
+  engine(loud: number, power: number): void {
+    const { level, pitch, beat, tone: open } = SETTINGS.audio.synth.engine;
+    const context = this.#context;
+    const now = context.currentTime;
+
+    if (power <= 0 || loud <= 0) {
+      const engine = this.#engine;
+
+      this.#engine = undefined;
+      engine?.gain.gain.setTargetAtTime(0, now, 0.15);
+      [...(engine?.tones ?? []), ...(engine ? [engine.beat] : [])].forEach(source => source.stop(now + 0.9));
+
+      return;
+    }
+
+    const at = ([from, to]: readonly [number, number]): number => from + (to - from) * power;
+
+    if (!this.#engine) {
+      const gain = new GainNode(context, { gain: 0 });
+      const chop = new GainNode(context, { gain: 0.45 });
+      const tone = new BiquadFilterNode(context, { type: "lowpass", frequency: at(open), Q: 1.1 });
+      const tones = ([["sawtooth", 0], ["triangle", -1190]] as const).map(([type, detune]) => new OscillatorNode(context, { type, frequency: at(pitch), detune }));
+      const strokes = new OscillatorNode(context, { type: "sawtooth", frequency: at(beat) });
+
+      tones.forEach(source => source.connect(chop));
+      // Each stroke of its cylinders swells and drops.
+      strokes.connect(new GainNode(context, { gain: 0.45 })).connect(chop.gain);
+      chop.connect(tone).connect(gain).connect(this.#output);
+      strokes.addEventListener("ended", () => gain.disconnect());
+      [...tones, strokes].forEach(source => source.start(now));
+      this.#engine = { tones, beat: strokes, tone, gain };
+    }
+
+    this.#engine.gain.gain.setTargetAtTime(level * loud * (0.6 + 0.4 * power), now, 0.12);
+    this.#engine.tone.frequency.setTargetAtTime(at(open), now, 0.3);
+    this.#engine.beat.frequency.setTargetAtTime(at(beat), now, 0.3);
+    this.#engine.tones.forEach(source => source.frequency.setTargetAtTime(at(pitch), now, 0.3));
   }
 
   /**

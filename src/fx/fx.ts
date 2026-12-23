@@ -862,6 +862,25 @@ export class Fx {
   }
 
   /**
+   * A boat's engine puffs smoke, thicker the harder it works.
+   *
+   * @param at Where it comes out
+   * @param puffs How much
+   */
+  chug(at: TVec, puffs: number): void {
+    this.#particles.burst("muzzleSmoke", at, puffs, -Math.PI / 2, 0.7);
+  }
+
+  /**
+   * A boat leaves churned water behind it.
+   *
+   * @param at Where
+   */
+  wash(at: TVec): void {
+    this.#particles.burst("wash", at, 2);
+  }
+
+  /**
    * A vortex drags the air around it in, tighter and brighter the nearer it is to closing.
    *
    * @param at Where

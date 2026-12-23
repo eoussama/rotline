@@ -48,6 +48,8 @@ export interface TRunStats {
   /** Perk ranks bought */
   readonly perks: number;
   readonly doors: number;
+  /** Times the player got out of town */
+  readonly escapes: number;
   readonly boxSpins: number;
   readonly coins: number;
   /** Points spent on anything */
@@ -76,6 +78,7 @@ export type TRunEvent
     | { readonly kind: "evolve"; readonly level: number }
     | { readonly kind: "perk" }
     | { readonly kind: "door" }
+    | { readonly kind: "escape" }
     | { readonly kind: "spin" }
     | { readonly kind: "coin" }
     | { readonly kind: "spend"; readonly points: number }
@@ -109,6 +112,7 @@ export function createStats(): TRunStats {
     bestLevel: 0,
     perks: 0,
     doors: 0,
+    escapes: 0,
     boxSpins: 0,
     coins: 0,
     spent: 0,
@@ -185,6 +189,9 @@ export function countEvent(stats: TRunStats, event: TRunEvent): TRunStats {
 
     case "door":
       return { ...stats, doors: stats.doors + 1 };
+
+    case "escape":
+      return { ...stats, escapes: stats.escapes + 1 };
 
     case "spin":
       return { ...stats, boxSpins: stats.boxSpins + 1 };

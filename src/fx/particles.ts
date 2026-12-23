@@ -10,7 +10,7 @@ import { fxTextures } from "./textures";
 /**
  * The kinds of particle bursts.
  */
-export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "glue" | "splinters" | "frost" | "arc" | "void" | "mend";
+export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "glue" | "splinters" | "frost" | "arc" | "void" | "mend" | "wash";
 
 /**
  * How a kind of particle looks and moves. Sizes are in world units, lives in milliseconds.
@@ -92,6 +92,13 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
   mend: () => ({ particle: round("#eafff0", "#4fd07a", { life: 900, startSize: 3, endSize: 0.8, minSpeed: 14, maxSpeed: 60 }), max: 300, z: 8.7, radius: 12 }),
   // Thick drops of glue slapping down, slow and heavy.
   glue: () => ({ particle: round("#8fc4e6", "#244e70", { life: 520, startSize: 8, endSize: 4, minSpeed: 40, maxSpeed: 170, opacity: 0.95 }), max: 200, z: -0.35, radius: 8 }),
+  // The water a boat churns up behind it: curls of foam flat on the sea, spreading as they settle.
+  wash: () => ({
+    particle: { graphic: fxTextures().foam.toSprite(), fade: true, transform: ParticleTransform.Global, life: 1900, startSize: 9, endSize: 30, minSpeed: 3, maxSpeed: 20, opacity: 0.8 },
+    max: 240,
+    z: -0.72,
+    radius: 13,
+  }),
   // Acid splashes across the ground, under everyone standing in it.
   acid: () => ({ particle: round("#d8ff8a", "#2f7a12", { life: 640, startSize: 9, endSize: 2.5, minSpeed: 40, maxSpeed: 190, opacity: 0.9 }), max: 500, z: -0.35, radius: 8 }),
 };

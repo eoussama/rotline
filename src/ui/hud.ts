@@ -8,7 +8,7 @@ import type { TBlockReason, TOffer } from "../core/stations";
 import type { TAction, TDevice } from "../input/player-input";
 import type { TAbilityView } from "../systems/ability";
 import type { TGoalView } from "../systems/goals";
-
+import type { TWaymark } from "./waymarks";
 
 import { isDefined } from "@eoussama/core";
 import { explosiveIcon } from "../art/explosives";
@@ -17,7 +17,7 @@ import { rollToward } from "../core/feel";
 import { points } from "../core/format";
 import { IconUrls } from "../resources";
 import { button, chip, element, icon, playButton, replay, setText } from "./dom";
-
+import { Waymarks } from "./waymarks";
 
 import "./theme.css";
 import "./hud.css";
@@ -584,6 +584,8 @@ export interface THudState {
   readonly contract: TNullable<TGoalView>;
   /** How building stands, or `null` with nothing to build with */
   readonly building: TNullable<TBuildingView>;
+  /** Where the run's mode wants the player next */
+  readonly waymarks: readonly TWaymark[];
   /** What the station in reach offers, or `null` */
   readonly prompt: TNullable<TOffer>;
   readonly banner: TNullable<TBanner>;
@@ -691,6 +693,8 @@ export class Hud {
   readonly #hammerKey: HTMLElement;
   readonly #build: HTMLButtonElement;
   #shownBuilding: TNullable<string> = null;
+  /** Marks for where the run's mode wants the player next */
+  readonly #waymarks = new Waymarks();
   /** The ability's charge last shown, so its ring is only repainted as it changes */
   #shownCharge = "";
   /** What the round asks for, and how far along it is */
@@ -986,6 +990,8 @@ export class Hud {
 
     this.root.append(
       this.sticks,
+      // Under everything else, so a mark never covers a number or a button.
+      this.#waymarks.root,
       center,
       corner,
       // Over the score and the tally: on an upright screen the perks' names open out across them.
@@ -1101,6 +1107,7 @@ export class Hud {
     this.#reloadRow.classList.toggle("hud__reload-row--reloading", isDefined(reload));
 
     this.#showPrompt(state.prompt, state.device, state.score, state.earned);
+    this.#waymarks.show(state.waymarks);
 
     showChips(this.#perks, state.perks.map(perk => ({ text: perk.name, color: perk.color })));
     showChips(this.#buffs, state.buffs.map(buff => ({ text: `${buff.name} ${Math.ceil(buff.seconds)}`, color: buff.color })));

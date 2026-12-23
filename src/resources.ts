@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { Loadable } from "excalibur";
+import type { TPartSheet } from "./art/boat-parts";
 import type { TWallSheet } from "./art/building";
 import type { TDefenseSheet } from "./art/defenses";
 import type { TGoreSheet } from "./art/gore";
@@ -20,6 +21,8 @@ import defenseSheet from "../assets/baked/defenses.json";
 import defensesUrl from "../assets/baked/defenses.webp";
 import goreSheet from "../assets/baked/gore.json";
 import goreUrl from "../assets/baked/gore.png";
+import partsSheet from "../assets/baked/parts.json";
+import partsUrl from "../assets/baked/parts.webp";
 import survivorBodySheet from "../assets/baked/survivor-body.json";
 import survivorBodyUrl from "../assets/baked/survivor-body.webp";
 import { Atlas } from "./art/atlas";
@@ -145,6 +148,11 @@ function perCreature<T>(build: (name: TCreatureSheet) => T): Readonly<Record<TCr
 export const IconUrls = perWeapon(id => baked(iconImages, `icon-${id}.png`));
 
 /**
+ * The address of the boat's icon, for where the way out of town is marked.
+ */
+export { default as BoatIconUrl } from "../assets/ui/icon-boat.svg";
+
+/**
  * Gets the address of a gun's icon as it looks at a level.
  *
  * @param id The gun
@@ -172,6 +180,8 @@ export const Resources = {
   defenses: new ImageSource(defensesUrl),
   /** The walls and gates the player builds, joined up every way */
   building: new ImageSource(buildingUrl),
+  /** The parts the boat out of town needs */
+  parts: new ImageSource(partsUrl),
   /** Pools of blood, baked with the map's props, for the ground under fallen zombies */
   blood: [1, 2].map(index => new ImageSource(`${import.meta.env.BASE_URL}maps/art/props/blood-${index}.png`)),
   /** Effects: melee swipes, muzzle flashes, smoke, blast marks and glints */
@@ -358,6 +368,7 @@ export const Sheets = {
   gore: goreSheet as TGoreSheet,
   defenses: defenseSheet as TDefenseSheet,
   building: buildingSheet as TWallSheet,
+  parts: partsSheet as TPartSheet,
   creatures: perCreature(name => baked(creatureSheets, `${name}.json`)),
   weaponLayers: perWeapon(id => baked(layerSheets, `weapon-${id}.json`)),
 } as const;
@@ -403,6 +414,7 @@ export function createLoader(screen: LoadingScreen): ScreenLoader {
     Resources.gore,
     Resources.defenses,
     Resources.building,
+    Resources.parts,
     Resources.fx.slash,
     Resources.fx.thrust,
     Resources.fx.flare,

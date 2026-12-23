@@ -6,26 +6,31 @@ import { MODE_RULES } from "../content/modes";
 
 
 /**
- * How a run ended: the player fell, the clock ran out, or the target round was held.
+ * How a run ended: the player fell, the clock ran out, the target round was held, or the player got away.
  */
-export type TOutcome = "fell" | "timeUp" | "held";
+export type TOutcome = "fell" | "timeUp" | "held" | "escaped";
 
 /**
- * Checks whether a run's mode has ended it: against the clock once time is up, or at the target
- * round once it's cleared. Survival only ends when the player falls.
+ * Checks whether a run's mode has ended it: against the clock once time is up, at the target round once
+ * it's cleared, or once the boat out of town is gone. Survival only ends when the player falls.
  *
  * @param mode The mode
  * @param seconds The seconds the run has lasted
  * @param cleared The last round cleared, or 0 for none
+ * @param away Whether the player got away by boat
  * @returns How it ended, or `null` while it goes on
  */
-export function modeOutcome(mode: TModeId, seconds: number, cleared: number): TNullable<TOutcome> {
+export function modeOutcome(mode: TModeId, seconds: number, cleared: number, away = false): TNullable<TOutcome> {
   if (mode === "clock" && seconds >= MODE_RULES.clockSeconds) {
     return "timeUp";
   }
 
   if (mode === "target" && cleared >= MODE_RULES.targetRound) {
     return "held";
+  }
+
+  if (mode === "escape" && away) {
+    return "escaped";
   }
 
   return null;

@@ -30,6 +30,8 @@ export interface TFxTextures {
   readonly chunk: HTMLCanvasElement;
   /** Blackened blast marks, in a few shapes */
   readonly scorches: readonly HTMLImageElement[];
+  /** A short curl of foam, as the sea's own ripples are drawn, for a boat's wash */
+  readonly foam: ImageSource;
   /** A round saw blade in flight */
   readonly blade: HTMLCanvasElement;
   /** A rocket in flight, its nose to the right */
@@ -120,6 +122,18 @@ export function fxTextures(): TFxTextures {
       blob(context, size / 2, size / 2, size * 0.2, ["rgba(255,250,220,0.95)", "rgba(255,210,110,0.6)", "rgba(255,160,60,0)"]);
     })),
     flare: Resources.fx.flare.image,
+    foam: ImageSource.fromHtmlCanvasElement(canvas(48, (context, size) => {
+      const middle = size / 2;
+
+      context.strokeStyle = "#dfeeea";
+      context.lineWidth = 5;
+      context.lineCap = "round";
+      context.beginPath();
+      context.moveTo(size * 0.1, middle + 2);
+      context.quadraticCurveTo(size * 0.3, middle - 9, middle, middle);
+      context.quadraticCurveTo(size * 0.7, middle + 9, size * 0.9, middle - 2);
+      context.stroke();
+    })),
     glow: canvas(64, (context, size) => blob(context, size / 2, size / 2, size / 2, ["rgba(255,255,255,1)", "rgba(255,255,255,0.35)", "rgba(255,255,255,0)"])),
     casing: canvas(8, (context) => {
       context.fillStyle = "#5a3d12";

@@ -214,6 +214,125 @@
   inset: 0;
 }
 
+/* Where the run's mode wants the player next: the room its marks have, clear of the bars, the weapon and
+   the prompts. */
+.hud__waymarks {
+  position: absolute;
+  inset: calc(env(safe-area-inset-top) + 124px) calc(env(safe-area-inset-right) + 40px) calc(env(safe-area-inset-bottom) + 128px) calc(env(safe-area-inset-left) + 40px);
+  transition: opacity 0.4s ease-out;
+}
+
+/* They wait while a round's title has the screen. */
+.hud:has(.hud__banner:not([hidden])) .hud__waymarks {
+  opacity: 0;
+}
+
+/* Upright, the bars, the hint and the thumbs take more off the top and the bottom. */
+@media (orientation: portrait) {
+  .hud__waymarks {
+    top: calc(var(--head) + 104px);
+    right: calc(env(safe-area-inset-right) + 32px);
+    bottom: calc(var(--prompts) + 76px);
+    left: calc(env(safe-area-inset-left) + 32px);
+  }
+}
+
+/* A mark: a small picture on a dark disc, and an arrow off its edge the way the place lies. */
+.waymark {
+  --share: 0;
+  --turn: 0rad;
+  --size: 34px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  opacity: 0.85;
+  animation: waymark-in 0.35s ease-out;
+}
+
+.waymark__face {
+  position: absolute;
+  inset: calc(var(--size) / -2);
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border: 2px solid var(--tone);
+  border-radius: 50%;
+  background: rgb(20 17 14 / 82%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 55%);
+}
+
+/* How far along it is, running round the mark in place of its rim. */
+.waymark--shared .waymark__face {
+  border-color: transparent;
+  background:
+    radial-gradient(closest-side, rgb(20 17 14 / 92%) calc(100% - 4px), transparent calc(100% - 3px)),
+    conic-gradient(var(--tone) calc(var(--share) * 1turn), rgb(243 239 226 / 22%) 0) border-box;
+}
+
+.waymark__picture {
+  width: 74%;
+  height: 74%;
+  object-fit: contain;
+}
+
+.waymark__arrow {
+  position: absolute;
+  inset: calc(var(--size) / -2);
+  width: var(--size);
+  height: var(--size);
+  rotate: var(--turn);
+}
+
+.waymark__arrow::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 1px);
+  width: 9px;
+  height: 14px;
+  background: var(--tone);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  translate: 0 -50%;
+}
+
+/* In sight, it bobs over the place. */
+.waymark--there .waymark__face,
+.waymark--there .waymark__arrow {
+  animation: waymark-bob 0.9s ease-in-out infinite alternate;
+}
+
+/* Wanted there now: it beats. */
+.waymark--urgent {
+  opacity: 1;
+}
+
+.waymark--urgent .waymark__face {
+  animation: hud-pulse 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes waymark-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes waymark-bob {
+  to {
+    translate: 0 -5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waymark,
+  .waymark__face,
+  .waymark__arrow {
+    animation: none;
+  }
+}
+
 .stick {
   position: absolute;
   width: 112px;

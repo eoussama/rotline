@@ -13,7 +13,7 @@ import { dashLeft, dashReadiness, READY, startDash, stepDash, untouchable } from
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, heal, isDead, isFatal, spare, tick } from "../../core/health";
 import { addPush, stepPush } from "../../core/knockback";
-import { add, scale } from "../../core/vec";
+import { add, scale, ZERO } from "../../core/vec";
 import { DEBUG } from "../../debug";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
@@ -72,6 +72,8 @@ export class Player extends Character {
   haste = 1;
   /** Whether something is held overhead, which slows the player and raises their arms */
   #carrying = false;
+  /** Whether the player rides something out of the horde's reach, such as the boat */
+  #riding = false;
   /** Whether the next killing blow is spared, once, such as with a perk */
   secondWind = false;
   /** What a spared killing blow leaves: the share of health, and the seconds nothing can touch the player */
@@ -254,6 +256,7 @@ export class Player extends Character {
     this.haste = 1;
     this.grip = 1;
     this.#carrying = false;
+    this.#riding = false;
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;
@@ -295,12 +298,46 @@ export class Player extends Character {
     const resolved = slideCircle(grid, this.pos, next, SETTINGS.player.radius, blockers);
 
     this.#dash = stepDash(this.#dash, seconds, SETTINGS.dash, this.#dashes);
-    this.#reel = Math.max(0, this.#reel - seconds);
     this.pos.setTo(resolved.x, resolved.y);
+    this.#stand(going, aim.x === 0 && aim.y === 0 ? move : aim, seconds);
+  }
+
+  /**
+   * Whether something carries the player along, such as a boat, where nothing reaches them.
+   *
+   * @returns Whether it does
+   */
+  get riding(): boolean {
+    return this.#riding;
+  }
+
+  /**
+   * Rides something along, such as a boat's deck, instead of walking: nothing blocks the player there, and
+   * nothing hurts them.
+   *
+   * @param at Where it has them
+   * @param aim The aim direction, or zero to go on facing the way they do
+   * @param seconds The frame time
+   */
+  ride(at: TVec, aim: TVec, seconds: number): void {
+    this.#riding = true;
+    this.pos.setTo(at.x, at.y);
+    this.#stand(ZERO, aim, seconds);
+  }
+
+  /**
+   * Turns the player the way they face, and moves their pose, health and timers on for one frame.
+   *
+   * @param going The way they go, or zero while they stand
+   * @param toward The way to face, or zero to go on facing the way they do
+   * @param seconds The frame time
+   */
+  #stand(going: TVec, toward: TVec, seconds: number): void {
+    this.#reel = Math.max(0, this.#reel - seconds);
     this.pose = this.#reel > 0 ? "hit" : going.x === 0 && going.y === 0 ? "idle" : "move";
     // Facing holds still mid-swing, so turning doesn't restart the swing in a new direction.
     if (!this.swinging) {
-      this.face(aim.x === 0 && aim.y === 0 ? move : aim);
+      this.face(toward);
     }
 
     this.#health = tick(this.#health, seconds);
@@ -399,7 +436,7 @@ export class Player extends Character {
   hurt(amount: number, fire = false): void {
     // Under the testing switch, or early in a dash, nothing touches the player: no wound, flinch,
     // flash or shake.
-    if (DEBUG.invincible || this.untouchable || (fire && this.#fireproof)) {
+    if (DEBUG.invincible || this.#riding || this.untouchable || (fire && this.#fireproof)) {
       return;
     }
 

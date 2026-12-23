@@ -1,7 +1,8 @@
 /**
- * How a run is played: on and on until the player falls, against the clock, or to a target round.
+ * How a run is played: on and on until the player falls, against the clock, to a target round, or out of
+ * town by boat.
  */
-export type TModeId = "survival" | "clock" | "target";
+export type TModeId = "survival" | "clock" | "target" | "escape";
 
 /**
  * A mode: its name, and what it asks of the player.
@@ -19,6 +20,7 @@ export const MODES: Readonly<Record<TModeId, TModeSpec>> = {
   survival: { id: "survival", name: "Survival", description: "Hold the line as long as you can" },
   clock: { id: "clock", name: "Against the clock", description: "Score all you can in 12 minutes" },
   target: { id: "target", name: "Target round", description: "Clear round 15 to win" },
+  escape: { id: "escape", name: "Escape by boat", description: "Find three parts, start the engine and sail away" },
 };
 
 /**

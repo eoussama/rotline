@@ -8,7 +8,7 @@ import { MODIFIERS } from "./modifiers";
 /**
  * A small lasting boon a milestone unlocks, which every run after starts with.
  */
-export type TBoonId = "deepPockets" | "fieldKit" | "hardened" | "steadyHands" | "sharpEdge" | "keenEye" | "chargedUp" | "wellSupplied";
+export type TBoonId = "deepPockets" | "fieldKit" | "hardened" | "steadyHands" | "sharpEdge" | "keenEye" | "chargedUp" | "wellSupplied" | "seaLegs";
 
 /**
  * A boon: what it's called and what it does.
@@ -31,11 +31,12 @@ export const BOONS: Readonly<Record<TBoonId, TBoonSpec>> = {
   keenEye: { id: "keenEye", name: "Keen Eye", description: "3% more critical hits" },
   chargedUp: { id: "chargedUp", name: "Charged Up", description: "Start every run with your ability half charged" },
   wellSupplied: { id: "wellSupplied", name: "Well Supplied", description: "Start every run with 500 more points" },
+  seaLegs: { id: "seaLegs", name: "Sea Legs", description: "Walk 4% faster" },
 };
 
 /**
- * What the boons give: the points Deep Pockets adds, the explosives Field Kit adds, and how much
- * more health Hardened and how much faster reloads Steady Hands give.
+ * What the boons give: the points Deep Pockets adds, the explosives Field Kit adds, how much
+ * more health Hardened and how much faster reloads Steady Hands give, and how much faster Sea Legs walks.
  */
 export const BOON_EFFECTS = {
   points: 250,
@@ -46,6 +47,7 @@ export const BOON_EFFECTS = {
   crit: 0.03,
   charge: 0.5,
   supplies: 500,
+  speed: 1.04,
 } as const;
 
 /**
@@ -58,7 +60,7 @@ export type TUnlock
 /**
  * A milestone a player can reach in a run.
  */
-export type TMilestoneId = "round5" | "round10" | "round20" | "butcher" | "hulk" | "matriarch" | "evolution" | "streak" | "goals" | "felled" | "criticals" | "sawyer" | "round30";
+export type TMilestoneId = "round5" | "round10" | "round20" | "butcher" | "hulk" | "matriarch" | "evolution" | "streak" | "goals" | "felled" | "criticals" | "sawyer" | "round30" | "escape";
 
 /**
  * A milestone: what it asks, what it unlocks, and whether a run so far has reached it.
@@ -84,6 +86,7 @@ export const MILESTONES: readonly TMilestoneSpec[] = [
   { id: "evolution", goal: "Evolve a gun", unlock: { kind: "boon", boon: "steadyHands" }, reached: stats => stats.evolutions > 0 },
   { id: "streak", goal: "Reach a 100 kill streak", unlock: { kind: "modifier", modifier: "goldenHour" }, reached: stats => stats.bestCombo >= 100 },
   { id: "felled", goal: "Fell 100 with melee in one run", unlock: { kind: "boon", boon: "sharpEdge" }, reached: stats => stats.felled >= 100 },
+  { id: "escape", goal: "Get away by boat", unlock: { kind: "boon", boon: "seaLegs" }, reached: stats => stats.escapes > 0 },
   { id: "round20", goal: "Reach round 20", unlock: { kind: "modifier", modifier: "lightsOut" }, reached: stats => stats.round >= 20 },
   { id: "matriarch", goal: "Fell the Matriarch", unlock: { kind: "boon", boon: "hardened" }, reached: stats => stats.bosses.includes("matriarch") },
   { id: "sawyer", goal: "Fell the Sawyer", unlock: { kind: "modifier", modifier: "inferno" }, reached: stats => stats.bosses.includes("sawyer") },

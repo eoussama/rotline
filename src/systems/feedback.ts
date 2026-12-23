@@ -29,6 +29,7 @@ import { Color, vec } from "excalibur";
 
 import { COMBO_CALLS, MULTI_KILLS } from "../content/combos";
 import { BOUNTY_REWARD } from "../content/elites";
+import { GETAWAY } from "../content/getaway";
 import { PERKS } from "../content/perks";
 import { ANNOUNCER, DISTANT } from "../content/sounds";
 import { isBoss, ZOMBIES } from "../content/zombies";
@@ -195,6 +196,11 @@ const GLARE_SECONDS = 0.14;
 const BITE_SECONDS = 0.14;
 
 /**
+ * How far off the boat's engine is heard, in world units: well past anything else, to find it by.
+ */
+const ENGINE_HEARD = 420;
+
+/**
  * How dark smoke draws in round the player once it has all their breath, from 0 to 1.
  */
 const CHOKED = 0.55;
@@ -273,6 +279,8 @@ export interface TFeedbackScene {
   readonly choking: number;
   /** How far off the nearest fire burns, or `Infinity` */
   readonly fire: number;
+  /** The boat's engine: how hard it runs, from 0 to 1, and where, or `null` without a boat */
+  readonly engine: TNullable<{ readonly power: number; readonly at: TVec }>;
 }
 
 /**
@@ -834,6 +842,73 @@ export class Feedback {
    */
   steamed(at: TVec): void {
     this.#fx.steamed(at, 1);
+  }
+
+  /**
+   * The boat's engine puffed.
+   *
+   * @param at Where its smoke comes out
+   */
+  chugged(at: TVec): void {
+    this.#fx.chug(at, 2);
+  }
+
+  /**
+   * The boat churned up the water behind it.
+   *
+   * @param at Where
+   */
+  washed(at: TVec): void {
+    this.#fx.wash(at);
+  }
+
+  /**
+   * A part went onto the boat: it's bolted down in a few sparks, and what's next is called.
+   *
+   * @param at Where
+   * @param name What it's called
+   * @param left How many parts are still missing
+   */
+  fitted(at: TVec, name: string, left: number): void {
+    this.#fx.ricochet(at, { x: 0, y: -1 });
+    this.#playAt("meleeHit", at, 0.75);
+    this.#playAt("board", at, 0.85);
+    this.#announce("word", `${name} fitted`, left === 0 ? 2 : 1, left === 0 ? "Start the engine" : `${left} to go`, { shown: () => this.#mixer.synth?.cheer(left === 0 ? CHEERS.cleared : CHEERS.goal) });
+  }
+
+  /**
+   * The boat's engine turned over: it coughs black smoke, and the dead hear it.
+   *
+   * @param at Where its smoke comes out
+   */
+  engineStarted(at: TVec): void {
+    this.#fx.chug(at, 14);
+    this.#mixer.synth?.boom(0.7);
+    this.roar();
+    this.#announce("word", "Engine warming up", 2, "They heard it. Stay by the boat", { shown: () => this.#mixer.synth?.sting(STABS.twist, true) });
+  }
+
+  /**
+   * The boat's engine is warm.
+   */
+  engineWarm(): void {
+    this.#announce("alarm", "Ready to sail", 3, "Get on board", { shown: () => this.#mixer.synth?.cheer(CHEERS.tierUp) });
+  }
+
+  /**
+   * The boat cast off with the player on it: the engine opens up, and the run's end plays out under the
+   * bars.
+   *
+   * @param at Where its smoke comes out
+   */
+  castOff(at: TVec): void {
+    this.#fx.chug(at, 10);
+    this.#playAt("board", at, 0.7);
+    this.#mixer.synth?.whoosh(true, 0.9, 0.5);
+    this.#mixer.synth?.cheer(CHEERS.secondWind);
+    this.#bars = Math.max(this.#bars, GETAWAY.sail.seconds);
+    // Whatever was being called, such as to get on board, is behind them now.
+    this.#calls = NO_CALLS;
   }
 
   /**
@@ -1965,6 +2040,7 @@ export class Feedback {
     this.#fx.update(game, scene.muzzle);
     this.#mixer.synth?.whir(scene.spin);
     this.#mixer.synth?.motor(scene.sawing, this.#clock - this.#lastBite < BITE_SECONDS);
+    this.#mixer.synth?.engine(scene.engine ? falloff(distance(this.#listener, scene.engine.at), ENGINE_HEARD) : 0, scene.engine?.power ?? 0);
 
     // Calls wait while the game does, so none is missed behind a menu or the picker.
     if (scene.calling) {

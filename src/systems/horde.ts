@@ -981,7 +981,8 @@ export class Horde {
   update(player: Player, seconds: number, view: TBox, breakables: TBreakables, machines: TMachines): void {
     const path = this.#level.grid("path");
 
-    this.#ground = this.#level.groundNear(player.pos);
+    // Out at sea, the player is chased as far as where they left the ground.
+    this.#ground = player.riding ? this.#ground : this.#level.groundNear(player.pos);
 
     const goal = tileAt(path, this.#ground);
 

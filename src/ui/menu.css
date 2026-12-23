@@ -34,6 +34,11 @@
   background: radial-gradient(circle at 50% 45%, rgb(90 10 6 / 50%), rgb(12 4 3 / 92%));
 }
 
+/* Seeing a run through turns it to the first light over the sea instead. */
+.menu[data-screen="over"][data-won] {
+  background: radial-gradient(circle at 50% 45%, rgb(24 74 84 / 48%), rgb(5 14 18 / 92%));
+}
+
 .menu__panel {
   position: relative;
   width: min(440px, 100%);
@@ -123,6 +128,10 @@
 .menu[data-screen="over"] .menu__title {
   color: var(--blood);
   font-size: 42px;
+}
+
+.menu[data-screen="over"][data-won] .menu__title {
+  color: var(--gold);
 }
 
 .menu__tape {

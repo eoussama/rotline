@@ -32,6 +32,7 @@ import type { TBuildDone, TMendInReach } from "../systems/building";
 import type { TCarryInReach } from "../systems/carrying";
 import type { TDefenseInReach } from "../systems/defenses";
 import type { TChargeKind } from "../systems/explosives";
+import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
 import type { TBoxInReach } from "../systems/mystery-box";
 import type { TPerkInReach } from "../systems/perk-machines";
@@ -40,10 +41,12 @@ import type { TTrapInReach } from "../systems/traps";
 
 import type { TBanner, TBossBar, TEarlyStart, TPicker, TPickerChoice, TTwist } from "../ui/hud";
 import type { TRunChoice } from "../ui/menu";
+import type { TWaymark } from "../ui/waymarks";
 import { invariant, isDefined } from "@eoussama/core";
 
 import { BoundingBox, Color, LimitCameraBoundsStrategy, Scene, vec } from "excalibur";
 import { Player } from "../actors/characters/player";
+import { partPicture } from "../art/boat-parts";
 import { paintWalls } from "../art/building";
 import { paintDefenses } from "../art/defenses";
 import { tierGlow } from "../art/tiers";
@@ -54,6 +57,7 @@ import { WALL_TIERS } from "../content/building";
 import { BOUNTY_REWARD, ELITES } from "../content/elites";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVE_KINDS, EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
+import { GETAWAY, PART_IDS, PARTS } from "../content/getaway";
 import { GUN_PARTS, gunParts } from "../content/gun-looks";
 import { BOON_EFFECTS, MILESTONES, unlockName } from "../content/milestones";
 import { MODE_RULES, MODES } from "../content/modes";
@@ -76,6 +80,7 @@ import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { clock, percent } from "../core/format";
 import { createLevel } from "../core/fragment";
+import { getawayGoal } from "../core/getaway";
 import { tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
@@ -105,7 +110,7 @@ import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
 import { PlayerInput } from "../input/player-input";
 import { TouchSticks } from "../input/touch-sticks";
-import { CompanionArt, gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
+import { BoatIconUrl, CompanionArt, gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
@@ -116,6 +121,7 @@ import { Defenses } from "../systems/defenses";
 import { Effects } from "../systems/effects";
 import { Explosives } from "../systems/explosives";
 import { Feedback } from "../systems/feedback";
+import { Getaway } from "../systems/getaway";
 import { Goals } from "../systems/goals";
 import { Horde } from "../systems/horde";
 import { Level } from "../systems/level";
@@ -175,6 +181,11 @@ function levelBrings(was: TOwnedGun, level: number, evolved: boolean): TNullable
  * turn.
  */
 const TITLE_SECONDS = 2.2;
+
+/**
+ * The color the boat out of town is marked in, as CSS.
+ */
+const BOAT_COLOR = "#7cc6d6";
 
 /**
  * How far from a boss the zombies it calls appear.
@@ -278,6 +289,7 @@ type TInReach
     | ({ readonly kind: "box" } & TBoxInReach)
     | ({ readonly kind: "trap" } & TTrapInReach)
     | ({ readonly kind: "carry" } & TCarryInReach)
+    | ({ readonly kind: "getaway" } & TGetawayInReach)
     | ({ readonly kind: "defense" } & TDefenseInReach)
     | ({ readonly kind: "mend" } & TMendInReach);
 
@@ -411,6 +423,8 @@ export class GameScene extends Scene {
   #defenses!: Defenses;
   /** The walls and gates the player builds */
   #building!: Building;
+  /** The boat out of town, in the mode that has one */
+  #getaway: TNullable<Getaway> = null;
   #arsenal!: Arsenal;
   #pickups!: Pickups;
   #companion!: Companion;
@@ -831,6 +845,8 @@ export class GameScene extends Scene {
     const { zombies } = this.#horde;
     const { maxMultiplier } = SETTINGS.scoring;
 
+    const getaway = this.#getaway;
+
     this.#feedback.update(real, seconds, {
       muzzle: this.#phase === "playing" && !this.#player.dead && !this.#player.swinging && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
       sawing: this.#phase === "playing" && !this.#player.dead && this.#arsenal.sawing,
@@ -853,6 +869,7 @@ export class GameScene extends Scene {
       sight: partsBoost(this.#arsenal.gun, "sight"),
       choking: this.#player.dead ? 0 : this.#effects.choking,
       fire: this.#world.fires.closest(this.#player.pos),
+      engine: getaway && this.#phase === "playing" ? { power: getaway.power, at: getaway.at } : null,
     });
     this.#world.seeThrough.update(this.#player, real);
 
@@ -913,10 +930,12 @@ export class GameScene extends Scene {
     this.#checkMilestones();
     this.#checkGoal();
 
+    // Once the boat's off, all there is to do is shoot back at the pier.
+    const sailing = this.#getaway?.sailing === true;
     const building = this.#hammer(pressed);
 
     // A dash goes the way the player moves, or, standing still, the way they aim.
-    if (pressed.has("dash") && !this.#player.dead && !this.#handsFull) {
+    if (pressed.has("dash") && !this.#player.dead && !this.#handsFull && !sailing) {
       const way = length(input.move) > 0 ? input.move : this.#run.aim;
 
       if (this.#player.dash(way)) {
@@ -924,7 +943,7 @@ export class GameScene extends Scene {
       }
     }
 
-    if (!this.#player.dead && !this.#handsFull && !building) {
+    if (!this.#player.dead && !this.#handsFull && !building && !sailing) {
       if (pressed.has("grenade")) {
         this.#throwGrenade(input);
       }
@@ -938,7 +957,7 @@ export class GameScene extends Scene {
       this.#rush();
     }
 
-    if (pressed.has("ability") && !this.#player.dead) {
+    if (pressed.has("ability") && !this.#player.dead && !sailing) {
       this.#useAbility();
     }
 
@@ -955,13 +974,18 @@ export class GameScene extends Scene {
       this.#building.swing(this.#player.pos, input.move, box => this.#trodden(box));
     }
 
-    this.#player.step(this.#level.grid("player"), input.move, input.aim, own, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
+    if (sailing && this.#getaway) {
+      this.#player.ride(this.#getaway.deck, input.aim, own);
+    }
+    else {
+      this.#player.step(this.#level.grid("player"), input.move, input.aim, own, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
+    }
 
     if (this.#perks.owns("afterburner") && this.#player.dashing.left > 0) {
       this.#scorch();
     }
 
-    if (!this.#player.dead) {
+    if (!this.#player.dead && !sailing) {
       this.#feedback.walk(before, this.#player.pos);
     }
 
@@ -977,11 +1001,17 @@ export class GameScene extends Scene {
 
     const alive = !this.#player.dead;
 
-    // A fresh pull of the trigger throws what the player carries, and the gun then waits for its
-    // release; the dead let it fall.
+    // A fresh pull of the trigger throws what the player carries, or lets go of a part of the boat's, and
+    // the gun then waits for its release; the dead let it fall.
     if (!alive) {
       this.#world.carrying.drop(this.#player.pos);
       this.#defenses.drop(this.#player.pos, this.#defenseStrength);
+      this.#getaway?.drop(this.#player.pos);
+    }
+    else if (this.#getaway?.held && input.fire && !this.#triggerSpent) {
+      this.#getaway.drop(this.#player.pos);
+      this.#feedback.clink(this.#player.pos);
+      this.#triggerSpent = true;
     }
     else if (this.#world.carrying.carrying && input.fire && !this.#triggerSpent) {
       this.#world.carrying.throw(this.#player.pos, this.#run.aim);
@@ -1009,7 +1039,14 @@ export class GameScene extends Scene {
     this.#ability.update(own, walkerHealth);
     this.#world.carrying.update(this.#player.pos, this.#player.hands, this.#player.z, this.#run.aim, seconds, this.#world.fixtures);
     this.#defenses.carry(this.#player.pos, this.#player.hands, this.#player.z, this.#run.aim, this.#world.fixtures);
-    this.#spawn(seconds);
+    this.#getaway?.carry(this.#player.hands, this.#player.z);
+    this.#getaway?.update(this.#player.pos, seconds);
+
+    // No more of them come once there's no one left to come for.
+    if (!sailing) {
+      this.#spawn(seconds);
+    }
+
     this.#horde.sight = this.#sight;
     this.#horde.update(this.#player, seconds, this.camera.viewport, this.#breakables, this.#defenses);
     this.#world.fires.update(this.camera.viewport, seconds);
@@ -1031,7 +1068,12 @@ export class GameScene extends Scene {
 
     const hurt = this.#player.health.current < this.#player.health.max;
 
-    this.#companion.update({ pos: this.#player.pos, hurt, dead: this.#player.dead }, walkerHealth, seconds);
+    if (sailing && this.#getaway) {
+      this.#companion.ride(this.#getaway.beside, seconds);
+    }
+    else {
+      this.#companion.update({ pos: this.#player.pos, hurt, dead: this.#player.dead }, walkerHealth, seconds);
+    }
 
     this.#pickups.update(this.#player.pos, seconds, hurt);
     this.#run.score = tickScore(this.#run.score, seconds);
@@ -1056,11 +1098,18 @@ export class GameScene extends Scene {
     }
 
     // Against the clock or to a target round, the mode itself can end the run.
-    const outcome = this.#endless ? null : modeOutcome(this.#choice.mode, this.#run.seconds, this.#run.cleared);
+    const outcome = this.#endless ? null : modeOutcome(this.#choice.mode, this.#run.seconds, this.#run.cleared, this.#getaway?.state.phase === "gone");
 
     if (isDefined(outcome)) {
       this.#run.outcome = outcome;
-      this.#feedback.ended(outcome === "held");
+
+      if (outcome === "escaped") {
+        this.#run.score = scorePickup(this.#run.score, GETAWAY.bonus);
+        this.#count({ kind: "escape" });
+        this.#checkMilestones();
+      }
+
+      this.#feedback.ended(outcome !== "timeUp");
       this.#setPhase(engine, "over");
     }
   }
@@ -1074,7 +1123,7 @@ export class GameScene extends Scene {
    */
   #hammer(pressed: ReadonlySet<TAction>): boolean {
     const building = this.#building;
-    const free = !this.#player.dead && !this.#handsFull;
+    const free = !this.#player.dead && !this.#handsFull && this.#getaway?.sailing !== true;
 
     if (building.active && (!free || pressed.has("swap"))) {
       building.leave();
@@ -1236,11 +1285,21 @@ export class GameScene extends Scene {
       return;
     }
 
+    // Nor is there anything to reach from the boat.
+    if (this.#getaway?.sailing) {
+      this.#inReach = null;
+      this.#highlight.show(null, true, seconds);
+
+      return;
+    }
+
+    const getaway = this.#getaway?.nearest(feet);
     const perk = this.#world.perks.nearest(feet, score, range);
     const box = this.#world.box.nearest(feet, score, range, this.#arsenal.loadout);
     const trap = this.#world.traps.nearest(feet, score, range);
     const carry = this.#world.carrying.nearest(feet, range);
     const others: TInReach[] = [
+      ...(getaway ? [{ kind: "getaway" as const, ...getaway }] : []),
       ...(station ? [{ kind: "station" as const, ...station }] : []),
       ...(perk ? [{ kind: "perk" as const, ...perk }] : []),
       ...(box ? [{ kind: "box" as const, ...box }] : []),
@@ -1289,6 +1348,12 @@ export class GameScene extends Scene {
 
     if (inReach.kind === "station") {
       this.#use(engine, inReach.placed);
+
+      return;
+    }
+
+    if (inReach.kind === "getaway") {
+      this.#getAway(inReach.target, feet);
 
       return;
     }
@@ -1359,6 +1424,51 @@ export class GameScene extends Scene {
       default:
         break;
     }
+  }
+
+  /**
+   * Takes up a part of the boat's, starts its engine, or casts off with the player on it.
+   *
+   * @param target Which
+   * @param feet Where the player stands
+   */
+  #getAway(target: TGetawayInReach["target"], feet: TVec): void {
+    const getaway = this.#getaway;
+
+    if (!getaway) {
+      return;
+    }
+
+    // A trigger already held as it's done doesn't drop the part, or fire.
+    this.#triggerSpent = true;
+
+    switch (target.kind) {
+      case "part":
+        getaway.pickUp(target.part);
+        this.#feedback.sound("board");
+        break;
+
+      case "engine":
+        getaway.start();
+        this.#feedback.engineStarted(getaway.funnel);
+        break;
+
+      case "board":
+        getaway.castOff(feet);
+        this.#feedback.castOff(getaway.funnel);
+        break;
+    }
+  }
+
+  /**
+   * Sends something big at the player as the boat's engine warms up: the boss whose turn is next.
+   */
+  #sendBoss(): void {
+    const plan = this.#plan(Math.max(this.#roundNumber, 1));
+    const boss = bossFor(this.#roundNumber, this.#run.cast);
+
+    this.#horde.spawn(boss, kindHealth(boss, plan.zombieHealth), plan.speedFactor);
+    this.#feedback.arrival();
   }
 
   /**
@@ -1747,8 +1857,8 @@ export class GameScene extends Scene {
     const boons = unlockedBoons(this.#progress);
     let loadout = this.#arsenal.loadout;
 
-    // The boons milestones unlocked: a little more health, quicker reloads, and more to start with.
-    this.#player.become({ ...survivor, health: survivor.health * (boons.has("hardened") ? BOON_EFFECTS.health : 1) }, survivorBody(survivor.id));
+    // The boons milestones unlocked: a little more health and speed, quicker reloads, and more to start with.
+    this.#player.become({ ...survivor, health: survivor.health * (boons.has("hardened") ? BOON_EFFECTS.health : 1), speed: survivor.speed * (boons.has("seaLegs") ? BOON_EFFECTS.speed : 1) }, survivorBody(survivor.id));
     const base = this.#base;
 
     this.#arsenal.reloadSpeed = base.reload;
@@ -2080,7 +2190,10 @@ export class GameScene extends Scene {
    * @returns The name
    */
   get #stockKey(): string {
-    return this.#daily ? "everything" : `${this.#progress.bought.length}|${this.#progress.fresh.join()}`;
+    const stock = this.#daily ? "everything" : `${this.#progress.bought.length}|${this.#progress.fresh.join()}`;
+
+    // Only a run out by boat needs the harbor.
+    return this.#choice.mode === "escape" ? `${stock}|harbor` : stock;
   }
 
   /**
@@ -2262,12 +2375,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Whether the player's hands are full: a prop lifted, or a defense to set down.
+   * Whether the player's hands are full: a prop lifted, a defense to set down, or a part of the boat's.
    *
    * @returns Whether they are
    */
   get #handsFull(): boolean {
-    return this.#world.carrying.carrying || isDefined(this.#defenses.held);
+    return this.#world.carrying.carrying || isDefined(this.#defenses.held) || isDefined(this.#getaway?.held);
   }
 
   /**
@@ -2280,12 +2393,26 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Sets down what the player holds, in the nearest clear spot ahead of them.
+   * Sets down what the player holds, in the nearest clear spot ahead of them; a part of the boat's goes
+   * onto it when they're by it.
    *
    * @param feet Where the player stands
    * @returns Whether there was room
    */
   #setDown(feet: TVec): boolean {
+    const put = this.#getaway?.put(feet);
+
+    if (put?.did === "down") {
+      this.#feedback.clink(put.at);
+    }
+    else if (put && this.#getaway) {
+      this.#feedback.fitted(put.at, PARTS[put.part].title, PART_IDS.length - this.#getaway.state.fitted.length);
+    }
+
+    if (put) {
+      return true;
+    }
+
     if (!isDefined(this.#defenses.held)) {
       return this.#world.carrying.setDown(feet, this.#run.aim, this.#world.fixtures);
     }
@@ -2418,7 +2545,11 @@ export class GameScene extends Scene {
       return;
     }
 
-    const step = stepRounds(this.#run.rounds, seconds, alive, SETTINGS.rounds.breakSeconds, round => this.#plan(round));
+    const lastStand = this.#getaway?.lastStand === true;
+    const { rounds } = this.#run;
+
+    // With the boat's engine running, the dead barely let up, even in a break already begun.
+    const step = stepRounds(lastStand && rounds.phase === "break" ? { ...rounds, timer: Math.min(rounds.timer, GETAWAY.breakSeconds) } : rounds, seconds, alive, lastStand ? GETAWAY.breakSeconds : SETTINGS.rounds.breakSeconds, round => this.#plan(round));
     const plan = this.#plan(Math.max(step.state.round, 1));
     const modifier = this.#modifier;
 
@@ -2494,7 +2625,7 @@ export class GameScene extends Scene {
    * Starts the next round now, during a break, for a bonus that grows with the time skipped.
    */
   #rush(): void {
-    const early = this.#endless ? null : startEarly(this.#run.rounds);
+    const early = this.#endless || this.#getaway?.lastStand ? null : startEarly(this.#run.rounds);
 
     if (!isDefined(early)) {
       return;
@@ -2674,8 +2805,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Gets what the run's mode asks, beside the round: the time left against the clock, or the
-   * round to reach.
+   * Gets what the run's mode asks, beside the round: the time left against the clock, the round to
+   * reach, or what's next to get away.
    *
    * @returns The text, or `null` in survival
    */
@@ -2686,7 +2817,34 @@ export class GameScene extends Scene {
       return `${clock(left)} left`;
     }
 
+    if (this.#getaway) {
+      return getawayGoal(this.#getaway.state);
+    }
+
     return this.#choice.mode === "target" ? `of ${MODE_RULES.targetRound}` : null;
+  }
+
+  /**
+   * Gets the marks for where to go next to get away.
+   *
+   * @returns The marks, none in any other mode
+   */
+  #waymarks(): TWaymark[] {
+    const getaway = this.#getaway;
+
+    if (!getaway || this.#phase !== "playing" || this.#player.dead) {
+      return [];
+    }
+
+    const { phase, warmth, minded } = getaway.state;
+
+    return getaway.waypoints(this.#player.pos).map(({ id, at }) => {
+      const { x, y } = this.engine.screen.worldToPageCoordinates(vec(at.x, at.y));
+
+      return id === "boat"
+        ? { id, picture: BoatIconUrl, color: BOAT_COLOR, at: { x, y }, share: phase === "warming" ? warmth : null, urgent: phase === "boarding" || (phase === "warming" && !minded) }
+        : { id, picture: partPicture(id), color: PARTS[id].color, at: { x, y }, share: null, urgent: false };
+    });
   }
 
   /**
@@ -2715,7 +2873,7 @@ export class GameScene extends Scene {
 
     if (phase === "break") {
       // Clearing a hound round refilled every gun.
-      return round < DEBUG.round ? { title: "Get ready" } : { title: `Round ${round} cleared`, subtitle: specialRound(round) === "hounds" ? "Ammo refilled" : undefined };
+      return round < DEBUG.round ? { title: "Get ready", subtitle: this.#getaway ? "Find the boat's three parts" : undefined } : { title: `Round ${round} cleared`, subtitle: specialRound(round) === "hounds" ? "Ammo refilled" : undefined };
     }
 
     const special = specialRound(round);
@@ -2736,7 +2894,7 @@ export class GameScene extends Scene {
     const { round, phase, timer } = this.#run.rounds;
 
     // Starting now pays for what's left of the break.
-    return this.#endless || phase !== "break" || timer <= 0 ? null : { round: roundName(round + 1), seconds: Math.ceil(timer), bonus: earlyBonus(round + 1, timer, SETTINGS.scoring) };
+    return this.#endless || this.#getaway?.lastStand || phase !== "break" || timer <= 0 ? null : { round: roundName(round + 1), seconds: Math.ceil(timer), bonus: earlyBonus(round + 1, timer, SETTINGS.scoring) };
   }
 
   /**
@@ -2897,13 +3055,14 @@ export class GameScene extends Scene {
         fuel: this.#arsenal.fuel,
       },
       ability: this.#ability.view,
-      contract: this.#endless || this.#run.rounds.phase !== "fighting" ? null : this.#goals.view,
+      contract: this.#endless || this.#getaway?.sailing || this.#run.rounds.phase !== "fighting" ? null : this.#goals.view,
       building: this.#building.unlocked ? { active: this.#building.active, gate: this.#building.gate, removable: this.#building.removable } : null,
-      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#building.offer ?? this.#inReach?.offer ?? null) : null,
+      waymarks: this.#waymarks(),
+      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? this.#inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,
-      boss: this.#bossBar(),
+      boss: this.#getaway?.sailing ? null : this.#bossBar(),
       perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perkName(perk, this.#world.perks.rank(perk)) })),
       buffs: (["doublePoints", "instakill"] as const)
         .filter(id => this.#powerUps.buffs[id] > 0)
@@ -3011,8 +3170,16 @@ export class GameScene extends Scene {
       },
       wet: this.#effects.wet,
       stock: this.#stock,
+      harbor: this.#choice.mode === "escape",
     });
 
+    this.#getaway?.dispose();
+    this.#getaway = world.harbor && new Getaway(this, world.harbor, {
+      puff: at => this.#feedback.chugged(at),
+      wash: at => this.#feedback.washed(at),
+      boss: () => this.#sendBoss(),
+      warm: () => this.#feedback.engineWarm(),
+    });
     this.#fitCamera();
 
     return world;

@@ -1,3 +1,10 @@
+import type { TNullable } from "@eoussama/core";
+import type { TBox, TVec } from "./vec";
+
+import { add, inBox, scale, sub } from "./vec";
+
+
+
 /**
  * A screen's or a view's size, in any unit.
  */
@@ -48,4 +55,34 @@ export function isUpright(view: TViewSize): boolean {
  */
 function longSide(view: TViewSize): number {
   return Math.max(view.width, view.height);
+}
+
+/**
+ * A thing out in the world as marked on the screen: where its mark goes, and which way the thing itself
+ * lies from there, or `null` when the mark is right on it.
+ */
+export interface TMark {
+  readonly at: TVec;
+  readonly turn: TNullable<number>;
+}
+
+/**
+ * Finds where to mark something on the screen: on it when it's in sight, or at the edge of the room given
+ * the way it lies.
+ *
+ * @param room The room marks have
+ * @param thing Where the thing is, on the same scale as the room
+ * @returns Its mark
+ */
+export function markIn(room: TBox, thing: TVec): TMark {
+  if (inBox(thing, room)) {
+    return { at: thing, turn: null };
+  }
+
+  const middle = { x: (room.left + room.right) / 2, y: (room.top + room.bottom) / 2 };
+  const way = sub(thing, middle);
+  // How far along the way there the room ends, sideways or up and down, whichever comes first.
+  const share = Math.min((room.right - middle.x) / Math.abs(way.x), (room.bottom - middle.y) / Math.abs(way.y));
+
+  return { at: add(middle, scale(way, share)), turn: Math.atan2(way.y, way.x) };
 }

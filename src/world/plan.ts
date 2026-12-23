@@ -6,6 +6,7 @@ import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
+import type { THarbor } from "./harbor";
 import type { TLandmark } from "./landmarks";
 import type { TBlock, TNode, TStreets } from "./lattice";
 import type { TBlockLayout, TLotLayout } from "./lots";
@@ -20,6 +21,7 @@ import { distance } from "../core/vec";
 import { buildingsFragment } from "./buildings";
 import { byWeight, DISTRICTS } from "./districts";
 import { meanGrowth, overgrowthOf } from "./greenery";
+import { harborOf, inWake, pierFragment } from "./harbor";
 import { isOpen } from "./landmarks";
 import { blocksAround, insideWorld, keyOf, nodeCell, nodesAround, ringOf } from "./lattice";
 import { blockRing, findSpots, generatedLot, lotFragment } from "./lots";
@@ -359,6 +361,8 @@ export function sectorFinds(seed: number, sector: TTile, room: TFindRoom, stock:
 export class TownPlan {
   readonly seed: number;
   readonly streets: Streets;
+  /** Where the boat out of town lies, or `null` in a town without one */
+  readonly harbor: TNullable<THarbor>;
   readonly #catalog: TPropCatalog;
   readonly #stock: TStock;
   readonly #landmarks: TLandmarks;
@@ -376,10 +380,12 @@ export class TownPlan {
    * @param seed The run's seed
    * @param catalog Every baked prop, by name
    * @param stock What the player's runs can bring, everything when left out
+   * @param withHarbor Whether there's a boat to get away on
    */
-  constructor(seed: number, catalog: TPropCatalog, stock: TStock = FULL_STOCK) {
+  constructor(seed: number, catalog: TPropCatalog, stock: TStock = FULL_STOCK, withHarbor = false) {
     this.seed = seed;
     this.streets = new Streets(seed);
+    this.harbor = withHarbor ? harborOf(seed, this.streets) : null;
     this.#catalog = catalog;
     this.#stock = stock;
     this.#landmarks = landmarksOf(seed, this.#room, stock);
@@ -456,10 +462,11 @@ export class TownPlan {
       lotAt: cell => this.lotAt(cell),
       isSea: cell => this.#isSea(cell),
       growthOn: cell => meanGrowth(overgrowthOf(land, cell)),
-      reserved: [],
+      reserved: this.harbor?.parts.filter(part => keyOf(part.node) === keyOf(node)).map(({ tile }) => tile) ?? [],
     }, this.#catalog, this.#stock);
+    const pier = this.harbor && keyOf(this.harbor.node) === keyOf(node) ? [pierFragment(this.harbor, this.#catalog)] : [];
 
-    return [...[...blocks, crossing].map(fragment => this.#overgrown(fragment)), ...waters];
+    return [...[...blocks, crossing].map(fragment => this.#overgrown(fragment)), ...waters, ...pier];
   }
 
   /**
@@ -476,17 +483,27 @@ export class TownPlan {
       return [];
     }
 
-    return [watersFragment({ cells, isSea: cell => this.#isSea(cell), isDock: cell => this.streets.districtAt(cell) === "docks", isOpen: () => false }, this.#catalog, diceFor(this.seed, WATER_SALT, node.x, node.y))];
+    return [watersFragment({ cells, isSea: cell => this.#isSea(cell), isDock: cell => this.streets.districtAt(cell) === "docks", isOpen: cell => this.#isKept(cell) }, this.#catalog, diceFor(this.seed, WATER_SALT, node.x, node.y))];
   }
 
   /**
-   * Checks whether a cell is sea.
+   * Checks whether a cell is sea, with no pier over it.
    *
    * @param cell The cell
    * @returns Whether it is
    */
   #isSea(cell: TTile): boolean {
-    return this.streets.use(cell).kind === "sea";
+    return this.streets.use(cell).kind === "sea" && !(this.harbor && keyOf(this.harbor.pier) === keyOf(cell));
+  }
+
+  /**
+   * Checks whether a cell is water around the boat out of town, or on its way to sea.
+   *
+   * @param cell The cell
+   * @returns Whether it is
+   */
+  #isKept(cell: TTile): boolean {
+    return this.harbor !== null && inWake(this.harbor, cell);
   }
 
   /**

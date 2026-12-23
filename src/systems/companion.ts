@@ -193,6 +193,16 @@ export class Companion {
   }
 
   /**
+   * Sits the companion by the player on what they ride, such as a boat's deck.
+   *
+   * @param at Where it sits
+   * @param seconds The frame time
+   */
+  ride(at: TVec, seconds: number): void {
+    this.#along?.body.step(at, "idle", seconds);
+  }
+
+  /**
    * Bites a zombie: it hurts a little, and holds one light enough where it stands.
    *
    * @param zombie The zombie

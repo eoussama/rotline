@@ -40,9 +40,11 @@ import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { WALL_TIERS } from "../../src/content/building";
+import { PART_IDS } from "../../src/content/getaway";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
 import { EDGES } from "../../src/core/building";
 import { writeSteps } from "../../src/core/props";
+import { partModel } from "./boat-parts";
 import { BAKE_JOBS, CAMERA_ELEVATION, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { HELD, MADE, WEAPONS } from "./kit";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
@@ -910,6 +912,15 @@ async function bakeWalls(): Promise<void> {
 }
 
 /**
+ * Bakes the parts the boat out of town needs into one sheet, each lying on the ground and held up:
+ * `parts.webp` and `parts.json`.
+ *
+ * @returns When the sheet is saved
+ */
+async function bakeParts(): Promise<void> {
+  await saveLooks("parts", PART_IDS.flatMap(part => [true, false].map(shaded => ({ look: part, ...drawWall(partModel(part), part, shaded) }))));
+}
+
 /**
  * Shows a baked image and saves its files.
  *
@@ -1523,6 +1534,10 @@ document.getElementById("defenses")?.addEventListener("click", run(async () => {
 }));
 document.getElementById("walls")?.addEventListener("click", run(async () => {
   await bakeWalls();
+  write("Done.");
+}));
+document.getElementById("parts")?.addEventListener("click", run(async () => {
+  await bakeParts();
   write("Done.");
 }));
 document.getElementById("map-art")?.addEventListener("click", run(async () => {

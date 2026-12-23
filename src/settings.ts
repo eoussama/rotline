@@ -597,6 +597,8 @@ export const SETTINGS = {
       motor: { level: 0.13, idle: 62, cutting: 94 },
       /** A spinning gun's barrels: how loud at full speed, and their pitch as they start and at full speed, in hertz */
       whir: { level: 0.05, from: 70, to: 310 },
+      /** A boat's diesel: how loud up close, and from its first turns to full ahead, its pitch and its strokes, and how bright it sounds, in hertz */
+      engine: { level: 0.34, pitch: [44, 62], beat: [5.5, 12], tone: [260, 620] },
       /** The least time between two zaps, in seconds, so a held stream of lightning crackles rather than screams */
       zapGap: 0.045,
       /** A call's hit: its chord's root, in hertz, how loud the chord is, and how long it rings */

@@ -222,6 +222,7 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
   fell: { title: "You died", tagline: "The line broke." },
   timeUp: { title: "Time's up", tagline: "You held the line to the end." },
   held: { title: "You made it", tagline: "The line held." },
+  escaped: { title: "You got away", tagline: "The town is behind you." },
 };
 
 /**
@@ -583,6 +584,7 @@ export class Menu {
     const { banked } = summary;
 
     this.#ended = summary;
+    this.#root.toggleAttribute("data-won", summary.outcome === "held" || summary.outcome === "escaped");
     this.#showBanked(banked);
     fillPairs(this.#summary, summaryRows(summary), "Score");
     fillPairs(this.#details, summary.details);
