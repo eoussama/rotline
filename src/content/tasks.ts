@@ -1,6 +1,7 @@
 import type { TRunStats } from "../core/run-stats";
 
-import { t, wholeNumber } from "../core/words";
+import { points } from "../core/format";
+import { t } from "../core/words";
 
 
 
@@ -35,7 +36,7 @@ export const TASKS: readonly TTaskSpec[] = [
   { id: "combo", goal: t("Reach a {count} kill streak", { count: 25 }), target: 25, of: stats => stats.bestCombo, best: true },
   { id: "abilities", goal: t("Use your ability {count} times", { count: 4 }), target: 4, of: stats => stats.abilities },
   { id: "spins", goal: t("Roll the mystery box twice"), target: 2, of: stats => stats.boxSpins },
-  { id: "spent", goal: t("Spend {count} points", { count: wholeNumber(5000) }), target: 5000, of: stats => stats.spent },
+  { id: "spent", goal: t("Spend {count} points", { count: points(5000) }), target: 5000, of: stats => stats.spent },
 ];
 
 /**

@@ -50,6 +50,9 @@ describe("bindings", () => {
     expect(keyName("KeyW")).toBe("W");
     expect(keyName("KeyW", new Map([["KeyW", "z"]]))).toBe("Z");
     expect(keyName("Digit4")).toBe("4");
+    expect(keyName("Semicolon")).toBe(";");
+    expect(keyName("Semicolon", new Map([["Semicolon", "m"]]))).toBe("M");
+    expect(keyName("Minus", new Map([["Minus", "ß"]]))).toBe("ß");
     expect(keyName("Space")).toBe("Space");
     expect(keyName("Numpad3")).toBe("Num 3");
     expect(buttonName(5)).toBe("RB");

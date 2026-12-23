@@ -40,6 +40,17 @@ export interface TStreakPay {
 const DAY_MS = 86_400_000;
 
 /**
+ * Counts the days from one day to another.
+ *
+ * @param from The first, such as `2026-12-22`
+ * @param to The other
+ * @returns How many, below zero when the other comes first
+ */
+function daysBetween(from: string, to: string): number {
+  return (Date.parse(to) - Date.parse(from)) / DAY_MS;
+}
+
+/**
  * Lists a day's tasks, the same for every player.
  *
  * @param day The day, such as `2026-12-22`
@@ -98,6 +109,11 @@ export function taskViews(progress: TProgress, day: string): readonly TTaskView[
  * @returns The progress after, and the tasks just finished
  */
 export function countToday(progress: TProgress, day: string, before: TRunStats, stats: TRunStats): { readonly progress: TProgress; readonly finished: readonly TTaskSpec[] } {
+  // Another tab may be a day further already, whose tasks are the ones to keep.
+  if (progress.today && daysBetween(progress.today.day, day) === -1) {
+    return { progress, finished: [] };
+  }
+
   const today = todayOf(progress, day);
   const open = tasksOf(day).filter(task => !today.paid.includes(task.id));
   const counts = { ...today.counts };
@@ -105,8 +121,14 @@ export function countToday(progress: TProgress, day: string, before: TRunStats, 
   for (const { id, of, best } of open) {
     const had = counts[id] ?? 0;
 
-    // What was given back, such as points for something canceled, comes off again.
-    counts[id] = best ? Math.max(had, of(stats)) : Math.max(0, had + of(stats) - of(before));
+    if (best) {
+      // A best from before midnight was the day before's.
+      counts[id] = of(stats) > of(before) ? Math.max(had, of(stats)) : had;
+    }
+    else {
+      // What was given back, such as points for something canceled, comes off again.
+      counts[id] = Math.max(0, had + of(stats) - of(before));
+    }
   }
 
   const finished = open.filter(({ id, target }) => (counts[id] ?? 0) >= target);
@@ -142,10 +164,11 @@ export function streakOn(progress: TProgress, day: string): { readonly days: num
     return { days: 0, played: false };
   }
 
-  // A clock set back never plays a day twice.
-  const played = streak.day >= day;
+  const since = daysBetween(streak.day, day);
+  // A clock set back a day never plays one twice. Further ahead, the clock was wrong back then.
+  const played = since === 0 || since === -1;
 
-  return { days: played || Date.parse(day) - Date.parse(streak.day) === DAY_MS ? streak.days : 0, played };
+  return { days: played || since === 1 ? streak.days : 0, played };
 }
 
 /**

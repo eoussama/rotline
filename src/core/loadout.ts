@@ -19,9 +19,10 @@ import { tierPower, TIERS } from "../content/tiers";
 import { BURSTING, GUNS, UPGRADES } from "../content/weapons";
 import { addAmmo, createAmmo } from "./ammo";
 import { FULL_STOCK, inStock, isFresh } from "./armory";
+import { percent } from "./format";
 import { pickDistinct } from "./random";
 import { recordOf } from "./record";
-import { decimal, fixed, percentage, t } from "./words";
+import { decimal, fixed, t } from "./words";
 
 
 
@@ -605,7 +606,7 @@ export function statGain(before: number, after: number): TNullable<string> {
 
   const share = Math.round((after / before - 1) * 100);
 
-  return share === 0 ? null : `${share > 0 ? "+" : "-"}${percentage(Math.abs(share) / 100)}`;
+  return share === 0 ? null : `${share > 0 ? "+" : "-"}${percent(Math.abs(share) / 100)}`;
 }
 
 /**

@@ -13,10 +13,10 @@ import { accuracy, countEvent, createStats, favoriteGun, statRows } from "../src
  * Builds a run's record.
  *
  * @param score Its score
- * @param at When it was played
+ * @param at When it was played, a time of its own unless given
  * @returns The record
  */
-function run(score: number, at = 0): TRecord {
+function run(score: number, at = score): TRecord {
   return { score, round: 5, kills: 40, seconds: 300, survivor: "sam", mode: "survival", seed: "ROT", threat: 0, at };
 }
 
@@ -110,6 +110,14 @@ describe("records", () => {
     expect(addRecord(progress, run(50)).place).toBeNull();
     expect(addRecord(progress, run(5000)).place).toBe(1);
     expect(recordsFor(addRecord(progress, run(5000)).progress, "survival")).toHaveLength(RECORDS_KEPT);
+  });
+
+  it("keep one record of a run whose player fell and got back up", () => {
+    const fallen = addRecord(addRecord(NO_PROGRESS, run(700)).progress, run(500, 1)).progress;
+    const { progress, place } = addRecord(fallen, run(900, 1));
+
+    expect(place).toBe(1);
+    expect(recordsFor(progress, "survival").map(record => record.score)).toEqual([900, 700]);
   });
 
   it("keep other modes' boards apart", () => {

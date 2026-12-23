@@ -58,6 +58,24 @@ describe("the day's tasks", () => {
     expect(todayOf(next, "2026-12-24").counts).toEqual({});
   });
 
+  it("only count a best reached since they were last counted, so one from before midnight pays once", () => {
+    const day = Array.from({ length: 60 }, (_, index) => new Date(Date.UTC(2026, 10, 1 + index)).toISOString().slice(0, 10)).find(name => tasksOf(name).some(({ best }) => best));
+    const task = tasksOf(day ?? DAY).find(({ best }) => best);
+
+    if (day === undefined || !task) {
+      throw new Error("No day asks for a best");
+    }
+
+    expect(todayOf(countToday(NO_PROGRESS, day, EVERYTHING, EVERYTHING).progress, day).counts[task.id]).toBe(0);
+    expect(todayOf(countToday(NO_PROGRESS, day, EVERYTHING, { ...EVERYTHING, round: 31, bestCombo: 100 }).progress, day).paid).toContain(task.id);
+  });
+
+  it("leave tomorrow's alone, when another tab got to them first", () => {
+    const { progress } = countToday(NO_PROGRESS, "2026-12-24", createStats(), EVERYTHING);
+
+    expect(countToday(progress, DAY, createStats(), EVERYTHING)).toEqual({ progress, finished: [] });
+  });
+
   it("don't count what was given back", () => {
     const day = Array.from({ length: 60 }, (_, index) => new Date(Date.UTC(2026, 10, 1 + index)).toISOString().slice(0, 10)).find(name => tasksOf(name).some(task => task.id === "spent"));
 
@@ -101,6 +119,11 @@ describe("days in a row", () => {
 
   it("aren't counted again for a clock set back", () => {
     expect(playDay(play(DAY), "2026-12-22").streak).toBeNull();
+  });
+
+  it("start over after a clock that ran far ahead", () => {
+    expect(streakOn(play("2027-06-01"), DAY)).toEqual({ days: 0, played: false });
+    expect(playDay(play("2027-06-01"), DAY).progress.streak).toEqual({ day: DAY, days: 1 });
   });
 });
 

@@ -118,6 +118,9 @@ describe("tips", () => {
 
   it("are all learned already by someone who played before there were any", () => {
     expect(readProgress({ bought: ["gun:smg"], bank: 0 }).learned).toHaveLength(TIPS.length);
+    expect(readProgress({ milestones: ["round5"], bank: 0 }).learned).toHaveLength(TIPS.length);
+    expect(readProgress({ bank: 250 }).learned).toHaveLength(TIPS.length);
+    expect(readProgress({ bank: 0, mastery: { sam: 90 } }).learned).toHaveLength(TIPS.length);
     expect(readProgress({ bank: 0 }).learned).toEqual([]);
     expect(readProgress({ bought: ["gun:smg"], learned: ["move", "nonsense", 4] }).learned).toEqual(["move"]);
   });

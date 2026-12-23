@@ -65,7 +65,7 @@ const START = 9;
 /**
  * How many buttons a gamepad has that can be bound: past them comes the one that leaves the game.
  */
-const PAD_BUTTONS = 16;
+export const PAD_BUTTONS = 16;
 
 /**
  * What a gamepad's buttons are called, by number.
@@ -73,9 +73,10 @@ const PAD_BUTTONS = 16;
 const PAD_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Start", "LS", "RS", "▲", "▼", "◀", "▶"] as const;
 
 /**
- * What keys without a letter or a digit on them are called.
+ * What keys are called whose code doesn't say it: those with a word on them, and what the others have on an
+ * American keyboard, for when the player's can't be known.
  */
-const KEY_NAMES: Readonly<Record<string, string>> = { Space: t("Space"), ShiftLeft: t("Shift"), Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'", Backquote: "`", Backslash: "\\", IntlBackslash: "<", Comma: ",", Period: ".", Slash: "/" };
+const KEY_NAMES: Readonly<Record<string, string>> = { Space: t("Space"), ShiftLeft: t("Shift"), Delete: t("Del"), Insert: t("Ins"), Home: t("Home"), End: t("End"), PageUp: t("PgUp"), PageDown: t("PgDn"), Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'", Backquote: "`", Backslash: "\\", IntlBackslash: "<", Comma: ",", Period: ".", Slash: "/" };
 
 /**
  * Takes either of a pair of keys as the same one.
@@ -210,7 +211,16 @@ export function readBindings(saved: unknown): TBindings {
  * @returns The name, such as `W`
  */
 export function keyName(code: string, layout: ReadonlyMap<string, string> = new Map()): string {
-  return KEY_NAMES[code] ?? layout.get(code)?.toUpperCase() ?? code.replace(/^(?:Key|Digit)/, "").replace(/^Numpad/, "Num ");
+  const written = layout.get(code)?.trim();
+
+  if (written) {
+    const large = written.toUpperCase();
+
+    // German's ß has no capital of its own.
+    return large.length === written.length ? large : written;
+  }
+
+  return KEY_NAMES[code] ?? code.replace(/^(?:Key|Digit)/, "").replace(/^Numpad/, "Num ");
 }
 
 /**

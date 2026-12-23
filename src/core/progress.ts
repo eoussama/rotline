@@ -104,17 +104,19 @@ export function readProgress(saved: unknown): TProgress {
   // Progress from before there was a bank is credited with the runs it kept.
   const bank = isAmount(saved.bank) ? saved.bank : Math.min(WELCOME_BACK, records.reduce((sum, record) => sum + record.score, 0));
 
+  const mastery = readMastery(saved.mastery, records);
+
   return {
     milestones: [...new Set(milestones)],
     records,
     bank,
     bought,
     fresh: readKeys(saved.fresh).filter(key => bought.includes(key)),
-    mastery: readMastery(saved.mastery, records),
+    mastery,
     daily: typeof saved.daily === "string" ? saved.daily : null,
     today: readToday(saved.today),
     streak: readStreak(saved.streak),
-    learned: readLearned(saved.learned, records.length > 0 || bought.length > 0),
+    learned: readLearned(saved.learned, bank > 0 || [milestones, records, bought, Object.keys(mastery)].some(kept => kept.length > 0)),
   };
 }
 
@@ -168,7 +170,7 @@ function readStreak(saved: unknown): TNullable<TStreak> {
  * Reads the tips learned. Someone who played before there were any knows their way around already.
  *
  * @param saved What was saved
- * @param played Whether they've finished a run or unlocked anything
+ * @param played Whether they've earned, reached or unlocked anything
  * @returns The tips
  */
 function readLearned(saved: unknown, played: boolean): readonly TTipId[] {
@@ -384,7 +386,8 @@ export function recordsFor(progress: TProgress, mode: TModeId): TRecord[] {
 }
 
 /**
- * Adds a run to the player's leaderboard, keeping only each mode's best.
+ * Adds a run to the player's leaderboard, keeping only each mode's best. One that was on it already, as
+ * the player fell and got back up, takes its own place.
  *
  * @param progress The progress
  * @param record The run
@@ -392,9 +395,10 @@ export function recordsFor(progress: TProgress, mode: TModeId): TRecord[] {
  * make the board
  */
 export function addRecord(progress: TProgress, record: TRecord): { readonly progress: TProgress; readonly place: TNullable<number> } {
-  const board = recordsFor({ ...progress, records: [...progress.records, record] }, record.mode).slice(0, RECORDS_KEPT);
+  const before = progress.records.filter(({ at, seed }) => at !== record.at || seed !== record.seed);
+  const board = recordsFor({ ...progress, records: [...before, record] }, record.mode).slice(0, RECORDS_KEPT);
   const place = board.indexOf(record);
-  const others = progress.records.filter(kept => kept.mode !== record.mode);
+  const others = before.filter(kept => kept.mode !== record.mode);
 
   return { progress: { ...progress, records: [...others, ...board] }, place: place === -1 ? null : place + 1 };
 }

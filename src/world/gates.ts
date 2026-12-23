@@ -1,13 +1,19 @@
 import type { TTile } from "../core/grid";
 import type { TTileSpan } from "./builder";
-import type { TBarricade, TNode, TStreets } from "./lattice";
+import type { TBarricade, TNode, TStreets, TWay } from "./lattice";
 
 import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
+import { t } from "../core/words";
 import { spanTiles } from "./builder";
 import { barricadesOf, beside, holdsBarricade, keyOf, runsDown, WAY_LIST } from "./lattice";
 
 
+
+/**
+ * What the prompt at a barricade calls the road behind it, by the way it leads.
+ */
+export const ROAD_NAMES: Readonly<Record<TWay, string>> = { north: t("the north road"), south: t("the south road"), east: t("the east road"), west: t("the west road") };
 
 /**
  * Tells dice for barricades apart from dice for anything else at the same coordinates.

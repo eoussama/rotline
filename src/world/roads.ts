@@ -22,7 +22,7 @@ import { FragmentBuilder } from "./builder";
 import { burnHeap, carFire, fireTiles, smokeTile } from "./burning";
 import { ARMORED, CARS } from "./cars";
 import { byWeight, DISTRICTS, treeFor } from "./districts";
-import { approachesTo, windowsFrom, windowsIn } from "./gates";
+import { approachesTo, ROAD_NAMES, windowsFrom, windowsIn } from "./gates";
 import { placeLandmark } from "./landmarks";
 import { areaCells, barricadesOf, beside, isLaid, keyOf, nodeCell, ringOf, runsDown, WAY_LIST } from "./lattice";
 import { beforeOpenings, columnsOf, coveredBy, openingsOf, wallTiles } from "./lots";
@@ -312,7 +312,7 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
   for (const barricade of barricadesOf(node, streets)) {
     const windows = windowsIn(seed, node, barricade);
 
-    builder.door(`the ${barricade.way} road`, barricadeCost(barricade.leadsTo), barricade.span, [node, barricade.leadsTo], windows);
+    builder.door(ROAD_NAMES[barricade.way], barricadeCost(barricade.leadsTo), barricade.span, [node, barricade.leadsTo], windows);
     ahead.push(...windows);
   }
 

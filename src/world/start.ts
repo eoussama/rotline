@@ -10,8 +10,9 @@ import type { TLotLayout, TOpening } from "./lots";
 
 import { fillIn, FULL_STOCK, inStock } from "../core/armory";
 import { CELL_TILES } from "../core/grid";
+import { t } from "../core/words";
 import { FragmentBuilder } from "./builder";
-import { approachesTo, windowsIn } from "./gates";
+import { approachesTo, ROAD_NAMES, windowsIn } from "./gates";
 import { barricadesOf, blockCells, keyOf, nodeCell } from "./lattice";
 import { buildLot, openLot, wallsOf } from "./lots";
 import { PIECES } from "./pieces";
@@ -76,10 +77,10 @@ function handLaid(block: TBlock, name: string, wall: TWall, door: TOpening, wind
  * them out onto the start's roads.
  */
 export const START_LOTS: readonly TLotLayout[] = [
-  handLaid({ x: -1, y: -1 }, "the northwest lot", "green", opening(6, 11, 12), [opening(11, 14, 15), opening(11, 8, 9)], { x: 11, y: 9 }, [10, 17]),
-  handLaid({ x: 0, y: -1 }, "the northeast lot", "red", opening(6, 29, 30), [opening(11, 26, 27), opening(11, 32, 33)], { x: 30, y: 9 }, [24, 31, 35]),
-  handLaid({ x: -1, y: 0 }, "the southwest lot", "red", opening(23, 11, 12), [opening(18, 14, 15), opening(18, 8, 9)], { x: 11, y: 20 }, [9]),
-  handLaid({ x: 0, y: 0 }, "the southeast lot", "green", opening(23, 29, 30), [opening(18, 26, 27), opening(18, 32, 33)], { x: 30, y: 20 }, []),
+  handLaid({ x: -1, y: -1 }, t("the northwest lot"), "green", opening(6, 11, 12), [opening(11, 14, 15), opening(11, 8, 9)], { x: 11, y: 9 }, [10, 17]),
+  handLaid({ x: 0, y: -1 }, t("the northeast lot"), "red", opening(6, 29, 30), [opening(11, 26, 27), opening(11, 32, 33)], { x: 30, y: 9 }, [24, 31, 35]),
+  handLaid({ x: -1, y: 0 }, t("the southwest lot"), "red", opening(23, 11, 12), [opening(18, 14, 15), opening(18, 8, 9)], { x: 11, y: 20 }, [9]),
+  handLaid({ x: 0, y: 0 }, t("the southeast lot"), "green", opening(23, 29, 30), [opening(18, 26, 27), opening(18, 32, 33)], { x: 30, y: 20 }, []),
 ];
 
 /**
@@ -159,7 +160,7 @@ export function startFragment(seed: number, catalog: TPropCatalog, stock: TStock
 
   // Barricades across its four roads, where the lattice puts every crossing's.
   for (const { way, span, leadsTo, windows } of barricades) {
-    builder.door(`the ${way} road`, 500, span, [START_NODE, leadsTo], windows);
+    builder.door(ROAD_NAMES[way], 500, span, [START_NODE, leadsTo], windows);
   }
 
   if (inStock(stock, "perk", START_PERK)) {

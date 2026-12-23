@@ -85,8 +85,8 @@ export interface TMenuActions {
   /** Pays to get back up after dying, or ends the run instead */
   readonly revive: () => void;
   readonly giveUp: () => void;
-  /** Starts a fresh run after dying */
-  readonly retry: () => void;
+  /** Starts a fresh run after dying, in the same town if it had a seed or a day */
+  readonly retry: (choice: TRunChoice) => void;
   /** Ends the run and goes back to the title screen */
   readonly quit: () => void;
   /** The preferences changed */
@@ -294,8 +294,8 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
 const SETTINGS_SCREENS: ReadonlySet<TMenuScreen> = new Set(["settings", "comfort", "controls"]);
 
 /**
- * How long a screen that costs something takes no presses once it's up, in milliseconds and in frames, for
- * when those are slow to come: so keys still pressed from the fight buy nothing.
+ * How long a screen that ends a fight takes no presses once it's up, in milliseconds and in frames, for
+ * when those are slow to come: so keys still pressed from it buy nothing, and skip nothing.
  */
 const HELD_BACK = { ms: 700, frames: 12 } as const;
 
@@ -305,13 +305,48 @@ const HELD_BACK = { ms: 700, frames: 12 } as const;
 const RECORDS_SHOWN = 5;
 
 /**
- * Shows a level as a percentage.
+ * Keeps a key still held down from doing anything more until it's let go of.
  *
- * @param level The level, from 0 to 1
- * @returns The text, such as `60%` or `Off`
+ * @param code The key's code
  */
-function loudness(level: number): string {
-  return level === 0 ? t("Off") : percent(level);
+function swallow(code: string): void {
+  const stop = new AbortController();
+  const { signal } = stop;
+
+  window.addEventListener("keydown", (event) => {
+    if (event.code === code) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, { capture: true, signal });
+  window.addEventListener("keyup", (event) => {
+    if (event.code === code) {
+      stop.abort();
+    }
+  }, { capture: true, signal });
+  // Let go of in another window, it never says so.
+  window.addEventListener("blur", () => stop.abort(), { signal });
+}
+
+/**
+ * Builds a line that picks a mode.
+ *
+ * @param picked Tells which is picked
+ * @param pick Picks one
+ * @returns The line
+ */
+function modeChoice(picked: () => TModeId, pick: (mode: TModeId) => void): TChoiceItem {
+  const at = (index: number): TModeId => MODE_IDS[index] ?? "survival";
+
+  return {
+    kind: "choice",
+    label: t("Mode"),
+    count: MODE_IDS.length,
+    picked: () => MODE_IDS.indexOf(picked()),
+    pick: index => pick(at(index)),
+    name: index => MODES[at(index)].name,
+    describe: index => MODES[at(index)].description,
+  };
 }
 
 /**
@@ -388,7 +423,7 @@ function recordLine(record: TRecord, place: number): HTMLElement {
   line.append(
     chip("menu__record-place stencil", String(place)),
     chip("menu__record-score stencil", points(record.score)),
-    chip("menu__record-detail", [t("Round {round}", { round: record.round }), ...(record.threat > 0 ? [t("Threat {threat}", { threat: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
+    chip("menu__record-detail", [t("Round {round}", { round: record.round }), ...(record.threat > 0 ? [t("Threat {tier}", { tier: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
   );
 
   return line;
@@ -527,6 +562,8 @@ export class Menu {
   readonly #seedLine: HTMLButtonElement;
   #seed = "";
   #preferences: TPreferences;
+  /** The language preferred as the game started, which it speaks unless it couldn't be loaded */
+  readonly #asked: TPreferences["language"];
   #screen: TNullable<TMenuScreen> = null;
   /** The screen settings go back to */
   #returnTo: TMenuScreen = "title";
@@ -543,10 +580,11 @@ export class Menu {
   #loading: TNullable<TRunLoading> = null;
   /** What waits for a key or button to do it from now on, and stops waiting, or `null` */
   #listening: TNullable<{ readonly action: TBindable; readonly stop: AbortController }> = null;
-  /** What getting back up costs, while the player lies dead, and when that was put to them */
+  /** What getting back up costs, while the player lies dead */
   #revival: TNullable<TRevival> = null;
-  #offeredAt = 0;
-  #offeredFrames = 0;
+  /** When the screen that ended the fight came up, and the frames it's been up since */
+  #heldAt = -Infinity;
+  #heldFrames = 0;
   /** How sharing the last run went, or `null` before it was */
   #shared: TNullable<TShared> = null;
   /** How the last run ended, to come back to from the armory */
@@ -570,6 +608,7 @@ export class Menu {
   constructor(container: HTMLElement, preferences: TPreferences, actions: TMenuActions) {
     this.#actions = actions;
     this.#preferences = preferences;
+    this.#asked = preferences.language;
     this.#root = element("div", "overlay menu");
     this.#root.hidden = true;
 
@@ -726,8 +765,7 @@ export class Menu {
         : t("Blood Money takes {hand} from the points you carry and {bank} from the {banked} in your bank.", { hand: points(hand), bank: points(bank), banked });
 
     this.#revival = revival;
-    this.#offeredAt = performance.now();
-    this.#offeredFrames = 0;
+    this.#holdBack();
     this.show("fallen");
     setText(this.#tagline, `${from} ${left > 1 ? t("{left} more after this one.", { left: left - 1 }) : t("It's the last one this run.")}`);
     this.#tagline.hidden = false;
@@ -741,6 +779,11 @@ export class Menu {
   showSummary(summary: TRunSummary): void {
     const ending = ENDINGS[summary.outcome];
     const { banked } = summary;
+
+    // Shown again on the way back from the armory, it was seen already.
+    if (summary !== this.#ended) {
+      this.#holdBack();
+    }
 
     this.#ended = summary;
     this.#shared = null;
@@ -866,7 +909,7 @@ export class Menu {
       return;
     }
 
-    this.#offeredFrames += 1;
+    this.#heldFrames += 1;
 
     // A gamepad's next button does what's waiting for one, or none does if it can't.
     if (this.#listening) {
@@ -961,18 +1004,10 @@ export class Menu {
 
       case "records":
         return [
-          {
-            kind: "choice",
-            label: t("Mode"),
-            count: MODE_IDS.length,
-            picked: () => MODE_IDS.indexOf(this.#recordsMode),
-            pick: (index) => {
-              this.#recordsMode = MODE_IDS[index] ?? "survival";
-              this.#showBoard();
-            },
-            name: index => MODES[MODE_IDS[index] ?? "survival"].name,
-            describe: index => MODES[MODE_IDS[index] ?? "survival"].description,
-          },
+          modeChoice(() => this.#recordsMode, (mode) => {
+            this.#recordsMode = mode;
+            this.#showBoard();
+          }),
           { kind: "button", label: t("Return"), use: () => this.#back() },
         ];
 
@@ -992,15 +1027,7 @@ export class Menu {
             more: index => this.#survivorMore(SURVIVOR_IDS[index] ?? "sam"),
             picture: index => PortraitUrls[SURVIVOR_IDS[index] ?? "sam"],
           },
-          {
-            kind: "choice",
-            label: t("Mode"),
-            count: MODE_IDS.length,
-            picked: () => MODE_IDS.indexOf(this.#choice.mode),
-            pick: index => (this.#choice = { ...this.#choice, mode: MODE_IDS[index] ?? "survival" }),
-            name: index => MODES[MODE_IDS[index] ?? "survival"].name,
-            describe: index => MODES[MODE_IDS[index] ?? "survival"].description,
-          },
+          modeChoice(() => this.#choice.mode, mode => (this.#choice = { ...this.#choice, mode })),
           ...this.#threatChoice(),
           {
             kind: "button",
@@ -1042,7 +1069,7 @@ export class Menu {
 
       case "over":
         return [
-          { kind: "button", label: t("Try again"), use: this.#actions.retry, text: () => this.#loadingText ?? t("Try again") },
+          { kind: "button", label: t("Try again"), use: () => this.#actions.retry(this.#choice), text: () => this.#loadingText ?? t("Try again") },
           this.#armoryButton(),
           ...(this.#ended?.recorded ? [{ kind: "button" as const, label: t("Share result"), use: () => this.#share(), text: () => SHARED[this.#shared ?? "dropped"] }] : []),
           { kind: "button", label: t("Quit to title"), use: this.#actions.quit },
@@ -1119,6 +1146,13 @@ export class Menu {
     window.addEventListener("keydown", (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
+
+      // Still held from picking the line, it isn't the answer.
+      if (event.repeat) {
+        return;
+      }
+
+      swallow(event.code);
 
       if (event.code === "Escape") {
         this.#stopListening();
@@ -1708,12 +1742,20 @@ export class Menu {
   }
 
   /**
+   * Takes no presses for a moment, as the screen that comes up now does so in the middle of a fight.
+   */
+  #holdBack(): void {
+    this.#heldAt = performance.now();
+    this.#heldFrames = 0;
+  }
+
+  /**
    * Uses an item: presses a button or flips a toggle. Levels are set by sliding.
    *
    * @param item The item
    */
   #use(item: TItem): void {
-    if (this.#screen === "fallen" && (performance.now() - this.#offeredAt < HELD_BACK.ms || this.#offeredFrames < HELD_BACK.frames)) {
+    if ((this.#screen === "fallen" || this.#screen === "over") && (performance.now() - this.#heldAt < HELD_BACK.ms || this.#heldFrames < HELD_BACK.frames)) {
       return;
     }
 
@@ -1781,7 +1823,7 @@ export class Menu {
     else if (this.#screen === "comfort" || this.#screen === "controls") {
       this.#actions.used();
 
-      if (this.#preferences.language === spokenLanguage()) {
+      if (this.#preferences.language === this.#asked) {
         this.show("settings");
       }
       else {
@@ -1870,7 +1912,7 @@ export class Menu {
         }
 
         if (value) {
-          setText(value, loudness(level));
+          setText(value, percent(level));
         }
       }
       else if (item.kind === "toggle") {

@@ -16,9 +16,10 @@ import { isDefined } from "@eoussama/core";
 import { explosiveIcon } from "../art/explosives";
 import { EXPLOSIVE_KINDS } from "../content/explosives";
 import { TIP_KEYS, tipText } from "../content/tips";
+import { DEFAULT_BINDINGS } from "../core/bindings";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
-import { t } from "../core/words";
+import { fixed, t } from "../core/words";
 import { moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
 import { button, chip, element, icon, playButton, replay, setText } from "./dom";
@@ -994,7 +995,7 @@ export class Hud {
     this.#pickerCancel = button("picker__button plate--steel", t("Cancel"), () => onAction("back"));
     heading.append(this.#pickerTitle);
     head.append(this.#pickerGun, heading, this.#pickerLevel);
-    this.#pickerReroll = button("picker__button plate--steel", t("Roll again"), () => onAction("reload"));
+    this.#pickerReroll = button("picker__button plate--steel", t("Roll again"), () => onAction("reroll"));
     foot.append(this.#pickerHint, this.#pickerReroll, this.#pickerCancel);
     this.#pickerPanel.append(head, this.#pickerRibbon, this.#pickerExtras, this.#pickerChoices, foot);
     this.#picker.append(this.#pickerPanel);
@@ -1213,7 +1214,7 @@ export class Hud {
     this.#pickerCancel.hidden = picker.free;
     showPickerButton(this.#pickerCancel, t("Cancel"), CANCEL_KEYS[device]);
     this.#pickerReroll.hidden = !isDefined(picker.reroll);
-    showPickerButton(this.#pickerReroll, t("Reroll"), pressFor("reload", device), picker.reroll);
+    showPickerButton(this.#pickerReroll, t("Reroll"), pressFor("reload", device, DEFAULT_BINDINGS), picker.reroll);
     [...this.#pickerChoices.children].forEach((card, index) => card.classList.toggle("picker__choice--highlighted", index === picker.highlighted));
   }
 
@@ -1258,11 +1259,12 @@ export class Hud {
    */
   #fillPicker(picker: TPicker): void {
     const kinds = new Set(picker.choices.map(choice => choice.kind));
-    const verb = kinds.has("evolution") ? t("Evolve") : kinds.size === 1 && kinds.has("mod") ? t("Mod") : t("Upgrade");
+    const { gun } = picker;
+    const title = kinds.has("evolution") ? t("Evolve {gun}", { gun }) : kinds.size === 1 && kinds.has("mod") ? t("Mod {gun}", { gun }) : t("Upgrade {gun}", { gun });
 
     this.#pickerPanel.style.setProperty("--tier", picker.tier.color);
     this.#pickerGun.src = picker.picture;
-    setText(this.#pickerTitle, `${verb} ${picker.gun}`);
+    setText(this.#pickerTitle, title);
     this.#pickerLevel.replaceChildren(chip("picker__lv", t("Lv {level}", { level: picker.level - 1 })), chip("picker__lv-arrow", "→"), chip("picker__lv picker__lv--next", t("Lv {level}", { level: picker.level })), chip("picker__tier", picker.tier.name));
     this.#pickerRibbon.hidden = !picker.tier.up;
     this.#pickerRibbon.replaceChildren(chip("picker__ribbon-title", t("New tier: {name}", { name: picker.tier.name })), ...(isDefined(picker.tier.brings) ? [chip("picker__ribbon-text", picker.tier.brings)] : []));
@@ -1638,7 +1640,7 @@ export class Hud {
     }
 
     this.#multiplier.hidden = shown <= 1;
-    setText(this.#multiplierText, `×${shown.toFixed(1)}`);
+    setText(this.#multiplierText, `×${fixed(shown, 1)}`);
 
     if (shown > this.#shownMultiplier) {
       replay(this.#multiplier, "hud__multiplier--bump");

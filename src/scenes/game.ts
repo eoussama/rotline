@@ -18,7 +18,7 @@ import type { TWindow } from "../core/level";
 import type { TBenchPick, TOwnedGun } from "../core/loadout";
 import type { TOutcome } from "../core/modes";
 import type { TPreferences } from "../core/preferences";
-import type { TEarnings, TProgress, TRecord, TTally } from "../core/progress";
+import type { TEarnings, TProgress, TTally } from "../core/progress";
 import type { TRandom } from "../core/random";
 import type { TRansom } from "../core/revive";
 import type { TCast } from "../core/roster";
@@ -361,8 +361,13 @@ interface TRun {
   bounty: boolean;
   /** How the run is going, counted as it's played */
   stats: TRunStats;
-  /** Its stats as they last counted toward the day's tasks */
+  /** Its stats as they last counted toward the day's tasks, and as they were last looked at for any done */
   counted: TRunStats;
+  checked: TRunStats;
+  /** The day it's on, which what it earns and does counts toward */
+  day: string;
+  /** When it was put on the leaderboard, or `null` before the player first fell */
+  recordedAt: TNullable<number>;
   /** The day's tasks it finished, and the days in a row it was the first of today to make, for its end */
   readonly tasks: TTaskSpec[];
   streak: TNullable<TStreakPay>;
@@ -406,6 +411,9 @@ function createRun(): TRun {
     bounty: false,
     stats,
     counted: stats,
+    checked: stats,
+    day: dayOf(Date.now()),
+    recordedAt: null,
     tasks: [],
     streak: null,
     reached: [],
@@ -743,7 +751,13 @@ export class GameScene extends Scene {
       resume: () => this.#setPhase(engine, "playing"),
       revive: () => this.#revive(engine),
       giveUp: () => this.#setPhase(engine, "over"),
-      retry: () => this.#ready(this.#choice, this.#daily, () => this.#restart(engine)),
+      retry: (choice) => {
+        // A tier of threat bought since the last run is on for this one, but never for a daily run.
+        this.#ready(this.#daily ? { ...choice, threat: 0 } : choice, this.#daily, (able) => {
+          this.#choice = able;
+          this.#restart(engine);
+        });
+      },
       quit: () => {
         // Leaving a run early still banks what it earned.
         this.#bank();
@@ -889,15 +903,22 @@ export class GameScene extends Scene {
         }
         break;
 
-      case "picking":
+      case "picking": {
         this.#pointAt(pointed);
 
-        if (pressed.has("reload")) {
+        const picked = pressed.has("confirm") ? this.#run.highlighted : pick;
+        const navigate = input.navigate + input.adjust;
+        const cancel = pressed.has("pause") || pressed.has("back");
+
+        // Cards just dealt are never taken before they're seen.
+        if (pressed.has("reroll") && !isDefined(picked) && navigate === 0 && !cancel) {
           this.#reroll();
         }
-
-        this.#pickUpgrade(engine, pressed.has("confirm") ? this.#run.highlighted : pick, input.navigate + input.adjust, pressed.has("pause") || pressed.has("back"));
+        else {
+          this.#pickUpgrade(engine, picked, navigate, cancel);
+        }
         break;
+      }
 
       case "title":
 
@@ -1178,7 +1199,7 @@ export class GameScene extends Scene {
       this.#run.dying -= own / SETTINGS.player.deathSlow;
 
       if (this.#run.dying <= 0) {
-        this.#setPhase(engine, this.#revivals > 0 && this.#ransom ? "fallen" : "over");
+        this.#setPhase(engine, this.#revivals > 0 ? "fallen" : "over");
       }
 
       return;
@@ -1202,22 +1223,32 @@ export class GameScene extends Scene {
   }
 
   /**
-   * How many more times this run the player can pay to get back up.
+   * How many more times this run the player can pay to get back up: none once the clock has run out, as
+   * there'd be nothing to get up for.
    *
    * @returns How many
    */
   get #revivals(): number {
-    return this.#perks.owns("bloodMoney") ? Math.max(0, perkEffect("revives", this.#perks.rank("bloodMoney")) - this.#run.stats.revives) : 0;
+    return this.#perks.owns("bloodMoney") && timeLeft(this.#choice.mode, this.#run.seconds) !== 0 ? Math.max(0, perkEffect("revives", this.#perks.rank("bloodMoney")) - this.#run.stats.revives) : 0;
   }
 
   /**
-   * What it would cost the player to get back up now, and where that comes from. Runs that bank nothing
-   * leave the bank alone too.
+   * What it would cost the player to get back up now, and where that comes from.
    *
    * @returns It, or `null` when they can't cover it
    */
   get #ransom(): TNullable<TRansom> {
-    return ransom(this.#revivePrice, this.#run.score.score, this.#endless || DEBUG.testing ? 0 : this.#progress.bank);
+    return ransom(this.#revivePrice, this.#run.score.score, this.#savings);
+  }
+
+  /**
+   * What the bank has for the run to draw on. Runs that bank nothing, such as a daily run played again,
+   * leave it alone too.
+   *
+   * @returns The points
+   */
+  get #savings(): number {
+    return !this.#endless && !DEBUG.testing && owed(this.#progress, this.#earnings, this.#run.banked).rate > 0 ? this.#progress.bank : 0;
   }
 
   /**
@@ -1276,7 +1307,7 @@ export class GameScene extends Scene {
 
     const { loadout, gun: { ammo } } = this.#arsenal;
     const refused = isDefined(this.#inReach?.offer.blocked) && !this.#handsFull;
-    const did = new Set<TDeed>([...pressed].filter((action): action is TAction & TDeed => action !== "pause" && action !== "confirm" && action !== "back" && !(action === "interact" && refused)));
+    const did = new Set<TDeed>([...pressed].filter((action): action is TAction & TDeed => action !== "pause" && action !== "confirm" && action !== "back" && action !== "reroll" && !(action === "interact" && refused)));
 
     if (length(input.move) > 0) {
       did.add("move");
@@ -2361,13 +2392,19 @@ export class GameScene extends Scene {
    * testing switches do none.
    */
   #checkTasks(): void {
-    const { stats, counted } = this.#run;
+    const { stats } = this.#run;
 
-    if (DEBUG.testing || this.#endless || stats === counted) {
+    if (DEBUG.testing || this.#endless || stats === this.#run.checked) {
       return;
     }
 
-    const { progress, finished } = countToday(this.#progress, dayOf(Date.now()), counted, stats);
+    this.#run.checked = stats;
+
+    if (dayOf(Date.now()) !== this.#run.day) {
+      this.#bank();
+    }
+
+    const { progress, finished } = countToday(this.#progress, this.#run.day, this.#run.counted, stats);
 
     // Short of finishing one, it's all counted as the run is banked.
     if (finished.length > 0) {
@@ -2425,8 +2462,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Banks what the run earned and hasn't banked yet, which makes its day one played, and counts the run
-   * toward the day's tasks, unless a testing switch shaped it.
+   * Banks what the run earned and hasn't banked yet, and counts what it did, unless a testing switch
+   * shaped it. What it earned and did before midnight goes to the day before.
    *
    * @returns All it banked, or `null` with nothing
    */
@@ -2436,6 +2473,27 @@ export class GameScene extends Scene {
     }
 
     const day = dayOf(Date.now());
+
+    this.#settle(this.#run.day);
+
+    if (day !== this.#run.day) {
+      this.#run.day = day;
+      this.#settle(day);
+    }
+
+    return this.#run.banked;
+  }
+
+  /**
+   * Banks what the run earned and hasn't banked yet, which makes a day one played, and counts what it did
+   * toward that day's tasks.
+   *
+   * @param day The day
+   */
+  #settle(day: string): void {
+    const { pickPrice } = this.#run;
+    // What the bench took isn't spent before a card is picked, as it can still be given back.
+    const stats = this.#phase === "picking" && isDefined(pickPrice) ? countEvent(this.#run.stats, { kind: "refund", points: pickPrice }) : this.#run.stats;
     let kept = this.#progress;
 
     if (owed(kept, this.#earnings, this.#run.banked).worth > 0) {
@@ -2447,10 +2505,10 @@ export class GameScene extends Scene {
       kept = played.progress;
     }
 
-    if (this.#run.stats !== this.#run.counted) {
-      const { progress, finished } = countToday(kept, day, this.#run.counted, this.#run.stats);
+    if (stats !== this.#run.counted) {
+      const { progress, finished } = countToday(kept, day, this.#run.counted, stats);
 
-      this.#run.counted = this.#run.stats;
+      this.#run.counted = stats;
       this.#run.tasks.push(...finished);
       kept = progress;
     }
@@ -2458,8 +2516,6 @@ export class GameScene extends Scene {
     if (kept !== this.#progress) {
       this.#keep(kept);
     }
-
-    return this.#run.banked;
   }
 
   /**
@@ -2563,13 +2619,23 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Keeps a finished run among the mode's best, if it makes the board.
+   * Keeps the run among the mode's best, if it makes the board, unless a testing switch shaped it. It's
+   * ranked by everything earned, not what was left unspent.
    *
-   * @param record The run
    * @returns Where it placed, from 1, or `null` if it didn't
    */
-  #record(record: TRecord): TNullable<number> {
-    const added = addRecord(this.#progress, record);
+  #record(): TNullable<number> {
+    if (this.#endless || DEBUG.testing) {
+      return null;
+    }
+
+    const { survivor, mode, threat } = this.#choice;
+    const { score: { earned, kills }, seconds } = this.#run;
+    const at = this.#run.recordedAt ?? Date.now();
+
+    this.#run.recordedAt = at;
+
+    const added = addRecord(this.#progress, { score: earned, round: this.#roundNumber, kills, seconds, survivor, mode, seed: this.#seed.text, threat, at });
 
     this.#keep(added.progress);
 
@@ -2831,7 +2897,7 @@ export class GameScene extends Scene {
     this.#count({ kind: pick.kind === "evolution" ? "evolve" : pick.kind, level });
     const tierUp = tierAt(level) > tierAt(levelOf(was));
     const calls: Readonly<Record<TBenchPick["kind"], string>> = {
-      upgrade: tierUp ? `${tierFor(level).name} ${gunName(gun)}` : t("Lv {level}", { level }),
+      upgrade: tierUp ? t("{tier} {gun}", { tier: tierFor(level).name, gun: gunName(gun) }) : t("Lv {level}", { level }),
       mod: pick.kind === "mod" ? MODS[pick.id].name : "",
       evolution: gunName(gun),
     };
@@ -3146,7 +3212,7 @@ export class GameScene extends Scene {
       return getawayGoal(this.#getaway.state);
     }
 
-    return this.#choice.mode === "target" ? `of ${MODE_RULES.targetRound}` : null;
+    return this.#choice.mode === "target" ? t("of {round}", { round: MODE_RULES.targetRound }) : null;
   }
 
   /**
@@ -3416,7 +3482,7 @@ export class GameScene extends Scene {
    * @returns The points, or `null` when that isn't why the run ended
    */
   get #lacked(): TNullable<number> {
-    return this.#player.dead && this.#revivals > 0 && !this.#ransom ? this.#revivePrice - this.#run.score.score - (DEBUG.testing ? 0 : this.#progress.bank) : null;
+    return this.#player.dead && this.#revivals > 0 && !this.#ransom ? this.#revivePrice - Math.floor(this.#run.score.score) - this.#savings : null;
   }
 
   /**
@@ -3436,8 +3502,10 @@ export class GameScene extends Scene {
     this.#hud.show(phase !== "title");
 
     if (phase === "fallen") {
-      // What the run earned so far is there to pay with.
+      // What the run earned so far is there to pay with, and it's on the leaderboard should the page be closed now.
       this.#bank();
+      this.#record();
+
       const paid = this.#ransom;
 
       if (paid) {
@@ -3451,10 +3519,8 @@ export class GameScene extends Scene {
       const { earned, kills, bestCombo } = this.#run.score;
       const recorded = !this.#endless && !DEBUG.testing;
       const round = this.#roundNumber;
-      // The run is ranked by everything earned, not what was left unspent, and only kept when no
-      // testing switch shaped it.
       const banked = this.#bank();
-      const place = recorded ? this.#record({ score: earned, round, kills, seconds: this.#run.seconds, survivor: this.#choice.survivor, mode: this.#choice.mode, seed: this.#seed.text, threat: this.#choice.threat, at: Date.now() }) : null;
+      const place = this.#record();
 
       this.#menu.showSummary({
         round: this.#endless ? null : round,
@@ -3545,13 +3611,13 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Gets the seed the player chose: the day's for a daily run, else the page address's, or the one
-   * they loaded.
+   * Gets the seed the player chose: the day's for a daily run, else the one they loaded, or the page
+   * address's.
    *
    * @returns The seed, or `null` for a random one each run
    */
   #chosenSeed(): TSeed | null {
-    return (DEBUG.seed && !this.#daily ? seedOf(DEBUG.seed) : null) ?? this.#loaded;
+    return this.#loaded ?? (DEBUG.seed ? seedOf(DEBUG.seed) : null);
   }
 
   /**

@@ -17,6 +17,7 @@ import { hasBox } from "../core/box";
 import { CELL_TILES } from "../core/grid";
 import { pickOne } from "../core/random";
 import { diceFor } from "../core/seed";
+import { t } from "../core/words";
 import { FragmentBuilder } from "./builder";
 import { byWeight, DISTRICTS } from "./districts";
 import { dressLot, INSIDE_GROUND } from "./insides";
@@ -446,7 +447,7 @@ export function generatedLot(seed: number, block: TBlock, cells: readonly TTile[
     kind: "lot",
     block,
     district,
-    name: yard ? "the yard" : "the lot",
+    name: yard ? t("the yard") : t("the lot"),
     cost: LOT_COST.first + LOT_COST.perRing * (blockRing(block) - 1 + (yard ? 1 : 0)),
     cells,
     walls,

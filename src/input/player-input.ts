@@ -6,7 +6,7 @@ import type { TouchSticks } from "./touch-sticks";
 
 import { Axes, Buttons, Keys } from "excalibur";
 
-import { canBindButton, keysOf } from "../core/bindings";
+import { canBindButton, DEFAULT_BINDINGS, keysOf, PAD_BUTTONS } from "../core/bindings";
 import { length, normalize, ZERO } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { assistAim } from "./aim-assist";
@@ -24,7 +24,7 @@ export type TDevice = "keyboard" | "gamepad" | "touch";
  * A button press, as opposed to the held fire trigger. `confirm` picks the highlighted menu item or
  * upgrade, and `back` leaves a menu screen; `interact` uses the station in reach.
  */
-export type TAction = "pause" | "confirm" | "back" | "reload" | "swap" | "melee" | "interact" | "dash" | "grenade" | "plant" | "nextRound" | "ability" | "build";
+export type TAction = "pause" | "confirm" | "back" | "reroll" | "reload" | "swap" | "melee" | "interact" | "dash" | "grenade" | "plant" | "nextRound" | "ability" | "build";
 
 /**
  * Everything the player asks for in one frame, whatever the device.
@@ -67,11 +67,6 @@ const ZOMBIE_STEP = 25;
  * How far a trigger is pulled to count as held, from 0 to 1. Any other button is all or nothing.
  */
 const PULLED = 0.3;
-
-/**
- * How many buttons a gamepad has that anything could be bound to.
- */
-const PAD_BUTTONS = 16;
 
 /**
  * The number keys that pick an upgrade, in order.
@@ -230,6 +225,8 @@ export class PlayerInput {
     const keysFor = (action: TBindable): Keys[] => keysOf(bound.keyboard[action]) as Keys[];
     const keyHeld = (action: TBindable): boolean => keysFor(action).some(key => keyboard.isHeld(key));
     const either = (action: TPadBindable): [boolean, boolean] => [keyPressed(...keysFor(action)), padPressed(bound.gamepad[action])];
+    // The space bar picks in menus, whatever way it moves the player.
+    const turned = (action: TBindable): Keys[] => keysFor(action).filter(key => key !== Keys.Space);
     // P pauses too, unless the player gave it something else to do.
     const pauses = Object.values(bound.keyboard).includes(Keys.P) ? [Keys.Escape] : [Keys.Escape, Keys.P];
     const pressed = new Set<TAction>(this.#mousePressed);
@@ -238,6 +235,8 @@ export class PlayerInput {
       pause: [keyPressed(...pauses), padPressed(Buttons.Start)],
       confirm: [keyPressed(Keys.Enter, Keys.Space), padPressed(Buttons.Face1)],
       back: [keyPressed(Keys.Backspace), padPressed(Buttons.Face2)],
+      // What reloads as the game comes rolls again, whatever reloads now, which could pick or cancel too.
+      reroll: [keyPressed(DEFAULT_BINDINGS.keyboard.reload as Keys), padPressed(DEFAULT_BINDINGS.gamepad.reload)],
       reload: either("reload"),
       swap: either("swap"),
       dash: either("dash"),
@@ -278,8 +277,8 @@ export class PlayerInput {
       meleeHeld: this.#rightDown || keyHeld("melee") || padHeld("melee"),
       using: keyHeld("interact") || padHeld("interact"),
       pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
-      navigate: (keyPressed(Keys.Down, ...keysFor("down")) || padDown ? 1 : 0) - (keyPressed(Keys.Up, ...keysFor("up")) || padUp ? 1 : 0),
-      adjust: (keyPressed(Keys.Right, ...keysFor("right")) || padRight ? 1 : 0) - (keyPressed(Keys.Left, ...keysFor("left")) || padLeft ? 1 : 0),
+      navigate: (keyPressed(Keys.Down, ...turned("down")) || padDown ? 1 : 0) - (keyPressed(Keys.Up, ...turned("up")) || padUp ? 1 : 0),
+      adjust: (keyPressed(Keys.Right, ...turned("right")) || padRight ? 1 : 0) - (keyPressed(Keys.Left, ...turned("left")) || padLeft ? 1 : 0),
       zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)
         - (keyboard.wasPressed(Keys.Minus) || keyboard.wasPressed(Keys.NumpadSubtract) ? ZOMBIE_STEP : 0),
       button: firstPassing(Array.from({ length: PAD_BUTTONS }, (_, button) => canBindButton(button) && padPressed(button))),

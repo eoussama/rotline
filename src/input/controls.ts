@@ -56,10 +56,11 @@ export async function readLayout(): Promise<void> {
  *
  * @param action What it does
  * @param device The device
+ * @param bindings What does what, as the player has it unless given
  * @returns The key's or button's name, or an empty text by touch, where a button shows what it does
  */
-export function pressFor(action: TBindable, device: TDevice): string {
-  const { keyboard, gamepad } = controls.bindings;
+export function pressFor(action: TBindable, device: TDevice, bindings: TBindings = controls.bindings): string {
+  const { keyboard, gamepad } = bindings;
 
   switch (device) {
     case "keyboard":
