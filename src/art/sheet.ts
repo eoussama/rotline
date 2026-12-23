@@ -72,6 +72,10 @@ export interface TSheetData {
   readonly body: TFramePoint;
   /** How many directions it faces; {@link DEFAULT_DIRECTIONS} when absent */
   readonly directions?: number;
+  /** For a gun, where its barrel ends as it's held still, relative to the feet, in each direction */
+  readonly tips?: readonly TFramePoint[];
+  /** For a survivor, the top of the hands they raise to carry something, in each direction */
+  readonly hands?: readonly TFramePoint[];
   readonly frames: readonly TSheetFrame[];
   readonly animations: Readonly<Record<string, TSheetAnimation>>;
 }

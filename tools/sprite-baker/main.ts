@@ -6,6 +6,7 @@ import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
 import type { TFrontStep } from "../../src/core/props";
 import type { TBakeJob, TClipSpec, TDefenseJob, TIconJob, TPortraitJob } from "./jobs";
 import type { THeldArt } from "./kit";
+import type { TCrop } from "./reach";
 import type { TPieceBuilder } from "./set-pieces";
 
 import type { TPixelBox } from "./trim";
@@ -50,6 +51,7 @@ import { HELD, MADE, WEAPONS } from "./kit";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { dress, WORN } from "./outfits";
 import { outline } from "./outline";
+import { crownOf, tipOf } from "./reach";
 import { SPRITE_BAKER_ROUTE } from "./route";
 import { heldModel } from "./set-pieces";
 
@@ -232,15 +234,18 @@ function selectMeshes(root: Object3D, job: Pick<TBakeJob, "meshes" | "occluders"
 }
 
 /**
- * Writes a sheet layout as JSON, one frame per line so the file stays readable.
+ * Writes a sheet layout as JSON, one frame per line and its other points on one, so the file stays
+ * readable.
  *
  * @param sheet The layout
  * @returns The JSON text
  */
 function sheetJson(sheet: TSheetData): string {
+  const { tips, hands, ...rest } = sheet;
   const frames = sheet.frames.map(frame => `    ${JSON.stringify(frame)}`).join(",\n");
+  const points = Object.entries({ tips, hands }).flatMap(([name, found]) => (found ? [`"${name}": ${JSON.stringify(found)},\n  `] : [])).join("");
 
-  return `${JSON.stringify({ ...sheet, frames: [] }, null, 2).replace("\"frames\": []", `"frames": [\n${frames}\n  ]`)}\n`;
+  return `${JSON.stringify({ ...rest, frames: [] }, null, 2).replace("\"frames\": []", `${points}"frames": [\n${frames}\n  ]`)}\n`;
 }
 
 /**
@@ -423,13 +428,26 @@ async function bake(job: TBakeJob): Promise<void> {
     return { x, y, width: crop.pixels.width, height: crop.pixels.height, left: crop.left, top: crop.top };
   });
 
+  // Where a gun shoots from, and where what a survivor carries rests, in each direction.
+  const points = <T>(pose: string, find: (crop: TCrop, angle: number) => T): T[] | undefined => {
+    const placed = animations[pose];
+
+    return placed && Array.from({ length: job.directions }, (_, direction) => {
+      const crop = crops[sheetFrame(placed, direction, 0)];
+
+      invariant(crop, `${job.name}: ${pose} is missing direction ${direction}`);
+
+      return find(crop, directionAngle(direction, job.directions));
+    });
+  };
+
   if (clipped.length > 0) {
     write(`${job.name}: cut off at the frame edge in ${clipped.join(", ")}; raise its viewSize`);
   }
 
   await save(job.name, atlas, [
     { path: `${job.name}.webp`, content: atlas.toDataURL("image/webp", IMAGE_QUALITY) },
-    { path: `${job.name}.json`, content: sheetJson({ width: packed.width, height: packed.height, body: { x: chest.x - feet.x, y: chest.y - feet.y }, directions: job.directions, frames, animations }) },
+    { path: `${job.name}.json`, content: sheetJson({ width: packed.width, height: packed.height, body: { x: chest.x - feet.x, y: chest.y - feet.y }, directions: job.directions, tips: job.occluders && points("idle", tipOf), hands: points("carryIdle", crownOf), frames, animations }) },
   ]);
 }
 

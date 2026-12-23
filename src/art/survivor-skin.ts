@@ -7,15 +7,12 @@ import type { TCharacterSkin, TPose } from "./skin";
 
 
 
-import { isDefined } from "@eoussama/core";
-
 import { tierAt } from "../content/tiers";
 import { MELEE } from "../content/weapons";
 import { clampLength, offset } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { FrameAnimation } from "./frame-animation";
 import { gunFrames } from "./gun-looks";
-import { directionAngle } from "./sheet";
 import { gunTint } from "./tiers";
 
 
@@ -84,10 +81,6 @@ export class SurvivorSkin implements TCharacterSkin {
   #shown = "";
   /** The weapon layer shown last, which changes as a gun turns into another */
   #layer: TNullable<SheetFrames> = null;
-  /** The barrel tip in each direction, from the feet, of each gun as it looks, found once */
-  readonly #muzzles = new Map<SheetFrames, Map<number, TVec>>();
-  /** The top of the raised hands in each direction while carrying, from the feet, found once */
-  readonly #hands = new Map<number, TVec>();
 
   /**
    * Creates the skin.
@@ -115,8 +108,6 @@ export class SurvivorSkin implements TCharacterSkin {
 
     this.#body = body;
     this.bodyOffset = body.bodyOffset(this.#scale);
-    this.#hands.clear();
-    this.#muzzles.clear();
     this.#shown = "";
   }
 
@@ -174,26 +165,17 @@ export class SurvivorSkin implements TCharacterSkin {
   }
 
   /**
-   * Finds where a gun's barrel ends when held facing a way, from the baked gun itself.
+   * Finds where a gun's barrel ends when held facing a way.
    *
    * @param gun The gun
    * @param facing The way the survivor faces
    * @returns The barrel's tip, in world units from the feet
    */
   muzzle(gun: TGunId, facing: TVec): TVec {
-    const sheet = gun === this.#gear.gun ? this.#gunLayer : this.#weapons[gun];
-    const direction = sheet.facing(facing);
-    const tips = this.#muzzles.get(sheet) ?? new Map<number, TVec>();
-    let muzzle = tips.get(direction);
+    const layer = gun === this.#gear.gun ? this.#gunLayer : this.#weapons[gun];
+    const tip = layer.sheet.tips?.[layer.facing(facing)];
 
-    if (!isDefined(muzzle)) {
-      const tip = sheet.reach(GUN_POSE.idle, direction, directionAngle(direction, sheet.directions)) ?? { x: this.bodyOffset.x / this.#scale, y: this.bodyOffset.y / this.#scale };
-
-      muzzle = { x: tip.x * this.#scale, y: tip.y * this.#scale };
-      this.#muzzles.set(sheet, tips.set(direction, muzzle));
-    }
-
-    return muzzle;
+    return tip ? { x: tip.x * this.#scale, y: tip.y * this.#scale } : this.bodyOffset;
   }
 
   /**
@@ -208,23 +190,15 @@ export class SurvivorSkin implements TCharacterSkin {
   }
 
   /**
-   * Finds the top of the hands raised to carry something, facing a way, from the baked pose.
+   * Finds the top of the hands raised to carry something, facing a way.
    *
    * @param facing The way the survivor faces
    * @returns The hands' top, in world units from the feet
    */
   hands(facing: TVec): TVec {
-    const direction = this.#body.facing(facing);
-    let hands = this.#hands.get(direction);
+    const hands = this.#body.sheet.hands?.[this.#body.facing(facing)];
 
-    if (!isDefined(hands)) {
-      const top = this.#body.crown(CARRY_POSE.idle, direction) ?? { x: 0, y: this.bodyOffset.y * 2 / this.#scale };
-
-      hands = { x: top.x * this.#scale, y: top.y * this.#scale };
-      this.#hands.set(direction, hands);
-    }
-
-    return hands;
+    return hands ? { x: hands.x * this.#scale, y: hands.y * this.#scale } : { x: 0, y: this.bodyOffset.y * 2 };
   }
 
   /**
