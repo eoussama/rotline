@@ -378,8 +378,8 @@ export const SETTINGS = {
     rest: 0.4,
     /** Before a kill streak or burst no bigger than the last is called again */
     repeat: 12,
-    /** How long each kind may wait before it's too late to say */
-    fresh: { hype: 0.5, news: 90, word: 14, reply: 4, alarm: 1 },
+    /** How long each kind may wait before it's too late to say: an alarm, long enough for two titles and another alarm to pass */
+    fresh: { hype: 0.5, news: 90, word: 14, reply: 4, alarm: 8 },
     /** The heat of the fight from which news waits for it to cool */
     hot: 0.35,
   },

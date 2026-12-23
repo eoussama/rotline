@@ -77,6 +77,21 @@ describe("calls", () => {
     expect(play(calls, 20).seen.map(({ name }) => name)).toEqual(["Quick Hands", "Goal met", "Unlocked"]);
   });
 
+  it("still raise an alarm that came while a round's title was up", () => {
+    const { calls, seen } = play(addCall(NO_CALLS, call("Ready to sail", "alarm")), 2.2, { taken: true, hot: true });
+
+    expect(seen).toEqual([]);
+    expect(play(calls, 3).seen.map(({ name }) => name)).toEqual(["Ready to sail"]);
+  });
+
+  it("raise two alarms that come together one after the other, whichever came first", () => {
+    for (const [first, second] of [["Second wind", "Ready to sail"], ["Ready to sail", "Second wind"]] as const) {
+      const { calls } = play(addCall(NO_CALLS, call(first, "alarm")), 0.2, { taken: false, hot: true });
+
+      expect(play(addCall(calls, call(second, "alarm")), 8, { taken: false, hot: true }).seen.map(({ name }) => name)).toEqual([first, second]);
+    }
+  });
+
   it("wait while a round's title is up, and say again what it cut off unread", () => {
     const calls = play(addCall(NO_CALLS, call("Lights Out")), 0.3).calls;
 
