@@ -922,6 +922,7 @@ export class GameScene extends Scene {
     const getaway = this.#getaway;
 
     this.#feedback.update(real, seconds, {
+      device: input.device,
       muzzle: this.#phase === "playing" && !this.#player.dead && !this.#player.swinging && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
       sawing: this.#phase === "playing" && !this.#player.dead && this.#arsenal.sawing,
       spin: this.#phase === "playing" && !this.#player.dead ? this.#arsenal.spin : 0,

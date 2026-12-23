@@ -441,6 +441,11 @@ export const SETTINGS = {
     hurtTrauma: 0.035,
     /** Trauma explosions and big moments add */
     trauma: { blast: 0.8, slam: 0.85, bigKill: 0.55, bossKill: 1, pulse: 0.3, thud: 0.14 },
+    /**
+     * What the player feels in their hands: how hard something shakes for a phone or gamepad to, at the
+     * least, how hard any blow and anything bought do, and how many milliseconds each lasts, from the lightest to the hardest
+     */
+    rumble: { least: 0.1, hurt: 0.4, buy: 0.15, phone: { least: 12, most: 110 }, pad: { least: 60, most: 280 }, kick: { least: 40, most: 90 } },
     /** Seconds of hit-stop for big moments */
     hold: { blast: 0.05, slam: 0, bigKill: 0.06, bossKill: 0.35, pulse: 0, thud: 0 },
     /** How fast the world runs during a hit-stop */

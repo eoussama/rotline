@@ -121,6 +121,7 @@ The title screen and the pause menu open the settings, which the browser remembe
 - **Screen shake:** shake, each shot's kick, the camera's punch on big blasts, the white flash, shockwaves rippling over the screen and colors splitting at its edges; off by default when the device asks for reduced motion.
 - **Damage numbers:** the numbers that float up from zombies as they are hit.
 - **High effects:** the full load of particles, debris, blood and corpses, and bloom on bright light; off by default on phones and tablets, for a lighter load.
+- **Vibration:** what shakes the screen is felt in the hands too, on phones that let web pages vibrate (iPhones don't) and gamepads with motors. A gamepad also kicks with every shot.
 - **Show FPS:** the frame rate in the top corner, over the count of kills and zombies still up; off by default.
 - **Comfort:** three sizes for the small text; colors shifted for red-, green- and blue-blind players, in the world as well as the menus; and tips on or off, where turning them back on shows them all again.
 - **Controls:** every key and gamepad button, each changed by picking it and pressing another. One already in use swaps places with it.

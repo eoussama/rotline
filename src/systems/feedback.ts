@@ -22,6 +22,7 @@ import type { TBox, TVec } from "../core/vec";
 import type { TLightning } from "../core/weather";
 import type { TExplosion } from "../fx/fx";
 import type { TTracer } from "../fx/gunfire";
+import type { TDevice } from "../input/player-input";
 import type { THit } from "./horde";
 
 import { isDefined } from "@eoussama/core";
@@ -48,6 +49,7 @@ import { Fx } from "../fx/fx";
 import { PostFx } from "../fx/post";
 import { SETTINGS } from "../settings";
 import { Mixer } from "./mixer";
+import { Rumble } from "./rumble";
 
 
 
@@ -242,6 +244,8 @@ export interface TFeedbackWorld {
  * What the scene tells the feedback each frame.
  */
 export interface TFeedbackScene {
+  /** What the player plays with, which may vibrate */
+  readonly device: TDevice;
   /** Where the gun in hand's barrel ends, while one is out */
   readonly muzzle: TNullable<TVec>;
   /** Whether a chainsaw is running */
@@ -308,6 +312,8 @@ export class Feedback {
   #release = 0;
   /** Real seconds the black bars stay over the screen */
   #bars = 0;
+  /** What the player feels in their hands */
+  readonly #rumble = new Rumble();
   /** Whether the player is falling, which holds the world slow and the bars over it */
   #falling = false;
   /** What's called out in the middle of the screen, one thing at a time */
@@ -383,6 +389,7 @@ export class Feedback {
     this.#fx.useQuality(preferences.highEffects);
     this.#post.useBloom(preferences.highEffects);
     this.#post.useVision(preferences.colorVision);
+    this.#rumble.on = preferences.vibration;
   }
 
   /**
@@ -463,6 +470,11 @@ export class Feedback {
    */
   sound(id: TSoundId): void {
     this.#mixer.play(id);
+
+    // What was paid for clicks in the hand.
+    if (id === "buy" || id === "upgrade") {
+      this.#rumble.feel(SETTINGS.feel.rumble.buy);
+    }
   }
 
   /**
@@ -480,7 +492,10 @@ export class Feedback {
     this.#mixer.play(gun);
     this.#fx.muzzle(gun, muzzle, angle);
     this.#lastShot = this.#clock;
-    this.#trauma = kickTrauma(this.#trauma, shotTrauma(damage, pellets, perDamage, maxShotTrauma));
+    const shook = shotTrauma(damage, pellets, perDamage, maxShotTrauma);
+
+    this.#trauma = kickTrauma(this.#trauma, shook);
+    this.#rumble.kick(shook / maxShotTrauma);
     const { kick, punch, report } = SETTINGS.feel.guns[gun];
 
     if (report > 0) {
@@ -581,7 +596,7 @@ export class Feedback {
       const { stop, trauma } = SETTINGS.feel.overkill;
 
       this.#stop(stop);
-      this.#trauma = addTrauma(this.#trauma, trauma);
+      this.#shake(trauma);
       this.#fx.pop(zombie.bodyCenter);
     }
   }
@@ -657,7 +672,7 @@ export class Feedback {
     this.#mixer.play("meleeHit");
     this.#mixer.synth?.crunch(0.8, 0.85 + this.#random() * 0.1);
     this.#stop(critical ? stop * 1.6 : stop);
-    this.#trauma = addTrauma(this.#trauma, critical ? trauma * 1.5 : trauma);
+    this.#shake(critical ? trauma * 1.5 : trauma);
   }
 
   /**
@@ -698,6 +713,7 @@ export class Feedback {
 
     if (bit) {
       this.#lastBite = this.#clock;
+      this.#rumble.kick(trauma);
       this.#stop(stop);
       this.#trauma = Math.max(this.#trauma, trauma);
     }
@@ -981,7 +997,7 @@ export class Feedback {
     this.#fx.pulse(at, 60, Color.fromHex(WHITE_HOT));
     this.#mixer.play("shotgun", 0.8, 1.15);
     this.#mixer.synth?.gunshot(0.8);
-    this.#trauma = addTrauma(this.#trauma, SETTINGS.feel.trauma.thud);
+    this.#shake(SETTINGS.feel.trauma.thud);
   }
 
   /**
@@ -1721,7 +1737,7 @@ export class Feedback {
    */
   rushed(): void {
     this.#mixer.play("coin", 1, 1.5);
-    this.#mixer.play("buy");
+    this.sound("buy");
   }
 
   /**
@@ -1868,7 +1884,7 @@ export class Feedback {
    * @param detail A line under the call, such as what the new tier brings
    */
   upgrade(position: TVec, tone: Color, call: string, tierUp: boolean, detail: TNullable<string> = null): void {
-    this.#mixer.play("upgrade");
+    this.sound("upgrade");
     this.#mixer.synth?.cheer(tierUp ? CHEERS.tierUp : CHEERS.level);
     this.#fx.upgrade(position, tone);
     this.#announce("reply", call, tierUp ? 1 : 0, detail);
@@ -1918,7 +1934,9 @@ export class Feedback {
     this.#post.hurt(amount);
     this.#mixer.play("playerHurt");
     this.#mixer.play("playerVoice");
-    this.#trauma = addTrauma(this.#trauma, amount * SETTINGS.feel.hurtTrauma);
+    this.#shake(amount * SETTINGS.feel.hurtTrauma);
+    // A blow is felt in the hand, however light.
+    this.#rumble.feel(Math.max(SETTINGS.feel.rumble.hurt, amount * SETTINGS.feel.hurtTrauma));
     this.#split(Math.min(0.8, amount * 0.025));
 
     // A heavy blow knocks the wind out: the world dulls for a moment.
@@ -1935,7 +1953,7 @@ export class Feedback {
   impact(impact: TImpact): void {
     const { trauma, hold } = SETTINGS.feel;
 
-    this.#trauma = addTrauma(this.#trauma, trauma[impact]);
+    this.#shake(trauma[impact]);
     this.#stop(hold[impact]);
 
     if (impact === "blast" || impact === "slam") {
@@ -2035,6 +2053,7 @@ export class Feedback {
     const { wounded } = SETTINGS.post;
     const hurt = woundedness(scene.health, wounded.from, wounded.to);
 
+    this.#rumble.device = scene.device;
     this.#listener = { x: scene.listener.x, y: scene.listener.y };
     this.#clock += real;
     this.#warps = stepWarps(this.#warps, real);
@@ -2096,12 +2115,22 @@ export class Feedback {
   }
 
   /**
+   * Shakes the screen, and what the player holds.
+   *
+   * @param trauma How hard, from 0 to 1
+   */
+  #shake(trauma: number): void {
+    this.#trauma = addTrauma(this.#trauma, trauma);
+    this.#rumble.feel(trauma);
+  }
+
+  /**
    * Lands the jolts whose beat has come.
    */
   #jolt(): void {
     for (const jolt of this.#jolts) {
       if (jolt.at <= this.#clock) {
-        this.#trauma = addTrauma(this.#trauma, jolt.trauma);
+        this.#shake(jolt.trauma);
       }
     }
 

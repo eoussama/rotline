@@ -51,6 +51,8 @@ export interface TPreferences {
   readonly highEffects: boolean;
   /** Whether the frame rate shows in a corner */
   readonly showFps: boolean;
+  /** Whether a phone or controller shakes with hits and blasts */
+  readonly vibration: boolean;
   /** Whether a tip shows as each thing first matters */
   readonly tips: boolean;
   readonly textSize: TTextSize;
@@ -68,7 +70,7 @@ export type TLevelPreference = "musicVolume" | "effectsVolume" | "aimAssist";
 /**
  * The preferences that are on or off.
  */
-export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects" | "showFps" | "tips";
+export type TTogglePreference = "screenShake" | "damageNumbers" | "highEffects" | "showFps" | "vibration" | "tips";
 
 /**
  * The preferences that are one of several.
@@ -96,6 +98,7 @@ export function defaultPreferences(reducedMotion: boolean, touch = false): TPref
     damageNumbers: true,
     highEffects: !touch,
     showFps: false,
+    vibration: true,
     tips: true,
     textSize: "normal",
     colorVision: "full",
@@ -151,6 +154,7 @@ export function readPreferences(saved: unknown, defaults: TPreferences): TPrefer
     damageNumbers: flag("damageNumbers"),
     highEffects: flag("highEffects"),
     showFps: flag("showFps"),
+    vibration: flag("vibration"),
     tips: flag("tips"),
     textSize: option("textSize", TEXT_SIZES),
     colorVision: option("colorVision", COLOR_VISIONS),

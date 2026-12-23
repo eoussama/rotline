@@ -35,6 +35,7 @@ import { streakOn, streakPay, taskViews } from "../core/today";
 import { t } from "../core/words";
 import { pressFor } from "../input/controls";
 import { PortraitUrls } from "../resources";
+import { canRumble } from "../systems/rumble";
 import { armoryPicture } from "./armory-pictures";
 import { button, chip, element, icon, replay, setText } from "./dom";
 import { share, shareLink, shareText } from "./share";
@@ -1057,6 +1058,7 @@ export class Menu {
           { kind: "toggle", label: "Screen shake", key: "screenShake" },
           { kind: "toggle", label: "Damage numbers", key: "damageNumbers" },
           { kind: "toggle", label: "High effects", key: "highEffects" },
+          ...(canRumble() ? [{ kind: "toggle" as const, label: t("Vibration"), key: "vibration" as const }] : []),
           { kind: "toggle", label: "Show FPS", key: "showFps" },
           { kind: "button", label: t("Comfort"), use: () => this.show("comfort") },
           ...(hasButtons() ? [{ kind: "button" as const, label: t("Controls"), use: () => this.show("controls") }] : []),
