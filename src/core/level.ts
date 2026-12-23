@@ -105,7 +105,7 @@ export interface TLevel extends TParsedMap {
    * to bullets, which the bases stop instead, so nothing blocks where nothing is drawn.
    */
   readonly margins: ReadonlySet<number>;
-  /** Tiles those bases cover most of, though not all, by index: open to the player only, the same way */
+  /** Tiles those bases cover most of, though not all, by index: open to the player and to light only, the same way */
   readonly edges: ReadonlySet<number>;
   readonly stations: readonly TPlacedStation[];
   readonly doors: readonly TDoor[];

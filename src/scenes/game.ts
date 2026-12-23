@@ -3163,7 +3163,7 @@ export class GameScene extends Scene {
       },
       traps: { jet: (kind, at) => this.#feedback.jet(kind, at) },
       fires: {
-        flicker: at => this.#feedback.flicker(at),
+        flicker: (at, ground) => this.#feedback.flicker(at, this.#level.baseAt(ground)),
         steam: at => this.#feedback.steamed(at),
       },
       wet: this.#effects.wet,

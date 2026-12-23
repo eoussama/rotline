@@ -18,7 +18,7 @@ import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
 import type { TShade } from "../core/shade";
 import type { TWarp, TWarpShape } from "../core/time-warp";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
 import type { TLightning } from "../core/weather";
 import type { TExplosion } from "../fx/fx";
 import type { TTracer } from "../fx/gunfire";
@@ -830,9 +830,10 @@ export class Feedback {
    * Something on fire around town flickered.
    *
    * @param at Where its flames start
+   * @param within The base of what it burns in, if that stands in the light's way
    */
-  flicker(at: TVec): void {
-    this.#fx.flicker(at);
+  flicker(at: TVec, within: TNullable<TBox>): void {
+    this.#fx.flicker(at, within);
   }
 
   /**

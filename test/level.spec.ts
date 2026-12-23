@@ -260,6 +260,33 @@ describe("groundNear", () => {
   });
 });
 
+describe("shadeAt and baseAt", () => {
+  // A car whose base covers its lower tile and the bottom 0.6 of the one above.
+  const footprint = [{ name: "solid", value: true }, { name: "footx", value: 0 }, { name: "footy", value: 0.2 }, { name: "footw", value: 1 }, { name: "footh", value: 0.8 }];
+  const level = new Level(parseTiledMap(
+    withProps([{ id: 90, gid: 100, x: 2 * TILED_TILE, y: 4 * TILED_TILE, width: 2 * TILED_TILE, height: 2 * TILED_TILE }]),
+    32,
+    [{ firstgid: 100, tiles: [{ id: 0, properties: footprint }] }],
+  ));
+  const top = 2 * 32 + 0.4 * 32;
+
+  it("stops light where the car is drawn, though shots stop at its tile's edge", () => {
+    expect(level.solidToShots({ x: 80, y: top - 4 })).toBe(true);
+    expect(level.shadeAt({ x: 80, y: top - 4 })).toBe("hidden");
+    expect(level.shadeAt({ x: 80, y: top + 4 })).toBe("solid");
+    expect(level.shadeAt({ x: 10, y: 10 })).toBe("solid");
+    expect(level.shadeAt({ x: 40, y: 40 })).toBe("open");
+  });
+
+  it("finds the base of what stands at a point", () => {
+    const base = level.baseAt({ x: 80, y: 3 * 32 });
+
+    expect(base?.top).toBeCloseTo(top);
+    expect(base?.bottom).toBeCloseTo(4 * 32);
+    expect(level.baseAt({ x: 40, y: 40 })).toBeNull();
+  });
+});
+
 describe("solidToShots", () => {
   // A car whose base covers its lower tile and the bottom 0.4 of the one above, and the same low.
   const base = (id: number, low: boolean) => ({ id, properties: [{ name: "solid", value: true }, { name: "low", value: low }, { name: "footx", value: 0 }, { name: "footy", value: 0.3 }, { name: "footw", value: 1 }, { name: "footh", value: 0.7 }] });

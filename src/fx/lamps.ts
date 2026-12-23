@@ -22,17 +22,14 @@ export interface TLamp {
   readonly seconds: number;
   /** The way it's thrown, in radians, for one that shines ahead more than behind, or `null` for all round */
   readonly way: number | null;
+  /** The base of what it burns in, such as a car on fire, which it shines out of */
+  readonly within?: TNullable<TBox>;
 }
 
 /**
  * The most lamps the screen's shader lights the town by at once.
  */
 export const LAMPS = 8;
-
-/**
- * How many of those, the brightest, are stopped by walls. The rest are too faint for anyone to tell.
- */
-export const SHADED_LAMPS = 3;
 
 /**
  * How much of a light shows when it's lit behind a tall prop, whose top it would fall on.
@@ -46,23 +43,37 @@ const BEHIND = 0.35;
 const REUSE = { near: 3, places: 12, seconds: 1.5 } as const;
 
 /**
- * Where a light shone, and how far it got each way before a wall stopped it.
+ * Where a light shone, what it burned in, and how far it got each way before a wall stopped it.
  */
 interface TCast {
   readonly at: TVec;
   readonly reach: number;
+  readonly within: TNullable<TBox>;
   readonly walls: Float32Array;
   life: number;
 }
 
 /**
- * A lamp burning now: how bright it is, and how far it shines each way before a wall stops it,
- * which only the brightest are measured for.
+ * A lamp burning now, or several of a kind on one spot, as a fire's flickers are: how bright they are
+ * together, how bright the brightest is by itself, and how far they shine each way before a wall stops
+ * them.
  */
 export interface TBurningLamp {
   readonly lamp: TLamp;
   readonly glow: number;
-  readonly walls: TNullable<Float32Array>;
+  readonly flare: number;
+  readonly walls: Float32Array;
+}
+
+/**
+ * Checks whether two lamps light just the same, but for how brightly.
+ *
+ * @param one The first
+ * @param other The second
+ * @returns Whether they do
+ */
+function sameSpot(one: TLamp, other: TLamp): boolean {
+  return one.at.x === other.at.x && one.at.y === other.at.y && one.reach === other.reach && one.color === other.color && one.way === other.way;
 }
 
 /**
@@ -92,7 +103,7 @@ export class Lamps {
   light(lamp: TLamp): void {
     const at = { x: lamp.at.x, y: lamp.at.y };
 
-    this.#lamps.push({ lamp: { ...lamp, at, strength: lamp.strength * (this.#shade(at) === "open" ? 1 : BEHIND) }, life: lamp.seconds });
+    this.#lamps.push({ lamp: { ...lamp, at, strength: lamp.strength * (lamp.within || this.#shade(at) === "open" ? 1 : BEHIND) }, life: lamp.seconds });
   }
 
   /**
@@ -114,18 +125,32 @@ export class Lamps {
   }
 
   /**
-   * The brightest lamps burning that light any of what's in view, by how much they light.
+   * The brightest lamps burning that light any of what's in view, by how much they light. Those of a
+   * kind on one spot count as one, so a couple of fires don't take up every lamp the shader has.
    *
    * @param view What's in view
    * @returns Up to {@link LAMPS} of them, brightest first
    */
   brightest(view: TBox): readonly TBurningLamp[] {
-    return this.#lamps
-      .filter(({ lamp }) => circleTouchesBox(lamp.at, lamp.reach, view))
-      .map(({ lamp, life }) => ({ lamp, glow: lamp.strength * (life / lamp.seconds) ** 1.5 }))
-      .sort((a, b) => b.glow * b.lamp.reach - a.glow * a.lamp.reach)
+    const burning: { readonly lamp: TLamp; glow: number; flare: number }[] = [];
+
+    for (const { lamp, life } of this.#lamps.filter(each => circleTouchesBox(each.lamp.at, each.lamp.reach, view))) {
+      const glow = lamp.strength * (life / lamp.seconds) ** 1.5;
+      const same = burning.find(other => sameSpot(other.lamp, lamp));
+
+      if (same) {
+        same.glow += glow;
+        same.flare = Math.max(same.flare, glow);
+      }
+      else {
+        burning.push({ lamp, glow, flare: glow });
+      }
+    }
+
+    return burning
+      .sort((a, b) => b.flare * b.lamp.reach - a.flare * a.lamp.reach)
       .slice(0, LAMPS)
-      .map((burning, index) => ({ ...burning, walls: index < SHADED_LAMPS ? this.#walls(burning.lamp) : null }));
+      .map(each => ({ ...each, walls: this.#walls(each.lamp) }));
   }
 
   /**
@@ -134,18 +159,19 @@ export class Lamps {
    * @param lamp The lamp
    * @param lamp.at Where it is
    * @param lamp.reach How far it reaches with nothing in the way
+   * @param lamp.within The base of what it burns in, if anything
    * @returns How far
    */
-  #walls({ at, reach }: TLamp): Float32Array {
-    const known = this.#casts.find(cast => cast.reach >= reach && Math.abs(cast.at.x - at.x) <= REUSE.near && Math.abs(cast.at.y - at.y) <= REUSE.near);
+  #walls({ at, reach, within = null }: TLamp): Float32Array {
+    const known = this.#casts.find(cast => cast.reach >= reach && cast.within === within && Math.abs(cast.at.x - at.x) <= REUSE.near && Math.abs(cast.at.y - at.y) <= REUSE.near);
 
     if (known) {
       return known.walls;
     }
 
-    const walls = castLight(at, reach, this.#shade);
+    const walls = castLight(at, reach, this.#shade, within);
 
-    this.#casts = [{ at, reach, walls, life: REUSE.seconds }, ...this.#casts].slice(0, REUSE.places);
+    this.#casts = [{ at, reach, within, walls, life: REUSE.seconds }, ...this.#casts].slice(0, REUSE.places);
 
     return walls;
   }

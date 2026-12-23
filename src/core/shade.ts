@@ -1,4 +1,7 @@
-import type { TVec } from "./vec";
+import type { TNullable } from "@eoussama/core";
+import type { TBox, TVec } from "./vec";
+
+import { inBox } from "./vec";
 
 
 
@@ -46,27 +49,32 @@ export function litAt(walls: Float32Array, away: TVec): boolean {
  * @param at Where the light is
  * @param reach How far it shines with nothing in the way
  * @param shade What it meets at a point
+ * @param within The base of what it burns in, such as a car on fire, which doesn't stop it
  * @returns The distance along each of {@link RAYS} ways, the first to the right and the rest turning
  * toward down, each no farther than its reach
  */
-export function castLight(at: TVec, reach: number, shade: (point: TVec) => TShade): Float32Array {
+export function castLight(at: TVec, reach: number, shade: (point: TVec) => TShade, within: TNullable<TBox> = null): Float32Array {
   const step = Math.max(STEP, reach / MOST_STEPS);
 
   return Float32Array.from({ length: RAYS }, (_, ray) => {
     const angle = (ray / RAYS) * Math.PI * 2;
     const way = { x: Math.cos(angle), y: Math.sin(angle) };
-    const meets = (far: number): TShade => shade({ x: at.x + way.x * far, y: at.y + way.y * far });
+    const spot = (far: number): TVec => ({ x: at.x + way.x * far, y: at.y + way.y * far });
     let out = false;
 
     for (let far = 0; far < reach; far += step) {
-      const met = meets(far);
+      if (within && inBox(spot(far), within)) {
+        continue;
+      }
+
+      const met = shade(spot(far));
 
       if (met === "open") {
         out = true;
       }
       else if (out || (met === "solid" && far > GRACE)) {
         // Closer in on where it starts.
-        return Math.max(0, meets(far - step / 2) === "open" ? far - step * 0.25 : far - step * 0.75);
+        return Math.max(0, shade(spot(far - step / 2)) === "open" ? far - step * 0.25 : far - step * 0.75);
       }
     }
 

@@ -4,6 +4,7 @@ import type { TVec } from "../src/core/vec";
 import { describe, expect, it } from "vitest";
 
 import { castLight, litAt, RAYS } from "../src/core/shade";
+import { inBox } from "../src/core/vec";
 
 
 
@@ -40,6 +41,19 @@ describe("castLight", () => {
   it("comes out of a wall the gun pokes into, but not through a thick one", () => {
     expect(castLight({ x: 62, y: 0 }, 150, wall)[LEFT]).toBe(150);
     expect(castLight({ x: 62, y: 0 }, 150, wall)[RIGHT]).toBeLessThan(20);
+  });
+
+  it("lets a fire's light out of the car it burns in, and stops it at the wall beyond", () => {
+    // A car, a wall past x 100, and a thin container right behind the car with the street beyond it.
+    const car = { left: -50, top: -25, right: 50, bottom: 25 };
+    const street = (at: TVec): TShade => inBox(at, car) || at.x > 100 || (at.y < -25 && at.y > -60) ? "solid" : "open";
+    const burning = castLight({ x: 0, y: 0 }, 150, street, car);
+
+    expect(castLight({ x: 0, y: 0 }, 150, street)[DOWN]).toBeLessThan(20);
+    expect(burning[DOWN]).toBe(150);
+    expect(burning[LEFT]).toBe(150);
+    expect(burning[RIGHT]).toBeLessThan(103);
+    expect(burning[UP]).toBeLessThan(31);
   });
 
   it("shines out from behind a tall prop, and not onto the top of another", () => {

@@ -842,9 +842,10 @@ export class Fx {
    * ember rises off it.
    *
    * @param at Where its flames start
+   * @param within The base of what it burns in, if that stands in the light's way
    */
-  flicker(at: TVec): void {
-    this.#blasts.lamps.light({ at: { x: at.x, y: at.y - 8 }, reach: 150, color: TINTS.fire, strength: 0.34 + 0.16 * this.#random(), seconds: 0.5, way: null });
+  flicker(at: TVec, within: TNullable<TBox>): void {
+    this.#blasts.lamps.light({ at: { x: at.x, y: at.y - 8 }, reach: 150, color: TINTS.fire, strength: 0.34 + 0.16 * this.#random(), seconds: 0.5, way: null, within });
 
     if (this.#random() < 0.3) {
       this.#particles.burst("embers", { x: at.x, y: at.y - 20 }, 1, -Math.PI / 2, 0.9);
@@ -1067,11 +1068,11 @@ export class Fx {
   #drawShadows(context: ExcaliburGraphicsContext, view: TBox): void {
     const [brightest] = this.#blasts.lamps.brightest(view);
 
-    if (!brightest || brightest.glow < SHADOW.faintest) {
+    if (!brightest || brightest.flare < SHADOW.faintest) {
       return;
     }
 
-    const { lamp, glow, walls } = brightest;
+    const { lamp, flare, walls } = brightest;
     const image = fxTextures().glow;
     let drawn = 0;
 
@@ -1080,7 +1081,7 @@ export class Fx {
       const span = Math.hypot(away.x, away.y);
       const share = 1 - span / lamp.reach;
 
-      if (share <= 0 || span < 1 || (walls && !litAt(walls, away))) {
+      if (share <= 0 || span < 1 || !litAt(walls, away)) {
         continue;
       }
 
@@ -1092,7 +1093,7 @@ export class Fx {
         rotation: angle,
         scale: SHADOW.width / image.width,
         stretch: (reach * 1.5) / SHADOW.width,
-        opacity: Math.min(1, glow) * share * SHADOW.opacity,
+        opacity: Math.min(1, flare) * share * SHADOW.opacity,
         tint: Color.Black,
       });
       drawn += 1;

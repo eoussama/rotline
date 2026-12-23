@@ -19,8 +19,8 @@ import { SETTINGS } from "../settings";
  * What fires tell the scene, for light, embers and steam.
  */
 export interface TFireListeners {
-  /** A fire in view flickered */
-  readonly flicker: (at: TVec) => void;
+  /** A fire in view flickered: where its flames start, and the ground it burns on */
+  readonly flicker: (at: TVec, ground: TVec) => void;
   /** A wreck the rain put out steamed */
   readonly steam: (at: TVec) => void;
 }
@@ -159,8 +159,13 @@ export class Fires {
 
     this.#since = 0;
 
-    for (const { flames } of this.#near) {
-      (this.#wet ? this.#on.steam : this.#on.flicker)(flames);
+    for (const { at, flames } of this.#near) {
+      if (this.#wet) {
+        this.#on.steam(flames);
+      }
+      else {
+        this.#on.flicker(flames, at);
+      }
     }
   }
 

@@ -13,7 +13,7 @@ import { isSolid, tileAt, tilesBox } from "../core/grid";
 import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
 import { ShotPath, traceShot } from "../core/shot";
-import { boxAround, boxesOverlap, closestInBox, distance, inBox, length, normalize, sub } from "../core/vec";
+import { boxAround, boxesOverlap, closestInBox, distance, length, normalize, sub } from "../core/vec";
 
 
 
@@ -392,26 +392,34 @@ export class Level {
    * @returns Whether it is
    */
   solidAt(point: TVec): boolean {
-    const grid = this.grid("player");
-
-    return isSolid(grid, Math.floor(point.x / grid.tileSize), Math.floor(point.y / grid.tileSize)) || this.#bases.near(boxAround(point, 1)).some(box => inBox(point, box));
+    return hitsWall(this.grid("player"), point) || this.#bases.holds(point);
   }
 
   /**
-   * Finds what light meets at a point: it passes over whatever bullets do, and shows no ground a tall prop
-   * is drawn over.
+   * Finds the base of the bigger prop standing at a point, such as a wreck.
+   *
+   * @param point The point
+   * @returns Its base, or `null` with none there
+   */
+  baseAt(point: TVec): TNullable<TBox> {
+    this.#settle();
+
+    const [base] = this.#bases.at(point);
+
+    return base === undefined ? null : this.#data.bases[base] ?? null;
+  }
+
+  /**
+   * Finds what light meets at a point: it passes over whatever bullets do, stops right where a bigger prop
+   * is drawn, not at the edge of its tiles, and shows no ground a tall prop is drawn over.
    *
    * @param point The point
    * @returns What it meets
    */
   shadeAt(point: TVec): TShade {
-    const grid = this.grid("bullet");
+    const solid = this.#shields.holds(point) || (hitsWall(this.grid("bullet"), point) && !this.#data.edges.has(this.#indexOf(tileAt(this.#data.grid, point))));
 
-    if (isSolid(grid, Math.floor(point.x / grid.tileSize), Math.floor(point.y / grid.tileSize)) || this.#shields.holds(point)) {
-      return "solid";
-    }
-
-    return this.#covers.holds(point) ? "hidden" : "open";
+    return solid ? "solid" : this.#covers.holds(point) ? "hidden" : "open";
   }
 
   /**

@@ -8,7 +8,7 @@ import { BloomEffect, Color, ExcaliburGraphicsContextWebGL, glsl, ShaderPass, Sh
 import { decayTrauma, hurtFlash, woundedness } from "../core/feel";
 import { RAYS } from "../core/shade";
 import { SETTINGS } from "../settings";
-import { LAMPS, SHADED_LAMPS } from "./lamps";
+import { LAMPS } from "./lamps";
 import { WEATHER_GLSL } from "./weather";
 
 
@@ -64,8 +64,8 @@ uniform float u_lampCount;
 // way it's thrown, past ALL_ROUND for one that shines every way.
 uniform vec4 u_lamps[${LAMPS}];
 uniform vec4 u_glows[${LAMPS}];
-// How far each of the brightest lamps shines each way before a wall stops it, one after another.
-uniform vec4 u_walls[${SHADED_LAMPS * RAYS / 4}];
+// How far each lamp shines each way before a wall stops it, in world units, one after another.
+uniform vec4 u_walls[${LAMPS * RAYS / 4}];
 out vec4 fragColor;
 ${WEATHER_GLSL}
 
@@ -84,15 +84,11 @@ float wallAt(int lamp, int ray) {
 // How much of a lamp's light gets this far that way: all of it up to a wall, then a little way over
 // it, further up those whose face the camera sees.
 float past(int lamp, vec2 way, float span) {
-  if (lamp >= ${SHADED_LAMPS}) {
-    return 1.0;
-  }
-
   // The rays turn toward the screen's down.
   float turn = fract(atan(-way.y, way.x) / 6.2831853) * ${RAYS}.0;
   int ray = int(turn);
-  float face = mix(6.0, 30.0, smoothstep(0.2, 0.8, way.y)) / min(u_frame.z, u_frame.w);
-  vec2 over = span - vec2(wallAt(lamp, ray % ${RAYS}), wallAt(lamp, (ray + 1) % ${RAYS}));
+  float face = mix(6.0, 30.0, smoothstep(0.2, 0.8, way.y));
+  vec2 over = span * min(u_frame.z, u_frame.w) - vec2(wallAt(lamp, ray % ${RAYS}), wallAt(lamp, (ray + 1) % ${RAYS}));
   vec2 gets = 1.0 - smoothstep(vec2(face * 0.35), vec2(face), over);
 
   return mix(gets.x, gets.y, turn - float(ray));
@@ -338,8 +334,8 @@ export class PostFx {
   /** The lamps as the shader takes them, four numbers each: where, reach and brightness; then color and way */
   readonly #lamps = new Float32Array(LAMPS * 4);
   readonly #glows = new Float32Array(LAMPS * 4);
-  /** How far each of the brightest shines each way, as shares of the screen's short side */
-  readonly #walls = new Float32Array(SHADED_LAMPS * RAYS);
+  /** How far each lamp shines each way, in world units */
+  readonly #walls = new Float32Array(LAMPS * RAYS);
 
   /**
    * Builds the passes and puts the grade over the screen.
@@ -570,10 +566,7 @@ export class PostFx {
       this.#lamps.set([at.x, at.y, lamp.reach / side, glow * glare], index * 4);
       // The screen's up is the world's down, for the way it's thrown too.
       this.#glows.set([lamp.color.r / 255, lamp.color.g / 255, lamp.color.b / 255, lamp.way === null ? EVERY_WAY : -lamp.way], index * 4);
-
-      if (walls) {
-        this.#walls.set(walls.map(far => far / side), index * RAYS);
-      }
+      this.#walls.set(walls, index * RAYS);
     });
 
     return brightest.length;
