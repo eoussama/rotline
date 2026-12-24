@@ -87,9 +87,10 @@
 .menu[data-screen="over"] .menu__list {
   position: sticky;
   z-index: 1;
-  bottom: -10px;
-  margin-bottom: -10px;
-  padding: 10px 0;
+  /* Down to the panel's edge, or what's under it shows through there. */
+  bottom: -14px;
+  margin-bottom: -14px;
+  padding: 10px 0 14px;
   background: linear-gradient(transparent, #2a2521 14px);
 }
 
@@ -1389,6 +1390,24 @@
 
   .menu[data-screen="setup"] .menu__value {
     min-width: 0;
+  }
+
+  /* After a run with others, what to do next takes a single row, for how everyone did to show over it. */
+  .menu[data-screen="over"]:has(.menu__crew:not([hidden])) .menu__list {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+  }
+
+  .menu[data-screen="over"]:has(.menu__crew:not([hidden])) .menu__item:nth-child(n) {
+    grid-column: auto;
+    padding-inline: 6px;
+    font-size: min(13px, 1.7vw);
+    letter-spacing: 0;
+  }
+
+  .menu[data-screen="over"]:has(.menu__crew:not([hidden])) .menu__tape {
+    display: none;
   }
 }
 
