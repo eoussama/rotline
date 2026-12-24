@@ -179,6 +179,15 @@ export class Player extends Character {
     this.#pace = survivor.speed;
     this.#speedFactor = survivor.speed;
     this.#health = { ...this.#health, max: SETTINGS.player.health * survivor.health, current: SETTINGS.player.health * survivor.health };
+    this.wear(body);
+  }
+
+  /**
+   * Has the player look like a survivor.
+   *
+   * @param body Their body sheet, which the weapon layers sit over
+   */
+  wear(body: SheetFrames): void {
     this.#skin.wear(body);
     this.#skin.attach(this);
   }

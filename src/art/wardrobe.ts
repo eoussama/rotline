@@ -85,12 +85,13 @@ export function createSurvivorSkin(): SurvivorSkin {
 const bodies = new Map<TSurvivorId, SheetFrames>();
 
 /**
- * Gets a survivor's body, once their sheet has loaded.
+ * Gets a survivor's body.
  *
- * @param id The survivor
- * @returns Their body's frames
+ * @param survivor The survivor
+ * @returns Their body's frames, or Sam's, who came with the game, as long as theirs hasn't loaded
  */
-export function survivorBody(id: TSurvivorId): SheetFrames {
+export function survivorBody(survivor: TSurvivorId): SheetFrames {
+  const id = SurvivorBodies[survivor].isLoaded ? survivor : "sam";
   let body = bodies.get(id);
 
   if (!body) {

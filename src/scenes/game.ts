@@ -5901,6 +5901,8 @@ export class GameScene extends Scene {
   #appear(seat: Seat): void {
     seat.away = false;
     seat.player.graphics.isVisible = true;
+    // Their body may only have loaded since they got the seat.
+    seat.player.wear(survivorBody(seat.profile.survivor));
     seat.arsenal.rivals = this.#rivals;
     seat.ability.rivals = this.#rivals;
   }
