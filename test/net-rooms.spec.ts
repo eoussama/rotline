@@ -89,7 +89,7 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
                 introduce(you);
               }
               else {
-                elect(null, true);
+                elect(null, false);
               }
             }
           });
