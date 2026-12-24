@@ -3,21 +3,18 @@ import type { TProgress } from "../core/progress";
 import { tryCatchSync } from "@eoussama/core";
 
 import { readProgress } from "../core/progress";
-import { PROGRESS_KEY } from "./storage-keys";
+import { PROGRESS_KEY, readSaved } from "./storage-keys";
 
 
 
 /**
- * Loads what the player keeps from run to run, or nothing on a first visit. Storage can be
- * unavailable (private browsing, blocked cookies) or hold anything, so every failure falls back
- * quietly to a fresh start.
+ * Loads what the player keeps from run to run, or nothing on a first visit or when what's saved can't be
+ * read.
  *
  * @returns The progress
  */
 export function loadProgress(): TProgress {
-  const [, saved] = tryCatchSync(() => JSON.parse(window.localStorage.getItem(PROGRESS_KEY) ?? "null") as unknown);
-
-  return readProgress(saved);
+  return readProgress(readSaved(PROGRESS_KEY));
 }
 
 /**

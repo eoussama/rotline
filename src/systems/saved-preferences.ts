@@ -4,22 +4,20 @@ import { tryCatchSync } from "@eoussama/core";
 
 import { defaultPreferences, readPreferences } from "../core/preferences";
 import { closestLanguage } from "../core/words";
-import { PREFERENCES_KEY } from "./storage-keys";
+import { touchScreen } from "../input/touch-screen";
+import { PREFERENCES_KEY, readSaved } from "./storage-keys";
 
 
 
 /**
- * Loads the player's preferences, or the defaults on a first visit. Storage can be unavailable
- * (private browsing, blocked cookies) or hold anything, so every failure falls back quietly.
+ * Loads the player's preferences, or the defaults on a first visit or when what's saved can't be read.
  *
  * @returns The preferences
  */
 export function loadPreferences(): TPreferences {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const touch = window.matchMedia("(pointer: coarse)").matches;
-  const [, saved] = tryCatchSync(() => JSON.parse(window.localStorage.getItem(PREFERENCES_KEY) ?? "null") as unknown);
 
-  return readPreferences(saved, defaultPreferences(reducedMotion, touch, closestLanguage(navigator.languages)));
+  return readPreferences(readSaved(PREFERENCES_KEY), defaultPreferences(reducedMotion, touchScreen(), closestLanguage(navigator.languages)));
 }
 
 /**

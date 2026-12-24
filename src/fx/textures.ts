@@ -1,6 +1,6 @@
-import { ImageSource } from "excalibur";
+import type { ImageSource } from "excalibur";
 
-import { blob, paintCanvas } from "../art/canvas";
+import { blob, paintCanvas, paintedImage } from "../art/canvas";
 import { Resources } from "../resources";
 
 
@@ -108,7 +108,7 @@ export function fxTextures(): TFxTextures {
   textures ??= {
     smoke: Resources.fx.smoke,
     cloud: Resources.fx.cloud,
-    fireball: ImageSource.fromHtmlCanvasElement(canvas(64, (context, size) => {
+    fireball: paintedImage(canvas(64, (context, size) => {
       const roll = dice(13);
 
       // A lumpy flame: a few offset blobs, hotter toward the middle.
@@ -122,7 +122,7 @@ export function fxTextures(): TFxTextures {
       blob(context, size / 2, size / 2, size * 0.2, ["rgba(255,250,220,0.95)", "rgba(255,210,110,0.6)", "rgba(255,160,60,0)"]);
     })),
     flare: Resources.fx.flare.image,
-    foam: ImageSource.fromHtmlCanvasElement(canvas(48, (context, size) => {
+    foam: paintedImage(canvas(48, (context, size) => {
       const middle = size / 2;
 
       context.strokeStyle = "#dfeeea";

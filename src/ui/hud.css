@@ -29,8 +29,13 @@
 }
 
 /* What they say goes the way the language is read. */
-:root[dir="rtl"] .hud :is(.hud__round, .hud__twist, .hud__contract, .hud__chip, .hud__multiplier, .hud__gain, .hud__boss-name, .hud__gun, .hud__ammo-status, .hud__tally, .hud__stats, .hud__hint, .hud__tip, .hud__prompt, .hud__call, .hud__banner, .waymark, .picker) {
+:root[dir="rtl"] .hud :is(.hud__round, .hud__twist, .hud__contract, .hud__chip, .hud__boss-name, .hud__gun, .hud__ammo-status, .hud__tally, .hud__stats, .hud__hint, .hud__tip, .hud__prompt, .hud__call, .hud__banner, .waymark, .picker) {
   direction: rtl;
+}
+
+/* Numbers keep their sign before them and their unit after. */
+:root[dir="rtl"] :is(.picker__before, .picker__after, .picker__gain) {
+  direction: ltr;
 }
 
 /* Arrows that mean "becomes" point on. */
@@ -1248,10 +1253,6 @@
   font: 600 calc(14px * var(--type))/1.45 var(--body);
   text-align: start;
   text-wrap: pretty;
-}
-
-.hud__tip[hidden] {
-  display: none;
 }
 
 .hud__tip::before {

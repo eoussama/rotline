@@ -1,6 +1,8 @@
-import { ImageSource, ImageWrapping } from "excalibur";
+import type { ImageSource } from "excalibur";
 
-import { paintCanvas } from "../art/canvas";
+import { ImageWrapping } from "excalibur";
+
+import { paintCanvas, paintedImage } from "../art/canvas";
 import { diceFor } from "../core/seed";
 
 
@@ -83,7 +85,7 @@ export function noiseSheet(): ImageSource {
     const { size } = SHEET;
     const [red, green] = [lumpy(1), lumpy(2)];
 
-    sheet = ImageSource.fromHtmlCanvasElement(paintCanvas(size, size, (context) => {
+    sheet = paintedImage(paintCanvas(size, size, (context) => {
       const image = context.createImageData(size, size);
 
       red.forEach((value, index) => {
@@ -91,11 +93,6 @@ export function noiseSheet(): ImageSource {
       });
       context.putImageData(image, 0, 0);
     }), { wrapping: ImageWrapping.Repeat });
-
-    // Excalibur counts it as loaded, and sends it to the graphics card, before its picture is there.
-    const { image, ready } = sheet;
-
-    void ready.then(() => image.setAttribute("forceUpload", "true"));
   }
 
   return sheet;

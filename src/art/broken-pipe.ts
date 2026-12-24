@@ -1,8 +1,8 @@
-import type { Graphic } from "excalibur";
+import type { Graphic, ImageSource } from "excalibur";
 
-import { ImageSource, vec } from "excalibur";
+import { vec } from "excalibur";
 
-import { paintCanvas } from "./canvas";
+import { paintCanvas, paintedImage } from "./canvas";
 import { artScale } from "./map-art";
 
 
@@ -31,7 +31,7 @@ let painted: ImageSource | undefined;
  * @returns Its graphic
  */
 export function brokenPipe(tileSize: number): Graphic {
-  painted ??= ImageSource.fromHtmlCanvasElement(paintCanvas(PIPE.width, PIPE.height, (context) => {
+  painted ??= paintedImage(paintCanvas(PIPE.width, PIPE.height, (context) => {
     const oval = (x: number, y: number, across: number, down: number, color: string): void => {
       context.fillStyle = color;
       context.beginPath();

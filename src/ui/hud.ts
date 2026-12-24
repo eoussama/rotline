@@ -19,7 +19,7 @@ import { TIP_KEYS, tipText } from "../content/tips";
 import { DEFAULT_BINDINGS } from "../core/bindings";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
-import { fixed, inOrder, t } from "../core/words";
+import { fixed, GAP, inOrder, t } from "../core/words";
 import { moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
 import { button, chip, element, icon, playButton, replay, setText } from "./dom";
@@ -101,7 +101,7 @@ function turnKey(device: TDevice): string {
  */
 function tipParts(text: string, device: TDevice): (string | HTMLElement)[] {
   // Split around a gap's name, every other part is one.
-  return text.split(/\{(\w+)\}/).map((part, index) => {
+  return text.split(GAP).map((part, index) => {
     if (index % 2 === 0) {
       return part;
     }
@@ -317,16 +317,6 @@ export interface THudWeapons {
   /** How much fuel a melee weapon with a motor has left, from 0 to 1, or `null` for one without */
   readonly fuel: TNullable<number>;
 }
-
-/**
- * The slots over the weapon panel, each with the key that uses it.
- */
-type TSlot = TExplosive | "other" | "melee" | "ability" | "build";
-
-/**
- * What each slot's key does.
- */
-const SLOT_ACTIONS: Readonly<Record<TSlot, TBindable>> = { grenade: "grenade", mine: "plant", other: "swap", melee: "melee", ability: "ability", build: "build" };
 
 /**
  * Magazines up to this many rounds show each round under the count; bigger ones show a bar.
@@ -743,7 +733,7 @@ export class Hud {
   /** Each explosive's slot, the count on it and its key */
   readonly #explosives: Readonly<Record<TExplosive, ReturnType<typeof explosiveSlot>>>;
   /** The touch buttons for what's carried, which stand in for the slots: each shows what it uses, and goes when there's none */
-  readonly #carried: Readonly<Record<Exclude<TSlot, "ability" | "build">, ReturnType<typeof carriedButton>>>;
+  readonly #carried: Readonly<Record<TExplosive | "other" | "melee", ReturnType<typeof carriedButton>>>;
   /** How many of each explosive the slots showed, to pop one as it fills */
   #shownExplosives: TNullable<Readonly<Record<TExplosive, number>>> = null;
   /** Each round in the magazine, or a bar for a big one */
@@ -1385,8 +1375,8 @@ export class Hud {
    * @param device The device
    */
   #showSlotKeys(device: TDevice): void {
-    for (const [slot, key] of [["other", this.#other.key], ["melee", this.#melee.key], ["ability", this.#abilityKey], ["build", this.#hammerKey], ...EXPLOSIVE_KINDS.map(kind => [kind, this.#explosives[kind].key] as const)] as const) {
-      setText(key, pressFor(SLOT_ACTIONS[slot], device));
+    for (const [action, key] of [["swap", this.#other.key], ["melee", this.#melee.key], ["ability", this.#abilityKey], ["build", this.#hammerKey], ["grenade", this.#explosives.grenade.key], ["plant", this.#explosives.mine.key]] as const) {
+      setText(key, pressFor(action, device));
     }
   }
 
@@ -1570,7 +1560,7 @@ export class Hud {
     // What was paid floats up from over the price and fades. It stands beside the prompt rather
     // than in it, as the prompt is rebuilt once what it offers changes.
     if (reaction === "success" && this.#promptPrice > 0) {
-      const spent = chip("hud__spent", inOrder(`-${points(this.#promptPrice)}`));
+      const spent = chip("hud__spent", `-${points(this.#promptPrice)}`);
       const price = (this.#prompt.querySelector(".hud__cost") ?? this.#prompt).getBoundingClientRect();
       const top = this.#prompt.getBoundingClientRect().top;
       const box = this.#prompts.getBoundingClientRect();
@@ -1605,7 +1595,7 @@ export class Hud {
 
       this.#gained = { amount: (merged ? this.#gained.amount : 0) + score - this.#lastScore, at: now };
       this.#gain.hidden = false;
-      setText(this.#gain, inOrder(`+${points(this.#gained.amount)}`));
+      setText(this.#gain, `+${points(this.#gained.amount)}`);
       replay(this.#gain, "hud__gain--in");
       replay(this.#score, "hud__score--bump");
     }
@@ -1652,7 +1642,7 @@ export class Hud {
     }
 
     this.#multiplier.hidden = shown <= 1;
-    setText(this.#multiplierText, inOrder(`×${fixed(shown, 1)}`));
+    setText(this.#multiplierText, `×${fixed(shown, 1)}`);
 
     if (shown > this.#shownMultiplier) {
       replay(this.#multiplier, "hud__multiplier--bump");
@@ -1740,13 +1730,16 @@ export class Hud {
     const price = !isDefined(why) && offer.price > 0 ? points(offer.price) : null;
     const missing = short ? Math.max(0, offer.price - score) : 0;
     const progress = locked ? Math.round((earned / Math.max(offer.scoreGate, 1)) * 50) : 0;
-    const thrown = offer.throws === true ? throwKey(device) : null;
-    const turned = offer.turns === true ? turnKey(device) : null;
     // By touch, the buttons themselves show what they do while building.
     const byKeys = device !== "touch";
-    const switches = byKeys ? offer.switches ?? null : null;
-    const salvage = byKeys ? offer.salvage ?? null : null;
-    const shown = [key, offer.label, offer.detail, offer.color, why, price, missing, progress, thrown, turned, switches, salvage].join("|");
+    // What else can be done with it, each with its key.
+    const extras: readonly (readonly [press: string, does: string])[] = [
+      ...(offer.throws === true ? [[throwKey(device), t("Throw")] as const] : []),
+      ...(offer.turns === true ? [[turnKey(device), t("Turn")] as const] : []),
+      ...(byKeys && isDefined(offer.switches) ? [[turnKey(device), offer.switches] as const] : []),
+      ...(byKeys && isDefined(offer.salvage) ? [[pressFor("melee", device), t("Take down +{points}", { points: points(offer.salvage) })] as const] : []),
+    ];
+    const shown = [key, offer.label, offer.detail, offer.color, why, price, missing, progress, ...extras.flat()].join("|");
 
     if (shown === this.#promptKey) {
       return;
@@ -1759,10 +1752,7 @@ export class Hud {
       : [
           `${key}: ${offer.label}`,
           ...(isDefined(price) ? [t("{points} points", { points: price })] : []),
-          ...(isDefined(thrown) ? [`${thrown}: ${t("Throw")}`] : []),
-          ...(isDefined(turned) ? [`${turned}: ${t("Turn")}`] : []),
-          ...(isDefined(switches) ? [`${turnKey(device)}: ${switches}`] : []),
-          ...(isDefined(salvage) ? [`${pressFor("melee", device)}: ${t("Take down +{points}", { points: points(salvage) })}`] : []),
+          ...extras.map(([press, does]) => `${press}: ${does}`),
         ].join("; "));
     this.#prompt.classList.toggle("hud__prompt--blocked", isDefined(offer.blocked));
 
@@ -1776,10 +1766,7 @@ export class Hud {
       ...(short ? [chip("hud__short", t("{points} more", { points: points(missing) }))] : []),
       ...(isDefined(why) ? [chip(locked ? "hud__why hud__why--locked" : "hud__why", why)] : []),
       ...(locked ? [progressOf(earned, offer.scoreGate)] : []),
-      ...(isDefined(thrown) ? [chip("hud__key", thrown), chip("hud__detail", t("Throw"))] : []),
-      ...(isDefined(turned) ? [chip("hud__key", turned), chip("hud__detail", t("Turn"))] : []),
-      ...(isDefined(switches) ? [chip("hud__key", turnKey(device)), chip("hud__detail", switches)] : []),
-      ...(isDefined(salvage) ? [chip("hud__key", pressFor("melee", device)), chip("hud__detail", t("Take down +{points}", { points: points(salvage) }))] : []),
+      ...extras.flatMap(([press, does]) => [chip("hud__key", press), chip("hud__detail", does)]),
     ];
 
     fillPrompt(this.#prompt, isDefined(offer.blocked) || device === "touch" ? null : key, offer.label, details, offer.color);

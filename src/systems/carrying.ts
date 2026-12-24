@@ -78,6 +78,8 @@ interface TCarriedThing {
   readonly chips: string;
   /** How much a blast wears off it at its middle, where that isn't what it wears off the rest */
   readonly blastWear?: number;
+  /** Whether it's bolted to the ground, so no one picks it up */
+  readonly fixed?: boolean;
 }
 
 /**
@@ -92,8 +94,6 @@ interface TCarryable extends TBreakable {
   prop: TNullable<TBlocker>;
   /** For a barrel that bursts, its index in the level's list */
   readonly barrel: TNullable<number>;
-  /** Whether it's bolted to the ground */
-  readonly fixed: boolean;
   /** Where its base lies now, and its body as drawn, in world units */
   base: TBox;
   top: TBox;
@@ -225,8 +225,8 @@ export class Carrying {
       const base = this.#level.barrelBase(index);
 
       if (base) {
-        const { name, chips, fixed = false } = BARRELS[this.#level.barrelKind(index)];
-        const item: TCarryable = { ...carryable({ ...(fixed ? SETTINGS.hydrants.wear : carry.barrel), name, chips }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount)), fixed };
+        const { name, chips, fixed } = BARRELS[this.#level.barrelKind(index)];
+        const item: TCarryable = carryable({ ...(fixed ? SETTINGS.hydrants.wear : carry.barrel), name, chips, fixed }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
 
         added.push(item);
       }
@@ -280,7 +280,7 @@ export class Carrying {
     for (const item of this.near(feet, range)) {
       const gap = distance(feet, boxMiddle(item.base));
 
-      if (!item.fixed && gap <= range && (!best || gap < best.distance)) {
+      if (!item.thing.fixed && gap <= range && (!best || gap < best.distance)) {
         best = { offer: offer("pickUp", t("Pick up {name}", { name: item.thing.name })), distance: gap, view: item.body, item };
       }
     }
@@ -346,7 +346,7 @@ export class Carrying {
 
     this.#batter(item);
     this.#shaking.set(item, SHAKE.seconds);
-    this.#on.struck(boxMiddle(item.base), item.fixed);
+    this.#on.struck(boxMiddle(item.base), item.thing.fixed === true);
   }
 
   /**
@@ -358,7 +358,7 @@ export class Carrying {
    * @returns The thing, or `null`
    */
   bodyAt(point: TVec, over: ReadonlySet<unknown>): TNullable<TCarryable> {
-    return this.near(point, SHOT_REACH).find(item => wearsDown(item) && (item.fixed || !over.has(item)) && inBox(point, item.top)) ?? null;
+    return this.near(point, SHOT_REACH).find(item => wearsDown(item) && (item.thing.fixed || !over.has(item)) && inBox(point, item.top)) ?? null;
   }
 
   /**
@@ -375,7 +375,7 @@ export class Carrying {
    */
   swingAt(origin: TVec, aim: TVec, reach: number, arc: number, damage: number, caught: boolean): void {
     for (const item of this.near(origin, reach)) {
-      if (wearsDown(item) && (item.fixed || !caught) && inSwing(origin, aim, closestInBox(origin, item.fixed ? item.top : item.base), reach, arc)) {
+      if (wearsDown(item) && (item.thing.fixed || !caught) && inSwing(origin, aim, closestInBox(origin, item.thing.fixed ? item.top : item.base), reach, arc)) {
         this.hit(item, damage);
       }
     }
@@ -933,7 +933,6 @@ function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, 
     shadow,
     prop,
     barrel,
-    fixed: false,
     base,
     top,
     blocks: base,
@@ -955,7 +954,7 @@ function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, 
  * @returns Whether it does
  */
 function wearsDown(item: TCarryable): boolean {
-  return !isDefined(item.barrel) || item.fixed;
+  return !isDefined(item.barrel) || item.thing.fixed === true;
 }
 
 /**

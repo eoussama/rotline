@@ -10,7 +10,6 @@ import type { TColorVision, TLevelPreference, TOptionPreference, TPreferences, T
 import type { TProgress, TRecord } from "../core/progress";
 import type { TRansom } from "../core/revive";
 import type { TStatRow } from "../core/run-stats";
-import type { TStreakPay } from "../core/today";
 import type { TLanguageId } from "../core/words";
 import type { TShareable, TShared } from "./share";
 
@@ -29,7 +28,7 @@ import { DAILY_BONUS, dayOf } from "../core/daily";
 import { clock, percent, points } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
-import { NO_PROGRESS, recordsFor } from "../core/progress";
+import { bankRate, NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { threatOf } from "../core/threat";
 import { streakOn, streakPay, taskViews } from "../core/today";
@@ -140,8 +139,8 @@ export interface TRunSummary extends TShareable {
   readonly banked: TNullable<TBankedLine>;
   /** The points it fell short of getting the player back up, or `null` when that isn't why it ended */
   readonly lacked: TNullable<number>;
-  /** The days in a row it made, and what that paid, or `null` when it wasn't the day's first run */
-  readonly streak: TNullable<TStreakPay>;
+  /** The days in a row it made, each paid for, or `null` when it wasn't the day's first run */
+  readonly streak: TNullable<number>;
   /** The day's tasks it finished */
   readonly tasks: readonly TTaskSpec[];
 }
@@ -451,6 +450,20 @@ function milestoneLine(milestone: TMilestoneSpec, reached: boolean): HTMLElement
 }
 
 /**
+ * Builds a bar filled as far as something has come.
+ *
+ * @param share How far, from 0 to 1
+ * @returns The bar
+ */
+function barOf(share: number): HTMLElement {
+  const bar = element("span", "menu__bar");
+
+  bar.style.setProperty("--share", share.toFixed(3));
+
+  return bar;
+}
+
+/**
  * Builds a line of what the day paid on top of a run.
  *
  * @param paid The points
@@ -490,10 +503,8 @@ function dayBoard(progress: TProgress, day: string): readonly HTMLElement[] {
   );
   list.append(...views.map(({ task, done, paid }) => {
     const line = element("li", `menu__task${paid ? " menu__task--done" : ""}`);
-    const bar = element("span", "menu__bar");
 
-    bar.style.setProperty("--share", (done / task.target).toFixed(3));
-    line.append(chip("menu__task-goal", task.goal), chip("menu__task-pay stencil", inOrder(`+${points(TASK_PAY.each)}`)), bar, chip("menu__task-count", paid ? t("Done") : t("{done} of {target}", { done: points(done), target: points(task.target) })));
+    line.append(chip("menu__task-goal", task.goal(task.target)), chip("menu__task-pay stencil", inOrder(`+${points(TASK_PAY.each)}`)), barOf(done / task.target), chip("menu__task-count", paid ? t("Done") : t("{done} of {target}", { done: points(done), target: points(task.target) })));
 
     return line;
   }));
@@ -1201,9 +1212,16 @@ export class Menu {
    * @returns The button
    */
   #dailyButton(label: string, use: () => void): TButtonItem {
-    const doubled = (): boolean => this.#progress.daily !== dayOf(Date.now());
+    return { kind: "button", label, use, badge: () => (this.#doubles ? inOrder(`×${DAILY_BONUS}`) : ""), aside: () => (this.#doubles ? t("your first run today banks double") : "") };
+  }
 
-    return { kind: "button", label, use, badge: () => (doubled() ? inOrder(`×${DAILY_BONUS}`) : ""), aside: () => (doubled() ? t("your first run today banks double") : "") };
+  /**
+   * Whether today's daily run still banks double.
+   *
+   * @returns Whether it does
+   */
+  get #doubles(): boolean {
+    return bankRate(this.#progress, dayOf(Date.now())) > 1;
   }
 
   /**
@@ -1446,7 +1464,7 @@ export class Menu {
    */
   #setupLine(): string {
     if (this.#daily) {
-      return this.#progress.daily === dayOf(Date.now()) ? t("Today's town, the same for everyone, with what you've unlocked in it. You've had today's double, so this run banks as usual.") : t("Today's town, the same for everyone, with what you've unlocked in it. Your first run today banks double.");
+      return this.#doubles ? t("Today's town, the same for everyone, with what you've unlocked in it. Your first run today banks double.") : t("Today's town, the same for everyone, with what you've unlocked in it. You've had today's double, so this run banks as usual.");
     }
 
     const fresh = ARMORY.filter(item => this.#progress.fresh.includes(item.key)).map(item => item.name);
@@ -1466,12 +1484,10 @@ export class Menu {
     const ability = element("span", "menu__ability");
     const title = chip("menu__ability-name", name);
     const mastery = element("span", "menu__mastery");
-    const bar = element("span", "menu__bar");
 
     title.style.color = color;
     ability.append(title, ` ${description}`);
-    bar.style.setProperty("--share", share.toFixed(3));
-    mastery.append(chip("menu__rank", t("Rank {rank} of {all}", { rank, all: MASTERY.length })), bar, chip("menu__rank-next", next === null ? t("Mastered") : t("{points} earned", { points: points(next) })));
+    mastery.append(chip("menu__rank", t("Rank {rank} of {all}", { rank, all: MASTERY.length })), barOf(share), chip("menu__rank-next", next === null ? t("Mastered") : t("{points} earned", { points: points(next) })));
 
     return [ability, mastery];
   }
@@ -1483,7 +1499,7 @@ export class Menu {
    * @param summary The run
    * @param summary.banked What it banked, or `null` when it banked nothing
    * @param summary.threat The threat it was played at
-   * @param summary.streak The days in a row it made, and what that paid
+   * @param summary.streak The days in a row it made, or `null` when it wasn't the day's first run
    * @param summary.tasks The day's tasks it finished
    */
   #showBanked({ banked, threat, streak, tasks }: TRunSummary): void {
@@ -1503,10 +1519,10 @@ export class Menu {
 
     // What the day paid on top: for playing it, and for the tasks done.
     if (streak) {
-      lines.push(extraLine(streak.points, streak.days === 1 ? t("First run today") : t("Day {days} in a row", { days: streak.days })));
+      lines.push(extraLine(streakPay(streak), streak === 1 ? t("First run today") : t("Day {days} in a row", { days: streak })));
     }
 
-    lines.push(...tasks.map(({ goal }) => extraLine(TASK_PAY.each, goal)));
+    lines.push(...tasks.map(({ goal, target }) => extraLine(TASK_PAY.each, goal(target))));
 
     if (tasks.length > 0 && taskViews(this.#progress, dayOf(Date.now())).every(({ paid }) => paid)) {
       lines.push(extraLine(TASK_PAY.all, t("All of today's tasks")));
@@ -1515,12 +1531,10 @@ export class Menu {
     if (next && (banked || this.#progress.bank > 0)) {
       const goal = button(`menu__next${this.#canAfford(next) ? " menu__next--ready" : ""}`, t("Armory: {name}", { name: next.name }), () => this.show("armory"));
       const picture = icon("menu__picture");
-      const bar = element("span", "menu__bar");
       const left = next.price - this.#progress.bank;
 
       picture.src = armoryPicture(next);
-      bar.style.setProperty("--share", Math.min(1, this.#progress.bank / next.price).toFixed(3));
-      goal.append(picture, chip("menu__next-name", next.name), chip("menu__next-left", left > 0 ? t("{points} to go", { points: points(left) }) : t("Ready to unlock")), bar);
+      goal.append(picture, chip("menu__next-name", next.name), chip("menu__next-left", left > 0 ? t("{points} to go", { points: points(left) }) : t("Ready to unlock")), barOf(Math.min(1, this.#progress.bank / next.price)));
       lines.push(goal);
     }
 
@@ -1650,7 +1664,7 @@ export class Menu {
       this.#actions.buy(locked);
     }
     else if (this.#daily) {
-      this.#actions.playDaily({ ...this.#choice, threat: 0 });
+      this.#actions.playDaily(this.#choice);
     }
     else if (isDefined(this.#pendingSeed)) {
       this.#actions.playSeed(this.#pendingSeed, this.#choice);
@@ -1928,7 +1942,6 @@ export class Menu {
         const waiting = this.#listening?.action === item.action;
         const caps = [pressFor(item.action, "keyboard"), ...(onPad(item.action) ? [pressFor(item.action, "gamepad")] : [])];
 
-        row.classList.toggle("menu__item--waiting-key", waiting);
         row.setAttribute("aria-label", `${item.label}: ${waiting ? t("press a key") : caps.join(", ")}`);
 
         if (value) {

@@ -1,9 +1,9 @@
 import type { TDictionary, TLanguageId } from "../core/words";
 
-import { isObject, tryCatch, tryCatchSync } from "@eoussama/core";
+import { isObject, tryCatch } from "@eoussama/core";
 
 import { closestLanguage, LANGUAGES, locale, readsRightToLeft, speak } from "../core/words";
-import { PREFERENCES_KEY } from "./storage-keys";
+import { PREFERENCES_KEY, readSaved } from "./storage-keys";
 
 
 
@@ -19,7 +19,7 @@ const dictionaries = import.meta.glob<TDictionary>("../languages/*.json", { impo
  * @returns The language
  */
 function chosenLanguage(): TLanguageId {
-  const [, saved] = tryCatchSync(() => JSON.parse(window.localStorage.getItem(PREFERENCES_KEY) ?? "null") as unknown);
+  const saved = readSaved(PREFERENCES_KEY);
   const language = isObject(saved) ? saved.language : null;
 
   return typeof language === "string" && Object.hasOwn(LANGUAGES, language) ? language as TLanguageId : closestLanguage(navigator.languages);

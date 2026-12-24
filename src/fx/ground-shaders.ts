@@ -1,3 +1,5 @@
+import type { TVec } from "../core/vec";
+
 import { HEADER } from "./shader-header";
 
 
@@ -19,6 +21,23 @@ export const SMOKE_START = { left: 30, bottom: 36 } as const;
  * How far over the bottom of its quad a burst hydrant's water leaves the ground, in world units.
  */
 export const FOUNTAIN_FOOT = 48;
+
+/**
+ * How many widths quads of a kind come in, a world unit apart.
+ */
+const WIDTHS = 7;
+
+/**
+ * Gives a quad a width of its own by where it lies, which its shader reads its own number from, so no two
+ * near each other look the same.
+ *
+ * @param width How wide it is at least, in world units
+ * @param at Where it lies
+ * @returns How wide to draw it
+ */
+export function ownWidth(width: number, at: TVec): number {
+  return width + (Math.abs(Math.round(at.x * 3 + at.y * 5)) % WIDTHS);
+}
 
 /**
  * Writes a number as shaders take it.

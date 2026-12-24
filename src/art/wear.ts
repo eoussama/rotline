@@ -1,11 +1,10 @@
-import type { Sprite } from "excalibur";
+import type { ImageSource, Sprite } from "excalibur";
 
 import type { TRandom } from "../core/random";
-import { ImageSource } from "excalibur";
 
 import { pickOne, seededRandom } from "../core/random";
 import { seedOf } from "../core/seed";
-import { paintCanvas } from "./canvas";
+import { paintCanvas, paintedImage } from "./canvas";
 
 
 
@@ -56,7 +55,7 @@ export function wornSprite(whole: Sprite, stage: number): Sprite {
   let source = worn.get(key);
 
   if (!source) {
-    source = ImageSource.fromHtmlCanvasElement(paintWorn(image, image.naturalWidth, image.naturalHeight, stage, seedOf(path)?.value ?? 1));
+    source = paintedImage(paintWorn(image, image.naturalWidth, image.naturalHeight, stage, seedOf(path)?.value ?? 1));
     worn.set(key, source);
   }
 

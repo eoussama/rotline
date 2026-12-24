@@ -1,5 +1,6 @@
 import { isObject } from "@eoussama/core";
 
+import { recordOf } from "./record";
 import { t } from "./words";
 
 
@@ -185,7 +186,7 @@ function readDevice<K extends string, T>(saved: unknown, defaults: Readonly<Reco
   const actions = Object.keys(defaults) as K[];
   const read = actions.map(action => kept[action]);
 
-  return read.every(able) && new Set(read).size === actions.length ? Object.fromEntries(actions.map((action, index) => [action, read[index]])) as Record<K, T> : defaults;
+  return read.every(able) && new Set(read).size === actions.length ? recordOf(actions, action => kept[action] as T) : defaults;
 }
 
 /**

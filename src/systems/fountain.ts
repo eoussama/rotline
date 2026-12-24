@@ -6,17 +6,17 @@ import { Actor, Color, Rectangle, vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
 import { pressure } from "../core/hazards";
-import { FOUNTAIN_FOOT } from "../fx/ground-shaders";
+import { FOUNTAIN_FOOT, ownWidth } from "../fx/ground-shaders";
 import { shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 
 
 
 /**
- * How large the water is drawn, in world units; in how many widths, a unit apart, which has each fountain
- * fall its own way; and how far below it things may stand that its nearest drops still fall over.
+ * How large the water is drawn, in world units, and how far below it things may stand that its nearest
+ * drops still fall over.
  */
-const SIZE = { width: 176, height: 172, sizes: 7, over: 96 } as const;
+const SIZE = { width: 176, height: 172, over: 96 } as const;
 
 /**
  * How it's drawn without WebGL: a plain jet.
@@ -67,7 +67,7 @@ export class Fountain extends Actor {
       this.#falling.z = depthAt(y + SIZE.over) - this.z;
 
       if (this.#material && this.#spray) {
-        const width = SIZE.width + (Math.abs(Math.round(x * 3 + y * 5)) % SIZE.sizes);
+        const width = ownWidth(SIZE.width, pool.position);
 
         useShader(this, this.#material, width, SIZE.height);
         useShader(this.#falling, this.#spray, width, SIZE.height);

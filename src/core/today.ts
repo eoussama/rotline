@@ -27,14 +27,6 @@ export interface TStreak {
 }
 
 /**
- * What a day's first run is paid for how many days in a row it makes.
- */
-export interface TStreakPay {
-  readonly days: number;
-  readonly points: number;
-}
-
-/**
  * A day, in milliseconds.
  */
 const DAY_MS = 86_400_000;
@@ -176,16 +168,16 @@ export function streakOn(progress: TProgress, day: string): { readonly days: num
  *
  * @param progress The player's progress
  * @param day The day
- * @returns The progress after, and the days in a row and what they paid, or `null` on a day counted already
+ * @returns The progress after, and the days in a row that were paid for, or `null` on a day counted already
  */
-export function playDay(progress: TProgress, day: string): { readonly progress: TProgress; readonly streak: TNullable<TStreakPay> } {
+export function playDay(progress: TProgress, day: string): { readonly progress: TProgress; readonly streak: TNullable<number> } {
   const { days, played } = streakOn(progress, day);
 
   if (played) {
     return { progress, streak: null };
   }
 
-  const points = streakPay(days + 1);
+  const streak = days + 1;
 
-  return { progress: { ...progress, bank: progress.bank + points, streak: { day, days: days + 1 } }, streak: { days: days + 1, points } };
+  return { progress: { ...progress, bank: progress.bank + streakPay(streak), streak: { day, days: streak } }, streak };
 }

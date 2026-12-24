@@ -1,9 +1,10 @@
 import type { TNullable } from "@eoussama/core";
 
-import { isDefined } from "@eoussama/core";
+import { isDefined, tryCatch } from "@eoussama/core";
 
 import { points } from "../core/format";
 import { t } from "../core/words";
+import { touchScreen } from "../input/touch-screen";
 
 
 
@@ -66,26 +67,21 @@ export function shareLink(run: TShareable, seed: string): string {
  * @returns How it went
  */
 export async function share(text: string, url: string): Promise<TShared> {
-  if ("share" in navigator && window.matchMedia("(pointer: coarse)").matches) {
-    try {
-      await navigator.share({ text, url });
+  if ("share" in navigator && touchScreen()) {
+    const [refused] = await tryCatch(async () => navigator.share({ text, url }));
 
+    if (!refused) {
       return "shared";
     }
-    catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return "dropped";
-      }
-      // It wasn't allowed, such as from a gamepad's button: it's copied instead.
+
+    if (refused.name === "AbortError") {
+      return "dropped";
     }
+    // It wasn't allowed, such as from a gamepad's button: it's copied instead.
   }
 
-  try {
-    await navigator.clipboard.writeText(`${text}\n${url}`);
+  // Without a secure page there's no clipboard at all.
+  const [failed] = await tryCatch(async () => navigator.clipboard.writeText(`${text}\n${url}`));
 
-    return "copied";
-  }
-  catch {
-    return "failed";
-  }
+  return failed ? "failed" : "copied";
 }

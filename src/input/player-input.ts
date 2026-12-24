@@ -12,6 +12,7 @@ import { SETTINGS } from "../settings";
 import { assistAim } from "./aim-assist";
 import { bindingsNow } from "./controls";
 import { applyDeadzone, moveFromKeys } from "./stick";
+import { touchScreen } from "./touch-screen";
 
 
 
@@ -24,7 +25,7 @@ export type TDevice = "keyboard" | "gamepad" | "touch";
  * A button press, as opposed to the held fire trigger. `confirm` picks the highlighted menu item or
  * upgrade, and `back` leaves a menu screen; `interact` uses the station in reach.
  */
-export type TAction = "pause" | "confirm" | "back" | "reroll" | "reload" | "swap" | "melee" | "interact" | "dash" | "grenade" | "plant" | "nextRound" | "ability" | "build";
+export type TAction = "pause" | "confirm" | "back" | "reroll" | Exclude<TPadBindable, "shoot">;
 
 /**
  * Everything the player asks for in one frame, whatever the device.
@@ -130,7 +131,7 @@ export class PlayerInput {
   constructor(engine: Engine, touch: TouchSticks) {
     this.#engine = engine;
     this.#touch = touch;
-    this.#device = window.matchMedia("(pointer: coarse)").matches ? "touch" : "keyboard";
+    this.#device = touchScreen() ? "touch" : "keyboard";
 
     engine.input.gamepads.setEnabled(true);
     engine.input.keyboard.on("press", () => {

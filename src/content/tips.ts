@@ -1,6 +1,6 @@
 import type { TBindable } from "../core/bindings";
 import type { TStation } from "../core/stations";
-import type { TDevice } from "../input/player-input";
+import type { TAction, TDevice } from "../input/player-input";
 
 import { t } from "../core/words";
 
@@ -9,12 +9,12 @@ import { t } from "../core/words";
 /**
  * Something the player does that a tip waits for.
  */
-export type TDeed = "move" | "shoot" | "reload" | "melee" | "dash" | "ability" | "grenade" | "plant" | "build" | "swap" | "nextRound" | "interact";
+export type TDeed = TAction | "move" | "shoot";
 
 /**
  * Something within the player's reach that a tip can be about.
  */
-export type TNearby = TStation["kind"] | "perk" | "box" | "trap" | "door" | "window" | "barrel" | "hydrant" | "prop" | "device" | "wall" | "getaway";
+export type TNearby = TStation["kind"] | "perk" | "box" | "trap" | "door" | "window" | "barrel" | "hydrant" | "getaway";
 
 /**
  * What goes on around the player, as far as tips care.

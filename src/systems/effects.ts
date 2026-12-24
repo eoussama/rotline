@@ -12,7 +12,7 @@ import { Actor, Circle, Color, Rectangle, vec } from "excalibur";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { agePools, blastDamage, breathe, poolAt, pressure } from "../core/hazards";
 import { distance } from "../core/vec";
-import { POOL_ROOM } from "../fx/ground-shaders";
+import { ownWidth, POOL_ROOM } from "../fx/ground-shaders";
 import { shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -134,10 +134,8 @@ class Warning extends Actor {
 }
 
 /**
- * How many sizes pools' quads come in, a world unit apart, so no two near each other have the same shape,
- * and the seconds one takes to spread out.
+ * The seconds a pool takes to spread out.
  */
-const POOL_SIZES = 7;
 const POOL_SPREADS = 0.3;
 
 /**
@@ -195,7 +193,7 @@ class Pool extends Actor {
       return;
     }
 
-    const size = Math.round(radius * 2 * POOL_ROOM.round) + (Math.abs(Math.round(position.x * 3 + position.y * 5)) % POOL_SIZES);
+    const size = ownWidth(Math.round(radius * 2 * POOL_ROOM.round), position);
     const over = this.#kind === "fire" ? POOL_ROOM.over : 0;
 
     // The pool's middle stays put however tall its flames.

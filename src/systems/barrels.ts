@@ -25,10 +25,8 @@ export class Barrels {
   readonly #stage: Stage;
   readonly #level: Level;
   readonly #views: TPlacedPiece[] = [];
-  /** What's left of a burst hydrant, painted ahead: a picture first drawn as it's painted can stay blank */
+  /** What's left of a burst hydrant, painted ahead: the browser can take most of a second over it in a fight */
   readonly #pipe: Graphic;
-  /** The hydrants that burst, by index, whose pipes are left in the ground */
-  readonly #broken = new Set<number>();
 
   /**
    * Starts with no barrels; the town adds them as it's built.
@@ -95,24 +93,23 @@ export class Barrels {
       const standing = this.#level.state.barrels.has(index);
 
       showPiece(view, standing || this.#level.lifted(index), standing);
-
-      if (!standing && this.#level.barrelKind(index) === "hydrant" && !this.#broken.has(index)) {
-        this.#broken.add(index);
-        this.#breakOff(index);
-      }
     });
   }
 
   /**
-   * Leaves a burst hydrant's pipe in the ground where it stood.
+   * Bursts a barrel where it stands. One bolted down leaves its pipe in the ground.
    *
-   * @param index The hydrant's index
+   * @param index The barrel's index
    */
-  #breakOff(index: number): void {
-    const { x, y } = this.center(index);
-    const pipe = new Actor({ pos: vec(x, y), z: PIPE_DEPTH });
+  burst(index: number): void {
+    if (BARRELS[this.#level.barrelKind(index)].fixed) {
+      const { x, y } = this.center(index);
+      const pipe = new Actor({ pos: vec(x, y), z: PIPE_DEPTH });
 
-    pipe.graphics.use(this.#pipe);
-    this.#stage.add(pipe);
+      pipe.graphics.use(this.#pipe);
+      this.#stage.add(pipe);
+    }
+
+    this.#level.explode(index);
   }
 }

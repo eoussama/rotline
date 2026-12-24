@@ -12,6 +12,7 @@ import { RAYS } from "../core/shade";
 import { SETTINGS } from "../settings";
 import { LAMPS } from "./lamps";
 import { WEATHER_GLSL } from "./weather";
+import { worldTime } from "./world-time";
 
 
 
@@ -258,7 +259,7 @@ interface TWave {
  * What the screen shows each frame, beyond what fades on its own.
  */
 export interface TPostState {
-  /** Whether the world stands still, and the weather, the heart and every wave with it */
+  /** Whether the world stands still, and every wave with it; the rest runs on the world's clock */
   readonly still: boolean;
   /** The share of health the player has left, from 0 to 1 */
   readonly health: number;
@@ -332,7 +333,6 @@ export class PostFx {
   /** How far the bars have slid in, from 0 to 1 */
   #bars = 0;
   #waves: TWave[] = [];
-  #clock = 0;
   /** The modifier's tint and darkness as shown, easing toward the round's, and the tint's color */
   #mood = 0;
   #dark = 0;
@@ -411,12 +411,13 @@ export class PostFx {
   }
 
   /**
-   * The clock the screen's heartbeat follows, in seconds, for sounds to beat with it.
+   * The clock the screen's heartbeat follows, in seconds, for sounds to beat with it: the world's, kept
+   * small, so the shader's float stays precise.
    *
    * @returns The clock
    */
   get clock(): number {
-    return this.#clock;
+    return (worldTime() / 1000) % 1000;
   }
 
   /**
@@ -512,13 +513,8 @@ export class PostFx {
     this.#aberration = decayTrauma(this.#aberration, seconds, aberration.fade);
     this.#bars = Math.min(1, Math.max(0, this.#bars + (state.bars ? 1 : -1) * bars.speed * seconds));
 
-    const moving = state.still ? 0 : seconds;
-
-    // Kept small, so the shader's float stays precise.
-    this.#clock = (this.#clock + moving) % 1000;
-
     for (const each of this.#waves) {
-      each.age += moving / wave.seconds;
+      each.age += (state.still ? 0 : seconds) / wave.seconds;
     }
 
     this.#waves = this.#waves.filter(each => each.age < 1);
@@ -556,7 +552,7 @@ export class PostFx {
     uniforms.u_heal = this.#heal;
     uniforms.u_flash = this.#flash;
     uniforms.u_wounded = woundedness(state.health, wounded.from, wounded.to);
-    uniforms.u_clock = this.#clock;
+    uniforms.u_clock = this.clock;
     uniforms.u_heat = state.heat;
     uniforms.u_slow = state.slow;
     uniforms.u_mood = this.#moodColor;

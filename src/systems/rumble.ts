@@ -3,6 +3,7 @@ import type { TDevice } from "../input/player-input";
 
 import { isDefined } from "@eoussama/core";
 
+import { touchScreen } from "../input/touch-screen";
 import { SETTINGS } from "../settings";
 
 
@@ -14,7 +15,7 @@ import { SETTINGS } from "../settings";
  * @returns Whether they do
  */
 export function canRumble(): boolean {
-  return ("vibrate" in navigator && window.matchMedia("(pointer: coarse)").matches) || isDefined(motor());
+  return ("vibrate" in navigator && touchScreen()) || isDefined(motor());
 }
 
 /**

@@ -1,8 +1,6 @@
 import type { Sprite } from "excalibur";
 
-import { ImageSource } from "excalibur";
-
-import { paintCanvas } from "./canvas";
+import { paintCanvas, paintedImage } from "./canvas";
 
 
 
@@ -96,7 +94,7 @@ export function markerSprite(marker: TMarker): Sprite {
   if (!sprite) {
     const pixels = SIZES[marker] * DENSITY;
 
-    sprite = ImageSource.fromHtmlCanvasElement(paintCanvas(pixels, pixels, context => PAINTERS[marker](context, pixels))).toSprite();
+    sprite = paintedImage(paintCanvas(pixels, pixels, context => PAINTERS[marker](context, pixels))).toSprite();
     sprite.scale.setTo(1 / DENSITY, 1 / DENSITY);
     sprites.set(marker, sprite);
   }

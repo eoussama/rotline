@@ -461,7 +461,7 @@ export class Horde {
   drive(zombie: Zombie, from: TVec, speed: number): void {
     const away = sub(zombie.pos, from);
 
-    addPush(zombie.push, length(away) > 0 ? normalize(away) : { x: 0, y: 1 }, shove(speed, 1, ZOMBIES[zombie.kind].mass), SETTINGS.knockback.most);
+    this.#knock(zombie, length(away) > 0 ? away : { x: 0, y: 1 }, speed);
   }
 
   /**
@@ -710,7 +710,7 @@ export class Horde {
 
     // The killing blow throws the body along its way, the lighter the farther.
     if (isDefined(travel) && knockback > 0) {
-      addPush(zombie.push, normalize(travel), shove(knockback, 1, ZOMBIES[zombie.kind].mass), SETTINGS.knockback.most);
+      this.#knock(zombie, travel, knockback);
     }
 
     // A zombie burning with wildfire passes its flames to those around it as it falls.
@@ -1215,12 +1215,23 @@ export class Horde {
     }
 
     if (isDefined(travel) && knockback > 0) {
-      addPush(zombie.push, normalize(travel), shove(knockback, 1, ZOMBIES[zombie.kind].mass), SETTINGS.knockback.most);
+      this.#knock(zombie, travel, knockback);
     }
 
     if (!isBoss(zombie.kind)) {
       zombie.flinch = SETTINGS.zombie.flinch;
     }
+  }
+
+  /**
+   * Knocks a zombie some way, the lighter the harder.
+   *
+   * @param zombie The zombie
+   * @param way The way it goes, of any length
+   * @param speed How fast it sends one of mass 1
+   */
+  #knock(zombie: Zombie, way: TVec, speed: number): void {
+    addPush(zombie.push, normalize(way), shove(speed, 1, ZOMBIES[zombie.kind].mass), SETTINGS.knockback.most);
   }
 
   /**

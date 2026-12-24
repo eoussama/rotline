@@ -2,9 +2,8 @@ import type { Sprite } from "excalibur";
 
 import type { TExplosive } from "../content/explosives";
 import { isDefined } from "@eoussama/core";
-import { ImageSource } from "excalibur";
 
-import { paintCanvas } from "./canvas";
+import { paintCanvas, paintedImage } from "./canvas";
 
 
 
@@ -130,7 +129,7 @@ export function explosiveSprite(look: TExplosiveLook): Sprite {
   let sprite = sprites.get(look);
 
   if (!sprite) {
-    sprite = ImageSource.fromHtmlCanvasElement(paintCanvas(SIZE, SIZE, PAINTERS[look])).toSprite();
+    sprite = paintedImage(paintCanvas(SIZE, SIZE, PAINTERS[look])).toSprite();
     sprite.scale.setTo(0.5, 0.5);
     sprites.set(look, sprite);
   }
@@ -175,7 +174,7 @@ export function explosivePrize(explosive: TExplosive, size: number): Sprite {
   if (!sprite) {
     const pixels = SIZE * ICON_SHARPNESS;
 
-    sprite = ImageSource.fromHtmlCanvasElement(paintCanvas(pixels, pixels, (context) => {
+    sprite = paintedImage(paintCanvas(pixels, pixels, (context) => {
       context.scale(ICON_SHARPNESS, ICON_SHARPNESS);
       PAINTERS[explosive](context);
     })).toSprite();
@@ -223,7 +222,7 @@ let shadow: Sprite | undefined;
  * @returns The sprite
  */
 export function explosiveShadow(): Sprite {
-  shadow ??= ImageSource.fromHtmlCanvasElement(paintCanvas(SIZE, SIZE, (context) => {
+  shadow ??= paintedImage(paintCanvas(SIZE, SIZE, (context) => {
     context.fillStyle = "rgba(0, 0, 0, 0.35)";
     context.beginPath();
     context.ellipse(SIZE / 2, SIZE / 2, SIZE * 0.36, SIZE * 0.2, 0, 0, Math.PI * 2);

@@ -783,7 +783,7 @@ export class Feedback {
    * @param at Where
    */
   thump(at: TVec): void {
-    const loudness = falloff(distance(this.#listener, at), SETTINGS.audio.hearing);
+    const loudness = this.#heard(at);
 
     this.#fx.thump(at);
 
@@ -843,7 +843,7 @@ export class Feedback {
 
       case "hydrant":
         this.impact("pulse");
-        this.#mixer.synth?.clang(falloff(distance(this.#listener, at), GUSH_HEARD));
+        this.#mixer.synth?.clang(this.#heard(at, GUSH_HEARD));
         this.#playAt("pop", at, 0.7, 2.2);
         this.#playAt("splat", at, 0.6, 1.4);
         break;
@@ -1708,16 +1708,9 @@ export class Feedback {
    * @param radius How far the blast reached
    */
   spared(at: TVec, radius: number): void {
-    this.#fx.pulse(at, radius, Color.fromHex(PERKS.secondWind.color));
-    this.#mixer.synth?.cheer(CHEERS.secondWind);
-    this.#mixer.synth?.boom(0.8);
+    this.#backUp(at, radius, PERKS.secondWind.color, 0.8);
     this.#mixer.play("explosion", 0.5, 1.4);
     this.#announce("alarm", t("Second wind"), 2);
-    this.#say("payback");
-    this.impact("bigKill");
-    this.#moment("secondWind");
-    this.#bend(at, 0.8);
-    this.#split(0.8);
   }
 
   /**
@@ -1730,11 +1723,24 @@ export class Feedback {
    */
   revived(at: TVec, radius: number, left: number): void {
     this.#falling = false;
-    this.#fx.pulse(at, radius, Color.fromHex(PERKS.bloodMoney.color));
-    this.#mixer.synth?.cheer(CHEERS.secondWind);
-    this.#mixer.synth?.boom(1);
+    this.#backUp(at, radius, PERKS.bloodMoney.color, 1);
     this.#mixer.play("explosion", 0.6, 1.2);
     this.#announce("alarm", t("Back on your feet"), 3, left > 0 ? t("{left} more this run", { left }) : t("There's no next time"));
+  }
+
+  /**
+   * Celebrates the player pulling through what would have ended the run: a ring that throws the zombies back
+   * over a boom, a sting and a line.
+   *
+   * @param at Where the player stands
+   * @param radius How far the blast reached
+   * @param color The perk's color
+   * @param boom How loud the boom is, from 0 to 1
+   */
+  #backUp(at: TVec, radius: number, color: string, boom: number): void {
+    this.#fx.pulse(at, radius, Color.fromHex(color));
+    this.#mixer.synth?.cheer(CHEERS.secondWind);
+    this.#mixer.synth?.boom(boom);
     this.#say("payback");
     this.impact("bigKill");
     this.#moment("secondWind");
@@ -1893,7 +1899,7 @@ export class Feedback {
   knock(position: TVec, iron = false): void {
     if (iron) {
       if (this.#due("clang", SETTINGS.feel.tickGap)) {
-        this.#mixer.synth?.clang(falloff(distance(this.#listener, position), GUSH_HEARD));
+        this.#mixer.synth?.clang(this.#heard(position, GUSH_HEARD));
       }
 
       this.#fx.leak(position);
@@ -1961,12 +1967,14 @@ export class Feedback {
    * @param voice How high they grunt, as a share of the recording's pitch
    */
   hurt(amount: number, voice: number): void {
+    const trauma = amount * SETTINGS.feel.hurtTrauma;
+
     this.#post.hurt(amount);
     this.#mixer.play("playerHurt");
     this.#mixer.play("playerVoice", 1, voice);
-    this.#shake(amount * SETTINGS.feel.hurtTrauma);
+    this.#trauma = addTrauma(this.#trauma, trauma);
     // A blow is felt in the hand, however light.
-    this.#rumble.feel(Math.max(SETTINGS.feel.rumble.hurt, amount * SETTINGS.feel.hurtTrauma));
+    this.#rumble.feel(Math.max(SETTINGS.feel.rumble.hurt, trauma));
     this.#split(Math.min(0.8, amount * 0.025));
 
     // A heavy blow knocks the wind out: the world dulls for a moment.
@@ -2086,6 +2094,9 @@ export class Feedback {
     const { wounded } = SETTINGS.post;
     const hurt = woundedness(scene.health, wounded.from, wounded.to);
 
+    // Read before the world's clock moves on, for the heart to beat in between.
+    const beat = this.#post.clock;
+
     passWorldTime(moving);
     this.#mixer.hold(scene.paused);
     this.#mixer.hush(scene.still);
@@ -2109,7 +2120,6 @@ export class Feedback {
     }
 
     const slowed = Math.max(warpDepth(this.#warps), this.#falling ? 0.7 : 0);
-    const beat = this.#post.clock;
     const glare = this.#preferences.screenShake ? 1 : STILL_GLARE;
 
     this.#stormOn(moving, scene.weather);
@@ -2130,8 +2140,8 @@ export class Feedback {
     this.#fx.update(game, scene.muzzle);
     this.#mixer.synth?.whir(scene.spin);
     this.#mixer.synth?.motor(scene.sawing, this.#clock - this.#lastBite < BITE_SECONDS);
-    this.#mixer.synth?.gush(Math.max(0, ...scene.gushing.map(({ power, at }) => power * falloff(distance(this.#listener, at), GUSH_HEARD))));
-    this.#mixer.synth?.engine(scene.engine ? falloff(distance(this.#listener, scene.engine.at), ENGINE_HEARD) : 0, scene.engine?.power ?? 0);
+    this.#mixer.synth?.gush(Math.max(0, ...scene.gushing.map(({ power, at }) => power * this.#heard(at, GUSH_HEARD))));
+    this.#mixer.synth?.engine(scene.engine ? this.#heard(scene.engine.at, ENGINE_HEARD) : 0, scene.engine?.power ?? 0);
 
     // Calls wait while the game does, so none is missed behind a menu or the picker.
     if (scene.calling) {
@@ -2260,6 +2270,17 @@ export class Feedback {
   }
 
   /**
+   * Works out how loud something somewhere in the world is where the player stands.
+   *
+   * @param at Where it happens
+   * @param reach How far it's heard
+   * @returns How loud, from 1 beside it to 0 out of hearing
+   */
+  #heard(at: TVec, reach: number = SETTINGS.audio.hearing): number {
+    return falloff(distance(this.#listener, at), reach);
+  }
+
+  /**
    * Plays a sound somewhere in the world, fainter the farther it is from the player, and not at
    * all out of hearing.
    *
@@ -2269,7 +2290,7 @@ export class Feedback {
    * @param loudness How loud it is up close, from 0 to 1
    */
   #playAt(id: TSoundId, position: TVec, rate = 1, loudness = 1): void {
-    const volume = loudness * falloff(distance(this.#listener, position), SETTINGS.audio.hearing);
+    const volume = loudness * this.#heard(position);
 
     if (volume > 0.02) {
       this.#mixer.play(id, volume, rate);

@@ -105,16 +105,17 @@ describe("days in a row", () => {
   it("pay more each day, up to a week, once a day", () => {
     const { progress, streak } = playDay(NO_PROGRESS, DAY);
 
-    expect(streak).toEqual({ days: 1, points: STREAK_PAY.perDay });
+    expect(streak).toBe(1);
+    expect(progress.bank).toBe(STREAK_PAY.perDay);
     expect(playDay(progress, DAY).streak).toBeNull();
-    expect(playDay(progress, "2026-12-24").streak).toEqual({ days: 2, points: 2 * STREAK_PAY.perDay });
+    expect(playDay(progress, "2026-12-24")).toMatchObject({ streak: 2, progress: { bank: 3 * STREAK_PAY.perDay } });
     expect(streakPay(30)).toBe(STREAK_PAY.days * STREAK_PAY.perDay);
   });
 
   it("run over a month's end, and start over after a day missed", () => {
     expect(streakOn(play("2026-12-31", "2027-01-01"), "2027-01-02")).toEqual({ days: 2, played: false });
     expect(streakOn(play("2026-12-20", "2026-12-21"), DAY)).toEqual({ days: 0, played: false });
-    expect(playDay(play("2026-12-20", "2026-12-21"), DAY).streak?.days).toBe(1);
+    expect(playDay(play("2026-12-20", "2026-12-21"), DAY).streak).toBe(1);
   });
 
   it("aren't counted again for a clock set back", () => {

@@ -1,6 +1,8 @@
 import type { TBindable, TBindings } from "../core/bindings";
 import type { TDevice } from "./player-input";
 
+import { tryCatch } from "@eoussama/core";
+
 import { buttonName, DEFAULT_BINDINGS, keyName, onPad } from "../core/bindings";
 import { t } from "../core/words";
 
@@ -43,12 +45,10 @@ export function bindingsNow(): TBindings {
  * @returns Resolves once it's found, or never will be
  */
 export async function readLayout(): Promise<void> {
-  try {
-    controls.layout = await (navigator as TKeyboardLayouts).keyboard?.getLayoutMap?.() ?? controls.layout;
-  }
-  catch {
-    // A page inside another may not be allowed to ask: keys then go by their usual names.
-  }
+  // A page inside another may not be allowed to ask: keys then go by their usual names.
+  const [, layout] = await tryCatch(async () => (navigator as TKeyboardLayouts).keyboard?.getLayoutMap?.());
+
+  controls.layout = layout ?? controls.layout;
 }
 
 /**

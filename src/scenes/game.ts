@@ -27,7 +27,6 @@ import type { TRunEvent, TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { TSeed } from "../core/seed";
 import type { TPlacedStation } from "../core/stations";
-import type { TStreakPay } from "../core/today";
 import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
@@ -121,6 +120,7 @@ import { Highlight } from "../fx/highlight";
 import { warmShaders } from "../fx/materials";
 import { readLayout, useBindings } from "../input/controls";
 import { PlayerInput } from "../input/player-input";
+import { touchScreen } from "../input/touch-screen";
 import { TouchSticks } from "../input/touch-sticks";
 import { BoatIconUrl, CompanionArt, gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
@@ -157,11 +157,6 @@ import { Menu } from "../ui/menu";
  * paused or over.
  */
 type TPhase = "title" | "playing" | "picking" | "paused" | "fallen" | "over";
-
-/**
- * A screen driven by touch, such as a phone or tablet.
- */
-const TOUCH_SCREEN = "(pointer: coarse)";
 
 /**
  * Matches a phone, held either way: a touch screen too short one way or the other to be a tablet's.
@@ -377,7 +372,7 @@ interface TRun {
   recordedAt: TNullable<number>;
   /** The day's tasks it finished, and the days in a row it was the first of today to make, for its end */
   readonly tasks: TTaskSpec[];
-  streak: TNullable<TStreakPay>;
+  streak: TNullable<number>;
   /** The milestones this run reached for the first time */
   reached: TMilestoneId[];
 }
@@ -565,7 +560,7 @@ export class GameScene extends Scene {
     this.#level = new Level(createLevel(0, 0, SETTINGS.tileSize).level);
 
     // Small touch screens start closer in, so the survivor reads at a glance.
-    if (window.matchMedia(TOUCH_SCREEN).matches) {
+    if (touchScreen()) {
       const { phone, tablet } = SETTINGS.camera.touchZoom;
 
       this.#zoom.target = window.matchMedia(PHONE_SCREEN).matches ? phone : tablet;
@@ -598,6 +593,7 @@ export class GameScene extends Scene {
       tear: (window, zombie) => this.#feedback.tearBoard(this.#middle(window.tiles), Math.atan2(zombie.facingTo.y, zombie.facingTo.x)),
       step: zombie => this.#feedback.zombieStep(zombie),
       broke: (zombie, into) => this.#feedback.burst(zombie, into === "crawler"),
+      // A charge hits harder than even a hydrant takes.
       rammed: barrel => this.#detonate(barrel),
       burning: zombie => this.#feedback.burning(zombie),
       struck: zombie => this.#feedback.bite(zombie),
@@ -760,8 +756,8 @@ export class GameScene extends Scene {
       revive: () => this.#revive(engine),
       giveUp: () => this.#setPhase(engine, "over"),
       retry: (choice) => {
-        // A tier of threat bought since the last run is on for this one, but never for a daily run.
-        this.#ready(this.#daily ? { ...choice, threat: 0 } : choice, (able) => {
+        // A tier of threat bought since the last run is on for this one.
+        this.#ready(choice, (able) => {
           this.#choice = able;
           this.#restart(engine);
         });
@@ -1209,7 +1205,9 @@ export class GameScene extends Scene {
       this.#run.dying -= own / SETTINGS.player.deathSlow;
 
       if (this.#run.dying <= 0) {
-        this.#setPhase(engine, this.#revivals > 0 ? "fallen" : "over");
+        // What the run earned so far is there to pay with.
+        this.#bank();
+        this.#setPhase(engine, this.#ransom ? "fallen" : "over");
       }
 
       return;
@@ -1245,10 +1243,10 @@ export class GameScene extends Scene {
   /**
    * What it would cost the player to get back up now, and where that comes from.
    *
-   * @returns It, or `null` when they can't cover it
+   * @returns It, or `null` when they can't, or can't cover it
    */
   get #ransom(): TNullable<TRansom> {
-    return ransom(this.#revivePrice, this.#run.score.score, this.#savings);
+    return this.#revivals === 0 ? null : ransom(this.#revivePrice, this.#run.score.score, this.#savings);
   }
 
   /**
@@ -1257,7 +1255,7 @@ export class GameScene extends Scene {
    * @returns The points
    */
   get #savings(): number {
-    return this.#endless || DEBUG.testing ? 0 : this.#progress.bank;
+    return DEBUG.testing ? 0 : this.#progress.bank;
   }
 
   /**
@@ -1278,7 +1276,7 @@ export class GameScene extends Scene {
     const paid = this.#ransom;
 
     // Another tab may have spent what the bank had.
-    if (this.#phase !== "fallen" || this.#revivals === 0 || !paid) {
+    if (this.#phase !== "fallen" || !paid) {
       this.#feedback.sound("denied");
 
       return;
@@ -1316,7 +1314,11 @@ export class GameScene extends Scene {
 
     const { loadout, gun: { ammo } } = this.#arsenal;
     const refused = isDefined(this.#inReach?.offer.blocked) && !this.#handsFull;
-    const did = new Set<TDeed>([...pressed].filter((action): action is TAction & TDeed => action !== "pause" && action !== "confirm" && action !== "back" && action !== "reroll" && !(action === "interact" && refused)));
+    const did = new Set<TDeed>(pressed);
+
+    if (refused) {
+      did.delete("interact");
+    }
 
     if (length(input.move) > 0) {
       did.add("move");
@@ -1367,7 +1369,7 @@ export class GameScene extends Scene {
         return inReach.placed.station.kind;
 
       case "carry":
-        return isDefined(inReach.item.barrel) ? "barrel" : "prop";
+        return isDefined(inReach.item.barrel) ? "barrel" : null;
 
       // Only a window short of a board is worth stopping at.
       case "window":
@@ -1829,7 +1831,7 @@ export class GameScene extends Scene {
   #detonate(barrel: number): void {
     const center = this.#world.barrels.center(barrel);
 
-    this.#level.explode(barrel);
+    this.#world.barrels.burst(barrel);
     this.#burst(center, this.#level.barrelKind(barrel));
   }
 
@@ -2334,7 +2336,16 @@ export class GameScene extends Scene {
    * @returns The plan
    */
   #threatened(round: number): TRoundPlan {
-    return threatenedPlan(roundPlan(round), this.#choice.threat);
+    return threatenedPlan(roundPlan(round), this.#threat);
+  }
+
+  /**
+   * The tier of threat the run is played at. A daily run is the same for everyone, so it has none.
+   *
+   * @returns The tier, 0 for none
+   */
+  get #threat(): number {
+    return this.#daily ? 0 : this.#choice.threat;
   }
 
   /**
@@ -2435,7 +2446,7 @@ export class GameScene extends Scene {
   #checkTasks(): void {
     const { stats } = this.#run;
 
-    if (DEBUG.testing || this.#endless || stats === this.#run.checked) {
+    if (DEBUG.testing || stats === this.#run.checked) {
       return;
     }
 
@@ -2453,8 +2464,8 @@ export class GameScene extends Scene {
       this.#run.counted = stats;
       this.#run.tasks.push(...finished);
 
-      for (const { goal } of finished) {
-        this.#feedback.taskDone(goal, TASK_PAY.each);
+      for (const { goal, target } of finished) {
+        this.#feedback.taskDone(goal(target), TASK_PAY.each);
       }
     }
   }
@@ -2466,7 +2477,7 @@ export class GameScene extends Scene {
   #checkGoal(): void {
     const { goal, banked } = this.#run;
 
-    if (!goal || this.#endless || DEBUG.testing) {
+    if (!goal || DEBUG.testing) {
       return;
     }
 
@@ -2499,7 +2510,7 @@ export class GameScene extends Scene {
   get #earnings(): TEarnings {
     const { score, given } = this.#run;
 
-    return { earned: score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#choice.threat, brought: this.#stock.fresh };
+    return { earned: score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#threat, brought: this.#stock.fresh };
   }
 
   /**
@@ -2521,7 +2532,7 @@ export class GameScene extends Scene {
    * @returns All it banked, or `null` with nothing
    */
   #bank(): TNullable<TTally> {
-    if (this.#endless || DEBUG.testing) {
+    if (DEBUG.testing) {
       return null;
     }
 
@@ -2544,9 +2555,7 @@ export class GameScene extends Scene {
    * @param day The day
    */
   #settle(day: string): void {
-    const { pickPrice } = this.#run;
-    // What the bench took isn't spent before a card is picked, as it can still be given back.
-    const stats = this.#phase === "picking" && isDefined(pickPrice) ? countEvent(this.#run.stats, { kind: "refund", points: pickPrice }) : this.#run.stats;
+    const { stats } = this.#run;
     let kept = this.#progress;
 
     if (owed(kept, this.#earnings, this.#run.banked).worth > 0) {
@@ -2679,17 +2688,17 @@ export class GameScene extends Scene {
    * @returns Where it placed, from 1, or `null` if it didn't
    */
   #record(): TNullable<number> {
-    if (this.#endless || DEBUG.testing) {
+    if (DEBUG.testing) {
       return null;
     }
 
-    const { survivor, mode, threat } = this.#choice;
+    const { survivor, mode } = this.#choice;
     const { score: { earned, kills }, seconds } = this.#run;
     const at = this.#run.recordedAt ?? Date.now();
 
     this.#run.recordedAt = at;
 
-    const added = addRecord(this.#progress, { score: earned, round: this.#roundNumber, kills, seconds, survivor, mode, seed: this.#seed.text, threat, at });
+    const added = addRecord(this.#progress, { score: earned, round: this.#roundNumber, kills, seconds, survivor, mode, seed: this.#seed.text, threat: this.#threat, at });
 
     this.#keep(added.progress);
 
@@ -2777,11 +2786,15 @@ export class GameScene extends Scene {
       return;
     }
 
-    this.#spend(used.price);
     this.#paid();
 
     if (used.pick) {
+      // It isn't counted as spent before a card is picked, as it can still be given back.
+      this.#run.score = spend(this.#run.score, used.price);
       this.#openPicker(engine, used.price);
+    }
+    else {
+      this.#spend(used.price);
     }
 
     // A defense bought comes into the player's hands, to set down where they like.
@@ -2917,6 +2930,7 @@ export class GameScene extends Scene {
       const was = this.#arsenal.gun;
 
       this.#hud.closePicker(picked);
+      this.#count({ kind: "spend", points: pickPrice ?? 0 });
       this.#run.dealt.delete(this.#handKey);
       this.#arsenal.improve(pick);
       this.#run.choices = [];
@@ -2929,7 +2943,6 @@ export class GameScene extends Scene {
     if (cancel && isDefined(pickPrice)) {
       this.#hud.closePicker(null);
       this.#run.score = refund(this.#run.score, pickPrice);
-      this.#count({ kind: "refund", points: pickPrice });
       this.#run.dealt.set(this.#handKey, { choices, rerolls: this.#run.rerolls });
       this.#run.choices = [];
       this.#feedback.sound("menuConfirm");
@@ -3556,23 +3569,16 @@ export class GameScene extends Scene {
     this.#hud.show(phase !== "title");
     this.#hud.hold(phase === "paused");
 
-    if (phase === "fallen") {
-      // What the run earned so far is there to pay with, and it's on the leaderboard should the page be closed now.
-      this.#bank();
+    const paid = phase === "fallen" ? this.#ransom : null;
+
+    if (paid) {
+      // It's on the leaderboard should the page be closed now.
       this.#record();
-
-      const paid = this.#ransom;
-
-      if (paid) {
-        this.#menu.offerRevival({ ...paid, left: this.#revivals });
-      }
-      else {
-        this.#setPhase(engine, "over");
-      }
+      this.#menu.offerRevival({ ...paid, left: this.#revivals });
     }
     else if (phase === "over") {
       const { earned, kills, bestCombo } = this.#run.score;
-      const recorded = !this.#endless && !DEBUG.testing;
+      const recorded = !DEBUG.testing;
       const round = this.#roundNumber;
       const banked = this.#bank();
       const place = this.#record();
@@ -3593,7 +3599,7 @@ export class GameScene extends Scene {
         banked: banked && { points: banked.points, doubled: this.#daily !== null && banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
         lacked: this.#lacked,
         day: this.#daily,
-        threat: this.#choice.threat,
+        threat: this.#threat,
         streak: this.#run.streak,
         tasks: this.#run.tasks,
       });

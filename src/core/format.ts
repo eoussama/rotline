@@ -1,4 +1,4 @@
-import { percentage, wholeNumber } from "./words";
+export { percentage as percent, wholeNumber as points } from "./words";
 
 
 
@@ -12,26 +12,6 @@ export function clock(seconds: number): string {
   const whole = Math.floor(seconds);
 
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
-
-/**
- * Formats a whole number with thousands separators.
- *
- * @param value The number
- * @returns The formatted number, such as `12,480`
- */
-export function points(value: number): string {
-  return wholeNumber(value);
-}
-
-/**
- * Formats a share as a percentage.
- *
- * @param share The share, 1 for all of it
- * @returns The percentage, such as `35%`
- */
-export function percent(share: number): string {
-  return percentage(share);
 }
 
 /**
