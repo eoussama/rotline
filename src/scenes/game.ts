@@ -1906,7 +1906,7 @@ export class GameScene extends Scene {
     this.#world.carrying.update(seconds, this.#world.fixtures);
     this.#run.crew = Math.max(this.#run.crew, this.#crew.length);
     // Only the device that runs the game knows for sure who can't make it to the boat anymore.
-    this.#getaway?.update(this.#crew.map(({ player }) => player.pos), this.#turn.follows ? 1 : this.#ashore.filter(({ standing }) => standing.state !== "out").length, seconds);
+    this.#getaway?.update(this.#standing.map(({ player }) => player.pos), this.#turn.follows ? 1 : this.#ashore.filter(({ standing }) => standing.state !== "out").length, seconds);
 
     // No more of them come once there's no one left to come for. And another device's horde is only shown here.
     if (this.#versus && !this.#turn.follows) {
@@ -1929,7 +1929,7 @@ export class GameScene extends Scene {
     this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
     this.#world.box.update(seconds);
-    this.#powerUps.update(this.#crew.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
+    this.#powerUps.update(this.#standing.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
     this.#horde.round = this.#roundNumber;
     const { blowFactor } = this.#threatened(this.#roundNumber);
