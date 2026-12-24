@@ -805,6 +805,24 @@ export class Menu {
   }
 
   /**
+   * Something was just unlocked, and is in the progress already: it lights up, and a tier of threat is the
+   * one the next run is set to.
+   *
+   * @param item What
+   */
+  unlocked(item: TArmoryItem): void {
+    const row = this.#rows[this.#items.findIndex(shown => shown.kind === "unlock" && shown.unlock.key === item.key)];
+
+    if (item.kind === "threat") {
+      this.#choice = { ...this.#choice, threat: topThreat(this.#progress) };
+    }
+
+    if (row) {
+      replay(row, "menu__item--bought");
+    }
+  }
+
+  /**
    * The player's milestones and best runs, which the records screen shows.
    *
    * @returns The progress
@@ -819,15 +837,8 @@ export class Menu {
    * @param progress The progress
    */
   set progress(progress: TProgress) {
-    const bought = progress.bought.find(key => !this.#progress.bought.includes(key));
-
     this.#progress = progress;
     this.#owned = unlockedOf(progress);
-
-    // A tier of threat just bought is the one the next run is set to.
-    if (bought?.startsWith("threat:")) {
-      this.#choice = { ...this.#choice, threat: topThreat(progress) };
-    }
 
     this.#showBoard();
 
@@ -840,13 +851,6 @@ export class Menu {
       this.#refresh();
       setText(this.#tagline, this.#screen === "setup" ? this.#setupLine() : TAGLINES.armory);
       this.#tagline.hidden = this.#tagline.textContent === "";
-
-      // What was just unlocked lights up.
-      const row = this.#rows[this.#items.findIndex(item => item.kind === "unlock" && item.unlock.key === bought)];
-
-      if (row) {
-        replay(row, "menu__item--bought");
-      }
     }
   }
 

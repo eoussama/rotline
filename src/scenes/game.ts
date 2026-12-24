@@ -2576,6 +2576,7 @@ export class GameScene extends Scene {
     }
 
     this.#keep(bought);
+    this.#menu.unlocked(item);
     this.#feedback.sound("upgrade");
   }
 
