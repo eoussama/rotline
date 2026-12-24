@@ -209,20 +209,19 @@ export class Room extends DurableObject<Env> {
     }
 
     const ice = await this.#ice(open.strangers !== null);
-
-    if (!ice) {
-      // Whoever sent them here counted them in already.
-      await this.#list(open);
-
-      return refuse("apart");
-    }
-
     // Others may have come in while the relay answered, or the room been shut, or handed to someone else. From
     // here on nothing's waited for but the room's own memory, which lets no one else in between.
     const now = this.#openTo(await this.#remembered(), version);
 
     if (typeof now === "string") {
       return turnAway(now);
+    }
+
+    if (!ice) {
+      // Whoever sent them here counted them in already.
+      await this.#list(now);
+
+      return refuse("apart");
     }
 
     const record = this.#socketOf(now.host) ? now : await this.#elect(now, null, true, ice);
