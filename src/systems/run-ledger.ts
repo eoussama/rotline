@@ -12,6 +12,7 @@ import type { TFittings, TRounds } from "./spent";
 
 import { invariant } from "@eoussama/core";
 
+import { soundTallies } from "../core/amounts";
 import { ledgerSection } from "../core/ledger";
 import { readProfile, sentProfile } from "./profiles";
 import { apart, revise, together } from "./spent";
@@ -223,8 +224,12 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
 
           return [[0, { ...score, lent }, comboTimer]];
         },
-        put: (_, { lent, ...score }, comboTimer) => {
-          Object.assign(seat().stint, { lent, score: { ...score, comboTimer } });
+        put: (_, told, comboTimer) => {
+          const { stint } = seat();
+          // It's banked from on this device, so it isn't taken at anyone's word.
+          const { lent, ...score } = soundTallies({ ...told, comboTimer }, { ...stint.score, lent: stint.lent });
+
+          Object.assign(stint, { lent, score });
 
           return true;
         },
@@ -248,8 +253,8 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
 
           return choices.length > 0 ? [[0, { choices, pickPrice, rerolls }]] : [];
         },
-        put: (_, cards) => {
-          Object.assign(seat().stint, cards, { highlighted: 0 });
+        put: (_, { choices, pickPrice, rerolls }) => {
+          Object.assign(seat().stint, { choices, pickPrice, rerolls, highlighted: 0 });
           dealt();
 
           return true;
@@ -262,7 +267,9 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
       ["stats", ledgerSection<TRunStats>({
         list: () => [[0, seat().stint.stats]],
         put: (_, stats) => {
-          seat().stint.stats = stats;
+          const { stint } = seat();
+
+          stint.stats = soundTallies(stats, stint.stats);
 
           return true;
         },

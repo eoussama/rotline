@@ -15,6 +15,7 @@ import type { TRtcNeeds } from "./rtc";
 import { ARENAS } from "../content/arenas";
 import { isVersus, MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
+import { THREAT_TIERS } from "../content/threat";
 import { MATCH } from "../content/versus";
 import { quickSetup, quickWait } from "../core/quick";
 import { randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
@@ -215,7 +216,7 @@ function readSetup(setup: TSetup): TSetup {
     throw new RangeError("The host plays nothing there is");
   }
 
-  return { mode, threat: Math.max(0, threat), seed: seed.slice(0, TYPED_SEED_LENGTH), match: { place, even: even === true, pairing: Math.min(ROOM_SEATS - 2, Math.max(0, pairing)) } };
+  return { mode, threat: Math.min(THREAT_TIERS, Math.max(0, threat)), seed: seed.slice(0, TYPED_SEED_LENGTH), match: { place, even: even === true, pairing: Math.min(ROOM_SEATS - 2, Math.max(0, pairing)) } };
 }
 
 /**

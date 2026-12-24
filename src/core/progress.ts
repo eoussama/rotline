@@ -17,6 +17,7 @@ import { RUN_MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { TASKS } from "../content/tasks";
 import { TIPS } from "../content/tips";
+import { isAmount } from "./amounts";
 import { DAILY_BONUS } from "./daily";
 import { masteryOf } from "./mastery";
 import { threatOf } from "./threat";
@@ -182,16 +183,6 @@ function readLearned(saved: unknown, played: boolean): readonly TTipId[] {
 }
 
 /**
- * Checks that a saved value is an amount of something: a finite number, none or more.
- *
- * @param value The value
- * @returns Whether it is
- */
-function isAmount(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-/**
  * Reads the points earned as each survivor, from the runs on record where none were kept yet.
  *
  * @param saved What was saved
@@ -272,8 +263,11 @@ export interface TBanked extends TTally {
  * @returns The points, and how many times over they're banked
  */
 export function owed(progress: TProgress, { earned, day, threat }: Pick<TEarnings, "earned" | "day" | "threat">, tally: TNullable<TTally>): { readonly worth: number; readonly rate: number } {
-  // Banking the first of a daily run marks its day as played, which the rest of it mustn't lose its bonus to.
-  return { worth: Math.max(0, Math.round(earned) - (tally?.earned ?? 0)), rate: tally?.rate ?? bankRate(progress, day) * threatOf(threat).pay };
+  const left = Math.round(earned) - (tally?.earned ?? 0);
+
+  // Whatever went wrong with a run's score, it never costs the player what they have. Banking the first of a daily run marks
+  // its day as played, which the rest of it mustn't lose its bonus to.
+  return { worth: isAmount(left) ? left : 0, rate: tally?.rate ?? bankRate(progress, day) * threatOf(threat).pay };
 }
 
 /**
