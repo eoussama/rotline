@@ -369,6 +369,8 @@ interface TRun {
   /** Its stats as they last counted toward the day's tasks, and as they were last looked at for any done */
   counted: TRunStats;
   checked: TRunStats;
+  /** Whether the player had yet to learn the basics as it started, which the guide then shows instead of the line of controls */
+  learning: boolean;
   /** The day it's on, which what it earns and does counts toward */
   day: string;
   /** When it was put on the leaderboard, or `null` before the player first fell */
@@ -417,6 +419,7 @@ function createRun(): TRun {
     stats,
     counted: stats,
     checked: stats,
+    learning: false,
     day: dayOf(Date.now()),
     recordedAt: null,
     tasks: [],
@@ -2175,6 +2178,8 @@ export class GameScene extends Scene {
     this.#run.given = this.#run.score.earned;
     this.#run.goal = nextItem(this.#progress, this.#progress.bank);
 
+    this.#run.learning = this.#guide.basics;
+
     if (this.#guide.teaches("move")) {
       this.#run.rounds = { ...this.#run.rounds, timer: this.#run.rounds.timer + LEARNING_SECONDS };
     }
@@ -3514,7 +3519,7 @@ export class GameScene extends Scene {
       fps: this.#showFps ? this.#fps : null,
       device,
       // The guide shows someone new around, a thing at a time.
-      hint: this.#run.seconds < HINT_SECONDS && !this.#guide.teaches("move"),
+      hint: this.#run.seconds < HINT_SECONDS && !this.#run.learning,
       tip: playing ? this.#guide.up : null,
     });
     this.#hud.showPicker(this.#picker());

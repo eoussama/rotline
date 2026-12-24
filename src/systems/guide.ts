@@ -43,6 +43,15 @@ export class Guide {
   }
 
   /**
+   * Whether any of the basics is left to show.
+   *
+   * @returns Whether one is
+   */
+  get basics(): boolean {
+    return TIPS.some(({ id, basic }) => basic && this.teaches(id));
+  }
+
+  /**
    * Whether the player has yet to learn something.
    *
    * @param tip What
