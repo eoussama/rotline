@@ -169,13 +169,13 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Says why a player can't come in, if they can't.
+   * Checks whether a player can come in.
    *
    * @param record What the room remembers, if it's open
    * @param version The version of their game
-   * @returns Why, or `null` when they can
+   * @returns What the room remembers when they can, or why they can't
    */
-  #refusal(record: TRecord | undefined, version: string): TRefusal | null {
+  #openTo(record: TRecord | undefined, version: string): TRecord | TRefusal {
     const there = this.#there.length;
 
     if (!record || there === 0) {
@@ -190,7 +190,7 @@ export class Room extends DurableObject<Env> {
       return "shut";
     }
 
-    return there >= ROOM_SEATS ? "full" : null;
+    return there >= ROOM_SEATS ? "full" : record;
   }
 
   /**
@@ -202,13 +202,13 @@ export class Room extends DurableObject<Env> {
    * @returns Their connection
    */
   async #admit(was: TRecord | undefined, version: string, turnAway: (why: TRefusal) => Response): Promise<Response> {
-    const why = this.#refusal(was, version);
+    const open = this.#openTo(was, version);
 
-    if (why || !was) {
-      return turnAway(why ?? "unknown");
+    if (typeof open === "string") {
+      return turnAway(open);
     }
 
-    const ice = await this.#ice(was.strangers !== null);
+    const ice = await this.#ice(open.strangers !== null);
 
     if (!ice) {
       return refuse("apart");
@@ -216,11 +216,10 @@ export class Room extends DurableObject<Env> {
 
     // Others may have come in while the relay answered, or the room been shut, or handed to someone else. From
     // here on nothing's waited for but the room's own memory, which lets no one else in between.
-    const now = await this.#remembered();
-    const whyNow = this.#refusal(now, version);
+    const now = this.#openTo(await this.#remembered(), version);
 
-    if (whyNow || !now) {
-      return turnAway(whyNow ?? "unknown");
+    if (typeof now === "string") {
+      return turnAway(now);
     }
 
     const record = this.#socketOf(now.host) ? now : await this.#elect(now, null, true, ice);
@@ -256,34 +255,40 @@ export class Room extends DurableObject<Env> {
   /**
    * Has someone else host the room, and everyone else there connect to them.
    *
-   * @param was What the room remembers
+   * @param was What the room remembers right now
    * @param to Who's to host it, or `null` for whoever comes next
    * @param leaving Whether the one who hosted it won't be there
    * @param given What helps them connect, for when it's known already
    * @returns What the room remembers now, which is the same with no one else there
    */
   async #elect(was: TRecord, to: number | null, leaving: boolean, given?: readonly TIceServer[]): Promise<TRecord> {
-    const ice = given ?? await this.#ice(was.strangers !== null);
-    const record = await this.#remembered() ?? was;
-    const others = this.#there.filter(peer => peer !== record.host);
+    const others = this.#there.filter(peer => peer !== was.host);
     const host = others.find(peer => peer === to) ?? others[0];
 
-    // Someone else may have been named while the relay answered.
-    if (host === undefined || record.host !== was.host) {
-      return record;
+    if (host === undefined) {
+      return was;
     }
 
-    const next = { ...record, host };
+    const next = { ...was, host };
+    const guests = this.#there.filter(peer => peer !== host && !(leaving && peer === was.host));
 
     await this.ctx.storage.put("record", next);
     this.#there.forEach(peer => this.#say(peer, { say: "host", host }));
 
-    // With no relay to be had right now, strangers ask again in a while rather than connect without one.
-    if (ice) {
-      this.#there.filter(peer => peer !== host && !(leaving && peer === record.host)).forEach(peer => this.#introduce(next, peer, ice));
+    if (guests.length === 0) {
+      return next;
     }
 
-    return next;
+    const ice = given ?? await this.#ice(was.strangers !== null);
+    const record = await this.#remembered() ?? next;
+
+    // Someone else may have been named while the relay answered. With none to be had right now, strangers ask again in a
+    // while rather than connect without one.
+    if (ice && record.host === host) {
+      guests.filter(peer => this.#socketOf(peer)).forEach(peer => this.#introduce(record, peer, ice));
+    }
+
+    return record;
   }
 
   /**
