@@ -30,6 +30,8 @@ class LoopbackEnd implements TLink {
   #ears: TLinkEars | null = null;
   #held: THeld[] = [];
   #last = 0;
+  /** What's on its way the sure way, in turn */
+  readonly #line: Uint8Array[] = [];
   #open = true;
 
   /**
@@ -115,7 +117,9 @@ class LoopbackEnd implements TLink {
 
     if (this.#open) {
       this.#last = due;
-      setTimeout(() => this.#other?.come("sure", bytes), Math.max(0, due - performance.now()));
+      this.#line.push(bytes);
+      // Timers set for nearly the same moment don't always go off in turn, which what's sent this way does.
+      setTimeout(() => this.#other?.come("sure", this.#line.shift() ?? bytes), Math.max(0, due - performance.now()));
     }
   }
 
