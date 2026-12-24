@@ -166,7 +166,7 @@ function sessionOf(guests: number) {
   host.party.begin(host.stage);
   others.forEach(({ party, stage }) => party.begin(stage));
 
-  return { host, others, asked, pass };
+  return { host, others, asked, pass, links };
 }
 
 describe("what's sent for sure", () => {
@@ -547,6 +547,22 @@ describe("a session", () => {
 
     expect(astray).toHaveBeenCalledOnce();
     expect(again.held).toBe("apart");
+  });
+
+  it("tells a guest who had too much on its way to them what everyone has all over again", () => {
+    const { host, others: [heir], pass, links: [[link] = []] } = sessionOf(2);
+
+    host.purse[2] = 70;
+    pass(150);
+
+    const jam = vi.spyOn(link ?? { waiting: 0 }, "waiting", "get").mockReturnValue(100_000);
+
+    host.purse[2] = 90;
+    pass(150);
+    expect([...heir?.party.known.spares.get(2)?.news.values() ?? []]).toEqual([["score", 0, 70, null]]);
+    jam.mockRestore();
+    pass(150);
+    expect([...heir?.party.known.spares.get(2)?.news.values() ?? []]).toEqual([["score", 0, 90, null]]);
   });
 
   it("goes on without whoever doesn't come back in time", () => {

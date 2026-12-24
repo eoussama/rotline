@@ -43,7 +43,14 @@ class LoopbackEnd implements TLink {
     this.#random = random;
   }
 
-  readonly waiting = 0;
+  /**
+   * How much is still on its way.
+   *
+   * @returns Nothing, as it takes all it's given
+   */
+  get waiting(): number {
+    return 0;
+  }
 
   /**
    * Connects it to the other end.

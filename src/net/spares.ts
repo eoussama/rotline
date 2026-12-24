@@ -21,7 +21,7 @@ export type TSpares = ReadonlyMap<number, TSpare>;
 /**
  * Notes what changed of what a player has to themselves.
  *
- * @param before What they had, if anything's known of it
+ * @param before What they had, if anything's known of it, and what they have now isn't told from the start
  * @param news What changed
  * @param counts How much they have of what's used up
  * @returns What they have now

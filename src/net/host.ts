@@ -653,7 +653,8 @@ export class HostParty implements THostParty {
    */
   #spare(stage: TStage): void {
     const { ledger: { own }, seats, turn } = stage;
-    const heirs = [...this.#guests.values()].filter(({ ready, line }) => ready && line.open && line.waiting < RULES.jam);
+    const guests = [...this.#guests.values()];
+    const heirs = guests.filter(({ ready, line }) => ready && line.open && line.waiting < RULES.jam);
 
     if (heirs.length === 0) {
       return;
@@ -669,6 +670,8 @@ export class HostParty implements THostParty {
     });
 
     this.#spared += 1;
+    // Whoever's left out misses what's new, and is told everything the next time.
+    guests.forEach(guest => (guest.spared &&= heirs.includes(guest)));
 
     for (const heir of heirs) {
       const others = spares.filter(({ id }) => id !== heir.seat);
@@ -676,7 +679,7 @@ export class HostParty implements THostParty {
 
       writer.u8(TALKS.spares);
       writer.u8(this.#run);
-      writeValue(writer, this.#tongue, others.map(({ id, news, counts, whole }) => [id, heir.spared ? news : whole(), counts]));
+      writeValue(writer, this.#tongue, others.map(({ id, news, counts, whole }) => [id, !heir.spared, heir.spared ? news : whole(), counts]));
       heir.line.sure(writer.bytes);
       heir.spared = true;
     }

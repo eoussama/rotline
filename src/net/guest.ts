@@ -233,8 +233,8 @@ export class GuestParty implements TGuestParty {
       return;
     }
 
-    for (const [seat, news, counts] of readValue(reader, this.#tongue) as readonly (readonly [number, readonly TLedgerNews[], readonly number[]])[]) {
-      this.#spares.set(seat, spareAfter(this.#spares.get(seat), news, counts));
+    for (const [seat, whole, news, counts] of readValue(reader, this.#tongue) as readonly (readonly [number, boolean, readonly TLedgerNews[], readonly number[]])[]) {
+      this.#spares.set(seat, spareAfter(whole ? undefined : this.#spares.get(seat), news, counts));
     }
   }
 
