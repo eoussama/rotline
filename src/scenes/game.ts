@@ -191,6 +191,12 @@ const MAX_FRAME_SECONDS = 0.05;
 const TROUBLE_MS = 1200;
 
 /**
+ * Seconds a player whose connection is in trouble is kept from harm at a time, for as long as nothing's heard
+ * of them.
+ */
+const TROUBLE_GUARD = 0.5;
+
+/**
  * Seconds the title of a round starting or cleared stays up, before what else there is to say takes its
  * turn.
  */
@@ -4281,7 +4287,7 @@ export class GameScene extends Scene {
         color: seatColor(id),
         state: standing.state,
         share: down ? down.left : health.current / health.max,
-        silent: !this.#turn.follows && this.#live && (this.#company?.silence(id) ?? 0) > TROUBLE_MS,
+        silent: !this.#turn.follows && this.#unheard(id),
       };
     });
   }
@@ -4577,7 +4583,7 @@ export class GameScene extends Scene {
       call: playing ? this.#feedback.call : null,
       boss: this.#sailing ? null : this.#bossBar(),
       perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perk === "bloodMoney" ? t("{perk} · {left} left", { perk: PERKS[perk].name, left: this.#revivals }) : perkName(perk, this.#world.perks.rank(perk)) })),
-      trouble: this.#live && this.#running && (this.#company?.silence(0) ?? 0) > TROUBLE_MS,
+      trouble: this.#running && this.#unheard(0),
       buffs: (["doublePoints", "instakill"] as const)
         .filter(id => this.#powerUps.buffs[id] > 0)
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
@@ -5284,7 +5290,8 @@ export class GameScene extends Scene {
 
   /**
    * Checks who's still there of those who play on devices of their own: whoever is gone vanishes from the run,
-   * and whoever turns up comes into it.
+   * and whoever turns up comes into it. One whose connection only stalls can't look out for themselves, so
+   * nothing harms them until it's back or they're taken for gone.
    *
    * @param company Who tells
    */
@@ -5298,7 +5305,21 @@ export class GameScene extends Scene {
       else if (!there && !seat.away) {
         this.#goOut(seat);
       }
+      else if (this.#unheard(seat.id)) {
+        seat.player.shield(TROUBLE_GUARD);
+      }
     }
+  }
+
+  /**
+   * Whether there has been no word from a player on a device of their own for longer than any connection should
+   * take, or for a guest, from the host.
+   *
+   * @param seat Their seat
+   * @returns Whether there hasn't
+   */
+  #unheard(seat: number): boolean {
+    return this.#live && (this.#company?.silence(seat) ?? 0) > TROUBLE_MS;
   }
 
   /**
