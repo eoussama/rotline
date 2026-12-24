@@ -6,10 +6,12 @@ import { invariant } from "@eoussama/core";
 import { describe, expect, it } from "vitest";
 
 import { soundTallies } from "../src/core/amounts";
+import { BARE_STOCK } from "../src/core/armory";
 import { bankRun, NO_PROGRESS, readProgress } from "../src/core/progress";
 import { createStats } from "../src/core/run-stats";
 import { createScore } from "../src/core/scoring";
 import { Turn } from "../src/core/turn";
+import { LedgerKeeper, LedgerTeller } from "../src/net/ledger";
 import { Goals } from "../src/systems/goals";
 import { runLedger } from "../src/systems/run-ledger";
 import { createStint } from "../src/systems/seat";
@@ -84,6 +86,32 @@ describe("what a host tells of a guest's run", () => {
 
     expect(stint).toMatchObject({ choices: ["card"], pickPrice: 1500, rerolls: 1, hand: 4, highlighted: 0, banked: null, given: 500 });
     expect(kept(stint).bank).toBe(480_700);
+  });
+});
+
+describe("who's in a run", () => {
+  it("is told of everyone who's gone too, for someone who came while they went", () => {
+    const profile = { survivor: "sam", rank: 1, boons: new Set(), stock: BARE_STOCK } as const;
+    const told: (readonly [string, number])[] = [];
+    const roster = (away: readonly boolean[]): TLedgerSection => {
+      const needs = {
+        turn: new Turn(),
+        seats: away.map((gone, id) => ({ id, away: gone, profile })),
+        enroll: (seat: number) => told.push(["in", seat]) > 0,
+        dismiss: (seat: number) => told.push(["gone", seat]),
+      } as unknown as TRunLedgerNeeds;
+      const section = runLedger(needs).shared.get("roster");
+
+      invariant(section, "There's no roster");
+
+      return section;
+    };
+    const keeper = new LedgerKeeper(new Map([["roster", roster([false, false, false])]]));
+
+    keeper.take(new LedgerTeller(new Map([["roster", roster([false, true, false])]])).whole());
+
+    expect(told).toEqual([["in", 0], ["gone", 1], ["in", 2]]);
+    expect(keeper.early).toBe(0);
   });
 });
 

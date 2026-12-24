@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TLedger, TLedgerSection } from "../core/ledger";
 import type { TRunStats } from "../core/run-stats";
@@ -208,9 +209,18 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
   return {
     shared: new Map([
       ["run", runSection(run)],
-      ["roster", ledgerSection<TSentProfile>({
-        list: () => seats.flatMap(({ id, away, profile }) => (away ? [] : [[id, sentProfile(profile)] as const])),
-        put: (id, profile) => enroll(Number(id), readProfile(profile)),
+      ["roster", ledgerSection<TNullable<TSentProfile>>({
+        // Seats no one's in are told of too: whoever was in one may have gone while someone else was still coming.
+        list: () => seats.map(({ id, away, profile }) => [id, away ? null : sentProfile(profile)] as const),
+        put: (id, profile) => {
+          if (profile) {
+            return enroll(Number(id), readProfile(profile));
+          }
+
+          dismiss(Number(id));
+
+          return true;
+        },
         drop: id => dismiss(Number(id)),
       })],
       ["crew", crewSection(seats, turn)],
