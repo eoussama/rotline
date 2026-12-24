@@ -186,8 +186,12 @@ export const SETTINGS = {
     /** Damage to zombies at the blast's center, in pistol hits */
     zombieDamage: 12,
   },
-  /** A hydrant's burst: how far it reaches, and its damage to zombies at its middle, in pistol hits */
-  hydrants: { radius: 96, zombieDamage: 6 },
+  /**
+   * A hydrant's burst: how far it reaches, and its damage to zombies at its middle, in pistol hits; and
+   * what it takes to burst one: its health, in the same hits, and how much a blast wears off it at its
+   * middle, enough to burst it within half its reach
+   */
+  hydrants: { radius: 96, zombieDamage: 6, wear: { damage: 0, knockback: 0, health: 6, blastWear: 12 } },
   box: {
     /** Seconds the box spins before showing its prize */
     spinSeconds: 2.5,

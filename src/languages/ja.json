@@ -409,7 +409,7 @@
   "Pay to clear the way: there's more to buy behind it": "支払って道を開け。奥にはもっと買えるものがある。",
   "Shoot a barrel to set it off: red ones blow up, others spill. {use} picks it up": "ドラム缶は撃つと作動する。赤は爆発し、ほかは中身をまき散らす。{use}で拾う。",
   "Shoot a barrel to set it off: red ones blow up, others spill. Tap to pick it up": "ドラム缶は撃つと作動する。赤は爆発し、ほかは中身をまき散らす。タップで拾う。",
-  "Shoot a hydrant as they come: it bursts, and its water holds them back until it runs dry": "敵が来たら消火栓を撃て。破裂し、水が尽きるまで敵を押しとどめる。",
+  "Shoot or hit a hydrant until it bursts: its water holds them back until it runs dry": "消火栓を撃つか殴って破裂させろ。水が尽きるまで敵を押しとどめる。",
   "Your ability is ready: {ability} uses it, and kills charge it again": "アビリティ準備完了。{ability}で発動し、キルで再チャージする。",
   "Your ability is ready: tap the glowing button. Kills charge it again": "アビリティ準備完了。光るボタンをタップして発動。キルで再チャージする。",
   "{grenade} throws a grenade where you aim": "{grenade}で狙った場所へグレネードを投げる",

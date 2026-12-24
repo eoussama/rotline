@@ -214,14 +214,16 @@ export class Synth {
   }
 
   /**
-   * A shot ringing off armor: struck steel, dull and short.
+   * A shot ringing off armor, or a blow off a hydrant: struck steel, dull and short.
+   *
+   * @param loud How loud it is from here, from 0 to 1
    */
-  clang(): void {
+  clang(loud = 1): void {
     const { level, pitch } = SETTINGS.audio.synth.crit;
     const now = this.#context.currentTime;
 
     for (const [ratio, share] of [[0.27, 1], [0.43, 0.7], [0.81, 0.5]] as const) {
-      this.#voice(new OscillatorNode(this.#context, { type: "triangle", frequency: pitch * ratio * (0.97 + this.#random() * 0.06) }), { level: level * 0.7 * share, attack: 0.001, decay: 0.09 }, now);
+      this.#voice(new OscillatorNode(this.#context, { type: "triangle", frequency: pitch * ratio * (0.97 + this.#random() * 0.06) }), { level: level * 0.7 * share * loud, attack: 0.001, decay: 0.09 }, now);
     }
   }
 

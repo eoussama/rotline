@@ -843,7 +843,7 @@ export class Feedback {
 
       case "hydrant":
         this.impact("pulse");
-        this.#mixer.synth?.clang();
+        this.#mixer.synth?.clang(falloff(distance(this.#listener, at), GUSH_HEARD));
         this.#playAt("pop", at, 0.7, 2.2);
         this.#playAt("splat", at, 0.6, 1.4);
         break;
@@ -1885,12 +1885,22 @@ export class Feedback {
   }
 
   /**
-   * A prop was struck, and held.
+   * A prop was struck, and held. Iron rings, and water spits out of it.
    *
    * @param position Its middle
+   * @param iron Whether it's a hydrant
    */
-  knock(position: TVec): void {
-    this.#playAt("board", position);
+  knock(position: TVec, iron = false): void {
+    if (iron) {
+      if (this.#due("clang", SETTINGS.feel.tickGap)) {
+        this.#mixer.synth?.clang(falloff(distance(this.#listener, position), GUSH_HEARD));
+      }
+
+      this.#fx.leak(position);
+    }
+    else {
+      this.#playAt("board", position);
+    }
   }
 
   /**

@@ -846,6 +846,16 @@ export class Fx {
   }
 
   /**
+   * A hydrant was struck, and held: water spits out of it, and flakes of its paint fly.
+   *
+   * @param at Where
+   */
+  leak(at: TVec): void {
+    this.#particles.burst("water", at, 7, -Math.PI / 2, 2.2);
+    this.#scatter(at, 2, Color.fromHex(BARRELS.hydrant.chips), 0.5);
+  }
+
+  /**
    * Something on fire around town flickered: its light jumps over what's near, and now and then an
    * ember rises off it.
    *

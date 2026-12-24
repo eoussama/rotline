@@ -1796,7 +1796,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Handles a bullet striking something solid. A barrel there bursts; anything else throws sparks.
+   * Handles a bullet striking something solid that doesn't wear down. A barrel there bursts; anything
+   * else throws sparks.
    *
    * @param position Where the bullet struck
    * @param direction The way it flew
@@ -1837,10 +1838,20 @@ export class GameScene extends Scene {
     const aim = { x: Math.cos(angle), y: Math.sin(angle) };
 
     for (const barrel of this.#level.barrelsWithin(origin, reach + BARREL_REACH)) {
-      if (this.#level.state.barrels.has(barrel) && BARRELS[this.#level.barrelKind(barrel)].fixed !== true && inSwing(origin, aim, this.#world.barrels.center(barrel), reach + BARREL_REACH, arc)) {
+      if (this.#touchy(barrel) && inSwing(origin, aim, this.#world.barrels.center(barrel), reach + BARREL_REACH, arc)) {
         this.#detonate(barrel);
       }
     }
+  }
+
+  /**
+   * Whether a barrel still stands and bursts at a touch, as all do but hydrants, which wear down first.
+   *
+   * @param barrel The barrel's index
+   * @returns Whether it does
+   */
+  #touchy(barrel: number): boolean {
+    return this.#level.state.barrels.has(barrel) && BARRELS[this.#level.barrelKind(barrel)].fixed !== true;
   }
 
   /**
@@ -1852,7 +1863,7 @@ export class GameScene extends Scene {
   #setOffBarrels(center: TVec, radius: number): void {
     for (const barrel of this.#level.barrelsWithin(center, radius)) {
       // A barrel an earlier one in the chain already set off is gone by now.
-      if (this.#level.state.barrels.has(barrel)) {
+      if (this.#touchy(barrel)) {
         this.#detonate(barrel);
       }
     }
@@ -2091,8 +2102,7 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Swings a melee weapon at what stands around: barrels, and props unless it caught a zombie, so
-   * fighting over a wall of them doesn't knock it down.
+   * Swings a melee weapon at what stands around: barrels, hydrants and props.
    *
    * @param melee The weapon
    * @param origin Where it swings from
@@ -2100,13 +2110,10 @@ export class GameScene extends Scene {
    * @param caught Whether it caught a zombie
    */
   #swingAtThings(melee: TMeleeId, origin: TVec, angle: number, caught: boolean): void {
+    const { reach, arc, damage } = MELEE[melee];
+
     this.#swingAtBarrels(melee, origin, angle);
-
-    if (!caught) {
-      const { reach, arc, damage } = MELEE[melee];
-
-      this.#world.carrying.swingAt(origin, { x: Math.cos(angle), y: Math.sin(angle) }, reach, arc, damage);
-    }
+    this.#world.carrying.swingAt(origin, { x: Math.cos(angle), y: Math.sin(angle) }, reach, arc, damage, caught);
   }
 
   /**
@@ -3606,7 +3613,7 @@ export class GameScene extends Scene {
         blast: (center, kind) => this.#burst(center, kind),
         detonate: barrel => this.#detonate(barrel),
         land: () => this.#feedback.sound("board"),
-        struck: at => this.#feedback.knock(at),
+        struck: (at, iron) => this.#feedback.knock(at, iron),
         broke: (at, chips) => this.#feedback.shatter(at, chips),
       },
       box: {

@@ -5,8 +5,8 @@ import { t } from "../core/words";
 
 
 /**
- * The barrels that do something when they burst, and the fire hydrants on the curbs, which burst just
- * the same. A plain gray barrel holds nothing, and is a prop like any other.
+ * The barrels that do something when they burst, and the fire hydrants on the curbs, which take
+ * a few hits first. A plain gray barrel holds nothing, and is a prop like any other.
  */
 export type TBarrelId = "explosive" | "sticky" | "acid" | "fuel" | "frost" | "hydrant";
 
@@ -17,7 +17,7 @@ export type TBarrelId = "explosive" | "sticky" | "acid" | "fuel" | "frost" | "hy
  */
 export interface TBarrel {
   readonly name: string;
-  /** Whether it's bolted to the ground, so no one carries it off and no blade opens it */
+  /** Whether it's bolted to the ground, so no one carries it off, and made of iron, so it wears down before it bursts */
   readonly fixed?: boolean;
   readonly prop: string;
   readonly chips: string;

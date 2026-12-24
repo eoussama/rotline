@@ -76,10 +76,13 @@ interface TCarriedThing {
   readonly knockback: number;
   readonly health: number;
   readonly chips: string;
+  /** How much a blast wears off it at its middle, where that isn't what it wears off the rest */
+  readonly blastWear?: number;
 }
 
 /**
- * Something the player can pick up: a small map prop, or a barrel that bursts.
+ * Something the player can pick up: a small map prop, or a barrel that bursts. A hydrant is among them
+ * too, bolted down: it wears down and shakes as they do, but no one picks it up.
  */
 interface TCarryable extends TBreakable {
   readonly thing: TCarriedThing;
@@ -89,6 +92,8 @@ interface TCarryable extends TBreakable {
   prop: TNullable<TBlocker>;
   /** For a barrel that bursts, its index in the level's list */
   readonly barrel: TNullable<number>;
+  /** Whether it's bolted to the ground */
+  readonly fixed: boolean;
   /** Where its base lies now, and its body as drawn, in world units */
   base: TBox;
   top: TBox;
@@ -119,8 +124,8 @@ export interface TCarryListeners {
   readonly detonate: (barrel: number) => void;
   /** A thrown or set-down thing came to rest on the ground */
   readonly land: (at: TVec) => void;
-  /** A thing was struck, and held */
-  readonly struck: (at: TVec) => void;
+  /** A thing was struck, and held; one bolted to the ground is iron, with water in it */
+  readonly struck: (at: TVec, iron: boolean) => void;
   /** A thing broke apart, its bits that color */
   readonly broke: (at: TVec, chips: string) => void;
 }
@@ -198,8 +203,8 @@ export class Carrying {
    *
    * @param props The new props as drawn, by their id in the level
    * @param barrels The new barrels as drawn, by their index in the level's list
-   * @returns The new carryable things' actors, which move, so they can't be measured once like
-   * the map's other props
+   * @returns The new things' actors, which move or shake, so they can't be measured once like the
+   * map's other props
    */
   add(props: ReadonlyMap<number, TShownProp>, barrels: ReadonlyMap<number, TPlacedPiece>): readonly Actor[] {
     const { carry } = SETTINGS;
@@ -220,13 +225,8 @@ export class Carrying {
       const base = this.#level.barrelBase(index);
 
       if (base) {
-        const { name, chips, fixed } = BARRELS[this.#level.barrelKind(index)];
-
-        if (fixed) {
-          continue;
-        }
-
-        const item: TCarryable = carryable({ ...carry.barrel, name, chips }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
+        const { name, chips, fixed = false } = BARRELS[this.#level.barrelKind(index)];
+        const item: TCarryable = { ...carryable({ ...(fixed ? SETTINGS.hydrants.wear : carry.barrel), name, chips }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount)), fixed };
 
         added.push(item);
       }
@@ -280,7 +280,7 @@ export class Carrying {
     for (const item of this.near(feet, range)) {
       const gap = distance(feet, boxMiddle(item.base));
 
-      if (gap <= range && (!best || gap < best.distance)) {
+      if (!item.fixed && gap <= range && (!best || gap < best.distance)) {
         best = { offer: offer("pickUp", t("Pick up {name}", { name: item.thing.name })), distance: gap, view: item.body, item };
       }
     }
@@ -346,34 +346,36 @@ export class Carrying {
 
     this.#batter(item);
     this.#shaking.set(item, SHAKE.seconds);
-    this.#on.struck(boxMiddle(item.base));
+    this.#on.struck(boxMiddle(item.base), item.fixed);
   }
 
   /**
-   * Finds the standing thing a shot strikes at a point, over its drawn body, leaving explosive
-   * barrels to blow up the way they do.
+   * Finds the standing thing a shot strikes at a point, over its drawn body, leaving barrels to burst
+   * the way they do. No one shoots over a hydrant, however close they stand: it's there to be shot.
    *
    * @param point The point
    * @param over Things the shot flies over, fired from right beside them
    * @returns The thing, or `null`
    */
   bodyAt(point: TVec, over: ReadonlySet<unknown>): TNullable<TCarryable> {
-    return this.near(point, SHOT_REACH).find(item => !isDefined(item.barrel) && !over.has(item) && inBox(point, item.top)) ?? null;
+    return this.near(point, SHOT_REACH).find(item => wearsDown(item) && (item.fixed || !over.has(item)) && inBox(point, item.top)) ?? null;
   }
 
   /**
-   * Swings at the things in a melee weapon's reach and arc, barrels that burst aside: each takes the
-   * weapon's damage where the swing touches it.
+   * Swings at the things in a melee weapon's reach and arc, barrels aside: each takes the weapon's
+   * damage where the swing touches it, a hydrant anywhere it's drawn. A swing that caught a zombie only
+   * gets hydrants, so fighting over a wall of things doesn't knock it down.
    *
    * @param origin Where the swing comes from
    * @param aim The way it swings, a unit vector
    * @param reach How far it reaches
    * @param arc How wide it sweeps, in radians
    * @param damage How much each blow takes
+   * @param caught Whether it caught a zombie
    */
-  swingAt(origin: TVec, aim: TVec, reach: number, arc: number, damage: number): void {
+  swingAt(origin: TVec, aim: TVec, reach: number, arc: number, damage: number, caught: boolean): void {
     for (const item of this.near(origin, reach)) {
-      if (!isDefined(item.barrel) && inSwing(origin, aim, closestInBox(origin, item.base), reach, arc)) {
+      if (wearsDown(item) && (item.fixed || !caught) && inSwing(origin, aim, closestInBox(origin, item.fixed ? item.top : item.base), reach, arc)) {
         this.hit(item, damage);
       }
     }
@@ -417,17 +419,17 @@ export class Carrying {
   }
 
   /**
-   * Wears down every thing a blast reaches, more the nearer it stands. Barrels that burst are left
-   * to the blast's own chain.
+   * Wears down every thing a blast reaches, more the nearer it stands. Barrels are left to the blast's
+   * own chain.
    *
    * @param center Where the blast is
    * @param radius How far it reaches
    */
   blast(center: TVec, radius: number): void {
     for (const item of this.near(center, radius)) {
-      const wear = blastDamage(distance(center, boxMiddle(item.base)), radius, SETTINGS.carry.blastWear);
+      const wear = blastDamage(distance(center, boxMiddle(item.base)), radius, item.thing.blastWear ?? SETTINGS.carry.blastWear);
 
-      if (!isDefined(item.barrel) && wear > 0) {
+      if (wearsDown(item) && wear > 0) {
         this.hit(item, wear);
       }
     }
@@ -931,6 +933,7 @@ function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, 
     shadow,
     prop,
     barrel,
+    fixed: false,
     base,
     top,
     blocks: base,
@@ -942,6 +945,17 @@ function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, 
     bodyOffset: sub(body.pos, middle),
     shadowOffset: shadow ? sub(shadow.pos, middle) : null,
   };
+}
+
+/**
+ * Tells whether a shot, a swing or a blast wears a thing down, rather than bursting it there and then
+ * as it does a barrel, which the scene sees to.
+ *
+ * @param item The thing
+ * @returns Whether it does
+ */
+function wearsDown(item: TCarryable): boolean {
+  return !isDefined(item.barrel) || item.fixed;
 }
 
 /**
