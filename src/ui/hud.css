@@ -2954,7 +2954,7 @@
   }
 
   .hud__cost {
-    padding-left: 15px;
+    padding-inline-start: 15px;
     background-size: 12px;
     font-size: calc(13px * var(--type));
   }
