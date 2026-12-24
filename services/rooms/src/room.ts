@@ -170,7 +170,7 @@ export class Room extends DurableObject<Env> {
     }
 
     // Someone else may have taken their place while they were away.
-    if (!this.#socketOf(Number(peer)) && this.#there.length >= ROOM_SEATS) {
+    if (this.#taken(record, Number(peer)) >= ROOM_SEATS) {
       return refuse("full");
     }
 
@@ -184,6 +184,20 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
+   * Counts the places taken in the room. Among friends, a host who isn't there right now keeps theirs.
+   *
+   * @param record What the room remembers
+   * @param besides Whose place doesn't count, if they have one, or `null` to count everyone's
+   * @returns How many
+   */
+  #taken(record: TRecord, besides: number | null): number {
+    const { host, keys, strangers } = record;
+    const there = new Set([...this.#there, ...(strangers === null && keys[host] !== undefined ? [host] : [])]);
+
+    return [...there].filter(peer => peer !== besides).length;
+  }
+
+  /**
    * Checks whether a player can come in. A room among friends that no one's in right now is still open: its host may only
    * have put the game away for a moment.
    *
@@ -192,9 +206,7 @@ export class Room extends DurableObject<Env> {
    * @returns What the room remembers when they can, or why they can't
    */
   #openTo(record: TRecord | undefined, version: string): TRecord | TRefusal {
-    const there = this.#there.length;
-
-    if (!record || (there === 0 && record.strangers)) {
+    if (!record || (this.#there.length === 0 && record.strangers)) {
       return "unknown";
     }
 
@@ -206,7 +218,7 @@ export class Room extends DurableObject<Env> {
       return "shut";
     }
 
-    return there >= ROOM_SEATS ? "full" : record;
+    return this.#taken(record, null) >= ROOM_SEATS ? "full" : record;
   }
 
   /**
