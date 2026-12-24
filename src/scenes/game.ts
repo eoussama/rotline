@@ -6071,13 +6071,14 @@ export class GameScene extends Scene {
    * @param profile What they bring
    * @param anew Whether they start out in the run, and don't go on as they were
    * @param still Whether they're still coming
-   * @returns Whether they can come in: not into a run that's as good as over, or when what they look like won't load
+   * @returns Whether they can come in: not into a run that's as good as over
    */
   async #admit(id: number, profile: TProfile, anew: boolean, still: () => boolean): Promise<boolean> {
     const run = this.#run;
-    const loaded = await loadRunner(runnerOf(profile));
 
-    if (!loaded || !still() || this.#run !== run || this.#closing) {
+    await loadRunner(runnerOf(profile));
+
+    if (!still() || this.#run !== run || this.#closing) {
       return false;
     }
 
@@ -6137,12 +6138,8 @@ export class GameScene extends Scene {
         const next = { survivor: profile.survivor, ready: false };
 
         this.#enrolling.set(id, next);
-        void loadRunner(runnerOf(profile)).then((ready) => {
-          next.ready = ready;
-
-          if (!ready && this.#enrolling.get(id) === next) {
-            this.#enrolling.delete(id);
-          }
+        void loadRunner(runnerOf(profile)).then(() => {
+          next.ready = true;
         });
       }
 

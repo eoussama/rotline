@@ -390,18 +390,17 @@ export async function fetchRunner(runner: TRunner): Promise<void> {
 }
 
 /**
- * Loads what someone looks like who comes into a run, behind whatever goes on meanwhile.
+ * Loads what someone looks like who comes into a run, behind whatever goes on meanwhile. Without it they look like
+ * Sam, and a companion that won't load stays home.
  *
  * @param runner Who
- * @returns Whether they can be shown now: a companion that won't load stays home
+ * @returns When they can be shown
  */
-export async function loadRunner(runner: TRunner): Promise<boolean> {
+export async function loadRunner(runner: TRunner): Promise<void> {
   await Promise.all(artOf(runner).map(async (image) => {
     await insist(image);
     await shelf.put(image);
   }));
-
-  return SurvivorBodies[runner.survivor].isLoaded;
 }
 
 /**
