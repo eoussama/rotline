@@ -306,6 +306,25 @@ describe("the way into a room", () => {
     door.close();
   });
 
+  it("keeps the way back into a room for later when a page that was loaded again tried too often", () => {
+    const { door, refused, entered, sockets, say } = knock({ by: "quick", kind: "coop" }, ROOM);
+
+    say({ say: "no", why: "busy" });
+    expect(sockets).toHaveLength(1);
+    vi.advanceTimersByTime(16_000);
+    expect(sockets.map(({ url }) => url.pathname)).toEqual(["/v1/back/ABCDE", "/v1/back/ABCDE"]);
+    say({ say: "in", ...ROOM, you: 1, host: 0 });
+    expect(entered).toHaveBeenCalledWith(ROOM, 1, 0, true);
+    expect(refused).not.toHaveBeenCalled();
+    door.close();
+
+    const anew = knock({ by: "code", code: "ABCDE" });
+
+    anew.say({ say: "no", why: "busy" });
+    expect(anew.refused).toHaveBeenCalledWith("busy");
+    anew.door.close();
+  });
+
   it("tells whether the player's back in the room they had", () => {
     const back = knock({ by: "code", code: "ABCDE" }, ROOM);
 

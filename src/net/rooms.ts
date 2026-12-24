@@ -105,7 +105,6 @@ export class RoomDoor {
     const socket = new WebSocket(url);
 
     this.#socket = socket;
-    this.#waits = false;
     this.#expect(socket, RULES.answer);
     this.#pinging = window.setInterval(() => this.#check(), RULES.ping);
     socket.addEventListener("message", ({ data }) => socket === this.#socket && this.#hear(String(data)));
@@ -119,11 +118,7 @@ export class RoomDoor {
    * @param within How long it has, in milliseconds
    */
   #expect(socket: WebSocket, within: number): void {
-    this.#answering = window.setTimeout(() => {
-      socket.close();
-      // Closing one that leads nowhere can take a browser a minute.
-      this.#lost(socket);
-    }, within);
+    this.#answering = window.setTimeout(() => this.#lost(socket), within);
   }
 
   /**
@@ -219,17 +214,15 @@ export class RoomDoor {
 
   /**
    * Takes no for an answer, unless it's only that the room they had no longer knows them, or that they're to try
-   * again later to get back into the one they're in.
+   * again later to get back into it.
    *
    * @param why Why
    */
   #refuse(why: TRefusal): void {
     const socket = this.#socket;
 
-    if (why === "busy" && this.#entered && socket) {
-      socket.close();
-      this.#lost(socket, RULES.busy);
-      this.#waits = true;
+    if (why === "busy" && this.#key && socket) {
+      this.#lost(socket, true);
 
       return;
     }
@@ -253,26 +246,29 @@ export class RoomDoor {
    * who's not there. Those already playing go on without it.
    *
    * @param socket The connection
-   * @param wait How long to wait first, in milliseconds
+   * @param busy Whether there were too many tries
    */
-  #lost(socket: WebSocket, wait: number = Math.min(RULES.longest, RULES.again * 2 ** this.#tries)): void {
+  #lost(socket: WebSocket, busy = false): void {
     if (socket !== this.#socket) {
       return;
     }
 
     this.#rest();
     this.#socket = null;
+    // Closing one that leads nowhere can take a browser a minute, so that isn't waited for.
+    socket.close();
 
     if (this.#closed) {
       return;
     }
 
-    if (!this.#entered) {
+    if (!this.#entered && !busy) {
       this.#closed = true;
       this.#ears.refused("unreachable");
     }
     else {
-      this.#retrying = window.setTimeout(() => this.#knock(), wait);
+      this.#waits = busy;
+      this.#retrying = window.setTimeout(() => this.#knock(), busy ? RULES.busy : Math.min(RULES.longest, RULES.again * 2 ** this.#tries));
       this.#tries += 1;
     }
   }
