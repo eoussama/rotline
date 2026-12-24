@@ -638,6 +638,16 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Everyone who does something about the town just by being where they are: those who are up, and someone playing
+   * alone as they fall, too.
+   *
+   * @returns Their seats
+   */
+  get #present(): readonly Seat[] {
+    return this.#crowded ? this.#alive : this.#crew;
+  }
+
+  /**
    * Everyone the horde comes for: whoever still stands ashore, and those on the boat only once no one does.
    *
    * @returns Their seats
@@ -1906,7 +1916,7 @@ export class GameScene extends Scene {
     this.#world.carrying.update(seconds, this.#world.fixtures);
     this.#run.crew = Math.max(this.#run.crew, this.#crew.length);
     // Only the device that runs the game knows for sure who can't make it to the boat anymore.
-    this.#getaway?.update(this.#standing.map(({ player }) => player.pos), this.#turn.follows ? 1 : this.#ashore.filter(({ standing }) => standing.state !== "out").length, seconds);
+    this.#getaway?.update(this.#present.map(({ player }) => player.pos), this.#turn.follows ? 1 : this.#ashore.filter(({ standing }) => standing.state !== "out").length, seconds);
 
     // No more of them come once there's no one left to come for. And another device's horde is only shown here.
     if (this.#versus && !this.#turn.follows) {
@@ -1929,7 +1939,7 @@ export class GameScene extends Scene {
     this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
     this.#world.box.update(seconds);
-    this.#powerUps.update(this.#standing.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
+    this.#powerUps.update(this.#present.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
     this.#horde.round = this.#roundNumber;
     const { blowFactor } = this.#threatened(this.#roundNumber);
