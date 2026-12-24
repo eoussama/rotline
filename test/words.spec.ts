@@ -28,6 +28,21 @@ const SAID = /(?<![\w.#])t\(\s*("(?:[^"\\]|\\.)*")/g;
  */
 const UNCLEAR = /(?<!function )(?<![\w.#])t\((?!\s*")/g;
 
+/**
+ * What no text in a language holds: another's letters, or, for those written in their own, two plain words in
+ * a row that aren't.
+ */
+const FOREIGN: Readonly<Partial<Record<TLanguageId, RegExp>>> = {
+  es: /[\u0600-\u06FF\u3040-\u9FFF\uAC00-\uD7AF]/,
+  fr: /[\u0600-\u06FF\u3040-\u9FFF\uAC00-\uD7AF]/,
+  de: /[\u0600-\u06FF\u3040-\u9FFF\uAC00-\uD7AF]/,
+  pt: /[\u0600-\u06FF\u3040-\u9FFF\uAC00-\uD7AF]/,
+  ar: /[\u3040-\u9FFF\uAC00-\uD7AF]|[a-z]{2} [a-z]{2}/,
+  ja: /[\u0600-\u06FF\uAC00-\uD7AF]|[a-z]{2} [a-z]{2}/,
+  zh: /[\u0600-\u06FF\u3040-\u30FF\uAC00-\uD7AF]|[a-z]{2} [a-z]{2}/,
+  ko: /[\u0600-\u06FF\u3040-\u9FFF]|[a-z]{2} [a-z]{2}/,
+};
+
 const texts = new Set(Object.values(SOURCES).flatMap(source => [...source.matchAll(SAID)].map(([, text]) => JSON.parse(text ?? "") as string)));
 
 /**
@@ -108,6 +123,12 @@ describe("words", () => {
     expect([...texts].filter(text => !(text in dictionary))).toEqual([]);
     expect(Object.keys(dictionary).filter(text => !texts.has(text))).toEqual([]);
     expect(Object.entries(dictionary).filter(([text, said]) => said.trim() === "" || gapsIn(text).join() !== gapsIn(said).join())).toEqual([]);
+  });
+
+  it.each(Object.entries(FOREIGN))("says nothing in %s in the letters of another language", (id, foreign) => {
+    const said = Object.entries(DICTIONARIES[`../src/languages/${id}.json`] ?? {});
+
+    expect(said.filter(([, words]) => foreign.test(words.replaceAll(/\{\w+\}/g, "")))).toEqual([]);
   });
 
   it.each(Object.entries(LETTERS))("has every character of %s cut into its display font, by `node tools/font-cutter/cut.mjs`", (id, letters) => {
