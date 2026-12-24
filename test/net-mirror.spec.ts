@@ -1,0 +1,157 @@
+import type { TBodyLook, TPlayerLook, TSnapshot, TSnapshotPiece } from "../src/net/snapshot";
+
+import { describe, expect, it } from "vitest";
+
+import { seededRandom } from "../src/core/random";
+import { Reader } from "../src/net/bytes";
+import { Mirror } from "../src/net/mirror";
+import { PIECE_SIZE, readSnapshotPiece, writeSnapshot } from "../src/net/snapshot";
+
+
+
+function body(id: number, x: number, more: Partial<TBodyLook> = {}): TBodyLook {
+  return { id, kind: "walker", at: { x, y: 2000 }, facing: 0, pose: "move", elite: null, glow: null, hop: 0, shown: 1, winds: null, health: null, ...more };
+}
+
+function player(seat: number, x: number, more: Partial<TPlayerLook> = {}): TPlayerLook {
+  return { seat, at: { x, y: 3000 }, facing: 1, pose: "idle", health: 0.5, gun: "smg", level: 7, evolved: false, melee: "bat", sawing: false, carrying: true, guarded: false, standing: "up", bleed: 0, helped: 0, pet: null, ...more };
+}
+
+function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly TPlayerLook[] = [player(0, 5000)]): TSnapshot {
+  return {
+    time,
+    ack: 70_000,
+    speed: 1,
+    alive: 42,
+    core: { at: { x: 5000.25, y: 3000.5 }, push: { x: 0, y: -12.5 }, dash: { left: 0.125, charges: 1, refill: 0.5, direction: { x: 1, y: 0 } }, guard: 0, reel: 0.25, grip: 1, health: 87.5, sinceDamage: 3 },
+    spent: { active: 1, guns: [{ magazine: 12, reserve: 90, reloading: 0 }, { magazine: 0, reserve: 300, reloading: 1.25 }], grenades: 2, mines: 0, charge: 1 },
+    players,
+    bodies,
+  };
+}
+
+function through(sent: TSnapshot): TSnapshotPiece[] {
+  return writeSnapshot(1, sent).map((bytes) => {
+    const reader = new Reader(bytes);
+
+    reader.u8();
+
+    return readSnapshotPiece(bytes, reader);
+  });
+}
+
+describe("snapshots", () => {
+  it("come through as they were, near enough not to see", () => {
+    const special = body(65_535, 5400.3, { kind: "butcher", pose: "attack", elite: "bounty", hop: 40, shown: 0.4, winds: { move: "slam", angle: 2, left: 0.5 }, health: 0.75 });
+    const sent = snapshot(90_000, [body(1, 4000.13), special], [player(0, 5000), player(3, 9000, { standing: "down", bleed: 21.5, helped: 0.5, pet: { at: { x: 8990, y: 3010 }, facing: 1, pose: "rush" } })]);
+    const [piece] = through(sent);
+
+    expect(piece?.count).toBe(1);
+    expect(piece?.head?.core).toEqual(sent.core);
+    expect(piece?.head?.spent).toEqual(sent.spent);
+    expect(piece?.head?.alive).toBe(42);
+    expect(piece?.bodies[0]?.at.x).toBeCloseTo(4000.13, 0);
+    expect(piece?.bodies[1]).toMatchObject({ id: 65_535, kind: "butcher", pose: "attack", elite: "bounty", hop: 40, winds: { move: "slam", left: 0.5 } });
+    expect(piece?.bodies[1]?.health).toBeCloseTo(0.75, 2);
+    expect(piece?.head?.players[1]).toMatchObject({ seat: 3, standing: "down", bleed: 21.5, gun: "smg", level: 7, carrying: true });
+    expect(piece?.head?.players[1]?.pet?.at.x).toBeCloseTo(8990, 0);
+  });
+
+  it("split so each piece fits in one packet, whatever's in them", () => {
+    const crowd = Array.from({ length: 160 }, (_, id) => body(id, 5000 + id, { elite: "armored", hop: 3, shown: 0.5, winds: { move: "leap", angle: 1, left: 1 }, health: 1 }));
+    const pieces = writeSnapshot(1, snapshot(1, crowd, [0, 1, 2, 3].map(seat => player(seat, 5000, { standing: "down", bleed: 1, pet: { at: { x: 1, y: 1 }, facing: 0, pose: "idle" } }))));
+
+    expect(Math.max(...pieces.map(({ length }) => length))).toBeLessThanOrEqual(PIECE_SIZE);
+    expect(through(snapshot(1, crowd)).flatMap(({ bodies }) => bodies)).toHaveLength(160);
+    // An everyday crowd takes one or two.
+    expect(writeSnapshot(1, snapshot(1, Array.from({ length: 100 }, (_, id) => body(id, id)))).length).toBeLessThanOrEqual(2);
+  });
+
+  it("throw at nonsense instead of hanging", () => {
+    const dice = seededRandom(9);
+
+    for (let round = 0; round < 2000; round++) {
+      const bytes = Uint8Array.from({ length: 1 + Math.floor(dice() * 200) }, () => Math.floor(dice() * 256));
+      const reader = new Reader(bytes);
+
+      reader.u8();
+
+      try {
+        readSnapshotPiece(bytes, reader);
+      }
+      catch (error) {
+        expect(error).toBeInstanceOf(RangeError);
+      }
+    }
+  });
+});
+
+describe("the mirror", () => {
+  const fill = (mirror: Mirror, sent: TSnapshot): void => through(sent).forEach(piece => mirror.add(piece));
+
+  it("shows things on their way from one snapshot to the next", () => {
+    const mirror = new Mirror();
+
+    fill(mirror, snapshot(1000, [body(1, 5000)], [player(0, 5000, { facing: 0.1 })]));
+    fill(mirror, snapshot(1050, [body(1, 5010)], [player(0, 5020, { facing: 6.2 })]));
+
+    const middle = mirror.at(1025);
+
+    expect(middle?.bodies[0]?.at.x).toBeCloseTo(5005, 1);
+    expect(middle?.players[0]?.at.x).toBeCloseTo(5010, 1);
+    // The short way round, past zero.
+    expect(Math.abs(Math.sin(middle?.players[0]?.facing ?? 2))).toBeLessThan(0.1);
+  });
+
+  it("doesn't slide what jumped", () => {
+    const mirror = new Mirror();
+
+    fill(mirror, snapshot(1000, [body(1, 5000)]));
+    fill(mirror, snapshot(1050, [body(1, 5600)]));
+
+    expect(mirror.at(1040)?.bodies[0]?.at.x).toBeCloseTo(5000, 1);
+    expect(mirror.at(1050)?.bodies[0]?.at.x).toBeCloseTo(5600, 1);
+  });
+
+  it("brings zombies in as they come and lets them go as they're gone", () => {
+    const mirror = new Mirror();
+    const ids = (time: number): number[] => mirror.at(time)?.bodies.map(({ id }) => id) ?? [];
+
+    expect(mirror.at(1000)).toBe(null);
+
+    fill(mirror, snapshot(1000, [body(1, 5000)]));
+    fill(mirror, snapshot(1050, [body(1, 5000), body(2, 5000)]));
+    fill(mirror, snapshot(1100, [body(2, 5000)]));
+
+    expect(ids(1020)).toEqual([1]);
+    expect(ids(1060)).toEqual([1, 2]);
+    expect(ids(1100)).toEqual([2]);
+  });
+
+  it("keeps one that fell gone, though older snapshots still have it", () => {
+    const mirror = new Mirror();
+
+    fill(mirror, snapshot(1000, [body(1, 5000), body(2, 5000)]));
+    fill(mirror, snapshot(1050, [body(1, 5000), body(2, 5000)]));
+    mirror.fell(1);
+    fill(mirror, snapshot(1100, [body(1, 5000), body(2, 5000)]));
+
+    expect(mirror.at(1060)?.bodies.map(({ id }) => id)).toEqual([2]);
+  });
+
+  it("hides that a piece was lost", () => {
+    const mirror = new Mirror();
+    const crowd = (time: number): TSnapshotPiece[] => through(snapshot(time, Array.from({ length: 200 }, (_, id) => body(id, 5000 + (time - 1000) / 10))));
+
+    crowd(1000).forEach(piece => mirror.add(piece));
+    crowd(1050).slice(0, 1).forEach(piece => mirror.add(piece));
+    crowd(1100).forEach(piece => mirror.add(piece));
+
+    const shown = mirror.at(1025)?.bodies ?? [];
+
+    expect(shown).toHaveLength(200);
+    expect(Math.min(...shown.map(({ at }) => at.x))).toBeCloseTo(5002.5, 0);
+    expect(Math.max(...shown.map(({ at }) => at.x))).toBeCloseTo(5002.5, 0);
+    expect(mirror.at(1075)?.bodies).toHaveLength(200);
+  });
+});

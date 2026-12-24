@@ -81,7 +81,9 @@ export class Writer {
    * @param value The number
    */
   u8(value: number): void {
-    this.#view.setUint8(this.#room(1), value);
+    const at = this.#room(1);
+
+    this.#view.setUint8(at, value);
   }
 
   /**
@@ -90,7 +92,9 @@ export class Writer {
    * @param value The number
    */
   u16(value: number): void {
-    this.#view.setUint16(this.#room(2), value);
+    const at = this.#room(2);
+
+    this.#view.setUint16(at, value);
   }
 
   /**
@@ -99,7 +103,9 @@ export class Writer {
    * @param value The number, rounded
    */
   i16(value: number): void {
-    this.#view.setInt16(this.#room(2), Math.max(-0x8000, Math.min(0x7FFF, Math.round(value))));
+    const at = this.#room(2);
+
+    this.#view.setInt16(at, Math.max(-0x8000, Math.min(0x7FFF, Math.round(value))));
   }
 
   /**
@@ -108,7 +114,9 @@ export class Writer {
    * @param value The number
    */
   u32(value: number): void {
-    this.#view.setUint32(this.#room(4), value);
+    const at = this.#room(4);
+
+    this.#view.setUint32(at, value);
   }
 
   /**
@@ -117,7 +125,9 @@ export class Writer {
    * @param value The number
    */
   f32(value: number): void {
-    this.#view.setFloat32(this.#room(4), value);
+    const at = this.#room(4);
+
+    this.#view.setFloat32(at, value);
   }
 
   /**
@@ -126,7 +136,9 @@ export class Writer {
    * @param value The number
    */
   f64(value: number): void {
-    this.#view.setFloat64(this.#room(8), value);
+    const at = this.#room(8);
+
+    this.#view.setFloat64(at, value);
   }
 
   /**
