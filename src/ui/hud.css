@@ -466,6 +466,12 @@
   text-transform: uppercase;
 }
 
+/* A match in its last half minute. */
+.hud__round--hurry {
+  color: #ff5a44;
+  animation: hud-pulse 0.5s ease-in-out infinite alternate;
+}
+
 /* The round, and beside it what modifies it; under them what it asks for. */
 .hud__standing {
   display: grid;
@@ -1420,6 +1426,15 @@
 
 .hud__fallen[data-state="helped"] .hud__action {
   color: var(--good);
+}
+
+/* On the way back in a match. */
+.hud__fallen[data-state="back"] {
+  --bar: var(--rust);
+}
+
+.hud__fallen[data-state="back"] .hud__action {
+  color: inherit;
 }
 
 .hud__fallen[data-state="out"] .hud__fallen-bar {

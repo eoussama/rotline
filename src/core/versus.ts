@@ -387,12 +387,13 @@ export function intrusion(intruders: TIntruders, players: number, seconds: numbe
 }
 
 /**
- * How someone's part in a match counts toward its pay: the seconds they were in it, the damage they dealt, to
- * players and zombies alike, and the place they came in, from 1, or `null` with the match not over.
+ * How someone's part in a match counts toward its pay: the seconds they were in it, the damage they dealt to
+ * rivals, the zombies they killed, and the place they came in, from 1, or `null` with the match not over.
  */
 export interface TPart {
   readonly seconds: number;
   readonly dealt: number;
+  readonly zombies: number;
   readonly place: TNullable<number>;
 }
 
@@ -404,9 +405,9 @@ export interface TPart {
  * @returns The points
  */
 export function matchPay(part: TPart): number {
-  const { seconds, dealt, place } = part;
+  const { seconds, dealt, zombies, place } = part;
   const minutes = seconds / 60;
-  const effort = minutes > 0 ? Math.min(1, dealt / (MATCH_PAY.effort * minutes)) : 0;
+  const effort = minutes > 0 ? Math.min(1, (dealt + zombies * MATCH_PAY.zombie) / (MATCH_PAY.effort * minutes)) : 0;
   const prize = place === null ? 0 : (MATCH_PAY.places[place - 1] ?? 0) * Math.min(1, minutes / MATCH_PAY.full);
 
   return Math.round(effort * (minutes * MATCH_PAY.minute + prize));

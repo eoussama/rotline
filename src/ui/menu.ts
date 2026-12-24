@@ -1,7 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
 import type { TMilestoneSpec } from "../content/milestones";
-import type { TModeId } from "../content/modes";
+import type { TModeId, TRunModeId, TVersusId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
 import type { TMatchSetup } from "../content/versus";
@@ -12,8 +12,11 @@ import type { TProgress, TRecord } from "../core/progress";
 import type { TRansom } from "../core/revive";
 import type { TStatRow } from "../core/run-stats";
 import type { TLanguageId } from "../core/words";
+import type { TMember } from "../net/session";
 import type { TApart } from "../systems/together";
+import type { TDistrict } from "../world/districts";
 import type { TRoomView } from "./lobby";
+import type { TMatchEnd } from "./match-view";
 import type { TScoreboard } from "./scoreboard";
 import type { TShareable, TShared } from "./share";
 
@@ -21,22 +24,25 @@ import { isDefined } from "@eoussama/core";
 
 import { version } from "../../package.json";
 import { ABILITIES } from "../content/abilities";
+import { ARENAS } from "../content/arenas";
 import { ARMORY } from "../content/armory";
 import { MILESTONES, unlockDescription, unlockName } from "../content/milestones";
-import { MODES, RUN_MODES } from "../content/modes";
+import { isVersus, MODES, RUN_MODES, VERSUS_MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { STREAK_PAY, TASK_PAY } from "../content/tasks";
 import { USUAL_MATCH } from "../content/versus";
 import { canBuy, neededFor, nextItem, onShow, topThreat, unlockedOf } from "../core/armory";
 import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
 import { DAILY_BONUS, dayOf } from "../core/daily";
-import { clock, percent, points } from "../core/format";
+import { clock, ordinal, percent, points } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
 import { bankRate, isShared, NO_PROGRESS, recordsFor } from "../core/progress";
+import { sidesText } from "../core/room";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { threatOf } from "../core/threat";
 import { streakOn, streakPay, taskViews } from "../core/today";
+import { pairingsOf } from "../core/versus";
 import { inOrder, LANGUAGES, locale, readsRightToLeft, spokenLanguage, t } from "../core/words";
 import { pressFor } from "../input/controls";
 import { CODE_LENGTH, readCode } from "../net/rooms-protocol";
@@ -178,6 +184,8 @@ export interface TRunSummary extends TShareable {
   readonly cut: TNullable<TApart>;
   /** How everyone did, for a run with others, or `null` */
   readonly crew: TNullable<TScoreboard>;
+  /** How the match went, for one against other players, which has no score of its own, or `null` */
+  readonly match: TNullable<TMatchEnd>;
   /** The days in a row it made, each paid for, or `null` when it wasn't the day's first run */
   readonly streak: TNullable<number>;
   /** The day's tasks it finished */
@@ -268,7 +276,7 @@ interface TChoiceItem {
  * Every survivor and mode, in the order they're stepped through.
  */
 const SURVIVOR_IDS = Object.keys(SURVIVORS) as readonly TSurvivorId[];
-const MODE_IDS: readonly TModeId[] = RUN_MODES;
+const ARENA_IDS = Object.keys(ARENAS) as readonly TDistrict[];
 
 /**
  * Every way each preference that's one of several can be, in the order they're stepped through.
@@ -372,6 +380,11 @@ const HELD_BACK = { ms: 700, frames: 12 } as const;
 const RECORDS_SHOWN = 5;
 
 /**
+ * The letters past which a result's title is set smaller, to keep to one line on a phone held sideways.
+ */
+const LONG_TITLE = 20;
+
+/**
  * Keeps a key still held down from doing anything more until it's let go of.
  *
  * @param code The key's code
@@ -398,18 +411,19 @@ function swallow(code: string): void {
 /**
  * Builds a line that picks a mode.
  *
+ * @param modes The modes there are to pick from
  * @param picked Tells which is picked
  * @param pick Picks one
  * @returns The line
  */
-function modeChoice(picked: () => TModeId, pick: (mode: TModeId) => void): TChoiceItem {
-  const at = (index: number): TModeId => MODE_IDS[index] ?? "survival";
+function modeChoice<T extends TModeId>(modes: readonly T[], picked: () => T, pick: (mode: T) => void): TChoiceItem {
+  const at = (index: number): T => modes[index] ?? modes[0] as T;
 
   return {
     kind: "choice",
     label: t("Mode"),
-    count: MODE_IDS.length,
-    picked: () => MODE_IDS.indexOf(picked()),
+    count: modes.length,
+    picked: () => Math.max(0, modes.indexOf(picked())),
     pick: index => pick(at(index)),
     name: index => MODES[at(index)].name,
     describe: index => MODES[at(index)].description,
@@ -471,7 +485,7 @@ function placeLine(place: number, summary: TRunSummary): string {
     return t("New best in {mode}", { mode });
   }
 
-  const nth = place === 2 ? t("2nd") : place === 3 ? t("3rd") : t("{place}th", { place });
+  const nth = ordinal(place);
 
   return near ? t("{nth} best in {mode}, {points} short of the top", { nth, mode, points: points(short) }) : t("{nth} best in {mode}", { nth, mode });
 }
@@ -668,6 +682,11 @@ export class Menu {
   #highlighted = 0;
   /** Who the next run is played as, and how */
   #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH };
+  /** The mode last picked against the dead, which is all there is to play alone, and against other players */
+  #runMode: TRunModeId = "survival";
+  /** The last survivor picked out of those they've unlocked */
+  #own: TSurvivorId = "sam";
+  #versusMode: TVersusId = "deathmatch";
   /** The seed typed before picking, which the run then grows its town from, or `null` for a random town */
   #pendingSeed: TNullable<string> = null;
   /** Whether the run being set up is today's */
@@ -692,7 +711,7 @@ export class Menu {
   /** The armory's shelf on show */
   #shelf: TShelf = SHELVES[0] ?? { name: "", kinds: [] };
   /** The mode whose best runs the records screen lists */
-  #recordsMode: TModeId = "survival";
+  #recordsMode: TRunModeId = "survival";
   /** Whether it lists those played with others, rather than alone */
   #recordsShared = false;
 
@@ -838,6 +857,8 @@ export class Menu {
   gather(): void {
     const screen = this.#screen;
 
+    this.#ownUp();
+
     // Out of the room, they're back where they'd go into another.
     if (screen === "lobby" && !this.#room.here) {
       this.show("together");
@@ -849,13 +870,13 @@ export class Menu {
       return;
     }
 
-    const before = this.#items.map(item => (item.kind === "tab" || item.kind === "unlock" ? "" : item.label)).join("|");
-    const items = this.#itemsOf(screen);
+    const nameOf = (item: TItem | undefined): string => (!item || item.kind === "tab" || item.kind === "unlock" ? "" : item.label);
+    const on = nameOf(this.#items[this.#highlighted]);
 
     // Built again only when there's something else to do there, or it would take the seed being typed with it.
-    if (before !== items.map(item => (item.kind === "tab" || item.kind === "unlock" ? "" : item.label)).join("|")) {
+    if (this.#items.map(nameOf).join("|") !== this.#itemsOf(screen).map(nameOf).join("|")) {
       this.#fill(screen);
-      this.#highlighted = 0;
+      this.#highlighted = Math.max(0, this.#items.findIndex(item => nameOf(item) === on));
     }
 
     if (screen !== "over") {
@@ -885,6 +906,8 @@ export class Menu {
     this.#rows = this.#items.map((item, index) => this.#row(item, index));
     this.#tabs.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind === "tab"));
     this.#list.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind !== "tab"));
+    // How many lines there are to pick from before the first button, which a room sets out side by side.
+    this.#list.dataset.picks = String(this.#items.findIndex(({ kind }) => kind === "button"));
   }
 
   /**
@@ -949,8 +972,8 @@ export class Menu {
    * @param summary The run
    */
   showSummary(summary: TRunSummary): void {
-    const ending = ENDINGS[summary.outcome];
-    const { banked } = summary;
+    const { banked, match } = summary;
+    const ending = match ?? ENDINGS[summary.outcome];
 
     // Shown again on the way back from the armory, it was seen already.
     if (summary !== this.#ended) {
@@ -959,9 +982,9 @@ export class Menu {
 
     this.#ended = summary;
     this.#shared = null;
-    this.#root.toggleAttribute("data-won", summary.outcome === "held" || summary.outcome === "escaped");
+    this.#root.toggleAttribute("data-won", match ? match.won : summary.outcome === "held" || summary.outcome === "escaped");
     this.#showBanked(summary);
-    fillPairs(this.#summary, summaryRows(summary), t("Score"));
+    fillPairs(this.#summary, match?.rows ?? summaryRows(summary), match?.rows[0]?.[0] ?? t("Score"));
     fillPairs(this.#details, summary.details);
     setText(this.#place, !summary.recorded ? "Dev mode: nothing is saved" : isDefined(summary.place) ? placeLine(summary.place, summary) : "");
     this.#place.classList.toggle("menu__place--best", summary.recorded && summary.place === 1);
@@ -971,7 +994,10 @@ export class Menu {
       ...(banked && isDefined(banked.rank) ? [chip("menu__unlock", t("{survivor} reached rank {rank}: a stronger ability", { survivor: banked.survivor, rank: banked.rank }))] : []),
     );
     this.show("over");
-    setText(this.#title, summary.cut ? t("Cut off") : ending.title);
+    const title = summary.cut ? t("Cut off") : ending.title;
+
+    setText(this.#title, title);
+    this.#title.classList.toggle("menu__title--long", title.length > LONG_TITLE);
     setText(this.#tagline, summary.cut ? APART[summary.cut] : isDefined(summary.lacked) ? t("You were {points} short of getting back up.", { points: points(summary.lacked) }) : ending.tagline);
   }
 
@@ -1196,7 +1222,7 @@ export class Menu {
 
       case "records":
         return [
-          modeChoice(() => this.#recordsMode, (mode) => {
+          modeChoice(RUN_MODES, () => this.#recordsMode, (mode) => {
             this.#recordsMode = mode;
             this.#showBoard();
           }),
@@ -1210,7 +1236,7 @@ export class Menu {
       case "setup":
         return [
           this.#survivorChoice(SURVIVOR_IDS),
-          modeChoice(() => this.#choice.mode, mode => this.#pick({ mode })),
+          modeChoice(RUN_MODES, () => this.#runMode, mode => this.#pick({ mode })),
           ...this.#threatChoice(),
           {
             kind: "button",
@@ -1265,7 +1291,7 @@ export class Menu {
         return [
           ...this.#nextRun(),
           this.#armoryButton(),
-          ...(this.#ended?.recorded ? [{ kind: "button" as const, label: t("Share result"), use: () => this.#share(), text: () => SHARED[this.#shared ?? "dropped"] }] : []),
+          ...(this.#ended?.recorded && !this.#ended.match ? [{ kind: "button" as const, label: t("Share result"), use: () => this.#share(), text: () => SHARED[this.#shared ?? "dropped"] }] : []),
           { kind: "button", label: this.#leaving, use: this.#actions.quit },
         ];
 
@@ -1321,7 +1347,7 @@ export class Menu {
       picked: () => Math.max(0, ids.indexOf(this.#choice.survivor)),
       pick: index => this.#pick({ survivor: at(index) }),
       name: index => SURVIVORS[at(index)].name,
-      describe: index => SURVIVORS[at(index)].benefit,
+      describe: index => (this.#even ? t("Only their ability sets them apart") : SURVIVORS[at(index)].benefit),
       more: index => this.#survivorMore(at(index)),
       picture: index => PortraitUrls[at(index)],
     };
@@ -1333,11 +1359,36 @@ export class Menu {
    * @param picked What changed
    */
   #pick(picked: Partial<TRunChoice>): void {
+    const { mode, survivor } = picked;
+
     this.#choice = { ...this.#choice, ...picked };
+
+    if (survivor && !this.#lockedBy(survivor)) {
+      this.#own = survivor;
+    }
+
+    if (mode && isVersus(mode)) {
+      this.#versusMode = mode;
+    }
+    else if (mode) {
+      this.#runMode = mode;
+    }
 
     if (this.#screen === "lobby") {
       this.#actions.room?.change(this.#choice, this.#roomSeed);
     }
+  }
+
+  /**
+   * Checks whether the room is set for a match on equal footing, as the one who opened it has it.
+   *
+   * @returns Whether it is
+   */
+  get #even(): boolean {
+    const { gathering } = this.#room;
+    const setup = gathering?.hosting === false ? gathering.setup : this.#choice;
+
+    return isDefined(gathering) && isVersus(setup.mode) && setup.match.even;
   }
 
   /**
@@ -1353,14 +1404,15 @@ export class Menu {
       return [leave];
     }
 
-    const { code, hosting, playing } = gathering;
+    const { code, hosting, playing, setup } = gathering;
+    const joining = isVersus(setup.mode) ? t("Join the match") : t("Join the run");
 
     return [
-      this.#survivorChoice(SURVIVOR_IDS.filter(id => !this.#lockedBy(id))),
+      this.#survivorChoice(this.#even ? SURVIVOR_IDS : SURVIVOR_IDS.filter(id => !this.#lockedBy(id))),
       ...(hosting
         ? [
-            modeChoice(() => this.#choice.mode, mode => this.#pick({ mode })),
-            ...this.#threatChoice(),
+            this.#gameChoice(),
+            ...(isVersus(this.#choice.mode) ? this.#matchChoices(gathering.members) : [modeChoice(RUN_MODES, () => this.#runMode, mode => this.#pick({ mode })), ...this.#threatChoice()]),
             {
               kind: "field" as const,
               label: t("Seed"),
@@ -1376,10 +1428,79 @@ export class Menu {
             { kind: "button" as const, label: t("Start"), use: () => this.#actions.room?.start(), text: () => this.#loadingText ?? t("Start") },
           ]
         : []),
-      ...(!hosting && playing ? [{ kind: "button" as const, label: t("Join the run"), use: () => this.#actions.room?.jumpIn(), text: () => this.#loadingText ?? t("Join the run") }] : []),
+      ...(!hosting && playing ? [{ kind: "button" as const, label: joining, use: () => this.#actions.room?.jumpIn(), text: () => this.#loadingText ?? joining }] : []),
       ...(code === null ? [] : [{ kind: "button" as const, label: t("Invite"), use: () => this.#invite(code), text: () => INVITED[this.#invited ?? "dropped"] }]),
       this.#armoryButton(),
       leave,
+    ];
+  }
+
+  /**
+   * Builds the line that picks whether those in the room play together or against each other. Either way comes
+   * back as it was last played.
+   *
+   * @returns The line
+   */
+  #gameChoice(): TChoiceItem {
+    return {
+      kind: "choice",
+      label: t("Game"),
+      count: 2,
+      picked: () => (isVersus(this.#choice.mode) ? 1 : 0),
+      pick: index => this.#pick({ mode: index === 1 ? this.#versusMode : this.#runMode }),
+      name: index => (index === 1 ? t("Versus") : t("Co-op")),
+      describe: index => (index === 1 ? t("Against each other, in a part of the town") : t("All together against the dead")),
+    };
+  }
+
+  /**
+   * Builds the lines that settle a match: how it's played, on what footing, who's with whom, and where.
+   *
+   * @param members Who's in the room
+   * @returns The lines
+   */
+  #matchChoices(members: readonly TMember[]): readonly TChoiceItem[] {
+    const change = (changed: Partial<TMatchSetup>): void => this.#pick({ match: { ...this.#choice.match, ...changed } });
+    const placeAt = (index: number): TNullable<TDistrict> => ARENA_IDS[index - 1] ?? null;
+    const arenaAt = (index: number): TNullable<typeof ARENAS[TDistrict]> => {
+      const place = placeAt(index);
+
+      return place && ARENAS[place];
+    };
+    const pairings = pairingsOf(members.length);
+
+    return [
+      modeChoice(VERSUS_MODES, () => this.#versusMode, picked => this.#pick({ mode: picked })),
+      {
+        kind: "choice",
+        label: t("Footing"),
+        count: 2,
+        picked: () => (this.#choice.match.even ? 0 : 1),
+        pick: index => change({ even: index === 0 }),
+        name: index => (index === 0 ? t("Equal footing") : t("Own progress")),
+        describe: index => (index === 0 ? t("Everyone starts the same and can buy anything") : t("Everyone brings what they've unlocked and earned")),
+      },
+      ...(this.#choice.mode === "teams" && pairings > 1
+        ? [{
+            kind: "choice" as const,
+            label: t("Teams"),
+            count: pairings,
+            picked: () => this.#choice.match.pairing % pairings,
+            pick: (index: number) => change({ pairing: index }),
+            name: (index: number) => sidesText(members, index)[0],
+            describe: (index: number) => t("against {names}", { names: sidesText(members, index)[1] }),
+          }]
+        : []),
+      {
+        kind: "choice",
+        label: t("Arena"),
+        count: ARENA_IDS.length + 1,
+        // Anywhere comes first, as none of them is found nowhere.
+        picked: () => ARENA_IDS.findIndex(id => id === this.#choice.match.place) + 1,
+        pick: index => change({ place: placeAt(index) }),
+        name: index => arenaAt(index)?.name ?? t("Anywhere"),
+        describe: index => arenaAt(index)?.description ?? t("Wherever the seed puts it"),
+      },
     ];
   }
 
@@ -1394,7 +1515,7 @@ export class Menu {
     const back: TButtonItem = { kind: "button", label: t("Back to the room"), use: () => this.#actions.room?.gather() };
 
     if (!here) {
-      return [{ kind: "button", label: t("Try again"), use: () => this.#actions.retry(this.#choice), text: text(t("Try again")) }];
+      return [{ kind: "button", label: t("Try again"), use: () => this.#actions.retry({ ...this.#choice, mode: this.#runMode }), text: text(t("Try again")) }];
     }
 
     return gathering?.hosting ? [{ kind: "button", label: t("Play again"), use: () => this.#actions.room?.start(), text: text(t("Play again")) }, back] : [{ ...back, text: text(back.label) }];
@@ -1449,6 +1570,17 @@ export class Menu {
     this.#choice = this.#lockedBy(this.#choice.survivor) ? { ...this.#choice, survivor: "sam" } : this.#choice;
 
     return this.#choice;
+  }
+
+  /**
+   * Has them play as somebody of their own again once it's no longer a match on equal footing, which lends
+   * out everybody. The room hears of it from whatever screen they're on, as the host may start at any time.
+   */
+  #ownUp(): void {
+    if (!this.#even && this.#lockedBy(this.#choice.survivor)) {
+      this.#choice = { ...this.#choice, survivor: this.#own };
+      this.#actions.room?.change(this.#choice, this.#roomSeed);
+    }
   }
 
   /**
@@ -2020,6 +2152,7 @@ export class Menu {
     this.#actions.used();
     this.#pendingSeed = seed;
     this.#daily = daily;
+    this.#pick({ mode: this.#runMode });
     this.show("setup");
   }
 

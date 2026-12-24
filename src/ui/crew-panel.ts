@@ -3,7 +3,7 @@ import type { TDevice } from "../input/player-input";
 
 import { t } from "../core/words";
 import { pressFor } from "../input/controls";
-import { chip, element, icon, playButton, setText } from "./dom";
+import { chip, element, icon, playButton, replay, setText } from "./dom";
 import "./crew-panel.css";
 
 
@@ -18,8 +18,12 @@ export interface TMateView {
   /** Their seat's color, as CSS */
   readonly color: string;
   readonly state: "up" | "down" | "out";
-  /** The share of health they have left, or, down, of the time to help them */
-  readonly share: number;
+  /** The share of health they have left, or, down, of the time to help them, or `null` for a rival's, which nobody's shown */
+  readonly share: TNullable<number>;
+  /** What they've scored in a match, or `null` in a run */
+  readonly tally: TNullable<number>;
+  /** Whether they're who plays here, who's only listed in a match */
+  readonly own: boolean;
   /** Whether nothing has come from their device for a while */
   readonly silent: boolean;
 }
@@ -29,6 +33,7 @@ export interface TMateView {
  */
 interface TRow {
   readonly root: HTMLElement;
+  readonly tally: HTMLElement;
   /** What it shows now, so a frame that changes nothing touches nothing */
   drawn: string;
 }
@@ -59,9 +64,9 @@ export class CrewPanel {
   }
 
   /**
-   * Shows the player's team.
+   * Shows the player's team, or in a match everyone in it.
    *
-   * @param mates Everyone but the player
+   * @param mates Everyone but the player, or in a match them too, whoever leads it first
    * @param device What the player plays with, for the key that calls
    */
   show(mates: readonly TMateView[], device: TNullable<TDevice>): void {
@@ -80,16 +85,22 @@ export class CrewPanel {
 
     setText(this.#key, device === "touch" ? "" : pressFor("call", device ?? "keyboard"));
 
-    for (const [index, { state, share, silent }] of mates.entries()) {
+    for (const [index, { state, share, silent, tally }] of mates.entries()) {
       const { [index]: row } = this.#rows;
-      const drawn = `${state}|${share.toFixed(3)}|${silent}`;
+      const drawn = `${state}|${share?.toFixed(3)}|${silent}|${tally}`;
 
       if (row && row.drawn !== drawn) {
         row.drawn = drawn;
         row.root.dataset.state = state;
         row.root.toggleAttribute("data-silent", silent);
-        row.root.toggleAttribute("data-low", state === "up" && share < 0.35);
-        row.root.style.setProperty("--share", share.toFixed(3));
+        row.root.toggleAttribute("data-low", state === "up" && share !== null && share < 0.35);
+        row.root.toggleAttribute("data-veiled", share === null);
+        row.root.style.setProperty("--share", (share ?? 1).toFixed(3));
+
+        if (tally !== null && row.tally.textContent !== String(tally)) {
+          setText(row.tally, String(tally));
+          replay(row.tally, "crew__tally--bump");
+        }
       }
     }
   }
@@ -104,16 +115,18 @@ export class CrewPanel {
       root.remove();
     }
 
-    for (const { name, picture, color } of mates) {
-      const root = element("div", "crew__mate");
+    for (const { name, picture, color, own, tally: scored } of mates) {
+      const root = element("div", own ? "crew__mate crew__mate--own" : "crew__mate");
+      const tally = chip("crew__tally", scored === null ? "" : String(scored));
       const face = element("span", "crew__face");
       const image = icon("crew__picture");
 
       image.src = picture;
       root.style.setProperty("--tone", color);
       face.append(image);
-      root.append(face, chip("crew__name", name), element("span", "crew__bar"));
-      this.#rows.push({ root, drawn: "" });
+      tally.hidden = scored === null;
+      root.append(face, chip("crew__name", name), element("span", "crew__bar"), tally);
+      this.#rows.push({ root, tally, drawn: "" });
     }
 
     this.root.prepend(...this.#rows.map(({ root }) => root));

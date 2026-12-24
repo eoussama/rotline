@@ -254,17 +254,17 @@ describe("a match", () => {
   it("pays by time, place and part in it", () => {
     const { versus, pass, hit } = meet({ ...VERSUS_RULES.deathmatch, seconds: 120 }, 2);
 
-    expect(versus.pay).toBe(0);
+    expect(versus.pay(0)).toBe(0);
     pass(MATCH.ready + 1);
     hit(0, 1, 100);
     pass(60);
-    const midway = versus.pay;
+    const midway = versus.pay(0);
 
     expect(midway).toBeGreaterThan(0);
     expect(midway).toBeLessThanOrEqual(MATCH_PAY.minute * 1.1);
     pass(70);
     expect(versus.state.phase).toBe("over");
-    expect(versus.pay).toBeGreaterThan(midway + MATCH_PAY.minute * 0.8);
+    expect(versus.pay(0)).toBeGreaterThan(midway + MATCH_PAY.minute * 0.8);
   });
 
   it("stands the same on every device, and goes on by itself between one word and the next", () => {

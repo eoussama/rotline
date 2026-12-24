@@ -1293,6 +1293,10 @@
     font-size: 30px;
   }
 
+  .menu[data-screen="over"] .menu__title--long {
+    font-size: 21px;
+  }
+
   /* The logo shrinks so the screens before a run fit, settings and all. */
   .menu[data-front] .menu__title {
     font-size: clamp(40px, 14vh, 72px);

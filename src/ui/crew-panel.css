@@ -69,6 +69,55 @@
   --bar: #e0483a;
 }
 
+/* In a match everyone's listed with what they've scored, the player among them, and how a rival fares is anyone's guess. */
+.crew__tally {
+  grid-area: face;
+  align-self: end;
+  justify-self: end;
+  z-index: 1;
+  min-width: 13px;
+  margin: 0 -5px -5px 0;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: #17130f;
+  box-shadow: 0 0 0 1px var(--tone);
+  color: #fff;
+  font-family: var(--display);
+  font-size: calc(11px * var(--type));
+  line-height: 1;
+  text-align: center;
+}
+
+.crew__tally[hidden] {
+  display: none;
+}
+
+.crew__tally--bump {
+  animation: crew-bump 0.35s ease-out;
+}
+
+.crew__mate[data-veiled] {
+  grid-template-rows: 1fr 0;
+}
+
+.crew__mate[data-veiled] .crew__name {
+  align-self: center;
+}
+
+.crew__mate[data-veiled] .crew__bar {
+  visibility: hidden;
+}
+
+.crew__mate--own .crew__name::after {
+  content: " •";
+}
+
+@keyframes crew-bump {
+  30% {
+    scale: 1.5;
+  }
+}
+
 /* Down, they beat red until someone gets to them; out, they've nothing left to show. */
 .crew__mate[data-state="down"] {
   --bar: #e0483a;
@@ -156,6 +205,11 @@
     display: none;
   }
 
+  /* Their own count is up in the corner already. */
+  .crew__mate--own {
+    display: none;
+  }
+
   .crew__face {
     padding: 3px;
     border: 0;
@@ -173,13 +227,19 @@
     background: conic-gradient(var(--bar) calc(var(--share) * 1turn), rgb(20 17 14 / 85%) 0);
   }
 
+  .crew__tally {
+    margin: 0 -3px -4px 0;
+    font-size: calc(9px * var(--type));
+  }
+
   .crew__shout {
     border-radius: 50%;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .crew__mate[data-state="down"] .crew__face {
+  .crew__mate[data-state="down"] .crew__face,
+  .crew__tally--bump {
     animation: none;
   }
 }

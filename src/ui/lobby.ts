@@ -5,9 +5,11 @@ import type { TApart, Together } from "../systems/together";
 
 import { isDefined } from "@eoussama/core";
 
-import { MODES } from "../content/modes";
+import { ARENAS } from "../content/arenas";
+import { isVersus, MODES } from "../content/modes";
 import { seatColor } from "../content/seats";
 import { SURVIVORS } from "../content/survivors";
+import { lacksRivals, sidesIn } from "../core/room";
 import { t } from "../core/words";
 import { ROOM_SEATS } from "../net/rooms-protocol";
 import { PortraitUrls } from "../resources";
@@ -44,13 +46,14 @@ export const APART: Readonly<Record<TApart, string>> = {
  * @param seat The seat
  * @param member Who sits there, if anyone
  * @param here The seat of the player looking
+ * @param tone Whose color they go by, which is their side's in a match between two
  * @returns The place
  */
-function placeOf(seat: number, member: TMember | undefined, here: number): HTMLElement {
+function placeOf(seat: number, member: TMember | undefined, here: number, tone: number): HTMLElement {
   const place = element("li", `lobby__seat${member ? "" : " lobby__seat--open"}`);
   const picture = icon("lobby__portrait");
 
-  place.style.setProperty("--seat", seatColor(seat));
+  place.style.setProperty("--seat", seatColor(tone));
 
   if (!member) {
     place.append(element("span", "lobby__portrait"), chip("lobby__name stencil", t("Open")));
@@ -78,21 +81,24 @@ export function lobbyBoard(gathering: TNullable<TGathering>): readonly HTMLEleme
     return [];
   }
 
-  const { code, hosting, here, members, setup: { mode, threat } } = gathering;
+  const { code, hosting, here, members, setup: { mode, threat, match } } = gathering;
+  const sides = mode === "teams" ? sidesIn(members, match.pairing) : null;
   const room = element("section", "menu__board-part lobby");
   const seats = element("ul", "lobby__seats");
   const door = element("div", "lobby__door");
 
   door.append(chip("menu__heading stencil", t("Room code")), chip("lobby__code stencil", code ?? "-----"));
-  seats.append(...Array.from({ length: ROOM_SEATS }, (_, seat) => placeOf(seat, members.find(member => member.seat === seat), here)));
+  // On two sides, everyone goes by the color of theirs, as they will in the match.
+  seats.append(...Array.from({ length: ROOM_SEATS }, (_, seat) => placeOf(seat, members.find(member => member.seat === seat), here, sides?.get(seat) ?? seat)));
   room.append(door, seats);
 
   if (!hosting) {
     const next = element("div", "lobby__next");
+    const terms = isVersus(mode) ? [match.even ? t("Equal footing") : t("Own progress"), ...(match.place ? [ARENAS[match.place].name] : [])] : threat > 0 ? [t("Threat {tier}", { tier: threat })] : [];
 
     next.append(
       chip("menu__heading stencil", t("Up next")),
-      chip("lobby__mode stencil", [MODES[mode].name, ...(threat > 0 ? [t("Threat {tier}", { tier: threat })] : [])].join(" · ")),
+      chip("lobby__mode stencil", [MODES[mode].name, ...terms].join(" · ")),
       chip("lobby__about", MODES[mode].description),
     );
     room.append(next);
@@ -120,7 +126,11 @@ export function lobbyLine(room: TRoomView, loading: TNullable<string>): string {
   }
 
   if (gathering.playing) {
-    return t("They're out on a run. Join them, or wait for the next one.");
+    return isVersus(gathering.setup.mode) ? t("They're in a match. Join them, or wait for the next one.") : t("They're out on a run. Join them, or wait for the next one.");
+  }
+
+  if (gathering.hosting && lacksRivals(gathering)) {
+    return t("A match takes two or more. Send your friends the code.");
   }
 
   return gathering.hosting ? t("Send your friends the code, and start when everyone's in.") : t("The host starts when everyone's in.");

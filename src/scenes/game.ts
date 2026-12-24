@@ -50,7 +50,7 @@ import type { DevPanel } from "../ui/dev-panel";
 import type { TBanner, TBossBar, TEarlyStart, TFallen, TPicker, TPickerChoice, TTwist } from "../ui/hud";
 
 import type { TRoomActions, TRunChoice } from "../ui/menu";
-import type { TScoreboard } from "../ui/scoreboard";
+import type { TPlayerView, TScoreboard } from "../ui/scoreboard";
 import type { TWaymark } from "../ui/waymarks";
 import { invariant, isDefined } from "@eoussama/core";
 
@@ -78,7 +78,7 @@ import { SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
 import { lookOf, tierAt, tierColor } from "../content/tiers";
 import { TIPS } from "../content/tips";
-import { MATCH, MATCH_CHARGE, MATCH_POINTS, MATCH_REGEN, RIVAL_HARM, USUAL_MATCH, VERSUS_RULES } from "../content/versus";
+import { HEARD, MATCH, MATCH_CHARGE, MATCH_POINTS, MATCH_REGEN, RIVAL_HARM, USUAL_MATCH, VERSUS_RULES } from "../content/versus";
 import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
@@ -110,6 +110,7 @@ import { rollPowerUp } from "../core/power-ups";
 import { addRecord, bankRun, isShared, newMilestones, owed, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
 import { pickOne, seededRandom } from "../core/random";
 import { ransom, revivePrice } from "../core/revive";
+import { lacksRivals } from "../core/room";
 import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
 import { countEvent, statRows } from "../core/run-stats";
@@ -171,7 +172,7 @@ import { World } from "../systems/world";
 import { applyComfort } from "../ui/comfort";
 import { Crosshair } from "../ui/crosshair";
 import { Hud } from "../ui/hud";
-import { matchBanner } from "../ui/match-view";
+import { inPlace, matchBanner, matchEnd, matchHud, matchTable } from "../ui/match-view";
 import { Menu } from "../ui/menu";
 import { markRoom, readLink, readRoom } from "../ui/share";
 
@@ -293,6 +294,13 @@ const ORDER_SALT = 11;
 const START_SALT = 13;
 
 /**
+ * The last seconds that are counted out loud before a match is on and before it's over, and how much of it is
+ * left when it's called out, in seconds.
+ */
+const COUNTED = { ready: 3, over: 5 } as const;
+const LAST_MINUTE = 60;
+
+/**
  * How far around the player blockers are looked for each frame: farther than a dash carries them
  * in one frame.
  */
@@ -407,7 +415,7 @@ export class GameScene extends Scene {
     out: () => this.#cues.bledOut(this.#name),
     helped: () => this.#count({ kind: "help" }),
     beside: mate => this.#standBy(mate),
-  });
+  }, seat => this.#nameOf(seat));
 
   /** Who else is in the run, if anyone, as the next one starts and while it goes on */
   #company: TNullable<TCompany> = null;
@@ -421,8 +429,9 @@ export class GameScene extends Scene {
 
   /** The players that whoever's turn it is can hurt, in a match against each other */
   #rivals: TNullable<Rivals> = null;
-  /** The match being played, or `null` in a run */
+  /** The match being played, or `null` in a run, and the whole second its clock was last at */
   #versus: TNullable<Versus> = null;
+  #second: TNullable<number> = null;
   /** Why the run ended before its time, when the room it was played in is gone */
   #cut: TNullable<TApart> = null;
   /** The seat of the teammate shown to someone who's out of the run until the next round */
@@ -959,6 +968,11 @@ export class GameScene extends Scene {
         const { back, shove } = SETTINGS.feel.guns[gun];
 
         this.#cues.shot(gun, muzzle, angle, damage, pellets);
+
+        if (this.#versus && !this.#turn.follows) {
+          this.#seat.loud = HEARD;
+        }
+
         this.#player.recoil(angle, back, shove);
 
         if (this.#turn.mine) {
@@ -1521,7 +1535,12 @@ export class GameScene extends Scene {
     this.#card = null;
     this.#run.seconds += own;
     this.#run.rounds = { ...rounds, timer: Math.max(0, rounds.timer - own * speed) };
-    this.#versus?.follow(own);
+
+    if (this.#versus) {
+      this.#versus.follow(own);
+      this.#callClock(this.#versus);
+    }
+
     this.#checkMilestones();
     this.#checkTasks();
     this.#checkGoal();
@@ -3395,7 +3414,7 @@ export class GameScene extends Scene {
   get #earnings(): TEarnings {
     const { score, given } = this.#stint;
 
-    return { earned: this.#versus?.pay ?? score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#threat, brought: this.#stock.fresh };
+    return { earned: this.#versus?.pay(score.kills) ?? score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#threat, brought: this.#stock.fresh };
   }
 
   /**
@@ -4335,7 +4354,32 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Gets the marks toward teammates out of sight, those who are down or call beating.
+   * Tells who a player is, the same wherever they're shown. In a match of two sides they go by their side's
+   * color.
+   *
+   * @param seat Their seat
+   * @returns Their name, face and color
+   */
+  #viewOf(seat: Seat): TPlayerView {
+    const { id, profile: { survivor } } = seat;
+    const versus = this.#versus;
+
+    return { seat: id, name: this.#nameOf(seat), picture: PortraitUrls[survivor], color: seatColor(versus?.rules.paired ? versus.tally(id).side : id), own: id === this.#turn.here };
+  }
+
+  /**
+   * Whether a player is out to get whoever plays here.
+   *
+   * @param seat The player's seat
+   * @returns Whether they are
+   */
+  #isRival(seat: Seat): boolean {
+    return this.#versus?.mates(this.#turn.here, seat.id) === false;
+  }
+
+  /**
+   * Gets the marks toward teammates out of sight, those who are down or call beating. A rival's place is only
+   * given away for a moment after they fire, or once they're the last there is to find.
    *
    * @returns The marks, none for a player who's out, who sees with a teammate's eyes
    */
@@ -4344,55 +4388,68 @@ export class GameScene extends Scene {
       return [];
     }
 
-    return this.#others.filter(({ standing }) => standing.state !== "out").map((seat) => {
-      const { id, player, profile, calling, standing } = seat;
+    const versus = this.#versus;
+    const rivals = this.#others.filter(seat => this.#isRival(seat) && (versus?.returns || seat.standing.state !== "out")).length;
+
+    return this.#others.filter(seat => seat.standing.state !== "out" && (!this.#isRival(seat) || (versus?.on === true && (seat.loud > 0 || rivals === 1)))).map((seat) => {
+      const { id, player, calling, standing } = seat;
+      const { picture, color } = this.#viewOf(seat);
       const { x, y } = this.engine.screen.worldToPageCoordinates(vec(player.pos.x, player.pos.y));
       const down = downShares(standing, SETTINGS.crew.downs);
 
-      return { id: `seat${id}`, picture: PortraitUrls[profile.survivor], color: seatColor(id), at: { x, y }, share: down ? down.left : null, urgent: isDefined(down) || isDefined(calling), quiet: true };
+      return { id: `seat${id}`, picture, color, at: { x, y }, share: down ? down.left : null, urgent: isDefined(down) || (isDefined(calling) && !this.#isRival(seat)), quiet: true };
     });
   }
 
   /**
-   * Gets the player's teammates as the HUD lists them.
+   * Gets the player's teammates as the HUD lists them, or in a match everyone in it, whoever leads it first.
    *
-   * @returns The teammates
+   * @returns They
    */
   #mates(): TMateView[] {
-    return this.#others.map((seat) => {
-      const { id, player: { health }, profile, standing } = seat;
+    const versus = this.#versus;
+    const listed = versus ? inPlace(versus, this.#crew.map(seat => this.#viewOf(seat))) : this.#others.map(seat => this.#viewOf(seat));
+
+    return listed.flatMap((view) => {
+      const { [view.seat]: seat } = this.#seats;
+
+      if (!seat) {
+        return [];
+      }
+
+      const { id, player: { health }, standing } = seat;
       const down = downShares(standing, SETTINGS.crew.downs);
 
-      return {
-        seat: id,
-        name: this.#nameOf(seat),
-        picture: PortraitUrls[profile.survivor],
-        color: seatColor(id),
+      return [{
+        ...view,
         state: standing.state,
-        share: down ? down.left : health.current / health.max,
-        silent: !this.#turn.follows && this.#unheard(id),
-      };
+        share: down ? down.left : view.own || this.#isRival(seat) ? null : health.current / health.max,
+        tally: versus && (versus.rules.wins === null ? versus.tally(id).kills : versus.tally(id).wins),
+        silent: !view.own && !this.#turn.follows && this.#unheard(id),
+      }];
     });
   }
 
   /**
-   * Sets how everyone in the run is doing side by side, whoever made the most points first.
+   * Sets how everyone in the run is doing side by side, whoever made the most points first, or whoever leads
+   * the match.
    *
    * @returns It, or `null` for a run played alone
    */
   #standings(): TNullable<TScoreboard> {
+    if (this.#versus) {
+      return matchTable(this.#versus, this.#crew.map(seat => this.#viewOf(seat)));
+    }
+
     return !this.#crowded
       ? null
       : {
           heads: [t("Score"), t("Kills"), t("Helped up")],
-          lines: this.#crew.toSorted((one, other) => other.stint.score.earned - one.stint.score.earned).map(({ id, profile: { survivor }, stint: { score, stats } }) => ({
-            seat: id,
-            name: SURVIVORS[survivor].name,
-            picture: PortraitUrls[survivor],
-            color: seatColor(id),
-            own: id === this.#turn.here,
-            figures: [points(score.earned), points(score.kills), points(stats.helps)],
-          })),
+          lines: this.#crew.toSorted((one, other) => other.stint.score.earned - one.stint.score.earned).map((seat) => {
+            const { stint: { score, stats } } = seat;
+
+            return { ...this.#viewOf(seat), figures: [points(score.earned), points(score.kills), points(stats.helps)] };
+          }),
         };
   }
 
@@ -4405,8 +4462,19 @@ export class GameScene extends Scene {
     const { standing } = this.#own;
     const others = this.#others.filter(({ player }) => !player.dead);
 
-    if (!this.#crowded || standing.state === "up" || others.length === 0) {
+    if (!this.#crowded || standing.state === "up" || (others.length === 0 && !this.#versus?.returns)) {
       return null;
+    }
+
+    // With the match won, there's no coming back to wait for.
+    if (this.#versus?.state.final) {
+      return null;
+    }
+
+    const back = this.#versus?.returns ? this.#versus.backIn(this.#turn.here) ?? 0 : null;
+
+    if (back !== null) {
+      return { state: "back", left: 1 - back / MATCH.back, seconds: Math.max(1, Math.ceil(back)), watches: false };
     }
 
     const { left, helped } = downShares(standing, SETTINGS.crew.downs) ?? { left: 0, helped: 0 };
@@ -4421,15 +4489,16 @@ export class GameScene extends Scene {
    * @returns Their tag
    */
   #tagOf(seat: Seat): TCrewTag {
-    const { id, player, calling, standing } = seat;
+    const { player, calling, standing } = seat;
+    const { own, name, color } = this.#viewOf(seat);
 
     return {
-      own: id === this.#turn.here,
+      own,
       at: player.pos,
       head: player.graphics.bounds.top,
-      name: this.#nameOf(seat),
-      color: seatColor(id),
-      health: player.health.current / player.health.max,
+      name,
+      color,
+      health: this.#isRival(seat) ? null : player.health.current / player.health.max,
       down: downShares(standing, SETTINGS.crew.downs),
       call: calling && standing.state !== "out" ? { text: TEAM_CALLS[calling.id].text, age: TEAM_CALLS[calling.id].seconds - calling.left } : null,
     };
@@ -4458,13 +4527,7 @@ export class GameScene extends Scene {
     }
 
     if (this.#versus) {
-      const versus = this.#versus;
-
-      return matchBanner(versus, this.#turn.here, this.#run.seconds - this.#run.titledAt, (side) => {
-        const first = this.#crew.find(({ id }) => versus.tally(id).side === side);
-
-        return first ? this.#nameOf(first) : "";
-      });
+      return matchBanner(this.#versus, this.#crew.map(seat => this.#viewOf(seat)), this.#run.seconds - this.#run.titledAt);
     }
 
     if (this.#endless || this.#run.seconds - this.#run.titledAt >= TITLE_SECONDS) {
@@ -4682,6 +4745,7 @@ export class GameScene extends Scene {
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
       alive: this.#horde.count,
       kills: this.#stint.score.kills,
+      match: this.#versus && matchHud(this.#versus, this.#seats.map(seat => this.#viewOf(seat)), this.#feedback.feed),
       cooldowns: this.#player.dashReadiness,
       fps: this.#showFps ? this.#fps : null,
       device,
@@ -4732,7 +4796,7 @@ export class GameScene extends Scene {
       const recorded = !DEV.on;
       const round = this.#roundNumber;
       const banked = this.#bank();
-      const place = this.#record();
+      const place = this.#versus ? null : this.#record();
       const shared = this.#run.crew > 1;
 
       // It may have brought them a rank higher.
@@ -4754,6 +4818,7 @@ export class GameScene extends Scene {
         lacked: this.#lacked,
         cut: this.#cut,
         crew: this.#standings(),
+        match: this.#versus && matchEnd(this.#versus, this.#crew.map(seat => this.#viewOf(seat))),
         day: this.#daily,
         threat: this.#threat,
         streak: this.#stint.streak,
@@ -4951,8 +5016,11 @@ export class GameScene extends Scene {
         this.#together.plan({ mode: choice.mode, threat: choice.threat, seed, match: choice.match });
       },
       start: () => {
+        if (lacksRivals(this.#together.gathering)) {
+          this.#feedback.sound("denied");
+        }
         // Pressed again while it loads, the first press goes on.
-        if (!this.#starting) {
+        else if (!this.#starting) {
           this.#together.start();
         }
       },
@@ -5122,7 +5190,15 @@ export class GameScene extends Scene {
           seats: () => this.#crew,
           foes: (one, other) => versus.foes(one, other),
         }, {
-          wounded: (player, wound) => this.#cues.wound(player, wound),
+          wounded: (player, wound) => {
+            const { travel } = wound;
+
+            this.#cues.wound(player, wound);
+
+            if (travel) {
+              this.#turn.as(player.seat, () => this.#cues.struck(travel));
+            }
+          },
           blamed: (player, amount, means) => {
             this.#ability.feed(amount / MATCH_CHARGE.dealt);
             versus.blame(player.seat, amount, means);
@@ -5187,6 +5263,8 @@ export class GameScene extends Scene {
    */
   #referee(engine: Engine, versus: Versus, own: number): void {
     versus.update(own);
+    this.#callClock(versus);
+    this.#crew.forEach(seat => (seat.loud = Math.max(0, seat.loud - own)));
 
     if (versus.on) {
       this.#each(({ ability, player }) => ability.feed(player.dead ? 0 : MATCH_CHARGE.trickle * own));
@@ -5194,6 +5272,37 @@ export class GameScene extends Scene {
 
     if (versus.state.phase === "over") {
       this.#end(engine);
+    }
+  }
+
+  /**
+   * Calls out what a match's clock comes to: the last seconds before it's on, its last minute, and its last
+   * seconds. Every device does for itself, by the clock it was told.
+   *
+   * @param versus The match
+   */
+  #callClock(versus: Versus): void {
+    const { on, left, state: { phase, timer } } = versus;
+    const now = phase === "ready" ? timer : on ? left : null;
+    const second = now === null ? null : Math.ceil(now);
+    const was = this.#second;
+
+    this.#second = second;
+
+    if (second === null || was === null || second >= was) {
+      return;
+    }
+
+    if (second > 0 && second <= (on ? COUNTED.over : COUNTED.ready)) {
+      this.#feedback.countdown();
+    }
+
+    if (on && was > LAST_MINUTE && second <= LAST_MINUTE) {
+      const { ahead, rules: { paired } } = versus;
+      const leader = this.#crew.find(({ id }) => versus.tally(id).side === ahead);
+
+      // The score of two sides is up all along.
+      this.#feedback.lastMinute(paired ? null : !leader ? t("Nobody's in the lead") : leader.id === this.#turn.here ? t("You're in the lead") : t("{name} is in the lead", { name: this.#nameOf(leader) }));
     }
   }
 
@@ -5316,6 +5425,7 @@ export class GameScene extends Scene {
     seat.eager = false;
     seat.calling = null;
     seat.grateful = 0;
+    seat.loud = 0;
   }
 
   /**
@@ -5426,6 +5536,7 @@ export class GameScene extends Scene {
     }
 
     seat.player.burning = look.burning;
+    seat.loud = look.loud ? 1 : 0;
     seat.standing = look.standing === "down" ? { state: "down", bleed: look.bleed, helped: look.helped } : { state: look.standing };
 
     if (seat.id === this.#turn.here) {

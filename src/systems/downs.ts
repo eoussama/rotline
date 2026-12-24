@@ -5,7 +5,6 @@ import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Seat } from "./seat";
 
-import { SURVIVORS } from "../content/survivors";
 import { goDown, stepDown, UP } from "../core/downs";
 import { GRATEFUL } from "../core/team-call";
 import { nearestTo } from "../core/vec";
@@ -48,16 +47,19 @@ export interface TDownListeners {
 export class Downs {
   readonly #turn: Turn;
   readonly #on: TDownListeners;
+  readonly #nameOf: (seat: Seat) => string;
 
   /**
    * Has no one down.
    *
    * @param turn Whose turn it is
    * @param on Called as things happen
+   * @param nameOf What a player goes by, which tells two of the same survivor apart
    */
-  constructor(turn: Turn, on: TDownListeners) {
+  constructor(turn: Turn, on: TDownListeners, nameOf: (seat: Seat) => string) {
     this.#turn = turn;
     this.#on = on;
+    this.#nameOf = nameOf;
   }
 
   /**
@@ -149,10 +151,11 @@ export class Downs {
       return null;
     }
 
-    const { item: { id, player, profile }, distance } = found;
+    const { item, distance } = found;
+    const { id, player } = item;
 
     return {
-      offer: { action: "helpUp", label: t("Help {name} up", { name: SURVIVORS[profile.survivor].name }), price: 0, scoreGate: 0, blocked: null, hold: true },
+      offer: { action: "helpUp", label: t("Help {name} up", { name: this.#nameOf(item) }), price: 0, scoreGate: 0, blocked: null, hold: true },
       distance,
       view: player,
       seat: id,

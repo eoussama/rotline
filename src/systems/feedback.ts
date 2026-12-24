@@ -67,6 +67,7 @@ import { add, distance, ZERO } from "../core/vec";
 import { boltGlow, NO_LIGHTNING, stepLightning } from "../core/weather";
 import { inOrder, inSentence, t } from "../core/words";
 import { Fx } from "../fx/fx";
+import { HitMarks } from "../fx/hit-marks";
 import { PostFx } from "../fx/post";
 import { passWorldTime } from "../fx/world-time";
 import { SETTINGS } from "../settings";
@@ -340,6 +341,7 @@ export class Feedback {
   readonly #random: TRandom;
   readonly #mixer: Mixer;
   readonly #fx: Fx;
+  readonly #hits: HitMarks;
   readonly #post: PostFx;
   #preferences: TPreferences;
   #trauma = 0;
@@ -426,6 +428,7 @@ export class Feedback {
       casing: position => this.#playAt("casing", position),
       slam: (at, speed) => this.#slam(at, speed),
     });
+    this.#hits = new HitMarks(scene);
     this.#post = new PostFx(engine);
     this.#preferences = preferences;
     this.usePreferences(preferences);
@@ -1912,6 +1915,15 @@ export class Feedback {
   }
 
   /**
+   * The player was hit by another: an arc around them shows from which side.
+   *
+   * @param travel The way the hit went
+   */
+  struck(travel: TVec): void {
+    this.#hits.add(travel);
+  }
+
+  /**
    * A beam gun fired: its line burns across the screen.
    *
    * @param from Where it started
@@ -2287,6 +2299,22 @@ export class Feedback {
   }
 
   /**
+   * A second goes by that counts: one of the last few before a match is on, or before it's over.
+   */
+  countdown(): void {
+    this.#mixer.synth?.boom(0.28);
+  }
+
+  /**
+   * A match has a minute left.
+   *
+   * @param leader Who's ahead, or `null` with nobody ahead by themselves
+   */
+  lastMinute(leader: TNullable<string>): void {
+    this.#announce("word", t("One minute left"), 2, leader, { shown: () => this.#mixer.synth?.sting(STABS.twist, true) });
+  }
+
+  /**
    * Someone left the run, or hasn't been heard from in long.
    *
    * @param name Who
@@ -2479,6 +2507,7 @@ export class Feedback {
     const slowed = Math.max(warpDepth(this.#warps), this.#falling ? 0.7 : 0);
     const glare = this.#preferences.screenShake ? 1 : STILL_GLARE;
 
+    this.#hits.update(scene.light, moving);
     this.#stormOn(moving, scene.weather);
     this.#mixer.hearth(HEARTH.level * Math.max(0, 1 - scene.fire / HEARTH.reach));
 
@@ -2675,6 +2704,7 @@ export class Feedback {
    */
   reset(): void {
     this.#fx.reset();
+    this.#hits.clear();
     this.#post.reset();
     this.settle();
     this.#warps = [];

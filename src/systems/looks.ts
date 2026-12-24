@@ -61,6 +61,8 @@ export interface TPlayerLook {
   readonly guarded: boolean;
   /** Whether a rival set them on fire */
   readonly burning: boolean;
+  /** Whether they fired a moment ago, which gives away where they are in a match */
+  readonly loud: boolean;
   /** Whether they're up, down with so many seconds left, or out until the next round */
   readonly standing: "up" | "down" | "out";
   readonly bleed: number;

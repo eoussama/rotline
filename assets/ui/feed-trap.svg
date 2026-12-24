@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke="#1a1512" stroke-width="1.200" stroke-linejoin="round">
+  <!-- Trap: a bolt over a grate in the road. -->
+  <path d="M3 17.200h18v4H3z" fill="#d9a72c"/>
+  <path d="M7 17.200v4M12 17.200v4M17 17.200v4" fill="none"/>
+  <path d="M13.800 2L6.600 11.200h4.600l-1.200 6.200 7.400-9.200h-4.800z" fill="#efe6cf"/>
+</svg>

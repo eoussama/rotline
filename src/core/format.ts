@@ -1,3 +1,7 @@
+import { t } from "./words";
+
+
+
 export { percentage as percent, wholeNumber as points } from "./words";
 
 
@@ -12,6 +16,16 @@ export function clock(seconds: number): string {
   const whole = Math.floor(seconds);
 
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Writes a place someone came in, such as `2nd`.
+ *
+ * @param place The place, 2 or more: the first has words of its own
+ * @returns The place
+ */
+export function ordinal(place: number): string {
+  return place === 2 ? t("2nd") : place === 3 ? t("3rd") : t("{place}th", { place });
 }
 
 /**

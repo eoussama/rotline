@@ -117,11 +117,12 @@ function kept(value: unknown): unknown {
  * @returns What they look like
  */
 function lookOf(seat: Seat): TPlayerLook {
-  const { id, player, companion, standing } = seat;
+  const { id, player, companion, standing, loud } = seat;
 
   return {
     ...player.seen,
     seat: id,
+    loud: loud > 0,
     standing: standing.state,
     bleed: standing.state === "down" ? standing.bleed : 0,
     helped: standing.state === "down" ? standing.helped : 0,

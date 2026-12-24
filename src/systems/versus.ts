@@ -13,7 +13,7 @@ import { UP } from "../core/downs";
 import { tileCenter } from "../core/grid";
 import { ledgerSection } from "../core/ledger";
 import { rearm } from "../core/loadout";
-import { createDuelist, createMatch, creditOf, intrusion, leaderOf, matchPay, placings, safestSpot, sideForLate, sideScore, sidesOf, spreadSpots, stepMatch } from "../core/versus";
+import { createDuelist, createMatch, creditOf, intrusion, leaderOf, matchPay, placings, safestSpot, sideForLate, sideScore, sidesOf, spreadSpots, stepMatch, winnerOf } from "../core/versus";
 
 
 
@@ -249,6 +249,17 @@ export class Versus {
   }
 
   /**
+   * The side that would win were it over now.
+   *
+   * @returns The side, or `null` with nobody ahead
+   */
+  get ahead(): TNullable<number> {
+    const side = winnerOf(this.#present, this.rules);
+
+    return side !== null && this.score(side) > 0 ? side : null;
+  }
+
+  /**
    * Everyone who counts: those on a side with anyone left on it.
    *
    * @returns Their tallies
@@ -294,14 +305,15 @@ export class Versus {
   /**
    * What a player's part in it pays into their bank so far, and, once it's over, for the place they came in.
    *
+   * @param zombies How many zombies they've killed
    * @returns The points for this device's player
    */
-  get pay(): number {
+  pay(zombies: number): number {
     const { turn } = this.#needs;
     const { phase, final } = this.#match;
     const done = phase === "over" || (phase === "settled" && final);
 
-    return matchPay({ seconds: this.#played, dealt: this.tally(turn.here).dealt, place: done ? this.place(turn.here) : null });
+    return matchPay({ seconds: this.#played, dealt: this.tally(turn.here).dealt, zombies, place: done ? this.place(turn.here) : null });
   }
 
   /**

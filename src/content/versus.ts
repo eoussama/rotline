@@ -91,10 +91,10 @@ export const MATCH_POINTS = { start: 500, kill: 500, assist: 200, leader: 250, w
 
 /**
  * What a match puts in the bank: for each minute of it, by place at the end, the minutes that take to pay in
- * full, and the damage a minute that shows a player took part. It goes by time and place, never by kills, so
- * trading them with a friend earns nothing.
+ * full, the damage a minute that shows a player took part, and the damage a zombie killed counts for. It goes
+ * by time and place, never by kills, so trading them with a friend earns nothing.
  */
-export const MATCH_PAY = { minute: 340, places: [2400, 1400, 800, 400], full: 6, effort: 60 } as const;
+export const MATCH_PAY = { minute: 340, places: [2400, 1400, 800, 400], full: 6, effort: 60, zombie: 15 } as const;
 
 /**
  * How everyone's health comes back in a match, there being no machine for it: some seconds after the last hit,

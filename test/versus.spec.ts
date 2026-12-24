@@ -270,15 +270,22 @@ describe("matchPay", () => {
   const seconds = 480;
 
   it("pays by time and place", () => {
-    const [first, last] = [1, 4].map(place => matchPay({ seconds, dealt: 2000, place }));
+    const [first, last] = [1, 4].map(place => matchPay({ seconds, dealt: 2000, zombies: 0, place }));
 
     expect(first).toBe(8 * MATCH_PAY.minute + MATCH_PAY.places[0]);
     expect(first).toBeGreaterThan(last ?? 0);
   });
 
   it("pays nothing for standing about, nor a whole prize for a match that hardly was one", () => {
-    expect(matchPay({ seconds, dealt: 0, place: 1 })).toBe(0);
-    expect(matchPay({ seconds: 20, dealt: 500, place: 1 })).toBeLessThan(300);
-    expect(matchPay({ seconds: 0, dealt: 0, place: null })).toBe(0);
+    expect(matchPay({ seconds, dealt: 0, zombies: 0, place: 1 })).toBe(0);
+    expect(matchPay({ seconds: 20, dealt: 500, zombies: 0, place: 1 })).toBeLessThan(300);
+    expect(matchPay({ seconds: 0, dealt: 0, zombies: 0, place: null })).toBe(0);
+  });
+
+  it("counts zombies killed as taking part too", () => {
+    const fought = matchPay({ seconds, dealt: 2000, zombies: 0, place: 2 });
+
+    expect(matchPay({ seconds, dealt: 0, zombies: 60, place: 2 })).toBe(fought);
+    expect(matchPay({ seconds, dealt: 0, zombies: 6, place: 2 })).toBeLessThan(fought);
   });
 });

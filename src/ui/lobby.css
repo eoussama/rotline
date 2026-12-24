@@ -23,15 +23,16 @@
   grid-column: span 3;
 }
 
-.menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(7) {
+/* Every line but the survivor's is half as wide, so an odd number of them goes three beside it and the rest in pairs. */
+.menu[data-screen="lobby"] .menu__list:is([data-picks="3"], [data-picks="5"], [data-picks="7"]) .menu__item:first-child {
   grid-row: span 2;
 }
 
-.menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(8) {
+.menu[data-screen="lobby"] .menu__list:is([data-picks="4"], [data-picks="6"]) .menu__item:first-child {
   grid-row: span 3;
 }
 
-.menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(4),
+.menu[data-screen="lobby"] .menu__list[data-picks="1"] .menu__item:first-child,
 .menu[data-screen="lobby"] .menu__item:nth-last-child(4),
 .menu[data-screen="lobby"] .menu__item:only-child {
   grid-column: 1 / -1;
@@ -44,11 +45,11 @@
 }
 
 /* However long the list, starting stays in view under it, on a ground of its own as its plate's thin edge
-   is clear. */
+   is clear, and down to the very edge, for nothing to show under it. */
 .menu[data-screen="lobby"] .menu__item--button:nth-last-child(4) {
   position: sticky;
   z-index: 1;
-  bottom: 0;
+  bottom: -10px;
   border-radius: 5px;
   background-color: #14100c;
 }
@@ -150,6 +151,29 @@
   font-size: calc(13px * var(--type));
 }
 
+/* A match takes more settling than a run, so its room makes do with less on top for all of it to fit. */
+@media (max-height: 860px) {
+  .menu[data-front][data-screen="lobby"]:has([data-picks="6"], [data-picks="7"]) .menu__title {
+    font-size: 36px;
+  }
+
+  .menu[data-front][data-screen="lobby"]:has([data-picks="6"], [data-picks="7"]) .menu__tape {
+    margin-bottom: 8px;
+  }
+
+  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"]) .menu__tagline {
+    margin-bottom: 8px;
+  }
+
+  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"]) .menu__version {
+    display: none;
+  }
+
+  .menu[data-screen="lobby"] .menu__list:is([data-picks="6"], [data-picks="7"]) {
+    gap: 5px 8px;
+  }
+}
+
 /* A phone on its side: who's there beside what there is to do. */
 @media (max-height: 500px) and (orientation: landscape) {
   .menu[data-screen="lobby"] .menu__panel {
@@ -192,8 +216,12 @@
     display: none;
   }
 
-  .menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(n) {
+  .menu[data-screen="lobby"] .menu__list[data-picks] .menu__item:first-child {
     grid-row: auto;
+    grid-column: 1 / -1;
+  }
+
+  .menu[data-screen="lobby"] .menu__list:is([data-picks="6"], [data-picks="7"]) .menu__item:not(.menu__item--button) {
     grid-column: 1 / -1;
   }
 
@@ -261,7 +289,7 @@
     grid-column: 1 / -1;
   }
 
-  .menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(n) {
+  .menu[data-screen="lobby"] .menu__list[data-picks] .menu__item:first-child {
     grid-row: auto;
   }
 

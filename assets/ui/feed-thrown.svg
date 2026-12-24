@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke="#1a1512" stroke-width="1.200" stroke-linejoin="round">
+  <!-- Thrown: a crate on its way, with its speed behind it. -->
+  <path d="M10.200 6.200l9.600-1.900 1.900 9.600-9.600 1.900z" fill="#d9a86a"/>
+  <path d="M10.200 6.200l11.500 7.700M19.800 4.300l-7.700 11.500" fill="none"/>
+  <path d="M2.400 9h4.800M3.800 13h4.600M2.400 17h7.400" fill="none" stroke="#efe6cf" stroke-width="2" stroke-linecap="round"/>
+</svg>

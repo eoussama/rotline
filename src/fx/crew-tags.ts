@@ -54,8 +54,8 @@ export interface TCrewTag {
   readonly head: number;
   readonly name: string;
   readonly color: string;
-  /** The share of health they have left */
-  readonly health: number;
+  /** The share of health they have left, or `null` for a rival's, which nobody's shown */
+  readonly health: TNullable<number>;
   /** For someone down, the share of their time that's left, and how far along helping them up is */
   readonly down: TNullable<{ readonly left: number; readonly helped: number }>;
   /** What they're calling, and for how long they have been, in seconds */
@@ -112,7 +112,7 @@ export class CrewTags {
     const foot = head - LAYOUT.over;
     const helped = (down?.helped ?? 0) > 0;
     const bar = helped ? down?.helped : down?.left ?? health;
-    const barred = !own && bar !== undefined && (down !== null || health < 1);
+    const barred = !own && bar !== null && bar !== undefined && (down !== null || bar < 1);
 
     if (barred) {
       const left = x - LAYOUT.width / 2;

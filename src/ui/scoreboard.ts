@@ -5,16 +5,22 @@ import "./scoreboard.css";
 
 
 /**
- * How one of the players did.
+ * Who a player is to everyone they play with.
  */
-export interface TScoreLine {
+export interface TPlayerView {
   readonly seat: number;
   readonly name: string;
   readonly picture: string;
-  /** Their seat's color, as CSS */
+  /** The color they go by, as CSS */
   readonly color: string;
   /** Whether they're who plays here */
   readonly own: boolean;
+}
+
+/**
+ * How one of the players did.
+ */
+export interface TScoreLine extends TPlayerView {
   /** What they did, one figure under each of the headings */
   readonly figures: readonly string[];
 }

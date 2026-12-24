@@ -11,6 +11,7 @@ import type { TAction, TDevice } from "../input/player-input";
 import type { TAbilityView } from "../systems/ability";
 import type { TGoalView } from "../systems/goals";
 import type { TMateView } from "./crew-panel";
+import type { THudMatch } from "./match-view";
 import type { TWaymark } from "./waymarks";
 
 import { isDefined } from "@eoussama/core";
@@ -25,6 +26,7 @@ import { moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
 import { CrewPanel } from "./crew-panel";
 import { button, chip, element, icon, playButton, replay, setText } from "./dom";
+import { KillFeed } from "./kill-feed";
 import { Waymarks } from "./waymarks";
 
 import "./theme.css";
@@ -554,10 +556,12 @@ export interface TBuildingView {
  * How the player fares in a run with others while they're not on their feet.
  */
 export interface TFallen {
-  /** Down, being helped up by a teammate, or out until the next round */
-  readonly state: "down" | "helped" | "out";
+  /** Down, being helped up by a teammate, out until the next round, or soon back in a match */
+  readonly state: "down" | "helped" | "out" | "back";
   /** The share of their time that's left, or how far along helping them up is */
   readonly left: number;
+  /** The seconds until they're back, for those who will be */
+  readonly seconds?: number;
   /** Whether there's someone else to watch */
   readonly watches: boolean;
 }
@@ -565,7 +569,7 @@ export interface TFallen {
 /**
  * What each of those is called.
  */
-const FALLEN: Readonly<Record<TFallen["state"], string>> = {
+const FALLEN: Readonly<Record<Exclude<TFallen["state"], "back">, string>> = {
   down: t("You're down"),
   helped: t("A teammate is helping you up"),
   out: t("You're out until the next round"),
@@ -630,6 +634,8 @@ export interface THudState {
   readonly alive: number;
   /** Zombies killed this run */
   readonly kills: number;
+  /** How the match stands, in place of the round and what's killed, or `null` in a run */
+  readonly match: TNullable<THudMatch>;
   /** How ready each dash is, from 0 to 1: one, or more with Footwork */
   readonly cooldowns: readonly number[];
   /** The frame rate, or `null` to hide it, as the settings ask */
@@ -734,6 +740,7 @@ export class Hud {
   readonly #contractCount: HTMLElement;
   readonly #kills: HTMLElement;
   readonly #alive: HTMLElement;
+  readonly #feed = new KillFeed();
   readonly #cooldowns: HTMLElement;
   readonly #score: HTMLElement;
   readonly #multiplier: HTMLElement;
@@ -1007,7 +1014,7 @@ export class Hud {
     const tally = element("div", "hud__tally legible");
 
     tally.append(this.#kills, this.#alive);
-    corner.append(this.#stats, tally);
+    corner.append(this.#stats, tally, this.#feed.root);
 
     this.#picker = element("div", "overlay picker");
     this.#picker.hidden = true;
@@ -1122,7 +1129,8 @@ export class Hud {
 
     this.#healthFill.style.width = `${healthShare * 100}%`;
     this.#healthFill.classList.toggle("hud__health-fill--low", healthShare < 0.35);
-    setText(this.#round, isDefined(state.round) ? [t("Round {round}", { round: state.round }), ...(isDefined(state.goal) ? [state.goal] : [])].join(" · ") : t("Endless"));
+    this.#showMatch(state.match);
+    setText(this.#round, state.match ? state.match.line : isDefined(state.round) ? [t("Round {round}", { round: state.round }), ...(isDefined(state.goal) ? [state.goal] : [])].join(" · ") : t("Endless"));
     this.#showTwist(this.#twist, this.#twist, state.twist);
 
     if (this.#portrait.getAttribute("src") !== state.portrait) {
@@ -1184,8 +1192,8 @@ export class Hud {
     this.#showEarly(state.early, state.device);
 
     this.#showCall(state.call);
-    setText(this.#kills, t("{count} kills", { count: points(state.kills) }));
-    setText(this.#alive, t("{count} alive", { count: points(state.alive) }));
+    setText(this.#kills, state.match ? `${t("Kills")} ${points(state.match.kills)}` : t("{count} kills", { count: points(state.kills) }));
+    setText(this.#alive, state.match ? `${t("Deaths")} ${points(state.match.deaths)}` : t("{count} alive", { count: points(state.alive) }));
     this.#showCooldowns(state.cooldowns);
     this.#stats.hidden = !isDefined(state.fps);
     setText(this.#stats, isDefined(state.fps) ? `${Math.round(state.fps)} FPS` : "");
@@ -1778,6 +1786,16 @@ export class Hud {
   }
 
   /**
+   * Shows who took out whom in a match, and hurries the player once it's nearly over.
+   *
+   * @param match How it stands, or `null` in a run
+   */
+  #showMatch(match: TNullable<THudMatch>): void {
+    this.#feed.show(match?.feed ?? []);
+    this.#round.classList.toggle("hud__round--hurry", match?.hurry === true);
+  }
+
+  /**
    * Shows how the player fares while they're down or out.
    *
    * @param fallen How, or `null` while they're up
@@ -1792,16 +1810,16 @@ export class Hud {
       return;
     }
 
-    const { state, left, watches } = fallen;
-    const key = `${state}|${device}|${watches}`;
+    const { state, left, watches, seconds = 0 } = fallen;
+    const key = `${state}|${device}|${watches}|${seconds}`;
 
     if (key !== this.#fallenKey) {
       const press = pressFor(state === "out" ? "swap" : "call", device);
-      const does = state === "helped" ? null : state === "down" ? t("Call for help") : watches ? t("Watch someone else") : null;
+      const does = state === "down" ? t("Call for help") : state === "out" && watches ? t("Watch someone else") : null;
 
       this.#fallenKey = key;
       this.#fallen.dataset.state = state;
-      fillPrompt(this.#fallen, null, FALLEN[state], does === null ? [] : [...(press === "" ? [] : [chip("hud__key", press)]), chip("hud__detail", does)]);
+      fillPrompt(this.#fallen, null, state === "back" ? t("Back in {seconds}", { seconds }) : FALLEN[state], does === null ? [] : [...(press === "" ? [] : [chip("hud__key", press)]), chip("hud__detail", does)]);
       this.#fallen.append(this.#fallenBar);
     }
 

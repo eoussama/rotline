@@ -103,6 +103,7 @@ export const CUES = {
   spilled: "all",
   splash: "all",
   strike: "own",
+  struck: "own",
   supplies: "each",
   swing: "each",
   swirl: "all",
