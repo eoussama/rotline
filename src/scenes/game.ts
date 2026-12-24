@@ -764,8 +764,7 @@ export class GameScene extends Scene {
         });
       },
       quit: () => {
-        // Leaving a run early still banks what it earned.
-        this.#bank();
+        this.#leave();
         this.#restart(engine, "title");
       },
       change: preferences => this.#applyPreferences(preferences),
@@ -797,12 +796,12 @@ export class GameScene extends Scene {
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         interrupt();
-        // The page may be closed without another word, so what the run earned so far is kept.
-        this.#bank();
+        // The page may be closed without another word.
+        this.#leave();
       }
     });
     // Older iPhones only tell of a page being closed this way.
-    window.addEventListener("pagehide", () => this.#bank());
+    window.addEventListener("pagehide", () => this.#leave());
     // Nothing bought or earned in another tab is lost to what this one saves next.
     onSavedElsewhere((progress) => {
       this.#progress = progress;
@@ -2491,6 +2490,18 @@ export class GameScene extends Scene {
     const { score, given } = this.#run;
 
     return { earned: score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#choice.threat, brought: this.#stock.fresh };
+  }
+
+  /**
+   * Keeps what the run came to so far, as the player may be leaving in the middle of it: what it earned, and
+   * how far it got since, if they fell and it was put on the leaderboard then.
+   */
+  #leave(): void {
+    this.#bank();
+
+    if (isDefined(this.#run.recordedAt)) {
+      this.#record();
+    }
   }
 
   /**
