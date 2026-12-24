@@ -34,8 +34,10 @@ export interface TRoomKey {
 export interface TRoomEars {
   /** The player's in the room, with what gets them back in, their number and the host's, who may be themselves, and whether they're back in the one they had */
   readonly entered: (key: TRoomKey, you: number, host: number, back: boolean) => void;
-  /** Someone else hosts the room from now on, who may be the player */
-  readonly moved: (host: number) => void;
+  /** Someone else hosts the room from now on, who may be the player, or only for as long as the player wasn't there, with it lent */
+  readonly moved: (host: number, lent: boolean) => void;
+  /** Whoever hosted the room before the player came into it, with no one there, is back */
+  readonly claimed: (peer: number) => void;
   /** Someone's there to connect to */
   readonly meet: (peer: number, ice: readonly TIceServer[], strangers: boolean) => void;
   /** Someone left */
@@ -65,7 +67,7 @@ export class RoomDoor {
   #key: TRoomKey | null;
   #host = -1;
   #entered = false;
-  /** Whether trying again any sooner would only be one more of too many tries */
+  /** Whether trying again any sooner would only be one try more */
   #waits = false;
   #closed = false;
 
@@ -168,7 +170,7 @@ export class RoomDoor {
           this.#ears.entered(this.#key, message.you, message.host, back);
         }
         else {
-          this.#move(message.host);
+          this.#move(message.host, message.lent);
         }
 
         break;
@@ -176,6 +178,10 @@ export class RoomDoor {
 
       case "host":
         this.#move(message.host);
+        break;
+
+      case "claim":
+        this.#ears.claimed(message.peer);
         break;
 
       case "there":
@@ -204,24 +210,25 @@ export class RoomDoor {
    * Takes someone else for the host.
    *
    * @param host Their number
+   * @param lent Whether they only are for as long as the player wasn't there
    */
-  #move(host: number): void {
+  #move(host: number, lent = false): void {
     if (host !== this.#host) {
       this.#host = host;
-      this.#ears.moved(host);
+      this.#ears.moved(host, lent);
     }
   }
 
   /**
    * Takes no for an answer, unless it's only that the room they had no longer knows them, or that they're to try
-   * again later to get back into it.
+   * again later to get back into it: after too many tries, or as someone else came in the moment they lost the line.
    *
    * @param why Why
    */
   #refuse(why: TRefusal): void {
     const socket = this.#socket;
 
-    if (why === "busy" && this.#key && socket) {
+    if (socket && this.#key && (why === "busy" || (why === "full" && this.#entered))) {
       this.#lost(socket, true);
 
       return;
@@ -246,7 +253,7 @@ export class RoomDoor {
    * who's not there. Those already playing go on without it.
    *
    * @param socket The connection
-   * @param busy Whether there were too many tries
+   * @param busy Whether the service has no time or place for them right now
    */
   #lost(socket: WebSocket, busy = false): void {
     if (socket !== this.#socket) {

@@ -37,6 +37,8 @@ interface TRecord {
   readonly version: string;
   /** The number of the player who hosts */
   readonly host: number;
+  /** The number of whoever hosted it before someone came in with no one there, for them to have it back */
+  readonly lent: number | null;
   /** Whether it takes no more players */
   readonly shut: boolean;
   /** What its players were brought together for and where they are, when they don't know each other and never see each other's addresses */
@@ -138,7 +140,7 @@ export class Room extends DurableObject<Env> {
    * @returns Their connection
    */
   async #open(room: Pick<TRecord, "code" | "version" | "strangers">): Promise<Response> {
-    const record: TRecord = { ...room, keys: { 0: crypto.randomUUID() }, host: 0, shut: false, next: 1, opened: Date.now() };
+    const record: TRecord = { ...room, keys: { 0: crypto.randomUUID() }, host: 0, lent: null, shut: false, next: 1, opened: Date.now() };
 
     await this.ctx.storage.put("record", record);
     await this.ctx.storage.setAlarm(Date.now() + RULES.oldest);
@@ -151,7 +153,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Lets a player back in as who they were. They may be back before their last connection is known to be gone.
+   * Lets a player back in as who they were. They may be back before their last connection is known to be gone. Whoever
+   * the room was lent by gets to host it again, unless it's in use.
    *
    * @param record What the room remembers, if it's open
    * @param version The version of their game, which may be a newer one by now
@@ -177,6 +180,10 @@ export class Room extends DurableObject<Env> {
     this.ctx.getWebSockets(peer).forEach(socket => socket.close(1000, "again"));
 
     const answer = this.#accept(record, Number(peer));
+
+    if (record.lent === Number(peer)) {
+      this.#say(record.host, { say: "claim", peer: record.lent });
+    }
 
     await this.#list(record);
 
@@ -210,7 +217,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Lets a player in, and introduces them and the host to each other. With no one else there, they host it.
+   * Lets a player in, and introduces them and the host to each other. With no one else there, they host it for as long
+   * as whoever did isn't back.
    *
    * @param was What the room remembers, if it's open
    * @param version The version of their game
@@ -245,7 +253,8 @@ export class Room extends DurableObject<Env> {
     const { next: peer, keys, host } = record;
     const there = this.#there;
     const alone = there.length === 0;
-    const next = { ...record, next: peer + 1, host: alone ? peer : host, keys: withKey(keys, peer, crypto.randomUUID(), [...there, host]) };
+    const lent = alone ? record.lent ?? host : record.lent;
+    const next = { ...record, next: peer + 1, host: alone ? peer : host, lent, keys: withKey(keys, peer, crypto.randomUUID(), [...there, lent ?? host]) };
 
     await this.ctx.storage.put("record", next);
 
@@ -293,7 +302,7 @@ export class Room extends DurableObject<Env> {
       return was;
     }
 
-    const next = { ...was, host };
+    const next = { ...was, host, lent: null };
     const guests = this.#there.filter(peer => peer !== host && !(leaving && peer === was.host));
 
     await this.ctx.storage.put("record", next);
@@ -417,12 +426,12 @@ export class Room extends DurableObject<Env> {
    * @returns The connection
    */
   #accept(record: TRecord, peer: number): Response {
-    const { code, host, keys } = record;
+    const { code, host, lent, keys } = record;
     const { 0: theirs, 1: ours } = new WebSocketPair();
 
     this.ctx.acceptWebSocket(ours, [String(peer)]);
     ours.serializeAttachment({ peer, said: 0, since: Date.now() } satisfies TCaller);
-    ours.send(JSON.stringify({ say: "in", code, key: keys[peer] ?? "", you: peer, host } satisfies TFromRoom));
+    ours.send(JSON.stringify({ say: "in", code, key: keys[peer] ?? "", you: peer, host, lent: lent === peer } satisfies TFromRoom));
 
     return new Response(null, { status: 101, webSocket: theirs });
   }
@@ -494,7 +503,11 @@ export class Room extends DurableObject<Env> {
         break;
 
       case "hand":
-        if (hosts) {
+        // Among friends, a room whose last player leaves is done with. One whose page only closed may be back.
+        if (hosts && message.leaving && !record.strangers && this.#there.length === 1) {
+          await this.ctx.storage.deleteAll();
+        }
+        else if (hosts) {
           await this.#elect(record, message.to, message.leaving);
         }
 
@@ -551,7 +564,8 @@ export class Room extends DurableObject<Env> {
       }
     }
 
-    if (others.length === 0) {
+    // One that was let go of already isn't kept.
+    if (record && others.length === 0) {
       await this.ctx.storage.setAlarm(Date.now() + RULES.empty);
     }
 

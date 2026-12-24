@@ -335,7 +335,7 @@ export class Together {
   slip(): void {
     const kept = keptRoom();
 
-    this.#session?.leave();
+    this.#session?.leave(true);
     this.#clear();
 
     if (kept) {

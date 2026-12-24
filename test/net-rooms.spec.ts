@@ -25,9 +25,9 @@ import { loopback } from "./fixtures/loopback";
  * A made-up service with one room, whose players are connected without a network.
  *
  * @returns How a session gets to the others by it, what each said to it, and ways to have a player drop out without a
- * word, to have them told to connect to the host again before the host is, and to not let them back in
+ * word, to have them told to connect to the host again before the host is, to not let them back in, and to tell them anything
  */
-function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void; readonly meet: (peer: number) => void; readonly bar: (peer: number) => void } {
+function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void; readonly meet: (peer: number) => void; readonly bar: (peer: number) => void; readonly ears: ReadonlyMap<number, TRoomEars> } {
   const said: (readonly [peer: number, message: TToRoom])[] = [];
   const ears = new Map<number, TRoomEars>();
   const ends: { readonly peers: readonly number[]; readonly hang: () => void }[] = [];
@@ -50,7 +50,7 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
     host = others.find(peer => peer === to) ?? others[0] ?? before;
 
     if (host !== before) {
-      [...ears.values()].forEach(({ moved }) => moved(host));
+      [...ears.values()].forEach(({ moved }) => moved(host, false));
       [...ears.keys()].filter(peer => peer !== host && !(leaving && peer === before)).forEach(introduce);
     }
   };
@@ -108,6 +108,7 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
     said,
     meet: peer => ears.get(peer)?.meet(host, [], false),
     bar: peer => ears.get(peer)?.refused("unknown"),
+    ears,
     vanish: (peer) => {
       ears.delete(peer);
       [...ears.values()].forEach(({ left }) => left(peer));
@@ -245,7 +246,7 @@ describe("the way into a room", () => {
     const refused = vi.fn();
     const entered = vi.fn();
     const nothing = (): void => {};
-    const door = new RoomDoor("https://rooms", "1", way, key, { entered, moved: nothing, meet: nothing, left: nothing, signal: nothing, refused });
+    const door = new RoomDoor("https://rooms", "1", way, key, { entered, moved: nothing, claimed: nothing, meet: nothing, left: nothing, signal: nothing, refused });
     const say = (what: TFromRoom | typeof PONG): unknown => sockets.at(-1)?.dispatchEvent(new MessageEvent("message", { data: what === PONG ? PONG : JSON.stringify(what) }));
 
     return { door, refused, entered, sockets, say };
@@ -254,7 +255,7 @@ describe("the way into a room", () => {
   it("is tried again for as long as it takes", () => {
     const { door, refused, sockets, say } = knock({ by: "opening" });
 
-    say({ say: "in", ...ROOM, you: 0, host: 0 });
+    say({ say: "in", ...ROOM, you: 0, host: 0, lent: false });
 
     for (let tries = 0; tries < 40; tries++) {
       sockets.at(-1)?.dispatchEvent(new Event("close"));
@@ -269,7 +270,7 @@ describe("the way into a room", () => {
   it("is taken anew once the service goes quiet, at once when it's needed", () => {
     const { door, sockets, say } = knock({ by: "opening" });
 
-    say({ say: "in", ...ROOM, you: 0, host: 0 });
+    say({ say: "in", ...ROOM, you: 0, host: 0, lent: false });
 
     for (let pings = 0; pings < 4; pings++) {
       vi.advanceTimersByTime(25_000);
@@ -288,7 +289,7 @@ describe("the way into a room", () => {
   it("isn't given up on when there were too many tries, nor tried any sooner", () => {
     const { door, refused, sockets, say } = knock({ by: "opening" });
 
-    say({ say: "in", ...ROOM, you: 0, host: 0 });
+    say({ say: "in", ...ROOM, you: 0, host: 0, lent: false });
     sockets[0]?.dispatchEvent(new Event("close"));
     vi.advanceTimersByTime(1000);
     say({ say: "no", why: "busy" });
@@ -313,7 +314,7 @@ describe("the way into a room", () => {
     expect(sockets).toHaveLength(1);
     vi.advanceTimersByTime(16_000);
     expect(sockets.map(({ url }) => url.pathname)).toEqual(["/v1/back/ABCDE", "/v1/back/ABCDE"]);
-    say({ say: "in", ...ROOM, you: 1, host: 0 });
+    say({ say: "in", ...ROOM, you: 1, host: 0, lent: false });
     expect(entered).toHaveBeenCalledWith(ROOM, 1, 0, true);
     expect(refused).not.toHaveBeenCalled();
     door.close();
@@ -325,17 +326,30 @@ describe("the way into a room", () => {
     anew.door.close();
   });
 
+  it("isn't given up on when someone else took the place of a player who's in for a moment", () => {
+    const { door, refused, sockets, say } = knock({ by: "code", code: "ABCDE" });
+
+    say({ say: "in", ...ROOM, you: 1, host: 0, lent: false });
+    sockets[0]?.dispatchEvent(new Event("close"));
+    vi.advanceTimersByTime(1000);
+    say({ say: "no", why: "full" });
+    vi.advanceTimersByTime(16_000);
+    expect(sockets.map(({ url }) => url.pathname)).toEqual(["/v1/join/ABCDE", "/v1/back/ABCDE", "/v1/back/ABCDE"]);
+    expect(refused).not.toHaveBeenCalled();
+    door.close();
+  });
+
   it("tells whether the player's back in the room they had", () => {
     const back = knock({ by: "code", code: "ABCDE" }, ROOM);
 
-    back.say({ say: "in", ...ROOM, you: 1, host: 0 });
+    back.say({ say: "in", ...ROOM, you: 1, host: 0, lent: false });
     expect(back.entered).toHaveBeenCalledWith(ROOM, 1, 0, true);
     back.door.close();
 
     const anew = knock({ by: "quick", kind: "coop" }, ROOM);
 
     anew.say({ say: "no", why: "unknown" });
-    anew.say({ say: "in", code: "FGHJK", key: "new", you: 2, host: 0 });
+    anew.say({ say: "in", code: "FGHJK", key: "new", you: 2, host: 0, lent: false });
     expect(anew.sockets.map(({ url }) => url.pathname)).toEqual(["/v1/back/ABCDE", "/v1/quick/coop"]);
     expect(anew.entered).toHaveBeenCalledWith({ code: "FGHJK", key: "new" }, 2, 0, false);
     anew.door.close();
@@ -734,6 +748,64 @@ describe("a session", () => {
     expect(back.told.musters).toEqual([]);
     begin(host.told.musters[0]?.party);
     await vi.waitFor(() => expect(back.told.musters[0]?.party.here).toBe(1));
+  });
+
+  it("goes on with the run of a host someone minded the room for, and leaves the room to them only after it", async () => {
+    const means = serviceOf();
+    const { session, told } = playerIn(means, null, "sam");
+
+    await settle();
+    session.start();
+    await settle();
+    begin(told.musters[0]?.party);
+    means.ears.get(0)?.moved(7, true);
+    await settle();
+    expect(told).toMatchObject({ ended: 0, gathering: { hosting: true, playing: "survival" } });
+    // It's given back.
+    means.ears.get(0)?.moved(0, false);
+    session.rest();
+    expect(told.gathering).toMatchObject({ hosting: true, playing: null });
+    // Or it's in use by then.
+    session.start();
+    await settle();
+    means.ears.get(0)?.moved(7, true);
+    means.ears.get(0)?.moved(8, false);
+    expect(told).toMatchObject({ ended: 0, gathering: { hosting: true, playing: "survival" } });
+    session.rest();
+    expect(session.gathering).toMatchObject({ hosting: false, playing: null });
+    session.leave();
+  });
+
+  it("is given back to whoever it was, but not in the middle of a run", async () => {
+    const means = serviceOf();
+    const { session, told } = playerIn(means, null, "sam");
+    const handed = (): unknown[] => means.said.filter(([, { say }]) => say === "hand").map(([, message]) => message);
+
+    await settle();
+    means.ears.get(0)?.claimed(4);
+    expect(handed()).toEqual([{ say: "hand", to: 4, leaving: false }]);
+    session.start();
+    await settle();
+    begin(told.musters[0]?.party);
+    means.ears.get(0)?.claimed(4);
+    expect(handed()).toHaveLength(1);
+    session.leave();
+  });
+
+  it("lets go of a room for good only when its last player means to leave", async () => {
+    const means = serviceOf();
+    const { session } = playerIn(means, null, "sam");
+
+    await settle();
+    session.leave(true);
+    expect(means.said).toEqual([]);
+
+    const others = serviceOf();
+    const other = playerIn(others, null, "lis");
+
+    await settle();
+    other.session.leave();
+    expect(others.said).toEqual([[0, { say: "hand", to: null, leaving: true }]]);
   });
 
   it("tells whoever hosts next of a run they weren't in that it's over", async () => {

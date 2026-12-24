@@ -326,6 +326,8 @@ export class Session {
   #seeking: TSeeking | null = null;
   /** Whether a host ever let this player in */
   #welcomed = false;
+  /** Who hosts the room for as long as this player, whose it was, is still on the run they began in it by themselves */
+  #lentTo: number | null = null;
   /** Why the service doesn't take this player back into the room, which goes on without it for as long as it can */
   #barred: TNullable<TParting> = null;
 
@@ -396,7 +398,12 @@ export class Session {
     // Two builds of the same version may still not know the same words.
     this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, way, key, {
       entered: (opened, you, host, back) => this.#enter(opened, you, host, back),
-      moved: host => this.#move(host),
+      moved: (host, lent) => this.#move(host, lent),
+      claimed: (peer) => {
+        if (this.#hosting && !this.#playing) {
+          this.#door.say({ say: "hand", to: peer, leaving: false });
+        }
+      },
       meet: (peer, ice, strangers) => this.#meet(peer, { ice, strangers }),
       left: peer => this.#gone(peer),
       signal: (from, data) => (this.#hosting ? this.#guests.get(from) : this.#host?.peer === from ? this.#host : null)?.link?.hear(data),
@@ -531,11 +538,15 @@ export class Session {
    * Has someone else host the room from now on, or this player.
    *
    * @param host The number of whoever does
+   * @param lent Whether they only do as this player wasn't there
    */
-  #move(host: number): void {
+  #move(host: number, lent = false): void {
     const before = this.#hostPeer;
 
-    if (host === before || this.#parted) {
+    // Whoever it is knows nothing of a run that's on here. It goes on until they give the room back, or it's over.
+    this.#lentTo = this.#playing && host !== before && (lent || this.#lentTo !== null) ? host : null;
+
+    if (host === before || this.#parted || this.#lentTo !== null) {
       return;
     }
 
@@ -716,7 +727,8 @@ export class Session {
       this.#woke = now;
 
       if (this.#seeking) {
-        this.#seeking.until += passed;
+        // It may only just have begun, as the page woke up.
+        this.#seeking.until = Math.min(this.#seeking.until + passed, now + TOUCH.lost);
       }
     }
 
@@ -1357,12 +1369,18 @@ export class Session {
    * Notes that the run is over, and the room is free for the next.
    */
   rest(): void {
+    const lentTo = this.#lentTo;
+
     this.#led?.end();
     this.#playing = null;
     this.#party = null;
     this.#rejoins = false;
     this.#restedAt = performance.now();
     this.#gather();
+
+    if (lentTo !== null) {
+      this.#move(lentTo);
+    }
   }
 
   /**
@@ -1399,8 +1417,10 @@ export class Session {
 
   /**
    * Leaves the room, which goes on without them: a host hands it to one of the others.
+   *
+   * @param slips Whether it's only that the page is closed or loaded again, and they may be back in a moment
    */
-  leave(): void {
+  leave(slips = false): void {
     if (this.#parted) {
       return;
     }
@@ -1409,7 +1429,10 @@ export class Session {
       const heirs = this.#strongest;
       const heir = heirs.find(({ seat }) => this.#led?.aboard(seat)) ?? heirs[0];
 
-      this.#door.say({ say: "hand", to: heir?.peer ?? null, leaving: true });
+      if (heir || !slips) {
+        this.#door.say({ say: "hand", to: heir?.peer ?? null, leaving: true });
+      }
+
       heirs.forEach(({ line }) => this.#say(line, { say: "bye" }));
     }
     else if (this.#host?.line) {

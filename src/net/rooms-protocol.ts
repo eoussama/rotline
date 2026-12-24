@@ -60,10 +60,15 @@ export interface TIceServer {
  * What the service says to a player.
  */
 export type TFromRoom
-  /** They're in a room, whose host may be themselves, and which they get back into with the key should they lose the connection */
-  = | { readonly say: "in"; readonly code: string; readonly key: string; readonly you: number; readonly host: number }
+  /**
+   * They're in a room, whose host may be themselves, and which they get back into with the key should they lose the
+   * connection. It's lent when it was theirs, and someone only hosts it as they weren't there
+   */
+  = | { readonly say: "in"; readonly code: string; readonly key: string; readonly you: number; readonly host: number; readonly lent: boolean }
     /** Someone else hosts the room from now on, and everyone's about to meet them */
     | { readonly say: "host"; readonly host: number }
+    /** Whoever the room they host was lent by is back */
+    | { readonly say: "claim"; readonly peer: number }
     /** Someone can't get through to them anymore, so are they there? */
     | { readonly say: "there" }
     /** Someone's there to connect to, or for the host, came in: with what helps the two connect, and whether they're strangers, who only ever do through a relay */
@@ -162,7 +167,7 @@ export function readFromRoom(text: string): TFromRoom | null {
   const said = parse(text);
 
   // The service is the game's own, so it's taken at its word past the kind of message.
-  return said && ["in", "host", "there", "meet", "left", "signal", "no"].includes(String(said.say)) ? said as unknown as TFromRoom : null;
+  return said && ["in", "host", "claim", "there", "meet", "left", "signal", "no"].includes(String(said.say)) ? said as unknown as TFromRoom : null;
 }
 
 /**
