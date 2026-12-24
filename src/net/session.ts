@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TMatchSetup } from "../content/versus";
+import type { TSeed } from "../core/seed";
 import type { TCompany, TMuster } from "../systems/company";
 import type { TSentProfile, TSentStock } from "../systems/profiles";
 import type { TProfile } from "../systems/seat";
@@ -222,6 +223,16 @@ function readSetup(setup: TSetup): TSetup {
   }
 
   return { mode, threat: Math.min(THREAT_TIERS, Math.max(0, threat)), seed: seed.slice(0, TYPED_SEED_LENGTH), match: { place, even: even === true, pairing: Math.min(ROOM_SEATS - 2, Math.max(0, pairing)) } };
+}
+
+/**
+ * Reads the seed of a run's town, no longer than one can be typed: it ends up in everyone's records.
+ *
+ * @param text The seed
+ * @returns It, or `null` for blank text
+ */
+function townOf(text: string): TSeed | null {
+  return seedOf(text.slice(0, TYPED_SEED_LENGTH));
 }
 
 /**
@@ -1243,7 +1254,7 @@ export class Session {
     const seated = this.#seated;
     const setup = this.#setup;
     const { mode, threat, match } = setup;
-    const seed = seedOf(setup.seed) ?? randomSeed();
+    const seed = townOf(setup.seed) ?? randomSeed();
     const players = seated.length + 1;
 
     // There's no match without anyone to play against.
@@ -1283,7 +1294,7 @@ export class Session {
     const profiles = said.profiles.map(profile => profile && readProfile(profile));
     const setup = readSetup(said.setup);
     const { mode, threat, match } = setup;
-    const seed = seedOf(said.seed);
+    const seed = townOf(said.seed);
     const line = this.#host?.line;
     const before = this.#party;
 

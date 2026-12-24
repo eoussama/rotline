@@ -1,6 +1,7 @@
 import type { TQuickKind } from "../../../src/net/rooms-protocol.ts";
 
 import { readCode, readQuick } from "../../../src/net/rooms-protocol.ts";
+import { callerOf } from "./callers.ts";
 import { FINDER, newCode, zoneOf } from "./finder.ts";
 import { refuse, relayOf } from "./room.ts";
 
@@ -144,7 +145,7 @@ export default {
       return new Response("Rooms are for the game", { status: 426 });
     }
 
-    const { success } = await env.LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "" });
+    const { success } = await env.LIMITER.limit({ key: callerOf(request.headers.get("CF-Connecting-IP") ?? "") });
 
     if (!success) {
       return refuse("busy");

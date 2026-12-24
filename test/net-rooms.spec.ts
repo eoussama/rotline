@@ -6,6 +6,7 @@ import type { TCompany, TMuster, TStage } from "../src/systems/company";
 import type { TProfile } from "../src/systems/seat";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { callerOf } from "../services/rooms/src/callers";
 import { MOST_KEYS, withKey } from "../services/rooms/src/keys";
 import { USUAL_MATCH } from "../src/content/versus";
 import { FULL_STOCK } from "../src/core/armory";
@@ -239,6 +240,16 @@ describe("the way into a room", () => {
   });
 });
 
+describe("what a caller's tries are counted by", () => {
+  it("is their address, or the network it's in where one has more than anyone could count", () => {
+    expect(callerOf("203.0.113.7")).toBe("203.0.113.7");
+    expect(callerOf("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2");
+    expect(["2001:db8:1:2::1", "2001:db8:1:2:ffff::"].map(callerOf)).toEqual(["2001:db8:1:2", "2001:db8:1:2"]);
+    expect(["2001:db8::9", "2001:db8::7:0:0:9", "::1"].map(callerOf)).toEqual(["2001:db8:0:0", "2001:db8:0:0", "0:0:0:0"]);
+    expect(callerOf("")).toBe("");
+  });
+});
+
 describe("the keys a room keeps", () => {
   it("work for everyone there, however many came and went", () => {
     let keys: Readonly<Record<number, string>> = { 0: "host" };
@@ -294,6 +305,8 @@ describe("a session", () => {
     await settle();
     first.session.leave();
     await new Promise(resolve => setTimeout(resolve, 260));
+    // A link can lead to any seed, but none gets longer than one that's typed.
+    host.session.plan({ mode: "survival", threat: 0, seed: "a town".repeat(1000), match: USUAL_MATCH });
     host.session.start();
     await settle();
 
@@ -303,6 +316,7 @@ describe("a session", () => {
     expect(host.told.gathering?.members.map(({ seat }) => seat)).toEqual([0, 2]);
     expect(first.told.musters).toEqual([]);
     expect(theirs?.seed).toEqual(ours?.seed);
+    expect(theirs?.seed.text).toHaveLength(24);
     expect(theirs?.party.here).toBe(2);
     expect(theirs?.party.profiles).toEqual(ours?.party.profiles);
     expect(theirs?.party.profiles.map(profile => profile?.survivor)).toEqual(["sam", undefined, "nia"]);
