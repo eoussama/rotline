@@ -347,7 +347,7 @@ export class Room extends DurableObject<Env> {
 
     this.#note(this.#socketOf(host), { met: true });
     await this.ctx.storage.put("record", { ...was, host });
-    this.#there.forEach(peer => this.#say(peer, { say: "host", host }));
+    this.#there.forEach(peer => this.#say(peer, { say: "host", host, left: leaving }));
 
     if (guests.length === 0) {
       return;
@@ -596,6 +596,11 @@ export class Room extends DurableObject<Env> {
 
       case "lost":
         if (!hosts && message.host === record.host) {
+          // They were introduced to a host who never answered, or are back without ever having met one.
+          if (message.waits) {
+            this.#note(socket, { met: false });
+          }
+
           await this.#lost(peer, record, message.waits);
         }
 

@@ -50,7 +50,7 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
     host = others.find(peer => peer === to) ?? others[0] ?? before;
 
     if (host !== before) {
-      [...ears.values()].forEach(({ moved }) => moved(host, false));
+      [...ears.values()].forEach(({ moved }) => moved(host, false, leaving));
       [...ears.keys()].filter(peer => peer !== host && !(leaving && peer === before)).forEach(introduce);
     }
   };
@@ -342,7 +342,7 @@ describe("the way into a room", () => {
     expect(refused.mock.calls).toEqual([["full"]]);
     // Someone left meanwhile.
     say({ say: "in", ...ROOM, you: 1, host: 2 });
-    expect(moved.mock.calls).toEqual([[2, true]]);
+    expect(moved.mock.calls).toEqual([[2, true, false]]);
     door.close();
   });
 
@@ -634,6 +634,32 @@ describe("a session", () => {
     expect([...new Set(other.told.knownBy)]).toEqual(["ABCDE/0", "ABCDE/1"]);
   });
 
+  it("goes on with a run its host left for good when others took the room over from whoever plays it by themselves now", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+
+    const heir = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+    host.session.start();
+    await settle();
+    begin(host.told.musters[0]?.party);
+
+    const party = heir.told.musters[0]?.party as GuestParty;
+
+    vi.spyOn(party, "ready", "get").mockReturnValue(true);
+    begin(party);
+    vi.spyOn(host.told.musters[0]?.party as HostParty, "aboard").mockReturnValue(true);
+    await vi.waitFor(() => expect(heir.told.gathering?.members.map(({ aboard }) => aboard)).toEqual([true, true]), 3000);
+    host.session.leave();
+    await vi.waitFor(() => expect(heir.told.carried).toHaveLength(1));
+    means.ears.get(1)?.moved(7, true, false);
+    expect(heir.told).toMatchObject({ ended: 0, gathering: { hosting: true, playing: "survival" } });
+    heir.session.leave();
+  });
+
   it("still knows someone who dropped out and is back in the room, but not in the run, as its host goes", async () => {
     const means = serviceOf();
     const host = playerIn(means, null, "sam");
@@ -786,7 +812,7 @@ describe("a session", () => {
     expect(told.waited).toBeGreaterThan(10);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(said.at(-1)).toEqual({ say: "lost", host: 0, waits: false });
-    ears?.moved(1, false);
+    ears?.moved(1, false, false);
     expect(told.gathering).toMatchObject({ hosting: true, playing: null });
     session.leave();
     vi.useRealTimers();
@@ -800,7 +826,7 @@ describe("a session", () => {
     session.start();
     await settle();
     begin(told.musters[0]?.party);
-    means.ears.get(0)?.moved(7, true);
+    means.ears.get(0)?.moved(7, true, false);
     await new Promise(resolve => setTimeout(resolve, 1200));
     expect(told).toMatchObject({ ended: 0, parted: [], gathering: { hosting: true, playing: "survival" } });
     // The room's someone else's by the time it's over.
@@ -822,7 +848,7 @@ describe("a session", () => {
     begin(told.musters[0]?.party);
     guest.session.leave();
     await vi.waitFor(() => expect(told.gathering?.members).toHaveLength(1));
-    means.ears.get(0)?.moved(7, true);
+    means.ears.get(0)?.moved(7, true, false);
     expect(told.gathering).toMatchObject({ hosting: true, playing: "survival" });
     session.leave();
 
@@ -836,7 +862,7 @@ describe("a session", () => {
     await settle();
     // The guest's town isn't built yet.
     begin(host.told.musters[0]?.party);
-    others.ears.get(0)?.moved(1, true);
+    others.ears.get(0)?.moved(1, true, false);
     expect(host.told.gathering).toMatchObject({ hosting: false });
     host.session.leave();
   });
@@ -846,7 +872,7 @@ describe("a session", () => {
     const { session, told } = playerIn(means, null, "sam");
 
     await settle();
-    means.ears.get(0)?.moved(7, true);
+    means.ears.get(0)?.moved(7, true, false);
     expect(told.gathering).toMatchObject({ hosting: false, seeking: true });
     // No one introduces them to someone who's been there for a while.
     expect(means.said).toEqual([[0, { say: "lost", host: 7, waits: false }]]);

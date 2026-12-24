@@ -34,8 +34,11 @@ export interface TRoomKey {
 export interface TRoomEars {
   /** The player's in the room, with what gets them back in, their number and the host's, who may be themselves, and whether they're back in the one they had */
   readonly entered: (key: TRoomKey, you: number, host: number, back: boolean) => void;
-  /** Who hosts the room from now on, who may be the player, or by now, as the player's back in it after losing the line */
-  readonly moved: (host: number, back: boolean) => void;
+  /**
+   * Who hosts the room from now on, who may be the player, or by now, as the player's back in it after losing the line,
+   * and whether whoever did so far left
+   */
+  readonly moved: (host: number, back: boolean, left: boolean) => void;
   /** The host the player waits for isn't there right now */
   readonly away: () => void;
   /** Someone's there to connect to */
@@ -168,14 +171,14 @@ export class RoomDoor {
           this.#ears.entered(this.#key, message.you, message.host, back);
         }
         else {
-          this.#ears.moved(message.host, true);
+          this.#ears.moved(message.host, true, false);
         }
 
         break;
       }
 
       case "host":
-        this.#ears.moved(message.host, false);
+        this.#ears.moved(message.host, false, message.left);
         break;
 
       case "away":

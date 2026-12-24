@@ -65,8 +65,8 @@ export type TFromRoom
    * connection
    */
   = | { readonly say: "in"; readonly code: string; readonly key: string; readonly you: number; readonly host: number }
-    /** Someone else hosts the room from now on, and everyone's about to meet them */
-    | { readonly say: "host"; readonly host: number }
+    /** Someone else hosts the room from now on, and everyone's about to meet them, with whoever did so far gone if they left */
+    | { readonly say: "host"; readonly host: number; readonly left: boolean }
     /** The host they wait for isn't there right now */
     | { readonly say: "away" }
     /** Someone can't get through to them anymore, so are they there? */

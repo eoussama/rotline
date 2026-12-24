@@ -360,7 +360,7 @@ export class Session {
    * them by, even one who came along only after they were gone
    */
   #crew: ReadonlyMap<number, number> = new Map();
-  /** Those who left the run this player hosts for good, or whose page closed, and have none of it anymore, by their number */
+  /** Those who left the run this player is on for good, or whose page closed, and have none of it anymore, by their number */
   readonly #quit = new Set<number>();
   /** Whether this player goes back into the run as soon as there's a host again */
   #rejoins = false;
@@ -403,9 +403,13 @@ export class Session {
     // Two builds of the same version may still not know the same words.
     this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, way, key, {
       entered: (opened, you, host, back) => this.#enter(opened, you, host, back),
-      moved: (host, back) => {
+      moved: (host, back, left) => {
         if (back) {
           this.#barred = null;
+        }
+
+        if (left) {
+          this.#quit.add(this.#hostPeer);
         }
 
         this.#move(host, back);
@@ -1380,6 +1384,11 @@ export class Session {
     this.#startsAt = null;
     this.#startedAt = again ? this.#startedAt : performance.now();
     this.#rejoins = false;
+
+    if (!again) {
+      this.#quit.clear();
+    }
+
     this.#party = party;
     this.#town = { seed: seed.text, setup, players };
     this.#gather();
