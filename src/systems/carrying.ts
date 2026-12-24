@@ -220,7 +220,11 @@ export class Carrying {
       const base = this.#level.barrelBase(index);
 
       if (base) {
-        const { name, chips } = BARRELS[this.#level.barrelKind(index)];
+        const { name, chips, fixed } = BARRELS[this.#level.barrelKind(index)];
+
+        if (fixed) {
+          continue;
+        }
 
         const item: TCarryable = carryable({ ...carry.barrel, name, chips }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
 

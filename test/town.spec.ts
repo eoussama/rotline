@@ -209,8 +209,9 @@ describe.each(SEEDS)("the town grown from seed %s", (text) => {
     expectStandsAgainstWalls(level);
   });
 
-  it("keeps every explosive barrel in sight, clear of what tall props hide", () => {
-    for (const barrel of level.barrels) {
+  it("keeps every barrel that bursts in sight, clear of what tall props hide", () => {
+    // Hydrants stand on the curbs wherever they fall, like the rest of the street.
+    for (const barrel of level.barrels.filter(({ kind }) => kind !== "hydrant")) {
       const middle = { x: (barrel.x + 0.5) * 32, y: (barrel.y + 0.5) * 32 };
 
       expect(level.covers.some(cover => inBox(middle, cover))).toBe(false);

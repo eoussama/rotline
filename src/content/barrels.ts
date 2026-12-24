@@ -5,10 +5,10 @@ import { t } from "../core/words";
 
 
 /**
- * The barrels that do something when they burst. A plain gray one holds nothing, and is a prop like
- * any other.
+ * The barrels that do something when they burst, and the fire hydrants on the curbs, which burst just
+ * the same. A plain gray barrel holds nothing, and is a prop like any other.
  */
-export type TBarrelId = "explosive" | "sticky" | "acid" | "fuel" | "frost";
+export type TBarrelId = "explosive" | "sticky" | "acid" | "fuel" | "frost" | "hydrant";
 
 /**
  * A barrel: what it's called, the prop it's drawn with, the color of its broken bits, and what it
@@ -17,6 +17,8 @@ export type TBarrelId = "explosive" | "sticky" | "acid" | "fuel" | "frost";
  */
 export interface TBarrel {
   readonly name: string;
+  /** Whether it's bolted to the ground, so no one carries it off and no blade opens it */
+  readonly fixed?: boolean;
   readonly prop: string;
   readonly chips: string;
   readonly spill: TNullable<{ readonly kind: TPoolKind; readonly radius: number; readonly life: number }>;
@@ -31,4 +33,5 @@ export const BARRELS: Readonly<Record<TBarrelId, TBarrel>> = {
   acid: { name: t("acid barrel"), prop: "barrel-acid", chips: "#4c8a2a", spill: { kind: "acid", radius: 56, life: 9 } },
   fuel: { name: t("fuel barrel"), prop: "barrel-fuel", chips: "#d96a1a", spill: { kind: "fire", radius: 60, life: 8 } },
   frost: { name: t("coolant barrel"), prop: "barrel-frost", chips: "#c9d8e2", spill: { kind: "frost", radius: 74, life: 6 } },
+  hydrant: { name: t("fire hydrant"), fixed: true, prop: "hydrant", chips: "#8f2a2e", spill: { kind: "water", radius: 128, life: 10 } },
 };

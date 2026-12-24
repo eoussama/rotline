@@ -452,6 +452,19 @@ export class Horde {
   }
 
   /**
+   * Drives a zombie away from something, such as the water of a burst hydrant, the heavier the less.
+   *
+   * @param zombie The zombie
+   * @param from What drives it off
+   * @param speed How much faster it's driven, for one of mass 1
+   */
+  drive(zombie: Zombie, from: TVec, speed: number): void {
+    const away = sub(zombie.pos, from);
+
+    addPush(zombie.push, length(away) > 0 ? normalize(away) : { x: 0, y: 1 }, shove(speed, 1, ZOMBIES[zombie.kind].mass), SETTINGS.knockback.most);
+  }
+
+  /**
    * Chills a zombie, slowing it a while, or keeps an old chill going: the longer and the colder of
    * the two hold.
    *
@@ -1376,7 +1389,8 @@ export class Horde {
     }
 
     const sight = this.#sight(zombie, player);
-    const step = stepPowers(zombie.powers, moves, sight, seconds);
+    // One held by water has its feet full: it starts nothing new.
+    const step = stepPowers(zombie.powers, moves, zombie.grip === 0 && zombie.powers.phase === "ready" ? null : sight, seconds);
 
     if (step.state.move === "leap" && step.state.phase === "active" && zombie.powers.phase === "windup") {
       zombie.leap = { from: { x: zombie.pos.x, y: zombie.pos.y }, to: { x: player.pos.x, y: player.pos.y } };
@@ -1582,6 +1596,11 @@ export class Horde {
     const step = zombie.speed * zombie.grip * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1) * (zombie.rage > 0 ? SCREAM.haste : 1);
     const goal = this.#nextTurn(zombie, step) ?? machine ?? (flowDistance(path, field, tile) <= DIRECT_CHASE_TILES ? this.#ground : null);
     const heading = goal ? normalize(sub(goal, position)) : route;
+
+    // Held by water, it walks on the spot: nothing else is in its way.
+    if (zombie.grip === 0) {
+      zombie.stalled = 0;
+    }
 
     if (this.#smash(zombie, heading, target, machine, field, breakables, seconds)) {
       return;

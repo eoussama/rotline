@@ -7,9 +7,10 @@ import { distance } from "./vec";
 
 /**
  * What can lie on the ground: acid and fire, which burn whoever stands in them, glue, which holds
- * them back, and frost, which chills them.
+ * them back, frost, which chills them, and the water of a burst hydrant, which drives zombies back for as
+ * long as it shoots out.
  */
-export type TPoolKind = "acid" | "fire" | "glue" | "frost";
+export type TPoolKind = "acid" | "fire" | "glue" | "frost" | "water";
 
 /**
  * A pool on the ground: acid a bloater left, fire an ember did, or what a barrel spilled.
@@ -24,6 +25,16 @@ export interface TPool {
   readonly wild: boolean;
   /** Seconds it has lain there, for one that was spilled rather than there all along */
   readonly age?: number;
+}
+
+/**
+ * How a burst hydrant runs dry, in seconds: how long its water takes to shoot up, how long it takes to
+ * sink back, and how long what's on the ground takes to drain away after.
+ */
+export interface TWaterRules {
+  readonly rises: number;
+  readonly sinks: number;
+  readonly drains: number;
 }
 
 /**
@@ -64,6 +75,19 @@ export function blastDamage(gap: number, radius: number, damage: number): number
  */
 export function agePools(pools: readonly TPool[], seconds: number): TPool[] {
   return pools.map(pool => ({ ...pool, life: pool.life - seconds, age: (pool.age ?? 0) + seconds })).filter(pool => pool.life > 0);
+}
+
+/**
+ * Gets how hard a burst hydrant's water still shoots out.
+ *
+ * @param pool The water on the ground
+ * @param pool.life Seconds before it's gone
+ * @param pool.age Seconds since it burst
+ * @param rules How it runs dry
+ * @returns From 0, once it's spent, to 1
+ */
+export function pressure({ life, age = Infinity }: Pick<TPool, "life" | "age">, rules: TWaterRules): number {
+  return Math.min(1, age / rules.rises, Math.max(0, (life - rules.drains) / rules.sinks));
 }
 
 /**

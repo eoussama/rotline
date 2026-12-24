@@ -145,6 +145,12 @@ export const SETTINGS = {
     fire: { radius: 28, life: 3.5, damage: 14, burns: { seconds: 2, perSecond: 0.2 }, grip: 1 },
     glue: { damage: 0, grip: 0.42 },
     frost: { damage: 0, grip: 0.6, chill: { seconds: 1.6, slow: 0.16, brittle: 1.5 } },
+    /**
+     * A burst hydrant's water: how it shoots up and runs dry, in seconds; how hard it drives a zombie of
+     * mass 1 back at its middle, in world units per second a second, less toward its edge; the share of
+     * its pace a boss keeps wading through it; and how hard it still has to shoot to hold anyone back
+     */
+    water: { damage: 0, grip: 1, rises: 0.3, sinks: 1.5, drains: 1.3, drive: 1300, wade: 0.4, holds: 0.2 },
     /** Seconds between the bites acid takes out of zombies */
     every: 0.25,
   },
@@ -180,6 +186,8 @@ export const SETTINGS = {
     /** Damage to zombies at the blast's center, in pistol hits */
     zombieDamage: 12,
   },
+  /** A hydrant's burst: how far it reaches, and its damage to zombies at its middle, in pistol hits */
+  hydrants: { radius: 96, zombieDamage: 6 },
   box: {
     /** Seconds the box spins before showing its prize */
     spinSeconds: 2.5,
@@ -608,6 +616,8 @@ export const SETTINGS = {
       whir: { level: 0.05, from: 70, to: 310 },
       /** A boat's diesel: how loud up close, and from its first turns to full ahead, its pitch and its strokes, and how bright it sounds, in hertz */
       engine: { level: 0.34, pitch: [44, 62], beat: [5.5, 12], tone: [260, 620] },
+      /** A burst hydrant's water: how loud up close, and its rush and its splash, in hertz */
+      gush: { level: 0.3, rush: 520, splash: 2600 },
       /** The least time between two zaps, in seconds, so a held stream of lightning crackles rather than screams */
       zapGap: 0.045,
       /** A call's hit: its chord's root, in hertz, how loud the chord is, and how long it rings */

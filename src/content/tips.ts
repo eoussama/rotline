@@ -14,7 +14,7 @@ export type TDeed = "move" | "shoot" | "reload" | "melee" | "dash" | "ability" |
 /**
  * Something within the player's reach that a tip can be about.
  */
-export type TNearby = TStation["kind"] | "perk" | "box" | "trap" | "door" | "window" | "barrel" | "prop" | "device" | "wall" | "getaway";
+export type TNearby = TStation["kind"] | "perk" | "box" | "trap" | "door" | "window" | "barrel" | "hydrant" | "prop" | "device" | "wall" | "getaway";
 
 /**
  * What goes on around the player, as far as tips care.
@@ -49,7 +49,7 @@ export interface TTipScene {
 /**
  * Every tip.
  */
-export type TTipId = "move" | "shoot" | "reload" | "melee" | "dash" | "points" | "wounded" | "window" | "door" | "bench" | "stand" | "explosives" | "perk" | "box" | "trap" | "chest" | "crate" | "placing" | "barrel" | "throwing" | "ability" | "grenade" | "mine" | "swap" | "goal" | "early" | "build" | "getaway";
+export type TTipId = "move" | "shoot" | "reload" | "melee" | "dash" | "points" | "wounded" | "window" | "door" | "bench" | "stand" | "explosives" | "perk" | "box" | "trap" | "chest" | "crate" | "placing" | "barrel" | "hydrant" | "throwing" | "ability" | "grenade" | "mine" | "swap" | "goal" | "early" | "build" | "getaway";
 
 /**
  * A tip: when it matters, and what it says.
@@ -113,6 +113,7 @@ export const TIPS: readonly TTipSpec[] = [
   { id: "getaway", nearby: true, when: at("getaway"), until: "interact", text: t("Bring what the boat is missing here, one part at a time") },
   { id: "door", nearby: true, when: at("door"), until: "interact", text: t("Pay to clear the way: there's more to buy behind it") },
   { id: "barrel", nearby: true, when: at("barrel"), text: t("Shoot a barrel to set it off: red ones blow up, others spill. {use} picks it up"), touch: t("Shoot a barrel to set it off: red ones blow up, others spill. Tap to pick it up") },
+  { id: "hydrant", nearby: true, when: at("hydrant"), text: t("Shoot a hydrant as they come: it bursts, and its water holds them back until it runs dry") },
   { id: "ability", when: ({ charged, close }) => charged && close >= 1, until: "ability", text: t("Your ability is ready: {ability} uses it, and kills charge it again"), touch: t("Your ability is ready: tap the glowing button. Kills charge it again") },
   { id: "grenade", when: ({ grenades, close }) => grenades > 0 && close >= 4, until: "grenade", text: t("{grenade} throws a grenade where you aim"), touch: t("The grenade button throws one where you aim") },
   { id: "mine", when: ({ mines, onBreak, round }) => mines > 0 && onBreak && round >= 1, until: "plant", text: t("{mine} plants a bomb at your feet, which goes off as they come near"), touch: t("The bomb button plants one at your feet, which goes off as they come near") },

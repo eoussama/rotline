@@ -521,7 +521,7 @@ function furnish(builder: FragmentBuilder, roads: readonly TRoad[], random: TRan
     const tile = pickOne(curbTiles(road), random);
 
     if (tile && clear(tile.x, tile.y)) {
-      builder.placeOn("hydrant", tile);
+      builder.barrel(tile, "hydrant");
       keep(tile.x, tile.y);
     }
   }

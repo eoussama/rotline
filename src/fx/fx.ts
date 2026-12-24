@@ -61,6 +61,7 @@ const TINTS = {
   powder: Color.fromHex("#ffa65a"),
   acid: Color.fromHex("#9dff5a"),
   glue: Color.fromHex("#5a9cc8"),
+  water: Color.fromHex("#b9cdd2"),
   white: Color.fromHex("#fff6e0"),
   dust: Color.fromHex("#cfc6b8"),
   barrel: Color.fromHex("#6e2219"),
@@ -798,7 +799,7 @@ export class Fx {
 
   /**
    * A barrel burst and spilled what was in it: glue and acid splash out, fuel goes up in flames and
-   * coolant in vapor, and bits of the barrel fly.
+   * coolant in vapor, and bits of the barrel fly. A hydrant's water throws it to pieces.
    *
    * @param kind What was in it
    * @param at Where
@@ -833,6 +834,13 @@ export class Fx {
         this.#particles.burst("frost", at, 40);
         this.#blasts.ring(at, radius, TINTS.cold, 0.4);
         this.#blasts.light(at, radius * 1.3, TINTS.cold, 0.35);
+        break;
+
+      case "hydrant":
+        this.#particles.burst("water", at, 60);
+        this.#particles.burst("dust", at, 8);
+        this.#scatter(at, 8, Color.fromHex(BARRELS[kind].chips), 1);
+        this.#blasts.ring(at, radius * 0.75, TINTS.water, 0.35);
         break;
     }
   }

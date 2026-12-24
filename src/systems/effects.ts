@@ -9,13 +9,14 @@ import type { Horde } from "./horde";
 import { isDefined } from "@eoussama/core";
 import { Actor, Circle, Color, Rectangle, vec } from "excalibur";
 
-import { ZOMBIES } from "../content/zombies";
-import { agePools, breathe, poolAt } from "../core/hazards";
+import { isBoss, ZOMBIES } from "../content/zombies";
+import { agePools, blastDamage, breathe, poolAt, pressure } from "../core/hazards";
 import { distance } from "../core/vec";
 import { POOL_ROOM } from "../fx/ground-shaders";
 import { shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
+import { Fountain } from "./fountain";
 
 
 
@@ -37,6 +38,7 @@ const COLORS = {
   acid: Color.fromHex("#8dff6a"),
   fire: Color.fromHex("#ff7a2a"),
   glue: Color.fromHex("#2f6c9c"),
+  water: Color.fromHex("#5c7f8d"),
   frost: Color.fromHex("#bfe6fa"),
 } as const;
 
@@ -139,7 +141,7 @@ const POOL_SIZES = 7;
 const POOL_SPREADS = 0.3;
 
 /**
- * A pool on the ground: acid bubbling, a patch of fire, glue or ice.
+ * A pool on the ground: acid bubbling, a patch of fire, glue, ice or water.
  */
 class Pool extends Actor {
   readonly #kind: TPoolKind;
@@ -250,12 +252,14 @@ export interface TGrounded {
 export class Effects {
   readonly #warnings: ActorPool<Warning>;
   readonly #poolViews: Readonly<Record<TPoolKind, ActorPool<Pool>>>;
+  /** The water shooting out of burst hydrants */
+  readonly #fountains: ActorPool<Fountain>;
   /** Whether it's raining, which keeps the ground from burning */
   wet = false;
   #pools: TPool[] = [];
   /** Those of the frame, with what burns around town */
   #lying: readonly TPool[] = [];
-  /** The zombies glue holds back this frame */
+  /** The zombies glue or water holds back this frame */
   #mired: Zombie[] = [];
   /** Seconds since acid last bit zombies, of breath the player has left, and since they last coughed */
   #sinceBite = 0;
@@ -275,7 +279,8 @@ export class Effects {
     };
 
     this.#warnings = new ActorPool<Warning>(scene, () => new Warning(scene)).stock(WARNINGS_STOCKED);
-    this.#poolViews = { acid: views("acid"), fire: views("fire"), glue: views("glue"), frost: views("frost") };
+    this.#poolViews = { acid: views("acid"), fire: views("fire"), glue: views("glue"), frost: views("frost"), water: views("water") };
+    this.#fountains = new ActorPool<Fountain>(scene, () => new Fountain(scene));
   }
 
   /**
@@ -303,14 +308,18 @@ export class Effects {
   }
 
   /**
-   * Lays a pool on the ground.
+   * Lays a pool on the ground. Water puts out whatever burns under it.
    *
    * @param pool The pool
-   * @returns Whether it took, as fire doesn't in the rain
+   * @returns Whether it took, as fire doesn't in the rain or in water
    */
   #lay(pool: TPool): boolean {
-    if (pool.kind === "fire" && this.wet) {
+    if (pool.kind === "fire" && (this.wet || isDefined(poolAt(this.#pools.filter(({ kind }) => kind === "water"), pool.position)))) {
       return false;
+    }
+
+    if (pool.kind === "water") {
+      this.#pools = this.#pools.filter(({ kind, position }) => kind !== "fire" || distance(position, pool.position) > pool.radius);
     }
 
     this.#pools.push({ ...pool, position: { x: pool.position.x, y: pool.position.y } });
@@ -333,6 +342,15 @@ export class Effects {
   }
 
   /**
+   * The water shooting out of burst hydrants now, for how it sounds.
+   *
+   * @returns Where each is, and how hard it shoots, from 0 to 1
+   */
+  get gushing(): readonly { readonly at: TVec; readonly power: number }[] {
+    return this.#pools.filter(({ kind }) => kind === "water").map(pool => ({ at: pool.position, power: pressure(pool, SETTINGS.pools.water) }));
+  }
+
+  /**
    * How much of their breath smoke has taken from the player, for the screen to darken by.
    *
    * @returns From 0, breathing freely, to 1, choking
@@ -351,6 +369,7 @@ export class Effects {
       views.reset();
     }
 
+    this.#fountains.reset();
     this.#pools = [];
     this.#lying = [];
     this.#mired = [];
@@ -385,6 +404,7 @@ export class Effects {
       }
     }
 
+    showAll(this.#fountains, this.#pools.filter(({ kind, life }) => kind === "water" && life > SETTINGS.pools.water.drains), (view, pool) => view.show(pool));
     player.grip = this.grip(player.pos);
     this.#getZombies(on, seconds);
     this.#choke(player, on.smoke, seconds);
@@ -392,7 +412,8 @@ export class Effects {
 
   /**
    * Lets what lies on the ground get the zombies standing in it: acid eats at them, fire catches,
-   * glue holds them back and frost chills them. Zombies in the air are over it.
+   * glue holds them back, frost chills them, and water shooting out of the ground drives them off and
+   * keeps them there, all but bosses, who wade through. Zombies in the air are over it.
    *
    * @param on Who's there
    * @param on.horde The horde
@@ -416,13 +437,30 @@ export class Effects {
 
     this.#mired = [];
 
-    const touches: Readonly<Record<TPoolKind, (zombie: Zombie) => void>> = {
+    const touches: Readonly<Record<TPoolKind, (zombie: Zombie, pool: TPool) => void>> = {
       acid: zombie => bites && horde.hit(zombie, SETTINGS.pools.acid.bites * walkerHealth * every, null, 0, { steady: true }),
       fire: zombie => horde.ignite(zombie, { seconds: SETTINGS.pools.fire.burns.seconds, perSecond: SETTINGS.pools.fire.burns.perSecond * walkerHealth }),
       frost: zombie => horde.chill(zombie, SETTINGS.pools.frost.chill),
       glue: (zombie) => {
-        zombie.grip = SETTINGS.pools.glue.grip;
+        zombie.grip = Math.min(zombie.grip, SETTINGS.pools.glue.grip);
         this.#mired.push(zombie);
+      },
+      water: (zombie, pool) => {
+        const { drive, wade, holds } = SETTINGS.pools.water;
+        const power = pressure(pool, SETTINGS.pools.water);
+
+        if (power < holds) {
+          return;
+        }
+
+        const boss = isBoss(zombie.kind);
+
+        zombie.grip = boss ? Math.min(zombie.grip, wade) : 0;
+        this.#mired.push(zombie);
+
+        if (!boss) {
+          horde.drive(zombie, pool.position, blastDamage(distance(zombie.pos, pool.position), pool.radius, drive * power) * seconds);
+        }
       },
     };
 
@@ -434,7 +472,7 @@ export class Effects {
           standing.push(zombie);
         }
       });
-      standing.forEach(touches[pool.kind]);
+      standing.forEach(zombie => touches[pool.kind](zombie, pool));
     }
   }
 

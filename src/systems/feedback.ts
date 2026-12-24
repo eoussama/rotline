@@ -205,6 +205,11 @@ const BITE_SECONDS = 0.14;
 const ENGINE_HEARD = 420;
 
 /**
+ * How far off a burst hydrant's water is heard, in world units.
+ */
+const GUSH_HEARD = 460;
+
+/**
  * How dark smoke draws in round the player once it has all their breath, from 0 to 1.
  */
 const CHOKED = 0.55;
@@ -291,6 +296,8 @@ export interface TFeedbackScene {
   readonly fire: number;
   /** The boat's engine: how hard it runs, from 0 to 1, and where, or `null` without a boat */
   readonly engine: TNullable<{ readonly power: number; readonly at: TVec }>;
+  /** The water shooting out of burst hydrants: how hard, from 0 to 1, and where */
+  readonly gushing: readonly { readonly power: number; readonly at: TVec }[];
 }
 
 /**
@@ -832,6 +839,13 @@ export class Feedback {
 
       case "frost":
         this.#playAt("flamethrower", at, 1.9, 2);
+        break;
+
+      case "hydrant":
+        this.impact("pulse");
+        this.#mixer.synth?.clang();
+        this.#playAt("pop", at, 0.7, 2.2);
+        this.#playAt("splat", at, 0.6, 1.4);
         break;
 
       default:
@@ -2106,6 +2120,7 @@ export class Feedback {
     this.#fx.update(game, scene.muzzle);
     this.#mixer.synth?.whir(scene.spin);
     this.#mixer.synth?.motor(scene.sawing, this.#clock - this.#lastBite < BITE_SECONDS);
+    this.#mixer.synth?.gush(Math.max(0, ...scene.gushing.map(({ power, at }) => power * falloff(distance(this.#listener, at), GUSH_HEARD))));
     this.#mixer.synth?.engine(scene.engine ? falloff(distance(this.#listener, scene.engine.at), ENGINE_HEARD) : 0, scene.engine?.power ?? 0);
 
     // Calls wait while the game does, so none is missed behind a menu or the picker.

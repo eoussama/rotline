@@ -142,10 +142,14 @@ export function startFragment(seed: number, catalog: TPropCatalog, stock: TStock
     buildLot(builder, lot);
   }
 
-  for (const [name, x, y] of [["cone", 13, 13], ["cone", 13, 16], ["cone", 28, 13], ["cone", 28, 16], ["wheels", 10, 9], ["barrel-plain", 28, 9], ["hydrant", 23, 22]] as const) {
+  for (const [name, x, y] of [["cone", 13, 13], ["cone", 13, 16], ["cone", 28, 13], ["cone", 28, 16], ["wheels", 10, 9], ["barrel-plain", 28, 9]] as const) {
     if (!kept.has(keyOf(at(x, y)))) {
       builder.placeOn(name, at(x, y));
     }
+  }
+
+  if (!kept.has(keyOf(at(23, 22)))) {
+    builder.barrel(at(23, 22), "hydrant");
   }
 
   for (const [name, x, y] of [["trash-bags", 22, 9], ["trash-bag", 15, 14], ["blood-1", 20, 14]] as const) {

@@ -116,6 +116,8 @@ export class Synth {
   #whir: THum | undefined;
   /** The boat's engine, for as long as it runs */
   #engine: (THum & { readonly beat: OscillatorNode; readonly tone: BiquadFilterNode }) | undefined;
+  /** The water of a burst hydrant, for as long as it shoots out */
+  #gush: { readonly tones: readonly AudioBufferSourceNode[]; readonly gain: GainNode } | undefined;
   /** The chainsaw's motor, for as long as it runs */
   #motor: (THum & { cutting: boolean | null }) | undefined;
   /** When it last zapped, on the audio clock */
@@ -331,13 +333,51 @@ export class Synth {
   }
 
   /**
+   * Rushes on as water under pressure does, or falls silent.
+   *
+   * @param loud How loud it is from here, from 0 to 1
+   */
+  gush(loud: number): void {
+    const { level, rush, splash } = SETTINGS.audio.synth.gush;
+    const context = this.#context;
+    const now = context.currentTime;
+
+    if (loud <= 0) {
+      this.#hush(this.#gush, 0.25, 1.5);
+      this.#gush = undefined;
+
+      return;
+    }
+
+    if (!this.#gush) {
+      const gain = new GainNode(context, { gain: 0 });
+      // The rush up the pipe, and the splash of what comes down, each looping out of step with the other.
+      const tones = ([[rush, 0.7, 0.9, 0.43], [splash, 0.5, 0.35, 0.79]] as const).map(([frequency, Q, share, rate]) => {
+        const source = this.#noiseSource(rate);
+
+        source.loop = true;
+        source.connect(new BiquadFilterNode(context, { type: "bandpass", frequency, Q })).connect(new GainNode(context, { gain: share })).connect(gain);
+        source.start(now);
+
+        return source;
+      });
+
+      gain.connect(this.#output);
+      tones[0]?.addEventListener("ended", () => gain.disconnect());
+      this.#gush = { tones, gain };
+    }
+
+    this.#gush.gain.gain.setTargetAtTime(level * loud, now, 0.12);
+  }
+
+  /**
    * Lets something that hums on die away.
    *
    * @param voice Its tones and how loud it is, if it's running
    * @param fade How quickly it fades, in seconds
    * @param after When its tones stop, once they can't be heard, in seconds
    */
-  #hush(voice: THum | undefined, fade: number, after: number): void {
+  #hush(voice: { readonly tones: readonly AudioScheduledSourceNode[]; readonly gain: GainNode } | undefined, fade: number, after: number): void {
     const now = this.#context.currentTime;
 
     voice?.gain.gain.setTargetAtTime(0, now, fade);

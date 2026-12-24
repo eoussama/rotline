@@ -16,6 +16,11 @@ export const FLAME_FOOT = 12;
 export const SMOKE_START = { left: 30, bottom: 36 } as const;
 
 /**
+ * How far over the bottom of its quad a burst hydrant's water leaves the ground, in world units.
+ */
+export const FOUNTAIN_FOOT = 48;
+
+/**
  * Writes a number as shaders take it.
  *
  * @param value The number
@@ -212,6 +217,159 @@ void main() {${START}
 `;
 
 /**
+ * Water running off a burst hydrant: shallow enough to see the street through, with waves rushing out
+ * from its middle in short strokes, like the sea's ripples, and rings where drops come down on it.
+ */
+const WATER = `${HEADER}${PATCH}
+
+void main() {${START}
+  vec2 sway = vec2(texture(u_noise, p * 0.14 + time * 0.03).r, texture(u_noise, p * 0.14 - time * 0.026).g) - 0.5;
+  vec3 edge = pour(p + sway * 0.07, own, 0.55, 8.0);
+  float depth = edge.x;
+  float far = length(p);
+  vec3 color = mix(vec3(0.300, 0.395, 0.430), vec3(0.205, 0.300, 0.345), smoothstep(5.0 * unit, 5.8 * unit, depth));
+  color = mix(color, vec3(0.180, 0.268, 0.312), smoothstep(0.52, 0.535, texture(u_noise, p * 0.16 + sway * 0.4 + own).r) * step(9.0 * unit, depth));
+  // Waves running out from where it lands, each broken into strokes.
+  float turn = atan(p.y, p.x) / TURN;
+  float wave = far * 7.0 - time * 2.1 + (texture(u_noise, p * 0.22 + own).g - 0.5) * 2.2;
+  float line = floor(wave);
+  float across = fract(wave);
+  float broken = smoothstep(0.52, 0.56, texture(u_noise, vec2(turn * 2.0 + line * 0.37, line * 0.23 + own)).r);
+  float stroke = smoothstep(0.0, 0.07, across) * smoothstep(0.24, 0.17, across) * broken * smoothstep(2.0 * unit, 6.0 * unit, depth);
+  color = mix(color, vec3(0.50, 0.605, 0.635), stroke * smoothstep(1.0, 0.55, far));
+  // Rings where drops land.
+  for (float i = 0.0; i < 14.0; i++) {
+    float beat = time * (1.1 + 0.6 * hash(i)) + hash(i + own) * 9.0;
+    float seed = floor(beat) * 3.1 + i * 7.7;
+    float life = fract(beat);
+    float angle = hash(seed) * TURN;
+    vec2 off = (p - vec2(cos(angle), sin(angle)) * (0.18 + 0.5 * sqrt(hash(seed + 1.0)))) / unit * vec2(1.0, 1.35);
+    float ring = smoothstep(1.3, 0.5, abs(length(off) - 1.5 - 7.0 * life)) * (1.0 - life);
+    color = mix(color, vec3(0.62, 0.71, 0.73), ring * 0.8);
+  }
+  color = mix(vec3(0.080, 0.118, 0.140), color, smoothstep(0.6 * unit, 1.2 * unit, depth));
+  float alpha = smoothstep(-0.2 * unit, 0.4 * unit, depth) * mix(0.74, 0.62, smoothstep(0.0, 8.0 * unit, depth));
+  fragColor = vec4(color * alpha, alpha) * u_opacity;
+}
+`;
+
+/**
+ * Drops thrown off the top of a burst hydrant's jet, in the flat shades and dark line of the town's flames:
+ * each falls along its own arc and splashes where it lands. `u_power` is how hard it shoots, from 0 to 1.
+ */
+const DROPS = `
+uniform float u_power;
+
+const float STREAMS = 19.0;
+
+float own;
+float time;
+
+// Lays a shade over what's drawn so far, with a thin dark line round it.
+void lay(inout vec4 drawn, vec3 color, float inside) {
+  float body = smoothstep(-0.25, 0.3, inside);
+  float much = mix(0.42 * smoothstep(-0.95, -0.35, inside), 0.93, body);
+  drawn = drawn * (1.0 - much) + vec4(mix(vec3(0.125, 0.185, 0.215), color, body) * much, much);
+}
+
+// The drops thrown to one side of the jet, away from the eye or toward it. A drop falls as thrown things
+// do, so how high a spot is tells which drop of a stream could be there.
+void drops(inout vec4 drawn, vec2 at, float high, float wide, float toward) {
+  for (float i = 0.0; i < STREAMS; i++) {
+    float stream = i + toward * 40.0 + own * 71.0;
+    // From one side to the other, as evenly as a ring looks from its side.
+    float angle = 3.1416 * (i + 0.2 + 0.6 * hash(stream)) / STREAMS;
+    vec2 land = vec2(cos(angle) * wide, (toward > 0.5 ? -0.46 : 0.40) * sin(angle) * wide) * (0.45 + 0.55 * sqrt(hash(stream + 0.37)));
+    float top = high * (0.80 + 0.26 * hash(stream + 0.71));
+    float fallen = (land.y + sqrt(max(land.y * land.y + 4.0 * top * (top - at.y), 0.0))) / (2.0 * top);
+    // Most streams are nowhere near.
+    if (abs(at.x - land.x * fallen) > 13.0) {
+      continue;
+    }
+    float clock = time * 3.4 + hash(stream + 0.13) * 11.0;
+    float which = floor(fallen * 3.0 - clock) + 0.5;
+    float fall = (which + clock) / 3.0;
+    float roll = hash(which * 0.77 + stream * 1.3);
+    land *= 0.86 + 0.28 * hash(which * 1.9 + stream);
+    if (fall > 1.0) {
+      // A splash, flat on the ground.
+      float spread = (fall - 1.0) * 6.2;
+      float ring = smoothstep(1.0, 0.4, abs(length((at - land) * vec2(1.0, 1.5)) - 2.0 - 4.5 * spread)) * max(1.0 - spread, 0.0) * 0.85;
+      drawn = drawn * (1.0 - ring) + vec4(vec3(0.62, 0.71, 0.73) * ring, ring);
+      continue;
+    }
+    vec2 spot = vec2(land.x * fall, top * (1.0 - fall * fall) + land.y * fall);
+    vec2 way = normalize(vec2(land.x, -2.0 * top * fall + land.y));
+    // Thicker as they leave the jet, thin streaks by the time they land.
+    float thick = mix(3.1, 1.35, smoothstep(0.05, 0.8, fall)) * (0.6 + 0.7 * roll) * smoothstep(-0.02, 0.16, fall);
+    float tail = mix(3.5, 10.0, fall) * (0.6 + 0.7 * roll);
+    vec2 off = at - spot;
+    float along = dot(off, way);
+    float inside = thick * (1.0 - 0.7 * smoothstep(0.0, -tail, along)) - length(off - way * clamp(along, -tail, 0.0));
+    vec3 color = toward > 0.5 ? vec3(0.560, 0.672, 0.700) : vec3(0.395, 0.515, 0.560);
+    vec3 lit = toward > 0.5 ? vec3(0.790, 0.858, 0.860) : vec3(0.545, 0.655, 0.685);
+    lay(drawn, mix(color, lit, smoothstep(0.35, 0.65, (inside - off.x * 0.5 + 0.4) / max(thick, 0.1))), inside);
+  }
+}
+
+// Gets a spot from the foot of the jet, how high the jet reaches and how far round it the drops land.
+vec4 jetted() {
+  time = u_time_ms / 1000.0;
+  own = fract(u_size.x * 0.137);
+  float high = max((96.0 + 8.0 * (texture(u_noise, vec2(time * 0.21, own)).r - 0.5)) * u_power, 1.0);
+  return vec4((v_uv.x - 0.5) * u_size.x, (1.0 - v_uv.y) * u_size.y - ${real(FOUNTAIN_FOOT)}, high, 74.0 * sqrt(u_power));
+}
+`;
+
+/**
+ * The water shooting out of a burst hydrant: a jet up the middle that comes apart at its top, before the
+ * drops that land behind it.
+ */
+const FOUNTAIN = `${HEADER}${DROPS}
+
+void main() {
+  vec4 jetting = jetted();
+  vec2 at = jetting.xy;
+  float high = jetting.z;
+  float wide = jetting.w;
+  vec4 drawn = vec4(0.0);
+  drops(drawn, at, high, wide, 0.0);
+  // The jet, with water racing up it, broader and more ragged the higher it gets.
+  float up = at.y / high;
+  float ragged = texture(u_noise, vec2(own + 0.4 + sign(at.x) * 0.2, up * 0.42 - time * 0.9)).g - 0.5;
+  float broad = (mix(3.4, 8.2, up * up) + ragged * mix(2.0, 19.0, up * up)) * smoothstep(0.0, 0.12, u_power);
+  float crown = texture(u_noise, vec2(at.x * 0.045 + own, time * 0.7)).r;
+  float inside = min(broad - abs(at.x), min((0.90 + 0.26 * crown - up) * high - at.x * at.x * 0.10, at.y + 1.0));
+  float race = texture(u_noise, vec2(at.x * 0.052 + own, up * 0.20 - time * 0.85)).r + 0.07 - 0.03 * abs(at.x + 1.2);
+  vec3 jet = mix(vec3(0.400, 0.522, 0.568), vec3(0.585, 0.695, 0.722), smoothstep(0.36, 0.38, race));
+  lay(drawn, mix(jet, vec3(0.815, 0.875, 0.875), smoothstep(0.52, 0.54, race)), inside);
+  // Froth where it leaves the ground.
+  for (float i = 0.0; i < 7.0; i++) {
+    float beat = time * 2.4 + hash(i + own) * 7.0;
+    float life = fract(beat);
+    float roll = hash(floor(beat) * 1.7 + i * 5.3 + own);
+    float side = (i - 3.0) / 3.0 + (roll - 0.5) * 0.4;
+    vec2 off = at - vec2(side * (5.0 + 10.0 * life), 2.0 + 9.0 * life * (1.0 - life) * (1.6 - abs(side)) - 3.0 * (1.0 - abs(side)));
+    lay(drawn, mix(vec3(0.560, 0.672, 0.700), vec3(0.815, 0.875, 0.875), smoothstep(-0.5, 0.5, off.y - off.x * 0.6)), (3.9 - 3.2 * life) * smoothstep(0.0, 0.2, life) * sqrt(u_power) - length(off));
+  }
+  fragColor = drawn * u_opacity;
+}
+`;
+
+/**
+ * The drops of a burst hydrant that land before its jet, which fall over whatever stands beside it.
+ */
+const SPRAY = `${HEADER}${DROPS}
+
+void main() {
+  vec4 jetting = jetted();
+  vec4 drawn = vec4(0.0);
+  drops(drawn, jetting.xy, jetting.z * 1.05, jetting.w, 1.0);
+  fragColor = drawn * u_opacity;
+}
+`;
+
+/**
  * Ground on fire: flames standing in patches on burnt ground, nearer ones before those behind. Its
  * quad is as wide as the pool and taller, with room for the flames over the ones at the back.
  */
@@ -327,4 +485,4 @@ void main() {
  * The shaders for what lies and burns on the ground. Each reads the sheet of noise from {@link noiseSheet}
  * and tells one from another by its quad's size.
  */
-export const GROUND_SHADERS = { acid: ACID, fire: FIRE, glue: GLUE, frost: FROST, flame: FLAME, smog: SMOKE } as const;
+export const GROUND_SHADERS = { acid: ACID, fire: FIRE, glue: GLUE, frost: FROST, water: WATER, fountain: FOUNTAIN, spray: SPRAY, flame: FLAME, smog: SMOKE } as const;

@@ -1,3 +1,4 @@
+import type { Graphic } from "excalibur";
 import type { TPlacedPiece } from "../art/map-art";
 import type { Stage } from "../art/stage";
 import type { TVec } from "../core/vec";
@@ -5,11 +6,17 @@ import type { Level } from "./level";
 
 import { Actor, vec } from "excalibur";
 
+import { brokenPipe } from "../art/broken-pipe";
 import { artScale, placePiece, propPiece, showPiece } from "../art/map-art";
 import { BARRELS } from "../content/barrels";
 import { boxMiddle } from "../core/vec";
 
 
+
+/**
+ * What's left of a burst hydrant lies on the ground, over the water it lets out.
+ */
+const PIPE_DEPTH = -0.35;
 
 /**
  * The level's barrels with something in them: standing until shot, then gone until they're set up again.
@@ -18,6 +25,10 @@ export class Barrels {
   readonly #stage: Stage;
   readonly #level: Level;
   readonly #views: TPlacedPiece[] = [];
+  /** What's left of a burst hydrant, painted ahead: a picture first drawn as it's painted can stay blank */
+  readonly #pipe: Graphic;
+  /** The hydrants that burst, by index, whose pipes are left in the ground */
+  readonly #broken = new Set<number>();
 
   /**
    * Starts with no barrels; the town adds them as it's built.
@@ -28,6 +39,7 @@ export class Barrels {
   constructor(stage: Stage, level: Level) {
     this.#stage = stage;
     this.#level = level;
+    this.#pipe = brokenPipe(level.data.grid.tileSize);
   }
 
   /**
@@ -83,6 +95,24 @@ export class Barrels {
       const standing = this.#level.state.barrels.has(index);
 
       showPiece(view, standing || this.#level.lifted(index), standing);
+
+      if (!standing && this.#level.barrelKind(index) === "hydrant" && !this.#broken.has(index)) {
+        this.#broken.add(index);
+        this.#breakOff(index);
+      }
     });
+  }
+
+  /**
+   * Leaves a burst hydrant's pipe in the ground where it stood.
+   *
+   * @param index The hydrant's index
+   */
+  #breakOff(index: number): void {
+    const { x, y } = this.center(index);
+    const pipe = new Actor({ pos: vec(x, y), z: PIPE_DEPTH });
+
+    pipe.graphics.use(this.#pipe);
+    this.#stage.add(pipe);
   }
 }

@@ -2,8 +2,9 @@ import type { TMoveSet, TPowerState } from "../src/core/powers";
 
 import { describe, expect, it } from "vitest";
 
-import { agePools, blastDamage, breathe, poolAt } from "../src/core/hazards";
+import { agePools, blastDamage, breathe, poolAt, pressure } from "../src/core/hazards";
 import { createPowers, endCharge, stepPowers } from "../src/core/powers";
+import { SETTINGS } from "../src/settings";
 
 
 
@@ -140,6 +141,15 @@ describe("hazards", () => {
     expect(breathe(0.5, true, 1, rules)).toBe(0);
     expect(breathe(0, false, 1, rules)).toBeCloseTo(2);
     expect(breathe(2, false, 1, rules)).toBe(2.5);
+  });
+
+  it("has a burst hydrant's water shoot up, hold, sink back and run dry before the ground does", () => {
+    const rules = { ...SETTINGS.pools.water, rises: 0.5, sinks: 2, drains: 1 };
+
+    expect(pressure({ life: 9.75, age: 0.25 }, rules)).toBeCloseTo(0.5);
+    expect(pressure({ life: 5, age: 5 }, rules)).toBe(1);
+    expect(pressure({ life: 2, age: 8 }, rules)).toBeCloseTo(0.5);
+    expect(pressure({ life: 0.5, age: 9.5 }, rules)).toBe(0);
   });
 
   it("tells what pool someone stands in", () => {

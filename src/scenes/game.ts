@@ -286,6 +286,11 @@ const PLAYER_REACH = 64;
 const BARREL_REACH = 10;
 
 /**
+ * How close a hydrant is for the guide to tell about it, in world units.
+ */
+const HYDRANT_NEAR = 110;
+
+/**
  * Names a round for the countdown before it.
  *
  * @param round The round number
@@ -968,6 +973,7 @@ export class GameScene extends Scene {
       choking: this.#player.dead ? 0 : this.#effects.choking,
       fire: this.#world.fires.closest(this.#player.pos),
       engine: getaway && this.#phase === "playing" ? { power: getaway.power, at: getaway.at } : null,
+      gushing: this.#phase === "playing" ? this.#effects.gushing : [],
     });
     this.#world.seeThrough.update(this.#player, real);
 
@@ -1347,7 +1353,7 @@ export class GameScene extends Scene {
     const inReach = this.#inReach;
 
     if (!inReach) {
-      return null;
+      return this.#level.barrelsWithin(this.#player.pos, HYDRANT_NEAR).some(barrel => this.#level.barrelKind(barrel) === "hydrant") ? "hydrant" : null;
     }
 
     switch (inReach.kind) {
@@ -1831,7 +1837,7 @@ export class GameScene extends Scene {
     const aim = { x: Math.cos(angle), y: Math.sin(angle) };
 
     for (const barrel of this.#level.barrelsWithin(origin, reach + BARREL_REACH)) {
-      if (this.#level.state.barrels.has(barrel) && inSwing(origin, aim, this.#world.barrels.center(barrel), reach + BARREL_REACH, arc)) {
+      if (this.#level.state.barrels.has(barrel) && BARRELS[this.#level.barrelKind(barrel)].fixed !== true && inSwing(origin, aim, this.#world.barrels.center(barrel), reach + BARREL_REACH, arc)) {
         this.#detonate(barrel);
       }
     }
@@ -1855,7 +1861,8 @@ export class GameScene extends Scene {
   /**
    * Lets out what's in a barrel: an explosive one blows up, hurting every zombie and the player
    * within reach, harder the closer they are, and throwing zombies back; any other spills over the
-   * ground, unless it's fuel in the rain, which only steams.
+   * ground, unless it's fuel in the rain, which only steams. A hydrant's burst hurts zombies and throws
+   * them back too, but not the player.
    *
    * @param center Where it bursts
    * @param kind What's in it
@@ -1869,6 +1876,12 @@ export class GameScene extends Scene {
       this.#explode(center, { radius, damage: zombieDamage, playerDamage });
 
       return;
+    }
+
+    if (kind === "hydrant") {
+      const { radius, zombieDamage } = SETTINGS.hydrants;
+
+      this.#blowBack(center, radius, zombieDamage, SETTINGS.knockback.blast);
     }
 
     if (this.#effects.pour(center, spill)) {
@@ -1894,11 +1907,7 @@ export class GameScene extends Scene {
     this.#feedback.explode(look, center, radius);
     this.#blastAround(center, radius, playerDamage);
     // A small burst shoves less, so a fast gun's bursts don't fling the crowd about.
-    const blown = this.#shockwave(center, radius, damage, SETTINGS.knockback.blast * (look === "pop" ? POP_PUSH : 1));
-
-    if (blown > 0) {
-      this.#count({ kind: "blown", count: blown });
-    }
+    this.#blowBack(center, radius, damage, SETTINGS.knockback.blast * (look === "pop" ? POP_PUSH : 1));
 
     if (burn) {
       this.#horde.igniteAround(center, radius, burn);
@@ -1908,6 +1917,22 @@ export class GameScene extends Scene {
     // Explosives in reach go up with it.
     this.#setOffBarrels(center, radius);
     this.#explosives.setOff(center, radius);
+  }
+
+  /**
+   * Hits every zombie in reach of a blast, and counts those it killed.
+   *
+   * @param center Where it went off
+   * @param radius How far it reaches
+   * @param damage Its damage at its middle, in pistol hits
+   * @param push How hard it shoves at its middle
+   */
+  #blowBack(center: TVec, radius: number, damage: number, push: number): void {
+    const blown = this.#shockwave(center, radius, damage, push);
+
+    if (blown > 0) {
+      this.#count({ kind: "blown", count: blown });
+    }
   }
 
   /**
