@@ -372,8 +372,8 @@ export class GameScene extends Scene {
   #loaded: TSeed | null = this.#linked;
   /** Who the run is played as, and how, as picked before it */
   #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH };
-  /** Who the player is in the room they're in, and what's next in it, which may change while a run is on */
-  #plans: TRunChoice = this.#choice;
+  /** Who the player is in the room they're in, for the run that's next in it, which may change while one is on */
+  #guise: TSurvivorId = this.#choice.survivor;
   /** How many there were as the match started, which its arena is as big as */
   #players = 1;
   /** The run about to start, while its art loads, or `null` with none */
@@ -5119,7 +5119,7 @@ export class GameScene extends Scene {
       return;
     }
 
-    const own = this.#profileFor(choice, stockOf(this.#progress));
+    const own = this.#profileFor(choice.survivor, stockOf(this.#progress));
     const company = this.#dev?.mode.company(own) ?? null;
 
     void this.#fetch([own, ...company?.profiles.filter(isDefined) ?? []]).then((loaded) => {
@@ -5178,15 +5178,15 @@ export class GameScene extends Scene {
 
     return {
       open: (choice, seed) => {
-        this.#plans = choice;
+        this.#guise = choice.survivor;
         this.#together.open(setupOf(choice, seed));
       },
       join: (code, choice) => {
-        this.#plans = choice;
+        this.#guise = choice.survivor;
         this.#together.join(code);
       },
       change: (choice, seed) => {
-        this.#plans = choice;
+        this.#guise = choice.survivor;
         this.#together.play();
         this.#together.plan(setupOf(choice, seed));
       },
@@ -5211,7 +5211,7 @@ export class GameScene extends Scene {
       },
       look: () => this.#together.look(),
       meet: (kind, choice) => {
-        this.#plans = choice;
+        this.#guise = choice.survivor;
         this.#together.meet(kind);
       },
       leave: () => {
@@ -6249,19 +6249,17 @@ export class GameScene extends Scene {
    * @returns It
    */
   get #brought(): TProfile {
-    return this.#profileFor(this.#choice, this.#stock);
+    return this.#profileFor(this.#choice.survivor, this.#stock);
   }
 
   /**
    * What the player on this device brings to a run they pick from their own progress.
    *
-   * @param choice Who they play as
+   * @param survivor Who they play as
    * @param stock What they've unlocked
    * @returns It
    */
-  #profileFor(choice: TRunChoice, stock: TStock): TProfile {
-    const { survivor } = choice;
-
+  #profileFor(survivor: TSurvivorId, stock: TStock): TProfile {
     return { survivor, rank: masteryOf(this.#progress.mastery[survivor] ?? 0).rank, boons: unlockedBoons(this.#progress), stock };
   }
 

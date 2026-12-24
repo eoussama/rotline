@@ -2,7 +2,6 @@ import type { TNullable } from "@eoussama/core";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TMatchSetup } from "../content/versus";
-import type { TSeed } from "../core/seed";
 import type { TCompany, TMuster } from "../systems/company";
 import type { TSentProfile, TSentStock } from "../systems/profiles";
 import type { TProfile } from "../systems/seat";
@@ -209,7 +208,7 @@ type TSaid
     | { readonly say: "bye" };
 
 /**
- * Reads what the host has the next run be.
+ * Reads what the host has the next run be, its seed no longer than one can be typed.
  *
  * @param setup What they say
  * @returns It
@@ -223,16 +222,6 @@ function readSetup(setup: TSetup): TSetup {
   }
 
   return { mode, threat: Math.min(THREAT_TIERS, Math.max(0, threat)), seed: seed.slice(0, TYPED_SEED_LENGTH), match: { place, even: even === true, pairing: Math.min(ROOM_SEATS - 2, Math.max(0, pairing)) } };
-}
-
-/**
- * Reads the seed of a run's town, no longer than one can be typed: it ends up in everyone's records.
- *
- * @param text The seed
- * @returns It, or `null` for blank text
- */
-function townOf(text: string): TSeed | null {
-  return seedOf(text.slice(0, TYPED_SEED_LENGTH));
 }
 
 /**
@@ -387,8 +376,6 @@ export class Session {
   #ticked = performance.now();
   /** When this page last came back from having stood still, as a phone's do out of sight */
   #woke = this.#ticked;
-  /** Who's in the run, as the others were last told */
-  #aboard = "";
 
   /**
    * Opens a room, or goes into one.
@@ -404,7 +391,7 @@ export class Session {
     this.#kind = way.by === "quick" ? way.kind : null;
     this.#returned = key !== null;
     this.#profile = needs.profile;
-    this.#setup = needs.setup;
+    this.#setup = readSetup(needs.setup);
     this.#timer = setInterval(() => this.#tick(), TOUCH.tick);
     // Two builds of the same version may still not know the same words.
     this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, way, key, {
@@ -754,7 +741,8 @@ export class Session {
       this.#pace(this.#kind, now);
     }
 
-    if (!this.#parted && aboardOf(this.#present) !== this.#aboard) {
+    // The others were told of who's in the run as it was noted.
+    if (!this.#parted && aboardOf(this.#present) !== aboardOf(this.#members)) {
       this.#gather();
     }
   }
@@ -1087,7 +1075,6 @@ export class Session {
 
     this.#crew = new Map([...left, ...seatsOf(members.filter(({ aboard }) => aboard))]);
     this.#members = members;
-    this.#aboard = aboardOf(members);
   }
 
   /**
@@ -1238,7 +1225,7 @@ export class Session {
    */
   plan(setup: TSetup): void {
     if (this.#hosting && !this.#kind) {
-      this.#setup = setup;
+      this.#setup = readSetup(setup);
       this.#gather();
     }
   }
@@ -1254,7 +1241,7 @@ export class Session {
     const seated = this.#seated;
     const setup = this.#setup;
     const { mode, threat, match } = setup;
-    const seed = townOf(setup.seed) ?? randomSeed();
+    const seed = seedOf(setup.seed) ?? randomSeed();
     const players = seated.length + 1;
 
     // There's no match without anyone to play against.
@@ -1294,7 +1281,8 @@ export class Session {
     const profiles = said.profiles.map(profile => profile && readProfile(profile));
     const setup = readSetup(said.setup);
     const { mode, threat, match } = setup;
-    const seed = townOf(said.seed);
+    // It ends up in everyone's records.
+    const seed = seedOf(said.seed.slice(0, TYPED_SEED_LENGTH));
     const line = this.#host?.line;
     const before = this.#party;
 

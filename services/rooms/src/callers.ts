@@ -1,6 +1,7 @@
 /**
- * How many of the eight parts of an IPv6 address name the network it's in.
+ * How many parts an IPv6 address has, and how many of them name the network it's in.
  */
+const PARTS = 8;
 const NETWORK_PARTS = 4;
 
 
@@ -13,16 +14,13 @@ const NETWORK_PARTS = 4;
  * @returns What stands for them
  */
 export function callerOf(address: string): string {
-  const [head = "", tail] = address.split("::");
-
   if (!address.includes(":")) {
     return address;
   }
 
-  const first = head.split(":").filter(part => part !== "");
-  const last = tail?.split(":").filter(part => part !== "") ?? [];
+  const [first = [], last = []] = address.split("::").map(half => half.split(":").filter(part => part !== ""));
   // Two colons in a row stand for as many zeros as are missing.
-  const zeros = Array.from<string>({ length: Math.max(0, NETWORK_PARTS * 2 - first.length - last.length) }).fill("0");
+  const zeros = Array.from<string>({ length: PARTS - first.length - last.length }).fill("0");
 
   return [...first, ...zeros, ...last].slice(0, NETWORK_PARTS).join(":");
 }

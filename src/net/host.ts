@@ -80,6 +80,8 @@ interface TSitter {
   readonly profile: TProfile;
   /** Until when their seat is held for them, having lost their connection, in milliseconds */
   readonly until: number;
+  /** Tells the others what they have to themselves, once it has been told at all */
+  readonly teller: TNullable<LedgerTeller>;
 }
 
 /**
@@ -203,8 +205,6 @@ export class HostParty implements THostParty {
   /** The seats of those the run waits for, now that this device took it over */
   readonly #awaited: Set<number>;
   readonly #from: TInheritance | null;
-  /** Tell what each player has to themselves, by seat */
-  readonly #spares = new Map<number, LedgerTeller>();
   /** Stop listening for each guest's connection to end */
   readonly #ears: (() => void)[] = [];
   /** Whether another device took the run over from this one */
@@ -237,7 +237,7 @@ export class HostParty implements THostParty {
     this.#tongue = tongue;
     this.#from = from;
     this.#awaited = new Set(from?.awaited);
-    profiles.forEach((profile, seat) => profile && this.#sitters.set(seat, { who: null, profile, until: 0 }));
+    profiles.forEach((profile, seat) => profile && this.#sitters.set(seat, { who: null, profile, until: 0, teller: null }));
     guests.forEach(guest => this.#seat(guest, false));
     this.pool = from?.pool ?? pooled(this.profiles.flatMap(profile => (profile ? [profile.stock] : [])));
   }
@@ -262,7 +262,7 @@ export class HostParty implements THostParty {
     const guest: TGuest = { seat, line, queue: new OrderQueue(), view: null, ready: false, settled: false, late, asked: performance.now(), own: null, spared: false };
 
     this.#guests.set(seat, guest);
-    this.#sitters.set(seat, { who, profile, until: 0 });
+    this.#sitters.set(seat, { who, profile, until: 0, teller: null });
     line.on(TALKS.orders, reader => this.#ask(guest, reader));
     line.on(TALKS.ready, (reader) => {
       if (reader.u8() === this.#run) {
@@ -395,11 +395,6 @@ export class HostParty implements THostParty {
 
     if (stayed) {
       this.#hold(seat);
-    }
-
-    // What whoever had the seat before them had is none of theirs.
-    if (!back) {
-      this.#spares.delete(seat);
     }
 
     stage.turn.lags[seat] = 0;
@@ -677,16 +672,16 @@ export class HostParty implements THostParty {
     // Whoever is gone may be back once another of them hosts.
     const spares = seats.flatMap((seat) => {
       const { id } = seat;
-      const { profile } = this.#sitters.get(id) ?? {};
+      const sitter = this.#sitters.get(id);
 
-      if (!profile) {
+      if (!sitter) {
         return [];
       }
 
-      const known = this.#spares.get(id);
+      const { profile, teller: known } = sitter;
       const teller = known ?? new LedgerTeller(own);
 
-      this.#spares.set(id, teller);
+      this.#sitters.set(id, { ...sitter, teller });
 
       return [turn.as(id, () => ({ id, profile, fresh: !known, news: teller.news(known ? names : undefined), counts: countsOf(seat), whole: () => turn.as(id, () => teller.whole()) }))];
     });
@@ -699,7 +694,7 @@ export class HostParty implements THostParty {
 
       writer.u8(TALKS.spares);
       writer.u8(this.#run);
-      writeValue(writer, this.#tongue, others.map(({ id, profile, fresh, news, counts, whole }) => [id, fresh || !heir.spared ? sentProfile(profile) : null, heir.spared ? news : whole(), counts]));
+      writeValue(writer, this.#tongue, others.map(({ id, profile, fresh, news, counts, whole }) => fresh || !heir.spared ? [id, sentProfile(profile), whole(), counts] : [id, null, news, counts]));
       heir.line.sure(writer.bytes);
     }
 
