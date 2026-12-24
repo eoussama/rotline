@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { TBlast } from "../content/weapons";
 import type { TLedgerKey, TLedgerSection } from "../core/ledger";
@@ -5,6 +6,7 @@ import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
+import type { Rivals } from "./rivals";
 
 import { Actor, vec } from "excalibur";
 
@@ -104,6 +106,8 @@ const BLINK_RATE = 2.5;
  * by walls on the way unless they fly high over them, then bursting at once, after their fuse, or when a zombie steps near.
  */
 export class Explosives {
+  /** The players whose steps set off a sensor bomb besides the horde's, in a match against each other */
+  rivals: TNullable<Rivals> = null;
   readonly #scene: Scene;
   readonly #level: Level;
   readonly #turn: Turn;
@@ -296,7 +300,7 @@ export class Explosives {
 
       charge.body.graphics.use(explosiveSprite(lit ? "mineLit" : "mine"));
 
-      if (senses && charge.armed && horde.bodiesWithin(charge.to, MINE_SENSOR.trigger).length > 0) {
+      if (senses && charge.armed && (horde.bodiesWithin(charge.to, MINE_SENSOR.trigger).length > 0 || this.rivals?.bodiesWithin(charge.to, MINE_SENSOR.trigger).length)) {
         return this.#burst(charge);
       }
 

@@ -103,7 +103,7 @@ export function putRight(seat: Seat, off: readonly number[]): void {
 
   const { player, ability, arsenal, hammer } = seat;
   const { loadout } = arsenal;
-  const [dashes = 0, guard = 0, reel = 0, charge = 0, tank = 0, active = 0, grip = 0, ...rest] = countsOf(seat).map((count, index) => {
+  const [dashes = 0, guard = 0, reel = 0, chilled = 0, stunned = 0, charge = 0, tank = 0, active = 0, grip = 0, ...rest] = countsOf(seat).map((count, index) => {
     const right = count + (off[index] ?? 0);
 
     // Something that never runs out is as full as it was, however far off it's said to be.
@@ -116,7 +116,7 @@ export function putRight(seat: Seat, off: readonly number[]): void {
   ));
   const guns = loadout.guns.length;
 
-  player.stamina = [dashes, guard, reel];
+  player.stamina = [dashes, guard, reel, chilled, stunned];
   ability.charge = charge;
   arsenal.tank = tank;
   hammer.grip = Math.min(2, Math.max(0, Math.round(grip)));

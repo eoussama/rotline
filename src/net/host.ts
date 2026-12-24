@@ -10,6 +10,7 @@ import type { TLedgerNews } from "./ledger";
 import type { Line } from "./line";
 import type { TTongue } from "./values";
 
+import { Player } from "../actors/characters/player";
 import { Zombie } from "../actors/characters/zombie";
 import { pooled } from "../core/armory";
 import { closestInBox, distance } from "../core/vec";
@@ -22,7 +23,7 @@ import { TALKS } from "./line";
 import { OrderQueue } from "./order-queue";
 import { readOrders } from "./orders";
 import { writeSnapshot } from "./snapshot";
-import { FarZombie } from "./tongue";
+import { FarPlayer, FarZombie } from "./tongue";
 import { writeValue } from "./values";
 
 
@@ -91,11 +92,15 @@ interface TGuest {
  * Keeps what a cue tells as it was the moment it was told.
  *
  * @param value What it tells
- * @returns It, with a zombie by its tag and a spot that may move by where it was
+ * @returns It, with a zombie by its tag, a player by their seat, and a spot that may move by where it was
  */
 function kept(value: unknown): unknown {
   if (value instanceof Zombie) {
     return new FarZombie(value.tag % 0x10000);
+  }
+
+  if (value instanceof Player) {
+    return new FarPlayer(value.seat);
   }
 
   if (Array.isArray(value)) {

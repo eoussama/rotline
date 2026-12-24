@@ -8,11 +8,13 @@ import type { TVec } from "../core/vec";
 import type { Arsenal } from "./arsenal";
 import type { Bullets } from "./bullets";
 import type { Horde } from "./horde";
+import type { Rivals } from "./rivals";
 
 import { Color } from "excalibur";
 
 import { PLAIN_SHOT } from "../actors/bullet";
 import { ABILITIES } from "../content/abilities";
+import { RIVAL_HARM, RUSH } from "../content/versus";
 import { abilityEffect, chargeFor, ringOfWays } from "../core/ability";
 import { refillAll } from "../core/loadout";
 import { pickOne } from "../core/random";
@@ -77,6 +79,8 @@ const RING_SHOT = { speed: 620, life: 0.55, pierce: 1, knockback: 150, gun: "sho
  * The survivor's own ability: kills charge it, a press lets it go, and it lasts or repeats a while.
  */
 export class Ability {
+  /** The players it works on besides the horde, in a match against each other */
+  rivals: TNullable<Rivals> = null;
   readonly #needs: TAbilityNeeds;
   readonly #on: TAbilityListeners;
   #survivor: TSurvivorId = "sam";
@@ -133,14 +137,24 @@ export class Ability {
   }
 
   /**
-   * How fast the world goes while it lasts: slower than usual in bullet time.
+   * How fast the world goes while it lasts: slower than usual in bullet time. In a match the world is
+   * everyone's, and nobody slows it.
    *
    * @returns The speed, 1 when nothing slows it
    */
   get worldSpeed(): number {
     const effect = this.#running?.effect;
 
-    return effect?.kind === "slow" ? effect.speed : 1;
+    return effect?.kind === "slow" && !this.rivals ? effect.speed : 1;
+  }
+
+  /**
+   * Whether bullet time speeds up whoever set it off rather than slowing the world, as in a match.
+   *
+   * @returns Whether it does right now
+   */
+  get #rushing(): boolean {
+    return this.rivals !== null && this.#running?.effect.kind === "slow";
   }
 
   /**
@@ -162,7 +176,16 @@ export class Ability {
   get haste(): number {
     const effect = this.#running?.effect;
 
-    return effect?.kind === "rampage" ? effect.haste : 1;
+    return effect?.kind === "rampage" ? effect.haste : this.#rushing ? RUSH.haste : 1;
+  }
+
+  /**
+   * How much faster the player fires while it lasts.
+   *
+   * @returns What multiplies how fast their guns fire
+   */
+  get fireRate(): number {
+    return this.#rushing ? RUSH.fireRate : 1;
   }
 
   /**
@@ -172,11 +195,20 @@ export class Ability {
    * @param worth How many kills the zombie counts for
    */
   killed(round: number, worth: number): void {
+    this.feed(chargeFor(ABILITIES[this.#survivor], round, worth));
+  }
+
+  /**
+   * Charges it by a share, but not while it lasts.
+   *
+   * @param share How much of it, from 0 to 1
+   */
+  feed(share: number): void {
     if (this.#running || this.#charge >= 1) {
       return;
     }
 
-    this.#charge = Math.min(1, this.#charge + chargeFor(ABILITIES[this.#survivor], round, worth));
+    this.#charge = Math.min(1, this.#charge + share);
 
     if (this.#charge >= 1) {
       this.#on.ready();
@@ -239,7 +271,7 @@ export class Ability {
 
       case "rampage":
         arsenal.rage = effect.melee;
-        player.shield(effect.guard);
+        player.shield(this.#guard(effect.guard));
         this.#run(effect, effect.seconds);
         break;
 
@@ -248,15 +280,16 @@ export class Ability {
         break;
 
       case "heal":
-        player.shield(effect.guard);
+        player.shield(this.#guard(effect.guard));
         this.#on.healed(effect.share);
         this.#on.wave(at, effect.radius, 0, effect.push);
-        this.#run(effect, effect.guard);
+        this.#run(effect, this.#guard(effect.guard));
         break;
 
       case "fire":
         this.#on.wave(at, effect.radius, effect.damage * this.#walker, effect.push);
         this.#needs.horde.igniteAround(at, effect.radius, { ...effect.burn, perSecond: effect.burn.perSecond * this.#walker });
+        this.rivals?.bodiesWithin(at, effect.radius).forEach(rival => this.rivals?.ignite(rival));
         break;
 
       case "shells":
@@ -269,6 +302,8 @@ export class Ability {
         for (const zombie of this.#needs.horde.bodiesWithin(at, effect.radius)) {
           this.#needs.horde.stun(zombie, effect.seconds);
         }
+
+        this.rivals?.bodiesWithin(at, effect.radius).forEach(rival => this.rivals?.stun(rival, effect.seconds));
 
         break;
     }
@@ -304,6 +339,16 @@ export class Ability {
       this.#stop();
       this.#on.over();
     }
+  }
+
+  /**
+   * How long it keeps the player from harm: for less in a match, where those shooting at them wait it out.
+   *
+   * @param seconds How long it does in a run
+   * @returns How long it does here
+   */
+  #guard(seconds: number): number {
+    return this.rivals ? Math.min(RIVAL_HARM.guard, seconds) : seconds;
   }
 
   /**
@@ -349,7 +394,7 @@ export class Ability {
     }
 
     if (effect.kind === "shells") {
-      const target = pickOne(horde.bodiesWithin(player.pos, effect.reach), random);
+      const target = pickOne([...horde.bodiesWithin(player.pos, effect.reach), ...this.rivals?.bodiesWithin(player.pos, effect.reach) ?? []], random);
       const angle = random() * Math.PI * 2;
       // On the crowd, or anywhere around with no one in reach.
       const about = target ? { at: target.pos, by: SHELL_SCATTER } : { at: player.pos, by: effect.reach * 0.7 };

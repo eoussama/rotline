@@ -1,6 +1,8 @@
 import type { TNullable } from "@eoussama/core";
 import type { BoundingBox, CameraStrategy, Engine, Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
+import type { Character } from "../actors/characters/character";
+import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TAbilityEffect } from "../content/abilities";
 import type { TBarrelId } from "../content/barrels";
@@ -31,6 +33,7 @@ import type { TExplosion } from "../fx/fx";
 import type { TTracer } from "../fx/gunfire";
 import type { TDevice } from "../input/player-input";
 import type { THit } from "./horde";
+import type { TWound } from "./rivals";
 
 import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
@@ -1879,12 +1882,28 @@ export class Feedback {
   }
 
   /**
-   * A burning zombie took its fire's damage: flames lick off it.
+   * Someone on fire took its damage: flames lick off them.
    *
-   * @param zombie The zombie
+   * @param body Who burns
    */
-  burning(zombie: Zombie): void {
-    this.#fx.burn(zombie);
+  burning(body: Character): void {
+    this.#fx.burn(body);
+  }
+
+  /**
+   * A player was hit by another: blood, a thud of flesh, and for whoever hit them the health it took.
+   *
+   * @param player Who was hit
+   * @param wound How the hit landed
+   */
+  wound(player: Player, wound: TWound): void {
+    this.#fx.wound(player, wound, this.#preferences.damageNumbers && !this.#elsewhere);
+    this.#mixer.play("playerHurt");
+
+    if (wound.critical) {
+      this.#fx.critical(player.bodyCenter);
+      this.#ding();
+    }
   }
 
   /**

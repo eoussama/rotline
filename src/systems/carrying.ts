@@ -12,15 +12,18 @@ import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Horde, TBreakable } from "./horde";
 import type { Level } from "./level";
+import type { Rivals } from "./rivals";
 
 import { isDefined } from "@eoussama/core";
 import { Actor, Color, Sprite, vec } from "excalibur";
 
+import { Player } from "../actors/characters/player";
 import { depthAt } from "../art/depth";
 import { propLook } from "../art/map-art";
 import { markerSprite, paintMarkers } from "../art/markers";
 import { readyWorn, WEAR_STAGES, wornSprite } from "../art/wear";
 import { BARRELS } from "../content/barrels";
+import { RIVAL_HARM } from "../content/versus";
 import { BoxIndex } from "../core/box-index";
 import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
 import { flyStep, launch, restingPoint } from "../core/debris";
@@ -31,6 +34,7 @@ import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
 import { MOST_SEATS, PerSeat } from "../core/turn";
 import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
+import { waveHarm } from "../core/versus";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
 import { keyOf } from "../world/lattice";
@@ -190,6 +194,8 @@ export interface TCarryInReach {
  * and zombie's blow, and breaks for good once it has nothing left.
  */
 export class Carrying {
+  /** The players a thrown thing strikes besides the horde, in a match against each other */
+  rivals: TNullable<Rivals> = null;
   readonly #stage: Stage;
   readonly #level: Level;
   readonly #horde: Horde;
@@ -972,7 +978,7 @@ export class Carrying {
     // It strikes the first zombie standing in its path along the ground: seen from above, its
     // arc passes through whatever it crosses.
     const reach = (item.base.right - item.base.left) / 2;
-    const struck = this.#horde.standingAt(debris, reach, zombie => flying.hit.has(zombie));
+    const struck = this.#horde.standingAt(debris, reach, zombie => flying.hit.has(zombie)) ?? this.rivals?.standingAt(debris, reach, player => flying.hit.has(player));
 
     if (struck) {
       flying.hit.add(struck);
@@ -991,7 +997,13 @@ export class Carrying {
 
       const way = normalize(sub(struck.pos, debris));
 
-      this.#horde.hit(struck, item.thing.damage, way, item.thing.knockback);
+      if (struck instanceof Player) {
+        this.rivals?.hit(struck, waveHarm(item.thing.damage), { means: "thrown", travel: way, shove: item.thing.knockback * RIVAL_HARM.shove.blow });
+      }
+      else {
+        this.#horde.hit(struck, item.thing.damage, way, item.thing.knockback);
+      }
+
       debris.vx *= -0.2;
       debris.vy *= -0.2;
     }

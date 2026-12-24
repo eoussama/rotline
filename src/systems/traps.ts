@@ -14,6 +14,7 @@ import type { TTrap, TTrapState } from "../core/traps";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Horde } from "./horde";
+import type { Rivals } from "./rivals";
 
 import { isDefined } from "@eoussama/core";
 import { Actor, Canvas, Circle, Color, vec } from "excalibur";
@@ -429,6 +430,8 @@ interface TLaidTrap {
  * hurting any player who does, then resting before it can run again.
  */
 export class Traps {
+  /** The players that whoever switches a trap on does harm to, in a match against each other */
+  rivals: TNullable<Rivals> = null;
   readonly #stage: Stage;
   readonly #level: TLevel;
   readonly #traps: TLaidTrap[] = [];
@@ -656,7 +659,16 @@ export class Traps {
 
       for (const player of playerDamage > 0 ? players : []) {
         if (covers(player.pos)) {
+          const { current: before } = player.health;
+
           player.hurt(playerDamage * seconds, kind === "fire");
+          this.#turn.as(this.#owners[index] ?? this.#turn.seat, () => this.rivals?.blame(player, before - player.health.current, "trap"));
+        }
+      }
+
+      for (const player of chill && this.rivals ? players : []) {
+        if (covers(player.pos)) {
+          this.rivals?.chill(player);
         }
       }
     }

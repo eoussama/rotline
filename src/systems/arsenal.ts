@@ -10,12 +10,14 @@ import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
 import type { Bullets } from "./bullets";
 import type { Horde } from "./horde";
+import type { Rivals } from "./rivals";
 import { isDefined } from "@eoussama/core";
 
 import { Color } from "excalibur";
 
 import { bulletColor } from "../art/tiers";
 import { SHELL_PEAK } from "../content/explosives";
+import { RIVAL_HARM } from "../content/versus";
 import { MELEE } from "../content/weapons";
 import { fire, isDry, startReload, tickAmmo } from "../core/ammo";
 import { addCrit, rollCrit } from "../core/crit";
@@ -23,6 +25,7 @@ import { activeGun, bursts, collectAmmo, createLoadout, evolveActiveGun, hitDama
 import { inSwing, stepMotor } from "../core/melee";
 import { aimFrom, kickRecoil, settleRecoil, shellFlight, spinInterval, spreadShot, stepSpin, stepTrigger } from "../core/shot";
 import { add, scale } from "../core/vec";
+import { blowHarm } from "../core/versus";
 import { DEV } from "../dev";
 import { SETTINGS } from "../settings";
 
@@ -120,6 +123,8 @@ export class Arsenal {
   crit: TCrit = SETTINGS.crit;
   /** Whether shots cost no ammo, such as from a survivor's ability */
   bottomless = false;
+  /** The players that blows strike besides the horde, in a match against each other */
+  rivals: TNullable<Rivals> = null;
   readonly #bullets: Bullets;
   readonly #horde: Horde;
   readonly #random: TRandom;
@@ -597,11 +602,12 @@ export class Arsenal {
     while (state.running && state.tick <= 0) {
       const origin = player.bodyCenter;
       const caught = this.#caught(origin, aim, melee);
-      const { kills } = this.#land(caught, melee, aim);
+      const rivals = this.#rivalsCaught(player, aim, melee);
+      const { kills } = this.#land(caught, melee, aim, rivals);
 
       state.tick += motor.tick;
       state.fuel = Math.min(motor.fuel, state.fuel + kills * motor.perKill);
-      this.#on.sawed(add(origin, scale(aim, melee.reach * 0.8)), Math.atan2(aim.y, aim.x), caught.length > 0);
+      this.#on.sawed(add(origin, scale(aim, melee.reach * 0.8)), Math.atan2(aim.y, aim.x), caught.length + rivals.length > 0);
 
       if (kills > 0) {
         this.#on.felled(kills);
@@ -622,6 +628,18 @@ export class Arsenal {
   }
 
   /**
+   * Lists the rivals a melee weapon reaches, in a match.
+   *
+   * @param player The player
+   * @param aim The aim direction
+   * @param melee The weapon
+   * @returns The rivals
+   */
+  #rivalsCaught(player: Player, aim: TVec, melee: TMeleeSpec): readonly Player[] {
+    return this.rivals?.caught(player, aim, melee.reach, melee.arc) ?? [];
+  }
+
+  /**
    * How hard a melee weapon hits in the player's hands now.
    *
    * @param melee The weapon
@@ -638,9 +656,10 @@ export class Arsenal {
    * @param caught The zombies
    * @param melee The weapon
    * @param aim The way it's swung
+   * @param rivals The rivals it caught, in a match
    * @returns How many it killed, and whether any hit was critical
    */
-  #land(caught: readonly Zombie[], melee: TMeleeSpec, aim: TVec): { readonly kills: number; readonly critical: boolean } {
+  #land(caught: readonly Zombie[], melee: TMeleeSpec, aim: TVec, rivals: readonly Player[]): { readonly kills: number; readonly critical: boolean } {
     const damage = this.#blow(melee);
     const odds = addCrit(this.crit, melee.crit);
     let kills = 0;
@@ -670,6 +689,19 @@ export class Arsenal {
       });
     }
 
+    for (const rival of rivals) {
+      const critical = rollCrit(odds, this.#random) > 1;
+      const shove = melee.knockback * this.knockbackBoost * RIVAL_HARM.shove.blow;
+
+      criticals += critical ? 1 : 0;
+
+      if (melee.shock) {
+        this.rivals?.stun(rival, melee.shock.seconds);
+      }
+
+      kills += this.rivals?.hit(rival, blowHarm(melee.id, damage, critical), { means: melee.id, travel: aim, shove, critical }) === true ? 1 : 0;
+    }
+
     if (criticals > 0) {
       this.#on.criticals(criticals);
     }
@@ -678,7 +710,7 @@ export class Arsenal {
   }
 
   /**
-   * Swings the melee weapon, hitting every zombie within its reach and arc.
+   * Swings the melee weapon, hitting everyone within its reach and arc.
    *
    * @param player The player
    * @param aim The aim direction
@@ -690,12 +722,14 @@ export class Arsenal {
     player.swing(melee.id);
     this.#meleeCooldown = melee.cooldown;
 
-    const struck = this.#caught(origin, aim, melee);
-    const { kills, critical } = this.#land(struck, melee, aim);
+    const caught = this.#caught(origin, aim, melee);
+    const rivals = this.#rivalsCaught(player, aim, melee);
+    const { kills, critical } = this.#land(caught, melee, aim, rivals);
+    const struck = caught.length + rivals.length > 0;
 
-    this.#on.swing(melee.id, origin, Math.atan2(aim.y, aim.x), struck.length > 0);
+    this.#on.swing(melee.id, origin, Math.atan2(aim.y, aim.x), struck);
 
-    if (struck.length === 0) {
+    if (!struck) {
       return;
     }
 

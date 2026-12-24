@@ -134,13 +134,31 @@ export const RIVAL_HARM = {
   shove: { shot: 0.12, blow: 0.5, wave: 0.55 },
   burn: { perSecond: 8, seconds: 3, beat: 0.5 },
   chill: { pace: 0.62, seconds: 1.4 },
-  stun: { pace: 0.3, seconds: 0.6, most: 1.8 },
+  stun: { pace: 0.3, share: 0.6, most: 1.8 },
+  guard: 1.5,
 } as const;
 
 /**
  * Perks a match has no machines for: those for what isn't built in one, and the ones it settles for everyone.
  */
 export const IDLE_PERKS: readonly TPerkId[] = ["lifeline", "tinkerer", "bloodMoney", "luckyCharm", "afterburner"];
+
+/**
+ * What felled someone, for word of it: a weapon, or something else.
+ */
+export type TMeans = TGunId | TMeleeId | "blast" | "fire" | "trap" | "thrown" | "horde";
+
+/**
+ * What slowing the world down does in a match, where the world is everyone's: whoever does it moves and fires
+ * this much faster instead.
+ */
+export const RUSH = { haste: 1.3, fireRate: 1.4 } as const;
+
+/**
+ * How much of the others' health a player has to take to charge their survivor's ability in full, and how much
+ * of it comes back by itself each second.
+ */
+export const MATCH_CHARGE = { dealt: 420, trickle: 1 / 150 } as const;
 
 /**
  * How long after they fire a player's place shows at the edge of the others' screens, in seconds.

@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { TBulletKind, TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
@@ -7,15 +8,19 @@ import type { TVec } from "../core/vec";
 import type { Carrying } from "./carrying";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
+import type { Rivals } from "./rivals";
 
 import { isDefined } from "@eoussama/core";
 
 import { Bullet } from "../actors/bullet";
+import { Player } from "../actors/characters/player";
+import { RIVAL_HARM } from "../content/versus";
 import { isBoss } from "../content/zombies";
 import { rollCrit } from "../core/crit";
 import { pickTarget } from "../core/defenses";
 import { bendToward, bounceDirection, rocketSpeed, ShotPath, traceBeam, traceShot } from "../core/shot";
 import { closest, distance, dot, normalize, rotate, scale, sub } from "../core/vec";
+import { shotHarm } from "../core/versus";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -62,8 +67,11 @@ export interface TBulletListeners {
   readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec) => void;
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
-  /** A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and the zombie */
-  readonly struck: (killed: boolean, shot: TShot, critical: boolean, zombie: Zombie) => void;
+  /**
+   * A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and
+   * the zombie, or `null` for a rival in a match
+   */
+  readonly struck: (killed: boolean, shot: TShot, critical: boolean, zombie: TNullable<Zombie>) => void;
   /** A frozen zombie burst into shards as it died: where, how its shards fly, and how hard the hit was */
   readonly shattered: (at: TVec, shatter: TShatter, damage: number) => void;
   /** A bullet stopped, for any reason: where it was fired from and each point it turned at, and where it ended */
@@ -84,6 +92,9 @@ export interface TBulletListeners {
  * Fires, moves and recycles bullets, and applies their hits to the horde.
  */
 export class Bullets {
+  /** The players that shots strike besides the horde, in a match against each other */
+  rivals: TNullable<Rivals> = null;
+
   readonly #level: Level;
   readonly #turn: Turn;
   readonly #on: TBulletListeners;
@@ -129,7 +140,7 @@ export class Bullets {
   }
 
   /**
-   * Fires a beam: an instant line through every zombie along it, stopped only by walls.
+   * Fires a beam: an instant line through everyone along it, stopped only by walls.
    *
    * @param from Where it starts
    * @param direction Its unit direction
@@ -141,10 +152,10 @@ export class Bullets {
    */
   beam(from: TVec, direction: TVec, reach: number, shot: TShot, horde: Horde, feet: TVec): TVec {
     const path = new ShotPath(from, feet, position => this.#level.solidToShots(position));
-    const { end, hits } = traceBeam(from, direction, reach, MAX_STEP, position => horde.bodiesAt(position), position => path.reach(position));
+    const { end, hits } = traceBeam(from, direction, reach, MAX_STEP, position => this.#bodiesAt(position, horde), position => path.reach(position));
 
-    for (const zombie of hits) {
-      this.#strike(zombie, shot, direction, horde);
+    for (const body of hits) {
+      this.#strike(body, shot, direction, horde);
     }
 
     this.#on.ended([from], end);
@@ -153,7 +164,7 @@ export class Bullets {
   }
 
   /**
-   * Strikes with lightning: it leaps to the nearest zombie ahead in sight, whatever the exact aim,
+   * Strikes with lightning: it leaps to the nearest body ahead in sight, whatever the exact aim,
    * and on from there as the shot chains. With none ahead it crackles out in the air.
    *
    * @param from Where it leaves the gun
@@ -167,8 +178,9 @@ export class Bullets {
   bolt(from: TVec, direction: TVec, reach: number, cone: number, shot: TShot, horde: Horde, feet: TVec): void {
     // Aimed from the shooter's body, not the end of the barrel, which reaches past a zombie up close.
     const hip = sub(from, scale(direction, distance(from, feet)));
-    const ahead = horde.bodiesWithin(hip, reach + distance(from, feet)).filter(zombie => dot(normalize(sub(zombie.bodyCenter, hip)), direction) >= Math.cos(cone));
-    const target = pickTarget(from, ahead, zombie => this.#level.clearShot(from, feet, zombie.bodyCenter));
+    const far = reach + distance(from, feet);
+    const ahead = [...horde.bodiesWithin(hip, far), ...this.rivals?.bodiesWithin(hip, far) ?? []].filter(({ bodyCenter }) => dot(normalize(sub(bodyCenter, hip)), direction) >= Math.cos(cone));
+    const target = pickTarget(from, ahead, ({ bodyCenter }) => this.#level.clearShot(from, feet, bodyCenter));
 
     if (!target) {
       const path = new ShotPath(from, feet, position => this.#level.solidToShots(position));
@@ -205,8 +217,23 @@ export class Bullets {
 
     // The shots of someone far away strike what they saw them strike.
     for (const owner of new Set(this.#bullets.active.map(bullet => bullet.owner))) {
-      this.#turn.as(owner, () => horde.rewound(() => this.#bullets.sweep(bullet => bullet.owner !== owner || this.#step(bullet, horde, seconds))));
+      const act = (): void => this.#bullets.sweep(bullet => bullet.owner !== owner || this.#step(bullet, horde, seconds));
+
+      this.#turn.as(owner, () => horde.rewound(() => (this.rivals ? this.rivals.rewound(act) : act())));
     }
+  }
+
+  /**
+   * Finds everyone a beam strikes at a point.
+   *
+   * @param position The point
+   * @param horde The horde
+   * @returns The zombies, and in a match the rivals
+   */
+  #bodiesAt(position: TVec, horde: Horde): (Zombie | Player)[] {
+    const zombies = horde.bodiesAt(position);
+
+    return this.rivals ? [...zombies, ...this.rivals.bodiesAt(position)] : zombies;
   }
 
   /**
@@ -291,7 +318,7 @@ export class Bullets {
       || isDefined(this.#level.barrelAt(position))
       || strikes(position);
     const stops = (position: TVec): boolean => bullet.flight?.reach(position) === true || struckAt(position);
-    const result = traceShot(null, bullet.pos, bullet.direction, bullet.speed * seconds, MAX_STEP, position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)), stops);
+    const result = traceShot(null, bullet.pos, bullet.direction, bullet.speed * seconds, MAX_STEP, position => horde.bodyAt(position, zombie => bullet.hits.has(zombie)) ?? this.rivals?.bodyAt(position, player => bullet.hits.has(player)) ?? null, stops);
 
     bullet.pos.setTo(result.position.x, result.position.y);
 
@@ -374,13 +401,17 @@ export class Bullets {
    * zombies nearby and bursts. It can finish off one nearly dead, and a kill can give a round back
    * to the gun or burst a frozen body.
    *
-   * @param zombie The zombie
+   * @param zombie The zombie, or a rival
    * @param shot What the shot carries
    * @param direction The way it flew
    * @param horde The horde
    * @returns Whether it killed the zombie
    */
-  #strike(zombie: Zombie, shot: TShot, direction: TVec, horde: Horde): boolean {
+  #strike(zombie: Zombie | Player, shot: TShot, direction: TVec, horde: Horde): boolean {
+    if (zombie instanceof Player) {
+      return this.#wound(zombie, shot, direction);
+    }
+
     const body = { x: zombie.bodyCenter.x, y: zombie.bodyCenter.y };
     const feet = { x: zombie.pos.x, y: zombie.pos.y };
 
@@ -432,6 +463,39 @@ export class Bullets {
   }
 
   /**
+   * Lands a shot on a rival: hits them, critically at times, sets them burning or chilled, and bursts.
+   *
+   * @param player The rival
+   * @param shot What the shot carries
+   * @param direction The way it flew
+   * @returns Whether it felled them
+   */
+  #wound(player: Player, shot: TShot, direction: TVec): boolean {
+    const body = player.bodyCenter;
+    const feet = { x: player.pos.x, y: player.pos.y };
+    const critical = rollCrit(shot.crit, Math.random) > 1;
+    const killed = this.rivals?.hit(player, shotHarm(shot.gun, shot.damage, critical), { means: shot.gun, travel: direction, shove: shot.knockback * RIVAL_HARM.shove.shot, critical }) === true;
+
+    if (shot.burn) {
+      this.rivals?.ignite(player);
+    }
+
+    if (shot.chill) {
+      this.rivals?.chill(player);
+      this.#on.chilled(body);
+    }
+
+    this.#on.struck(killed, shot, critical, null);
+    this.#burst(feet, shot);
+
+    if (killed && shot.refund) {
+      this.#on.refund(shot.gun);
+    }
+
+    return killed;
+  }
+
+  /**
    * Sets off a shot's burst where it struck, if it bursts.
    *
    * @param at Where
@@ -449,9 +513,9 @@ export class Bullets {
    *
    * @param bullet The bullet
    * @param at Where it killed
-   * @param body The zombie it killed, which the splinters pass by
+   * @param body Whom it killed, whose body the splinters pass by
    */
-  #splinter(bullet: Bullet, at: TVec, body: Zombie): void {
+  #splinter(bullet: Bullet, at: TVec, body: Zombie | Player): void {
     const { split } = bullet.shot;
     const shot = { ...bullet.shot, damage: bullet.damage * SPLINTER.damage, life: bullet.shot.life * SPLINTER.life, pierce: 0, split: 0 };
 

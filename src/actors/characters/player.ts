@@ -9,6 +9,7 @@ import type { TBox, TVec } from "../../core/vec";
 import type { TPlayerCore, TPlayerLook } from "../../systems/looks";
 
 import { perkEffect } from "../../content/perks";
+import { RIVAL_HARM } from "../../content/versus";
 import { slideCircle } from "../../core/collision";
 import { dashLeft, dashReadiness, dashWorth, READY, startDash, stepDash, untouchable, withDashes } from "../../core/dash";
 import { tileCenter } from "../../core/grid";
@@ -55,6 +56,9 @@ export class Player extends Character {
   #swing = 0;
   /** Seconds left reeling from a hard hit */
   #reel = 0;
+  /** Seconds left slowed by a rival's cold, and by what stuns, in a match */
+  #chilled = 0;
+  #stunned = 0;
   /** A shove under way, such as from a charge, fading fast */
   readonly #push: TPush = { x: 0, y: 0 };
   #gear: Omit<TGear, "swinging" | "carrying"> = { gun: "pistol", level: 0, evolved: false, melee: "knife", sawing: false };
@@ -83,6 +87,10 @@ export class Player extends Character {
   #guard = 0;
   /** Whether another device runs the game, and only its word hurts them, heals them or throws them about */
   told = false;
+  /** Whose body it is, which tells it apart from the others' over a network */
+  seat = 0;
+  /** Whether a rival set them on fire, for flames */
+  burning = false;
 
   /**
    * Creates the player.
@@ -281,6 +289,9 @@ export class Player extends Character {
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;
+    this.#chilled = 0;
+    this.#stunned = 0;
+    this.burning = false;
     this.secondWind = false;
     this.spare = perkEffect("secondWind", 1);
     this.#guard = 0;
@@ -317,7 +328,7 @@ export class Player extends Character {
     const dashing = this.#dash.left > 0;
     const going = dashing ? scale(this.#dash.direction, SETTINGS.dash.speed) : move;
     const { noclip, speed } = DEV.options;
-    const walked = add(this.pos, scale(going, SETTINGS.player.speed * speed * this.#speedFactor * this.haste * this.burden * this.grip * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
+    const walked = add(this.pos, scale(going, SETTINGS.player.speed * speed * this.#speedFactor * this.haste * this.burden * this.grip * this.#nimbleness * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
     const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
     const resolved = noclip ? next : slideCircle(grid, this.pos, next, SETTINGS.player.radius, blockers);
 
@@ -358,6 +369,8 @@ export class Player extends Character {
   #stand(going: TVec, toward: TVec, seconds: number): void {
     this.#dash = stepDash(this.#dash, seconds, SETTINGS.dash, this.#dashes);
     this.#reel = Math.max(0, this.#reel - seconds);
+    this.#chilled = Math.max(0, this.#chilled - seconds);
+    this.#stunned = Math.max(0, this.#stunned - seconds);
     this.pose = this.#reel > 0 ? "hit" : going.x === 0 && going.y === 0 ? "idle" : "move";
     // Facing holds still mid-swing, so turning doesn't restart the swing in a new direction.
     if (!this.swinging) {
@@ -493,13 +506,45 @@ export class Player extends Character {
   }
 
   /**
-   * What wears off or comes back by itself: the dashes they have ready, and the seconds left of what
-   * guards them and of their reeling.
+   * The share of their pace a rival's cold and stuns leave them: whichever slows them more.
    *
-   * @returns All three
+   * @returns The share: 1 with neither
    */
-  get stamina(): readonly [dashes: number, guard: number, reel: number] {
-    return [dashWorth(this.#dash, SETTINGS.dash, this.#dashes), this.#guard, this.#reel];
+  get #nimbleness(): number {
+    return this.#stunned > 0 ? RIVAL_HARM.stun.pace : this.#chilled > 0 ? RIVAL_HARM.chill.pace : 1;
+  }
+
+  /**
+   * Slows the player for a while, as a rival's cold does.
+   *
+   * @param seconds How long
+   */
+  chill(seconds: number): void {
+    if (!this.untouchable && !this.told) {
+      this.#chilled = Math.max(this.#chilled, seconds);
+    }
+  }
+
+  /**
+   * Leaves the player reeling and barely able to walk, as a rival's shock does.
+   *
+   * @param seconds How long
+   */
+  stun(seconds: number): void {
+    if (!this.untouchable && !this.told) {
+      this.#stunned = Math.max(this.#stunned, seconds);
+      this.#reel = Math.max(this.#reel, seconds);
+    }
+  }
+
+  /**
+   * What wears off or comes back by itself: the dashes they have ready, and the seconds left of what
+   * guards them, of their reeling, and of what slows them.
+   *
+   * @returns All five
+   */
+  get stamina(): readonly [dashes: number, guard: number, reel: number, chilled: number, stunned: number] {
+    return [dashWorth(this.#dash, SETTINGS.dash, this.#dashes), this.#guard, this.#reel, this.#chilled, this.#stunned];
   }
 
   /**
@@ -508,10 +553,12 @@ export class Player extends Character {
   /**
    * Changes what wears off or comes back by itself.
    */
-  set stamina([dashes, guard, reel]: readonly [dashes: number, guard: number, reel: number]) {
+  set stamina([dashes, guard, reel, chilled, stunned]: readonly [dashes: number, guard: number, reel: number, chilled: number, stunned: number]) {
     this.#dash = withDashes(this.#dash, dashes, SETTINGS.dash, this.#dashes);
     this.#guard = Math.max(0, guard);
     this.#reel = Math.max(0, reel);
+    this.#chilled = Math.max(0, chilled);
+    this.#stunned = Math.max(0, stunned);
   }
 
   /**
@@ -521,9 +568,12 @@ export class Player extends Character {
    * @param seconds The frame time
    */
   mimic(look: TPlayerLook, seconds: number): void {
-    const { at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded } = look;
+    const { at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded, burning } = look;
 
     this.pos.setTo(at.x, at.y);
+    this.burning = burning;
+    // Shots pass by them for as long as nothing can touch them.
+    this.#guard = guarded ? 1 : 0;
     this.pose = pose;
     this.#health = { ...this.#health, current: this.#health.max * health };
     this.#flash = Math.max(0, this.#flash - seconds);
@@ -545,7 +595,7 @@ export class Player extends Character {
    *
    * @returns It
    */
-  get seen(): Pick<TPlayerLook, "at" | "facing" | "pose" | "health" | "gun" | "level" | "evolved" | "melee" | "sawing" | "carrying" | "guarded"> {
+  get seen(): Pick<TPlayerLook, "at" | "facing" | "pose" | "health" | "gun" | "level" | "evolved" | "melee" | "sawing" | "carrying" | "guarded" | "burning"> {
     const { gun, level, evolved, melee, sawing } = this.#gear;
 
     return {
@@ -560,6 +610,7 @@ export class Player extends Character {
       sawing,
       carrying: this.#carrying,
       guarded: this.untouchable,
+      burning: this.burning,
     };
   }
 
@@ -618,6 +669,9 @@ export class Player extends Character {
     this.#guard = guard;
     this.#flash = HURT_FLASH;
     this.#reel = 0;
+    this.#chilled = 0;
+    this.#stunned = 0;
+    this.burning = false;
     this.#push.x = 0;
     this.#push.y = 0;
     this.pose = "idle";

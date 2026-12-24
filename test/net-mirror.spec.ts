@@ -15,7 +15,7 @@ function body(id: number, x: number, more: Partial<TBodyLook> = {}): TBodyLook {
 }
 
 function player(seat: number, x: number, more: Partial<TPlayerLook> = {}): TPlayerLook {
-  return { seat, at: { x, y: 3000 }, facing: 1, pose: "idle", health: 0.5, gun: "smg", level: 7, evolved: false, melee: "bat", sawing: false, carrying: true, guarded: false, standing: "up", bleed: 0, helped: 0, pet: null, ...more };
+  return { seat, at: { x, y: 3000 }, facing: 1, pose: "idle", health: 0.5, gun: "smg", level: 7, evolved: false, melee: "bat", sawing: false, carrying: true, guarded: false, burning: false, standing: "up", bleed: 0, helped: 0, pet: null, ...more };
 }
 
 function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly TPlayerLook[] = [player(0, 5000)]): TSnapshot {

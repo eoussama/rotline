@@ -59,6 +59,8 @@ export interface TPlayerLook {
   readonly carrying: boolean;
   /** Whether nothing can touch them right now, which shows */
   readonly guarded: boolean;
+  /** Whether a rival set them on fire */
+  readonly burning: boolean;
   /** Whether they're up, down with so many seconds left, or out until the next round */
   readonly standing: "up" | "down" | "out";
   readonly bleed: number;

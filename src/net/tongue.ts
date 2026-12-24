@@ -4,6 +4,7 @@ import type { TThing, TTongue } from "./values";
 
 import { Color } from "excalibur";
 import { PLAIN_SHOT } from "../actors/bullet";
+import { Player } from "../actors/characters/player";
 import { Zombie } from "../actors/characters/zombie";
 import { ABILITIES } from "../content/abilities";
 import { BARRELS } from "../content/barrels";
@@ -34,7 +35,7 @@ import { tongueOf } from "./values";
 /**
  * The game's own things that cross as something shorter.
  */
-const KINDS = { zombie: 0, color: 1, shot: 2, modifier: 3 } as const;
+const KINDS = { zombie: 0, color: 1, shot: 2, modifier: 3, player: 4 } as const;
 
 /**
  * How a color's parts are told, each in a byte, and what an empty shade reads as.
@@ -83,6 +84,22 @@ export class FarZombie {
 }
 
 /**
+ * A player as they're told of: by their seat.
+ */
+export class FarPlayer {
+  readonly seat: number;
+
+  /**
+   * Keeps their seat.
+   *
+   * @param seat The seat
+   */
+  constructor(seat: number) {
+    this.seat = seat;
+  }
+}
+
+/**
  * Says whether something is what a shot carries.
  *
  * @param value It
@@ -117,6 +134,10 @@ function pack(value: object): TThing | null {
     return { kind: KINDS.zombie, about: value.tag };
   }
 
+  if (value instanceof Player || value instanceof FarPlayer) {
+    return { kind: KINDS.player, about: value.seat };
+  }
+
   if (value instanceof Color) {
     return { kind: KINDS.color, about: [value.r, value.g, value.b, Math.round(value.a * SHADE)] };
   }
@@ -143,6 +164,9 @@ function unpack(thing: TThing): unknown {
   switch (kind) {
     case KINDS.zombie:
       return new FarZombie(Number(about));
+
+    case KINDS.player:
+      return new FarPlayer(Number(about));
 
     case KINDS.color: {
       const [r = 0, g = 0, b = 0, a = SHADE] = about as readonly number[];

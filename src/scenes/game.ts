@@ -65,7 +65,7 @@ import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVE_KINDS, EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
 import { GETAWAY, PART_IDS, PARTS } from "../content/getaway";
 import { BOON_EFFECTS, MILESTONES, unlockName } from "../content/milestones";
-import { MODE_RULES, MODES } from "../content/modes";
+import { isVersus, MODE_RULES, MODES } from "../content/modes";
 import { MODIFIERS } from "../content/modifiers";
 import { MODS } from "../content/mods";
 import { perkEffect, PERKS, REVIVE } from "../content/perks";
@@ -75,6 +75,7 @@ import { SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
 import { lookOf, tierAt, tierColor } from "../content/tiers";
 import { TIPS } from "../content/tips";
+import { MATCH_CHARGE, RIVAL_HARM } from "../content/versus";
 import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
@@ -118,6 +119,7 @@ import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
 import { MOST_SEATS, Turn } from "../core/turn";
 import { circleTouchesBox, closestInBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
+import { blastHarm, waveHarm } from "../core/versus";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
 import { t } from "../core/words";
@@ -152,6 +154,7 @@ import { Level } from "../systems/level";
 import { PerkKit } from "../systems/perk-kit";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
+import { Rivals } from "../systems/rivals";
 import { createRun } from "../systems/run";
 import { runLedger } from "../systems/run-ledger";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
@@ -404,6 +407,8 @@ export class GameScene extends Scene {
     parted: why => this.#cutOff(why),
   });
 
+  /** The players that whoever's turn it is can hurt, in a match against each other */
+  #rivals: TNullable<Rivals> = null;
   /** Why the run ended before its time, when the room it was played in is gone */
   #cut: TNullable<TApart> = null;
   /** The seat of the teammate shown to someone who's out of the run until the next round */
@@ -755,7 +760,7 @@ export class GameScene extends Scene {
         }
 
         // Some rounds turn what they kill to gold.
-        if (killed && isDefined(shot.midas)) {
+        if (killed && zombie && isDefined(shot.midas)) {
           this.#stint.score = scorePickup(this.#stint.score, Math.round(zombie.paid * shot.midas));
         }
       },
@@ -920,6 +925,7 @@ export class GameScene extends Scene {
       spared: () => this.#turn.as(id, () => this.#onSpared()),
     });
 
+    player.seat = id;
     this.add(player);
 
     return player;
@@ -1231,7 +1237,7 @@ export class GameScene extends Scene {
 
     this.#lastFrame = now;
     // Aim is measured from the body, and aim assist pulls toward bodies, not feet.
-    const input = this.#input.read(this.#player.bodyCenter, this.#horde.zombies.map(zombie => zombie.bodyCenter));
+    const input = this.#input.read(this.#player.bodyCenter, [...this.#horde.zombies.map(zombie => zombie.bodyCenter), ...this.#rivals?.inSight(this.#player) ?? []]);
     const pressed = new Set([...input.pressed, ...this.#hudPressed]);
 
     this.#zoomBy(input.zoom, real);
@@ -1532,7 +1538,7 @@ export class GameScene extends Scene {
       act();
     }
     else {
-      this.#horde.rewound(act);
+      this.#horde.rewound(() => (this.#rivals ? this.#rivals.rewound(act) : act()));
     }
 
     this.#dice = dice;
@@ -1674,7 +1680,7 @@ export class GameScene extends Scene {
     const armed = alive && !this.#handsFull && !building;
 
     this.#perks.update(own);
-    this.#arsenal.fireRate = this.#perks.fireRate;
+    this.#arsenal.fireRate = this.#perks.fireRate * this.#ability.fireRate;
     this.#arsenal.update(this.#player, this.#stint.aim, {
       trigger: input.fire && armed && !this.#seat.triggerSpent,
       target: input.target,
@@ -1777,6 +1783,7 @@ export class GameScene extends Scene {
     this.#vortexes.update(this.#horde, seconds);
     this.#defenses.update(this.#horde, seconds);
     this.#building.update(seconds);
+    this.#rivals?.update(seconds);
 
     this.#each(({ companion, player }) => {
       if (this.#turn.follows) {
@@ -2739,18 +2746,22 @@ export class GameScene extends Scene {
    * @param center Where it blows up
    * @param blast How far it reaches and how hard it hits
    * @param look How it looks: a barrel's fireball, or a small pop, such as an explosive tip's
-   * @param hurts Whom it can hurt: whoever set it off alone, unless it's the dead's doing
+   * @param hurts Whom it can hurt, if it's the dead's doing, or `null` for whoever set it off and their rivals
    */
-  #explode(center: TVec, blast: TBlast, look: TExplosion = "barrel", hurts: readonly Seat[] = [this.#seat]): void {
+  #explode(center: TVec, blast: TBlast, look: TExplosion = "barrel", hurts: TNullable<readonly Seat[]> = null): void {
     const { radius, damage, playerDamage, burn } = blast;
 
     this.#cues.explode(look, center, radius);
-    this.#blastAround(center, radius, playerDamage, hurts);
+    this.#blastAround(center, radius, playerDamage, hurts ?? [this.#seat]);
     // A small burst shoves less, so a fast gun's bursts don't fling the crowd about.
-    this.#blowBack(center, radius, damage, SETTINGS.knockback.blast * (look === "pop" ? POP_PUSH : 1));
+    this.#blowBack(center, radius, damage, SETTINGS.knockback.blast * (look === "pop" ? POP_PUSH : 1), hurts ? 0 : blastHarm(blast));
 
     if (burn) {
       this.#horde.igniteAround(center, radius, burn);
+
+      if (!hurts) {
+        this.#rivals?.bodiesWithin(center, radius).forEach(rival => this.#rivals?.ignite(rival));
+      }
     }
 
     // What it sets off is no order of theirs anymore: bomblets, and explosives in reach, which go up with it.
@@ -2768,9 +2779,10 @@ export class GameScene extends Scene {
    * @param radius How far it reaches
    * @param damage Its damage at its middle, in pistol hits
    * @param push How hard it shoves at its middle
+   * @param harm What it does to a rival at its middle, in a match
    */
-  #blowBack(center: TVec, radius: number, damage: number, push: number): void {
-    const blown = this.#shockwave(center, radius, damage, push);
+  #blowBack(center: TVec, radius: number, damage: number, push: number, harm?: number): void {
+    const blown = this.#shockwave(center, radius, damage, push, harm);
 
     if (blown > 0) {
       this.#count({ kind: "blown", count: blown });
@@ -2883,9 +2895,10 @@ export class GameScene extends Scene {
    * @param radius How far it reaches
    * @param damage Its damage at its middle, in pistol hits
    * @param push How hard it shoves at its middle
+   * @param harm What it does to a rival at its middle, in a match
    * @returns How many it killed
    */
-  #shockwave(center: TVec, radius: number, damage: number, push: number): number {
+  #shockwave(center: TVec, radius: number, damage: number, push: number, harm = waveHarm(damage)): number {
     let kills = 0;
 
     for (const zombie of this.#horde.bodiesWithin(center, radius)) {
@@ -2893,6 +2906,14 @@ export class GameScene extends Scene {
       const reach = distance(zombie.pos, center);
 
       kills += this.#horde.hit(zombie, blastDamage(reach, radius, damage), length(away) > 0 ? normalize(away) : null, blastDamage(reach, radius, push)) ? 1 : 0;
+    }
+
+    for (const rival of this.#rivals?.bodiesWithin(center, radius) ?? []) {
+      const away = sub(rival.pos, center);
+      const reach = length(away);
+      const shove = blastDamage(reach, radius, push) * RIVAL_HARM.shove.wave;
+
+      kills += this.#rivals?.hit(rival, blastDamage(reach, radius, harm), { means: "blast", travel: reach > 0 ? normalize(away) : null, shove }) === true ? 1 : 0;
     }
 
     return kills;
@@ -4992,6 +5013,7 @@ export class GameScene extends Scene {
     const company = this.#company;
 
     this.#takePart();
+    this.#faceOff();
     this.#seatAll(company?.live ? company.profiles : [this.#brought, ...company?.profiles.slice(1) ?? []]);
     this.#newcomers.clear();
     this.#enrolling.clear();
@@ -5007,6 +5029,30 @@ export class GameScene extends Scene {
     this.#rig.track(this.#player.pos, ZERO);
     this.#arm();
     company?.begin(this.#stage);
+  }
+
+  /**
+   * Sets the players against each other in a match, and in a run has nothing of theirs do any of them harm.
+   */
+  #faceOff(): void {
+    const { traps, carrying } = this.#world;
+
+    this.#rivals = isVersus(this.#choice.mode)
+      ? new Rivals({
+          turn: this.#turn,
+          level: this.#level,
+          seats: () => this.#crew,
+          foes: (one, other) => one !== other,
+        }, {
+          wounded: (player, wound) => this.#cues.wound(player, wound),
+          blamed: (_, amount) => this.#ability.feed(amount / MATCH_CHARGE.dealt),
+          burning: player => this.#cues.burning(player),
+        })
+      : null;
+
+    for (const works of [this.#bullets, this.#explosives, traps, carrying]) {
+      works.rivals = this.#rivals;
+    }
   }
 
   /**
@@ -5133,6 +5179,7 @@ export class GameScene extends Scene {
       seat.grateful = GRATEFUL;
     }
 
+    seat.player.burning = look.burning;
     seat.standing = look.standing === "down" ? { state: "down", bleed: look.bleed, helped: look.helped } : { state: look.standing };
 
     if (seat.id === this.#turn.here) {
@@ -5257,6 +5304,8 @@ export class GameScene extends Scene {
   #appear(seat: Seat): void {
     seat.away = false;
     seat.player.graphics.isVisible = true;
+    seat.arsenal.rivals = this.#rivals;
+    seat.ability.rivals = this.#rivals;
   }
 
   /**

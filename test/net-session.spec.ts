@@ -69,12 +69,12 @@ function stageOf(count: number, here: number, follows: boolean) {
     } };
     const player = {
       pos,
-      stamina: [1, 0, 0],
+      stamina: [1, 0, 0, 0, 0],
       get core() {
         return { at: { x: pos.x, y: pos.y }, health: 100, sinceDamage: 1 };
       },
       get seen() {
-        return { at: { x: pos.x, y: pos.y }, facing: 0, pose: "idle", health: 1, gun: "pistol", level: 1, evolved: false, melee: "knife", sawing: false, carrying: false, guarded: false };
+        return { at: { x: pos.x, y: pos.y }, facing: 0, pose: "idle", health: 1, gun: "pistol", level: 1, evolved: false, melee: "knife", sawing: false, carrying: false, guarded: false, burning: false };
       },
       settle: () => {},
     };

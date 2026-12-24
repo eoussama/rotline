@@ -22,7 +22,7 @@ import { tidyOrder, writeOrders } from "./orders";
 import { Playout } from "./playout";
 import { Reckoning } from "./reckoning";
 import { readSnapshotPiece } from "./snapshot";
-import { FarZombie } from "./tongue";
+import { FarPlayer, FarZombie } from "./tongue";
 import { readValue } from "./values";
 
 
@@ -309,15 +309,15 @@ export class GuestParty implements TGuestParty {
     for (const { time, what } of due) {
       const { id, about } = what;
       const [first] = about;
-      const found = about.map(value => (value instanceof FarZombie ? stage.horde.byId(value.tag) : value));
+      const found = about.map(value => (value instanceof FarZombie ? stage.horde.byId(value.tag) : value instanceof FarPlayer ? stage.seats[value.seat]?.player : value));
 
       if (id === "kill" && first instanceof FarZombie) {
         this.#mirror.fell(first.tag);
       }
 
-      // Nothing that happened before they came in, or long ago by now, is news. And one about a zombie that isn't
-      // here is too far off, or too late.
-      if ((this.#in || !this.late) && shown - time < RULES.stale && !about.some((value, index) => value instanceof FarZombie && !isDefined(found[index]))) {
+      // Nothing that happened before they came in, or long ago by now, is news. And one about a zombie or
+      // a player that isn't here is too far off, or too late.
+      if ((this.#in || !this.late) && shown - time < RULES.stale && !about.some((value, index) => (value instanceof FarZombie || value instanceof FarPlayer) && !isDefined(found[index]))) {
         stage.play({ ...what, about: found });
       }
     }

@@ -68,7 +68,7 @@ const TELLS = { elite: 1, rage: 2, chill: 4, hop: 8, rising: 16, winds: 32, heal
 /**
  * What a player's bytes tell of.
  */
-const SHOWS = { evolved: 1, sawing: 2, carrying: 4, guarded: 8, pet: 16 } as const;
+const SHOWS = { evolved: 1, sawing: 2, carrying: 4, guarded: 8, pet: 16, burning: 32 } as const;
 
 /**
  * How many poses fit in a byte beside the kind, and how fine places, angles, shares and seconds are kept.
@@ -240,10 +240,10 @@ function readBody(reader: Reader, from: TVec): TBodyLook {
  * @param from The spot places are told from
  */
 function writePlayer(writer: Writer, player: TPlayerLook, from: TVec): void {
-  const { seat, at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded, standing, bleed, helped, pet } = player;
+  const { seat, at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded, burning, standing, bleed, helped, pet } = player;
 
   writer.u8(seat * POSE_ROOM + POSES.indexOf(pose));
-  writer.u8((evolved ? SHOWS.evolved : 0) + (sawing ? SHOWS.sawing : 0) + (carrying ? SHOWS.carrying : 0) + (guarded ? SHOWS.guarded : 0) + (pet ? SHOWS.pet : 0));
+  writer.u8((evolved ? SHOWS.evolved : 0) + (sawing ? SHOWS.sawing : 0) + (carrying ? SHOWS.carrying : 0) + (guarded ? SHOWS.guarded : 0) + (pet ? SHOWS.pet : 0) + (burning ? SHOWS.burning : 0));
   // Someone on the other side of town is farther than two bytes tell.
   writer.whole(Math.round((at.x - from.x) * FINE));
   writer.whole(Math.round((at.y - from.y) * FINE));
@@ -296,6 +296,7 @@ function readPlayer(reader: Reader, from: TVec): TPlayerLook {
     sawing: has(SHOWS.sawing),
     carrying: has(SHOWS.carrying),
     guarded: has(SHOWS.guarded),
+    burning: has(SHOWS.burning),
     at: readFar(reader, from),
     facing: readAngle(reader),
     health: reader.u8() / SHARE,

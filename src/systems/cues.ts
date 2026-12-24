@@ -3,6 +3,7 @@ import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Feedback } from "./feedback";
 
+import { Character } from "../actors/characters/character";
 import { Zombie } from "../actors/characters/zombie";
 import { isBoss } from "../content/zombies";
 
@@ -112,6 +113,7 @@ export const CUES = {
   volley: "each",
   went: "each",
   worn: "all",
+  wound: "each",
 } as const satisfies Partial<Record<keyof Feedback, TAudience>>;
 
 /**
@@ -184,6 +186,7 @@ const FORETOLD_CUES: ReadonlySet<TCueId> = new Set<TCueId>([
   "toss",
   "turn",
   "volley",
+  "wound",
 ]);
 
 /**
@@ -231,7 +234,7 @@ export function placeOf(about: readonly unknown[]): TNullable<TVec> {
   for (const value of about) {
     const thing: unknown = Array.isArray(value) ? value[0] : value;
 
-    if (thing instanceof Zombie) {
+    if (thing instanceof Character) {
       return thing.pos;
     }
 

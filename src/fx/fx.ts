@@ -1,5 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Engine, ExcaliburGraphicsContext, Scene } from "excalibur";
+import type { Character } from "../actors/characters/character";
+import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TGore } from "../art/gore";
 import type { TBarrelId } from "../content/barrels";
@@ -9,6 +11,7 @@ import type { TRandom } from "../core/random";
 import type { TShade } from "../core/shade";
 import type { TBox, TVec } from "../core/vec";
 import type { THit } from "../systems/horde";
+import type { TWound } from "../systems/rivals";
 import type { TFlashHeat, TFlashShape } from "./flashes";
 import type { TTracer } from "./gunfire";
 import type { Lamps } from "./lamps";
@@ -427,6 +430,38 @@ export class Fx {
   }
 
   /**
+   * A player was hit by another: blood sprays out the way the hit went, a few drops fall and stain the ground,
+   * and the health it took floats up, out of the hundred they have.
+   *
+   * @param player The player
+   * @param wound How the hit landed
+   * @param wound.dealt The health it took
+   * @param wound.killed Whether it felled them
+   * @param wound.travel The way the hit went, or `null` with nothing to spray blood along
+   * @param wound.critical Whether it was critical, for its number
+   * @param numbers Whether to show the health it took
+   */
+  wound(player: Player, { dealt, killed, travel, critical }: TWound, numbers: boolean): void {
+    const body = player.bodyCenter;
+
+    if (numbers) {
+      this.#numbers.show(player, { x: body.x, y: body.y - SETTINGS.player.radius }, dealt / SETTINGS.feel.damageScale, killed, critical);
+    }
+
+    if (!travel) {
+      return;
+    }
+
+    const angle = Math.atan2(travel.y, travel.x);
+
+    this.#particles.burst("blood", body, killed ? 26 : 8, angle, 1.2);
+
+    for (let drop = 0; drop < (killed ? 7 : 2); drop++) {
+      this.#drip(body, player.pos.y, angle + (this.#random() - 0.5) * 1.2);
+    }
+  }
+
+  /**
    * A kill so far past the zombie's health that its body bursts: a cloud of blood, twice the gore,
    * the head and a limb torn off, and no corpse left behind.
    *
@@ -739,13 +774,13 @@ export class Fx {
   }
 
   /**
-   * A burning zombie flares up: flames and embers lick off its body.
+   * Someone on fire flares up: flames and embers lick off their body.
    *
-   * @param zombie The zombie
+   * @param body Who burns
    */
-  burn(zombie: Zombie): void {
-    this.#particles.burst("fire", zombie.bodyCenter, 5);
-    this.#particles.burst("embers", zombie.bodyCenter, 3);
+  burn(body: Character): void {
+    this.#particles.burst("fire", body.bodyCenter, 5);
+    this.#particles.burst("embers", body.bodyCenter, 3);
   }
 
   /**
