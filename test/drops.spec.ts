@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { awaitWord, coinTierOf, healDrop, isHeal, magnetStep, rollCoinTier, rollDrops } from "../src/core/drops";
+import { awaitWord, coinTierOf, healDrop, isHeal, isWanted, magnetStep, rollCoinTier, rollDrops } from "../src/core/drops";
 
 
 
@@ -49,6 +49,14 @@ describe("healing drops", () => {
     expect(isHeal("medkit")).toBe(true);
     expect(isHeal("syringe")).toBe(true);
     expect(isHeal("coin")).toBe(false);
+  });
+
+  it("leaves what heals for whoever's hurt, and a cache for whoever has no cards to pick from", () => {
+    expect(isWanted("medkit", false)).toBe(false);
+    expect(isWanted("medkit", true)).toBe(true);
+    expect(isWanted("cache", false)).toBe(true);
+    expect(isWanted("cache", true, true)).toBe(false);
+    expect(isWanted("coin", false, true)).toBe(true);
   });
 });
 

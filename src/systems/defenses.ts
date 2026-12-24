@@ -134,7 +134,7 @@ export interface TDefenseTuning {
 /**
  * Defenses with no perk to help them.
  */
-const PLAIN: TDefenseTuning = {
+export const PLAIN_TUNING: TDefenseTuning = {
   strength: 1,
   lasting: 1,
   overwatch: { rate: 1, pierce: 0, range: 1 },
@@ -247,7 +247,7 @@ export class Defenses {
     this.#turn = turn;
     this.#on = on;
     this.#hands = new PerSeat(turn, () => null);
-    this.#tunings = new PerSeat(turn, () => PLAIN);
+    this.#tunings = new PerSeat(turn, () => PLAIN_TUNING);
   }
 
   /**

@@ -28,6 +28,19 @@ export function isHeal(kind: TDropKind): kind is THealKind {
 }
 
 /**
+ * Checks whether a player has a use for a drop now: one that heals waits until they're hurt, rather than being
+ * wasted, and a cache until they're done with the cards they have.
+ *
+ * @param kind The drop
+ * @param hurt Whether they're hurt
+ * @param busy Whether they're picking from cards
+ * @returns Whether they do
+ */
+export function isWanted(kind: TDropKind, hurt: boolean, busy = false): boolean {
+  return kind === "cache" ? !busy : hurt || !isHeal(kind);
+}
+
+/**
  * A tier of coin: what it's worth, and how often it drops.
  */
 export interface TCoinTier {

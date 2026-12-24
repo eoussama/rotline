@@ -39,6 +39,18 @@ describe("what each seat has its own of", () => {
     expect(held.all).toEqual(["barrel", "crate"]);
   });
 
+  it("is forgotten for one of them alone", () => {
+    const turn = new Turn();
+    const held = new PerSeat<string | null>(turn, () => null);
+
+    held.now = "barrel";
+    turn.as(1, () => (held.now = "crate"));
+    turn.as(1, () => held.forget());
+
+    expect(held.all).toEqual(["barrel"]);
+    expect(held.of(1)).toBeNull();
+  });
+
   it("starts over once it's reset", () => {
     const turn = new Turn();
     const ranks = new PerSeat(turn, () => new Map<string, number>());

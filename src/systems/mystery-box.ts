@@ -292,6 +292,13 @@ export class MysteryBox {
   }
 
   /**
+   * Forgets what the player could win, for someone new in their seat, who has unlocked other things.
+   */
+  restock(): void {
+    this.#stocks.forget();
+  }
+
+  /**
    * Spins the box for a prize; the roll is already paid for.
    *
    * @param loadout What the player carries, which the prize never repeats

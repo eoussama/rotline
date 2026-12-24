@@ -216,7 +216,7 @@ describe("a match", () => {
       const late = seatOf(2);
 
       seats.push(late);
-      versus.admit(late);
+      versus.admit(late, true);
     }
 
     expect(open.seats[2]?.standing.state).toBe("up");
@@ -225,6 +225,50 @@ describe("a match", () => {
     strict.hit(0, 1, 100);
     strict.pass(MATCH.settled + 0.5);
     expect(strict.seats[2]?.standing.state).toBe("up");
+  });
+
+  it("starts a newcomer from nothing in the seat of someone who left, but not whoever comes back to theirs", () => {
+    const { versus, seats, pass, hit, falls } = meet(VERSUS_RULES.deathmatch, 3);
+    const leaver = seats[2] as TDuelSeat;
+
+    pass(MATCH.ready + 1);
+    hit(2, 0, 100);
+    pass(MATCH.back + 1);
+    hit(2, 1, 30);
+    seats.pop();
+    pass(1);
+    seats.push(leaver);
+    versus.admit(leaver, false);
+    expect(versus.tally(2)).toMatchObject({ side: 2, kills: 1, dealt: 130 });
+    seats.pop();
+    seats.push(seatOf(2));
+    versus.admit(seats[2] as TDuelSeat, true);
+    expect(versus.tally(2)).toMatchObject({ side: 2, kills: 0, dealt: 0 });
+    expect(versus.score(2)).toBe(0);
+    // Nor is what the other one did before counted for them.
+    hit(1, 1, 70);
+    pass(STEP);
+    expect(falls.at(-1)).toMatchObject({ seat: 1, by: 1, helped: [] });
+  });
+
+  it("leaves a side what someone who left did for it", () => {
+    const { versus, seats, pass, hit } = meet(VERSUS_RULES.teams, 4);
+    const { side } = versus.tally(3);
+    const foe = [0, 1, 2].find(seat => !versus.mates(seat, 3)) ?? 0;
+
+    pass(MATCH.ready + 1);
+    hit(3, foe, 100);
+    pass(STEP);
+    seats.pop();
+    seats.push(seatOf(3));
+    versus.admit(seats[3] as TDuelSeat, true);
+    expect(versus.tally(3)).toMatchObject({ side, kills: 0 });
+    expect(versus.score(side)).toBe(1);
+
+    const other = meet(VERSUS_RULES.teams, 4).versus;
+
+    tell(versus, other);
+    expect(other.score(side)).toBe(1);
   });
 
   it("is soon over once everyone else has left, and won by whoever's still here", () => {

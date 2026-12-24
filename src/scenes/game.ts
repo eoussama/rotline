@@ -147,7 +147,7 @@ import { Building } from "../systems/building";
 import { Bullets } from "../systems/bullets";
 import { Companion } from "../systems/companion";
 import { relayCues } from "../systems/cues";
-import { Defenses } from "../systems/defenses";
+import { Defenses, PLAIN_TUNING } from "../systems/defenses";
 import { Downs, rise } from "../systems/downs";
 import { Effects } from "../systems/effects";
 import { Explosives } from "../systems/explosives";
@@ -200,6 +200,11 @@ const MAX_FRAME_SECONDS = 0.05;
  * How long the host can go unheard before the player is told the connection is in trouble, in milliseconds.
  */
 const TROUBLE_MS = 1200;
+
+/**
+ * Seconds cards dealt again by another device may take to come, before the ones shown can be picked from after all.
+ */
+const REDEAL_SECONDS = 3;
 
 /**
  * Seconds a player whose connection is in trouble is kept from harm at a time, for as long as nothing's heard
@@ -489,6 +494,8 @@ export class GameScene extends Scene {
   #interrupted = false;
   /** What the player does about the bench's cards, to go with their next order to the device that runs the game */
   #card: TNullable<TCardMove> = null;
+  /** Seconds the cards still aren't taken for, with new ones on their way from the device that runs the game */
+  #redealing = 0;
   /** How fast the world goes on the device that runs the game, as told */
   #told = 1;
   /** Dev mode, once it has loaded, and whether closing its panel goes on with the run; `null` when playing for real */
@@ -958,10 +965,15 @@ export class GameScene extends Scene {
       this.#leave();
       this.#together.slip();
     });
-    // Back on a page that was only put away, the others went on without it.
+    // Back on a page that was only put away, the others went on without it. Their room may still be there to go
+    // back into.
     window.addEventListener("pageshow", ({ persisted }) => {
       if (persisted && this.#live) {
         this.#cutOff("lost");
+      }
+      else if (persisted && this.#phase === "title") {
+        this.#followLink();
+        this.#gather();
       }
     });
     // Nothing bought or earned in another tab is lost to what this one saves next.
@@ -1352,12 +1364,15 @@ export class GameScene extends Scene {
       case "picking": {
         this.#pointAt(pointed);
 
-        const picked = pressed.has("confirm") ? this.#stint.highlighted : pick;
+        this.#redealing = Math.max(0, this.#redealing - real);
+
+        // Cards just dealt are never taken before they're seen.
+        const seen = this.#redealing === 0;
+        const picked = !seen ? null : pressed.has("confirm") ? this.#stint.highlighted : pick;
         const navigate = input.navigate + input.adjust;
         const cancel = pressed.has("pause") || pressed.has("back");
 
-        // Cards just dealt are never taken before they're seen.
-        if (pressed.has("reroll") && !isDefined(picked) && navigate === 0 && !cancel) {
+        if (pressed.has("reroll") && seen && !isDefined(picked) && navigate === 0 && !cancel) {
           this.#turn.foretell(() => this.#reroll());
         }
         else {
@@ -1820,7 +1835,8 @@ export class GameScene extends Scene {
       trigger: input.fire && armed && !this.#seat.triggerSpent,
       target: input.target,
       reload: pressed.has("reload") && alive && !this.#handsFull && !building,
-      swap: pressed.has("swap") && alive && !building,
+      // The cards someone is dealt are for the gun in their hands.
+      swap: pressed.has("swap") && alive && !building && this.#stint.choices.length === 0,
       melee: (pressed.has("melee") || input.meleeHeld) && armed,
     }, own);
     this.#ability.update(own, this.#walkerHealth);
@@ -1947,8 +1963,10 @@ export class GameScene extends Scene {
       });
     }
 
-    // What someone drops as they fall in a match isn't theirs to take.
-    this.#pickups.update(this.#crew.filter(({ player }) => !this.#versus || !player.dead).map(({ id, player }) => ({ seat: id, at: player.pos, hurt: player.hurting })), seconds);
+    // What someone drops as they fall in a match isn't theirs to take, and on a run nothing heals whoever is down.
+    const takers = this.#crew.filter(({ player, standing }) => standing.state !== "out" && !(this.#versus && player.dead));
+
+    this.#pickups.update(takers.map(({ id, player, stint }) => ({ seat: id, at: player.pos, hurt: player.hurting && !(this.#crowded && player.dead), busy: stint.choices.length > 0 })), seconds);
   }
 
   /**
@@ -1963,8 +1981,9 @@ export class GameScene extends Scene {
 
     this.#stint.score = tickScore(this.#stint.score, seconds);
 
-    // What this frame brought may have killed them since, and the dead use nothing.
-    const able = !this.#player.dead;
+    // What this frame brought may have killed them since, and the dead use nothing. Nor does anyone with cards to
+    // pick from, whose own device may not know of them yet.
+    const able = !this.#player.dead && this.#stint.choices.length === 0;
 
     if (this.#turn.mine) {
       this.#teach(input, pressed, own);
@@ -2680,17 +2699,28 @@ export class GameScene extends Scene {
         }
         break;
 
-      case "ashore": {
-        const from = getaway.stepOff();
-
-        if (from) {
-          this.#player.pos.setTo(from.x, from.y);
-          this.#seat.companion.settle(from);
+      case "ashore":
+        if (this.#stepOff()) {
           this.#cues.sound("board");
         }
         break;
-      }
     }
+  }
+
+  /**
+   * Has the player get off the boat again, while it waits.
+   *
+   * @returns Whether they were on it
+   */
+  #stepOff(): boolean {
+    const from = this.#getaway?.stepOff();
+
+    if (from) {
+      this.#player.pos.setTo(from.x, from.y);
+      this.#seat.companion.settle(from);
+    }
+
+    return isDefined(from);
   }
 
   /**
@@ -3182,7 +3212,8 @@ export class GameScene extends Scene {
     this.#arsenal.reloadSpeed = base.reload;
     this.#arsenal.meleeBoost = base.melee;
     this.#arsenal.crit = base.crit;
-    this.#defenses.tune({ lasting: survivor.building ?? 1 });
+    // Whoever had their seat before may have had perks for theirs.
+    this.#defenses.tune({ ...PLAIN_TUNING, lasting: survivor.building ?? 1 });
     this.#building.equip(this.#makes, survivor.building ?? 1);
     this.#perks.reset();
     goals.reset();
@@ -3654,6 +3685,8 @@ export class GameScene extends Scene {
   #deal(): void {
     const dealt = this.#stint.choices.length > 0;
 
+    this.#redealing = 0;
+
     if (this.#turn.mine && this.#phase === (dealt ? "playing" : "picking")) {
       this.#setPhase(this.engine, dealt ? "picking" : "playing");
     }
@@ -3725,6 +3758,7 @@ export class GameScene extends Scene {
 
     if (this.#turn.follows) {
       this.#card = "again";
+      this.#redealing = REDEAL_SECONDS;
 
       return;
     }
@@ -5944,11 +5978,12 @@ export class GameScene extends Scene {
     const { id, player, profile } = seat;
     const mate = this.#crew.find(({ player: { dead } }) => !dead);
     const { defense } = SURVIVORS[profile.survivor].start;
+    const anew = this.#newcomers.delete(id);
 
     this.#appear(seat);
     this.#turn.as(id, () => {
       if (this.#versus) {
-        this.#versus.admit(seat);
+        this.#versus.admit(seat, anew);
       }
       else if (mate && !player.dead) {
         this.#standBy(mate);
@@ -5958,7 +5993,7 @@ export class GameScene extends Scene {
       this.#joined();
       this.#cues.came(player.pos, this.#name);
 
-      if (this.#newcomers.delete(id) && isDefined(defense) && !this.#versus) {
+      if (anew && isDefined(defense) && !this.#versus) {
         this.#deploy(defense);
       }
     });
@@ -5989,13 +6024,14 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has someone go from the run while it's on, leaving behind what was in their hands.
+   * Has someone go from the run while it's on, leaving behind what was in their hands, and their place on the boat.
    *
    * @param seat Their seat
    */
   #goOut(seat: Seat): void {
     this.#turn.as(seat.id, () => {
       this.#dropAll();
+      this.#stepOff();
 
       if (this.#building.active) {
         this.#building.leave();
@@ -6038,6 +6074,7 @@ export class GameScene extends Scene {
       seat.profile = profile;
       this.#newcomers.add(id);
       this.#turn.as(id, () => {
+        this.#world.box.restock();
         this.#startOver(seat);
         this.#outfit();
 
@@ -6094,6 +6131,7 @@ export class GameScene extends Scene {
       seat.profile = profile;
       this.#appear(seat);
       this.#turn.as(id, () => {
+        this.#world.box.restock();
         this.#startOver(seat);
         this.#outfit();
         this.#joined();

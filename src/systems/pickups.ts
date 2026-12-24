@@ -13,7 +13,7 @@ import { Pickup } from "../actors/pickup";
 import { artScale, propSprite, spinAnimation } from "../art/map-art";
 import { tierTint } from "../art/tiers";
 import { launch, stepDebris } from "../core/debris";
-import { awaitWord, coinTierOf, isHeal, magnetStep } from "../core/drops";
+import { awaitWord, coinTierOf, isHeal, isWanted, magnetStep } from "../core/drops";
 import { ledgerSection } from "../core/ledger";
 import { PerSeat } from "../core/turn";
 import { closest, distance, offset } from "../core/vec";
@@ -62,18 +62,8 @@ export interface TTaker {
   readonly at: TVec;
   /** Whether they're hurt, which healing pickups wait for */
   readonly hurt: boolean;
-}
-
-/**
- * Checks whether the player has a use for a pickup now: one that heals waits until they're hurt, rather
- * than being wasted.
- *
- * @param kind What it is
- * @param hurt Whether the player is hurt
- * @returns Whether they do
- */
-function wanted(kind: TDropKind, hurt: boolean): boolean {
-  return hurt || !isHeal(kind);
+  /** Whether they're picking from cards already, which a cache with more of them waits for */
+  readonly busy: boolean;
 }
 
 /**
@@ -270,7 +260,7 @@ export class Pickups {
   waiting(player: TVec, hurt: boolean): Pickup[] {
     const reach = SETTINGS.drops.magnetRadius * this.reach;
 
-    return this.#gathering ? [] : this.#pickups.active.filter(pickup => pickup.hop.resting && !isDefined(pickup.fetched) && wanted(pickup.kind, hurt) && distance(pickup.pos, player) > reach);
+    return this.#gathering ? [] : this.#pickups.active.filter(pickup => pickup.hop.resting && !isDefined(pickup.fetched) && isWanted(pickup.kind, hurt) && distance(pickup.pos, player) > reach);
   }
 
   /**
@@ -282,7 +272,7 @@ export class Pickups {
    */
   fetch(at: TVec, reach: number, hurt: boolean): void {
     for (const pickup of this.#pickups.active) {
-      if (!isDefined(pickup.fetched) && pickup.hop.resting && wanted(pickup.kind, hurt) && distance(pickup.pos, at) <= reach) {
+      if (!isDefined(pickup.fetched) && pickup.hop.resting && isWanted(pickup.kind, hurt) && distance(pickup.pos, at) <= reach) {
         pickup.fetched = this.#turn.seat;
       }
     }
@@ -379,10 +369,10 @@ export class Pickups {
 
     // Alone, there's nobody to choose between.
     if (first && others.length === 0) {
-      return wanted(pickup.kind, first.hurt) ? first : null;
+      return isWanted(pickup.kind, first.hurt, first.busy) ? first : null;
     }
 
-    const wanting = takers.filter(taker => wanted(pickup.kind, taker.hurt));
+    const wanting = takers.filter(({ hurt, busy }) => isWanted(pickup.kind, hurt, busy));
 
     if (wanting.length <= 1) {
       return wanting[0] ?? null;

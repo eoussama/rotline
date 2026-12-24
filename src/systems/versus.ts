@@ -12,6 +12,7 @@ import { MATCH, MATCH_POINTS } from "../content/versus";
 import { tileCenter } from "../core/grid";
 import { ledgerSection } from "../core/ledger";
 import { rearm } from "../core/loadout";
+import { MOST_SEATS } from "../core/turn";
 import { createDuelist, createMatch, creditOf, intrusion, leaderOf, matchPay, placings, safestSpot, sideForLate, sideScore, sidesOf, spreadSpots, stepMatch, winnerOf } from "../core/versus";
 import { rise } from "./downs";
 
@@ -348,18 +349,17 @@ export class Versus {
   }
 
   /**
-   * Has someone join a match under way: on the side short of players, and, where nobody comes back before
-   * the round is out, only for the next.
+   * Has someone join a match under way, or come back to it: on the side short of players, and, where nobody comes
+   * back before the round is out, only for the next.
    *
    * @param seat Them
+   * @param anew Whether they weren't in it before
    */
-  admit(seat: TDuelSeat): void {
+  admit(seat: TDuelSeat, anew: boolean): void {
     const { id } = seat;
 
-    if (!this.#duelists.has(id)) {
-      const taken = this.#needs.seats().filter(other => other.id !== id).map(other => this.tally(other.id).side);
-
-      this.#duelists.set(id, createDuelist(sideForLate(taken, this.rules.paired, id)));
+    if (anew || !this.#duelists.has(id)) {
+      this.#enlist(id);
     }
 
     if (this.returns || !this.on) {
@@ -369,6 +369,25 @@ export class Versus {
       seat.player.health = { ...seat.player.health, current: 0 };
       seat.standing = { state: "out" };
     }
+  }
+
+  /**
+   * Counts a newcomer in with nothing to their name yet, whoever had their seat before. What that one did for a
+   * side of several stays with the side.
+   *
+   * @param id The newcomer's seat
+   */
+  #enlist(id: number): void {
+    const { paired } = this.rules;
+    const before = this.#duelists.get(id);
+    const taken = this.#needs.seats().filter(other => other.id !== id).map(other => this.tally(other.id).side);
+
+    if (before && paired) {
+      this.#duelists.set(Math.max(MOST_SEATS - 1, ...this.#duelists.keys()) + 1, before);
+    }
+
+    this.#duelists.set(id, createDuelist(sideForLate(taken, paired, id)));
+    this.#blames.forEach((blames, hurt) => this.#blames.set(hurt, blames.filter(({ by }) => by !== id && hurt !== id)));
   }
 
   /**
