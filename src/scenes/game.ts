@@ -5259,6 +5259,8 @@ export class GameScene extends Scene {
 
     if (!party.follows) {
       this.#lead();
+      // Someone may have dropped out before this player came along, who was never shown here.
+      party.profiles.forEach((profile, id) => profile && !this.#seatsAs(id, profile) && this.#cast(id, profile));
     }
 
     this.#card = null;
@@ -6078,13 +6080,9 @@ export class GameScene extends Scene {
       const crew = this.#crew;
       const earned = crew.reduce((all, { stint: { score, given } }) => all + score.earned - given, 0);
 
-      seat.profile = profile;
+      this.#cast(id, profile);
       this.#newcomers.add(id);
       this.#turn.as(id, () => {
-        this.#world.box.restock(profile.stock);
-        this.#startOver(seat);
-        this.#outfit();
-
         if (this.#versus) {
           return;
         }
@@ -6115,7 +6113,7 @@ export class GameScene extends Scene {
     const seat = this.#seatAt(id);
 
     // Whoever had the seat went, and this one came, between two tellings.
-    if (!seat.away && !sameValue(sentProfile(seat.profile), sentProfile(profile))) {
+    if (!seat.away && !this.#seatsAs(id, profile)) {
       this.#vanish(seat);
     }
 
@@ -6140,17 +6138,40 @@ export class GameScene extends Scene {
       }
 
       this.#enrolling.delete(id);
-      seat.profile = profile;
+      this.#cast(id, profile);
       this.#appear(seat);
-      this.#turn.as(id, () => {
-        this.#world.box.restock(profile.stock);
-        this.#startOver(seat);
-        this.#outfit();
-        this.#joined();
-      });
+      this.#turn.as(id, () => this.#joined());
     }
 
     return true;
+  }
+
+  /**
+   * Checks who has a seat, or had it last.
+   *
+   * @param id The seat
+   * @param profile What they'd have brought
+   * @returns Whether it's them
+   */
+  #seatsAs(id: number, profile: TProfile): boolean {
+    return sameValue(sentProfile(this.#seatAt(id).profile), sentProfile(profile));
+  }
+
+  /**
+   * Has someone else have a seat, with nothing but what they bring.
+   *
+   * @param id The seat
+   * @param profile What they bring
+   */
+  #cast(id: number, profile: TProfile): void {
+    const seat = this.#seatAt(id);
+
+    seat.profile = profile;
+    this.#turn.as(id, () => {
+      this.#world.box.restock(profile.stock);
+      this.#startOver(seat);
+      this.#outfit();
+    });
   }
 
   /**

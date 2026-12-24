@@ -176,6 +176,8 @@ type TSaid
       readonly here: number;
       readonly host: number;
       readonly members: readonly TMember[];
+      /** The seats of those on the run, or who dropped out of it, by their number */
+      readonly crew: readonly (readonly [peer: number, seat: number])[];
       readonly setup: TSetup;
       readonly playing: boolean;
       readonly run: number;
@@ -348,8 +350,8 @@ export class Session {
   #playing = false;
   #run = 0;
   /**
-   * The seats of those who are on the run or dropped out of it, by their number, as its host last told, for this
-   * player to know them by should they take it over
+   * The seats of those who are on the run or dropped out of it, by their number, for whoever hosts next to know
+   * them by, even one who came along only after they were gone
    */
   #crew: ReadonlyMap<number, number> = new Map();
   /** Whether this player goes back into the run as soon as there's a host again */
@@ -490,8 +492,8 @@ export class Session {
     if (this.#hosting) {
       const { host, members, setup, playing, startsIn } = gathering;
 
-      this.#aboard = aboardOf(members);
-      this.#seated.forEach(({ seat, line }) => this.#say(line, { say: "room", here: seat, host, members, setup, playing, run: this.#run, startsIn }));
+      this.#note(members);
+      this.#seated.forEach(({ seat, line }) => this.#say(line, { say: "room", here: seat, host, members, crew: [...this.#crew], setup, playing, run: this.#run, startsIn }));
     }
 
     this.#needs.changed(gathering);
@@ -601,7 +603,6 @@ export class Session {
   #standDown(): void {
     const guests = [...this.#guests.values()];
 
-    this.#take(this.#present, this.#playing);
     this.#guests.clear();
     this.#hosting = false;
     this.#expected = [];
@@ -1024,7 +1025,8 @@ export class Session {
 
         this.#here = said.here;
         this.#hostSeat = said.host;
-        this.#take(said.members.filter(({ seat, survivor }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor)), said.playing === true && said.run === this.#run);
+        this.#members = said.members.filter(({ seat, survivor }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor));
+        this.#crew = new Map(said.crew.filter(([, seat]) => isSeat(seat)));
         this.#setup = readSetup(said.setup);
         this.#playing = said.playing === true;
         this.#startsAt = typeof said.startsIn === "number" ? performance.now() + said.startsIn * 1000 : null;
@@ -1064,17 +1066,17 @@ export class Session {
   }
 
   /**
-   * Takes the host's word on who's in the room, and notes who's on the run, or dropped out of it.
+   * Notes who's in the room this player hosts, and who's on the run, or dropped out of it.
    *
    * @param members Everyone in it
-   * @param on Whether the run that was on still is
    */
-  #take(members: readonly TMember[], on: boolean): void {
+  #note(members: readonly TMember[]): void {
     // Someone else may have the seat of one who dropped out by now.
-    const left = [...(on ? this.#crew : [])].filter(([peer, seat]) => !members.some(member => member.seat === seat && member.peer !== peer));
+    const left = [...(this.#playing ? this.#crew : [])].filter(([peer, seat]) => !members.some(member => member.seat === seat && member.peer !== peer));
 
     this.#crew = new Map([...left, ...seatsOf(members.filter(({ aboard }) => aboard))]);
     this.#members = members;
+    this.#aboard = aboardOf(members);
   }
 
   /**

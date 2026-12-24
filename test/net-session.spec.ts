@@ -41,6 +41,7 @@ function stageOf(count: number, here: number, follows: boolean) {
   const drops = new Map<number, string>();
   const scars = new Map<number, string>();
   const purse = Array.from<number>({ length: count }).fill(0);
+  const tallies = Array.from({ length: count }, () => new Map<string, number>());
   const played: (TCue | TFlight)[] = [];
   const shown: number[] = [];
   const run = { over: false, growing: false };
@@ -59,6 +60,13 @@ function stageOf(count: number, here: number, follows: boolean) {
     list: () => [[0, purse[turn.seat] ?? 0]],
     put: (_, value) => {
       purse[turn.seat] = value;
+
+      return true;
+    },
+  })], ["stats", ledgerSection<number>({
+    list: () => [...tallies[turn.seat] ?? []],
+    put: (key, value) => {
+      tallies[turn.seat]?.set(String(key), value);
 
       return true;
     },
@@ -114,7 +122,7 @@ function stageOf(count: number, here: number, follows: boolean) {
 
   Object.assign(turn, { here, seat: here, follows });
 
-  return { stage, doors, drops, scars, purse, played, shown, run, came };
+  return { stage, doors, drops, scars, purse, tallies, played, shown, run, came };
 }
 
 /**
@@ -133,12 +141,13 @@ function walk(seat: Seat | undefined, order: TOrder): void {
  * Sets up a host and its guests, and gives a way to have time go on for all of them.
  *
  * @param guests How many guests
+ * @param brought What the last of them brings
  * @returns All of it
  */
-function sessionOf(guests: number) {
+function sessionOf(guests: number, brought = PROFILE) {
   const links = Array.from({ length: guests }, () => loopback({ delay: 40, jitter: 0, loss: 0 }));
   const profiles = Array.from<TProfile>({ length: guests + 1 }).fill(PROFILE);
-  const comers = links.map(([link], index) => ({ seat: index + 1, who: `${index + 1}`, profile: PROFILE, line: new Line(link, 0x10000) }));
+  const comers = links.map(([link], index) => ({ seat: index + 1, who: `${index + 1}`, profile: index + 1 === guests ? brought : PROFILE, line: new Line(link, 0x10000) }));
   const host = { party: new HostParty({ run: 1, here: 0, profiles: [PROFILE], guests: comers }, TONGUE), ...stageOf(guests + 1, 0, false) };
   const others = links.map(([, link], index) => {
     const line = new Line(link, 0x100000);
@@ -511,7 +520,7 @@ describe("a session", () => {
    * @returns All of it, and a way to have the other come back
    */
   function takeoverOf(gone: TProfile | null = null) {
-    const { host, others: [heir, other], pass } = sessionOf(2);
+    const { host, others: [heir, other], pass } = sessionOf(2, gone ?? PROFILE);
 
     if (!heir || !other) {
       throw new Error("There's no one to take over");
@@ -525,7 +534,8 @@ describe("a session", () => {
     if (gone) {
       other.line.close();
       pass(10_000 / 16);
-      [host, heir].forEach(({ stage }) => Object.assign(stage.seats[2] ?? {}, { away: true, profile: gone }));
+      // Whoever takes over may never have seen them, and only has the host's word on who they are.
+      [host, heir].forEach(({ stage }) => Object.assign(stage.seats[2] ?? {}, { away: true }));
       pass(100);
     }
 
@@ -607,7 +617,7 @@ describe("a session", () => {
     const { stage } = stageOf(3, 0, true);
     const next = new GuestParty({ run: 1, here: 0, late: true, again: false, astray: () => {}, profiles: led.profiles, pool: led.pool }, new Line(theirs, 0x100000), TONGUE);
 
-    Object.assign(stage.seats[2] ?? {}, { away: true, profile: lis });
+    Object.assign(stage.seats[2] ?? {}, { away: true });
     next.begin(stage);
 
     for (let frame = 0; frame < 200; frame++) {
@@ -647,6 +657,24 @@ describe("a session", () => {
     jam.mockRestore();
     pass(150);
     expect([...heir?.party.known.spares.get(2)?.news.values() ?? []]).toEqual([["score", 0, 90, null]]);
+  });
+
+  it("tells of all a newcomer has at once, and of nothing left by whoever had their seat", async () => {
+    const { host, others: [heir, other], pass } = sessionOf(2);
+    const known = () => heir?.party.known.spares.get(2);
+
+    host.tallies[2]?.set("kills", 5);
+    pass(400);
+    expect([...known()?.news.keys() ?? []]).toEqual(["score 0", "stats kills"]);
+    other?.line.close();
+    pass(10_000 / 16);
+    await host.party.admit({ seat: 2, who: "new", profile: { ...PROFILE, survivor: "nia" }, line: new Line(loopback()[0], 0x10000) });
+    host.tallies[2]?.clear();
+    host.tallies[2]?.set("helps", 1);
+    // What they have to themselves is told every second.
+    pass(70);
+    expect([...known()?.news.keys() ?? []]).toEqual(["score 0", "stats helps"]);
+    expect(known()?.profile.survivor).toBe("nia");
   });
 
   it("goes on without whoever doesn't come back in time", () => {

@@ -3,6 +3,7 @@ import type { TStock } from "../core/armory";
 import type { TVec } from "../core/vec";
 import type { TGuestParty, THold, TStage } from "../systems/company";
 import type { TCue, TFlight } from "../systems/cues";
+import type { TSentProfile } from "../systems/profiles";
 import type { Seat, TOrder, TProfile } from "../systems/seat";
 import type { Reader } from "./bytes";
 import type { TLedgerNews } from "./ledger";
@@ -15,6 +16,7 @@ import type { TTongue } from "./values";
 
 import { isDefined, tryCatchSync } from "@eoussama/core";
 import { add } from "../core/vec";
+import { readProfile } from "../systems/profiles";
 import { countsOf, putRight } from "../systems/spent";
 import { Writer } from "./bytes";
 import { LedgerKeeper } from "./ledger";
@@ -169,8 +171,8 @@ export class GuestParty implements TGuestParty {
    * @returns It
    */
   get known(): TKnownRun {
-    // Whoever is gone may still come back to what they had.
-    return { profiles: this.#stage?.seats.map(({ id, away, profile }) => (away && !this.#spares.has(id) ? null : profile)) ?? [], pool: this.pool, spares: this.#spares };
+    // Whoever is gone may still come back to what they had, even one who went before this player came along.
+    return { profiles: this.#stage?.seats.map(({ id, away, profile }) => this.#spares.get(id)?.profile ?? (away ? null : profile)) ?? [], pool: this.pool, spares: this.#spares };
   }
 
   /**
@@ -234,8 +236,13 @@ export class GuestParty implements TGuestParty {
       return;
     }
 
-    for (const [seat, whole, news, counts] of readValue(reader, this.#tongue) as readonly (readonly [number, boolean, readonly TLedgerNews[], readonly number[]])[]) {
-      this.#spares.set(seat, spareAfter(whole ? undefined : this.#spares.get(seat), news, counts));
+    // Who someone is comes along when all of it is told from the start.
+    for (const [seat, brought, news, counts] of readValue(reader, this.#tongue) as readonly (readonly [number, TNullable<TSentProfile>, readonly TLedgerNews[], readonly number[]])[]) {
+      const before = brought ? { profile: readProfile(brought), news: new Map(), counts } : this.#spares.get(seat);
+
+      if (before) {
+        this.#spares.set(seat, spareAfter(before, news, counts));
+      }
     }
   }
 

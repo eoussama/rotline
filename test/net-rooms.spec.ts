@@ -524,6 +524,40 @@ describe("a session", () => {
     recognize.mockRestore();
   });
 
+  it("knows someone who dropped out before whoever hosts by now ever came along", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+    playerIn(means, "ABCDE", "nia", "nia");
+    await settle();
+    host.session.start();
+    await settle();
+    begin(host.told.musters[0]?.party);
+
+    const aboard = vi.spyOn(host.told.musters[0]?.party as HostParty, "aboard").mockReturnValue(true);
+
+    // They're on the run for a moment, and then aren't.
+    await vi.waitFor(() => expect(host.told.gathering?.members.map(member => member.aboard)).toEqual([true, true]), 3000);
+    aboard.mockImplementation(seat => seat !== 1);
+    await vi.waitFor(() => expect(host.told.gathering?.members.map(member => member.aboard)).toEqual([true, false]), 3000);
+
+    const heir = playerIn(means, "ABCDE", "lis");
+
+    await vi.waitFor(() => expect(heir.told.gathering?.members).toHaveLength(3), 3000);
+    heir.session.join();
+    await vi.waitFor(() => expect(heir.told.musters).toHaveLength(1), 3000);
+
+    const party = heir.told.musters[0]?.party as GuestParty;
+    const recognize = vi.spyOn(HostParty.prototype, "recognize");
+
+    vi.spyOn(party, "ready", "get").mockReturnValue(true);
+    begin(party);
+    means.vanish(0);
+    await vi.waitFor(() => expect(recognize).toHaveBeenCalledWith(1, "nia to ABCDE/2"), 3000);
+    recognize.mockRestore();
+  });
+
   it("doesn't wait for someone who drops out before they're back in a run that was taken over", async () => {
     const means = serviceOf();
     const { session, told } = playerIn(means, null, "sam");

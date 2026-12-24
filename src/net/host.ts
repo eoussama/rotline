@@ -16,6 +16,7 @@ import { Zombie } from "../actors/characters/zombie";
 import { pooled } from "../core/armory";
 import { boxMiddle, closestInBox, distance, isSpot } from "../core/vec";
 import { CUES, isMomentous, isNews, placeOf } from "../systems/cues";
+import { sentProfile } from "../systems/profiles";
 import { STILL } from "../systems/seat";
 import { countsOf, countsOff, putRight, revise } from "../systems/spent";
 import { Writer } from "./bytes";
@@ -396,6 +397,11 @@ export class HostParty implements THostParty {
       this.#hold(seat);
     }
 
+    // What whoever had the seat before them had is none of theirs.
+    if (!back) {
+      this.#spares.delete(seat);
+    }
+
     stage.turn.lags[seat] = 0;
 
     return { back, profiles: this.profiles.map((brought, index) => (index === seat || stage.seats[index]?.away === false ? brought : null)) };
@@ -669,12 +675,20 @@ export class HostParty implements THostParty {
 
     const names = [...own.keys()].filter(name => name !== "stats" || this.#spared % RULES.reckoned === 0);
     // Whoever is gone may be back once another of them hosts.
-    const spares = seats.filter(({ id, away }) => !away || this.#sitters.has(id)).map((seat) => {
-      const teller = this.#spares.get(seat.id) ?? new LedgerTeller(own);
+    const spares = seats.flatMap((seat) => {
+      const { id } = seat;
+      const { profile } = this.#sitters.get(id) ?? {};
 
-      this.#spares.set(seat.id, teller);
+      if (!profile) {
+        return [];
+      }
 
-      return turn.as(seat.id, () => ({ id: seat.id, news: teller.news(names), counts: countsOf(seat), whole: () => turn.as(seat.id, () => teller.whole()) }));
+      const known = this.#spares.get(id);
+      const teller = known ?? new LedgerTeller(own);
+
+      this.#spares.set(id, teller);
+
+      return [turn.as(id, () => ({ id, profile, fresh: !known, news: teller.news(known ? names : undefined), counts: countsOf(seat), whole: () => turn.as(id, () => teller.whole()) }))];
     });
 
     this.#spared += 1;
@@ -685,7 +699,7 @@ export class HostParty implements THostParty {
 
       writer.u8(TALKS.spares);
       writer.u8(this.#run);
-      writeValue(writer, this.#tongue, others.map(({ id, news, counts, whole }) => [id, !heir.spared, heir.spared ? news : whole(), counts]));
+      writeValue(writer, this.#tongue, others.map(({ id, profile, fresh, news, counts, whole }) => [id, fresh || !heir.spared ? sentProfile(profile) : null, heir.spared ? news : whole(), counts]));
       heir.line.sure(writer.bytes);
     }
 
