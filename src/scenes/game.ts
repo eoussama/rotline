@@ -900,7 +900,8 @@ export class GameScene extends Scene {
           this.#dev.resumes = false;
         }
 
-        this.#restart(engine, phase);
+        // With none asked for it's the same town again, this once, even one that came at random.
+        this.#restart(engine, phase, isDefined(seed) ? this.#loaded : this.#seed);
       },
     });
     const panel = new DevPanel(container, {
@@ -3758,10 +3759,11 @@ export class GameScene extends Scene {
    * loaded, or a random one. The run's dice roll from it too, so a seed replays the same town and
    * the same rolls. Fits the camera to the town.
    *
+   * @param seed The seed, or `null` for a random one
    * @returns The town
    */
-  #buildWorld(): World {
-    this.#seed = this.#loaded ?? randomSeed();
+  #buildWorld(seed = this.#loaded): World {
+    this.#seed = seed ?? randomSeed();
     this.#dice = seededRandom(mixSeed(this.#seed.value, DICE_SALT));
     this.#turnSky();
 
@@ -3930,11 +3932,12 @@ export class GameScene extends Scene {
    *
    * @param engine The engine object
    * @param phase Where the fresh run starts: playing, or on the title screen
+   * @param seed The seed its town grows from, or `null` for a random one
    */
-  #restart(engine: Engine, phase: TPhase = "playing"): void {
+  #restart(engine: Engine, phase: TPhase = "playing", seed = this.#loaded): void {
     // Every run builds its town afresh.
     this.#world.dispose();
-    this.#world = this.#buildWorld();
+    this.#world = this.#buildWorld(seed);
 
     const { grid, playerSpawn } = this.#level.data;
 
