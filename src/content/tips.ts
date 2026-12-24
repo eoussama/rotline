@@ -110,7 +110,7 @@ export const TIPS: readonly TTipSpec[] = [
   { id: "trap", nearby: true, when: at("trap"), until: "interact", text: t("Switch it on and lead them through the street. Stay off it yourself") },
   { id: "chest", nearby: true, when: at("chest"), until: "interact", text: t("Supply chests cost nothing. Each opens once a run") },
   { id: "crate", nearby: true, when: at("defense"), until: "interact", text: t("Buy a defense here, then carry it where you need it") },
-  { id: "getaway", nearby: true, when: at("getaway"), until: "interact", text: t("Bring what the boat is missing here, one part at a time") },
+  { id: "getaway", nearby: true, when: at("getaway"), text: t("Bring what the boat is missing here, one part at a time") },
   { id: "door", nearby: true, when: at("door"), until: "interact", text: t("Pay to clear the way: there's more to buy behind it") },
   { id: "barrel", nearby: true, when: at("barrel"), text: t("Shoot a barrel to set it off: red ones blow up, others spill. {use} picks it up"), touch: t("Shoot a barrel to set it off: red ones blow up, others spill. Tap to pick it up") },
   { id: "hydrant", nearby: true, when: at("hydrant"), text: t("Shoot or hit a hydrant until it bursts: its water holds them back until it runs dry") },

@@ -1354,6 +1354,10 @@ export class GameScene extends Scene {
   get #nearby(): TNullable<TNearby> {
     const inReach = this.#inReach;
 
+    if (!inReach && this.#getaway?.wants(this.#player.pos)) {
+      return "getaway";
+    }
+
     if (!inReach) {
       return this.#level.barrelsWithin(this.#player.pos, HYDRANT_NEAR).some(barrel => this.#level.barrelKind(barrel) === "hydrant") ? "hydrant" : null;
     }
@@ -1370,10 +1374,11 @@ export class GameScene extends Scene {
         return isDefined(inReach.offer.blocked) ? null : "window";
 
       case "defense":
-        return "device";
+
+      case "getaway":
 
       case "mend":
-        return "wall";
+        return null;
 
       default:
         return inReach.kind;

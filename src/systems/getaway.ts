@@ -272,6 +272,16 @@ export class Getaway {
   }
 
   /**
+   * Checks whether the player is right by the boat while it still misses parts.
+   *
+   * @param feet Where the player stands
+   * @returns Whether they are
+   */
+  wants(feet: TVec): boolean {
+    return this.#state.phase === "parts" && this.#atBoat(feet);
+  }
+
+  /**
    * Finds what the player can do where they stand with their hands free: pick a part up, start the
    * engine, or get on board.
    *
