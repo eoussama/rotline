@@ -60,6 +60,8 @@ export type TSoundId
     | "zombieHit"
     | "zombieDeath"
     | "zombieGroan"
+    | "growl"
+    | "bellow"
     | "playerHurt"
     | "playerVoice"
     | "explosion"
@@ -239,6 +241,9 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   spit: sound({ volume: 0.55, maxVoices: 3, minGap: 0.1, pitchSpread: 0.1 }, numbered("zombies/spit", 2)),
   splat: sound({ volume: 0.5, maxVoices: 3, minGap: 0.05, pitchSpread: 0.12 }, numbered("zombies/splat", 2)),
   scream: sound({ volume: 0.75, maxVoices: 2, minGap: 0.5, pitchSpread: 0.08, rate: 0.85, echo: 0.4 }, numbered("zombies/scream", 2)),
+  // The horde's own voices, played deep: what warns of a special attack, and what comes with it.
+  growl: sound({ volume: 0.6, maxVoices: 3, minGap: 0.12, pitchSpread: 0.08, rate: 0.5, echo: 0.25 }, numbered("zombies/groan", 6)),
+  bellow: sound({ volume: 0.85, maxVoices: 2, minGap: 0.3, steal: true, pitchSpread: 0.06, rate: 0.72, echo: 0.45, thump: 0.5 }, numbered("zombies/roar", 3)),
   roar: sound({ volume: 0.9, maxVoices: 1, minGap: 1, pitchSpread: 0.05, rate: 0.7, echo: 0.5, thump: 0.6 }, numbered("zombies/roar", 3)),
   // The power-up chime, deeper and with weight under it, as a cache is opened.
   cache: sound({ volume: 0.9, maxVoices: 1, minGap: 0.3, pitchSpread: 0, rate: 0.75, thump: 0.5 }, numbered("pickups/power-up", 1)),

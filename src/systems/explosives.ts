@@ -70,6 +70,8 @@ type TMineState = Pick<TCharge, "armed" | "chained" | "owner" | "blast"> & { rea
  * What explosives tell the scene, for blasts and sound.
  */
 export interface TExplosivesListeners {
+  /** What a zombie threw is in the air: whether it's acid, where it is, and the frame time */
+  readonly flying: (acid: boolean, at: TVec, seconds: number) => void;
   /** Something was lobbed: what, from where, to where, how many seconds it flies, how high, and where whoever threw it stands */
   readonly lobbed: (kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, feet: TVec) => void;
   /** Something blew up or splashed down: where, its burst, and what it was */
@@ -336,6 +338,10 @@ export class Explosives {
     }
 
     this.#show(charge);
+
+    if (charge.kind === "acid" || charge.kind === "rock") {
+      this.#on.flying(charge.kind === "acid", { x: charge.body.pos.x, y: charge.body.pos.y }, seconds);
+    }
 
     if (charge.elapsed >= charge.flight && charge.kind === "grenade") {
       this.#on.landed(charge.to);

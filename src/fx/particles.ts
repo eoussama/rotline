@@ -10,7 +10,7 @@ import { fxTextures } from "./textures";
 /**
  * The kinds of particle bursts.
  */
-export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "glue" | "water" | "splinters" | "frost" | "arc" | "void" | "mend" | "wash";
+export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "venom" | "glue" | "water" | "splinters" | "frost" | "arc" | "void" | "mend" | "wash";
 
 /**
  * How a kind of particle looks and moves. Sizes are in world units, lives in milliseconds.
@@ -101,6 +101,8 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
     z: -0.72,
     radius: 13,
   }),
+  // Drops of acid in the air: out of a mouth, or off a glob in flight.
+  venom: () => ({ particle: round("#e6ff9e", "#4c9a1c", { life: 380, startSize: 4.4, endSize: 1.2, minSpeed: 18, maxSpeed: 130 }), max: 400, z: 8.6, radius: 3 }),
   // Acid splashes across the ground, under everyone standing in it.
   acid: () => ({ particle: round("#d8ff8a", "#2f7a12", { life: 640, startSize: 9, endSize: 2.5, minSpeed: 40, maxSpeed: 190, opacity: 0.9 }), max: 500, z: -0.35, radius: 8 }),
 };

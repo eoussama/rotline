@@ -71,6 +71,7 @@ import { HitMarks } from "../fx/hit-marks";
 import { PostFx } from "../fx/post";
 import { passWorldTime } from "../fx/world-time";
 import { SETTINGS } from "../settings";
+import { Attacks } from "./attacks";
 import { Mixer } from "./mixer";
 import { Rumble } from "./rumble";
 
@@ -152,12 +153,6 @@ const COLLECT_GLINT = Color.fromHex("#fff2c8");
  * The color of a worn-out defense's bits: dark steel.
  */
 const WORN_STEEL = Color.fromHex("#4a4f55");
-
-/**
- * How far a scream's ring races out, and its color.
- */
-const SCREAM_RING = 220;
-const SCREAM_TINT = Color.fromHex("#d9e6f2");
 
 /**
  * How coins picked up close together climb: semitones a rung, the highest rung, and the most
@@ -341,6 +336,7 @@ export class Feedback {
   readonly #random: TRandom;
   readonly #mixer: Mixer;
   readonly #fx: Fx;
+  readonly #attacks: Attacks;
   readonly #hits: HitMarks;
   readonly #post: PostFx;
   #preferences: TPreferences;
@@ -427,6 +423,19 @@ export class Feedback {
       bodies: world.bodies,
       casing: position => this.#playAt("casing", position),
       slam: (at, speed) => this.#slam(at, speed),
+    });
+    this.#attacks = new Attacks({
+      fx: this.#fx,
+      synth: () => this.#mixer.synth,
+      play: (id, volume, rate) => {
+        if (volume > 0.02) {
+          this.#mixer.play(id, volume, rate);
+        }
+      },
+      // Someone else's doing is faded as a whole already.
+      heard: (at, reach) => (this.#elsewhere ? 1 : this.#heard(at, reach)),
+      shake: trauma => this.#shake(trauma),
+      random,
     });
     this.#hits = new HitMarks(scene);
     this.#post = new PostFx(engine);
@@ -799,14 +808,30 @@ export class Feedback {
   }
 
   /**
+   * A zombie set off on a charge.
+   *
+   * @param zombie The zombie
+   */
+  charged(zombie: Zombie): void {
+    this.#attacks.charged(zombie);
+  }
+
+  /**
+   * A charge ended against something that didn't give, or someone.
+   *
+   * @param zombie The zombie
+   */
+  crashed(zombie: Zombie): void {
+    this.#attacks.crashed(zombie);
+  }
+
+  /**
    * A zombie sprang into the air.
    *
    * @param zombie The zombie
    */
   leapt(zombie: Zombie): void {
-    this.#playAt("swing", zombie.pos, isBoss(zombie.kind) ? 0.5 : 0.75);
-    this.#playAt("houndBite", zombie.pos, isBoss(zombie.kind) ? 0.5 : 0.7);
-    this.#fx.dust(zombie.pos, 5);
+    this.#attacks.leapt(zombie);
   }
 
   /**
@@ -815,18 +840,47 @@ export class Feedback {
    * @param zombie The zombie
    */
   landed(zombie: Zombie): void {
-    this.#playAt("bodySlam", zombie.pos, 0.9);
-    this.#fx.dust(zombie.pos, 9);
+    this.#attacks.landed(zombie);
   }
 
   /**
-   * The dead were called up from the ground.
+   * A zombie was called up from the ground.
    *
    * @param at Where
+   * @param kind Which
    */
-  raised(at: TVec): void {
-    this.#playAt("roar", at, 1.5);
-    this.#fx.dust(at, 14);
+  raised(at: TVec, kind: TZombieKind): void {
+    this.#attacks.raised(at, kind);
+  }
+
+  /**
+   * A boss called others to it.
+   *
+   * @param zombie The boss
+   */
+  bellow(zombie: Zombie): void {
+    this.#attacks.bellow(zombie);
+  }
+
+  /**
+   * Shows the special attacks being readied and under way for a frame.
+   *
+   * @param zombies The zombies
+   * @param seconds The frame time
+   */
+  menace(zombies: readonly Zombie[], seconds: number): void {
+    this.#attacks.update(zombies, seconds);
+  }
+
+  /**
+   * Shows what a zombie threw in flight for a frame.
+   *
+   * @param acid Whether it's acid
+   * @param at Where it is
+   * @param seconds The frame time
+   */
+  flying(acid: boolean, at: TVec, seconds: number): void {
+    this.#attacks.flying(acid, at, seconds);
   }
 
   /**
@@ -989,7 +1043,7 @@ export class Feedback {
   engineStarted(at: TVec): void {
     this.#fx.chug(at, 14);
     this.#mixer.synth?.boom(0.7);
-    this.roar();
+    this.#roar();
     this.#announce("word", t("Engine warming up"), 2, t("They heard it. Stay by the boat"), { shown: () => this.#mixer.synth?.sting(STABS.twist, true) });
   }
 
@@ -1303,6 +1357,9 @@ export class Feedback {
     else if (kind === "pop") {
       this.#mixer.play("pop", 1, 2);
     }
+    else if (kind === "slam") {
+      this.#attacks.slammed(position);
+    }
 
     if (kind === "nuke") {
       this.#moment("nuke");
@@ -1345,18 +1402,14 @@ export class Feedback {
   }
 
   /**
-   * A zombie spat or threw: a spitter's hawk, or the whoosh of hurled rubble.
+   * A zombie spat or threw.
    *
-   * @param projectile What it threw
+   * @param kind Which zombie
    * @param from Where from
-   * @param boss Whether a boss threw it, which roars as it does
+   * @param to Where the middle of what it threw lands
    */
-  hurl(projectile: TProjectile, from: TVec, boss: boolean): void {
-    this.#playAt(projectile === "acid" ? "spit" : "swing", from, projectile === "acid" ? 1 : 0.6);
-
-    if (boss) {
-      this.roar();
-    }
+  hurl(kind: TZombieKind, from: TVec, to: TVec): void {
+    this.#attacks.hurl(kind, from, to);
   }
 
   /**
@@ -1376,23 +1429,23 @@ export class Feedback {
 
     this.#fx.explode("slam", at, radius);
     this.#playAt("pop", at, 0.6);
+    this.#attacks.shattered(at);
     this.impact("pulse");
   }
 
   /**
-   * A screamer screamed: a shriek, and a pale ring racing out over the zombies it rouses.
+   * A screamer screamed.
    *
    * @param at Its body
    */
   scream(at: TVec): void {
-    this.#playAt("scream", at);
-    this.#fx.pulse(at, SCREAM_RING, SCREAM_TINT);
+    this.#attacks.scream(at);
   }
 
   /**
-   * A boss arrived or called for more: a roar, and the ground shakes.
+   * Something big is on its way: a roar over the whole town, and the ground shakes.
    */
-  roar(): void {
+  #roar(): void {
     this.#mixer.play("roar");
     this.impact("pulse");
   }
@@ -1402,7 +1455,7 @@ export class Feedback {
    * deep boom, and the ambiance falls back to let it be heard.
    */
   arrival(): void {
-    this.roar();
+    this.#roar();
     this.#say("targetLocked");
     this.#bars = Math.max(this.#bars, SETTINGS.feel.bars.arrival);
     this.#mixer.synth?.boom(1);
@@ -1804,14 +1857,12 @@ export class Feedback {
   }
 
   /**
-   * A zombie's blow landed on the player: a hound snarls as it bites.
+   * A zombie's blow landed on the player.
    *
    * @param zombie The zombie
    */
   bite(zombie: Zombie): void {
-    if (zombie.kind === "hound") {
-      this.#playAt("houndBite", zombie.pos);
-    }
+    this.#attacks.struck(zombie);
   }
 
   /**
@@ -2705,6 +2756,7 @@ export class Feedback {
    */
   reset(): void {
     this.#fx.reset();
+    this.#attacks.reset();
     this.#hits.clear();
     this.#post.reset();
     this.settle();

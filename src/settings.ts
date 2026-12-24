@@ -643,6 +643,23 @@ export const SETTINGS = {
       heal: { level: 0.16, root: 784 },
       /** A call to the team: its first note, how far apart and how long its notes are, in seconds, and what's kept of their edge */
       call: { level: 0.2, root: 392, beat: 0.12, seconds: 0.24, bright: 1500 },
+      /**
+       * A beast's growl as it readies to strike: how loud, how much of it is the rasp of its throat, how fast
+       * that flutters as it starts and as it lunges, in hertz, and how bright it gets
+       */
+      growl: { level: 0.3, rasp: 0.5, flutter: [21, 34], bright: [260, 900] },
+      /** A saw revved up to strike: how loud, and its pitch from idling to flat out, in hertz */
+      rev: { level: 0.2, from: 58, to: 132 },
+      /** Acid welling up a throat: how loud, how many bubbles a second, their pitch, in hertz, and how loud the wet under them is */
+      gurgle: { level: 0.24, bubbles: 17, pitch: [130, 340], wet: 0.7 },
+      /** Earth stirring: how loud, and what's kept of it, in hertz */
+      rumble: { level: 0.85, tone: 135 },
+      /** Stone breaking: how loud, in how many pieces, and over how many seconds */
+      crumble: { level: 1.1, pieces: 9, seconds: 0.5 },
+      /** The dread before a scream: how loud, and the two notes that climb against each other, in hertz */
+      dread: { level: 0.07, notes: [[311, 587], [330, 659]] },
+      /** The gravecaller's dirge: how loud, how bright, and its notes, in hertz, two of them too close for comfort */
+      dirge: { level: 0.1, bright: 620, notes: [55, 58.3, 82.4] },
     },
   },
   aimAssist: {

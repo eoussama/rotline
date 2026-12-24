@@ -1,4 +1,5 @@
 import type { ImageSource } from "excalibur";
+import type { TVec } from "../core/vec";
 
 import { blob, paintCanvas, paintedImage } from "../art/canvas";
 import { Resources } from "../resources";
@@ -30,6 +31,8 @@ export interface TFxTextures {
   readonly chunk: HTMLCanvasElement;
   /** Blackened blast marks, in a few shapes */
   readonly scorches: readonly HTMLImageElement[];
+  /** Broken ground, cracked out from its middle */
+  readonly cracks: readonly HTMLCanvasElement[];
   /** A short curl of foam, as the sea's own ripples are drawn, for a boat's wash */
   readonly foam: ImageSource;
   /** A round saw blade in flight */
@@ -63,6 +66,78 @@ function dice(seed: number): () => number {
 
     return state / 4294967296;
   };
+}
+
+/**
+ * Paints ground broken by something heavy, in the art's flat shades: splits run out from the middle and across from
+ * one to the next, so it lies in plates, some sunk darker, each split with a paler lip where its edge catches the light.
+ *
+ * @param seed The dice's seed
+ * @returns The canvas
+ */
+function cracks(seed: number): HTMLCanvasElement {
+  const roll = dice(seed);
+
+  return canvas(256, (context, size) => {
+    const middle = size / 2;
+    const count = 9;
+    // How far out each arm's joints lie, as shares of its length.
+    const joints = [0, 0.3, 0.62, 1] as const;
+    const arms = Array.from({ length: count }, (_, arm) => {
+      const angle = ((arm + (roll() - 0.5) * 0.5) / count) * Math.PI * 2;
+      const length = size * (0.28 + roll() * 0.18);
+
+      return joints.map((share) => {
+        const way = angle + (share > 0 ? (roll() - 0.5) * 0.36 : 0);
+
+        return { x: middle + Math.cos(way) * length * share, y: middle + Math.sin(way) * length * share };
+      });
+    });
+    const splits: { readonly from: TVec; readonly to: TVec; readonly thick: number; readonly thin: number }[] = [];
+
+    for (const [index, arm] of arms.entries()) {
+      const next = arms[(index + 1) % count] ?? arm;
+
+      for (let joint = 0; joint < joints.length - 1; joint++) {
+        const { [joint]: from, [joint + 1]: to } = arm;
+        const { [joint + 1]: across } = next;
+
+        if (from && to && across) {
+          splits.push({ from, to, thick: 9 - joint * 2.6, thin: 6.4 - joint * 2.6 });
+
+          // The closer in, the more of the plates broke loose, and some sank.
+          if (joint < 2 && roll() < 0.95 - joint * 0.45) {
+            splits.push({ from: to, to: across, thick: 5 - joint * 1.6, thin: 4 - joint * 1.6 });
+          }
+
+          if (joint === 0 && roll() < 0.55) {
+            context.fillStyle = "rgba(24, 20, 17, 0.4)";
+            context.beginPath();
+            [from, to, across].forEach(({ x, y }) => context.lineTo(x, y));
+            context.closePath();
+            context.fill();
+          }
+        }
+      }
+    }
+
+    for (const [color, shift] of [["rgba(205, 196, 180, 0.42)", 3], ["rgba(26, 22, 19, 0.92)", 0]] as const) {
+      context.fillStyle = color;
+
+      for (const { from, to, thick, thin } of splits) {
+        const side = Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2;
+        const [x, y] = [Math.cos(side) / 2, Math.sin(side) / 2];
+
+        context.beginPath();
+        context.moveTo(from.x + x * thick, from.y + y * thick + shift);
+        context.lineTo(to.x + x * thin, to.y + y * thin + shift);
+        context.lineTo(to.x - x * thin, to.y - y * thin + shift);
+        context.lineTo(from.x - x * thick, from.y - y * thick + shift);
+        context.closePath();
+        context.fill();
+      }
+    }
+  });
 }
 
 /**
@@ -212,6 +287,7 @@ export function fxTextures(): TFxTextures {
       shape("#d3452f", [[30, -7], [36, -7], [45, 0], [30, -1]]);
     }),
     scorches: Resources.fx.scorches.map(scorch => scorch.image),
+    cracks: [cracks(7), cracks(21), cracks(34)],
   };
 
   return textures;

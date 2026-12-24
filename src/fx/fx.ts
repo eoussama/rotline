@@ -70,6 +70,8 @@ const TINTS = {
   barrel: Color.fromHex("#6e2219"),
   char: Color.fromHex("#2b2622"),
   rubble: Color.fromHex("#8d877e"),
+  earth: Color.fromHex("#5f4b38"),
+  scream: Color.fromHex("#d9e6f2"),
   gore: Color.fromHex("#5a2a14"),
   bloodDark: Color.fromHex("#6a5850"),
   wood: Color.fromHex("#9a6b40"),
@@ -1065,6 +1067,8 @@ export class Fx {
         this.#particles.burst("dust", position, 40);
         this.#blasts.ring(position, radius * 1.1, TINTS.dust, 0.4);
         this.#scatter(position, 10, TINTS.rubble, 0.7);
+        this.#crack(position, radius);
+        this.#billow(position, radius * 0.55, Math.round(radius / 9));
         break;
 
       // A small burst, such as an explosive tip's: a puff of flame and a ring of sparks.
@@ -1249,6 +1253,8 @@ export class Fx {
    */
   splash(at: TVec, radius: number): void {
     this.#particles.burst("acid", at, 18);
+    this.#particles.burst("venom", at, 9, -Math.PI / 2, 2.2);
+    this.#blasts.light(at, radius * 1.1, TINTS.acid, 0.2);
     this.#blasts.splash(at, radius, TINTS.acid, 0.3);
   }
 
@@ -1401,6 +1407,234 @@ export class Fx {
       { x: from.x, y: from.y, angle, speed: 60 + this.#random() * 90, lift: 150 + this.#random() * 90, spin: (this.#random() - 0.5) * 16, height: 12 },
       { image: fxTextures().chunk, scale: 0.7, stretch: 2.6, tint, linger: 2 },
     );
+  }
+
+  /**
+   * Breaks the ground where something heavy came down.
+   *
+   * @param position Where
+   * @param radius How far it shook the ground
+   */
+  #crack(position: TVec, radius: number): void {
+    const crack = pickOne(fxTextures().cracks, this.#random);
+
+    if (crack) {
+      this.#decals.add(crack, { x: position.x, y: position.y, rotation: this.#random() * Math.PI * 2, scale: (radius * 1.9) / crack.width, opacity: 0.85, life: SETTINGS.feel.decalLife });
+    }
+  }
+
+  /**
+   * Rolls dust out along the ground in a ring.
+   *
+   * @param at Its middle
+   * @param radius How far out it starts
+   * @param puffs In how many puffs
+   */
+  #billow(at: TVec, radius: number, puffs: number): void {
+    for (let puff = 0; puff < puffs; puff++) {
+      const angle = ((puff + this.#random() * 0.7) / puffs) * Math.PI * 2;
+
+      this.#particles.burst("dust", offset(at, angle, radius), 3, angle, 0.7);
+    }
+  }
+
+  /**
+   * Kicks dust up off the ground, one way.
+   *
+   * @param at Where
+   * @param angle The way it goes, in radians
+   * @param count How much
+   */
+  kickUp(at: TVec, angle: number, count: number): void {
+    this.#particles.burst("footDust", at, count, angle, 1.1);
+    this.#particles.burst("dust", at, Math.ceil(count / 2), angle, 0.9);
+  }
+
+  /**
+   * Shakes a small stone loose: it hops off the ground and settles.
+   *
+   * @param at Where
+   */
+  pebble(at: TVec): void {
+    this.#debris.throw(
+      { x: at.x, y: at.y, angle: this.#random() * Math.PI * 2, speed: 8 + this.#random() * 26, lift: 60 + this.#random() * 70, spin: (this.#random() - 0.5) * 20, height: 1 },
+      { image: fxTextures().chunk, scale: 0.22 + this.#random() * 0.22, tint: TINTS.rubble, linger: 0.5 },
+    );
+  }
+
+  /**
+   * A saw's teeth grind over the ground, throwing sparks and a whiff of exhaust.
+   *
+   * @param at Where they touch
+   * @param angle The way the sparks fly, in radians
+   */
+  grind(at: TVec, angle: number): void {
+    this.#particles.burst("sparks", at, 4, angle, 0.9);
+    this.#blasts.light(at, 18, TINTS.powder, 0.08);
+
+    if (this.#random() < 0.4) {
+      this.#particles.burst("barrelSmoke", at, 1, -Math.PI / 2, 0.8);
+    }
+  }
+
+  /**
+   * Acid drips from a mouth.
+   *
+   * @param at The mouth
+   * @param count How many drops
+   */
+  drool(at: TVec, count: number): void {
+    this.#particles.burst("venom", at, count, Math.PI / 2, 1.6);
+  }
+
+  /**
+   * Acid glows where it wells up.
+   *
+   * @param at Where
+   * @param size How far
+   */
+  simmer(at: TVec, size: number): void {
+    this.#blasts.light(at, size, TINTS.acid, 0.14);
+  }
+
+  /**
+   * Acid bursts out of a mouth.
+   *
+   * @param at The mouth
+   * @param angle The way it goes, in radians
+   * @param big Whether it's a boss's
+   */
+  spew(at: TVec, angle: number, big: boolean): void {
+    this.#particles.burst("venom", at, big ? 34 : 14, angle, big ? 1.3 : 0.7);
+    this.#particles.burst("acid", at, big ? 8 : 3, angle, 1);
+    this.#blasts.light(at, big ? 60 : 30, TINTS.acid, 0.22);
+  }
+
+  /**
+   * What flies through the air sheds some of itself: drops of acid, or grit off a rock.
+   *
+   * @param acid Whether it's acid
+   * @param at Where it is
+   */
+  shed(acid: boolean, at: TVec): void {
+    this.#particles.burst(acid ? "venom" : "dust", at, 1);
+  }
+
+  /**
+   * Rubble is torn out of the ground to be thrown.
+   *
+   * @param at Where whoever throws it stands
+   * @param angle The way it's thrown, in radians
+   * @param radius How wide they are
+   */
+  uproot(at: TVec, angle: number, radius: number): void {
+    const spot = offset(at, angle, radius);
+
+    this.#particles.burst("dust", spot, 18, angle, 1.6);
+    this.#scatter(spot, 6, TINTS.rubble, 0.5);
+    this.#crack(spot, radius * 1.6);
+  }
+
+  /**
+   * Something big sets off, throwing dust out behind it.
+   *
+   * @param at Its feet
+   * @param angle The way it goes, in radians
+   * @param big Whether it's a boss
+   */
+  setOff(at: TVec, angle: number, big: boolean): void {
+    this.#particles.burst("dust", at, big ? 20 : 9, angle + Math.PI, 1.2);
+    this.#particles.burst("footDust", at, big ? 14 : 8, angle + Math.PI, 1.8);
+
+    if (big) {
+      this.#blasts.ring(at, 54, TINTS.dust, 0.3);
+      this.#scatter(at, 4, TINTS.rubble, 0.4);
+    }
+  }
+
+  /**
+   * Something came down on its feet: a ring of dust.
+   *
+   * @param at Where
+   */
+  touchDown(at: TVec): void {
+    this.#particles.burst("dust", at, 9);
+    this.#blasts.ring(at, 30, TINTS.dust, 0.24);
+  }
+
+  /**
+   * Something big ran into something that didn't give: dust, broken stone and cracked ground.
+   *
+   * @param at Where
+   * @param radius How wide it is
+   */
+  crash(at: TVec, radius: number): void {
+    this.#particles.burst("dust", at, 22);
+    this.#blasts.ring(at, radius * 3, TINTS.dust, 0.3);
+    this.#scatter(at, 6, TINTS.rubble, 0.5);
+    this.#crack(at, radius * 1.8);
+  }
+
+  /**
+   * A screamer shivers as its scream builds up.
+   *
+   * @param at Its body
+   * @param radius How far
+   */
+  shiver(at: TVec, radius: number): void {
+    this.#blasts.ring(at, radius, TINTS.scream, 0.22);
+  }
+
+  /**
+   * A scream races out: one ring after another, each slower than the last.
+   *
+   * @param at Whose body it comes from
+   * @param radius How far it carries
+   */
+  wail(at: TVec, radius: number): void {
+    for (const [share, seconds] of [[1, 0.35], [0.86, 0.5], [0.7, 0.68]] as const) {
+      this.#blasts.ring(at, radius * share, TINTS.scream, seconds);
+    }
+
+    this.#blasts.light(at, 34, TINTS.scream, 0.3);
+  }
+
+  /**
+   * The earth stirs around whoever calls the dead: pale motes drawn in along the ground.
+   *
+   * @param at Where they stand
+   * @param radius How far around it stirs
+   * @param share How close the call is, from 0 to 1
+   */
+  stir(at: TVec, radius: number, share: number): void {
+    const angle = this.#random() * Math.PI * 2;
+
+    // Drawn across its pull rather than straight in, so it spirals.
+    this.#particles.burst("void", offset(at, angle, radius * (0.6 + 0.4 * this.#random())), 2, angle + Math.PI * 0.8, 0.3);
+    this.#blasts.light(at, 18 + 30 * share, TINTS.void, 0.14);
+  }
+
+  /**
+   * The ground breaks open where something was called up.
+   *
+   * @param at Where
+   * @param acid Whether acid wells up out of it rather than earth
+   */
+  unearth(at: TVec, acid: boolean): void {
+    this.#particles.burst("dust", at, 14);
+    this.#crack(at, 30);
+
+    if (acid) {
+      this.#particles.burst("venom", at, 16, -Math.PI / 2, 1.8);
+      this.#blasts.splash(at, 34, TINTS.acid, 0.35);
+      this.#blasts.light(at, 40, TINTS.acid, 0.3);
+
+      return;
+    }
+
+    this.#scatter(at, 6, TINTS.earth, 0.5);
+    this.#particles.burst("void", at, 8, -Math.PI / 2, 1.6);
+    this.#blasts.light(at, 36, TINTS.void, 0.3);
   }
 
   /**

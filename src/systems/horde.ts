@@ -190,6 +190,10 @@ export interface THordeListeners {
   readonly hurl: (zombie: Zombie, targets: readonly TVec[]) => void;
   /** A screamer screamed, sending the zombies around into a frenzy */
   readonly scream: (zombie: Zombie) => void;
+  /** A zombie set off on a charge */
+  readonly charged: (zombie: Zombie) => void;
+  /** A charge ended against something that didn't give, or someone */
+  readonly crashed: (zombie: Zombie) => void;
   /** A zombie sprang into the air */
   readonly leapt: (zombie: Zombie) => void;
   /** A zombie came down from its leap */
@@ -1836,7 +1840,13 @@ export class Horde {
       this.#on.leapt(zombie);
     }
 
+    const setsOff = step.state.move === "charge" && step.state.phase === "active" && zombie.powers.phase === "windup";
+
     zombie.powers = step.state;
+
+    if (setsOff) {
+      this.#on.charged(zombie);
+    }
 
     if (isDefined(step.lands)) {
       this.#land(zombie, step.lands, player, sight);
@@ -1900,11 +1910,11 @@ export class Horde {
         hit.hurt(SETTINGS.zombie.damage * damage * SETTINGS.powers.chargeDamage);
         hit.shove(direction, SETTINGS.powers.chargeShove);
       }
-
-      zombie.powers = endCharge(zombie.powers, moves);
     }
-    else if (moved < dash * STALLED) {
+
+    if (run.length > 0 || moved < dash * STALLED) {
       zombie.powers = endCharge(zombie.powers, moves);
+      this.#on.crashed(zombie);
     }
 
     return true;

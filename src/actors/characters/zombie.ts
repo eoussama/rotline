@@ -352,6 +352,15 @@ export class Zombie extends Character {
   }
 
   /**
+   * Whether it's charging, or running flat out as in a charge, rather than in the air on a leap.
+   *
+   * @returns Whether it is
+   */
+  get rushing(): boolean {
+    return this.pose === "rush" && this.graphics.offset.y === 0;
+  }
+
+  /**
    * Charges headlong in a direction.
    *
    * @param heading The way it charges

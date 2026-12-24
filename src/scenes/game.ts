@@ -767,6 +767,8 @@ export class GameScene extends Scene {
       struck: zombie => this.#cues.bite(zombie),
       hurl: (zombie, targets) => this.#hurl(zombie, targets),
       scream: zombie => this.#cues.scream(zombie.bodyCenter),
+      charged: zombie => this.#cues.charged(zombie),
+      crashed: zombie => this.#cues.crashed(zombie),
       leapt: zombie => this.#cues.leapt(zombie),
       // A boss comes down like a slam; anything smaller just lands.
       landed: zombie => (isBoss(zombie.kind) ? this.#onSlam(zombie.pos) : this.#cues.landed(zombie)),
@@ -814,6 +816,7 @@ export class GameScene extends Scene {
       refund: gun => this.#arsenal.refund(gun),
     }, () => this.#world.carrying);
     this.#explosives = new Explosives(this, this.#level, this.#turn, {
+      flying: (acid, at, seconds) => this.#feedback.flying(acid, at, seconds),
       lobbed: (...about) => this.#pass("lobbed", about),
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
       landed: at => this.#cues.clink(at),
@@ -1890,6 +1893,7 @@ export class GameScene extends Scene {
 
     this.#world.fires.update(this.camera.viewport, seconds, this.#views);
     this.#effects.update({ horde: this.#horde, seats: this.#crew, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
+    this.#feedback.menace(this.#horde.zombies, seconds);
     this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
     this.#world.box.update(seconds);
@@ -2966,7 +2970,7 @@ export class GameScene extends Scene {
       this.#explosives.lob(projectile, from, to, Math.max(0.25, distance(from, to) / speed), peak, blast);
     }
 
-    this.#cues.hurl(projectile, from, ZOMBIES[zombie.kind].boss === true);
+    this.#cues.hurl(zombie.kind, from, targets[Math.floor(targets.length / 2)] ?? from);
   }
 
   /**
@@ -2988,14 +2992,11 @@ export class GameScene extends Scene {
       const at = offset(zombie.pos, angle, SUMMON_REACH);
 
       this.#horde.spawnAt(called, this.#healthOf(called, plan), plan.speedFactor, at, raised);
-
-      if (raised) {
-        this.#cues.raised(at);
-      }
+      this.#cues.raised(at, called);
     }
 
     if (!raised && come > 0) {
-      this.#cues.roar();
+      this.#cues.bellow(zombie);
     }
   }
 

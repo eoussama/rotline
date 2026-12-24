@@ -610,6 +610,176 @@ export class Synth {
   }
 
   /**
+   * A beast growls as it readies to strike: a low throat that flutters faster and opens up the closer it gets.
+   *
+   * @param strength How loud, from 0 to 1
+   * @param from Its pitch as it starts, in hertz
+   * @param to Its pitch as it strikes, in hertz
+   * @param seconds How long it lasts
+   */
+  growl(strength: number, from: number, to: number, seconds: number): void {
+    const { level, rasp, flutter, bright } = SETTINGS.audio.synth.growl;
+    const context = this.#context;
+    const now = context.currentTime;
+    const end = now + seconds;
+    const throat = new GainNode(context, { gain: 0.55 });
+    const mouth = new BiquadFilterNode(context, { type: "lowpass", frequency: bright[0], Q: 1.3 });
+    const tremble = new OscillatorNode(context, { type: "sawtooth", frequency: flutter[0] });
+    const rough = this.#noiseSource(0.45);
+
+    mouth.frequency.setValueAtTime(bright[0], now);
+    mouth.frequency.exponentialRampToValueAtTime(bright[1], end);
+    tremble.frequency.setValueAtTime(flutter[0], now);
+    tremble.frequency.linearRampToValueAtTime(flutter[1], end);
+    tremble.connect(new GainNode(context, { gain: 0.45 })).connect(throat.gain);
+    throat.connect(mouth);
+    rough.loop = true;
+    this.#voice(rough, { level: level * rasp * strength, attack: seconds * 0.6, decay: seconds * 0.4 + 0.12 }, now, null, throat);
+
+    for (const [ratio, share] of [[1, 1], [1.02, 0.8], [0.5, 0.9]] as const) {
+      const fold = new OscillatorNode(context, { type: "sawtooth", frequency: from * ratio });
+
+      fold.frequency.setValueAtTime(from * ratio, now);
+      fold.frequency.exponentialRampToValueAtTime(to * ratio, end);
+      this.#voice(fold, { level: level * share * strength, attack: seconds * 0.6, decay: seconds * 0.4 + 0.12 }, now, null, throat);
+    }
+
+    mouth.connect(this.#output);
+    tremble.addEventListener("ended", () => mouth.disconnect());
+    tremble.start(now);
+    tremble.stop(end + 0.2);
+  }
+
+  /**
+   * A saw is revved to strike: two pulls that climb as it readies, or flat out for as long as it holds.
+   *
+   * @param strength How loud, from 0 to 1
+   * @param seconds How long it lasts
+   * @param held Whether it runs flat out rather than revving up
+   */
+  rev(strength: number, seconds: number, held = false): void {
+    const { level, from, to } = SETTINGS.audio.synth.rev;
+    const now = this.#context.currentTime;
+    const end = now + seconds;
+    const { tones, gain } = this.#startMotor(now);
+    // Shares of its way from idling to flat out, and when it gets there, as shares of how long it lasts.
+    const climb = held ? [[0, 1], [0.85, 1.06], [1, 0.7]] as const : [[0, 0], [0.28, 0.75], [0.42, 0.2], [1, 1]] as const;
+
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(level * strength * (held ? 1 : 0.7), now + 0.05);
+    gain.gain.setValueAtTime(level * strength * (held ? 1 : 0.7), end - 0.05);
+    gain.gain.linearRampToValueAtTime(0, end + 0.12);
+    tones.forEach((tone, index) => {
+      for (const [when, share] of climb) {
+        const pitch = (from + (to - from) * share) * (PISTONS[index]?.ratio ?? 1);
+
+        if (when === 0) {
+          tone.frequency.setValueAtTime(pitch, now);
+        }
+        else {
+          tone.frequency.linearRampToValueAtTime(pitch, now + seconds * when);
+        }
+      }
+
+      tone.stop(end + 0.15);
+    });
+  }
+
+  /**
+   * Acid wells up a throat: bubbles that come thicker, over something wet.
+   *
+   * @param strength How loud, from 0 to 1
+   * @param seconds How long it lasts
+   * @param depth Multiplies its pitch: a bigger throat is deeper
+   */
+  gurgle(strength: number, seconds: number, depth: number): void {
+    const { level, bubbles, pitch: [low, high], wet } = SETTINGS.audio.synth.gurgle;
+    const now = this.#context.currentTime;
+    const count = Math.max(3, Math.round(bubbles * seconds));
+    const slosh = this.#noiseSource(0.4);
+
+    slosh.loop = true;
+    this.#voice(slosh, { level: level * wet * strength, attack: seconds * 0.8, decay: seconds * 0.2 + 0.08 }, now, new BiquadFilterNode(this.#context, { type: "bandpass", frequency: 520 * depth, Q: 1.8 }));
+
+    for (let index = 0; index < count; index++) {
+      // Closer together toward the end, each popping up in pitch as a bubble does.
+      const at = now + seconds * Math.sqrt((index + this.#random()) / count);
+      const pitch = (low + (high - low) * this.#random()) * depth;
+      const bubble = new OscillatorNode(this.#context, { type: "sine", frequency: pitch });
+      const length = 0.05 + 0.05 * this.#random();
+
+      bubble.frequency.setValueAtTime(pitch, at);
+      bubble.frequency.exponentialRampToValueAtTime(pitch * (1.8 + this.#random() * 0.7), at + length);
+      this.#voice(bubble, { level: level * strength * (0.5 + 0.5 * this.#random()), attack: 0.008, decay: length }, at);
+    }
+  }
+
+  /**
+   * The earth stirs: a low roll that swells until whatever stirs it breaks through.
+   *
+   * @param strength How loud, from 0 to 1
+   * @param seconds How long it swells
+   */
+  rumble(strength: number, seconds: number): void {
+    const { level, tone } = SETTINGS.audio.synth.rumble;
+    const earth = this.#noiseSource(0.35);
+
+    earth.loop = true;
+    this.#voice(earth, { level: level * strength, attack: seconds * 0.9, decay: 0.45 }, this.#context.currentTime, new BiquadFilterNode(this.#context, { type: "lowpass", frequency: tone, Q: 0.9 }));
+  }
+
+  /**
+   * Stone breaks: a crack, and the pieces that come down after it.
+   *
+   * @param strength How loud, from 0 to 1
+   */
+  crumble(strength: number): void {
+    const { level, pieces, seconds } = SETTINGS.audio.synth.crumble;
+    const now = this.#context.currentTime;
+
+    for (let piece = 0; piece < pieces; piece++) {
+      const share = piece / pieces;
+      const at = now + seconds * share * (0.7 + 0.6 * this.#random());
+      const tone = new BiquadFilterNode(this.#context, { type: "bandpass", frequency: 260 + 700 * this.#random(), Q: 1.1 });
+
+      this.#voice(this.#noiseSource(0.5 + this.#random() * 0.4), { level: level * strength * (1 - 0.75 * share), attack: 0.002, decay: 0.05 + 0.07 * this.#random() }, at, tone);
+    }
+  }
+
+  /**
+   * Dread climbs before a scream: two notes that rub against each other, rising until it breaks.
+   *
+   * @param strength How loud, from 0 to 1
+   * @param seconds How long it climbs
+   */
+  dread(strength: number, seconds: number): void {
+    const { level, notes } = SETTINGS.audio.synth.dread;
+    const now = this.#context.currentTime;
+
+    for (const [from, to] of notes) {
+      const note = new OscillatorNode(this.#context, { type: "triangle", frequency: from });
+
+      note.frequency.setValueAtTime(from, now);
+      note.frequency.exponentialRampToValueAtTime(to, now + seconds);
+      this.#voice(note, { level: level * strength, attack: seconds * 0.9, decay: seconds * 0.1 + 0.06 }, now, new BiquadFilterNode(this.#context, { type: "lowpass", frequency: 1700, Q: 0.6 }), this.#hall);
+    }
+  }
+
+  /**
+   * A dirge calls the dead: a dark chord that swells, two of its notes grinding against each other.
+   *
+   * @param strength How loud, from 0 to 1
+   * @param seconds How long it swells
+   */
+  dirge(strength: number, seconds: number): void {
+    const { level, bright, notes } = SETTINGS.audio.synth.dirge;
+
+    for (const note of notes) {
+      this.#brass(note, { level: level * strength, attack: seconds * 0.8, decay: 0.9 }, bright, this.#context.currentTime);
+    }
+  }
+
+  /**
    * Plays an electric crackle, such as a hit arcing on: a short burst of bright grit.
    */
   zap(): void {
