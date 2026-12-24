@@ -14,7 +14,7 @@
 
 ## Description
 
-Hold the line against the rot. A browser game built with [Excalibur](https://excaliburjs.com) for desktop, mobile and tablet. It builds to a static site, which every push to `master` deploys to GitHub Pages.
+Hold the line against the rot, alone, with up to three friends, or against each other. A browser game built with [Excalibur](https://excaliburjs.com) for desktop, mobile and tablet. It builds to a static site, which every push to `master` deploys to GitHub Pages.
 
 **Play it at [rotline.ouss.es](https://rotline.ouss.es).**
 
@@ -40,6 +40,7 @@ Hold the line against the rot. A browser game built with [Excalibur](https://exc
 | … a piece    | Click or E, held to sweep a row          | RT or A     | Tap or hold the prompt     |
 | … wall, gate | R turns between them                     | X           | Reload button              |
 | … take down  | Right click or V                         | RB          | Blade button               |
+| Call         | T, playing together                      | D-pad down  | Tap your team              |
 | Pick upgrade | 1, 2, 3, or arrows and Enter             | D-pad and A | Tap a card                 |
 | Pause        | Esc or P                                 | Start       | Pause button               |
 | Menus        | Arrows or WASD, Enter, Space             | D-pad and A | Tap                        |
@@ -112,6 +113,21 @@ Survive rounds of zombies in a walled-off town. Each round brings more of them, 
 - **Daily run:** a town of the day, with the same streets for everyone, that you play with only what you've unlocked, as in any other run. Your first run in it each day banks double; any more that day bank as usual.
 - **Weather:** each town has its own, by its seed: clear, rain, a storm with lightning and thunder, fog, night or falling ash, each with its own light and sounds. It changes the mood, hardly the fight: only rain and storms do anything, putting out the fires around town.
 - **Records:** the title screen's Records lists each mode's five best runs, by score earned, with the round, survivor and day, and every milestone. A run that comes near your best says how few points it lacked. The browser keeps them, ten a mode, on this device only; runs in [dev mode](#dev-mode) are never saved.
+
+### Playing together
+
+Multiplayer on the title screen brings up to four players together, each on a device of their own, with their own survivor and what they've unlocked. Everything in a run plays the same as alone; this is what's different.
+
+- **Rooms:** Open a room gives you a link and a five-letter code for your friends. Whoever opened it picks what to play and starts it; the room stays for one run after another, with everyone free to change survivor or visit the Armory in between, and friends can come in partway through a run.
+- **Strangers:** Find a co-op run and Find a match put you with whoever else is looking. It starts by itself once there are two of you, others can join while it's on, and the next one follows. There are no names or messages to type, and strangers never learn each other's internet address. Someone who doesn't play for 45 seconds is told, and is out after 75.
+- **Co-op:** every mode, with friends or, for Survival, strangers. The town, its doors and what's built are everyone's, while points are each player's own: a kill pays whoever made it, and coins and power-ups pay everyone. The town holds whatever any of you has unlocked, and each buys only what they have. More players bring more zombies and tougher bosses. Escaping by boat, it leaves once everyone still standing is aboard.
+- **Going down:** out of health, you're down for 30 seconds. A teammate standing by you and holding Use for three seconds gets you back up with half your health; with Blood Money, you can pay your own way up. Left too long, you watch the others until the next round brings you back. The run ends when no one is left standing.
+- **Calls:** one key calls "Over here!", "Help!" when you're down, or "Thanks!" to whoever just got you up, over your head and at the edge of your teammates' screens.
+- **Against each other:** four modes in an arena walled off from a town, another each time or from a seed, and in a part of town you pick. Deathmatch goes to the most kills in 8 minutes; Infested deathmatch has zombies about as well; Team deathmatch is two against two; and Last one standing gives one life a round, among zombies, to the first to win three. You come back three seconds after you fall, away from the others and safe for a moment.
+- **What you fight with:** on even terms, everyone has a pistol, a knife and the same shop; or the host lets everyone bring what they've unlocked. Kills pay points to spend on what the arena sells. Building, defenses, Biscuit and the boat stay out of it.
+- **What it pays:** a run together banks what you earned and counts toward milestones, tasks and ranks, with co-op records of their own. A match pays by how long it was, how you placed and how much you took part, so trading kills with a friend earns nothing extra.
+- **Nothing stops for one player:** the pause menu and the bench's cards open over a game that goes on.
+- **When someone drops out:** a lost connection is picked up where it left off, and a page loaded again comes back to its room, a press away from the run. If the host leaves, another player's device takes over in a second or two and the run carries on.
 
 ### Settings
 
@@ -188,6 +204,32 @@ Two development pages run alongside the game while `pnpm dev` is up:
 
 - **Sprite baker**, at `/tools/sprite-baker/`, renders the 3D models into the game's sprites; see [assets/CREDITS.md](assets/CREDITS.md).
 - **Sound board**, at `/tools/sound-board/`, plays every sound the game uses beside candidate replacements, to pick by ear. Candidates are processed WAV files in `art-sources/sound-candidates/<pool>/`, listed in a `candidates.json` there (`{ sources, pools }`); the folder isn't committed.
+
+### Playing online
+
+One player's browser runs the game for everyone, the same code that runs it alone; the others send what they press and draw what it reports, over WebRTC, straight between friends and through a relay between strangers. `src/net/` holds all of it, loaded only for those who go into a room. A small Cloudflare Worker in `services/rooms/` gives out room codes, introduces players to each other, finds strangers, and picks who takes over from a host who left; no gameplay passes through it.
+
+To play online on your own machine, run the service beside `pnpm dev`, which looks for it there; it needs no account:
+
+```bash
+cd services/rooms
+pnpm install
+pnpm dev
+```
+
+A build takes the service's address from `VITE_ROOMS_URL`, and has no Multiplayer without it. The service only answers pages from the addresses in `ORIGINS` in `services/rooms/wrangler.jsonc`, and from your own machine.
+
+To have it live, the repository needs these under Settings, Secrets and variables, Actions; every deploy then puts the service live before the game:
+
+| Name                    | Kind     | What it is                                                                           |
+| ----------------------- | -------- | ------------------------------------------------------------------------------------ |
+| `ROOMS_URL`             | Variable | Where the service is, such as `https://rotline-rooms.<your subdomain>.workers.dev`   |
+| `CLOUDFLARE_ACCOUNT_ID` | Secret   | The Cloudflare account it runs on; the free plan is enough                           |
+| `CLOUDFLARE_API_TOKEN`  | Secret   | A token that may edit Workers there                                                  |
+| `TURN_KEY_ID`           | Secret   | A TURN key from Cloudflare Realtime, for players who can't reach each other directly |
+| `TURN_KEY_API_TOKEN`    | Secret   | The token that goes with it                                                          |
+
+Without the TURN key there's no finding strangers, only rooms among friends, and those not from behind every network.
 
 ### Languages
 
