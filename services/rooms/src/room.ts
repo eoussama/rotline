@@ -93,7 +93,7 @@ export class Room extends DurableObject<Env> {
         return record ? new Response(null, { status: 409 }) : this.#open({ code, version, strangers: null });
 
       case "back":
-        return this.#back(record, searchParams.get("key"));
+        return this.#back(record, version, searchParams.get("key"));
 
       case "stranger":
         // Nobody's left in it, so it's as good as new.
@@ -149,14 +149,25 @@ export class Room extends DurableObject<Env> {
    * Lets a player back in as who they were. They may be back before their last connection is known to be gone.
    *
    * @param record What the room remembers, if it's open
+   * @param version The version of their game, which may be a newer one by now
    * @param key The key they came with
-   * @returns Their connection
+   * @returns Their connection, or why they can't come in
    */
-  async #back(record: TRecord | undefined, key: string | null): Promise<Response> {
+  async #back(record: TRecord | undefined, version: string, key: string | null): Promise<Response> {
     const [peer] = Object.entries(record?.keys ?? {}).find(([, theirs]) => theirs === key) ?? [];
+    const there = this.#there;
 
     if (!record || peer === undefined) {
       return refuse("unknown");
+    }
+
+    if (record.version !== version) {
+      return refuse("version");
+    }
+
+    // Someone else may have taken their place while they were away.
+    if (!there.includes(Number(peer)) && there.length >= ROOM_SEATS) {
+      return refuse("full");
     }
 
     this.ctx.getWebSockets(peer).forEach(socket => socket.close(1000, "again"));
