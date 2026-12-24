@@ -98,8 +98,8 @@ export interface TGathering {
   readonly here: number;
   readonly members: readonly TMember[];
   readonly setup: TSetup;
-  /** Whether a run is on */
-  readonly playing: boolean;
+  /** The mode of the run that's on, which what's next may not be anymore, or `null` with none on */
+  readonly playing: TNullable<TModeId>;
   /** How many seconds until the next run starts by itself, or `null` where it doesn't, or waits for more players */
   readonly startsIn: number | null;
   /** Whether the way to the host is lost, and another is being found */
@@ -179,7 +179,7 @@ type TSaid
       /** The seats of those on the run, or who dropped out of it, by their number */
       readonly crew: readonly (readonly [peer: number, seat: number])[];
       readonly setup: TSetup;
-      readonly playing: boolean;
+      readonly playing: TNullable<TModeId>;
       readonly run: number;
       readonly startsIn: number | null;
     }
@@ -347,7 +347,8 @@ export class Session {
   #party: HostParty | GuestParty | null = null;
   /** The town it's played in, and how */
   #town: TPlayed | null = null;
-  #playing = false;
+  /** The mode of the run that's on, if one is */
+  #playing: TNullable<TModeId> = null;
   #run = 0;
   /**
    * The seats of those who are on the run or dropped out of it, by their number, for whoever hosts next to know
@@ -588,7 +589,7 @@ export class Session {
         this.#door.say({ say: "hand", to: heir.peer, leaving: false });
       }
 
-      this.#playing = false;
+      this.#playing = null;
       this.#end();
     }
 
@@ -755,7 +756,7 @@ export class Session {
    * @param now When it is
    */
   #pace(kind: TQuickKind, now: number): void {
-    const shut = this.#playing && (this.#shut === true || now > this.#startedAt + STRANGERS.open);
+    const shut = this.#playing !== null && (this.#shut === true || now > this.#startedAt + STRANGERS.open);
 
     // A run that was taken over may be shut already, by whoever hosted it before.
     if (shut !== this.#shut && (shut || !this.#playing) && this.#door.say({ say: "shut", shut })) {
@@ -1042,7 +1043,7 @@ export class Session {
         this.#members = said.members.filter(({ seat, survivor, rank }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor) && Number.isInteger(rank));
         this.#crew = new Map(said.crew.filter(([, seat]) => isSeat(seat)));
         this.#setup = this.#setupFrom(said.setup);
-        this.#playing = said.playing === true;
+        this.#playing = said.playing !== null && Object.hasOwn(MODES, said.playing) ? said.playing : null;
         this.#startsAt = typeof said.startsIn === "number" ? performance.now() + said.startsIn * 1000 : null;
         this.#seeking = null;
         this.#welcomed = true;
@@ -1265,7 +1266,7 @@ export class Session {
     }
 
     this.#run += 1;
-    this.#playing = true;
+    this.#playing = mode;
     this.#startsAt = null;
     this.#startedAt = performance.now();
     this.#crew = new Map();
@@ -1317,7 +1318,7 @@ export class Session {
 
     this.#here = here;
     this.#run = run;
-    this.#playing = true;
+    this.#playing = mode;
     this.#startsAt = null;
     this.#startedAt = again ? this.#startedAt : performance.now();
     this.#rejoins = false;
@@ -1338,7 +1339,7 @@ export class Session {
    */
   rest(): void {
     this.#led?.end();
-    this.#playing = false;
+    this.#playing = null;
     this.#party = null;
     this.#rejoins = false;
     this.#restedAt = performance.now();

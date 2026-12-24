@@ -25,7 +25,7 @@ function gatheringOf(survivors: readonly TSurvivorId[], changed: Partial<TGather
     here: 0,
     host: 0,
     hosting: true,
-    playing: false,
+    playing: null,
     startsIn: null,
     seeking: false,
     setup: { mode, threat: 0, seed: "", match: USUAL_MATCH },

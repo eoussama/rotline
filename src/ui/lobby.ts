@@ -155,7 +155,7 @@ export function lobbyLine(room: TRoomView, loading: TNullable<string>): string {
   }
 
   if (gathering.playing) {
-    return isVersus(gathering.setup.mode) ? t("They're in a match. Join them, or wait for the next one.") : t("They're out on a run. Join them, or wait for the next one.");
+    return isVersus(gathering.playing) ? t("They're in a match. Join them, or wait for the next one.") : t("They're out on a run. Join them, or wait for the next one.");
   }
 
   if (gathering.hosting && lacksRivals(gathering)) {

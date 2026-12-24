@@ -282,7 +282,7 @@ describe("a session", () => {
     await settle();
 
     const members = [{ seat: 0, survivor: "sam", rank: 2 }, { seat: 1, survivor: "matt", rank: 5 }, { seat: 2, survivor: "sam", rank: 2 }].map(member => ({ ...member, peer: member.seat, aboard: false }));
-    const room = { code: "ABCDE", strangers: null, host: 0, members, setup: { mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH }, playing: false, startsIn: null, seeking: false };
+    const room = { code: "ABCDE", strangers: null, host: 0, members, setup: { mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH }, playing: null, startsIn: null, seeking: false };
 
     // A busy machine may take longer to pass it all on.
     await vi.waitFor(() => {
@@ -322,11 +322,13 @@ describe("a session", () => {
     expect(theirs?.party.here).toBe(2);
     expect(theirs?.party.profiles).toEqual(ours?.party.profiles);
     expect(theirs?.party.profiles.map(profile => profile?.survivor)).toEqual(["sam", undefined, "nia"]);
-    expect(second.told.gathering?.playing).toBe(true);
+    // What's next is something else by now, which isn't what's on.
+    host.session.plan({ mode: "deathmatch", threat: 0, seed: "", match: USUAL_MATCH });
+    await vi.waitFor(() => expect(second.told.gathering).toMatchObject({ playing: "survival", setup: { mode: "deathmatch" } }));
 
     host.session.rest();
     await settle();
-    expect(second.told.gathering?.playing).toBe(false);
+    expect(second.told.gathering?.playing).toBeNull();
   });
 
   it("starts a match only with someone to play against, and the same one for everyone", async () => {
@@ -376,7 +378,7 @@ describe("a session", () => {
 
     const second = playerIn(means, "ABCDE", "nia");
 
-    await vi.waitFor(() => expect(second.told.gathering).toMatchObject({ here: 2, playing: true }));
+    await vi.waitFor(() => expect(second.told.gathering).toMatchObject({ here: 2, playing: "survival" }));
     expect(second.told.musters).toEqual([]);
     second.session.join();
     await vi.waitFor(() => expect(second.told.musters).toHaveLength(1));
@@ -391,7 +393,7 @@ describe("a session", () => {
 
     const back = playerIn(means, "ABCDE", "lis", "lis");
 
-    await vi.waitFor(() => expect(back.told.gathering).toMatchObject({ here: 1, playing: true }));
+    await vi.waitFor(() => expect(back.told.gathering).toMatchObject({ here: 1, playing: "survival" }));
     back.session.join();
     await vi.waitFor(() => expect(back.told.musters[0]?.party.here).toBe(1));
     expect(seated).toEqual([2, 1]);
@@ -621,7 +623,7 @@ describe("a session", () => {
     // They were still loading as the host dropped out.
     means.vanish(0);
     await vi.waitFor(() => expect(guest.told.ended).toBe(1));
-    expect(guest.told.gathering).toMatchObject({ hosting: true, playing: false });
+    expect(guest.told.gathering).toMatchObject({ hosting: true, playing: null });
     expect(guest.told.carried).toEqual([]);
   });
 
@@ -632,7 +634,7 @@ describe("a session", () => {
     const first = playerIn(means, "versus", "sam");
 
     await vi.advanceTimersByTimeAsync(5000);
-    expect(first.told.gathering).toMatchObject({ code: null, strangers: "versus", startsIn: null, playing: false });
+    expect(first.told.gathering).toMatchObject({ code: null, strangers: "versus", startsIn: null, playing: null });
 
     const second = playerIn(means, "versus", "lis");
 

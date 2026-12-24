@@ -1487,10 +1487,10 @@ export class Menu {
       return [leave];
     }
 
-    const { code, strangers, playing, setup } = gathering;
+    const { code, strangers, playing } = gathering;
     // Strangers' rooms run by themselves: nobody settles what's played, and those who come late are let in.
     const hosting = gathering.hosting && !strangers;
-    const joining = isVersus(setup.mode) ? t("Join the match") : t("Join the run");
+    const joining = playing && isVersus(playing) ? t("Join the match") : t("Join the run");
 
     return [
       this.#survivorChoice(this.#even ? SURVIVOR_IDS : SURVIVOR_IDS.filter(id => !this.#lockedBy(id))),
