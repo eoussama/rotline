@@ -79,11 +79,18 @@ export function together(fittings: TFittings, rounds: TRounds): TNullable<TLoado
  * @returns Its number, which only goes up
  */
 export function revise(seat: Seat): number {
-  const { fittings } = apart(seat.arsenal.loadout);
+  const { arsenal: { loadout } } = seat;
 
-  if (!sameValue(seat.fittings, fittings)) {
-    seat.fittings = fittings;
-    seat.rev += 1;
+  // It's a new one with each round fired, but never changes itself.
+  if (seat.revised !== loadout) {
+    const { fittings } = apart(loadout);
+
+    seat.revised = loadout;
+
+    if (!sameValue(seat.fittings, fittings)) {
+      seat.fittings = fittings;
+      seat.rev += 1;
+    }
   }
 
   return seat.rev;

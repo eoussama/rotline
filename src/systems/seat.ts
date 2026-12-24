@@ -6,7 +6,7 @@ import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
 import type { TStock } from "../core/armory";
 import type { TStanding } from "../core/downs";
-import type { TBenchPick } from "../core/loadout";
+import type { TBenchPick, TLoadout } from "../core/loadout";
 import type { TTally } from "../core/progress";
 import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
@@ -230,15 +230,17 @@ export class Seat {
 
   /** Seconds left to thank whoever got them up */
   grateful = 0;
-  /** Whether the trigger was held through a throw or a pick-up, so it waits for its release before firing or throwing */
   /** The seconds left for which everyone knows where they are, having fired in a match, on the device that runs it, and more than none elsewhere while they do */
   loud = 0;
+  /** Whether the trigger was held through a throw or a pick-up, so it waits for its release before firing or throwing */
   triggerSpent = false;
   /** Whether the trigger was down last frame, so building tells a fresh pull from one held */
   triggerDown = false;
   /** Which of the loadouts they've had they carry, counted up as it changes, and what it was made of then */
   rev = 0;
   fittings: TNullable<TFittings> = null;
+  /** The loadout that was last found out about */
+  revised: TNullable<TLoadout> = null;
 
   /**
    * Seats a player.

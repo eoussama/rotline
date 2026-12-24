@@ -139,7 +139,8 @@ function loadoutSection(seat: () => Seat): TLedgerSection {
       const own = seat();
       const { fittings, rounds } = apart(own.arsenal.loadout);
 
-      return [[0, { rev: revise(own), fittings }, rounds]];
+      // As long as it's the same one, so are the fittings, which are quick to compare then.
+      return [[0, { rev: revise(own), fittings: own.fittings ?? fittings }, rounds]];
     },
     put: (_, { rev, fittings }, rounds) => {
       const own = seat();

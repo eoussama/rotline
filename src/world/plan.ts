@@ -923,8 +923,18 @@ export class TownPlan {
  * @returns The plan
  */
 export function matchPlan(seed: number, catalog: TPropCatalog, stock: TStock, players: number, place: TNullable<TDistrict>): TownPlan {
-  const plans = arenasOf(seed, new Streets(seed), players, place).map(arena => new TownPlan(seed, catalog, stock, false, arena));
-  const [best] = plans.sort((one, other) => other.landmarks - one.landmarks);
+  let best: TNullable<TownPlan> = null;
+
+  for (const arena of arenasOf(seed, new Streets(seed), players, place)) {
+    const plan = new TownPlan(seed, catalog, stock, false, arena);
+
+    best = best && best.landmarks >= plan.landmarks ? best : plan;
+
+    // None can have more than all there is to find.
+    if (best.landmarks >= arenaFinds(arena, stock, findsDice(seed)).length) {
+      break;
+    }
+  }
 
   return best ?? new TownPlan(seed, catalog, stock);
 }

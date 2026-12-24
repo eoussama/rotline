@@ -76,7 +76,8 @@ export function sameValue(a: unknown, b: unknown): boolean {
     return Array.isArray(b) && a.length === b.length && a.every((item, index) => sameValue(item, b[index]));
   }
 
-  const [ours, theirs] = [Object.entries(a), b as Readonly<Record<string, unknown>>];
+  const [ours, theirs] = [a, b] as Readonly<Record<string, unknown>>[];
+  const names = Object.keys(a);
 
-  return ours.length === Object.keys(b).length && ours.every(([name, field]) => sameValue(field, theirs[name]));
+  return names.length === Object.keys(b).length && names.every(name => sameValue(ours?.[name], theirs?.[name]));
 }
