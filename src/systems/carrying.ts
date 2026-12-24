@@ -17,7 +17,7 @@ import { Actor, Color, Sprite, vec } from "excalibur";
 import { depthAt } from "../art/depth";
 import { propLook } from "../art/map-art";
 import { markerSprite, paintMarkers } from "../art/markers";
-import { WEAR_STAGES, wornSprite } from "../art/wear";
+import { readyWorn, WEAR_STAGES, wornSprite } from "../art/wear";
 import { BARRELS } from "../content/barrels";
 import { BoxIndex } from "../core/box-index";
 import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
@@ -236,6 +236,10 @@ export class Carrying {
 
     for (const item of added) {
       this.#standing.add(item.blocks, item);
+
+      if (item.look) {
+        readyWorn(item.look);
+      }
     }
 
     return added.map(item => item.body);
@@ -383,10 +387,33 @@ export class Carrying {
   #batter(item: TCarryable): void {
     const stage = wearStage(item.health, item.thing.health, WEAR_STAGES);
 
-    if (item.look && stage !== item.stage) {
+    if (stage !== item.stage) {
       item.stage = stage;
-      item.body.graphics.use(wornSprite(item.look, stage));
+      this.#dress(item);
     }
+  }
+
+  /**
+   * Draws a thing as battered as it is, once that look is painted, which takes a moment the first time:
+   * until then it's drawn as it was.
+   *
+   * @param item The thing
+   */
+  #dress(item: TCarryable): void {
+    const { look, stage } = item;
+
+    if (!look) {
+      return;
+    }
+
+    const sprite = wornSprite(look, stage);
+
+    void sprite.image.ready.then(() => {
+      // Struck again or turned meanwhile, it has another look coming.
+      if (item.look === look && item.stage === stage) {
+        item.body.graphics.use(sprite);
+      }
+    });
   }
 
   /**
@@ -591,7 +618,8 @@ export class Carrying {
     item.bodyOffset = sub(frame.image, middle);
     item.shadowOffset = frame.shadow ? sub(frame.shadow, middle) : null;
     item.look = look.sprite;
-    item.body.graphics.use(item.stage > 0 ? wornSprite(look.sprite, item.stage) : look.sprite);
+    item.body.graphics.use(look.sprite);
+    this.#dress(item);
 
     if (item.shadow && look.shadow) {
       item.shadow.graphics.use(look.shadow);

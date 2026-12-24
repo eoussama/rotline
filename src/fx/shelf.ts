@@ -40,6 +40,8 @@ class Shelf {
   /** The engine's context, or `null` before there is one, or without a graphics card */
   #context: TNullable<ExcaliburGraphicsContextWebGL> = null;
   readonly #kept = new Map<HTMLImageSource, WebGLTexture>();
+  /** The images the engine sent before they had loaded, which are blank there until they're sent again */
+  readonly #blank = new WeakSet<HTMLImageSource>();
   /** The images on their way, so asking for one again waits on the same trip */
   readonly #coming = new Map<ImageSource, Promise<void>>();
   /** When the last of those on their way is there, since they go one at a time */
@@ -55,13 +57,39 @@ class Shelf {
     const load = textureLoader.load.bind(textureLoader);
     const drop = textureLoader.delete.bind(textureLoader);
 
-    textureLoader.load = (image, options, fresh) => this.#kept.get(image) ?? load(image, options, fresh);
+    textureLoader.load = (image, options, fresh) => this.#kept.get(image) ?? load(image, options, this.#stale(image) || fresh);
     textureLoader.delete = (image) => {
       if (!this.#kept.has(image)) {
         drop(image);
       }
     };
     this.#context = context;
+  }
+
+  /**
+   * Checks whether what the graphics card has of an image is blank while the image itself has loaded
+   * since. The engine draws a picture painted on the fly a moment before that, and never looks again.
+   *
+   * @param image The image, about to be drawn
+   * @returns Whether it has to be sent again
+   */
+  #stale(image: HTMLImageSource): boolean {
+    const sent = this.#context?.textureLoader.has(image) === true;
+
+    if (sent && !this.#blank.has(image)) {
+      return false;
+    }
+
+    const loaded = !(image instanceof HTMLImageElement) || image.naturalWidth > 0;
+
+    if (loaded) {
+      this.#blank.delete(image);
+    }
+    else {
+      this.#blank.add(image);
+    }
+
+    return sent && loaded;
   }
 
   /**

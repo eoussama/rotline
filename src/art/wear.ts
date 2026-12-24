@@ -68,6 +68,22 @@ export function wornSprite(whole: Sprite, stage: number): Sprite {
 }
 
 /**
+ * Paints a prop's battered looks ahead of the first blow, unless they are already: the browser can take
+ * most of a second to ready a picture painted in the middle of a fight.
+ *
+ * @param whole The prop's sprite, undamaged
+ */
+export function readyWorn(whole: Sprite): void {
+  if (!worn.has(`${whole.image.path}|1`)) {
+    void whole.image.ready.then(() => {
+      for (let stage = 1; stage <= WEAR_STAGES; stage++) {
+        wornSprite(whole, stage);
+      }
+    });
+  }
+}
+
+/**
  * Paints an image battered: the same dice for every stage, so each adds to the one before. Its
  * cracks and chips are sized by its width, or by a size given for a long, low image whose width
  * would make them too big.
