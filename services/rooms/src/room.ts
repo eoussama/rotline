@@ -249,10 +249,14 @@ export class Room extends DurableObject<Env> {
 
     await this.ctx.storage.put("record", next);
 
-    const ice = await this.#ice(record.strangers !== null) ?? PLAIN_ICE;
+    const ice = await this.#ice(record.strangers !== null);
 
     this.#there.forEach(peer => this.#say(peer, { say: "host", host }));
-    this.#there.filter(peer => peer !== host && !(leaving && peer === record.host)).forEach(peer => this.#introduce(next, peer, ice));
+
+    // With no relay to be had right now, strangers ask again in a while rather than connect without one.
+    if (ice) {
+      this.#there.filter(peer => peer !== host && !(leaving && peer === record.host)).forEach(peer => this.#introduce(next, peer, ice));
+    }
 
     return next;
   }
