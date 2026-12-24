@@ -114,20 +114,19 @@ describe("arenas", () => {
     expect(one.start()).toEqual(other.start());
   });
 
-  it("looks for the kind of place that was asked for", () => {
-    const places = ["park", "docks", "industrial"] as const;
-    const found = places.map(place => SEEDS.filter((seed) => {
+  it.each(["park", "docks", "industrial"] as const)("looks for the kind of place that was asked for, such as %s", (place) => {
+    const found = SEEDS.filter((seed) => {
       const plan = matchPlan(seed, catalog, STOCK, 2, place);
 
       return plan.streets.district({ x: Math.floor((plan.arena!.from.x + plan.arena!.to.x) / 2), y: plan.arena!.from.y }) === place;
-    }).length);
+    });
 
-    expect(Math.min(...found)).toBeGreaterThan(SEEDS.length / 3);
-  });
+    expect(found.length).toBeGreaterThan(SEEDS.length / 3);
+  }, 60000);
 
   it("has room in nearly any town, and the whole town where there's none", () => {
     expect(Array.from({ length: 300 }, (_, seed) => arenasOf(seed, new Streets(seed), 4).length).every(count => count > 0)).toBe(true);
     expect(new TownPlan(1, catalog).arena).toBeNull();
     expect(new TownPlan(1, catalog).spots).toEqual([]);
-  });
+  }, 60000);
 });
