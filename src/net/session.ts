@@ -321,6 +321,8 @@ export class Session {
   #hostSeat = 0;
   /** Who's in the room, as its host last told */
   #members: readonly TMember[] = [];
+  /** The seats of those who dropped out of the run that's on, by their number, for this player to know them by should they host */
+  #left: ReadonlyMap<number, number> = new Map();
   /** The seat everyone who ever came in had, by what tells them from anyone else, and by their number */
   readonly #seats = new Map<string, number>();
   #peers: ReadonlyMap<number, number> = new Map();
@@ -553,7 +555,7 @@ export class Session {
     this.#rejoins = false;
     this.#shut = null;
     this.#hosting = true;
-    this.#peers = new Map(members.map(({ peer, seat }) => [peer, seat]));
+    this.#peers = new Map([...this.#left, ...members.map(({ peer, seat }) => [peer, seat] as const)]);
     this.#expected = others;
     this.#expires = performance.now() + TOUCH.over;
 
@@ -563,7 +565,7 @@ export class Session {
       const led = new HostParty({ run: this.#run, here: party.here, profiles, guests: [], from: { ...known, awaited: crew.map(({ seat }) => seat) } }, this.#tongue);
 
       // Whoever hosted so far may be back, too, and is known by their number then.
-      this.#crew = new Set(members.filter(({ aboard }) => aboard).map(({ peer }) => peer));
+      this.#crew = new Set([...this.#left.keys(), ...members.filter(({ aboard }) => aboard).map(({ peer }) => peer)]);
       this.#party = led;
       this.#needs.carryOn(led);
     }
@@ -1008,12 +1010,18 @@ export class Session {
 
         this.#here = said.here;
         this.#hostSeat = said.host;
-        this.#members = said.members.filter(({ seat, survivor }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor));
+        this.#take(said.members.filter(({ seat, survivor }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor)), said.playing === true && said.run === this.#run);
         this.#setup = readSetup(said.setup);
         this.#playing = said.playing === true;
         this.#startsAt = typeof said.startsIn === "number" ? performance.now() + said.startsIn * 1000 : null;
         this.#seeking = null;
         this.#welcomed = true;
+
+        // It's over before they were let in.
+        if (!this.#playing && this.#party instanceof GuestParty && !this.#party.ready) {
+          this.#end();
+        }
+
         this.#comeBack(said.run);
         this.#run = said.run;
         this.#gather();
@@ -1039,6 +1047,20 @@ export class Session {
       default:
         break;
     }
+  }
+
+  /**
+   * Takes the host's word on who's in the room, and notes who dropped out of the run.
+   *
+   * @param members Everyone in it
+   * @param on Whether the run that was on still is
+   */
+  #take(members: readonly TMember[], on: boolean): void {
+    const were = on ? [...this.#left, ...this.#members.filter(({ aboard }) => aboard).map(({ peer, seat }) => [peer, seat] as const)] : [];
+
+    // Someone else may have their seat by now.
+    this.#left = new Map(were.filter(([, seat]) => !members.some(member => member.seat === seat)));
+    this.#members = members;
   }
 
   /**

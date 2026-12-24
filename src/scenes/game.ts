@@ -1361,7 +1361,7 @@ export class GameScene extends Scene {
         const seen = !isDefined(this.#card);
         const picked = !seen ? null : pressed.has("confirm") ? this.#stint.highlighted : pick;
         const navigate = input.navigate + input.adjust;
-        const cancel = pressed.has("pause") || pressed.has("back");
+        const cancel = seen && (pressed.has("pause") || pressed.has("back"));
 
         if (pressed.has("reroll") && seen && !isDefined(picked) && navigate === 0 && !cancel) {
           this.#turn.foretell(() => this.#reroll());
@@ -1627,6 +1627,13 @@ export class GameScene extends Scene {
     const { input, pressed } = asked;
     const own = Math.min(asked.own, MAX_FRAME_SECONDS);
     const speed = host.heed(own);
+
+    // It ended before they were let in.
+    if (this.#run.over && !host.ready) {
+      this.#missed();
+
+      return;
+    }
 
     // There's nothing to play before the host has let them in, or while there's no way through to one.
     if (!isDefined(speed) || !host.ready || host.held || own === 0) {
@@ -5735,7 +5742,7 @@ export class GameScene extends Scene {
       leapt: () => this.#findOwn(),
       entered: () => this.#enter(),
       settled: () => !this.#world.growing,
-      admit: async (seat, profile, anew) => this.#admit(seat, profile, anew),
+      admit: async (seat, profile, anew, still) => this.#admit(seat, profile, anew, still),
     };
   }
 
@@ -6059,13 +6066,14 @@ export class GameScene extends Scene {
    * @param id Which seat
    * @param profile What they bring
    * @param anew Whether they start out in the run, and don't go on as they were
+   * @param still Whether they're still coming
    * @returns Whether they can come in: not into a run that's as good as over, or when what they look like won't load
    */
-  async #admit(id: number, profile: TProfile, anew: boolean): Promise<boolean> {
+  async #admit(id: number, profile: TProfile, anew: boolean, still: () => boolean): Promise<boolean> {
     const run = this.#run;
     const loaded = await loadRunner(runnerOf(profile));
 
-    if (!loaded || this.#run !== run || this.#closing) {
+    if (!loaded || !still() || this.#run !== run || this.#closing) {
       return false;
     }
 
@@ -6116,6 +6124,11 @@ export class GameScene extends Scene {
     }
 
     const seat = this.#seatAt(id);
+
+    // Whoever had the seat went, and this one came, between two tellings.
+    if (!seat.away && seat.profile.survivor !== profile.survivor) {
+      this.#vanish(seat);
+    }
 
     if (seat.away) {
       const coming = this.#enrolling.get(id);

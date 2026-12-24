@@ -169,7 +169,8 @@ export class GuestParty implements TGuestParty {
    * @returns It
    */
   get known(): TKnownRun {
-    return { profiles: this.#stage?.seats.map(({ away, profile }) => (away ? null : profile)) ?? [], pool: this.pool, spares: this.#spares };
+    // Whoever is gone may still come back to what they had.
+    return { profiles: this.#stage?.seats.map(({ id, away, profile }) => (away && !this.#spares.has(id) ? null : profile)) ?? [], pool: this.pool, spares: this.#spares };
   }
 
   /**

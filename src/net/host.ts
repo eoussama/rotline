@@ -202,6 +202,8 @@ export class HostParty implements THostParty {
   /** The seats of those the run waits for, now that this device took it over */
   readonly #awaited: Set<number>;
   readonly #from: TInheritance | null;
+  /** What those had to themselves who were gone as this device took the run over, for once they're back */
+  readonly #left = new Map<number, TSpare>();
   /** Tell what each player has to themselves, by seat */
   readonly #spares = new Map<number, LedgerTeller>();
   /** Stop listening for each guest's connection to end */
@@ -277,8 +279,8 @@ export class HostParty implements THostParty {
       }
     });
     this.#ears.push(line.whenClosed(() => {
-      // One who said they're leaving isn't waited for.
-      if (this.#guests.get(seat) === guest) {
+      // One who said they're leaving isn't waited for, nor one who was still on their way in.
+      if (this.#guests.get(seat) === guest && (guest.settled || !late)) {
         this.#hold(seat);
       }
     }));
@@ -381,12 +383,23 @@ export class HostParty implements THostParty {
     // One whose place is still held is right where they were.
     const stayed = back && stage?.seats[seat]?.away === false;
 
-    if (!stage || (!stayed && !(await stage.admit(seat, profile, !back))) || !line.open) {
+    if (!back) {
+      this.#held.delete(seat);
+    }
+
+    if (!stage || (!stayed && !(await stage.admit(seat, profile, !back, () => line.open))) || !line.open) {
       return null;
     }
 
+    const left = this.#left.get(seat);
+
+    this.#left.delete(seat);
+
     if (stayed) {
       this.#hold(seat);
+    }
+    else if (back && left) {
+      this.#endow(stage, seat, left);
     }
 
     this.#seat({ ...comer, profile }, true);
@@ -450,7 +463,16 @@ export class HostParty implements THostParty {
     this.#begun = performance.now();
     this.#shared = new LedgerTeller(stage.ledger.shared);
     stage.turn.lags.push(...stage.seats.map(() => 0));
-    this.#from?.spares.forEach((spare, seat) => this.#endow(stage, seat, spare));
+
+    for (const [seat, spare] of this.#from?.spares ?? []) {
+      if (stage.seats[seat]?.away) {
+        this.#left.set(seat, spare);
+      }
+      else {
+        this.#endow(stage, seat, spare);
+      }
+    }
+
     this.#awaited.forEach(seat => this.#hold(seat));
   }
 
@@ -464,7 +486,7 @@ export class HostParty implements THostParty {
   #endow(stage: TStage, id: number, spare: TSpare): void {
     const seat = stage.seats[id];
 
-    if (!seat || seat.away || id === this.here) {
+    if (!seat || id === this.here) {
       return;
     }
 

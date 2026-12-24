@@ -101,7 +101,11 @@ function stageOf(count: number, here: number, follows: boolean) {
     leapt: () => came.push("leapt"),
     entered: () => came.push("entered"),
     settled: () => !run.growing,
-    admit: async (seat, { survivor }, anew) => {
+    admit: async (seat, { survivor }, anew, still) => {
+      if (!still()) {
+        return false;
+      }
+
       came.push(`${seat} ${survivor} ${anew ? "anew" : "back"}`);
 
       return !run.over;
@@ -444,6 +448,40 @@ describe("a session", () => {
     expect(guest?.party.ready).toBe(true);
   });
 
+  it("doesn't take a newcomer for whoever had their seat, nor for being there before they are", async () => {
+    const { host, others: [guest], pass } = sessionOf(1);
+    const [end] = loopback({ delay: 40, jitter: 0, loss: 0 });
+    const line = new Line(end, 1000);
+
+    pass(20);
+    guest?.line.close();
+    pass(5);
+    // Whoever dropped out may be back any moment.
+    expect(host.party.there(1)).toBe(true);
+    await host.party.admit({ seat: 1, who: "new", profile: PROFILE, line });
+    expect(host.party.there(1)).toBe(false);
+    line.close();
+    pass(5);
+    expect(host.party.there(1)).toBe(false);
+  });
+
+  it("leaves a seat to whoever had it when a newcomer is gone before they're let in", async () => {
+    const { host, others: [guest], pass } = sessionOf(1);
+    const line = new Line(loopback()[0], 1000);
+
+    pass(20);
+    guest?.line.close();
+    pass(5);
+    line.close();
+    pass(5);
+    expect(await host.party.admit({ seat: 1, who: "new", profile: { ...PROFILE, survivor: "nia" }, line })).toBeNull();
+    expect(host.came).toEqual([]);
+
+    const { back } = await host.party.admit({ seat: 1, who: "1", profile: PROFILE, line: new Line(loopback()[0], 1000) }) ?? {};
+
+    expect(back).toBe(true);
+  });
+
   it("has whoever dropped out go on as who they were, and no one else", async () => {
     const { host, others: [guest], pass } = sessionOf(1);
     const again = async (who: string): Promise<string | undefined> => {
@@ -535,6 +573,44 @@ describe("a session", () => {
     // They never left, so they don't turn up anywhere anew.
     expect(other.came).toEqual([]);
     expect(astray).not.toHaveBeenCalled();
+  });
+
+  it("gives someone who dropped out before the host changed what they had, once they're back", async () => {
+    const { host, others: [heir, other], pass } = sessionOf(2);
+    const lis: TProfile = { ...PROFILE, survivor: "lis" };
+
+    if (!heir || !other) {
+      throw new Error("There's no one to take over");
+    }
+
+    host.purse[2] = 70;
+    pass(150);
+    other.line.close();
+    pass(10_000 / 16);
+
+    for (const { stage } of [host, heir]) {
+      Object.assign(stage.seats[2] ?? {}, { away: true, profile: lis });
+    }
+
+    pass(100);
+    host.party.cede();
+    heir.line.close();
+
+    const { profiles, ...from } = heir.party.known;
+    const led = new HostParty({ run: 1, here: 1, profiles, guests: [], from: { ...from, awaited: [] } }, TONGUE);
+
+    heir.stage.turn.follows = false;
+    heir.stage.turn.lags.length = 0;
+    led.begin(heir.stage);
+    expect(led.there(2)).toBe(false);
+    led.recognize(2, "2");
+
+    const { back, profiles: brought } = await led.admit({ seat: 2, who: "2", profile: PROFILE, line: new Line(loopback()[0], 0x10000) }) ?? {};
+
+    expect(back).toBe(true);
+    expect(brought?.[2]?.survivor).toBe("lis");
+    expect(heir.came).toEqual(["2 lis back"]);
+    expect(heir.purse).toEqual([0, 0, 70]);
   });
 
   it("has a guest whose town can't go back to how it is come into the run anew", async () => {

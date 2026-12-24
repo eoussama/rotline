@@ -58,9 +58,10 @@ export interface TStage {
    * @param seat Which
    * @param profile What they bring
    * @param anew Whether they start out in the run, and don't go on as they were
+   * @param still Whether they're still coming, asked once what they look like has loaded
    * @returns Whether they can come in: not into a run that's as good as over, or when what they look like won't load
    */
-  readonly admit: (seat: number, profile: TProfile, anew: boolean) => Promise<boolean>;
+  readonly admit: (seat: number, profile: TProfile, anew: boolean, still: () => boolean) => Promise<boolean>;
 }
 
 /**
