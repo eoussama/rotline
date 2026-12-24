@@ -1,13 +1,16 @@
 import type { TNullable } from "@eoussama/core";
 import type { Player } from "../actors/characters/player";
 import type { TArmoryItem } from "../content/armory";
-import type { TMilestoneId } from "../content/milestones";
+import type { TBoonId, TMilestoneId } from "../content/milestones";
+import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
+import type { TStock } from "../core/armory";
 import type { TBenchPick } from "../core/loadout";
 import type { TTally } from "../core/progress";
 import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { TBox, TVec } from "../core/vec";
+import type { TAction, TFrameInput } from "../input/player-input";
 import type { Ability } from "./ability";
 import type { Arsenal } from "./arsenal";
 import type { TBarricadeInReach } from "./barricades";
@@ -23,9 +26,11 @@ import type { TPerkInReach } from "./perk-machines";
 import type { TStationInReach } from "./stations";
 import type { TTrapInReach } from "./traps";
 
+import { FULL_STOCK } from "../core/armory";
 import { dayOf } from "../core/daily";
 import { createStats } from "../core/run-stats";
 import { createScore } from "../core/scoring";
+import { ZERO } from "../core/vec";
 import { SETTINGS } from "../settings";
 
 
@@ -43,6 +48,41 @@ export type TInReach
     | ({ readonly kind: "getaway" } & TGetawayInReach)
     | ({ readonly kind: "defense" } & TDefenseInReach)
     | ({ readonly kind: "mend" } & TMendInReach);
+
+/**
+ * What a player asks for over a frame, or over a stretch of one.
+ */
+export interface TOrder {
+  readonly input: TFrameInput;
+  /** The buttons pressed, on any device or the HUD */
+  readonly pressed: ReadonlySet<TAction>;
+  /** How long it lasts by the player's own clock, which bullet time doesn't slow */
+  readonly own: number;
+  /** How long it lasts by the world's */
+  readonly seconds: number;
+}
+
+/**
+ * Nothing asked for at all.
+ */
+const NOTHING: TOrder = {
+  input: { move: ZERO, aim: ZERO, target: null, fire: false, meleeHeld: false, using: false, pressed: new Set(), pick: null, navigate: 0, adjust: 0, zoom: 0, button: null, device: "keyboard" },
+  pressed: new Set(),
+  own: 0,
+  seconds: 0,
+};
+
+/**
+ * What a player's own progress brings to a run: who they play as, what they unlocked, and how far they've
+ * come with that survivor.
+ */
+export interface TProfile {
+  readonly survivor: TSurvivorId;
+  /** Their rank with the survivor, from 1 */
+  readonly rank: number;
+  readonly boons: ReadonlySet<TBoonId>;
+  readonly stock: TStock;
+}
 
 /**
  * What one run comes to for one player, from the first round to death. Restarting replaces it whole.
@@ -144,6 +184,12 @@ export class Seat {
   readonly perks: PerkKit;
   readonly companion: Companion;
   readonly goals: Goals;
+  /** What they bring from their own progress */
+  profile: TProfile = { survivor: "sam", rank: 1, boons: new Set(), stock: FULL_STOCK };
+  /** What they ask for this frame, a stretch at a time */
+  orders: readonly TOrder[] = [];
+  /** All they asked for in the last frame they did, as one */
+  asked: TOrder = NOTHING;
   /** What their screen shows, in world units, which the town grows past and zombies come from out of */
   view: TBox = { left: 0, top: 0, right: 0, bottom: 0 };
   /** What the run under way comes to for them */
@@ -168,5 +214,17 @@ export class Seat {
     this.perks = parts.perks;
     this.companion = parts.companion;
     this.goals = parts.goals;
+  }
+
+  /**
+   * Puts together all they ask for this frame. With no word from them, they go on holding what they held,
+   * and press nothing.
+   */
+  hear(): void {
+    const [first, ...rest] = this.orders;
+
+    this.asked = first
+      ? rest.reduce((all, order) => ({ input: order.input, pressed: new Set([...all.pressed, ...order.pressed]), own: all.own + order.own, seconds: all.seconds + order.seconds }), first)
+      : { ...NOTHING, input: this.asked.input };
   }
 }

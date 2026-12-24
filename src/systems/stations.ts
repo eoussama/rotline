@@ -144,18 +144,26 @@ export class Stations {
   }
 
   /**
-   * Updates every plaque and finds the station in reach.
+   * Has every plaque show what its station offers the player on this screen.
+   *
+   * @param loadout What they carry
+   * @param score Their score, which opens stations and pays for them
+   */
+  show(loadout: TLoadout, score: TScore): void {
+    for (const [placed, view] of this.#views) {
+      view.show(stationOffer(placed.station, loadout, score));
+    }
+  }
+
+  /**
+   * Finds the station in reach.
    *
    * @param loadout What the player carries
    * @param score The run's score, which opens stations and pays for them
    * @param feet Where the player stands
    * @returns The station in reach and its offer, or `null`
    */
-  update(loadout: TLoadout, score: TScore, feet: TVec): TNullable<TStationInReach> {
-    for (const [placed, view] of this.#views) {
-      view.show(stationOffer(placed.station, loadout, score));
-    }
-
+  nearest(loadout: TLoadout, score: TScore, feet: TVec): TNullable<TStationInReach> {
     // Reach is measured from the stand, where it's drawn.
     const found = nearestTo([...this.#views].filter(([placed]) => !this.#emptied.has(placed)), ([, view]) => view.pos, feet, SETTINGS.stations.range);
 
