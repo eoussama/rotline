@@ -19,6 +19,17 @@ const LEAP = 120;
 const CLOSE = 0.05;
 
 /**
+ * Something here can stand in the way that doesn't there, or isn't there anymore. So being farther off than this
+ * many world units for this many seconds, they're put there past it.
+ */
+const STUCK = { off: 24, seconds: 0.6 } as const;
+
+/**
+ * Counts closer than this are the same: they cross in fewer digits than they have.
+ */
+const SLIGHT = 0.001;
+
+/**
  * How many orders are remembered while the host's word on them is out: a few seconds' worth.
  */
 const MOST = 400;
@@ -48,6 +59,11 @@ export class Reckoning {
    * The newest order the host had its say on.
    */
   #heard = -1;
+
+  /**
+   * For how many seconds they've been stuck away from where the host has them.
+   */
+  #stuck = 0;
 
   /**
    * How far the player is from where the host has them.
@@ -112,7 +128,11 @@ export class Reckoning {
     }
 
     // Two that never run out are no different, though taking one from the other isn't nothing.
-    const off = counts.map((count, index) => (count === note.counts[index] ? 0 : count - (note.counts[index] ?? count)));
+    const off = counts.map((count, index) => {
+      const by = count === note.counts[index] ? 0 : count - (note.counts[index] ?? count);
+
+      return Math.abs(by) < SLIGHT ? 0 : by;
+    });
 
     // What's put right now holds for everything they did since.
     this.#notes = this.#notes.map(found => ({ ...found, counts: found.counts.map((count, index) => count + (off[index] ?? 0)) }));
@@ -129,11 +149,15 @@ export class Reckoning {
   ease(seconds: number): { readonly by: TVec; readonly leaps: boolean } {
     const far = length(this.#owed);
 
+    this.#stuck = far > STUCK.off ? this.#stuck + seconds : 0;
+
     if (far < CLOSE) {
       return { by: { x: 0, y: 0 }, leaps: false };
     }
 
-    if (far > LEAP) {
+    if (far > LEAP || this.#stuck > STUCK.seconds) {
+      this.#stuck = 0;
+
       return { by: this.#owed, leaps: true };
     }
 
@@ -175,5 +199,6 @@ export class Reckoning {
     this.#notes = [];
     this.#owed = { x: 0, y: 0 };
     this.#heard = -1;
+    this.#stuck = 0;
   }
 }

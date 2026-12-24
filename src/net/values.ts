@@ -8,7 +8,7 @@ import { isDefined } from "@eoussama/core";
 /**
  * What a value's first byte says it is. From 128 up, it's a small whole number itself.
  */
-const TAGS = { nothing: 0, no: 1, yes: 2, whole: 3, part: 4, exact: 5, text: 6, word: 7, list: 8, fields: 9, spot: 10, thing: 11 } as const;
+const TAGS = { nothing: 0, no: 1, yes: 2, whole: 3, part: 4, exact: 5, text: 6, word: 7, list: 8, fields: 9, spot: 10, thing: 11, way: 12 } as const;
 
 /**
  * The first byte of the small whole numbers, from 0, which take no other.
@@ -16,9 +16,16 @@ const TAGS = { nothing: 0, no: 1, yes: 2, whole: 3, part: 4, exact: 5, text: 6, 
 const SMALL = 0x80;
 
 /**
- * How fine numbers with a fraction are kept: a 256th, finer than anyone sees or hears.
+ * How fine places are kept: a 256th of a pixel, finer than anyone sees.
  */
 const FINE = 256;
+
+/**
+ * How many parts a full turn is told in, and how near to a length of 1 makes a pair of numbers a way
+ * something goes, rather than a place.
+ */
+const TURN = 0x10000;
+const UNIT = 1e-6;
 
 /**
  * The largest number kept to a fraction; anything past it, such as endless, is written exactly.
@@ -100,7 +107,7 @@ function writeNumber(writer: Writer, value: number): void {
   }
   else if (!Number.isInteger(value)) {
     writer.u8(TAGS.part);
-    writer.whole(Math.round(value * FINE));
+    writer.f32(value);
   }
   else if (value >= 0 && value < 0x100 - SMALL) {
     writer.u8(SMALL + value);
@@ -172,6 +179,10 @@ export function writeValue(writer: Writer, tongue: TTongue, value: unknown): voi
     writer.u8(TAGS.list);
     writer.count(value.length);
     value.forEach(item => writeValue(writer, tongue, item));
+  }
+  else if (isSpot(value) && Math.abs(Math.hypot(value.x, value.y) - 1) < UNIT) {
+    writer.u8(TAGS.way);
+    writer.u16((Math.round((Math.atan2(value.y, value.x) / (Math.PI * 2)) * TURN) + TURN) % TURN);
   }
   else if (isSpot(value)) {
     writer.u8(TAGS.spot);
@@ -263,7 +274,7 @@ export function readValue(reader: Reader, tongue: TTongue, deep = 0): unknown {
       return reader.whole();
 
     case TAGS.part:
-      return reader.whole() / FINE;
+      return reader.f32();
 
     case TAGS.exact:
       return reader.f64();
@@ -278,6 +289,12 @@ export function readValue(reader: Reader, tongue: TTongue, deep = 0): unknown {
 
     case TAGS.spot:
       return { x: reader.whole() / FINE, y: reader.whole() / FINE };
+
+    case TAGS.way: {
+      const angle = (reader.u16() / TURN) * Math.PI * 2;
+
+      return { x: Math.cos(angle), y: Math.sin(angle) };
+    }
 
     case TAGS.fields: {
       const fields = Array.from({ length: readLength(reader) }, (): [string, unknown] => [readText(reader, tongue, reader.u8()), readValue(reader, tongue, deep + 1)]);

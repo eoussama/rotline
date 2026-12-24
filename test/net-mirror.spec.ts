@@ -24,6 +24,7 @@ function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly 
     ack: 70_000,
     speed: 1,
     alive: 42,
+    near: { x: 5000.25, y: 3000.5 },
     core: { at: { x: 5000.25, y: 3000.5 }, health: 87.5, sinceDamage: Infinity },
     spent: { rev: 200, counts: [1.5, 0, 0.25, 1, Infinity, 2, 0, 12, 90, 0, 300] },
     players,
@@ -32,7 +33,7 @@ function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly 
 }
 
 function through(sent: TSnapshot): TSnapshotPiece[] {
-  return writeSnapshot(1, sent).map((bytes) => {
+  return writeSnapshot([1], sent).map((bytes) => {
     const reader = new Reader(bytes);
 
     reader.u8();
@@ -60,12 +61,12 @@ describe("snapshots", () => {
 
   it("split so each piece fits in one packet, whatever's in them", () => {
     const crowd = Array.from({ length: 160 }, (_, id) => body(id, 5000 + id, { elite: "armored", hop: 3, shown: 0.5, winds: { move: "leap", angle: 1, left: 1, pace: 50 }, health: 1 }));
-    const pieces = writeSnapshot(1, snapshot(1, crowd, [0, 1, 2, 3].map(seat => player(seat, 5000, { standing: "down", bleed: 1, pet: { at: { x: 1, y: 1 }, facing: 0, pose: "idle" } }))));
+    const pieces = writeSnapshot([1], snapshot(1, crowd, [0, 1, 2, 3].map(seat => player(seat, 5000, { standing: "down", bleed: 1, pet: { at: { x: 1, y: 1 }, facing: 0, pose: "idle" } }))));
 
     expect(Math.max(...pieces.map(({ length }) => length))).toBeLessThanOrEqual(PIECE_SIZE);
     expect(through(snapshot(1, crowd)).flatMap(({ bodies }) => bodies)).toHaveLength(160);
     // An everyday crowd takes one or two.
-    expect(writeSnapshot(1, snapshot(1, Array.from({ length: 100 }, (_, id) => body(id, id)))).length).toBeLessThanOrEqual(2);
+    expect(writeSnapshot([1], snapshot(1, Array.from({ length: 100 }, (_, id) => body(id, id)))).length).toBeLessThanOrEqual(2);
   });
 
   it("throw at nonsense instead of hanging", () => {

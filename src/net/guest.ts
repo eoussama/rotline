@@ -1,0 +1,384 @@
+import type { TVec } from "../core/vec";
+import type { TGuestParty, TStage } from "../systems/company";
+import type { TCue, TFlight } from "../systems/cues";
+import type { Seat, TOrder, TProfile } from "../systems/seat";
+import type { Reader } from "./bytes";
+import type { TLedgerNews } from "./ledger";
+import type { Line } from "./line";
+import type { TMirrored } from "./mirror";
+import type { TSentOrder } from "./orders";
+import type { TSnapshotPiece } from "./snapshot";
+import type { TTongue } from "./values";
+
+import { isDefined } from "@eoussama/core";
+import { countsOf, putRight } from "../systems/spent";
+import { Reader as Bytes, Writer } from "./bytes";
+import { LedgerKeeper } from "./ledger";
+import { TALKS } from "./line";
+import { Mirror } from "./mirror";
+import { tidyOrder, writeOrders } from "./orders";
+import { Playout } from "./playout";
+import { Reckoning } from "./reckoning";
+import { readSnapshotPiece } from "./snapshot";
+import { FarZombie } from "./tongue";
+import { readValue } from "./values";
+
+
+
+/**
+ * How often the host is told what this player does, in milliseconds, and how many of their latest orders are
+ * told again each time until it's known they came.
+ */
+const RULES = { orders: 15, again: 40 } as const;
+
+/**
+ * What of the town shows up only once those far away are shown doing what brought it, and what goes only
+ * then. Everything else is so at once, for this player to run into or pay for.
+ */
+const LATE_PUTS: ReadonlySet<string> = new Set(["barrels", "pickups", "powers", "pools"]);
+const LATE_DROPS: ReadonlySet<string> = new Set(["pieces", "defenses", "mines", "pools"]);
+
+/**
+ * Something the host told of that's still to come here.
+ */
+interface TDue<T> {
+  /** The host's time it happened at, in milliseconds */
+  readonly time: number;
+  readonly what: T;
+}
+
+/**
+ * The end of a game with others that follows it: this player's own does what they ask at once, and is put
+ * right by the host's word, while everyone else and everything else is shown as the host told of it, a
+ * moment ago.
+ */
+export class GuestParty implements TGuestParty {
+  readonly here: number;
+  readonly follows = true;
+  readonly live = true;
+  readonly profiles: readonly TProfile[];
+  readonly #run: number;
+  readonly #line: Line;
+  readonly #tongue: TTongue;
+  readonly #playout = new Playout();
+  readonly #mirror = new Mirror();
+  readonly #reckoning = new Reckoning();
+  readonly #writer = new Writer();
+  #stage: TStage | null = null;
+  #keeper: LedgerKeeper | null = null;
+  #cues: TDue<TCue | TFlight>[] = [];
+  #news: TDue<TLedgerNews>[] = [];
+  #head: TSnapshotPiece["head"] = null;
+  #seq = 0;
+  #orders: TSentOrder[] = [];
+  #sentAt = 0;
+
+  /**
+   * Readies one for a run.
+   *
+   * @param run What number the run is, by the host
+   * @param here The seat this player sits in
+   * @param profiles What everyone brings, by seat
+   * @param line The connection to the host
+   * @param tongue What messages are written in
+   */
+  constructor(run: number, here: number, profiles: readonly TProfile[], line: Line, tongue: TTongue) {
+    this.#run = run % 0x100;
+    this.here = here;
+    this.profiles = profiles;
+    this.#line = line;
+    this.#tongue = tongue;
+
+    line.on(TALKS.snapshot, (reader, bytes) => this.#hearSnapshot(reader, bytes));
+    line.on(TALKS.talk, reader => this.#hearTalk(reader));
+  }
+
+  /**
+   * How far behind the host's this player's view of the others is.
+   *
+   * @returns How far, in milliseconds
+   */
+  get delay(): number {
+    return this.#playout.delay;
+  }
+
+  /**
+   * How far off this player's own was from where the host had them, still to be put right.
+   *
+   * @returns How far, in pixels
+   */
+  get owed(): TVec {
+    return this.#reckoning.owed;
+  }
+
+  /**
+   * Takes over once the run is set up, and lets the host know.
+   *
+   * @param stage What of the run the host decides
+   */
+  begin(stage: TStage): void {
+    this.#stage = stage;
+    this.#keeper = new LedgerKeeper(new Map([...stage.ledger.shared, ...stage.ledger.own]));
+    this.#line.sure(new Uint8Array([TALKS.ready, this.#run]));
+  }
+
+  /**
+   * Takes a piece of where everything is.
+   *
+   * @param reader The message
+   * @param bytes All of it
+   */
+  #hearSnapshot(reader: Reader, bytes: Uint8Array): void {
+    if (reader.u8() !== this.#run) {
+      return;
+    }
+
+    const piece = readSnapshotPiece(bytes, reader);
+    const newest = piece.head !== null && piece.time >= this.#mirror.newest;
+
+    this.#playout.hear(piece.time, performance.now());
+    this.#mirror.add(piece);
+
+    if (newest) {
+      this.#head = piece.head;
+    }
+  }
+
+  /**
+   * Takes what happened and what changed.
+   *
+   * @param reader The message
+   */
+  #hearTalk(reader: Reader): void {
+    if (reader.u8() !== this.#run) {
+      return;
+    }
+
+    const time = reader.u32();
+    const [cues, news] = readValue(reader, this.#tongue) as readonly [readonly (readonly [TCue["id"], number, ...unknown[]])[], readonly TLedgerNews[]];
+
+    this.#playout.hear(time, performance.now());
+    this.#cues.push(...cues.map(([id, seat, ...about]) => ({ time, what: { id, seat, about } })));
+    this.#news.push(...news.map(what => ({ time, what })));
+  }
+
+  /**
+   * Has everything stand as the host last told, as far as it's time to show it.
+   *
+   * @param own The frame's seconds
+   * @returns How fast the world goes, or `null` with nothing told yet
+   */
+  heed(own: number): number | null {
+    const stage = this.#stage;
+    const shown = this.#playout.tick(performance.now());
+    const mirrored = this.#mirror.at(shown);
+
+    if (!stage || !mirrored) {
+      return null;
+    }
+
+    try {
+      this.#follow(stage, mirrored, shown, own);
+    }
+    catch (error) {
+      console.warn("Hung up on a host whose game made no sense.", error);
+      this.#line.close();
+    }
+
+    return mirrored.speed;
+  }
+
+  /**
+   * Shows everything as the host told of it.
+   *
+   * @param stage What to show it with
+   * @param mirrored Where everyone and everything is
+   * @param shown The host's time they are, in milliseconds
+   * @param own The frame's seconds
+   */
+  #follow(stage: TStage, mirrored: TMirrored, shown: number, own: number): void {
+    const { speed, players, alive, bodies } = mirrored;
+
+    this.#change(shown);
+    this.#play(stage, shown);
+    stage.horde.follow(bodies, alive, stage.healthOf, own * speed);
+    players.filter(({ seat }) => seat !== this.here).forEach(look => stage.show(look, own));
+    this.#settle(stage, own);
+  }
+
+  /**
+   * Makes the changes the host told of that are due.
+   *
+   * @param shown The host's time the others are shown at, in milliseconds
+   */
+  #change(shown: number): void {
+    const held = new Set<string>();
+    const due: TLedgerNews[] = [];
+
+    this.#news = this.#news.filter((news) => {
+      const { time, what } = news;
+      const [name, key, ...told] = what;
+      const about = `${name} ${key}`;
+      const late = (told.length > 0 ? LATE_PUTS : LATE_DROPS).has(name);
+
+      // What's told of the same thing keeps its order.
+      if (time > shown && (late || held.has(about))) {
+        held.add(about);
+
+        return true;
+      }
+
+      due.push(what);
+
+      return false;
+    });
+
+    const { early = 0 } = this.#keeper ?? {};
+
+    if (due.length > 0 || early > 0) {
+      this.#keeper?.take(due);
+    }
+
+    // What they have in their hands is now as the host says, so what was off before doesn't count.
+    if (due.some(([name]) => name === "loadout")) {
+      this.#reckoning.forget();
+    }
+  }
+
+  /**
+   * Shows what the host told of that's due: what this player did at once, and the rest as it's shown.
+   *
+   * @param stage What to show it with
+   * @param shown The host's time the others are shown at, in milliseconds
+   */
+  #play(stage: TStage, shown: number): void {
+    const due = this.#cues.filter(({ time, what }) => time <= shown || what.seat === this.here);
+
+    if (due.length === 0) {
+      return;
+    }
+
+    this.#cues = this.#cues.filter(({ time, what }) => time > shown && what.seat !== this.here);
+
+    for (const { what } of due) {
+      const { id, about } = what;
+      const [first] = about;
+      const found = about.map(value => (value instanceof FarZombie ? stage.horde.byId(value.tag) : value));
+
+      if (id === "kill" && first instanceof FarZombie) {
+        this.#mirror.fell(first.tag);
+      }
+
+      // One about a zombie that isn't here is too far off, or too late.
+      if (!about.some((value, index) => value instanceof FarZombie && !isDefined(found[index]))) {
+        stage.play({ ...what, about: found });
+      }
+    }
+  }
+
+  /**
+   * Puts this player's own right by the host's word, a little at a time.
+   *
+   * @param stage Where they are
+   * @param own The frame's seconds
+   */
+  #settle(stage: TStage, own: number): void {
+    const { [this.here]: seat } = stage.seats;
+    const head = this.#head;
+
+    if (!seat) {
+      return;
+    }
+
+    if (head) {
+      this.#hear(stage, seat, head);
+      this.#head = null;
+    }
+
+    const { by, leaps } = this.#reckoning.ease(own);
+    const { x, y } = seat.player.pos;
+    const to = { x: x + by.x, y: y + by.y };
+
+    if (by.x === 0 && by.y === 0) {
+      return;
+    }
+
+    if (leaps) {
+      seat.player.pos.setTo(to.x, to.y);
+    }
+
+    this.#reckoning.moved({ x, y }, leaps ? to : stage.nudge(to));
+  }
+
+  /**
+   * Takes the host's word on this player's own.
+   *
+   * @param stage Where they are
+   * @param seat Their seat
+   * @param head What the host told
+   */
+  #hear(stage: TStage, seat: Seat, head: NonNullable<TSnapshotPiece["head"]>): void {
+    const { ack, core, spent, players } = head;
+    const look = players.find(player => player.seat === this.here);
+    const off = this.#reckoning.hear(ack, core.at, spent.rev === seat.rev ? spent.counts : null);
+
+    this.#orders = this.#orders.filter(({ seq }) => seq > ack);
+    seat.player.settle(core);
+
+    if (off) {
+      putRight(seat, off);
+    }
+
+    if (look) {
+      stage.show(look, 0);
+    }
+  }
+
+  /**
+   * Readies an order for the host, just as it will read it, so both carry out the same.
+   *
+   * @param order The order
+   * @returns It, as the host reads it
+   */
+  order(order: TOrder): TOrder {
+    this.#seq += 1;
+
+    const sent = tidyOrder(this.#writer, bytes => new Bytes(bytes), { seq: this.#seq, seen: this.#playout.shown, order });
+
+    this.#orders = [...this.#orders, sent].slice(-RULES.again);
+
+    return { ...sent.order, seq: sent.seq };
+  }
+
+  /**
+   * Notes what came of the last order here, and sends the host every one it may not have.
+   */
+  sent(): void {
+    const { [this.here]: seat } = this.#stage?.seats ?? [];
+    const now = performance.now();
+
+    if (!seat) {
+      return;
+    }
+
+    this.#reckoning.note(this.#seq, seat.player.pos, countsOf(seat));
+
+    if (now < this.#sentAt + RULES.orders) {
+      return;
+    }
+
+    const { view: { left, top, right, bottom } } = seat;
+    const writer = this.#writer;
+
+    this.#sentAt = now;
+    writer.clear();
+    writer.u8(TALKS.orders);
+    writer.u8(this.#run);
+    writer.whole(Math.round(left));
+    writer.whole(Math.round(top));
+    writer.u16(Math.min(0xFFFF, Math.round(right - left)));
+    writer.u16(Math.min(0xFFFF, Math.round(bottom - top)));
+    writeOrders(writer, this.#orders);
+    this.#line.quick(writer.bytes);
+  }
+}

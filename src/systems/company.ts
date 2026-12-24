@@ -1,5 +1,7 @@
 import type { TNullable } from "@eoussama/core";
+import type { TModeId } from "../content/modes";
 import type { TZombieKind } from "../content/zombies";
+import type { TSeed } from "../core/seed";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { TCue, TFlight } from "./cues";
@@ -32,6 +34,8 @@ export interface TStage {
   readonly ledger: TRunLedger;
   /** Finds how fast the world goes by a player's clock, from 0 to 1, which bullet time and slow motion bring down */
   readonly speed: () => number;
+  /** Finds whether the run is over, and there's nothing more to tell of it */
+  readonly over: () => boolean;
   /** Finds how much health a kind of zombie has when it's whole */
   readonly healthOf: (kind: TZombieKind) => number;
   /** Shows something that happened, as another device tells it */
@@ -62,6 +66,8 @@ interface TParty {
  */
 export interface THostParty extends TParty {
   readonly follows: false;
+  /** Whether everyone's there and the run can go on */
+  readonly ready: boolean;
   /**
    * Finds what one of the others does this frame.
    *
@@ -111,3 +117,15 @@ export interface TGuestParty extends TParty {
  * The company a run is played in.
  */
 export type TCompany = THostParty | TGuestParty;
+
+/**
+ * A run with others that's about to start, the same on everyone's device.
+ */
+export interface TMuster {
+  readonly party: TCompany;
+  /** The town it's played in */
+  readonly seed: TSeed;
+  readonly mode: TModeId;
+  /** The tier of threat it's played at, 0 for none */
+  readonly threat: number;
+}

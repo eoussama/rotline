@@ -29,6 +29,8 @@ export interface TSnapshot {
   readonly speed: number;
   /** How many zombies are about, near the guest or not */
   readonly alive: number;
+  /** Where the guest looks, which is where they are unless they're out and watch someone else */
+  readonly near: TVec;
   readonly core: TPlayerCore;
   readonly spent: TPlayerSpent;
   readonly players: readonly TPlayerLook[];
@@ -43,7 +45,7 @@ export interface TSnapshotPiece {
   readonly time: number;
   readonly index: number;
   readonly count: number;
-  readonly head: TNullable<Omit<TSnapshot, "time" | "bodies">>;
+  readonly head: TNullable<Omit<TSnapshot, "time" | "near" | "bodies">>;
   readonly bodies: readonly TBodyLook[];
 }
 
@@ -384,19 +386,19 @@ function readSpent(reader: Reader): TPlayerSpent {
 /**
  * Writes a snapshot, in as many pieces as it takes for each to fit in one packet.
  *
- * @param first The byte each piece starts with, which tells it from other messages
+ * @param first The bytes each piece starts with, which tell it from other messages
  * @param snapshot The snapshot
  * @returns The pieces
  */
-export function writeSnapshot(first: number, snapshot: TSnapshot): Uint8Array<ArrayBuffer>[] {
-  const { time, ack, speed, alive, core, spent, players, bodies } = snapshot;
-  const from = { x: Math.round(core.at.x), y: Math.round(core.at.y) };
+export function writeSnapshot(first: readonly number[], snapshot: TSnapshot): Uint8Array<ArrayBuffer>[] {
+  const { time, ack, speed, alive, near, core, spent, players, bodies } = snapshot;
+  const from = { x: Math.round(near.x), y: Math.round(near.y) };
   const pieces: { writer: Writer; count: number; countAt: number }[] = [];
   const start = (): { writer: Writer; count: number } => {
     const writer = new Writer();
     const index = pieces.length;
 
-    writer.u8(first);
+    first.forEach(byte => writer.u8(byte));
     writer.u32(time);
     writer.u8(index);
     writer.whole(from.x);
@@ -443,7 +445,7 @@ export function writeSnapshot(first: number, snapshot: TSnapshot): Uint8Array<Ar
  * Reads a piece of a snapshot, after its first byte.
  *
  * @param bytes The piece, from its first byte
- * @param reader What to read it from, past that byte
+ * @param reader What to read it from, past the bytes that tell it from other messages
  * @returns The piece
  */
 export function readSnapshotPiece(bytes: Uint8Array, reader: Reader): TSnapshotPiece {

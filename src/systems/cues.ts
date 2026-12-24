@@ -212,7 +212,7 @@ export interface TCueStage {
  * @param value The thing
  * @returns Whether it is
  */
-function isSpot(value: unknown): value is TVec {
+export function isSpot(value: unknown): value is TVec {
   return typeof value === "object" && value !== null && "x" in value && "y" in value && typeof value.x === "number" && typeof value.y === "number";
 }
 
@@ -244,7 +244,7 @@ export function placeOf(about: readonly unknown[]): TNullable<TVec> {
  * @param cue The cue
  * @returns Whether they do
  */
-function isMomentous(cue: TCue): boolean {
+export function isMomentous(cue: TCue): boolean {
   const { id, about: [first] } = cue;
 
   return (id === "kill" && first instanceof Zombie && isBoss(first.kind)) || (id === "explode" && first === "nuke") || id === "engineStarted" || id === "fitted";

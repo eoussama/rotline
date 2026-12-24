@@ -17,7 +17,7 @@ import { apart, countsOf, putRight, revise, together } from "../src/systems/spen
  * @returns The seat
  */
 function seatWith(loadout = takeGun(createLoadout(), "smg")): Seat {
-  return { player: { stamina: [1, 0, 0] }, ability: { charge: 0.5 }, arsenal: { tank: Infinity, loadout }, rev: 0, fittings: null } as unknown as Seat;
+  return { player: { stamina: [1, 0, 0] }, ability: { charge: 0.5 }, arsenal: { tank: Infinity, loadout }, hammer: { grip: 0 }, rev: 0, fittings: null } as unknown as Seat;
 }
 
 describe("what a player uses up", () => {
@@ -66,11 +66,11 @@ describe("what a player uses up", () => {
     const seat = seatWith();
     const count = countsOf(seat).length;
 
-    putRight(seat, Array.from({ length: count }).fill(500));
+    putRight(seat, Array.from({ length: count }).fill(500) as number[]);
     expect(seat.arsenal.loadout.guns.every(({ ammo }) => ammo.magazine <= ammo.magazineSize)).toBe(true);
 
-    putRight(seat, Array.from({ length: count }).fill(-5000));
-    expect(countsOf(seat).slice(6).every(left => left >= 0)).toBe(true);
+    putRight(seat, Array.from({ length: count }).fill(-5000) as number[]);
+    expect(countsOf(seat).slice(7).every(left => left >= 0)).toBe(true);
   });
 });
 

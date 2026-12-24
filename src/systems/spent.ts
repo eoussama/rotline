@@ -84,10 +84,10 @@ export function revise(seat: Seat): number {
  * @returns How much of each thing, always in the same order for the same loadout
  */
 export function countsOf(seat: Seat): number[] {
-  const { player, ability, arsenal } = seat;
+  const { player, ability, arsenal, hammer } = seat;
   const { explosives, active, guns } = arsenal.loadout;
 
-  return [...player.stamina, ability.charge, arsenal.tank, active, ...EXPLOSIVE_KINDS.map(kind => explosives[kind]), ...guns.flatMap(({ ammo }) => [ammo.magazine, ammo.reserve])];
+  return [...player.stamina, ability.charge, arsenal.tank, active, hammer.grip, ...EXPLOSIVE_KINDS.map(kind => explosives[kind]), ...guns.flatMap(({ ammo }) => [ammo.magazine, ammo.reserve])];
 }
 
 /**
@@ -101,9 +101,9 @@ export function putRight(seat: Seat, off: readonly number[]): void {
     return;
   }
 
-  const { player, ability, arsenal } = seat;
+  const { player, ability, arsenal, hammer } = seat;
   const { loadout } = arsenal;
-  const [dashes = 0, guard = 0, reel = 0, charge = 0, tank = 0, active = 0, ...rest] = countsOf(seat).map((count, index) => {
+  const [dashes = 0, guard = 0, reel = 0, charge = 0, tank = 0, active = 0, grip = 0, ...rest] = countsOf(seat).map((count, index) => {
     const right = count + (off[index] ?? 0);
 
     // Something that never runs out is as full as it was, however far off it's said to be.
@@ -119,6 +119,7 @@ export function putRight(seat: Seat, off: readonly number[]): void {
   player.stamina = [dashes, guard, reel];
   ability.charge = charge;
   arsenal.tank = tank;
+  hammer.grip = Math.min(2, Math.max(0, Math.round(grip)));
   arsenal.loadout = {
     ...loadout,
     guns: first ? [first, ...others] : loadout.guns,

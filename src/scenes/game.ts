@@ -29,7 +29,7 @@ import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TRunner } from "../resources";
 import type { TBuildDone } from "../systems/building";
-import type { TCompany, TGuestParty, TStage } from "../systems/company";
+import type { TCompany, TGuestParty, TMuster, TStage } from "../systems/company";
 import type { TCues, TCueStage, TFlight } from "../systems/cues";
 import type { DevMode } from "../systems/dev-mode";
 import type { TChargeKind } from "../systems/explosives";
@@ -72,7 +72,7 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
-import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, stockOf } from "../core/armory";
+import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, pooled, stockOf } from "../core/armory";
 import { takePrize } from "../core/box";
 import { rollSupplies } from "../core/chest";
 import { slideCircle } from "../core/collision";
@@ -905,7 +905,7 @@ export class GameScene extends Scene {
       missed: () => this.#cues.goalMissed(),
     });
 
-    return new Seat({ id, player, arsenal, ability, perks, companion, goals });
+    return new Seat({ id, player, arsenal, ability, perks, companion, goals, hammer: this.#building.gripOf(id) });
   }
 
   /**
@@ -1332,6 +1332,11 @@ export class GameScene extends Scene {
     if (company?.follows) {
       this.#follow(engine, company, { input, pressed, own, seconds });
 
+      return;
+    }
+
+    // The run starts for everyone at once.
+    if (company?.ready === false) {
       return;
     }
 
@@ -4346,9 +4351,11 @@ export class GameScene extends Scene {
       this.#menu.seed = this.#seed.text;
     }
 
+    // A town played in with others holds whatever any of them has unlocked, and isn't one for a run alone.
     this.#stock = stockOf(this.#progress);
-    this.#stocked = this.#stockKey;
+    this.#stocked = this.#live ? "" : this.#stockKey;
 
+    const stock = this.#live ? pooled(this.#company?.profiles.map(profile => profile.stock) ?? []) : this.#stock;
     const world = new World({
       scene: this,
       seed: this.#seed.value,
@@ -4373,11 +4380,13 @@ export class GameScene extends Scene {
         steam: at => this.#feedback.steamed(at),
       },
       wet: this.#effects.wet,
-      stock: this.#stock,
+      stock,
       stocks: seat => this.#seats[seat]?.profile.stock ?? this.#stock,
       harbor: this.#choice.mode === "escape",
     });
 
+    // Told how the town grows, it only grows as it's told.
+    world.follow(this.#turn.follows ? [] : null);
     this.#getaway?.dispose();
     this.#getaway = world.harbor && new Getaway(this, world.harbor, this.#turn, {
       puff: at => this.#feedback.chugged(at),
@@ -4439,35 +4448,79 @@ export class GameScene extends Scene {
       return;
     }
 
+    const own = this.#profileFor(choice, stockOf(this.#progress));
+    const company = this.#dev?.mode.company(own) ?? null;
+
+    void this.#fetch([own, ...company?.profiles ?? []]).then((loaded) => {
+      if (loaded) {
+        // A body that won't load leaves the run to Sam, who loads with the game.
+        this.#company = company;
+        start(loaded[0] === true ? choice : { ...choice, survivor: "sam" });
+      }
+    });
+  }
+
+  /**
+   * Loads all the art a run needs, which the menu shows.
+   *
+   * @param profiles What everyone in it brings
+   * @returns Whether each one's body loaded, or `null` when there's no run: it was called off, or the
+   * zombies' art wouldn't load
+   */
+  async #fetch(profiles: readonly TProfile[]): Promise<TNullable<readonly boolean[]>> {
     const starting = new AbortController();
     const { signal } = starting;
-    const company = this.#dev?.mode.company(this.#profileFor(choice, stockOf(this.#progress))) ?? null;
-    const own: TRunner = { survivor: choice.survivor, companion: companionOf(stockOf(this.#progress)) };
-    const others = (company?.profiles ?? []).map(({ survivor, stock }): TRunner => ({ survivor, companion: companionOf(stock) }));
+    const runners = profiles.map(({ survivor, stock }): TRunner => ({ survivor, companion: companionOf(stock) }));
     const showProgress = (share: number): void => {
       this.#menu.loading = share;
     };
 
     this.#starting = starting;
 
-    void loadRun([own, ...others], showProgress, signal).then(({ survivors: [loaded], horde }) => {
-      // The player went back, or picked someone else, while it loaded.
-      if (signal.aborted) {
-        return;
-      }
+    const { survivors, horde } = await loadRun(runners, showProgress, signal);
 
-      this.#stopStarting();
+    // The player went back, or picked someone else, while it loaded.
+    if (signal.aborted) {
+      return null;
+    }
 
-      if (!horde) {
-        this.#menu.loading = "failed";
+    this.#stopStarting();
 
-        return;
-      }
+    if (!horde) {
+      this.#menu.loading = "failed";
 
-      // A body that won't load leaves the run to Sam, who loads with the game.
-      this.#company = company;
-      start(loaded ? choice : { ...choice, survivor: "sam" });
-    });
+      return null;
+    }
+
+    return survivors;
+  }
+
+  /**
+   * Starts a run with others, once all the art it needs is there.
+   *
+   * @param engine The engine object
+   * @param muster The run
+   * @returns Whether it started, rather than was called off or couldn't be shown
+   */
+  async muster(engine: Engine, muster: TMuster): Promise<boolean> {
+    const { party, seed, mode, threat } = muster;
+    const { profiles, here } = party;
+
+    this.#stopStarting();
+
+    const loaded = await this.#fetch(profiles);
+
+    if (!loaded) {
+      return false;
+    }
+
+    this.#company = party;
+    this.#loaded = seed;
+    this.#daily = null;
+    this.#choice = { survivor: profiles[here]?.survivor ?? this.#choice.survivor, mode, threat };
+    this.#restart(engine);
+
+    return true;
   }
 
   /**
@@ -4498,12 +4551,9 @@ export class GameScene extends Scene {
    */
   #begin(): void {
     const { grid } = this.#level.data;
-
     const company = this.#company;
 
-    this.#turn.here = company?.here ?? 0;
-    this.#turn.seat = this.#turn.here;
-    this.#turn.follows = company?.follows === true;
+    this.#takePart();
     this.#seatAll(company?.live ? company.profiles : [this.#brought, ...company?.profiles.slice(1) ?? []]);
     this.#tellAll();
     this.#run = createRun();
@@ -4523,6 +4573,19 @@ export class GameScene extends Scene {
     this.#rig.track(this.#player.pos, ZERO);
     this.#arm();
     company?.begin(this.#stage);
+  }
+
+  /**
+   * Takes this device's part in the run: whose player is played here, and whether it says how the run goes or
+   * is told.
+   */
+  #takePart(): void {
+    const company = this.#company;
+
+    this.#turn.here = company?.here ?? 0;
+    this.#turn.seat = this.#turn.here;
+    this.#turn.follows = company?.follows === true;
+    this.#turn.lags.length = 0;
   }
 
   /**
@@ -4571,6 +4634,7 @@ export class GameScene extends Scene {
         own,
       },
       speed: () => this.#worldSpeed,
+      over: () => this.#run.over,
       healthOf: kind => this.#healthOf(kind, this.#plan(Math.max(this.#roundNumber, 1))),
       play: cue => playTold(told, cue),
       show: (look, seconds) => this.#showSeat(look, seconds),
@@ -4750,6 +4814,8 @@ export class GameScene extends Scene {
    * @param seed The seed its town grows from, or `null` for a random one
    */
   #restart(engine: Engine, phase: TPhase = "playing", seed = this.#loaded): void {
+    this.#company = phase === "title" ? null : this.#company;
+    this.#takePart();
     // Every run builds its town afresh.
     this.#world.dispose();
     this.#world = this.#buildWorld(seed);
@@ -4761,7 +4827,6 @@ export class GameScene extends Scene {
     this.#effects.reset();
     this.#feedback.reset();
     this.#powerUps.reset();
-    this.#company = phase === "title" ? null : this.#company;
     this.#begin();
     this.#rig.snap();
     this.#setPhase(engine, phase);

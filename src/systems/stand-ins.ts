@@ -39,6 +39,7 @@ export class StandIns implements THostParty {
   readonly here = 0;
   readonly follows = false;
   readonly live = false;
+  readonly ready = true;
   readonly profiles: readonly TProfile[];
   readonly #needs: TStandInNeeds;
   #seconds = 0;

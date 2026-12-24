@@ -103,6 +103,13 @@ type TJob
 const IDLE: TJob = { kind: "none", piece: null };
 
 /**
+ * A player's hold on their hammer, as one number: 0 with it put away, 1 with a wall up next, and 2 with a gate.
+ */
+export interface TGrip {
+  grip: number;
+}
+
+/**
  * What one player is at with their hammer.
  */
 interface THammer {
@@ -372,6 +379,11 @@ export class Building {
   readonly hammers: TLedgerSection = ledgerSection<Pick<THammer, "active" | "gate">>({
     list: () => Array.from({ length: MOST_SEATS }, (_, seat) => [seat, { active: this.#hammers.of(seat).active, gate: this.#hammers.of(seat).gate }]),
     put: (seat, { active, gate }) => {
+      // Whoever plays here takes up and puts away their own, and is put right on that with all they use up.
+      if (seat === this.#turn.here) {
+        return true;
+      }
+
       this.#turn.as(Number(seat), () => {
         if (this.#hammer.active && !active) {
           this.leave();
@@ -411,6 +423,37 @@ export class Building {
 
     Object.assign(piece, state, { health, stage: wearStage(health, this.#most(piece), WEAR_STAGES) });
     this.#stand(piece);
+  }
+
+  /**
+   * Gives a player's hold on their hammer, to tell and to change.
+   *
+   * @param seat Their seat
+   * @returns Their hold
+   */
+  gripOf(seat: number): TGrip {
+    const hammers = this.#hammers;
+    const leave = (): void => this.#turn.as(seat, () => this.leave());
+
+    return {
+      get grip() {
+        const { active, gate } = hammers.of(seat);
+
+        return active ? 1 + Number(gate) : 0;
+      },
+      set grip(grip) {
+        const hammer = hammers.of(seat);
+
+        if (grip === 0) {
+          if (hammer.active) {
+            leave();
+          }
+        }
+        else {
+          Object.assign(hammer, { active: true, gate: grip === 2 });
+        }
+      },
+    };
   }
 
   /**

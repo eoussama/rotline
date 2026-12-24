@@ -15,7 +15,7 @@ import type { TAction, TFrameInput } from "../input/player-input";
 import type { Ability } from "./ability";
 import type { Arsenal } from "./arsenal";
 import type { TBarricadeInReach } from "./barricades";
-import type { TMendInReach } from "./building";
+import type { TGrip, TMendInReach } from "./building";
 import type { TCarryInReach } from "./carrying";
 import type { Companion } from "./companion";
 import type { TDefenseInReach } from "./defenses";
@@ -182,7 +182,7 @@ export function createStint(): TStint {
 /**
  * What a player brings to a run: them, their weapons and what works on both.
  */
-export type TSeatParts = Pick<Seat, "id" | "player" | "arsenal" | "ability" | "perks" | "companion" | "goals">;
+export type TSeatParts = Pick<Seat, "id" | "player" | "arsenal" | "ability" | "perks" | "companion" | "goals" | "hammer">;
 
 /**
  * One player's place in a run, and everything there that's theirs alone. What they share, such as the town,
@@ -197,6 +197,7 @@ export class Seat {
   readonly perks: PerkKit;
   readonly companion: Companion;
   readonly goals: Goals;
+  readonly hammer: TGrip;
   /** What they bring from their own progress */
   profile: TProfile = { survivor: "sam", rank: 1, boons: new Set(), stock: FULL_STOCK };
   /** What they ask for this frame, a stretch at a time */
@@ -234,6 +235,7 @@ export class Seat {
     this.perks = parts.perks;
     this.companion = parts.companion;
     this.goals = parts.goals;
+    this.hammer = parts.hammer;
   }
 
   /**

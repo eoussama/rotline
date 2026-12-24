@@ -67,6 +67,18 @@ export function stockOf(progress: TProgress): TStock {
 }
 
 /**
+ * Works out what a run with several players can bring: whatever any of them has unlocked.
+ *
+ * @param stocks What each of them can bring, in the same order on every device
+ * @returns The stock
+ */
+export function pooled(stocks: readonly TStock[]): TStock {
+  const [first = FULL_STOCK, ...others] = stocks;
+
+  return { locked: new Set([...first.locked].filter(key => others.every(({ locked }) => locked.has(key)))), fresh: [...new Set(stocks.flatMap(({ fresh }) => fresh))] };
+}
+
+/**
  * Checks whether a run can bring something.
  *
  * @param stock The stock
