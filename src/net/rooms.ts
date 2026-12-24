@@ -6,10 +6,10 @@ import { PING, PONG, readFromRoom } from "./rooms-protocol";
 
 /**
  * How often the service is told that a player's still there, how long it may take to answer the first time,
- * and how long a player whose connection to it was lost waits before trying to get back in, longer every time, all
- * in milliseconds. And how often they try.
+ * and how long a player whose connection to it was lost waits before trying to get back in, longer every time and
+ * at most, all in milliseconds.
  */
-const RULES = { ping: 25_000, answer: 12_000, again: 1000, longest: 30_000, tries: 12 } as const;
+const RULES = { ping: 25_000, answer: 12_000, again: 1000, longest: 30_000 } as const;
 
 /**
  * How a player gets to a room: by opening one, into someone's by its code, or to wherever strangers wait for
@@ -208,7 +208,8 @@ export class RoomDoor {
   }
 
   /**
-   * Goes back in once the connection is lost, however long that takes. Those already playing go on without it.
+   * Goes back in once the connection is lost, however long that takes: no one new gets into the room of a host
+   * who's not there. Those already playing go on without it.
    *
    * @param socket The connection
    */
@@ -228,7 +229,7 @@ export class RoomDoor {
       this.#closed = true;
       this.#ears.refused("unreachable");
     }
-    else if (this.#tries < RULES.tries) {
+    else {
       this.#retrying = window.setTimeout(() => this.#knock(), Math.min(RULES.longest, RULES.again * 2 ** this.#tries));
       this.#tries += 1;
     }

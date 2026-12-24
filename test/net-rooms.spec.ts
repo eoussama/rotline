@@ -6,12 +6,13 @@ import type { TGathering, TMeans, TParting, TSessionNeeds } from "../src/net/ses
 import type { TCompany, TMuster, TStage } from "../src/systems/company";
 import type { TProfile } from "../src/systems/seat";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MOST_KEYS, withKey } from "../services/rooms/src/keys";
 import { USUAL_MATCH } from "../src/content/versus";
 import { FULL_STOCK } from "../src/core/armory";
 import { seededRandom } from "../src/core/random";
+import { RoomDoor } from "../src/net/rooms";
 import { CODE_LENGTH, LONGEST_MESSAGE, makeCode, readCode, readFromRoom, readToRoom } from "../src/net/rooms-protocol";
-
 import { Session } from "../src/net/session";
 import { loopback } from "./fixtures/loopback";
 
@@ -20,10 +21,10 @@ import { loopback } from "./fixtures/loopback";
 /**
  * A made-up service with one room, whose players are connected without a network.
  *
- * @returns How a session gets to the others by it, what each said to it, and a way to have a player drop out without a
- * word
+ * @returns How a session gets to the others by it, what each said to it, and ways to have a player drop out without a
+ * word, and to have them told to connect to the host again before the host is
  */
-function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void } {
+function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void; readonly meet: (peer: number) => void } {
   const said: (readonly [peer: number, message: TToRoom])[] = [];
   const ears = new Map<number, TRoomEars>();
   const ends: { readonly peers: readonly number[]; readonly hang: () => void }[] = [];
@@ -102,6 +103,7 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
       return Object.assign(pair[calls ? 1 : 0], { hear: () => {} });
     },
     said,
+    meet: peer => ears.get(peer)?.meet(host, [], false),
     vanish: (peer) => {
       ears.delete(peer);
       [...ears.values()].forEach(({ left }) => left(peer));
@@ -189,6 +191,61 @@ describe("what's said to the service", () => {
     expect(readToRoom(JSON.stringify({ say: "signal", to: 1, data: "x".repeat(LONGEST_MESSAGE) }))).toBeNull();
     expect(readFromRoom("{\"say\":\"no\",\"why\":\"full\"}")).toEqual({ say: "no", why: "full" });
     expect(readFromRoom("{\"say\":\"boo\"}")).toBeNull();
+  });
+});
+
+describe("the way into a room", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("is tried again for as long as it takes", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+
+    const sockets: EventTarget[] = [];
+
+    vi.stubGlobal("WebSocket", class extends EventTarget {
+      static readonly OPEN = 1;
+      readonly readyState = 3;
+
+      constructor() {
+        super();
+        sockets.push(this);
+      }
+
+      close(): void {}
+    });
+
+    const refused = vi.fn();
+    const nothing = (): void => {};
+    const door = new RoomDoor("https://rooms", "1", { by: "opening" }, null, { entered: nothing, moved: nothing, meet: nothing, left: nothing, signal: nothing, refused });
+
+    sockets[0]?.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ say: "in", code: "ABCDE", key: "key", you: 0, host: 0 }) }));
+
+    for (let tries = 0; tries < 40; tries++) {
+      sockets.at(-1)?.dispatchEvent(new Event("close"));
+      vi.advanceTimersByTime(30_000);
+    }
+
+    expect(sockets).toHaveLength(41);
+    expect(refused).not.toHaveBeenCalled();
+    door.close();
+  });
+});
+
+describe("the keys a room keeps", () => {
+  it("work for everyone there, however many came and went", () => {
+    let keys: Readonly<Record<number, string>> = { 0: "host" };
+
+    for (let peer = 1; peer < 60; peer++) {
+      keys = withKey(keys, peer, `key ${peer}`, [0, 7]);
+    }
+
+    expect(Object.keys(keys)).toHaveLength(MOST_KEYS);
+    expect(keys).toMatchObject({ 0: "host", 7: "key 7", 59: "key 59", 58: "key 58" });
+    expect(keys).not.toHaveProperty("8");
   });
 });
 
@@ -318,6 +375,33 @@ describe("a session", () => {
     back.session.join();
     await vi.waitFor(() => expect(back.told.musters[0]?.party.here).toBe(1));
     expect(seated).toEqual([2, 1]);
+  });
+
+  it("looks for the host again when a second way to them comes to nothing", async () => {
+    const means = serviceOf();
+
+    playerIn(means, null, "sam");
+    await settle();
+
+    const { told } = playerIn(means, "ABCDE", "lis");
+
+    await vi.waitFor(() => expect(told.gathering).toMatchObject({ here: 1, host: 0 }));
+
+    const fails: (() => void)[] = [];
+    const dial = vi.spyOn(means, "dial").mockImplementation(({ failed }) => {
+      fails.push(failed);
+
+      return Object.assign(loopback()[0], { hear: () => {} });
+    });
+
+    // Asked for twice while the connection was in trouble, and answered twice.
+    means.meet(1);
+    dial.mockRestore();
+    fails.forEach(fail => fail());
+    expect(means.said).toContainEqual([1, { say: "lost", host: 0 }]);
+    expect(told.gathering).toMatchObject({ seeking: true });
+    await vi.waitFor(() => expect(told.gathering).toMatchObject({ seeking: false, here: 1, host: 0 }));
+    expect(told.parted).toEqual([]);
   });
 
   it("tells a player why they're not in the room", async () => {

@@ -825,7 +825,7 @@ export class Session {
       calls: !hosting,
       signal: data => this.#door.say({ say: "signal", to: peer, data }),
       opened: () => this.#connected(other),
-      failed: () => this.#failed(other),
+      failed: () => this.#closed(other, "blocked"),
     });
   }
 
@@ -853,7 +853,7 @@ export class Session {
 
     other.line = line;
     line.on(TALKS.lobby, reader => this.#knows(other) && this.#hear(other, reader));
-    line.whenClosed(() => this.#closed(other));
+    line.whenClosed(() => this.#closed(other, "lost"));
 
     if (this.#hosting) {
       // Someone who never says who they are only takes up room.
@@ -874,29 +874,12 @@ export class Session {
   }
 
   /**
-   * Gives up on a try at connecting to someone.
+   * Notes that the connection to someone ended, or came to nothing.
    *
    * @param other Who
+   * @param why Why a player who isn't in the room yet won't get in
    */
-  #failed(other: TOther): void {
-    if (this.#hosting) {
-      this.#goneFor(other);
-    }
-    else if (this.#host === other) {
-      this.#host = null;
-
-      if (!this.#welcomed) {
-        this.#part("blocked");
-      }
-    }
-  }
-
-  /**
-   * Notes that the connection to someone ended.
-   *
-   * @param other Who
-   */
-  #closed(other: TOther): void {
+  #closed(other: TOther, why: TParting): void {
     if (this.#hosting) {
       this.#goneFor(other);
     }
@@ -905,7 +888,7 @@ export class Session {
         this.#lose(true);
       }
       else {
-        this.#part("lost");
+        this.#part(why);
       }
     }
   }
