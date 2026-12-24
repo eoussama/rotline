@@ -2153,7 +2153,8 @@ export class Menu {
 
   /**
    * Finds the line nearest the highlighted one a way from it, as they stand on the screen, where some
-   * stand side by side. Past the last going up or down comes the first from the other end.
+   * stand side by side. Past the last going up or down comes the first from the other end. A choice takes
+   * going sideways for itself, so one as tall as several beside it comes right before the first of those.
    *
    * @param across Which way across, -1 for left, 1 for right, or 0
    * @param down Which way down, -1 for up, 1 for down, or 0
@@ -2175,11 +2176,19 @@ export class Menu {
       return apart.filter(({ x, y }) => Math.abs(y) < SAME_LINE && x * across > SAME_LINE).toSorted((a, b) => Math.abs(a.x) - Math.abs(b.x))[0]?.index ?? this.#highlighted;
     }
 
-    // The next line that way, or the farthest the other way once there's none; along it, the nearest across.
-    const ahead = apart.filter(({ y }) => y * down > SAME_LINE);
-    const line = ahead.length > 0 ? Math.min(...ahead.map(({ y }) => y * down)) : Math.min(...apart.map(({ y }) => y * down));
+    const beside = (index: number): number => {
+      const taller = from.height - (boxes[index]?.height ?? 0);
+      const { kind } = this.#items[taller > 0 ? this.#highlighted : index] ?? {};
 
-    return apart.filter(({ y }) => Math.abs(y * down - line) < SAME_LINE).toSorted((a, b) => Math.abs(a.x) - Math.abs(b.x))[0]?.index ?? this.#highlighted;
+      return kind === "choice" && Math.abs(taller) > SAME_LINE ? Math.sign(taller) * SAME_LINE * 2 : 0;
+    };
+
+    // The next line that way, or the farthest the other way once there's none; along it, the nearest across.
+    const lines = apart.map(({ index, x, y }) => ({ index, x, y: Math.abs(y) < SAME_LINE ? beside(index) : y }));
+    const ahead = lines.filter(({ y }) => y * down > SAME_LINE);
+    const line = Math.min(...(ahead.length > 0 ? ahead : lines).map(({ y }) => y * down));
+
+    return lines.filter(({ y }) => Math.abs(y * down - line) < SAME_LINE).toSorted((a, b) => Math.abs(a.x) - Math.abs(b.x))[0]?.index ?? this.#highlighted;
   }
 
   /**
