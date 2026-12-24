@@ -4,8 +4,9 @@ import type { Feedback } from "../src/systems/feedback";
 import { describe, expect, it, vi } from "vitest";
 
 import { PLAIN_SHOT } from "../src/actors/bullet";
+import { MODIFIERS } from "../src/content/modifiers";
 import { Turn } from "../src/core/turn";
-import { CUES, isCue, placeOf, playCue, relayCues } from "../src/systems/cues";
+import { CUES, isCue, isPlain, placeOf, playCue, relayCues } from "../src/systems/cues";
 
 
 
@@ -42,6 +43,17 @@ describe("cues", () => {
 
   it("are only those there are", () => {
     expect(["reload", "constructor", "toString", "across"].map(isCue)).toEqual([true, false, false, false]);
+  });
+
+  it("show no words but the game's own", () => {
+    const at = { x: 0, y: 0 };
+    const plain = (id: keyof typeof CUES, ...about: unknown[]): boolean => isPlain({ id, seat: 1, about });
+    const [twist] = Object.values(MODIFIERS);
+
+    expect(["Sam", "Lis 2", "Sam 5", "Buy my things", undefined].map(name => plain("came", at, name))).toEqual([true, true, false, false, false]);
+    expect(["Vex", "Vex!"].map(name => plain("downed", name))).toEqual([true, false]);
+    expect([twist, null, undefined, { ...twist, name: "Buy my things" }].map(told => plain("roundStarted", false, told))).toEqual([true, true, true, false]);
+    expect(plain("reload", "pistol")).toBe(true);
   });
 
   it("shows the player's own doings as they always are", () => {
