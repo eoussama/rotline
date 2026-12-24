@@ -90,6 +90,8 @@ export type TToRoom
     | { readonly say: "shut"; readonly shut: boolean }
     /** There's no getting through to whoever hosts, whom they either wait for or need someone else to host for */
     | { readonly say: "lost"; readonly host: number; readonly waits: boolean }
+    /** The host let them in, so they know what's going on in the room by now */
+    | { readonly say: "met" }
     /** The host has someone else host, whoever comes next if it's no one in particular */
     | { readonly say: "hand"; readonly to: number | null }
     /** They leave, for good unless only their page closed, and have someone else host if they did */
@@ -145,7 +147,9 @@ export function readToRoom(text: string): TToRoom | null {
       return { say: "leave", to: Number.isInteger(said.to) ? Number(said.to) : null, slips: said.slips === true };
 
     case "here":
-      return { say: "here" };
+
+    case "met":
+      return { say: said.say };
 
     default:
       return null;

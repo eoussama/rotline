@@ -891,7 +891,13 @@ describe("a session", () => {
     slips.session.leave(true);
     leaves.session.leave();
     host.session.leave(true);
-    expect(means.said).toEqual([[2, { say: "leave", to: null, slips: false }], [0, { say: "leave", to: 1, slips: true }]]);
+    expect(means.said).toEqual([
+      // Whoever the host let in knows the room by then.
+      [1, { say: "met" }],
+      [2, { say: "met" }],
+      [2, { say: "leave", to: null, slips: false }],
+      [0, { say: "leave", to: 1, slips: true }],
+    ]);
   });
 
   it("tells whoever hosts next of a run they weren't in that it's over", async () => {
@@ -988,6 +994,22 @@ describe("a session", () => {
     vi.useRealTimers();
   });
 
+  it("goes on looking for a way back while every place in the room is taken for now", async () => {
+    const means = serviceOf();
+
+    playerIn(means, null, "sam");
+    await settle();
+
+    const guest = playerIn(means, "ABCDE", "lis");
+
+    await vi.waitFor(() => expect(guest.told.gathering?.members).toHaveLength(2));
+    means.ears.get(1)?.refused("full");
+    means.vanish(0);
+    await vi.waitFor(() => expect(guest.told.gathering).toMatchObject({ hosting: true }), 3000);
+    expect(guest.told.parted).toEqual([]);
+    guest.session.leave();
+  });
+
   it("lets no more strangers in late in a run, and lets them in again after it, whoever hosts by then", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
 
@@ -1074,7 +1096,8 @@ describe("a session", () => {
 
     await settle();
     expect(host.told.gathering?.members).toHaveLength(1);
-    expect(fake.told.parted).toEqual(["lost"]);
+    expect(fake.told).toMatchObject({ gathering: null, musters: [] });
+    fake.session.leave();
     warn.mockRestore();
   });
 

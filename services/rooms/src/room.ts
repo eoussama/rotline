@@ -55,7 +55,7 @@ interface TCaller {
   readonly said: number;
   /** When they came */
   readonly since: number;
-  /** Whether they ever met a host in the room, for only they may know what's going on in it */
+  /** Whether a host ever let them in, as they say, or they're one: only they know what's going on in the room */
   readonly met: boolean;
 }
 
@@ -145,7 +145,7 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.put("record", record);
     await this.ctx.storage.setAlarm(Date.now() + RULES.oldest);
 
-    const answer = this.#accept(record, 0, true);
+    const answer = this.#accept(record, 0);
 
     await this.#list(record);
 
@@ -183,7 +183,7 @@ export class Room extends DurableObject<Env> {
 
     await this.ctx.storage.put("record", next);
 
-    const answer = this.#accept(next, Number(peer), true);
+    const answer = this.#accept(next, Number(peer));
 
     await this.#list(next);
 
@@ -279,7 +279,7 @@ export class Room extends DurableObject<Env> {
 
     await this.ctx.storage.put("record", next);
 
-    const answer = this.#accept(next, peer, host === peer);
+    const answer = this.#accept(next, peer);
 
     if (host !== peer && this.#socketOf(host)) {
       this.#introduce(next, peer, ice);
@@ -304,7 +304,6 @@ export class Room extends DurableObject<Env> {
 
     this.#say(peer, { say: "meet", peer: host, ice, strangers });
     this.#say(host, { say: "meet", peer, ice, strangers });
-    this.#note(this.#socketOf(peer), { met: true });
   }
 
   /**
@@ -318,10 +317,10 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Finds someone there who may know what's going on in the room, whoever has been there the longest first.
+   * Finds someone there who knows what's going on in the room, whoever has been there the longest first.
    *
    * @param besides Who won't do
-   * @returns Their number, or `null` with no one there who met a host yet
+   * @returns Their number, or `null` with no one there whom a host let in yet
    */
   #knowing(besides: number): number | null {
     return this.#there.find(peer => peer !== besides && (this.#socketOf(peer)?.deserializeAttachment() as TCaller | undefined)?.met) ?? null;
@@ -365,7 +364,8 @@ export class Room extends DurableObject<Env> {
 
   /**
    * Has a player leave: someone else hosts if they did, and they don't get back in as who they were unless only their
-   * page closed. Among friends, a room no one can come back to is done with.
+   * page closed. One who may be back hosts on when no one there knows the room yet. Among friends, a room no one can come
+   * back to is done with.
    *
    * @param was What the room remembers
    * @param peer The player's number
@@ -384,7 +384,7 @@ export class Room extends DurableObject<Env> {
 
     await this.ctx.storage.put("record", { ...was, keys });
 
-    if (peer === was.host) {
+    if (peer === was.host && (!slips || (to ?? this.#knowing(peer)) !== null)) {
       await this.#elect({ ...was, keys }, to, true);
     }
   }
@@ -502,15 +502,14 @@ export class Room extends DurableObject<Env> {
    *
    * @param record What the room remembers
    * @param peer The player's number
-   * @param met Whether they met a host in it before, or are one
    * @returns The connection
    */
-  #accept(record: TRecord, peer: number, met: boolean): Response {
+  #accept(record: TRecord, peer: number): Response {
     const { code, host, keys } = record;
     const { 0: theirs, 1: ours } = new WebSocketPair();
 
     this.ctx.acceptWebSocket(ours, [String(peer)]);
-    ours.serializeAttachment({ peer, said: 0, since: Date.now(), met } satisfies TCaller);
+    ours.serializeAttachment({ peer, said: 0, since: Date.now(), met: peer === host } satisfies TCaller);
     ours.send(JSON.stringify({ say: "in", code, key: keys[peer] ?? "", you: peer, host } satisfies TFromRoom));
 
     return new Response(null, { status: 101, webSocket: theirs });
@@ -590,17 +589,16 @@ export class Room extends DurableObject<Env> {
 
         break;
 
+      case "met":
+        this.#note(socket, { met: true });
+        break;
+
       case "leave":
         await this.#leave(record, peer, message.to, message.slips);
         break;
 
       case "lost":
         if (!hosts && message.host === record.host) {
-          // They were introduced to a host who never answered, or are back without ever having met one.
-          if (message.waits) {
-            this.#note(socket, { met: false });
-          }
-
           await this.#lost(peer, record, message.waits);
         }
 

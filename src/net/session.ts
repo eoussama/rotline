@@ -181,6 +181,7 @@ type TSaid
       readonly members: readonly TMember[];
       /** The seats of those on the run, or who dropped out of it, by their number */
       readonly crew: readonly (readonly [peer: number, seat: number])[];
+      readonly quit: readonly number[];
       readonly setup: TSetup;
       readonly playing: TNullable<TModeId>;
       readonly run: number;
@@ -329,7 +330,7 @@ export class Session {
   #seeking: TSeeking | null = null;
   /** Whether a host ever let this player in, or they hosted it themselves */
   #welcomed = false;
-  /** When this player came into the room */
+  /** When this player came into the room, not counting for how long the page stood still since */
   #enteredAt = 0;
   /** Why the service doesn't take this player back into the room, which goes on without it for as long as it can */
   #barred: TNullable<TParting> = null;
@@ -361,7 +362,7 @@ export class Session {
    */
   #crew: ReadonlyMap<number, number> = new Map();
   /** Those who left the run this player is on for good, or whose page closed, and have none of it anymore, by their number */
-  readonly #quit = new Set<number>();
+  #quit = new Set<number>();
   /** Whether this player goes back into the run as soon as there's a host again */
   #rejoins = false;
 
@@ -406,6 +407,7 @@ export class Session {
       moved: (host, back, left) => {
         if (back) {
           this.#barred = null;
+          this.#vouch();
         }
 
         if (left) {
@@ -517,7 +519,7 @@ export class Session {
       const { host, members, setup, playing, startsIn } = gathering;
 
       this.#note(members);
-      this.#seated.forEach(({ seat, line }) => this.#say(line, { say: "room", here: seat, host, members, crew: [...this.#crew], setup, playing, run: this.#run, startsIn }));
+      this.#seated.forEach(({ seat, line }) => this.#say(line, { say: "room", here: seat, host, members, crew: [...this.#crew], quit: [...this.#quit], setup, playing, run: this.#run, startsIn }));
     }
 
     this.#needs.changed(gathering);
@@ -688,7 +690,7 @@ export class Session {
     }
 
     if (now > seeking.until) {
-      this.#part(this.#welcomed ? seeking.why : "blocked");
+      this.#part(this.#barred ?? (this.#welcomed ? seeking.why : "blocked"));
 
       return;
     }
@@ -698,8 +700,8 @@ export class Session {
       return;
     }
 
-    // No one's left to ask for another.
-    if (this.#barred) {
+    // No one's left to ask for another, unless it's only that every place is taken right now.
+    if (this.#barred && this.#barred !== "full") {
       this.#part(this.#barred);
 
       return;
@@ -751,6 +753,7 @@ export class Session {
     // What wasn't heard while the page stood still says nothing of the others, and a way to them wasn't looked for.
     if (passed > TOUCH.tick * 3) {
       this.#woke = now;
+      this.#enteredAt += passed;
 
       if (this.#seeking) {
         // It may only just have begun, as the page woke up.
@@ -960,19 +963,30 @@ export class Session {
    * Notes that the connection to someone ended, or came to nothing.
    *
    * @param other Who
-   * @param why Why a player who isn't in the room yet won't get in
+   * @param why Whether it came to nothing, for which a player who isn't in the room yet won't get in
    */
   #closed(other: TOther, why: TParting): void {
     if (this.#hosting) {
       this.#goneFor(other);
     }
     else if (this.#host === other) {
-      if (this.#welcomed) {
+      // A host whose page is loaded again just as someone comes in is back in a moment.
+      if (this.#welcomed || why === "lost") {
         this.#lose(true);
       }
       else {
         this.#part(why);
       }
+    }
+  }
+
+  /**
+   * Lets the service know that this player knows the room, for it to go to them rather than to someone who's only just
+   * coming in.
+   */
+  #vouch(): void {
+    if (this.#welcomed) {
+      this.#door.say({ say: "met" });
     }
   }
 
@@ -1108,11 +1122,16 @@ export class Session {
         this.#hostSeat = said.host;
         this.#members = said.members.filter(({ seat, survivor, rank }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor) && Number.isInteger(rank));
         this.#crew = new Map(said.crew.filter(([, seat]) => isSeat(seat)));
+        this.#quit = new Set(said.quit.filter(Number.isInteger));
         this.#setup = this.#setupFrom(said.setup);
         this.#playing = said.playing !== null && Object.hasOwn(MODES, said.playing) ? said.playing : null;
         this.#startsAt = typeof said.startsIn === "number" ? performance.now() + said.startsIn * 1000 : null;
         this.#seeking = null;
-        this.#welcomed = true;
+
+        if (!this.#welcomed) {
+          this.#welcomed = true;
+          this.#vouch();
+        }
 
         // It's over before they were let in.
         if (!this.#playing && this.#party instanceof GuestParty && !this.#party.ready) {
@@ -1384,11 +1403,6 @@ export class Session {
     this.#startsAt = null;
     this.#startedAt = again ? this.#startedAt : performance.now();
     this.#rejoins = false;
-
-    if (!again) {
-      this.#quit.clear();
-    }
-
     this.#party = party;
     this.#town = { seed: seed.text, setup, players };
     this.#gather();
