@@ -26,9 +26,9 @@ import { loopback } from "./fixtures/loopback";
  * A made-up service with one room, whose players are connected without a network.
  *
  * @returns How a session gets to the others by it, what each said to it, and ways to have a player drop out without a
- * word, to have them told to connect to the host again before the host is, to not let them back in, and to tell them anything
+ * word, to have them told to connect to the host again before the host is, and to tell them anything
  */
-function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void; readonly meet: (peer: number) => void; readonly bar: (peer: number) => void; readonly ears: ReadonlyMap<number, TRoomEars> } {
+function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void; readonly meet: (peer: number) => void; readonly ears: ReadonlyMap<number, TRoomEars> } {
   const said: (readonly [peer: number, message: TToRoom])[] = [];
   const ears = new Map<number, TRoomEars>();
   const ends: { readonly peers: readonly number[]; readonly hang: () => void }[] = [];
@@ -51,7 +51,7 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
     host = others.find(peer => peer === to) ?? others[0] ?? before;
 
     if (host !== before) {
-      [...ears.values()].forEach(({ moved }) => moved(host, false, leaving));
+      [...ears.values()].forEach(({ moved }) => moved(host, leaving));
       [...ears.keys()].filter(peer => peer !== host && !(leaving && peer === before)).forEach(introduce);
     }
   };
@@ -108,7 +108,6 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
     },
     said,
     meet: peer => ears.get(peer)?.meet(host, [], false),
-    bar: peer => ears.get(peer)?.refused("unknown"),
     ears,
     vanish: (peer) => {
       ears.delete(peer);
@@ -249,12 +248,12 @@ describe("the way into a room", () => {
 
     const refused = vi.fn();
     const entered = vi.fn();
-    const moved = vi.fn();
+    const returned = vi.fn();
     const nothing = (): void => {};
-    const door = new RoomDoor("https://rooms", "1", way, key, { entered, moved, away: nothing, meet: nothing, left: nothing, signal: nothing, refused });
+    const door = new RoomDoor("https://rooms", "1", way, key, { entered, returned, moved: nothing, away: nothing, meet: nothing, left: nothing, signal: nothing, refused });
     const say = (what: TFromRoom | typeof PONG): unknown => sockets.at(-1)?.dispatchEvent(new MessageEvent("message", { data: what === PONG ? PONG : JSON.stringify(what) }));
 
-    return { door, refused, entered, moved, sockets, say };
+    return { door, refused, entered, returned, sockets, say };
   }
 
   it("is tried again for as long as it takes", () => {
@@ -332,7 +331,7 @@ describe("the way into a room", () => {
   });
 
   it("isn't given up on when others took every place in the room of a player who's in it, though they're told", () => {
-    const { door, refused, moved, sockets, say } = knock({ by: "code", code: "ABCDE" });
+    const { door, refused, returned, sockets, say } = knock({ by: "code", code: "ABCDE" });
 
     say({ say: "in", ...ROOM, you: 1, host: 0 });
     sockets[0]?.dispatchEvent(new Event("close"));
@@ -343,7 +342,7 @@ describe("the way into a room", () => {
     expect(refused.mock.calls).toEqual([["full"]]);
     // Someone left meanwhile.
     say({ say: "in", ...ROOM, you: 1, host: 2 });
-    expect(moved.mock.calls).toEqual([[2, true, false]]);
+    expect(returned.mock.calls).toEqual([[2]]);
     door.close();
   });
 
@@ -707,7 +706,7 @@ describe("a session", () => {
     await vi.waitFor(() => expect(heir.told.gathering?.members.map(({ aboard }) => aboard)).toEqual([true, true]), 3000);
     host.session.leave();
     await vi.waitFor(() => expect(heir.told.carried).toHaveLength(1));
-    means.ears.get(1)?.moved(7, true, false);
+    means.ears.get(1)?.returned(7);
     expect(heir.told).toMatchObject({ ended: 0, gathering: { hosting: true, playing: "survival" } });
     heir.session.leave();
   });
@@ -864,9 +863,57 @@ describe("a session", () => {
     expect(told.waited).toBeGreaterThan(10);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(said.at(-1)).toEqual({ say: "lost", host: 0, waits: false });
-    ears?.moved(1, false, false);
+    ears?.moved(1, false);
     expect(told.gathering).toMatchObject({ hosting: true, playing: null });
     session.leave();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["before they came in", 0],
+    ["a while after", 24],
+  ])("waits no longer and no shorter for an absent host whose friend's page stood still %s", async (_when, before) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+
+    const start = Date.now();
+    let stood = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => Date.now() - start + stood);
+    const said: TToRoom[] = [];
+    let ears: TRoomEars | undefined;
+    const { session, told } = playerIn({
+      knock: (_base, _version, _way, _key, theirs) => {
+        ears = theirs;
+
+        return { say: message => said.push(message) > 0, hurry: () => {}, close: () => {} };
+      },
+      dial: () => {
+        throw new Error("There's no one to connect to");
+      },
+    }, "ABCDE", "lis");
+    const waitFor = async (seconds: number): Promise<void> => {
+      for (let waited = 0; waited < seconds; waited += 4) {
+        await vi.advanceTimersByTimeAsync(4000);
+        ears?.away();
+      }
+    };
+
+    if (before > 0) {
+      ears?.entered({ code: "ABCDE", key: "1" }, 1, 0, false);
+      await waitFor(before);
+      stood = 600_000;
+    }
+    else {
+      stood = 600_000;
+      ears?.entered({ code: "ABCDE", key: "1" }, 1, 0, false);
+    }
+
+    await waitFor(52 - before);
+    expect(said.at(-1)).toEqual({ say: "lost", host: 0, waits: true });
+    await waitFor(16);
+    expect(said.at(-1)).toEqual({ say: "lost", host: 0, waits: false });
+    expect(told.parted).toEqual([]);
+    session.leave();
+    clock.mockRestore();
     vi.useRealTimers();
   });
 
@@ -878,7 +925,7 @@ describe("a session", () => {
     session.start();
     await settle();
     begin(told.musters[0]?.party);
-    means.ears.get(0)?.moved(7, true, false);
+    means.ears.get(0)?.returned(7);
     await new Promise(resolve => setTimeout(resolve, 1200));
     expect(told).toMatchObject({ ended: 0, parted: [], gathering: { hosting: true, playing: "survival" } });
     // The room's someone else's by the time it's over.
@@ -900,7 +947,7 @@ describe("a session", () => {
     begin(told.musters[0]?.party);
     guest.session.leave();
     await vi.waitFor(() => expect(told.gathering?.members).toHaveLength(1));
-    means.ears.get(0)?.moved(7, true, false);
+    means.ears.get(0)?.returned(7);
     expect(told.gathering).toMatchObject({ hosting: true, playing: "survival" });
     session.leave();
 
@@ -914,7 +961,7 @@ describe("a session", () => {
     await settle();
     // The guest's town isn't built yet.
     begin(host.told.musters[0]?.party);
-    others.ears.get(0)?.moved(1, true, false);
+    others.ears.get(0)?.returned(1);
     expect(host.told.gathering).toMatchObject({ hosting: false });
     host.session.leave();
   });
@@ -924,10 +971,10 @@ describe("a session", () => {
     const { session, told } = playerIn(means, null, "sam");
 
     await settle();
-    means.ears.get(0)?.moved(7, true, false);
+    means.ears.get(0)?.returned(7);
     expect(told.gathering).toMatchObject({ hosting: false, seeking: true });
     // No one introduces them to someone who's been there for a while.
-    expect(means.said).toEqual([[0, { say: "lost", host: 7, waits: false }]]);
+    expect(means.said).toEqual([[0, { say: "met" }], [0, { say: "lost", host: 7, waits: false }]]);
     session.leave();
   });
 
@@ -1037,7 +1084,7 @@ describe("a session", () => {
     const guest = playerIn(means, "ABCDE", "lis");
 
     await vi.advanceTimersByTimeAsync(100);
-    means.bar(0);
+    means.ears.get(0)?.refused("unknown");
     await vi.advanceTimersByTimeAsync(5000);
     expect(host.told.parted).toEqual([]);
     guest.session.leave();

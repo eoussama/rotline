@@ -127,8 +127,12 @@ export class Downs {
   #return(seats: readonly Seat[]): void {
     const mate = seats.find(({ player }) => !player.dead);
 
+    if (!mate) {
+      return;
+    }
+
     for (const seat of seats) {
-      if (mate && seat.standing.state === "out" && seat.standing.due) {
+      if (seat.standing.state === "out" && seat.standing.due) {
         this.#turn.as(seat.id, () => this.#on.beside(mate));
         this.#raise(seat, 1);
       }

@@ -301,7 +301,7 @@ function aboardOf(members: readonly TMember[]): string {
  * @param members Who's in it
  * @returns Each one's, by their number
  */
-function seatsOf(members: readonly TMember[]): readonly (readonly [number, number])[] {
+function seatsOf(members: readonly Pick<TMember, "peer" | "seat">[]): readonly (readonly [number, number])[] {
   return members.map(({ peer, seat }) => [peer, seat]);
 }
 
@@ -404,17 +404,17 @@ export class Session {
     // Two builds of the same version may still not know the same words.
     this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, way, key, {
       entered: (opened, you, host, back) => this.#enter(opened, you, host, back),
-      moved: (host, back, left) => {
-        if (back) {
-          this.#barred = null;
-          this.#vouch();
-        }
-
+      returned: (host) => {
+        this.#barred = null;
+        this.#vouch();
+        this.#move(host, true);
+      },
+      moved: (host, left) => {
         if (left) {
           this.#quit.add(this.#hostPeer);
         }
 
-        this.#move(host, back);
+        this.#move(host, false);
       },
       away: () => {
         if (this.#seeking && !this.#welcomed) {
@@ -509,7 +509,7 @@ export class Session {
    */
   #gather(): void {
     // There's nothing to show of a room whose host hasn't said who's in it yet.
-    if (this.#parted || !(this.#hosting || this.#welcomed)) {
+    if (this.#parted || !this.#welcomed) {
       return;
     }
 
@@ -538,6 +538,7 @@ export class Session {
     this.#you = you;
     this.#hostPeer = host;
     this.#hosting = host === you;
+    this.#welcomed = this.#hosting;
     this.#enteredAt = performance.now();
     this.#needs.kept(key);
 
@@ -608,6 +609,7 @@ export class Session {
     this.#rejoins = false;
     this.#shut = null;
     this.#hosting = true;
+    this.#welcomed = true;
     // Whoever hosted so far may be back, too, and is known by their number then.
     this.#peers = new Map([...this.#crew, ...seatsOf(members)]);
     this.#expected = others;
@@ -642,7 +644,6 @@ export class Session {
 
     this.#guests.clear();
     this.#hosting = false;
-    this.#welcomed = true;
     this.#expected = [];
     this.#led?.cede();
     guests.forEach(guest => this.#drop(guest));
@@ -750,13 +751,13 @@ export class Session {
     const now = performance.now();
     const passed = now - this.#ticked;
 
-    // What wasn't heard while the page stood still says nothing of the others, and a way to them wasn't looked for.
+    // What wasn't heard while the page stood still says nothing of the others, and a way to them wasn't looked for. This
+    // player may only just have come in, or begun to look for one, as the page woke up.
     if (passed > TOUCH.tick * 3) {
       this.#woke = now;
-      this.#enteredAt += passed;
+      this.#enteredAt = Math.min(this.#enteredAt + passed, now);
 
       if (this.#seeking) {
-        // It may only just have begun, as the page woke up.
         this.#seeking.until = Math.min(this.#seeking.until + passed, now + TOUCH.lost);
       }
     }
@@ -910,7 +911,7 @@ export class Session {
       calls: !hosting,
       signal: data => this.#door.say({ say: "signal", to: peer, data }),
       opened: () => this.#connected(other),
-      failed: () => this.#closed(other, "blocked"),
+      failed: () => this.#closed(other, true),
     });
   }
 
@@ -938,7 +939,7 @@ export class Session {
 
     other.line = line;
     line.on(TALKS.lobby, reader => this.#knows(other) && this.#hear(other, reader));
-    line.whenClosed(() => this.#closed(other, "lost"));
+    line.whenClosed(() => this.#closed(other, false));
 
     if (this.#hosting) {
       // Someone who never says who they are only takes up room.
@@ -963,19 +964,19 @@ export class Session {
    * Notes that the connection to someone ended, or came to nothing.
    *
    * @param other Who
-   * @param why Whether it came to nothing, for which a player who isn't in the room yet won't get in
+   * @param failed Whether it came to nothing, for which a player who isn't in the room yet won't get in
    */
-  #closed(other: TOther, why: TParting): void {
+  #closed(other: TOther, failed: boolean): void {
     if (this.#hosting) {
       this.#goneFor(other);
     }
     else if (this.#host === other) {
       // A host whose page is loaded again just as someone comes in is back in a moment.
-      if (this.#welcomed || why === "lost") {
+      if (this.#welcomed || !failed) {
         this.#lose(true);
       }
       else {
-        this.#part(why);
+        this.#part("blocked");
       }
     }
   }
@@ -1349,7 +1350,7 @@ export class Session {
     this.#playing = mode;
     this.#startsAt = null;
     this.#startedAt = performance.now();
-    this.#crew = new Map(seated.map(({ peer, seat }) => [peer, seat]));
+    this.#crew = new Map(seatsOf(seated));
     this.#quit.clear();
     this.#expected = [];
 
@@ -1478,7 +1479,7 @@ export class Session {
     }
     else {
       if (!slips) {
-        this.#door.say({ say: "leave", to: null, slips });
+        this.#door.say({ say: "leave", to: null, slips: false });
       }
 
       if (this.#host?.line) {

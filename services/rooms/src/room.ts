@@ -122,15 +122,25 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * The numbers of everyone who's there, whoever has been the longest first: they know more of what's going on than
+   * What's noted of everyone who's there, whoever has been the longest first: they know more of what's going on than
    * someone who just came, or whose page was just loaded again.
+   *
+   * @returns What's noted of each connection
+   */
+  get #callers(): readonly TCaller[] {
+    return this.ctx.getWebSockets()
+      .filter(({ readyState }) => readyState === WebSocket.OPEN)
+      .map(socket => socket.deserializeAttachment() as TCaller)
+      .toSorted((one, other) => one.since - other.since || one.peer - other.peer);
+  }
+
+  /**
+   * The numbers of everyone who's there, whoever has been the longest first.
    *
    * @returns The numbers
    */
   get #there(): readonly number[] {
-    const callers = this.ctx.getWebSockets().filter(({ readyState }) => readyState === WebSocket.OPEN).map(socket => socket.deserializeAttachment() as TCaller);
-
-    return [...new Set(callers.toSorted((one, other) => one.since - other.since || one.peer - other.peer).map(({ peer }) => peer))];
+    return [...new Set(this.#callers.map(({ peer }) => peer))];
   }
 
   /**
@@ -181,7 +191,9 @@ export class Room extends DurableObject<Env> {
     // Whoever hosted it may have left for good meanwhile, with no one there to take over.
     const next = { ...record, host: this.#hostFor(record, Number(peer)) };
 
-    await this.ctx.storage.put("record", next);
+    if (next.host !== record.host) {
+      await this.ctx.storage.put("record", next);
+    }
 
     const answer = this.#accept(next, Number(peer));
 
@@ -256,8 +268,8 @@ export class Room extends DurableObject<Env> {
       return turnAway(open);
     }
 
-    // With no one there to meet, there's nothing to connect with.
-    const ice = this.#there.length === 0 ? PLAIN_ICE : await this.#ice(open.strangers !== null);
+    // Friends who come in while the host's away have no one to connect to yet. Strangers never go without the relay.
+    const ice = open.strangers || this.#socketOf(open.host) ? await this.#ice(open.strangers !== null) : PLAIN_ICE;
     // Others may have come in while the relay answered, or the room been shut, or handed to someone else. From
     // here on nothing's waited for but the room's own memory, which lets no one else in between.
     const now = this.#openTo(await this.#remembered(), version);
@@ -317,26 +329,18 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Finds someone there who knows what's going on in the room, whoever has been there the longest first.
-   *
-   * @param besides Who won't do
-   * @returns Their number, or `null` with no one there whom a host let in yet
-   */
-  #knowing(besides: number): number | null {
-    return this.#there.find(peer => peer !== besides && (this.#socketOf(peer)?.deserializeAttachment() as TCaller | undefined)?.met) ?? null;
-  }
-
-  /**
-   * Has someone else host the room, and everyone else there connect to them.
+   * Has someone else host the room, and everyone else there connect to them: whoever's named, or else whoever has been
+   * there the longest of those who know what's going on in it.
    *
    * @param was What the room remembers right now
-   * @param to Who's to host it, or `null` for whoever comes next: someone who knows what's going on in it, if there is
+   * @param to Who's to host it, or `null` for whoever comes next
    * @param leaving Whether the one who hosted it won't be there
-   * @returns When they're about to, or at once with no one else there
+   * @param anyone Whether someone who only waits for the host will do as well, though they have nothing to go on with
+   * @returns When they're about to, or at once with no one there who'd do
    */
-  async #elect(was: TRecord, to: number | null, leaving: boolean): Promise<void> {
-    const others = this.#there.filter(peer => peer !== was.host);
-    const host = others.find(peer => peer === to) ?? this.#knowing(was.host) ?? others[0];
+  async #elect(was: TRecord, to: number | null, leaving: boolean, anyone: boolean): Promise<void> {
+    const others = this.#callers.filter(({ peer }) => peer !== was.host);
+    const { peer: host } = others.find(({ peer }) => peer === to) ?? others.find(({ met }) => met) ?? (anyone ? others[0] : undefined) ?? {};
 
     if (host === undefined) {
       return;
@@ -364,8 +368,8 @@ export class Room extends DurableObject<Env> {
 
   /**
    * Has a player leave: someone else hosts if they did, and they don't get back in as who they were unless only their
-   * page closed. One who may be back hosts on when no one there knows the room yet. Among friends, a room no one can come
-   * back to is done with.
+   * page closed. One who may be back hosts on when no one there knows the room yet. Among friends, a room no one can
+   * come back to is done with.
    *
    * @param was What the room remembers
    * @param peer The player's number
@@ -382,10 +386,12 @@ export class Room extends DurableObject<Env> {
       return;
     }
 
-    await this.ctx.storage.put("record", { ...was, keys });
+    if (!slips) {
+      await this.ctx.storage.put("record", { ...was, keys });
+    }
 
-    if (peer === was.host && (!slips || (to ?? this.#knowing(peer)) !== null)) {
-      await this.#elect({ ...was, keys }, to, true);
+    if (peer === was.host) {
+      await this.#elect({ ...was, keys }, to, true, !slips);
     }
   }
 
@@ -412,8 +418,13 @@ export class Room extends DurableObject<Env> {
       let heard = (): void => {};
       const said = this.#socketOf(host)
         ? new Promise<boolean>((resolve) => {
-            heard = () => resolve(true);
-            setTimeout(resolve, RULES.answer, false);
+            // A room with nothing left to wait for costs nothing.
+            const timer = setTimeout(resolve, RULES.answer, false);
+
+            heard = () => {
+              clearTimeout(timer);
+              resolve(true);
+            };
           })
         : Promise.resolve(false);
 
@@ -441,7 +452,7 @@ export class Room extends DurableObject<Env> {
     const elects = this.#asking?.host === host && this.#asking.elects;
 
     if (!there && elects && record?.host === host) {
-      await this.#elect(record, null, false);
+      await this.#elect(record, null, false, true);
     }
 
     if (this.#asking?.host === host) {
@@ -543,8 +554,7 @@ export class Room extends DurableObject<Env> {
    * @returns When it's passed on
    */
   override async webSocketMessage(socket: WebSocket, text: string | ArrayBuffer): Promise<void> {
-    const caller = socket.deserializeAttachment() as TCaller;
-    const { peer, said } = caller;
+    const { peer, said } = socket.deserializeAttachment() as TCaller;
     const message = typeof text === "string" ? readToRoom(text) : null;
     const record = await this.#remembered();
 
@@ -582,9 +592,8 @@ export class Room extends DurableObject<Env> {
         break;
 
       case "hand":
-        // Someone who only waits for the host has nothing to go on with.
-        if (hosts && (message.to ?? this.#knowing(peer)) !== null) {
-          await this.#elect(record, message.to, false);
+        if (hosts) {
+          await this.#elect(record, message.to, false, false);
         }
 
         break;
@@ -620,12 +629,15 @@ export class Room extends DurableObject<Env> {
     const ice = there ? await this.#ice(was.strangers !== null) : null;
     const record = await this.#remembered();
 
-    if (!there && record?.host === was.host) {
-      this.#say(peer, { say: "away" });
+    // With someone else hosting, everyone's been told whom to connect to.
+    if (record?.host !== was.host) {
+      return;
     }
 
-    // With someone else hosting, everyone's been told whom to connect to.
-    if (ice && record?.host === was.host) {
+    if (!there) {
+      this.#say(peer, { say: "away" });
+    }
+    else if (ice) {
       this.#introduce(record, peer, ice);
     }
   }
@@ -645,24 +657,27 @@ export class Room extends DurableObject<Env> {
     }
 
     const record = await this.#remembered();
+
+    // A room that was let go of already isn't kept, and there's no one to tell.
+    if (!record) {
+      return;
+    }
+
     const others = this.ctx.getWebSockets().filter(other => other !== socket && other.readyState === WebSocket.OPEN);
 
     for (const other of others) {
       const { peer: to } = other.deserializeAttachment() as TCaller;
 
-      if (to === record?.host || peer === record?.host) {
+      if (to === record.host || peer === record.host) {
         other.send(JSON.stringify({ say: "left", peer } satisfies TFromRoom));
       }
     }
 
-    // One that was let go of already isn't kept.
-    if (record && others.length === 0) {
+    if (others.length === 0) {
       await this.ctx.storage.setAlarm(Date.now() + RULES.empty);
     }
 
-    if (record) {
-      await this.#list(record);
-    }
+    await this.#list(record);
   }
 
   /**
