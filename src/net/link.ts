@@ -131,7 +131,7 @@ class LoopbackEnd implements TLink {
 
     if (this.#open) {
       this.#last = due;
-      setTimeout(() => this.#other?.come("sure", bytes), due - performance.now());
+      setTimeout(() => this.#other?.come("sure", bytes), Math.max(0, due - performance.now()));
     }
   }
 

@@ -1,0 +1,7 @@
+# A workspace of its own, so building the game doesn't install what only the service needs.
+trustPolicy: no-downgrade
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+  sharp: false

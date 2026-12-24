@@ -9,6 +9,11 @@ node_modules/
 dist/
 build/
 
+# What the rooms service generates and runs with
+.wrangler/
+.dev.vars*
+worker-configuration.d.ts
+
 # Tool caches
 .eslintcache
 coverage/
