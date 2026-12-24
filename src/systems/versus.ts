@@ -383,11 +383,11 @@ export class Versus {
     const taken = this.#needs.seats().filter(other => other.id !== id).map(other => this.tally(other.id).side);
 
     if (before && paired) {
-      this.#duelists.set(Math.max(MOST_SEATS - 1, ...this.#duelists.keys()) + 1, before);
+      this.#duelists.set(MOST_SEATS + this.#duelists.size, before);
     }
 
     this.#duelists.set(id, createDuelist(sideForLate(taken, paired, id)));
-    this.#blames.forEach((blames, hurt) => this.#blames.set(hurt, blames.filter(({ by }) => by !== id && hurt !== id)));
+    this.#blames.forEach((blames, hurt) => this.#blames.set(hurt, blames.filter(({ by }) => by !== id)));
   }
 
   /**

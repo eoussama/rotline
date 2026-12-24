@@ -670,8 +670,6 @@ export class HostParty implements THostParty {
     });
 
     this.#spared += 1;
-    // Whoever's left out misses what's new, and is told everything the next time.
-    guests.forEach(guest => (guest.spared &&= heirs.includes(guest)));
 
     for (const heir of heirs) {
       const others = spares.filter(({ id }) => id !== heir.seat);
@@ -681,8 +679,10 @@ export class HostParty implements THostParty {
       writer.u8(this.#run);
       writeValue(writer, this.#tongue, others.map(({ id, news, counts, whole }) => [id, !heir.spared, heir.spared ? news : whole(), counts]));
       heir.line.sure(writer.bytes);
-      heir.spared = true;
     }
+
+    // Whoever's left out misses what's new, and is told everything the next time.
+    guests.forEach(guest => (guest.spared = heirs.includes(guest)));
   }
 
   /**

@@ -39,7 +39,7 @@ export function soundTallies<TTallies extends object>(told: TTallies, own: TTall
   const heard = told as Readonly<Record<string, unknown>>;
 
   return Object.fromEntries(Object.entries(own).map(([name, had]) => {
-    const value = Object.hasOwn(heard, name) ? heard[name] : null;
+    const { [name]: value } = heard;
     const alike = value !== null && typeof value === typeof had && Array.isArray(value) === Array.isArray(had);
 
     return [name, alike && isSound(value) ? value : had];
