@@ -24,6 +24,8 @@ export const SETTINGS = {
   crew: {
     /** Going down with a teammate still standing: seconds to bleed out, seconds they hold use to help you up, the share of health you get up with, and seconds nothing touches you then */
     downs: { bleed: 30, help: 3, keep: 0.5, guard: 2 },
+    /** How many times faster those who are down bleed once no one stands, and all they can do is pay their own way back up */
+    fading: 2,
     /** How near a teammate must stand to help */
     reach: 44,
     /** Seconds someone down holds use to pay their own way back up, with Blood Money */

@@ -1545,7 +1545,7 @@ export class GameScene extends Scene {
    * @returns The speed, from 0 for stopped to 1 for full speed
    */
   get #drama(): number {
-    return this.#feedback.timeScale * (!this.#versus && this.#crew.every(({ player }) => player.dead) ? SETTINGS.player.deathSlow : 1);
+    return this.#feedback.timeScale * (!this.#versus && this.#alive.length === 0 && !this.#hopeful ? SETTINGS.player.deathSlow : 1);
   }
 
   /**
@@ -2001,17 +2001,29 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has those who fall go down while a teammate still stands, and plays out the last one's death, in slow
-   * motion, before the run ends.
+   * Whether someone who's down can still pay their own way back up. That goes on when no teammate is left
+   * standing, so the run isn't lost before they've had the chance.
+   *
+   * @returns Whether anyone can
+   */
+  get #hopeful(): boolean {
+    return this.#crowded && !this.#versus && !this.#run.lost && this.#crew.some(({ id, standing }) => standing.state !== "out" && this.#turn.as(id, () => this.#revivals > 0 && this.#stint.score.score >= this.#revivePrice));
+  }
+
+  /**
+   * Has those who fall go down while a teammate still stands, or can get themselves back up, and plays out the
+   * last one's death, in slow motion, before the run ends.
    *
    * @param engine The engine object
    * @param own The frame time by the players' own clocks
    * @returns Whether no one's left standing
    */
   #fall(engine: Engine, own: number): boolean {
-    if (this.#crew.some(({ player }) => !player.dead)) {
+    const standing = this.#alive.length > 0;
+
+    if (standing || this.#hopeful) {
       if (this.#crowded) {
-        this.#downs.update(this.#crew, own);
+        this.#downs.update(this.#crew, standing ? own : own * SETTINGS.crew.fading);
       }
 
       return false;
@@ -2156,7 +2168,7 @@ export class GameScene extends Scene {
   #payBack(held: boolean, seconds: number): void {
     const price = this.#revivePrice;
 
-    if (this.#seat.standing.state === "out" || this.#revivals === 0) {
+    if (this.#seat.standing.state === "out" || this.#revivals === 0 || this.#run.lost) {
       this.#seat.inReach = null;
 
       return;
@@ -4623,7 +4635,7 @@ export class GameScene extends Scene {
     const { standing } = this.#own;
     const others = this.#others.filter(({ player }) => !player.dead);
 
-    if (!this.#crowded || standing.state === "up" || (others.length === 0 && !this.#versus?.returns)) {
+    if (!this.#crowded || standing.state === "up" || (this.#versus ? others.length === 0 && !this.#versus.returns : this.#run.lost)) {
       return null;
     }
 
@@ -5990,14 +6002,14 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has someone come into the run while it's on, beside a teammate who's up. Someone who was down when they went
-   * is where they fell.
+   * Has someone come into the run while it's on, beside a teammate, one who's up if anyone is. Someone who was
+   * down when they went is where they fell.
    *
    * @param seat Their seat
    */
   #comeIn(seat: Seat): void {
     const { id, player, profile } = seat;
-    const mate = this.#crew.find(({ player: { dead } }) => !dead);
+    const [mate] = this.#standing;
     const { defense } = SURVIVORS[profile.survivor].start;
     const anew = this.#newcomers.delete(id);
 
