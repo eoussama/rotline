@@ -16,7 +16,7 @@ import { ARENAS } from "../content/arenas";
 import { isVersus, MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { THREAT_TIERS } from "../content/threat";
-import { MATCH } from "../content/versus";
+import { MATCH, USUAL_MATCH } from "../content/versus";
 import { quickSetup, quickWait } from "../core/quick";
 import { isRolled, randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
 import { matchProfile, readProfile, readStock, sentProfile, sentStock } from "../systems/profiles";
@@ -1010,6 +1010,21 @@ export class Session {
   }
 
   /**
+   * Takes the host's word for what the next run is. Among strangers it's never up to anyone, so there only which way
+   * they play and who's with whom come from the host, and a next one can't be left with anything else.
+   *
+   * @param setup What they say
+   * @returns It
+   * @throws {RangeError} For nonsense
+   */
+  #setupFrom(setup: TSetup): TSetup {
+    const read = readSetup(setup);
+    const { mode, match: { pairing } } = read;
+
+    return this.#kind === null ? read : { mode, threat: 0, seed: "", match: { ...USUAL_MATCH, pairing } };
+  }
+
+  /**
    * Takes what the host says.
    *
    * @param said What
@@ -1026,7 +1041,7 @@ export class Session {
         this.#hostSeat = said.host;
         this.#members = said.members.filter(({ seat, survivor, rank }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor) && Number.isInteger(rank));
         this.#crew = new Map(said.crew.filter(([, seat]) => isSeat(seat)));
-        this.#setup = readSetup(said.setup);
+        this.#setup = this.#setupFrom(said.setup);
         this.#playing = said.playing === true;
         this.#startsAt = typeof said.startsIn === "number" ? performance.now() + said.startsIn * 1000 : null;
         this.#seeking = null;
@@ -1279,7 +1294,7 @@ export class Session {
   #follow(said: Extract<TSaid, { say: "start" }>): void {
     const { run, here, late, players } = said;
     const profiles = said.profiles.map(profile => profile && readProfile(profile));
-    const setup = readSetup(said.setup);
+    const setup = this.#setupFrom(said.setup);
     const { mode, threat, match } = setup;
     // It ends up in everyone's records.
     const seed = seedOf(said.seed.slice(0, TYPED_SEED_LENGTH));

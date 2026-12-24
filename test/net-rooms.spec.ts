@@ -755,6 +755,26 @@ describe("a session", () => {
     guest.session.leave();
   });
 
+  it("leaves a host of strangers nothing to settle but which way they play", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const means = serviceOf();
+    // Someone who made a game of their own, in which it's a room like any other.
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+    host.session.plan({ mode: "infested", threat: 3, seed: "buy my things", match: { place: "park", even: false, pairing: 1 } });
+
+    const guest = playerIn(means, "versus", "lis");
+
+    await vi.waitFor(() => expect(guest.told.gathering?.setup).toEqual({ mode: "infested", threat: 0, seed: "", match: { ...USUAL_MATCH, pairing: 1 } }));
+    host.session.start();
+    await settle();
+    expect(guest.told.musters).toHaveLength(0);
+    host.session.leave();
+    guest.session.leave();
+    warn.mockRestore();
+  });
+
   it("passes on nothing a guest brings that there's no such thing as", () => {
     const { stock } = readProfile({ survivor: "sam", rank: 1, boons: [], locked: ["gun:shotgun", "wall:wood", "Buy my things"], fresh: ["gun:smg", "gun:none"] });
 
