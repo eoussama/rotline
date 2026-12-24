@@ -8,6 +8,7 @@ import type { TLotLayout, TPlazaLayout } from "./lots";
 
 import { CELL_TILES } from "../core/grid";
 import { pickOne } from "../core/random";
+import { distanceSquared } from "../core/vec";
 import { FragmentBuilder } from "./builder";
 import { burnHeap } from "./burning";
 import { byWeight, DISTRICTS, treeFor } from "./districts";
@@ -132,7 +133,7 @@ function layPark(builder: FragmentBuilder, plaza: TPlazaLayout, random: TRandom,
   for (let tries = plaza.cells.length * PARK.treesPerCell * PARK.triesPerTree; tries > 0 && trees.length < wanted; tries--) {
     const spot = pickOne(spots, random);
 
-    if (spot && room.clear(spot.x, spot.y) && trees.every(tree => Math.hypot(tree.x - spot.x, tree.y - spot.y) >= PARK.treeSpacing)) {
+    if (spot && room.clear(spot.x, spot.y) && trees.every(tree => distanceSquared(tree, spot) >= PARK.treeSpacing ** 2)) {
       builder.placeOn(treeFor(DISTRICTS[plaza.district], random), spot);
       keepAround(room, spot.x, spot.y, 1, 1);
       trees.push(spot);

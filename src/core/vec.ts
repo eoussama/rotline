@@ -230,6 +230,19 @@ export function distance(a: TVec, b: TVec): number {
 }
 
 /**
+ * Measures the distance between two points, squared. Between whole numbers it's exact, and so the same in
+ * every browser, where the distance itself can differ in its last digit: what's told apart by it, such as
+ * the parts of a town two devices build alike, comes out the same.
+ *
+ * @param a The first point
+ * @param b The second point
+ * @returns The distance times itself
+ */
+export function distanceSquared(a: TVec, b: TVec): number {
+  return (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+}
+
+/**
  * Finds the item that measures closest, within range. On a tie, the later item wins.
  *
  * @param items The items

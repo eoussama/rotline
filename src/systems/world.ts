@@ -84,6 +84,27 @@ const BUILD_MARGIN = 1;
 const GROW_BUDGET_MS = 4;
 
 /**
+ * A crossing built: with every one around it, as a door opened onto it, or just by itself, as someone
+ * came near.
+ */
+export interface TGrowth {
+  readonly node: TNode;
+  readonly reached: boolean;
+}
+
+/**
+ * Deals lists out into one, a thing from each at a time.
+ *
+ * @param lists The lists
+ * @returns What they hold, in turns
+ */
+function inTurns<T>(lists: readonly (readonly T[])[]): T[] {
+  const longest = Math.max(0, ...lists.map(list => list.length));
+
+  return Array.from({ length: longest }, (_, at) => lists.flatMap(list => list.slice(at, at + 1))).flat();
+}
+
+/**
  * One run's town: the level it grows, and everything placed in it, drawn on a stage of its own.
  * It grows from its seed as the player opens doors, a fragment at a time, and a new run tears it
  * down and builds the next.
@@ -104,12 +125,16 @@ export class World {
   readonly #plan: TownPlan;
   /** Pieces of the town worked out but not built yet */
   readonly #queue: TFragment[] = [];
-  /** Crossings to work out next, nearest the camera first: those a door opened come before them */
+  /** Crossings to work out next, nearest those who look at them first: those a door opened come before them */
   #nodes: TNode[] = [];
   /** Crossings a door opened onto, worked out before any the camera shows */
   readonly #reached: TNode[] = [];
-  /** The cells the camera last showed, so the town is only looked over again when they change */
+  /** The cells everyone last saw, so the town is only looked over again when they change */
   #shown = "";
+  /** Every crossing built so far, in order */
+  readonly #grown: TGrowth[] = [];
+  /** The crossings another device built, which this town follows, or `null` for one that grows by itself */
+  #led: TNullable<readonly TGrowth[]> = null;
 
   /**
    * Starts an empty town, on which the level starts over.
@@ -175,17 +200,37 @@ export class World {
   }
 
   /**
-   * Grows the town out past what the camera shows, a few pieces a frame, fading each in: the
-   * crossings a door opened onto first, then those nearest the camera. A piece's ground is painted cell
+   * Every crossing built so far, in the order they were: a town of the same seed that follows it comes out
+   * the same, down to what each door and window is numbered.
+   *
+   * @returns The crossings
+   */
+  get grown(): readonly TGrowth[] {
+    return this.#grown;
+  }
+
+  /**
+   * Has the town grow as another device's does from now on, instead of by what's seen and opened here.
+   *
+   * @param grown What the other device built so far, added to as it builds more
+   */
+  follow(grown: readonly TGrowth[]): void {
+    this.#led = grown;
+  }
+
+  /**
+   * Grows the town out past what the players see, a few pieces a frame, fading each in: the
+   * crossings a door opened onto first, then those nearest them. A piece's ground is painted cell
    * by cell before the next piece, since painting it all at once would take a few frames' time. Only
    * the stretch of town near the camera is kept in the scene.
    *
    * @param view What the camera shows, in world units
+   * @param views What every player sees
    * @returns Whether the town grew this frame
    */
-  update(view: TBox): boolean {
+  update(view: TBox, views: readonly TBox[] = [view]): boolean {
     this.#stage.update(view);
-    this.#extend(view);
+    this.#extend(views);
 
     const deadline = performance.now() + GROW_BUDGET_MS;
     let grew = false;
@@ -219,29 +264,47 @@ export class World {
    */
   #next(): TFragment | null {
     while (this.#queue.length === 0) {
-      const reached = this.#reached.shift();
-      const node = reached ?? this.#nodes.shift();
+      const growth = this.#led ? this.#led[this.#grown.length] : this.#nextGrowth();
 
-      if (!node) {
+      if (!growth) {
         return null;
       }
 
-      this.#queue.push(...(reached ? this.#plan.reach(node) : this.#plan.build(node)));
+      const pieces = growth.reached ? this.#plan.reach(growth.node) : this.#plan.build(growth.node);
+
+      // One that's built already is passed over, unless it's followed, to stay in step.
+      if (pieces.length > 0 || this.#led) {
+        this.#grown.push(growth);
+      }
+
+      this.#queue.push(...pieces);
     }
 
     return this.#queue.shift() ?? null;
   }
 
   /**
-   * Queues every crossing in or near the camera's view not built yet, nearest first, so the town
-   * is always there past the screen's edges, however far the player walks or zooms out.
+   * Takes the next crossing waiting: one a door opened onto, or else one that's seen.
    *
-   * @param view What the camera shows, in world units
+   * @returns The crossing, or `null` with none waiting
    */
-  #extend(view: TBox): void {
+  #nextGrowth(): TNullable<TGrowth> {
+    const reached = this.#reached.shift();
+    const node = reached ?? this.#nodes.shift();
+
+    return node ? { node, reached: reached !== undefined } : null;
+  }
+
+  /**
+   * Queues every crossing in or near what a player sees not built yet, nearest first and a player at a
+   * time, so the town is always there past the screen's edges, however far they walk or zoom out.
+   *
+   * @param views What every player sees, in world units
+   */
+  #extend(views: readonly TBox[]): void {
     const size = CELL_TILES * SETTINGS.tileSize;
-    const cells = { left: Math.floor(view.left / size), top: Math.floor(view.top / size), right: Math.floor(view.right / size), bottom: Math.floor(view.bottom / size) };
-    const shown = `${cells.left},${cells.top},${cells.right},${cells.bottom}`;
+    const seen = views.map(view => ({ left: Math.floor(view.left / size), top: Math.floor(view.top / size), right: Math.floor(view.right / size), bottom: Math.floor(view.bottom / size) }));
+    const shown = seen.map(cells => `${cells.left},${cells.top},${cells.right},${cells.bottom}`).join("|");
 
     if (shown === this.#shown) {
       return;
@@ -249,7 +312,7 @@ export class World {
 
     this.#shown = shown;
 
-    this.#nodes = nodesNear(cells, BUILD_MARGIN);
+    this.#nodes = inTurns(seen.map(cells => nodesNear(cells, BUILD_MARGIN)));
   }
 
   /**

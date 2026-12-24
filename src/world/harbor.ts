@@ -12,7 +12,7 @@ import { PART_IDS } from "../content/getaway";
 import { CELL_TILES } from "../core/grid";
 import { shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
-import { distance } from "../core/vec";
+import { distanceSquared } from "../core/vec";
 import { FragmentBuilder } from "./builder";
 import { beside, holdsBarricade, isLaid, keyOf, nodeCell, ringOf, runsDown, WAY_LIST, WAYS } from "./lattice";
 import { PIECES } from "./pieces";
@@ -206,7 +206,7 @@ function partNodes(routes: ReadonlyMap<string, TRoute>, harbor: TRoute, seed: nu
     for (const [offset, second] of near.slice(index + 1).entries()) {
       for (const third of near.slice(index + offset + 2)) {
         const picked = [first, second, third];
-        const crowded = picked.reduce((sum, route, at) => sum + picked.slice(at + 1).filter(other => distance(route.node, other.node) < PART_GAP).length, 0);
+        const crowded = picked.reduce((sum, route, at) => sum + picked.slice(at + 1).filter(other => distanceSquared(route.node, other.node) < PART_GAP ** 2).length, 0);
         // Being apart counts for more than the price.
         const off = Math.abs(doorsOf([harbor, ...picked]) - DOORS.all) + crowded * DOORS.all;
 

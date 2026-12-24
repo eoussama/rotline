@@ -152,7 +152,7 @@ export class Fires {
   }
 
   /**
-   * The burning ground near the player.
+   * The burning ground near the players.
    *
    * @returns The pools of fire
    */
@@ -161,7 +161,7 @@ export class Fires {
   }
 
   /**
-   * The smoke near the player.
+   * The smoke near the players.
    *
    * @returns The clouds
    */
@@ -180,13 +180,14 @@ export class Fires {
   }
 
   /**
-   * Lets the fires near the camera flicker, or steam in the rain.
+   * Lets the fires near the camera flicker, or steam in the rain, and finds those that burn near anyone.
    *
    * @param view What the camera shows, in world units
    * @param seconds The frame time
+   * @param views What every player sees
    */
-  update(view: TBox, seconds: number): void {
-    this.#near = this.#burning.filter(({ at }) => circleTouchesBox(at, NEAR, view));
+  update(view: TBox, seconds: number, views: readonly TBox[] = [view]): void {
+    this.#near = this.#burning.filter(({ at }) => views.some(seen => circleTouchesBox(at, NEAR, seen)));
     this.#since += seconds;
 
     if (this.#since < (this.#wet ? STEAM_EVERY : FLICKER_EVERY)) {
@@ -195,7 +196,7 @@ export class Fires {
 
     this.#since = 0;
 
-    for (const { at, flames } of this.#near) {
+    for (const { at, flames } of this.#near.filter(fire => circleTouchesBox(fire.at, NEAR, view))) {
       if (this.#wet) {
         this.#on.steam(flames);
       }

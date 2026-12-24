@@ -16,7 +16,7 @@ import { PERKS, TRAP_PERKS } from "../content/perks";
 import { fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
 import { pickOne, shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
-import { distance } from "../core/vec";
+import { distanceSquared } from "../core/vec";
 import { buildingsFragment } from "./buildings";
 import { byWeight, DISTRICTS } from "./districts";
 import { meanGrowth, overgrowthOf } from "./greenery";
@@ -201,7 +201,7 @@ function landmarksOf(seed: number, room: TFindRoom, stock: TStock): TLandmarks {
     const node = place({ kind: "defense", defense }, ...choices);
 
     if (node) {
-      machine(TRAP_PERKS[defense], [...corners, ...far, ...farther].toSorted((a, b) => distance(a, node) - distance(b, node)));
+      machine(TRAP_PERKS[defense], [...corners, ...far, ...farther].toSorted((a, b) => distanceSquared(a, node) - distanceSquared(b, node)));
     }
   };
 
