@@ -270,6 +270,16 @@ export function isNews(id: TCueId): boolean {
 }
 
 /**
+ * Checks whether there's a cue of a name, as another player's device tells it.
+ *
+ * @param id The name
+ * @returns Whether there is
+ */
+export function isCue(id: string): id is TCueId {
+  return Object.hasOwn(CUES, id);
+}
+
+/**
  * Plays a cue on this device, as much of it as concerns whoever plays here.
  *
  * @param stage What it takes

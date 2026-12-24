@@ -14,7 +14,7 @@ import { quickSetup } from "../core/quick";
 import { DEV } from "../dev";
 import { touchScreen } from "../input/touch-screen";
 import { ROOMS_URL } from "./rooms-url";
-import { keepRoom, keptRoom, whoHere } from "./storage-keys";
+import { keepRoom, keptRoom, whoFor } from "./storage-keys";
 
 
 
@@ -234,7 +234,7 @@ export class Together {
       base: ROOMS_URL,
       // Dev mode bends the rules, so only others in it too can come along.
       version: `${version}${DEV.on ? "-dev" : ""}`,
-      who: whoHere(),
+      who: whoFor,
       power: powerHere(),
       profile: this.#needs.profile(),
       setup,

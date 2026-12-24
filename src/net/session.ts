@@ -120,8 +120,11 @@ export interface TSessionNeeds {
   readonly base: string;
   /** The version of the game */
   readonly version: string;
-  /** What tells this player from anyone else, so they get their seat back should they drop out: only the host hears it */
-  readonly who: string;
+  /**
+   * What tells this player from anyone else to a room's host, by the room's code and the host's number, so they
+   * get their seat back should they drop out. No other host hears of it, who could take their place with it.
+   */
+  readonly who: (code: string, host: number) => string;
   /** How much this player's device can take on, by which strangers pick who hosts */
   readonly power: number;
   readonly profile: TProfile;
@@ -863,7 +866,7 @@ export class Session {
       setTimeout(() => other.seat === null && line.close(), RULES.greeting);
     }
     else {
-      this.#greet(line);
+      this.#greet(line, other.peer);
     }
   }
 
@@ -871,9 +874,10 @@ export class Session {
    * Tells the host who this player is, and what they bring.
    *
    * @param line The connection to them
+   * @param peer Their number
    */
-  #greet(line: Line): void {
-    this.#say(line, { say: "hello", who: this.#needs.who, profile: sentProfile(this.#profile), power: this.#needs.power });
+  #greet(line: Line, peer: number): void {
+    this.#say(line, { say: "hello", who: this.#needs.who(this.#code ?? "", peer), profile: sentProfile(this.#profile), power: this.#needs.power });
   }
 
   /**
@@ -1191,7 +1195,7 @@ export class Session {
       this.#gather();
     }
     else if (this.#host?.line) {
-      this.#greet(this.#host.line);
+      this.#greet(this.#host.line, this.#host.peer);
     }
   }
 

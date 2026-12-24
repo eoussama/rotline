@@ -11,7 +11,7 @@ import type { Seat } from "./seat";
 import { Zombie } from "../actors/characters/zombie";
 import { startCall } from "../core/team-call";
 import { SETTINGS } from "../settings";
-import { playCue } from "./cues";
+import { isCue, playCue } from "./cues";
 
 
 
@@ -135,6 +135,10 @@ export function playTold(stage: TToldStage, told: TCue | TFlight): void {
 
     default:
       break;
+  }
+
+  if (!isCue(id)) {
+    return;
   }
 
   const cue = { ...told, id };

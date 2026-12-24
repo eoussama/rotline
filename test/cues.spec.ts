@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PLAIN_SHOT } from "../src/actors/bullet";
 import { Turn } from "../src/core/turn";
-import { CUES, placeOf, playCue, relayCues } from "../src/systems/cues";
+import { CUES, isCue, placeOf, playCue, relayCues } from "../src/systems/cues";
 
 
 
@@ -38,6 +38,10 @@ describe("cues", () => {
     expect(placeOf(["pop", { x: 3, y: 4 }, 20])).toEqual({ x: 3, y: 4 });
     expect(placeOf([[{ x: 1, y: 2 }, { x: 9, y: 9 }]])).toEqual({ x: 1, y: 2 });
     expect(placeOf(["buy", null, 3])).toBeNull();
+  });
+
+  it("are only those there are", () => {
+    expect(["reload", "constructor", "toString", "across"].map(isCue)).toEqual([true, false, false, false]);
   });
 
   it("shows the player's own doings as they always are", () => {

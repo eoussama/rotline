@@ -137,12 +137,16 @@ function begin(party: TCompany | undefined, seated: number[] = []) {
  * @returns Their session, and what they're told of it
  */
 function playerIn(means: TMeans, to: string | null, survivor: TProfile["survivor"], who = `${Math.random()}`) {
-  const told: { gathering: TGathering | null; musters: TMuster[]; parted: TParting[]; carried: TCompany[]; ended: number } = { gathering: null, musters: [], parted: [], carried: [], ended: 0 };
+  const told: { gathering: TGathering | null; musters: TMuster[]; parted: TParting[]; carried: TCompany[]; ended: number; knownBy: string[] } = { gathering: null, musters: [], parted: [], carried: [], ended: 0, knownBy: [] };
   const way: TWayIn = to === null ? { by: "opening" } : to === "coop" || to === "versus" ? { by: "quick", kind: to } : { by: "code", code: to };
   const needs: TSessionNeeds = {
     base: "ws://nowhere",
     version: "1",
-    who,
+    who: (code, host) => {
+      told.knownBy.push(`${code}/${host}`);
+
+      return `${who} to ${code}/${host}`;
+    },
     power: 1,
     profile: { survivor, rank: 2, boons: new Set(), stock: FULL_STOCK },
     setup: { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH },
@@ -487,6 +491,8 @@ describe("a session", () => {
     await vi.waitFor(() => expect(other.told.carried).toHaveLength(1));
     expect(other.told.carried[0]).toMatchObject({ follows: true, here: 2 });
     expect([heir, other].map(({ told }) => [told.musters.length, told.ended, told.parted])).toEqual([[1, 0, []], [1, 0, []]]);
+    // What the one before knows them by is no use with the next.
+    expect([...new Set(other.told.knownBy)]).toEqual(["ABCDE/0", "ABCDE/1"]);
   });
 
   it("doesn't wait for someone who drops out before they're back in a run that was taken over", async () => {

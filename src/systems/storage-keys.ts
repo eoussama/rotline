@@ -17,21 +17,42 @@ export const PREFERENCES_KEY = "rotline.preferences";
 export const PROGRESS_KEY = "rotline.progress";
 
 /**
- * Where what tells the player from anyone else in a room is kept, for as long as the page's tab is open.
+ * Where what tells the player from anyone else is kept, for as long as the page's tab is open.
  */
 const WHO_KEY = "rotline.who";
 
 /**
- * Finds what tells whoever plays in this tab from anyone else in a room, so a host knows them when they come
+ * How many hosts a player is still known by, the latest they met.
+ */
+const KNOWN_BY = 24;
+
+/**
+ * What tells the player from anyone else, by whom it was told to.
+ */
+const WHO = new Map<string, string>();
+
+/**
+ * Finds what tells whoever plays in this tab from anyone else in a room, so its host knows them when they come
  * back after dropping out or loading the page again. It's made up, says nothing of them, and goes with the tab.
+ * Each host hears something else, or one of them could pass for the player with the next.
  *
+ * @param code The room's code
+ * @param host The host's number in it
  * @returns It
  */
-export function whoHere(): string {
-  const [, known] = tryCatchSync(() => window.sessionStorage.getItem(WHO_KEY));
-  const who = known ?? Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
+export function whoFor(code: string, host: number): string {
+  const place = `${code}/${host}`;
 
-  tryCatchSync(() => window.sessionStorage.setItem(WHO_KEY, who));
+  if (WHO.size === 0) {
+    Object.entries(readSaved(WHO_KEY, "sessionStorage") ?? {}).forEach(([met, who]) => WHO.set(met, String(who)));
+  }
+
+  const who = WHO.get(place) ?? Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
+
+  WHO.delete(place);
+  WHO.set(place, who);
+  [...WHO.keys()].slice(0, -KNOWN_BY).forEach(met => WHO.delete(met));
+  tryCatchSync(() => window.sessionStorage.setItem(WHO_KEY, JSON.stringify(Object.fromEntries(WHO))));
 
   return who;
 }
