@@ -1,6 +1,8 @@
 {
   "{points} pts": "{points}点",
   "OWNED": "已拥有",
+  "LOCKED": "未解锁",
+  "Locked": "未解锁",
   "FREE": "免费",
   "Supply drop": "空投补给",
   "Refills every gun, then fires without spending ammo": "补满所有枪械，随后射击不耗弹药",
@@ -646,6 +648,7 @@
   "Task done: +{points}": "任务完成：+{points}",
   "In reach: {name}": "点数已够：{name}",
   "Unlock it in the Armory after this run": "本局结束后可在军械库解锁",
+  "Unlock it in the Armory": "在军械库解锁",
   "Bounty claimed": "悬赏到手",
   "{points} points and a medkit": "{points}点和一个医疗包",
   "Second wind": "绝处逢生",

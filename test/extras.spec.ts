@@ -239,6 +239,14 @@ describe("traps", () => {
     expect(trapOffer(trap, createTrap(), points(10)).blocked).toBe("points");
   });
 
+  it("keeps perks, traps and the box from a player who hasn't unlocked them", () => {
+    const nothing = stockOf(NO_PROGRESS);
+
+    expect(trapOffer(trap, createTrap(), points(5000), nothing).blocked).toBe("armory");
+    expect(perkOffer("quickHands", new Map(), points(99_999), nothing).blocked).toBe("armory");
+    expect(boxOffer(points(99_999), createLoadout(), { stock: nothing }).blocked).toBe("armory");
+  });
+
   it("pairs each trap with its own terminal, nearest first", () => {
     const west = { id: 1, kind: "wires" as const, cost: 1000, tiles: [{ x: 2, y: 5 }, { x: 2, y: 6 }] };
     const east = { id: 2, kind: "wires" as const, cost: 1000, tiles: [{ x: 20, y: 5 }] };

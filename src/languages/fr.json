@@ -1,6 +1,8 @@
 {
   "{points} pts": "{points} pts",
   "OWNED": "À TOI",
+  "LOCKED": "BLOQUÉ",
+  "Locked": "Bloqué",
   "FREE": "GRATUIT",
   "Supply drop": "Largage",
   "Refills every gun, then fires without spending ammo": "Recharge toutes les armes, puis tire sans dépenser de munitions",
@@ -646,6 +648,7 @@
   "Task done: +{points}": "Tâche faite\u00A0: +{points}",
   "In reach: {name}": "À ta portée\u00A0: {name}",
   "Unlock it in the Armory after this run": "Débloque-le à l'Armurerie après cette partie",
+  "Unlock it in the Armory": "Débloque-le à l'Armurerie",
   "Bounty claimed": "Prime touchée",
   "{points} points and a medkit": "{points} points et une trousse de soins",
   "Second wind": "Second souffle",

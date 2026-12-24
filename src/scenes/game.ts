@@ -2233,10 +2233,11 @@ export class GameScene extends Scene {
     const { score } = this.#stint;
     const feet = this.#player.pos;
     const range = SETTINGS.stations.range;
-    const station = this.#world.stations.nearest(this.#arsenal.loadout, score, feet);
+    const { stock } = this.#seat.profile;
+    const station = this.#world.stations.nearest(this.#arsenal.loadout, score, feet, stock);
 
     if (this.#turn.mine) {
-      this.#world.stations.show(this.#arsenal.loadout, score);
+      this.#world.stations.show(this.#arsenal.loadout, score, stock);
     }
 
     this.#seat.helping = null;
@@ -3548,7 +3549,7 @@ export class GameScene extends Scene {
    */
   #use(engine: Engine, placed: TPlacedStation): void {
     const had = this.#arsenal.loadout.explosives;
-    const used = useStation(placed.station, this.#arsenal.loadout, this.#stint.score);
+    const used = useStation(placed.station, this.#arsenal.loadout, this.#stint.score, this.#seat.profile.stock);
 
     if (!isDefined(used)) {
       this.#refuse();
@@ -4589,7 +4590,7 @@ export class GameScene extends Scene {
       },
       wet: this.#effects.wet,
       stock,
-      stocks: seat => this.#seats[seat]?.profile.stock ?? this.#stock,
+      stocks: seat => this.#stockFor(seat),
       harbor: this.#choice.mode === "escape",
     });
 
@@ -5395,6 +5396,20 @@ export class GameScene extends Scene {
     const { grid, bounds } = this.#level.data;
 
     this.#bounds.target = new BoundingBox(bounds.left * grid.tileSize, bounds.top * grid.tileSize, bounds.right * grid.tileSize, bounds.bottom * grid.tileSize);
+  }
+
+  /**
+   * Gets what a seat's player can buy in town. It's asked for as the town is built, before anyone takes
+   * their seat in it.
+   *
+   * @param seat The seat
+   * @returns The stock
+   */
+  #stockFor(seat: number): TStock {
+    const company = this.#company;
+    const brought = seat !== this.#turn.here || company?.live ? company?.profiles[seat] : null;
+
+    return brought?.stock ?? this.#stock;
   }
 
   /**

@@ -149,6 +149,7 @@ const PROMPT_REACTIONS = ["hud__prompt--success", "hud__prompt--fail"] as const;
  * Why a station can't be used, as the prompt says it.
  */
 const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
+  armory: () => t("Unlock it in the Armory"),
   locked: offer => t("Opens at {points} earned", { points: points(offer.scoreGate) }),
   points: offer => t("Needs {points} points", { points: points(offer.price) }),
   owned: () => t("Already yours"),

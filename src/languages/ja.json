@@ -1,6 +1,8 @@
 {
   "{points} pts": "{points}pt",
   "OWNED": "所持中",
+  "LOCKED": "ロック中",
+  "Locked": "ロック中",
   "FREE": "無料",
   "Supply drop": "物資投下",
   "Refills every gun, then fires without spending ammo": "全銃の弾薬を補充し、しばらく弾を消費せずに撃てる",
@@ -646,6 +648,7 @@
   "Task done: +{points}": "ミッション達成：+{points}",
   "In reach: {name}": "解放可能：{name}",
   "Unlock it in the Armory after this run": "このプレイの後、武器庫で解放できる",
+  "Unlock it in the Armory": "武器庫で解放できる",
   "Bounty claimed": "賞金獲得",
   "{points} points and a medkit": "{points}ポイントと医療キット",
   "Second wind": "起死回生",

@@ -6,9 +6,11 @@ import { defensePrice, DEFENSES } from "../src/content/defenses";
 import { EXPLOSIVES } from "../src/content/explosives";
 import { GUNS, MELEE, upgradePrice } from "../src/content/weapons";
 import { fire } from "../src/core/ammo";
+import { stockOf } from "../src/core/armory";
 import { isSolid, parseMap } from "../src/core/grid";
 import { activeGun, createLoadout, levelOf, refillGun, takeGun, updateActiveGun, upgradeActiveGun } from "../src/core/loadout";
 import { inSwing } from "../src/core/melee";
+import { NO_PROGRESS } from "../src/core/progress";
 import { createScore } from "../src/core/scoring";
 import { standSpot, stationOffer, useStation } from "../src/core/stations";
 import { SETTINGS } from "../src/settings";
@@ -52,6 +54,21 @@ describe("stationOffer", () => {
     const spent = updateActiveGun(full, gun => ({ ...gun, ammo: fire(gun.ammo).ammo }));
 
     expect(stationOffer({ kind: "gun", gun: "smg" }, spent, wallet(RICH, RICH))).toMatchObject({ action: "refill", price: GUNS.smg.ammoPrice, blocked: null });
+  });
+
+  it("keeps what the player hasn't unlocked from them, though a teammate's unlock brought it to town", () => {
+    const nothing = stockOf(NO_PROGRESS);
+
+    for (const station of [{ kind: "gun", gun: "smg" }, { kind: "melee", melee: "bat" }, { kind: "explosive", explosive: "grenade" }, { kind: "defense", defense: "turret" }, { kind: "bench" }, { kind: "chest" }] as const) {
+      expect(stationOffer(station, createLoadout(), wallet(RICH, RICH), nothing).blocked).toBe("armory");
+      expect(useStation(station, createLoadout(), wallet(RICH, RICH), nothing)).toBeNull();
+      expect(stationOffer(station, createLoadout(), wallet(RICH, RICH)).blocked).toBeNull();
+    }
+
+    // Their own is still theirs to refill.
+    const spent = updateActiveGun(createLoadout(), gun => ({ ...gun, ammo: fire(gun.ammo).ammo }));
+
+    expect(stationOffer({ kind: "gun", gun: "pistol" }, spent, wallet(RICH, RICH), nothing)).toMatchObject({ action: "refill", blocked: null });
   });
 
   it("sells a different melee weapon, but not the one carried", () => {

@@ -1,6 +1,8 @@
 {
   "{points} pts": "{points}P",
   "OWNED": "보유",
+  "LOCKED": "잠김",
+  "Locked": "잠김",
   "FREE": "무료",
   "Supply drop": "보급 투하",
   "Refills every gun, then fires without spending ammo": "모든 총의 탄약을 채우고, 잠시 탄약 소모 없이 발사합니다",
@@ -646,6 +648,7 @@
   "Task done: +{points}": "과제 완료: +{points}",
   "In reach: {name}": "해금 가능: {name}",
   "Unlock it in the Armory after this run": "이번 판이 끝나면 무기고에서 해금하세요",
+  "Unlock it in the Armory": "무기고에서 해금하세요",
   "Bounty claimed": "현상금 획득",
   "{points} points and a medkit": "{points}포인트와 구급상자",
   "Second wind": "기사회생",

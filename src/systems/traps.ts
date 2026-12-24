@@ -4,6 +4,7 @@ import type { Player } from "../actors/characters/player";
 import type { TLabel } from "../actors/sign";
 import type { Stage } from "../art/stage";
 import type { TTrapKind } from "../content/traps";
+import type { TStock } from "../core/armory";
 import type { TGrid } from "../core/grid";
 import type { TLedgerSection } from "../core/ledger";
 import type { TLevel } from "../core/level";
@@ -20,6 +21,7 @@ import { Actor, Canvas, Circle, Color, vec } from "excalibur";
 import { Sign } from "../actors/sign";
 import { againstWall, artScale, pieceTop, placePiece, propPiece } from "../art/map-art";
 import { TRAPS } from "../content/traps";
+import { inStock } from "../core/armory";
 import { points } from "../core/format";
 import { reachPoint, tileAt, tilesBox } from "../core/grid";
 import { ledgerSection } from "../core/ledger";
@@ -432,6 +434,7 @@ export class Traps {
   readonly #traps: TLaidTrap[] = [];
   readonly #on: TTrapListeners;
   readonly #turn: Turn;
+  readonly #stocks: (seat: number) => TStock;
   /** Multiplies how long live wires run for each player who switches them on, such as with a perk */
   readonly #longer: PerSeat<number>;
   /** The seat of whoever switched each trap on last, whose kills are its kills */
@@ -458,12 +461,14 @@ export class Traps {
    * @param level The level, whose walls the terminals stand against
    * @param turn Whose turn it is
    * @param on What to call as they run
+   * @param stocks What a seat's player can buy
    */
-  constructor(stage: Stage, level: TLevel, turn: Turn, on: TTrapListeners) {
+  constructor(stage: Stage, level: TLevel, turn: Turn, on: TTrapListeners, stocks: (seat: number) => TStock) {
     this.#stage = stage;
     this.#level = level;
     this.#turn = turn;
     this.#on = on;
+    this.#stocks = stocks;
     this.#longer = new PerSeat(turn, () => 1);
   }
 
@@ -536,7 +541,7 @@ export class Traps {
 
     const { index, trap, terminal } = found.item;
 
-    return { trap, offer: trapOffer(trap, this.#states[index] ?? createTrap(), score), distance: found.distance, view: terminal };
+    return { trap, offer: trapOffer(trap, this.#states[index] ?? createTrap(), score, this.#stocks(this.#turn.seat)), distance: found.distance, view: terminal };
   }
 
   /**
@@ -586,6 +591,7 @@ export class Traps {
   update(horde: Horde, players: readonly Player[], seconds: number, walkerHealth: number): void {
     const { shock } = SETTINGS.traps;
     const { grid } = this.#level;
+    const stock = this.#stocks(this.#turn.here);
 
     this.#states = this.#states.map(state => stepTrap(state, SETTINGS.traps, seconds));
     this.#sinceJet += seconds;
@@ -601,6 +607,7 @@ export class Traps {
       const on = state.phase === "on";
       const { kind } = trap;
       const { name, color, damage, playerDamage, burn, chill } = TRAPS[kind];
+      const open = inStock(stock, "trap", kind);
       const covers = (position: TVec): boolean => {
         const tile = tileAt(grid, position);
 
@@ -611,9 +618,9 @@ export class Traps {
       terminal.show(state.phase);
       sign.show({
         title: name,
-        detail: on ? t("Running") : state.phase === "cooling" ? t("Cooling down") : t("{points} points", { points: points(trap.cost) }),
+        detail: on ? t("Running") : !open ? t("Locked") : state.phase === "cooling" ? t("Cooling down") : t("{points} points", { points: points(trap.cost) }),
         color,
-        dim: !on && state.phase === "cooling",
+        dim: !on && (!open || state.phase === "cooling"),
       });
 
       if (!on) {

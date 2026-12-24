@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TDefenseId } from "../content/defenses";
 import type { TExplosive } from "../content/explosives";
 import type { TGunId, TMeleeId } from "../content/weapons";
+import type { TStock } from "./armory";
 import type { TGrid, TTile } from "./grid";
 import type { TLoadout } from "./loadout";
 import type { TScore } from "./scoring";
@@ -12,6 +13,7 @@ import { isDefined } from "@eoussama/core";
 import { defensePrice, DEFENSES } from "../content/defenses";
 import { EXPLOSIVE_KINDS, EXPLOSIVES } from "../content/explosives";
 import { GUNS, MELEE, upgradePrice } from "../content/weapons";
+import { FULL_STOCK, inStock } from "./armory";
 import { isSolid, tileCenter } from "./grid";
 import { activeGun, countDefense, gunName, levelOf, owns, refillGun, statsOf, stockExplosive, takeGun } from "./loadout";
 import { inSentence, t } from "./words";
@@ -48,9 +50,10 @@ export interface TPlacedStation {
 export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "build" | "mend" | "getaway" | "helpUp";
 
 /**
- * Why a station can't be used right now.
+ * Why a station can't be used right now: `"armory"` for what the player hasn't unlocked, which is
+ * only in town because a teammate has, and `"locked"` for what opens later in the run.
  */
-export type TBlockReason = "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty" | "whole";
+export type TBlockReason = "armory" | "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty" | "whole";
 
 /**
  * What a station, door or window offers the player right now.
@@ -98,16 +101,43 @@ function offer(offer: Omit<TOffer, "blocked">, score: TScore, blocked: TNullable
 }
 
 /**
- * Works out what a station offers: buying a gun not carried, refilling one that is, buying a
- * different melee weapon, filling up on grenades or sensor bombs, upgrading the gun in hand at the
- * bench, or opening a supply chest.
+ * Checks whether a player has unlocked what a station sells. A gun in hand can be refilled anyway.
  *
  * @param station The station
  * @param loadout What the player carries
- * @param score The run's score: what was earned opens stations, and what's left pays for them
+ * @param stock What the player can buy
+ * @returns Whether they have
+ */
+function unlocked(station: TStation, loadout: TLoadout, stock: TStock): boolean {
+  switch (station.kind) {
+    case "gun":
+      return owns(loadout, station.gun) || inStock(stock, "gun", station.gun);
+
+    case "melee":
+      return inStock(stock, "melee", station.melee);
+
+    case "explosive":
+      return inStock(stock, "explosive", station.explosive);
+
+    case "defense":
+      return inStock(stock, "defense", station.defense);
+
+    case "bench":
+
+    case "chest":
+      return inStock(stock, "station", station.kind);
+  }
+}
+
+/**
+ * Works out what a station offers a player who has unlocked what it sells.
+ *
+ * @param station The station
+ * @param loadout What the player carries
+ * @param score The run's score
  * @returns The offer
  */
-export function stationOffer(station: TStation, loadout: TLoadout, score: TScore): TOffer {
+function openOffer(station: TStation, loadout: TLoadout, score: TScore): TOffer {
   switch (station.kind) {
     case "gun": {
       const gun = GUNS[station.gun];
@@ -157,6 +187,23 @@ export function stationOffer(station: TStation, loadout: TLoadout, score: TScore
 }
 
 /**
+ * Works out what a station offers: buying a gun not carried, refilling one that is, buying a
+ * different melee weapon, filling up on grenades or sensor bombs, upgrading the gun in hand at the
+ * bench, or opening a supply chest.
+ *
+ * @param station The station
+ * @param loadout What the player carries
+ * @param score The run's score: what was earned opens stations, and what's left pays for them
+ * @param stock What the player can buy; everything by default
+ * @returns The offer
+ */
+export function stationOffer(station: TStation, loadout: TLoadout, score: TScore, stock: TStock = FULL_STOCK): TOffer {
+  const offered = openOffer(station, loadout, score);
+
+  return unlocked(station, loadout, stock) ? offered : { ...offered, blocked: "armory" };
+}
+
+/**
  * What rolling the bench's cards again costs: the first time for a pick, more for each level the
  * gun has, and how many times as much each time after.
  */
@@ -192,10 +239,11 @@ export interface TStationUse {
  * @param station The station
  * @param loadout What the player carries
  * @param score The run's score
+ * @param stock What the player can buy; everything by default
  * @returns What changed, or `null` when the offer is blocked
  */
-export function useStation(station: TStation, loadout: TLoadout, score: TScore): TNullable<TStationUse> {
-  const { price, blocked } = stationOffer(station, loadout, score);
+export function useStation(station: TStation, loadout: TLoadout, score: TScore, stock: TStock = FULL_STOCK): TNullable<TStationUse> {
+  const { price, blocked } = stationOffer(station, loadout, score, stock);
 
   if (isDefined(blocked)) {
     return null;

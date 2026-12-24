@@ -43,6 +43,9 @@ const ACCENTS = {
  */
 function caption(offer: TOffer): { text: string; color: string } {
   switch (offer.blocked) {
+    case "armory":
+      return { text: t("LOCKED"), color: PLAQUE_INK.dim };
+
     case "locked":
       return { text: t("{points} pts", { points: points(offer.scoreGate) }), color: PLAQUE_INK.dim };
 
@@ -132,7 +135,7 @@ export class StationView extends Actor implements TLabel {
     }
 
     const { kind } = this.#station;
-    const accent = offer.blocked === "locked" ? ACCENTS.locked : ACCENTS[kind === "bench" || kind === "chest" || kind === "defense" ? kind : "stand"];
+    const accent = offer.blocked === "locked" || offer.blocked === "armory" ? ACCENTS.locked : ACCENTS[kind === "bench" || kind === "chest" || kind === "defense" ? kind : "stand"];
     const { text, color } = caption(offer);
 
     paintPlaque(context, WIDTH, HEIGHT, accent);

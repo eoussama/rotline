@@ -293,7 +293,7 @@ export function boxOffer(score: TScore, loadout: TLoadout, { round = 1, stock = 
   const price = boxPrice(round);
   const empty = Object.values(contentsFor(loadout, stock)).every(things => things.length === 0);
 
-  return { action: "rollBox", label: t("Roll the mystery box"), price, scoreGate: 0, blocked: empty ? "empty" : score.score < price ? "points" : null };
+  return { action: "rollBox", label: t("Roll the mystery box"), price, scoreGate: 0, blocked: !hasBox(stock) ? "armory" : empty ? "empty" : score.score < price ? "points" : null };
 }
 
 /**

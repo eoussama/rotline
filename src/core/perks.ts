@@ -1,9 +1,11 @@
 import type { TPerkId, TPerkRank } from "../content/perks";
+import type { TStock } from "./armory";
 import type { TLoadout } from "./loadout";
 import type { TScore } from "./scoring";
 import type { TOffer } from "./stations";
 
 import { perkEffect, PERKS } from "../content/perks";
+import { FULL_STOCK, inStock } from "./armory";
 import { roman } from "./format";
 import { atRank } from "./ranks";
 
@@ -31,12 +33,13 @@ export function perkRanks(perk: TPerkId): number {
  * @param perk The machine's perk
  * @param ranks The ranks of the perks bought this run
  * @param score The run's score, which pays for it
+ * @param stock What the player can buy; everything by default
  * @returns The offer
  */
-export function perkOffer(perk: TPerkId, ranks: TPerkRanks, score: TScore): TOffer {
+export function perkOffer(perk: TPerkId, ranks: TPerkRanks, score: TScore, stock: TStock = FULL_STOCK): TOffer {
   const rank = Math.min((ranks.get(perk) ?? 0) + 1, perkRanks(perk));
   const { description, price } = perkRank(perk, rank);
-  const blocked = (ranks.get(perk) ?? 0) >= perkRanks(perk) ? "owned" : score.score < price ? "points" : null;
+  const blocked = !inStock(stock, "perk", perk) ? "armory" : (ranks.get(perk) ?? 0) >= perkRanks(perk) ? "owned" : score.score < price ? "points" : null;
 
   return { action: "buyPerk", label: perkName(perk, rank), detail: description, price, color: PERKS[perk].color, scoreGate: 0, blocked };
 }

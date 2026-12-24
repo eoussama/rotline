@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
 import type { TLabel } from "../actors/sign";
 import type { Stage } from "../art/stage";
+import type { TStock } from "../core/armory";
 import type { TLedgerSection } from "../core/ledger";
 import type { TLoadout } from "../core/loadout";
 import type { TScore } from "../core/scoring";
@@ -166,10 +167,11 @@ export class Stations {
    *
    * @param loadout What they carry
    * @param score Their score, which opens stations and pays for them
+   * @param stock What they can buy
    */
-  show(loadout: TLoadout, score: TScore): void {
+  show(loadout: TLoadout, score: TScore, stock: TStock): void {
     for (const [placed, view] of this.#views) {
-      view.show(stationOffer(placed.station, loadout, score));
+      view.show(stationOffer(placed.station, loadout, score, stock));
     }
   }
 
@@ -179,9 +181,10 @@ export class Stations {
    * @param loadout What the player carries
    * @param score The run's score, which opens stations and pays for them
    * @param feet Where the player stands
+   * @param stock What the player can buy
    * @returns The station in reach and its offer, or `null`
    */
-  nearest(loadout: TLoadout, score: TScore, feet: TVec): TNullable<TStationInReach> {
+  nearest(loadout: TLoadout, score: TScore, feet: TVec, stock: TStock): TNullable<TStationInReach> {
     // Reach is measured from the stand, where it's drawn.
     const found = nearestTo([...this.#views].filter(([placed]) => !this.#emptied.has(placed)), ([, view]) => view.pos, feet, SETTINGS.stations.range);
 
@@ -191,6 +194,6 @@ export class Stations {
 
     const [placed, view] = found.item;
 
-    return { placed, offer: stationOffer(placed.station, loadout, score), distance: found.distance, view };
+    return { placed, offer: stationOffer(placed.station, loadout, score, stock), distance: found.distance, view };
   }
 }

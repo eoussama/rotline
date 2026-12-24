@@ -3,6 +3,7 @@ import type { Actor } from "excalibur";
 import type { TLabel } from "../actors/sign";
 import type { Stage } from "../art/stage";
 import type { TPerkId } from "../content/perks";
+import type { TStock } from "../core/armory";
 import type { TLevel } from "../core/level";
 import type { TScore } from "../core/scoring";
 import type { TOffer } from "../core/stations";
@@ -15,6 +16,7 @@ import { Sign } from "../actors/sign";
 import { placeLit } from "../art/lit-piece";
 import { artScale, propPiece } from "../art/map-art";
 import { PERKS } from "../content/perks";
+import { inStock } from "../core/armory";
 import { points, roman } from "../core/format";
 import { reachPoint } from "../core/grid";
 import { perkName, perkOffer, perkRank, perkRanks } from "../core/perks";
@@ -60,6 +62,7 @@ export class PerkMachines {
   readonly #stage: Stage;
   readonly #level: TLevel;
   readonly #turn: Turn;
+  readonly #stocks: (seat: number) => TStock;
   readonly #machines: TMachine[] = [];
 
   /**
@@ -80,11 +83,13 @@ export class PerkMachines {
    * @param stage The town's stage
    * @param level The level, whose walls the machines stand against
    * @param turn Whose turn it is
+   * @param stocks What a seat's player can buy
    */
-  constructor(stage: Stage, level: TLevel, turn: Turn) {
+  constructor(stage: Stage, level: TLevel, turn: Turn, stocks: (seat: number) => TStock) {
     this.#stage = stage;
     this.#level = level;
     this.#turn = turn;
+    this.#stocks = stocks;
     this.#owned = new PerSeat(turn, () => new Map());
   }
 
@@ -173,24 +178,26 @@ export class PerkMachines {
   nearest(feet: TVec, score: TScore, range: number): TNullable<TPerkInReach> {
     const found = nearestTo(this.#machines, machine => machine.reach, feet, range);
 
-    return isDefined(found) ? { perk: found.item.perk, offer: perkOffer(found.item.perk, this.#ranks, score), distance: found.distance, view: found.item.body } : null;
+    return isDefined(found) ? { perk: found.item.perk, offer: perkOffer(found.item.perk, this.#ranks, score, this.#stocks(this.#turn.seat)), distance: found.distance, view: found.item.body } : null;
   }
 
   /**
    * Shows each machine's perk and price, as they stand for whoever plays on this device: its next rank's
-   * once one is owned, and grayed out once every rank is.
+   * once one is owned, and grayed out once every rank is, or while it's still to unlock.
    */
   #show(): void {
     const ranks = this.#owned.of(this.#turn.here);
+    const stock = this.#stocks(this.#turn.here);
 
     for (const { perk, sign } of this.#machines) {
       const { color } = PERKS[perk];
       const rank = ranks.get(perk) ?? 0;
       const maxed = rank >= perkRanks(perk);
       const price = t("{points} points", { points: points(perkRank(perk, rank + 1).price) });
-      const detail = maxed ? t("Owned") : rank >= 1 ? t("Rank {rank} · {price}", { rank: roman(rank + 1), price }) : price;
+      const open = inStock(stock, "perk", perk);
+      const detail = !open ? t("Locked") : maxed ? t("Owned") : rank >= 1 ? t("Rank {rank} · {price}", { rank: roman(rank + 1), price }) : price;
 
-      sign.show({ title: perkName(perk, rank), detail, color, dim: maxed });
+      sign.show({ title: perkName(perk, rank), detail, color, dim: maxed || !open });
     }
   }
 }

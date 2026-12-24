@@ -1,4 +1,5 @@
 import type { TTrapKind } from "../content/traps";
+import type { TStock } from "./armory";
 import type { TTile } from "./grid";
 import type { TScore } from "./scoring";
 import type { TOffer } from "./stations";
@@ -6,6 +7,7 @@ import type { TOffer } from "./stations";
 import { invariant } from "@eoussama/core";
 
 import { TRAPS } from "../content/traps";
+import { FULL_STOCK, inStock } from "./armory";
 import { distance } from "./vec";
 
 
@@ -119,10 +121,11 @@ export function stepTrap(state: TTrapState, rules: TTrapRules, seconds: number):
  * @param trap The trap
  * @param state Its state
  * @param score The run's score, which pays for it
+ * @param stock What the player can buy; everything by default
  * @returns The offer
  */
-export function trapOffer(trap: TTrap, state: TTrapState, score: TScore): TOffer {
-  const blocked = state.phase === "on" ? "busy" : state.phase === "cooling" ? "cooling" : score.score < trap.cost ? "points" : null;
+export function trapOffer(trap: TTrap, state: TTrapState, score: TScore, stock: TStock = FULL_STOCK): TOffer {
+  const blocked = !inStock(stock, "trap", trap.kind) ? "armory" : state.phase === "on" ? "busy" : state.phase === "cooling" ? "cooling" : score.score < trap.cost ? "points" : null;
 
   return { action: "trap", label: TRAPS[trap.kind].action, price: trap.cost, scoreGate: 0, blocked };
 }

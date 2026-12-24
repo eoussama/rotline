@@ -157,9 +157,9 @@ export class World {
     level.start(this.#growing.level);
     this.#stage = new Stage(scene, CELL_TILES * SETTINGS.tileSize);
     this.stations = new Stations(this.#stage, SETTINGS.tileSize);
-    this.perks = new PerkMachines(this.#stage, level.data, turn);
+    this.perks = new PerkMachines(this.#stage, level.data, turn, needs.stocks);
     this.box = new MysteryBox(this.#stage, level.data, random, turn, needs.box, needs.stocks);
-    this.traps = new Traps(this.#stage, level.data, turn, needs.traps);
+    this.traps = new Traps(this.#stage, level.data, turn, needs.traps, needs.stocks);
     this.barricades = new Barricades(this.#stage, level);
     this.barrels = new Barrels(this.#stage, level);
     this.fires = new Fires(this.#stage, needs.wet, needs.fires);

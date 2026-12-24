@@ -1,6 +1,8 @@
 {
   "{points} pts": "{points} نقطة",
   "OWNED": "لديك",
+  "LOCKED": "مقفل",
+  "Locked": "مقفل",
   "FREE": "مجانًا",
   "Supply drop": "إنزال إمدادات",
   "Refills every gun, then fires without spending ammo": "يعبئ كل الأسلحة، ثم تطلق النار دون استهلاك ذخيرة",
@@ -646,6 +648,7 @@
   "Task done: +{points}": "أُنجزت المهمة: ‎+{points}",
   "In reach: {name}": "متاح الآن: {name}",
   "Unlock it in the Armory after this run": "افتحه في الترسانة بعد هذه المحاولة",
+  "Unlock it in the Armory": "افتحه في الترسانة",
   "Bounty claimed": "ظفرت بالغنيمة",
   "{points} points and a medkit": "{points} نقطة وحقيبة إسعاف",
   "Second wind": "نَفَس جديد",
