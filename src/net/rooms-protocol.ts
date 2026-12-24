@@ -30,10 +30,22 @@ export const PING = "ping";
 export const PONG = "pong";
 
 /**
- * Why the service turns someone away: there's no such room, everyone's in it who fits, its players run
- * another version of the game, it's closed to more players, or they asked too often.
+ * What players who don't know each other are brought together for: to hold out together, or to play against
+ * each other.
  */
-export type TRefusal = "unknown" | "full" | "version" | "shut" | "busy";
+export const QUICK_KINDS = ["coop", "versus"] as const;
+
+/**
+ * One of them.
+ */
+export type TQuickKind = typeof QUICK_KINDS[number];
+
+/**
+ * Why the service turns someone away: there's no such room, everyone's in it who fits, its players run
+ * another version of the game, it's closed to more players, they asked too often, or it brings no strangers
+ * together, having no relay of its own to keep their addresses from each other with.
+ */
+export type TRefusal = "unknown" | "full" | "version" | "shut" | "busy" | "apart";
 
 /**
  * A server that helps two players find a way to each other, or passes on what they say when there's none.
@@ -48,10 +60,12 @@ export interface TIceServer {
  * What the service says to a player.
  */
 export type TFromRoom
-  /** They have a room of their own now, which they get back into with the key should they lose the connection */
-  = | { readonly say: "open"; readonly code: string; readonly key: string; readonly you: number }
-    /** They're in someone's room */
-    | { readonly say: "in"; readonly you: number; readonly host: number }
+  /** They're in a room, whose host may be themselves, and which they get back into with the key should they lose the connection */
+  = | { readonly say: "in"; readonly code: string; readonly key: string; readonly you: number; readonly host: number }
+    /** Someone else hosts the room from now on, and everyone's about to meet them */
+    | { readonly say: "host"; readonly host: number }
+    /** Someone can't get through to them anymore, so are they there? */
+    | { readonly say: "there" }
     /** Someone's there to connect to, or for the host, came in: with what helps the two connect, and whether they're strangers, who only ever do through a relay */
     | { readonly say: "meet"; readonly peer: number; readonly ice: readonly TIceServer[]; readonly strangers: boolean }
     /** Someone left */
@@ -68,7 +82,13 @@ export type TToRoom
   /** Something for another player, about how to connect */
   = | { readonly say: "signal"; readonly to: number; readonly data: unknown }
     /** The host's room takes no more players, or does again */
-    | { readonly say: "shut"; readonly shut: boolean };
+    | { readonly say: "shut"; readonly shut: boolean }
+    /** There's no getting through to whoever hosts anymore */
+    | { readonly say: "lost"; readonly host: number }
+    /** The host has someone else host, whoever comes next if it's no one in particular, and may be leaving */
+    | { readonly say: "hand"; readonly to: number | null; readonly leaving: boolean }
+    /** They're there, as asked */
+    | { readonly say: "here" };
 
 /**
  * Makes up a room's code.
@@ -101,11 +121,35 @@ export function readCode(text: string): string | null {
 export function readToRoom(text: string): TToRoom | null {
   const said = text.length <= LONGEST_MESSAGE ? parse(text) : null;
 
-  if (said?.say === "signal" && Number.isInteger(said.to)) {
-    return { say: "signal", to: Number(said.to), data: said.data ?? null };
-  }
+  switch (said?.say) {
+    case "signal":
+      return Number.isInteger(said.to) ? { say: "signal", to: Number(said.to), data: said.data ?? null } : null;
 
-  return said?.say === "shut" ? { say: "shut", shut: said.shut === true } : null;
+    case "shut":
+      return { say: "shut", shut: said.shut === true };
+
+    case "lost":
+      return Number.isInteger(said.host) ? { say: "lost", host: Number(said.host) } : null;
+
+    case "hand":
+      return { say: "hand", to: Number.isInteger(said.to) ? Number(said.to) : null, leaving: said.leaving === true };
+
+    case "here":
+      return { say: "here" };
+
+    default:
+      return null;
+  }
+}
+
+/**
+ * Reads what strangers are to be brought together for.
+ *
+ * @param text What was asked for
+ * @returns It, or `null` for nothing there is
+ */
+export function readQuick(text: string): TQuickKind | null {
+  return QUICK_KINDS.find(kind => kind === text) ?? null;
 }
 
 /**
@@ -118,7 +162,7 @@ export function readFromRoom(text: string): TFromRoom | null {
   const said = parse(text);
 
   // The service is the game's own, so it's taken at its word past the kind of message.
-  return said && ["open", "in", "meet", "left", "signal", "no"].includes(String(said.say)) ? said as unknown as TFromRoom : null;
+  return said && ["in", "host", "there", "meet", "left", "signal", "no"].includes(String(said.say)) ? said as unknown as TFromRoom : null;
 }
 
 /**

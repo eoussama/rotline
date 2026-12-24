@@ -5,12 +5,14 @@
   "compatibility_date": "2026-12-01",
   "vars": {
     // The pages that may use the service, apart from ones on a developer's own machine.
-    "ORIGINS": "https://rotline.ouss.es"
+    "ORIGINS": "https://rotline.ouss.es",
+    // Set to have strangers meet without a relay, which shows them each other's addresses: only ever on a developer's own machine.
+    "DIRECT": ""
   },
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "FINDER", "class_name": "Finder" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Finder"] }],
   "ratelimits": [
     // How often one address may open or join rooms: far more than anyone playing needs.
     { "name": "LIMITER", "namespace_id": "1201", "simple": { "limit": 30, "period": 60 } }

@@ -1,16 +1,19 @@
-import type { TFromRoom, TIceServer, TRefusal } from "../../../src/net/rooms-protocol.ts";
+import type { TFromRoom, TIceServer, TQuickKind, TRefusal } from "../../../src/net/rooms-protocol.ts";
+import type { TZone } from "./finder.ts";
 
 import { DurableObject } from "cloudflare:workers";
-import { LONGEST_MESSAGE, PING, PONG, readToRoom, ROOM_SEATS } from "../../../src/net/rooms-protocol.ts";
+import { LONGEST_MESSAGE, PING, PONG, readQuick, readToRoom, ROOM_SEATS } from "../../../src/net/rooms-protocol.ts";
+import { FINDER, zoneOf } from "./finder.ts";
 
 
 
 /**
- * How long a room is kept with no one in it, for a host who lost their connection to come back to, and the
+ * How long a room is kept with no one in it, for a player who lost their connection to come back to, and the
  * longest one is kept at all, in milliseconds. How long what players connect through a relay with works, in
- * seconds. And how many messages one player may send: connecting takes a few dozen.
+ * seconds. How many messages one player may send: connecting takes a few dozen. How many keys to come back
+ * with a room keeps, and how long a host has to say they're still there, in milliseconds.
  */
-const RULES = { empty: 60_000, oldest: 12 * 3_600_000, relay: 6 * 3600, messages: 2000 } as const;
+const RULES = { empty: 60_000, oldest: 12 * 3_600_000, relay: 6 * 3600, messages: 2000, keys: 24, answer: 3000 } as const;
 
 /**
  * Where Cloudflare's relay hands out what players connect through it with.
@@ -27,16 +30,16 @@ const PLAIN_ICE: readonly TIceServer[] = [{ urls: ["stun:stun.cloudflare.com:347
  */
 interface TRecord {
   readonly code: string;
-  /** What gets the host back into their own room */
-  readonly key: string;
+  /** What gets each player back in as who they were, by their number */
+  readonly keys: Readonly<Record<number, string>>;
   /** The version of the game its players run */
   readonly version: string;
   /** The number of the player who hosts */
   readonly host: number;
   /** Whether it takes no more players */
   readonly shut: boolean;
-  /** Whether its players don't know each other, and never see each other's addresses */
-  readonly strangers: boolean;
+  /** What its players were brought together for and where they are, when they don't know each other and never see each other's addresses */
+  readonly strangers: { readonly kind: TQuickKind; readonly zone: TZone } | null;
   /** The number the next player gets */
   readonly next: number;
   readonly opened: number;
@@ -52,10 +55,13 @@ interface TCaller {
 }
 
 /**
- * One room: it introduces whoever comes in to its host, and passes on what the two say about how to connect.
- * It sleeps the rest of the time, with their connections kept open.
+ * One room: it introduces whoever comes in to its host, passes on what the two say about how to connect, and
+ * has someone else host when the host is gone. It sleeps the rest of the time, with their connections kept open.
  */
 export class Room extends DurableObject<Env> {
+  /** The host being asked whether they're still there, and what comes of it */
+  #asking: { readonly host: number; readonly answer: Promise<boolean>; readonly heard: () => void } | null = null;
+
   /**
    * Readies a room, or wakes it.
    *
@@ -70,53 +76,89 @@ export class Room extends DurableObject<Env> {
   /**
    * Lets a player in, or turns them away.
    *
-   * @param request What they came with: whether they host, the room's code, their game's version, and a
-   * host's key to a room they had
-   * @returns Their connection, or 409 when a room to open is someone else's
+   * @param request What they came with: whether they open it, come in by its code, come back to it, or were
+   * sent to it to meet strangers, and with that its code, their game's version, their key, and what for
+   * @returns Their connection, or 409 when a room to open is someone else's, or one to meet strangers in won't do
    */
   override async fetch(request: Request): Promise<Response> {
     const { searchParams } = new URL(request.url);
+    const code = searchParams.get("code") ?? "";
     const version = searchParams.get("version") ?? "";
+    const kind = readQuick(searchParams.get("kind") ?? "");
     const record = await this.ctx.storage.get<TRecord>("record");
 
-    if (searchParams.get("as") === "host") {
-      return this.#host(record, searchParams.get("code") ?? "", version, searchParams.get("key"));
+    switch (searchParams.get("as")) {
+      case "host":
+        return record ? new Response(null, { status: 409 }) : this.#open({ code, version, strangers: null });
+
+      case "back":
+        return this.#back(record, searchParams.get("key"));
+
+      case "stranger":
+        // Nobody's left in it, so it's as good as new.
+        if (kind && (!record || (record.strangers && this.#there.length === 0))) {
+          return this.#open({ code, version, strangers: { kind, zone: zoneOf(searchParams.get("zone")) } });
+        }
+
+        return record?.strangers && !this.#refusal(record, version) ? this.#admit(record) : new Response(null, { status: 409 });
+
+      default: {
+        const why = this.#refusal(record, version);
+
+        return why || !record ? refuse(why ?? "unknown") : this.#admit(record);
+      }
     }
-
-    const why = this.#refusal(record, version);
-
-    if (why || !record) {
-      return refuse(why ?? "unknown");
-    }
-
-    return this.#admit(record);
   }
 
   /**
-   * Opens the room for its host, or lets them back in.
+   * The numbers of everyone who's there, lowest first.
+   *
+   * @returns The numbers
+   */
+  get #there(): readonly number[] {
+    return [...new Set(this.ctx.getWebSockets().filter(({ readyState }) => readyState === WebSocket.OPEN).map(socket => (socket.deserializeAttachment() as TCaller).peer))].toSorted((one, other) => one - other);
+  }
+
+  /**
+   * Opens the room for the first to come in, who hosts it.
+   *
+   * @param room What sets it apart
+   * @returns Their connection
+   */
+  async #open(room: Pick<TRecord, "code" | "version" | "strangers">): Promise<Response> {
+    const record: TRecord = { ...room, keys: { 0: crypto.randomUUID() }, host: 0, shut: false, next: 1, opened: Date.now() };
+
+    await this.ctx.storage.put("record", record);
+    await this.ctx.storage.setAlarm(Date.now() + RULES.oldest);
+
+    const answer = this.#accept(record, 0);
+
+    await this.#list(record);
+
+    return answer;
+  }
+
+  /**
+   * Lets a player back in as who they were. They may be back before their last connection is known to be gone.
    *
    * @param record What the room remembers, if it's open
-   * @param code Its code
-   * @param version The version of the host's game
-   * @param key The key they came with, if any
-   * @returns Their connection, or 409 when it's someone else's
+   * @param key The key they came with
+   * @returns Their connection
    */
-  async #host(record: TRecord | undefined, code: string, version: string, key: string | null): Promise<Response> {
-    if (record && record.key !== key) {
-      return new Response(null, { status: 409 });
+  async #back(record: TRecord | undefined, key: string | null): Promise<Response> {
+    const [peer] = Object.entries(record?.keys ?? {}).find(([, theirs]) => theirs === key) ?? [];
+
+    if (!record || peer === undefined) {
+      return refuse("unknown");
     }
 
-    const room = record ?? { code, key: crypto.randomUUID(), version, host: 0, shut: false, strangers: false, next: 1, opened: Date.now() };
+    this.ctx.getWebSockets(peer).forEach(socket => socket.close(1000, "again"));
 
-    if (!record) {
-      await this.ctx.storage.put("record", room);
-      await this.ctx.storage.setAlarm(Date.now() + RULES.oldest);
-    }
+    const answer = this.#accept(record, Number(peer));
 
-    // They may be back before their last connection is known to be gone.
-    this.#socketOf(room.host)?.close(1000, "again");
+    await this.#list(record);
 
-    return this.#accept(room.host, { say: "open", code: room.code, key: room.key, you: room.host });
+    return answer;
   }
 
   /**
@@ -127,7 +169,9 @@ export class Room extends DurableObject<Env> {
    * @returns Why, or `null` when they can
    */
   #refusal(record: TRecord | undefined, version: string): TRefusal | null {
-    if (!record || !this.#socketOf(record.host)) {
+    const there = this.#there.length;
+
+    if (!record || there === 0) {
       return "unknown";
     }
 
@@ -139,72 +183,185 @@ export class Room extends DurableObject<Env> {
       return "shut";
     }
 
-    return this.ctx.getWebSockets().length >= ROOM_SEATS ? "full" : null;
+    return there >= ROOM_SEATS ? "full" : null;
   }
 
   /**
    * Lets a player in, and introduces them and the host to each other.
    *
-   * @param record What the room remembers
+   * @param was What the room remembers
    * @returns Their connection
    */
-  async #admit(record: TRecord): Promise<Response> {
-    const { host, next: peer, strangers } = record;
+  async #admit(was: TRecord): Promise<Response> {
+    const record = this.#socketOf(was.host) ? was : await this.#elect(was, null, true);
+    const { next: peer, keys, strangers } = record;
+    const ice = await this.#ice(strangers !== null);
 
-    await this.ctx.storage.put("record", { ...record, next: peer + 1 });
+    if (!ice) {
+      return refuse("apart");
+    }
 
-    const ice = await this.#ice();
-    const answer = this.#accept(peer, { say: "in", you: peer, host });
+    const next = { ...record, next: peer + 1, keys: Object.fromEntries([...Object.entries(keys), [peer, crypto.randomUUID()]].slice(-RULES.keys)) };
+
+    await this.ctx.storage.put("record", next);
+
+    const answer = this.#accept(next, peer);
+
+    this.#introduce(next, peer, ice);
+    await this.#list(next);
+
+    return answer;
+  }
+
+  /**
+   * Has the host and someone else in the room connect to each other.
+   *
+   * @param record What the room remembers
+   * @param peer The other's number
+   * @param ice What helps them
+   */
+  #introduce(record: TRecord, peer: number, ice: readonly TIceServer[]): void {
+    const { host } = record;
+    // Only a service on a developer's own machine has strangers meet with no relay.
+    const strangers = record.strangers !== null && ice !== PLAIN_ICE;
 
     this.#say(peer, { say: "meet", peer: host, ice, strangers });
     this.#say(host, { say: "meet", peer, ice, strangers });
+  }
 
-    return answer;
+  /**
+   * Has someone else host the room, and everyone else there connect to them.
+   *
+   * @param record What the room remembers
+   * @param to Who's to host it, or `null` for whoever comes next
+   * @param leaving Whether the one who hosted it won't be there
+   * @returns What the room remembers now, which is the same with no one else there
+   */
+  async #elect(record: TRecord, to: number | null, leaving: boolean): Promise<TRecord> {
+    const others = this.#there.filter(peer => peer !== record.host);
+    const host = others.find(peer => peer === to) ?? others[0];
+
+    if (host === undefined) {
+      return record;
+    }
+
+    const next = { ...record, host };
+
+    await this.ctx.storage.put("record", next);
+
+    const ice = await this.#ice(record.strangers !== null) ?? PLAIN_ICE;
+
+    this.#there.forEach(peer => this.#say(peer, { say: "host", host }));
+    this.#there.filter(peer => peer !== host && !(leaving && peer === record.host)).forEach(peer => this.#introduce(next, peer, ice));
+
+    return next;
+  }
+
+  /**
+   * Finds out whether the host still answers, and has someone else host when they don't: a page that's frozen,
+   * as a phone does to one out of sight, keeps its connection and says nothing. Everyone who asks meanwhile
+   * waits for the one answer.
+   *
+   * @param host Their number
+   * @returns Whether they do
+   */
+  async #answers(host: number): Promise<boolean> {
+    if (this.#asking?.host !== host) {
+      let heard = (): void => {};
+      const said = this.#socketOf(host)
+        ? new Promise<boolean>((resolve) => {
+            heard = () => resolve(true);
+            setTimeout(resolve, RULES.answer, false);
+          })
+        : Promise.resolve(false);
+
+      this.#asking = { host, answer: this.#settle(host, said), heard };
+      this.#say(host, { say: "there" });
+    }
+
+    return this.#asking.answer;
+  }
+
+  /**
+   * Has someone else host the room should its host not answer.
+   *
+   * @param host The host's number
+   * @param said Whether they do, once it's known
+   * @returns Whether they do
+   */
+  async #settle(host: number, said: Promise<boolean>): Promise<boolean> {
+    const there = await said;
+    const record = await this.ctx.storage.get<TRecord>("record");
+
+    if (!there && record?.host === host) {
+      await this.#elect(record, null, false);
+    }
+
+    this.#asking = null;
+
+    return there;
+  }
+
+  /**
+   * Lets the finder know how full a room of strangers is, for more of them to be sent there.
+   *
+   * @param record What the room remembers
+   * @returns When it knows
+   */
+  async #list(record: TRecord): Promise<void> {
+    const { code, version, strangers, shut } = record;
+
+    if (strangers) {
+      await this.env.FINDER.getByName(FINDER).list(code, { ...strangers, version, seats: shut ? ROOM_SEATS : this.#there.length });
+    }
   }
 
   /**
    * Gets what helps two players connect: with a relay of the service's own, one that passes on what they say
    * when there's no other way.
    *
-   * @returns The servers
+   * @param strangers Whether they're strangers, who only connect through a relay
+   * @returns The servers, or `null` for strangers with no relay to be had
    */
-  async #ice(): Promise<readonly TIceServer[]> {
-    const { TURN_KEY_ID: id, TURN_KEY_API_TOKEN: token } = this.env as Env & { readonly TURN_KEY_ID?: string; readonly TURN_KEY_API_TOKEN?: string };
+  async #ice(strangers: boolean): Promise<readonly TIceServer[] | null> {
+    const without = strangers && !this.env.DIRECT ? null : PLAIN_ICE;
+    const relay = relayOf(this.env);
 
-    if (!id || !token) {
-      return PLAIN_ICE;
+    if (!relay) {
+      return without;
     }
 
     try {
-      const answer = await fetch(`${RELAY}/${id}/credentials/generate-ice-servers`, {
+      const answer = await fetch(`${RELAY}/${relay.id}/credentials/generate-ice-servers`, {
         method: "POST",
-        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+        headers: { "Authorization": `Bearer ${relay.token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ ttl: RULES.relay }),
       });
       const { iceServers } = await answer.json<{ readonly iceServers?: readonly TIceServer[] }>();
 
-      return iceServers ?? PLAIN_ICE;
+      return iceServers ?? without;
     }
     catch (error) {
       console.error("The relay gave nothing to connect with.", error);
 
-      return PLAIN_ICE;
+      return without;
     }
   }
 
   /**
-   * Takes a player's connection.
+   * Takes a player's connection, and tells them where they are.
    *
+   * @param record What the room remembers
    * @param peer The player's number
-   * @param first What they're told first
    * @returns The connection
    */
-  #accept(peer: number, first: TFromRoom): Response {
+  #accept(record: TRecord, peer: number): Response {
+    const { code, host, keys } = record;
     const { 0: theirs, 1: ours } = new WebSocketPair();
 
     this.ctx.acceptWebSocket(ours, [String(peer)]);
     ours.serializeAttachment({ peer, said: 0 } satisfies TCaller);
-    ours.send(JSON.stringify(first));
+    ours.send(JSON.stringify({ say: "in", code, key: keys[peer] ?? "", you: peer, host } satisfies TFromRoom));
 
     return new Response(null, { status: 101, webSocket: theirs });
   }
@@ -251,13 +408,60 @@ export class Room extends DurableObject<Env> {
 
     socket.serializeAttachment({ peer, said: said + 1 } satisfies TCaller);
 
-    if (message.say === "shut") {
-      if (hosts) {
-        await this.ctx.storage.put("record", { ...record, shut: message.shut });
-      }
+    switch (message.say) {
+      case "signal":
+        if (hosts || message.to === record.host) {
+          this.#say(message.to, { say: "signal", from: peer, data: message.data });
+        }
+
+        break;
+
+      case "shut":
+        if (hosts) {
+          await this.ctx.storage.put("record", { ...record, shut: message.shut });
+          await this.#list({ ...record, shut: message.shut });
+        }
+
+        break;
+
+      case "here":
+        if (this.#asking?.host === peer) {
+          this.#asking.heard();
+        }
+
+        break;
+
+      case "hand":
+        if (hosts) {
+          await this.#elect(record, message.to, message.leaving);
+        }
+
+        break;
+
+      case "lost":
+        if (!hosts && message.host === record.host) {
+          await this.#lost(peer, record.host);
+        }
+
+        break;
     }
-    else if (hosts || message.to === record.host) {
-      this.#say(message.to, { say: "signal", from: peer, data: message.data });
+  }
+
+  /**
+   * Has a player who can't get through to the host connect to them again, or to someone else with the host gone.
+   *
+   * @param peer The player's number
+   * @param host The host's
+   * @returns When they're about to
+   */
+  async #lost(peer: number, host: number): Promise<void> {
+    const there = await this.#answers(host);
+    const record = await this.ctx.storage.get<TRecord>("record");
+    // With someone else hosting, everyone's been told whom to connect to.
+    const ice = there && record?.host === host ? await this.#ice(record.strangers !== null) : null;
+
+    if (record && ice) {
+      this.#introduce(record, peer, ice);
     }
   }
 
@@ -289,6 +493,20 @@ export class Room extends DurableObject<Env> {
     if (others.length === 0) {
       await this.ctx.storage.setAlarm(Date.now() + RULES.empty);
     }
+
+    if (record) {
+      await this.#list(record);
+    }
+  }
+
+  /**
+   * Takes a connection that broke for one that closed.
+   *
+   * @param socket The connection
+   * @returns When the others know
+   */
+  override async webSocketError(socket: WebSocket): Promise<void> {
+    await this.webSocketClose(socket);
   }
 
   /**
@@ -309,6 +527,18 @@ export class Room extends DurableObject<Env> {
     this.ctx.getWebSockets().forEach(socket => socket.close(1000, "over"));
     await this.ctx.storage.deleteAll();
   }
+}
+
+/**
+ * Gets what the service's own relay is used with.
+ *
+ * @param env What the service is set up with
+ * @returns It, or `null` for a service without one
+ */
+export function relayOf(env: Env): { readonly id: string; readonly token: string } | null {
+  const { TURN_KEY_ID: id, TURN_KEY_API_TOKEN: token } = env as Env & { readonly TURN_KEY_ID?: string; readonly TURN_KEY_API_TOKEN?: string };
+
+  return id && token ? { id, token } : null;
 }
 
 /**

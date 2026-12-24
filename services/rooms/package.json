@@ -7,7 +7,7 @@
   "author": "EOussama",
   "license": "MIT",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var DIRECT:1",
     "deploy": "wrangler deploy",
     "typecheck": "wrangler types && tsc --noEmit"
   },
