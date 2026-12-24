@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+
+import { PerSeat, Turn } from "../src/core/turn";
+
+
+
+describe("turn", () => {
+  it("does something as another seat's doing, then hands the turn back", () => {
+    const turn = new Turn();
+    const seen = turn.as(2, () => [turn.seat, turn.as(1, () => turn.seat), turn.seat]);
+
+    expect(seen).toEqual([2, 1, 2]);
+    expect(turn.seat).toBe(0);
+  });
+
+  it("hands the turn back even when what's done fails", () => {
+    const turn = new Turn();
+
+    expect(() => turn.as(3, () => {
+      throw new Error("no");
+    })).toThrow("no");
+    expect(turn.seat).toBe(0);
+  });
+});
+
+describe("what each seat has its own of", () => {
+  it("is read and changed for whoever's turn it is", () => {
+    const turn = new Turn();
+    const held = new PerSeat<string | null>(turn, () => null);
+
+    held.now = "barrel";
+    turn.as(1, () => {
+      expect(held.now).toBeNull();
+      held.now = "crate";
+    });
+
+    expect(held.now).toBe("barrel");
+    expect(held.of(1)).toBe("crate");
+    expect(held.all).toEqual(["barrel", "crate"]);
+  });
+
+  it("starts over once it's reset", () => {
+    const turn = new Turn();
+    const ranks = new PerSeat(turn, () => new Map<string, number>());
+
+    ranks.now.set("toughSkin", 2);
+    ranks.reset();
+
+    expect(ranks.now.size).toBe(0);
+  });
+});

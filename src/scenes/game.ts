@@ -5,10 +5,8 @@ import type { TArmoryItem } from "../content/armory";
 import type { TBarrelId } from "../content/barrels";
 import type { TWallTier } from "../content/building";
 import type { TDefenseId } from "../content/defenses";
-import type { TMilestoneId } from "../content/milestones";
 import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TTaskSpec } from "../content/tasks";
 import type { TDeed, TNearby } from "../content/tips";
 import type { TBlast, TCrit, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
@@ -24,25 +22,18 @@ import type { TRandom } from "../core/random";
 import type { TRansom } from "../core/revive";
 import type { TCast } from "../core/roster";
 import type { TRoundPlan, TRoundState } from "../core/rounds";
-import type { TRunEvent, TRunStats } from "../core/run-stats";
-import type { TScore } from "../core/scoring";
+import type { TRunEvent } from "../core/run-stats";
 import type { TSeed } from "../core/seed";
 import type { TPlacedStation } from "../core/stations";
 import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
-import type { TBarricadeInReach } from "../systems/barricades";
-import type { TBuildDone, TMendInReach } from "../systems/building";
-import type { TCarryInReach } from "../systems/carrying";
-import type { TDefenseInReach } from "../systems/defenses";
+import type { TBuildDone } from "../systems/building";
 import type { DevMode } from "../systems/dev-mode";
 import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
-import type { TBoxInReach } from "../systems/mystery-box";
-import type { TPerkInReach } from "../systems/perk-machines";
-import type { TStationInReach } from "../systems/stations";
-import type { TTrapInReach } from "../systems/traps";
+import type { TInReach, TStint } from "../systems/seat";
 import type { DevPanel } from "../ui/dev-panel";
 
 import type { TBanner, TBossBar, TEarlyStart, TPicker, TPickerChoice, TTwist } from "../ui/hud";
@@ -105,13 +96,14 @@ import { pickOne, seededRandom } from "../core/random";
 import { ransom, revivePrice } from "../core/revive";
 import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound, USUAL_CAST } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
-import { countEvent, createStats, statRows } from "../core/run-stats";
-import { createScore, earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
+import { countEvent, statRows } from "../core/run-stats";
+import { earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
 import { rerollPrice, useStation } from "../core/stations";
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
+import { Turn } from "../core/turn";
 import { closestInBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
@@ -146,6 +138,7 @@ import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
 import { loadProgress, onSavedElsewhere, saveProgress } from "../systems/saved-progress";
+import { createStint, Seat } from "../systems/seat";
 import { Vortexes } from "../systems/vortexes";
 import { World } from "../systems/world";
 import { applyComfort } from "../ui/comfort";
@@ -298,24 +291,10 @@ function roundName(round: number): string {
 }
 
 /**
- * Something the player can use where they stand: a station, a door or a window.
- */
-type TInReach
-  = | ({ readonly kind: "station" } & TStationInReach)
-    | TBarricadeInReach
-    | ({ readonly kind: "perk" } & TPerkInReach)
-    | ({ readonly kind: "box" } & TBoxInReach)
-    | ({ readonly kind: "trap" } & TTrapInReach)
-    | ({ readonly kind: "carry" } & TCarryInReach)
-    | ({ readonly kind: "getaway" } & TGetawayInReach)
-    | ({ readonly kind: "defense" } & TDefenseInReach)
-    | ({ readonly kind: "mend" } & TMendInReach);
-
-/**
- * Everything one run tracks, from the first round to death. Restarting replaces it whole.
+ * What a run comes to for everyone in it, from its first round to its last. What it comes to for each player
+ * is their seat's. Restarting replaces it whole.
  */
 interface TRun {
-  aim: TVec;
   seconds: number;
   rounds: TRoundState;
   /** The round it started at */
@@ -323,34 +302,10 @@ interface TRun {
   roundStartedAt: number;
   /** When the title in the middle of the screen, such as a round's, came up */
   titledAt: number;
-  /** The score, which is also what everything is bought with */
-  score: TScore;
-  /** What the bench rolled, while picking one */
-  choices: TBenchPick[];
-  /** The choice a gamepad or the arrow keys would pick */
-  highlighted: number;
-  /** What the bench took for the pick being made, given back if it's cancelled, or `null` for a cache's free pick, which can't be */
-  pickPrice: TNullable<number>;
-  /** How many times the pick being made was rolled again */
-  rerolls: number;
-  /** The cards dealt and turned down, by the gun and level they were dealt for: asked again, the bench deals the same */
-  readonly dealt: Map<string, Pick<TRun, "choices" | "rerolls">>;
   /** When each kind of zombie first turns up, and which boss comes first */
   cast: TCast;
-  /** The points it started with, which were given rather than earned */
-  given: number;
-  /** What the run banked so far: all of it at its end, and before that whenever the player may be leaving */
-  banked: TNullable<TTally>;
-  /** The next thing in the armory the bank doesn't cover yet, until the run has earned the rest */
-  goal: TNullable<TArmoryItem>;
-  /** Seconds spent nailing the next board onto a window */
-  rebuilding: number;
   /** Seconds to the next spawn, with zombies without end */
   endlessTimer: number;
-  /** Seconds the player's death has left to play before the run ends */
-  dying: number;
-  /** Whether the player's fall has been marked, so it sounds once */
-  fallen: boolean;
   /** The last round cleared, for a target run */
   cleared: number;
   /** How the run ended, once it has */
@@ -359,68 +314,28 @@ interface TRun {
   modifier: TNullable<TModifierId>;
   /** Whether the round's bounty has yet to be put on a zombie */
   bounty: boolean;
-  /** How the run is going, counted as it's played */
-  stats: TRunStats;
-  /** Its stats as they last counted toward the day's tasks, and as they were last looked at for any done */
-  counted: TRunStats;
-  checked: TRunStats;
-  /** Whether the player had yet to learn the basics as it started, which the guide then shows instead of the line of controls */
-  learning: boolean;
-  /** The day it's on, which what it earns and does counts toward */
-  day: string;
-  /** When it was put on the leaderboard, or `null` before the player first fell */
-  recordedAt: TNullable<number>;
-  /** The day's tasks it finished, and the days in a row it was the first of today to make, for its end */
-  readonly tasks: TTaskSpec[];
-  streak: TNullable<number>;
-  /** The milestones this run reached for the first time */
-  reached: TMilestoneId[];
 }
 
 /**
- * Creates a fresh run: no score, and the break before its first round.
- * The loadout lives in the arsenal, which resets alongside.
+ * Creates a fresh run: the break before its first round.
  *
  * @returns The run
  */
 function createRun(): TRun {
-  const stats = createStats();
   const { round: first } = DEV.options;
 
   return {
-    aim: { x: 0, y: 1 },
     seconds: 0,
     rounds: createRounds(SETTINGS.rounds.firstBreak, first - 1),
     first,
     roundStartedAt: -Infinity,
     titledAt: 0,
-    score: createScore(),
-    choices: [],
-    highlighted: 0,
-    pickPrice: null,
-    rerolls: 0,
-    dealt: new Map(),
     cast: USUAL_CAST,
-    given: 0,
-    banked: null,
-    goal: null,
-    rebuilding: 0,
     endlessTimer: 0,
-    dying: SETTINGS.player.deathSeconds,
-    fallen: false,
     cleared: 0,
     outcome: "fell",
     modifier: null,
     bounty: false,
-    stats,
-    counted: stats,
-    checked: stats,
-    learning: false,
-    day: dayOf(Date.now()),
-    recordedAt: null,
-    tasks: [],
-    streak: null,
-    reached: [],
   };
 }
 
@@ -457,7 +372,10 @@ export class GameScene extends Scene {
   #level!: Level;
   /** This run's town and everything in it */
   #world!: World;
-  #player!: Player;
+  /** Whose doing whatever happens now is */
+  readonly #turn = new Turn();
+  /** Every player of the run, by seat */
+  readonly #seats: Seat[] = [];
   #horde!: Horde;
   #bullets!: Bullets;
   #explosives!: Explosives;
@@ -466,21 +384,8 @@ export class GameScene extends Scene {
   #building!: Building;
   /** The boat out of town, in the mode that has one */
   #getaway: TNullable<Getaway> = null;
-  #arsenal!: Arsenal;
   #pickups!: Pickups;
-  #companion!: Companion;
   #powerUps!: PowerUps;
-  #perks!: PerkKit;
-  #ability!: Ability;
-  readonly #goals = new Goals(() => this.#dice(), {
-    met: (goal, points, inRow) => {
-      this.#run.score = scorePickup(this.#run.score, points);
-      this.#count({ kind: "goal" });
-      this.#feedback.goalMet(goal, points, inRow);
-    },
-    missed: () => this.#feedback.goalMissed(),
-  });
-
   readonly #vortexes = new Vortexes({
     swirl: (at, radius, share) => this.#feedback.swirl(at, radius, share),
     close: (at, blast) => this.#explode(at, blast),
@@ -507,11 +412,6 @@ export class GameScene extends Scene {
   /** When the last frame ran, in real milliseconds, for what runs while the world is slowed or stopped */
   #lastFrame = performance.now();
   #run: TRun = createRun();
-  #inReach: TNullable<TInReach> = null;
-  /** Whether the trigger was held through a throw or a pick-up, so it waits for its release before firing or throwing */
-  #triggerSpent = false;
-  /** Whether the trigger was down last frame, so building tells a fresh pull from one held */
-  #triggerDown = false;
   #fps = 60;
   /** What the player keeps from run to run: the milestones reached and their best runs */
   #progress: TProgress = loadProgress();
@@ -526,6 +426,64 @@ export class GameScene extends Scene {
   #interrupted = false;
   /** Dev mode, once it has loaded, and whether closing its panel goes on with the run; `null` when playing for real */
   #dev: TNullable<{ readonly mode: DevMode; readonly panel: DevPanel; resumes: boolean }> = null;
+
+  /**
+   * Whoever's turn it is.
+   *
+   * @returns Their seat
+   */
+  get #seat(): Seat {
+    const { [this.#turn.seat]: seat } = this.#seats;
+
+    invariant(seat, `Nobody sits in seat ${this.#turn.seat}`);
+
+    return seat;
+  }
+
+  /**
+   * What the run comes to for whoever's turn it is.
+   *
+   * @returns Their stint
+   */
+  get #stint(): TStint {
+    return this.#seat.stint;
+  }
+
+  /**
+   * The character of whoever's turn it is.
+   *
+   * @returns The player
+   */
+  get #player(): Player {
+    return this.#seat.player;
+  }
+
+  /**
+   * The weapons of whoever's turn it is.
+   *
+   * @returns The arsenal
+   */
+  get #arsenal(): Arsenal {
+    return this.#seat.arsenal;
+  }
+
+  /**
+   * The ability of whoever's turn it is.
+   *
+   * @returns The ability
+   */
+  get #ability(): Ability {
+    return this.#seat.ability;
+  }
+
+  /**
+   * The perks of whoever's turn it is, at work.
+   *
+   * @returns The perks
+   */
+  get #perks(): PerkKit {
+    return this.#seat.perks;
+  }
 
   /**
    * Whether zombies come without end instead of in rounds, as dev mode can have it.
@@ -576,14 +534,8 @@ export class GameScene extends Scene {
       shade: point => this.#level.shadeAt(point),
       bodies: () => this.#horde.zombies,
     });
-    this.#player = new Player(createSurvivorSkin(), {
-      hurt: (amount, lost) => {
-        this.#feedback.hurt(amount, SURVIVORS[this.#choice.survivor].voice);
-        this.#count({ kind: "hurt", amount: lost });
-      },
-      spared: () => this.#onSpared(),
-    });
-    this.add(this.#player);
+    // Added before anything else, so what comes after is drawn over them.
+    const player = this.#embody(0);
 
     this.#horde = new Horde(this, this.#level, {
       hit: (zombie, hit) => this.#feedback.hit(zombie, hit),
@@ -626,7 +578,7 @@ export class GameScene extends Scene {
 
         // Some rounds turn what they kill to gold.
         if (killed && isDefined(shot.midas)) {
-          this.#run.score = scorePickup(this.#run.score, Math.round(zombie.paid * shot.midas));
+          this.#stint.score = scorePickup(this.#stint.score, Math.round(zombie.paid * shot.midas));
         }
       },
       shattered: (at, { radius, share }, damage) => {
@@ -665,64 +617,10 @@ export class GameScene extends Scene {
       swung: at => this.#feedback.swung(at),
     });
     this.#world = this.#buildWorld();
-    this.#player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
+    player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
     this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
-    this.#arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
-      shot: (gun, muzzle, angle, damage, pellets) => {
-        const { back, shove } = SETTINGS.feel.guns[gun];
-
-        this.#feedback.shot(gun, muzzle, angle, damage, pellets);
-        this.#player.recoil(angle, back, shove);
-        this.#crosshair.shot();
-        this.#count({ kind: "shot", gun, pellets });
-      },
-      dry: () => this.#feedback.sound("dryFire"),
-      reload: gun => this.#onReload(gun),
-      reloadEnd: () => this.#feedback.reloadEnd(),
-      swing: (melee, origin, angle, caught) => {
-        this.#feedback.swing(melee, origin, angle);
-        this.#swingAtThings(melee, origin, angle, caught);
-      },
-      criticals: count => this.#count({ kind: "critical", count }),
-      strike: critical => this.#feedback.strike(critical),
-      felled: kills => this.#felled(kills),
-      quake: (at, radius, damage) => {
-        this.#feedback.quake(at, radius);
-
-        const kills = this.#shockwave(at, radius, damage, SETTINGS.knockback.blast * QUAKE_PUSH);
-
-        if (kills > 0) {
-          this.#felled(kills);
-        }
-      },
-      arc: (from, to) => this.#feedback.arc(from, to),
-      sawed: (tip, angle, bit) => this.#onSawed(tip, angle, bit),
-      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast, this.#player.pos),
-      beam: (from, to, color) => this.#feedback.beam(from, to, color),
-      charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
-    });
     this.#pickups = new Pickups(this, (kind, amount, at, tint) => this.#onCollect(kind, amount, at, tint));
-    this.#companion = new Companion(this, { level: this.#level, horde: this.#horde, pickups: this.#pickups, grip: at => this.#effects.grip(at), fixtures: () => this.#world.fixtures }, {
-      fetched: at => this.#feedback.companion("fetched", at),
-      bit: zombie => this.#feedback.companion("bit", zombie.pos),
-    });
-    this.#perks = new PerkKit({
-      player: this.#player,
-      arsenal: this.#arsenal,
-      defenses: this.#defenses,
-      pickups: this.#pickups,
-      world: () => this.#world,
-      base: () => this.#base,
-    });
-    this.#ability = new Ability({ player: this.#player, arsenal: this.#arsenal, bullets: this.#bullets, horde: this.#horde, random: this.#random }, {
-      ready: () => this.#feedback.abilityReady(),
-      used: (effect, at, color) => this.#feedback.ability(ABILITIES[this.#choice.survivor].name, effect, at, color),
-      over: () => this.#feedback.abilityOver(),
-      wave: (at, radius, damage, push) => this.#shockwave(at, radius, damage, push),
-      healed: share => this.#heal(this.#player.health.max * share),
-      volley: at => this.#feedback.volley(at),
-      shell: (to, blast) => this.#explosives.lob("shell", { x: to.x - CALLED_SHELL.from, y: to.y - CALLED_SHELL.from / 2 }, to, CALLED_SHELL.seconds, CALLED_SHELL.peak, blast),
-    });
+    this.#seats.push(this.#sit(0, player));
     this.#arm();
     this.#highlight = new Highlight(this);
     this.#chroma = new ChromaSplit(this);
@@ -820,6 +718,102 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Creates the character of a seat's player.
+   *
+   * @param id The seat
+   * @returns The character, in the scene
+   */
+  #embody(id: number): Player {
+    // What hurts them can be anyone's doing, but it's theirs to feel.
+    const player = new Player(createSurvivorSkin(), {
+      hurt: (amount, lost) => this.#turn.as(id, () => {
+        this.#feedback.hurt(amount, SURVIVORS[this.#choice.survivor].voice);
+        this.#count({ kind: "hurt", amount: lost });
+      }),
+      spared: () => this.#turn.as(id, () => this.#onSpared()),
+    });
+
+    this.add(player);
+
+    return player;
+  }
+
+  /**
+   * Seats a player: with their weapons, their ability, their perks, their goals and their dog.
+   *
+   * @param id The seat
+   * @param player Their character
+   * @returns The seat
+   */
+  #sit(id: number, player: Player): Seat {
+    const arsenal = new Arsenal(this.#bullets, this.#horde, this.#random, {
+      shot: (gun, muzzle, angle, damage, pellets) => {
+        const { back, shove } = SETTINGS.feel.guns[gun];
+
+        this.#feedback.shot(gun, muzzle, angle, damage, pellets);
+        this.#player.recoil(angle, back, shove);
+        this.#crosshair.shot();
+        this.#count({ kind: "shot", gun, pellets });
+      },
+      dry: () => this.#feedback.sound("dryFire"),
+      reload: gun => this.#onReload(gun),
+      reloadEnd: () => this.#feedback.reloadEnd(),
+      swing: (melee, origin, angle, caught) => {
+        this.#feedback.swing(melee, origin, angle);
+        this.#swingAtThings(melee, origin, angle, caught);
+      },
+      criticals: count => this.#count({ kind: "critical", count }),
+      strike: critical => this.#feedback.strike(critical),
+      felled: kills => this.#felled(kills),
+      quake: (at, radius, damage) => {
+        this.#feedback.quake(at, radius);
+
+        const kills = this.#shockwave(at, radius, damage, SETTINGS.knockback.blast * QUAKE_PUSH);
+
+        if (kills > 0) {
+          this.#felled(kills);
+        }
+      },
+      arc: (from, to) => this.#feedback.arc(from, to),
+      sawed: (tip, angle, bit) => this.#onSawed(tip, angle, bit),
+      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast, this.#player.pos),
+      beam: (from, to, color) => this.#feedback.beam(from, to, color),
+      charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
+    });
+    const companion = new Companion(this, { level: this.#level, horde: this.#horde, pickups: this.#pickups, grip: at => this.#effects.grip(at), fixtures: () => this.#world.fixtures }, {
+      fetched: at => this.#feedback.companion("fetched", at),
+      bit: zombie => this.#feedback.companion("bit", zombie.pos),
+    });
+    const perks = new PerkKit({
+      player,
+      arsenal,
+      defenses: this.#defenses,
+      pickups: this.#pickups,
+      world: () => this.#world,
+      base: () => this.#base,
+    });
+    const ability = new Ability({ player, arsenal, bullets: this.#bullets, horde: this.#horde, random: this.#random }, {
+      ready: () => this.#feedback.abilityReady(),
+      used: (effect, at, color) => this.#feedback.ability(ABILITIES[this.#choice.survivor].name, effect, at, color),
+      over: () => this.#feedback.abilityOver(),
+      wave: (at, radius, damage, push) => this.#shockwave(at, radius, damage, push),
+      healed: share => this.#heal(this.#player.health.max * share),
+      volley: at => this.#feedback.volley(at),
+      shell: (to, blast) => this.#explosives.lob("shell", { x: to.x - CALLED_SHELL.from, y: to.y - CALLED_SHELL.from / 2 }, to, CALLED_SHELL.seconds, CALLED_SHELL.peak, blast),
+    });
+    const goals = new Goals(() => this.#dice(), {
+      met: (goal, points, inRow) => {
+        this.#stint.score = scorePickup(this.#stint.score, points);
+        this.#count({ kind: "goal" });
+        this.#feedback.goalMet(goal, points, inRow);
+      },
+      missed: () => this.#feedback.goalMissed(),
+    });
+
+    return new Seat({ id, player, arsenal, ability, perks, companion, goals });
+  }
+
+  /**
    * Loads dev mode and puts up the button that opens its panel.
    *
    * @param engine The engine object
@@ -838,7 +832,7 @@ export class GameScene extends Scene {
       perks: this.#perks,
       world: () => this.#world,
       live,
-      run: () => this.#run,
+      run: () => this.#stint,
       round: () => this.#roundNumber,
       progress: () => this.#progress,
       keep: progress => this.#keep(progress),
@@ -860,7 +854,7 @@ export class GameScene extends Scene {
       },
       powerUp: id => this.#onPowerUp(id),
       deploy: (id, turn) => {
-        this.#run.aim = { x: Math.cos((turn * Math.PI) / 2), y: Math.sin((turn * Math.PI) / 2) };
+        this.#stint.aim = { x: Math.cos((turn * Math.PI) / 2), y: Math.sin((turn * Math.PI) / 2) };
         this.#deploy(id);
       },
       weather: () => {
@@ -955,7 +949,7 @@ export class GameScene extends Scene {
    */
   #jump(round: number): void {
     this.#horde.reset();
-    this.#goals.reset();
+    this.#seat.goals.reset();
     this.#run.first = round;
     this.#run.rounds = createRounds(SETTINGS.rounds.firstBreak, round - 1);
     this.#run.titledAt = this.#run.seconds;
@@ -1070,7 +1064,7 @@ export class GameScene extends Scene {
       case "picking": {
         this.#pointAt(pointed);
 
-        const picked = pressed.has("confirm") ? this.#run.highlighted : pick;
+        const picked = pressed.has("confirm") ? this.#stint.highlighted : pick;
         const navigate = input.navigate + input.adjust;
         const cancel = pressed.has("pause") || pressed.has("back");
 
@@ -1131,7 +1125,7 @@ export class GameScene extends Scene {
       fighting: this.#fighting && this.#phase === "playing",
       near: this.#player.dead ? 0 : this.#horde.bodiesWithin(this.#player.bodyCenter, SETTINGS.feel.heat.nearRadius).length,
       boss: zombies.some(zombie => isBoss(zombie.kind)),
-      combo: (multiplier(this.#run.score, SETTINGS.scoring) - 1) / (maxMultiplier - 1),
+      combo: (multiplier(this.#stint.score, SETTINGS.scoring) - 1) / (maxMultiplier - 1),
       calling: this.#phase === "playing",
       titled: isDefined(this.#banner()),
       view: this.camera.viewport,
@@ -1212,7 +1206,7 @@ export class GameScene extends Scene {
 
     // A dash goes the way the player moves, or, standing still, the way they aim.
     if (pressed.has("dash") && free) {
-      const way = length(input.move) > 0 ? input.move : this.#run.aim;
+      const way = length(input.move) > 0 ? input.move : this.#stint.aim;
 
       if (this.#player.dash(way)) {
         this.#feedback.dash(this.#player.pos, Math.atan2(way.y, way.x));
@@ -1275,13 +1269,13 @@ export class GameScene extends Scene {
     }
 
     if (length(input.aim) > 0) {
-      this.#run.aim = input.aim;
+      this.#stint.aim = input.aim;
     }
     else if (length(input.move) > 0) {
-      this.#run.aim = input.move;
+      this.#stint.aim = input.move;
     }
 
-    this.#rig.track(this.#player.pos, this.#run.aim);
+    this.#rig.track(this.#player.pos, this.#stint.aim);
     this.#feedback.hover(isDefined(input.target) ? this.#horde.bodyAt(input.target) : null);
 
     const alive = !this.#player.dead;
@@ -1293,26 +1287,26 @@ export class GameScene extends Scene {
       this.#defenses.drop(this.#player.pos, this.#defenseStrength);
       this.#getaway?.drop(this.#player.pos);
     }
-    else if (this.#getaway?.held && input.fire && !this.#triggerSpent) {
+    else if (this.#getaway?.held && input.fire && !this.#seat.triggerSpent) {
       this.#getaway.drop(this.#player.pos);
       this.#feedback.clink(this.#player.pos);
-      this.#triggerSpent = true;
+      this.#seat.triggerSpent = true;
     }
-    else if (this.#world.carrying.carrying && input.fire && !this.#triggerSpent) {
-      this.#world.carrying.throw(this.#player.pos, this.#run.aim);
+    else if (this.#world.carrying.carrying && input.fire && !this.#seat.triggerSpent) {
+      this.#world.carrying.throw(this.#player.pos, this.#stint.aim);
       this.#feedback.sound("swing");
-      this.#triggerSpent = true;
+      this.#seat.triggerSpent = true;
     }
 
-    this.#triggerSpent &&= input.fire;
+    this.#seat.triggerSpent &&= input.fire;
 
     // The dead don't fight, and full hands can't, nor hands busy building.
     const armed = alive && !this.#handsFull && !building;
 
     this.#perks.update(own);
     this.#arsenal.fireRate = this.#perks.fireRate;
-    this.#arsenal.update(this.#player, this.#run.aim, {
-      trigger: input.fire && armed && !this.#triggerSpent,
+    this.#arsenal.update(this.#player, this.#stint.aim, {
+      trigger: input.fire && armed && !this.#seat.triggerSpent,
       target: input.target,
       reload: pressed.has("reload") && alive && !this.#handsFull && !building,
       swap: pressed.has("swap") && alive && !building,
@@ -1322,8 +1316,8 @@ export class GameScene extends Scene {
     const walkerHealth = kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth);
 
     this.#ability.update(own, walkerHealth);
-    this.#world.carrying.update(this.#player.pos, this.#player.hands, this.#player.z, this.#run.aim, seconds, this.#world.fixtures);
-    this.#defenses.carry(this.#player.pos, this.#player.hands, this.#player.z, this.#run.aim, this.#world.fixtures);
+    this.#world.carrying.update(this.#player.pos, this.#player.hands, this.#player.z, this.#stint.aim, seconds, this.#world.fixtures);
+    this.#defenses.carry(this.#player.pos, this.#player.hands, this.#player.z, this.#stint.aim, this.#world.fixtures);
     this.#getaway?.carry(this.#player.hands, this.#player.z);
     this.#getaway?.update(this.#player.pos, seconds);
 
@@ -1356,14 +1350,14 @@ export class GameScene extends Scene {
     const hurt = this.#player.health.current < this.#player.health.max;
 
     if (aboard) {
-      this.#companion.ride(aboard.beside, seconds);
+      this.#seat.companion.ride(aboard.beside, seconds);
     }
     else {
-      this.#companion.update({ pos: this.#player.pos, hurt, dead: this.#player.dead }, walkerHealth, seconds);
+      this.#seat.companion.update({ pos: this.#player.pos, hurt, dead: this.#player.dead }, walkerHealth, seconds);
     }
 
     this.#pickups.update(this.#player.pos, seconds, hurt);
-    this.#run.score = tickScore(this.#run.score, seconds);
+    this.#stint.score = tickScore(this.#stint.score, seconds);
 
     // What this frame brought may have killed them since, and the dead use nothing.
     const able = !this.#player.dead;
@@ -1374,15 +1368,15 @@ export class GameScene extends Scene {
     this.#world.barricades.update();
 
     // The player's death plays out in slow motion before the run ends.
-    if (this.#player.dead && !this.#run.fallen) {
-      this.#run.fallen = true;
+    if (this.#player.dead && !this.#stint.fallen) {
+      this.#stint.fallen = true;
       this.#feedback.fall();
     }
 
     if (this.#player.dead) {
-      this.#run.dying -= own / SETTINGS.player.deathSlow;
+      this.#stint.dying -= own / SETTINGS.player.deathSlow;
 
-      if (this.#run.dying <= 0) {
+      if (this.#stint.dying <= 0) {
         // What the run earned so far is there to pay with.
         this.#bank();
         this.#setPhase(engine, this.#ransom ? "fallen" : "over");
@@ -1398,7 +1392,7 @@ export class GameScene extends Scene {
       this.#run.outcome = outcome;
 
       if (outcome === "escaped") {
-        this.#run.score = scorePickup(this.#run.score, GETAWAY.bonus);
+        this.#stint.score = scorePickup(this.#stint.score, GETAWAY.bonus);
         this.#count({ kind: "escape" });
         this.#checkMilestones();
       }
@@ -1415,7 +1409,7 @@ export class GameScene extends Scene {
    * @returns How many
    */
   get #revivals(): number {
-    return this.#perks.owns("bloodMoney") && timeLeft(this.#choice.mode, this.#run.seconds) !== 0 ? Math.max(0, perkEffect("revives", this.#perks.rank("bloodMoney")) - this.#run.stats.revives) : 0;
+    return this.#perks.owns("bloodMoney") && timeLeft(this.#choice.mode, this.#run.seconds) !== 0 ? Math.max(0, perkEffect("revives", this.#perks.rank("bloodMoney")) - this.#stint.stats.revives) : 0;
   }
 
   /**
@@ -1424,7 +1418,7 @@ export class GameScene extends Scene {
    * @returns It, or `null` when they can't, or can't cover it
    */
   get #ransom(): TNullable<TRansom> {
-    return this.#revivals === 0 ? null : ransom(this.#revivePrice, this.#run.score.score, this.#savings);
+    return this.#revivals === 0 ? null : ransom(this.#revivePrice, this.#stint.score.score, this.#savings);
   }
 
   /**
@@ -1442,7 +1436,7 @@ export class GameScene extends Scene {
    * @returns The price
    */
   get #revivePrice(): number {
-    return revivePrice(this.#roundNumber, this.#run.stats.revives);
+    return revivePrice(this.#roundNumber, this.#stint.stats.revives);
   }
 
   /**
@@ -1469,11 +1463,11 @@ export class GameScene extends Scene {
     }
 
     this.#count({ kind: "revive" });
-    this.#run.dying = SETTINGS.player.deathSeconds;
-    this.#run.fallen = false;
+    this.#stint.dying = SETTINGS.player.deathSeconds;
+    this.#stint.fallen = false;
     this.#player.revive(keep, guard);
     this.#setPhase(engine, "playing");
-    this.#triggerSpent = true;
+    this.#seat.triggerSpent = true;
     this.#shockwave(this.#player.pos, radius, damage, push);
     this.#feedback.revived(this.#player.pos, radius, this.#revivals);
   }
@@ -1491,7 +1485,7 @@ export class GameScene extends Scene {
     }
 
     const { loadout, gun: { ammo } } = this.#arsenal;
-    const refused = isDefined(this.#inReach?.offer.blocked) && !this.#handsFull;
+    const refused = isDefined(this.#seat.inReach?.offer.blocked) && !this.#handsFull;
     const did = new Set<TDeed>(pressed);
 
     if (refused) {
@@ -1516,13 +1510,13 @@ export class GameScene extends Scene {
       spare: ammo.reserve > 0,
       health: this.#player.health.current / this.#player.health.max,
       close: this.#horde.bodiesWithin(this.#player.bodyCenter, SETTINGS.feel.heat.nearRadius).length,
-      kills: this.#run.score.kills,
+      kills: this.#stint.score.kills,
       grenades: loadout.explosives.grenade,
       mines: loadout.explosives.mine,
       spareGun: isDefined(otherGun(loadout)),
       charged: this.#ability.view.charge >= 1,
       builds: this.#building.unlocked,
-      goal: this.#goals.view?.state === "open",
+      goal: this.#seat.goals.view?.state === "open",
     }, did, seconds, { taken: isDefined(this.#banner()) || isDefined(this.#feedback.call), hot: this.#feedback.heat >= SETTINGS.calls.hot });
   }
 
@@ -1532,7 +1526,7 @@ export class GameScene extends Scene {
    * @returns It, or `null` with nothing
    */
   get #nearby(): TNullable<TNearby> {
-    const inReach = this.#inReach;
+    const inReach = this.#seat.inReach;
 
     if (!inReach && this.#getaway?.wants(this.#player.pos)) {
       return "getaway";
@@ -1578,13 +1572,13 @@ export class GameScene extends Scene {
 
     if (building.active && (!free || pressed.has("swap"))) {
       building.leave();
-      this.#triggerSpent = true;
+      this.#seat.triggerSpent = true;
       this.#feedback.turn();
     }
     else if (pressed.has("build") && !this.#player.dead) {
       if (free && building.toggle()) {
         // A trigger already held as the hammer goes away doesn't fire.
-        this.#triggerSpent = true;
+        this.#seat.triggerSpent = true;
         this.#feedback.turn();
       }
       else {
@@ -1605,7 +1599,7 @@ export class GameScene extends Scene {
       const taken = building.takeDown();
 
       if (taken) {
-        this.#run.score = refund(this.#run.score, taken.points);
+        this.#stint.score = refund(this.#stint.score, taken.points);
         this.#count({ kind: "refund", points: taken.points });
         this.#feedback.shatter(taken.at, taken.chips);
       }
@@ -1627,14 +1621,14 @@ export class GameScene extends Scene {
    */
   #build(input: TFrameInput, used: boolean, seconds: number): void {
     const trigger = input.fire && input.device !== "touch" && !this.#player.dead;
-    const pulled = trigger && !this.#triggerDown;
+    const pulled = trigger && !this.#seat.triggerDown;
 
-    this.#triggerDown = trigger;
+    this.#seat.triggerDown = trigger;
     this.#building.aim({
       feet: this.#player.pos,
-      facing: this.#run.aim,
+      facing: this.#stint.aim,
       pointer: input.target,
-      points: this.#run.score.score,
+      points: this.#stint.score.score,
       discount: this.#arsenal.loadout.defenseDiscount,
       others: this.#world.fixtures,
       taken: box => this.#horde.treads(box) || this.#defenses.covers(box),
@@ -1699,15 +1693,15 @@ export class GameScene extends Scene {
    * @param seconds The frame time
    */
   #interact(engine: Engine, pressed: boolean, held: boolean, seconds: number): void {
-    const { score } = this.#run;
+    const { score } = this.#stint;
     const feet = this.#player.pos;
     const range = SETTINGS.stations.range;
     const station = this.#world.stations.update(this.#arsenal.loadout, score, feet);
 
     // Full hands can only set down what they carry.
     if (this.#handsFull) {
-      this.#inReach = null;
-      this.#run.rebuilding = 0;
+      this.#seat.inReach = null;
+      this.#stint.rebuilding = 0;
       this.#highlight.show(null, true, seconds);
 
       if (pressed && !this.#setDown(feet)) {
@@ -1719,8 +1713,8 @@ export class GameScene extends Scene {
 
     // Building takes both hands, and points at what it's about itself.
     if (this.#building.active) {
-      this.#inReach = null;
-      this.#run.rebuilding = 0;
+      this.#seat.inReach = null;
+      this.#stint.rebuilding = 0;
       this.#highlight.show(this.#building.view, true, seconds);
 
       return;
@@ -1728,7 +1722,7 @@ export class GameScene extends Scene {
 
     // Nor is there anything to reach from the boat.
     if (this.#aboard) {
-      this.#inReach = null;
+      this.#seat.inReach = null;
       this.#highlight.show(null, true, seconds);
 
       return;
@@ -1757,14 +1751,14 @@ export class GameScene extends Scene {
     // The closest thing in reach is the one the prompt offers.
     const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
 
-    this.#inReach = inReach;
+    this.#seat.inReach = inReach;
     this.#highlight.show(inReach?.view ?? null, !isDefined(inReach?.offer.blocked), seconds);
 
     if (inReach?.kind === "window" && held && !isDefined(inReach.offer.blocked)) {
-      this.#run.rebuilding += seconds;
+      this.#stint.rebuilding += seconds;
 
-      if (this.#run.rebuilding >= SETTINGS.windows.rebuildSeconds) {
-        this.#run.rebuilding = 0;
+      if (this.#stint.rebuilding >= SETTINGS.windows.rebuildSeconds) {
+        this.#stint.rebuilding = 0;
         this.#level.changeBoards(inReach.window, 1);
         this.#spend(inReach.offer.price);
         this.#feedback.nailBoard(this.#middle(inReach.window.tiles));
@@ -1773,7 +1767,7 @@ export class GameScene extends Scene {
       return;
     }
 
-    this.#run.rebuilding = 0;
+    this.#stint.rebuilding = 0;
 
     if (inReach?.kind === "mend" && held && !isDefined(inReach.offer.blocked)) {
       this.#built(this.#building.mend(inReach.piece, seconds));
@@ -1803,7 +1797,7 @@ export class GameScene extends Scene {
       this.#world.carrying.pickUp(inReach.item);
       this.#feedback.sound("board");
       // A trigger already held when it's lifted doesn't throw it.
-      this.#triggerSpent = true;
+      this.#seat.triggerSpent = true;
 
       return;
     }
@@ -1886,7 +1880,7 @@ export class GameScene extends Scene {
     }
 
     // A trigger already held as it's done doesn't drop the part, or fire.
-    this.#triggerSpent = true;
+    this.#seat.triggerSpent = true;
 
     switch (target.kind) {
       case "part":
@@ -1973,7 +1967,7 @@ export class GameScene extends Scene {
           this.#scoreKill(zombie);
         }
 
-        this.#run.score = scorePickup(this.#run.score, SETTINGS.powerUps.nukePoints);
+        this.#stint.score = scorePickup(this.#stint.score, SETTINGS.powerUps.nukePoints);
         this.#feedback.explode("nuke", this.#player.pos, SETTINGS.resolution.width / 2);
         break;
 
@@ -2339,7 +2333,7 @@ export class GameScene extends Scene {
     this.#building.reset(this.#makes, survivor.building ?? 1);
     this.#perks.reset();
     this.#guide.reset();
-    this.#goals.reset();
+    this.#seat.goals.reset();
     this.#vortexes.reset();
     this.#ability.arm(survivor.id, masteryOf(this.#progress.mastery[survivor.id] ?? 0).rank, boons.has("chargedUp") ? BOON_EFFECTS.charge : 0);
     this.#run.cast = castRun(this.#random);
@@ -2356,13 +2350,13 @@ export class GameScene extends Scene {
     const start = (points ?? 0) + (boons.has("deepPockets") ? BOON_EFFECTS.points : 0) + (boons.has("wellSupplied") ? BOON_EFFECTS.supplies : 0);
 
     if (start > 0) {
-      this.#run.score = scorePickup(this.#run.score, start);
+      this.#stint.score = scorePickup(this.#stint.score, start);
     }
 
-    this.#run.given = this.#run.score.earned;
-    this.#run.goal = nextItem(this.#progress, this.#progress.bank);
+    this.#stint.given = this.#stint.score.earned;
+    this.#stint.goal = nextItem(this.#progress, this.#progress.bank);
 
-    this.#run.learning = this.#guide.basics;
+    this.#stint.learning = this.#guide.basics;
 
     if (this.#guide.teaches("move")) {
       this.#run.rounds = { ...this.#run.rounds, timer: this.#run.rounds.timer + LEARNING_SECONDS };
@@ -2373,7 +2367,7 @@ export class GameScene extends Scene {
     // One whose art didn't load stays home.
     const companion = companionOf(this.#stock);
 
-    this.#companion.join(companion && CompanionArt[companion].image.isLoaded ? companion : null, this.#player.pos);
+    this.#seat.companion.join(companion && CompanionArt[companion].image.isLoaded ? companion : null, this.#player.pos);
 
     // What they brought along stands a step away as the run starts, for them to move.
     if (isDefined(defense)) {
@@ -2409,7 +2403,7 @@ export class GameScene extends Scene {
 
     const from = this.#player.bodyCenter;
     const { range, speed, peak } = GRENADE_THROW;
-    const flight = shellFlight(from, this.#run.aim, input.target, range, speed);
+    const flight = shellFlight(from, this.#stint.aim, input.target, range, speed);
 
     this.#arsenal.loadout = spent;
     this.#explosives.lob("grenade", from, flight.to, flight.seconds, peak, EXPLOSIVES.grenade.blast, this.#player.pos);
@@ -2554,8 +2548,8 @@ export class GameScene extends Scene {
    * @param event What happened
    */
   #count(event: TRunEvent): void {
-    this.#run.stats = countEvent(this.#run.stats, event);
-    this.#goals.count(event);
+    this.#stint.stats = countEvent(this.#stint.stats, event);
+    this.#seat.goals.count(event);
   }
 
   /**
@@ -2564,7 +2558,7 @@ export class GameScene extends Scene {
    * @param points The points
    */
   #spend(points: number): void {
-    this.#run.score = spend(this.#run.score, points);
+    this.#stint.score = spend(this.#stint.score, points);
     this.#count({ kind: "spend", points });
   }
 
@@ -2573,14 +2567,14 @@ export class GameScene extends Scene {
    * so it's never lost, and called out with what it unlocks.
    */
   #checkMilestones(): void {
-    const reached = newMilestones(this.#progress, this.#run.stats);
+    const reached = newMilestones(this.#progress, this.#stint.stats);
 
     if (reached.length === 0) {
       return;
     }
 
     this.#keep(reach(this.#progress, reached));
-    this.#run.reached.push(...reached);
+    this.#stint.reached.push(...reached);
 
     for (const id of reached) {
       const milestone = MILESTONES.find(found => found.id === id);
@@ -2595,25 +2589,25 @@ export class GameScene extends Scene {
    * Checks whether the run has done one of the day's tasks: it's paid at once, and called out.
    */
   #checkTasks(): void {
-    const { stats } = this.#run;
+    const { stats } = this.#stint;
 
-    if (stats === this.#run.checked) {
+    if (stats === this.#stint.checked) {
       return;
     }
 
-    this.#run.checked = stats;
+    this.#stint.checked = stats;
 
-    if (dayOf(Date.now()) !== this.#run.day) {
+    if (dayOf(Date.now()) !== this.#stint.day) {
       this.#bank();
     }
 
-    const { progress, finished } = countToday(this.#progress, this.#run.day, this.#run.counted, stats);
+    const { progress, finished } = countToday(this.#progress, this.#stint.day, this.#stint.counted, stats);
 
     // Short of finishing one, it's all counted as the run is banked.
     if (finished.length > 0) {
       this.#keep(progress);
-      this.#run.counted = stats;
-      this.#run.tasks.push(...finished);
+      this.#stint.counted = stats;
+      this.#stint.tasks.push(...finished);
 
       for (const { goal, target } of finished) {
         this.#feedback.taskDone(goal(target), TASK_PAY.each);
@@ -2626,7 +2620,7 @@ export class GameScene extends Scene {
    * lacked for it.
    */
   #checkGoal(): void {
-    const { goal, banked } = this.#run;
+    const { goal, banked } = this.#stint;
 
     if (!goal) {
       return;
@@ -2638,7 +2632,7 @@ export class GameScene extends Scene {
       return;
     }
 
-    this.#run.goal = null;
+    this.#stint.goal = null;
     this.#feedback.inReach(goal.name);
   }
 
@@ -2659,7 +2653,7 @@ export class GameScene extends Scene {
    * @returns It
    */
   get #earnings(): TEarnings {
-    const { score, given } = this.#run;
+    const { score, given } = this.#stint;
 
     return { earned: score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#threat, brought: this.#stock.fresh };
   }
@@ -2671,7 +2665,7 @@ export class GameScene extends Scene {
   #leave(): void {
     this.#bank();
 
-    if (isDefined(this.#run.recordedAt)) {
+    if (isDefined(this.#stint.recordedAt)) {
       this.#record();
     }
   }
@@ -2685,14 +2679,14 @@ export class GameScene extends Scene {
   #bank(): TNullable<TTally> {
     const day = dayOf(Date.now());
 
-    this.#settle(this.#run.day);
+    this.#settle(this.#stint.day);
 
-    if (day !== this.#run.day) {
-      this.#run.day = day;
+    if (day !== this.#stint.day) {
+      this.#stint.day = day;
       this.#settle(day);
     }
 
-    return this.#run.banked;
+    return this.#stint.banked;
   }
 
   /**
@@ -2702,23 +2696,23 @@ export class GameScene extends Scene {
    * @param day The day
    */
   #settle(day: string): void {
-    const { stats } = this.#run;
+    const { stats } = this.#stint;
     let kept = this.#progress;
 
-    if (owed(kept, this.#earnings, this.#run.banked).worth > 0) {
-      const { progress, ...tally } = bankRun(kept, this.#earnings, this.#run.banked);
+    if (owed(kept, this.#earnings, this.#stint.banked).worth > 0) {
+      const { progress, ...tally } = bankRun(kept, this.#earnings, this.#stint.banked);
       const played = playDay(progress, day);
 
-      this.#run.banked = tally;
-      this.#run.streak = played.streak ?? this.#run.streak;
+      this.#stint.banked = tally;
+      this.#stint.streak = played.streak ?? this.#stint.streak;
       kept = played.progress;
     }
 
-    if (stats !== this.#run.counted) {
-      const { progress, finished } = countToday(kept, day, this.#run.counted, stats);
+    if (stats !== this.#stint.counted) {
+      const { progress, finished } = countToday(kept, day, this.#stint.counted, stats);
 
-      this.#run.counted = stats;
-      this.#run.tasks.push(...finished);
+      this.#stint.counted = stats;
+      this.#stint.tasks.push(...finished);
       kept = progress;
     }
 
@@ -2766,12 +2760,12 @@ export class GameScene extends Scene {
    * @param price What it cost, which cancelling gives back, or `null` for a gift
    */
   #openPicker(engine: Engine, price: TNullable<number>): void {
-    const { choices, rerolls } = this.#run.dealt.get(this.#handKey) ?? { choices: this.#arsenal.rollBench(this.#world.perks.owned, this.#stock), rerolls: 0 };
+    const { choices, rerolls } = this.#stint.dealt.get(this.#handKey) ?? { choices: this.#arsenal.rollBench(this.#world.perks.owned, this.#stock), rerolls: 0 };
 
-    this.#run.choices = choices;
-    this.#run.rerolls = rerolls;
-    this.#run.highlighted = 0;
-    this.#run.pickPrice = price;
+    this.#stint.choices = choices;
+    this.#stint.rerolls = rerolls;
+    this.#stint.highlighted = 0;
+    this.#stint.pickPrice = price;
     this.#setPhase(engine, "picking");
   }
 
@@ -2793,7 +2787,7 @@ export class GameScene extends Scene {
    * @returns The points
    */
   get #rerollPrice(): number {
-    return rerollPrice(levelOf(this.#arsenal.gun), this.#run.rerolls);
+    return rerollPrice(levelOf(this.#arsenal.gun), this.#stint.rerolls);
   }
 
   /**
@@ -2802,7 +2796,7 @@ export class GameScene extends Scene {
    * @returns Whether it could
    */
   get #canReroll(): boolean {
-    return canReroll(this.#arsenal.gun, this.#run.choices, this.#stock);
+    return canReroll(this.#arsenal.gun, this.#stint.choices, this.#stock);
   }
 
   /**
@@ -2815,16 +2809,16 @@ export class GameScene extends Scene {
       return;
     }
 
-    if (this.#run.score.score < price) {
+    if (this.#stint.score.score < price) {
       this.#refuse();
 
       return;
     }
 
     this.#spend(price);
-    this.#run.rerolls += 1;
-    this.#run.choices = this.#arsenal.rollBench(this.#world.perks.owned, this.#stock, this.#run.choices);
-    this.#run.highlighted = 0;
+    this.#stint.rerolls += 1;
+    this.#stint.choices = this.#arsenal.rollBench(this.#world.perks.owned, this.#stock, this.#stint.choices);
+    this.#stint.highlighted = 0;
     this.#feedback.sound("buy");
   }
 
@@ -2836,10 +2830,11 @@ export class GameScene extends Scene {
    */
   #record(): TNullable<number> {
     const { survivor, mode } = this.#choice;
-    const { score: { earned, kills }, seconds } = this.#run;
-    const at = this.#run.recordedAt ?? Date.now();
+    const { score: { earned, kills } } = this.#stint;
+    const { seconds } = this.#run;
+    const at = this.#stint.recordedAt ?? Date.now();
 
-    this.#run.recordedAt = at;
+    this.#stint.recordedAt = at;
 
     const added = addRecord(this.#progress, { score: earned, round: this.#roundNumber, kills, seconds, survivor, mode, seed: this.#seed.text, threat: this.#threat, at });
 
@@ -2907,7 +2902,7 @@ export class GameScene extends Scene {
    */
   #use(engine: Engine, placed: TPlacedStation): void {
     const had = this.#arsenal.loadout.explosives;
-    const used = useStation(placed.station, this.#arsenal.loadout, this.#run.score);
+    const used = useStation(placed.station, this.#arsenal.loadout, this.#stint.score);
 
     if (!isDefined(used)) {
       this.#refuse();
@@ -2933,7 +2928,7 @@ export class GameScene extends Scene {
 
     if (used.pick) {
       // It isn't counted as spent before a card is picked, as it can still be given back.
-      this.#run.score = spend(this.#run.score, used.price);
+      this.#stint.score = spend(this.#stint.score, used.price);
       this.#openPicker(engine, used.price);
     }
     else {
@@ -3015,7 +3010,7 @@ export class GameScene extends Scene {
     }
 
     if (!isDefined(this.#defenses.held)) {
-      return this.#world.carrying.setDown(feet, this.#run.aim, this.#world.fixtures);
+      return this.#world.carrying.setDown(feet, this.#stint.aim, this.#world.fixtures);
     }
 
     const at = this.#defenses.place(this.#defenseStrength);
@@ -3035,7 +3030,7 @@ export class GameScene extends Scene {
   #deploy(id: TDefenseId): void {
     const feet = { x: this.#player.pos.x, y: this.#player.pos.y };
 
-    this.#defenses.deploy(id, this.#defenses.spotFor(id, feet, this.#run.aim) ?? feet, this.#defenseStrength);
+    this.#defenses.deploy(id, this.#defenses.spotFor(id, feet, this.#stint.aim) ?? feet, this.#defenseStrength);
   }
 
   /**
@@ -3044,8 +3039,8 @@ export class GameScene extends Scene {
    * @param index The card, or `null` if the mouse didn't move onto one
    */
   #pointAt(index: TNullable<number>): void {
-    if (isDefined(index) && index !== this.#run.highlighted && index < this.#run.choices.length) {
-      this.#run.highlighted = index;
+    if (isDefined(index) && index !== this.#stint.highlighted && index < this.#stint.choices.length) {
+      this.#stint.highlighted = index;
       this.#feedback.sound("menuMove");
     }
   }
@@ -3060,11 +3055,11 @@ export class GameScene extends Scene {
    * @param cancel Whether cancelling was asked for this frame
    */
   #pickUpgrade(engine: Engine, picked: TNullable<number>, navigate: number, cancel: boolean): void {
-    const { choices, pickPrice } = this.#run;
+    const { choices, pickPrice } = this.#stint;
     const pick = isDefined(picked) ? choices[picked] : undefined;
 
     if (navigate !== 0) {
-      this.#run.highlighted = (this.#run.highlighted + navigate + choices.length) % choices.length;
+      this.#stint.highlighted = (this.#stint.highlighted + navigate + choices.length) % choices.length;
       this.#feedback.sound("menuMove");
     }
 
@@ -3073,9 +3068,9 @@ export class GameScene extends Scene {
 
       this.#hud.closePicker(picked);
       this.#count({ kind: "spend", points: pickPrice ?? 0 });
-      this.#run.dealt.delete(this.#handKey);
+      this.#stint.dealt.delete(this.#handKey);
       this.#arsenal.improve(pick);
-      this.#run.choices = [];
+      this.#stint.choices = [];
       this.#setPhase(engine, "playing");
       this.#celebrate(was, pick);
 
@@ -3084,9 +3079,9 @@ export class GameScene extends Scene {
 
     if (cancel && isDefined(pickPrice)) {
       this.#hud.closePicker(null);
-      this.#run.score = refund(this.#run.score, pickPrice);
-      this.#run.dealt.set(this.#handKey, { choices, rerolls: this.#run.rerolls });
-      this.#run.choices = [];
+      this.#stint.score = refund(this.#stint.score, pickPrice);
+      this.#stint.dealt.set(this.#handKey, { choices, rerolls: this.#stint.rerolls });
+      this.#stint.choices = [];
       this.#feedback.sound("menuConfirm");
       this.#setPhase(engine, "playing");
     }
@@ -3180,7 +3175,7 @@ export class GameScene extends Scene {
       // Every round opens a fresh allowance of power-ups, and a fresh second wind.
       this.#powerUps.newRound();
       this.#player.secondWind ||= this.#perks.owns("secondWind");
-      this.#goals.start(step.started, plan.special === "hounds" ? ["hound"] : modifier?.kinds ?? null, canBlowUp(this.#arsenal.loadout));
+      this.#seat.goals.start(step.started, plan.special === "hounds" ? ["hound"] : modifier?.kinds ?? null, canBlowUp(this.#arsenal.loadout));
 
       // A kind of zombie turning up for the first time is called out, with how to deal with it.
       const fresh = plan.special === null ? newcomer(step.started, this.#run.cast) : null;
@@ -3200,17 +3195,17 @@ export class GameScene extends Scene {
     }
 
     if (this.#run.rounds.phase === "fighting") {
-      this.#goals.update(this.#run.seconds - this.#run.roundStartedAt);
+      this.#seat.goals.update(this.#run.seconds - this.#run.roundStartedAt);
     }
 
     if (isDefined(step.cleared)) {
-      this.#goals.end();
+      this.#seat.goals.end();
       this.#run.cleared = step.cleared;
       this.#run.titledAt = this.#run.seconds;
       const special = specialRound(step.cleared);
       const times = (isDefined(special) ? SETTINGS.scoring.specialBonus[special] : 1) * (modifier?.bonus ?? 1);
 
-      this.#run.score = scoreRound(this.#run.score, step.cleared, SETTINGS.scoring, times);
+      this.#stint.score = scoreRound(this.#stint.score, step.cleared, SETTINGS.scoring, times);
       this.#feedback.roundCleared();
       this.#pickups.gather();
       // The next round's modifier is rolled now, so the break can tell what's coming.
@@ -3235,7 +3230,7 @@ export class GameScene extends Scene {
     }
 
     this.#run.rounds = early.state;
-    this.#run.score = scoreEarly(this.#run.score, early.state.round + 1, early.skipped, SETTINGS.scoring);
+    this.#stint.score = scoreEarly(this.#stint.score, early.state.round + 1, early.skipped, SETTINGS.scoring);
     this.#feedback.rushed();
   }
 
@@ -3315,15 +3310,15 @@ export class GameScene extends Scene {
    * @param zombie The zombie that died
    */
   #scoreKill(zombie: Zombie): void {
-    const combo = this.#run.score.combo;
+    const combo = this.#stint.score.combo;
 
     const elite = isDefined(zombie.elite) ? ELITES[zombie.elite].points : 1;
-    const before = this.#run.score.earned;
+    const before = this.#stint.score.earned;
 
-    this.#run.score = scoreKill(this.#run.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * elite * (zombie.raised ? RAISED_WORTH : 1) * this.#pointsFactor * (this.#modifier?.points ?? 1));
-    zombie.paid = this.#run.score.earned - before;
-    this.#feedback.combo(combo, this.#run.score.combo);
-    this.#count({ kind: "combo", combo: this.#run.score.combo });
+    this.#stint.score = scoreKill(this.#stint.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * elite * (zombie.raised ? RAISED_WORTH : 1) * this.#pointsFactor * (this.#modifier?.points ?? 1));
+    zombie.paid = this.#stint.score.earned - before;
+    this.#feedback.combo(combo, this.#stint.score.combo);
+    this.#count({ kind: "combo", combo: this.#stint.score.combo });
 
     if (this.#perks.killHeal > 0) {
       this.#heal(this.#perks.killHeal);
@@ -3385,7 +3380,7 @@ export class GameScene extends Scene {
 
     switch (kind) {
       case "coin":
-        this.#run.score = scorePickup(this.#run.score, amount * this.#pointsFactor);
+        this.#stint.score = scorePickup(this.#stint.score, amount * this.#pointsFactor);
         this.#count({ kind: "coin" });
         break;
 
@@ -3540,17 +3535,17 @@ export class GameScene extends Scene {
       gun: gunName(gun),
       // As it looks once upgraded, so a new tier shows what it turns into.
       picture: gunIconUrl(gun.id, level, gun.evolved),
-      free: !isDefined(this.#run.pickPrice),
-      reroll: isDefined(again) ? { price: again, short: this.#run.score.score < again } : null,
+      free: !isDefined(this.#stint.pickPrice),
+      reroll: isDefined(again) ? { price: again, short: this.#stint.score.score < again } : null,
       level,
       tier: { name: tier.name, color: tierColor(tier), up: tierUp, brings: tierUp ? levelBrings(gun, level, gun.evolved) : null },
-      choices: this.#run.choices.map(choice => this.#offered(choice, gun, ranks)),
+      choices: this.#stint.choices.map(choice => this.#offered(choice, gun, ranks)),
       mods: gun.mods.map(mod => MODS[mod].name),
       // What the gun can become, and what it still needs, until it has.
       evolution: gun.evolved
         ? null
         : { name: evolution.name, needs: [{ name: MODS[evolution.mod].name, owned: gun.mods.includes(evolution.mod) }, { name: PERKS[evolution.perk].name, owned: owned.has(evolution.perk) }] },
-      highlighted: this.#run.highlighted,
+      highlighted: this.#stint.highlighted,
     };
   }
 
@@ -3636,10 +3631,10 @@ export class GameScene extends Scene {
 
     this.#hud.update({
       health: this.#player.health,
-      score: this.#run.score.score,
-      earned: this.#run.score.earned,
-      multiplier: multiplier(this.#run.score, SETTINGS.scoring),
-      comboLeft: Math.max(0, this.#run.score.comboTimer / SETTINGS.scoring.comboWindow),
+      score: this.#stint.score.score,
+      earned: this.#stint.score.earned,
+      multiplier: multiplier(this.#stint.score, SETTINGS.scoring),
+      comboLeft: Math.max(0, this.#stint.score.comboTimer / SETTINGS.scoring.comboWindow),
       heat: this.#feedback.heat,
       round: this.#endless ? null : this.#roundNumber,
       goal: this.#endless ? null : this.#goal(),
@@ -3664,10 +3659,10 @@ export class GameScene extends Scene {
         fuel: this.#arsenal.fuel,
       },
       ability: this.#ability.view,
-      contract: this.#endless || this.#aboard || this.#run.rounds.phase !== "fighting" ? null : this.#goals.view,
+      contract: this.#endless || this.#aboard || this.#run.rounds.phase !== "fighting" ? null : this.#seat.goals.view,
       building: this.#building.unlocked ? { active: this.#building.active, gate: this.#building.gate, removable: this.#building.removable } : null,
       waymarks: this.#waymarks(),
-      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? this.#inReach?.offer ?? null) : null,
+      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? this.#seat.inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,
@@ -3677,12 +3672,12 @@ export class GameScene extends Scene {
         .filter(id => this.#powerUps.buffs[id] > 0)
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
       alive: this.#horde.count,
-      kills: this.#run.score.kills,
+      kills: this.#stint.score.kills,
       cooldowns: this.#player.dashReadiness,
       fps: this.#showFps ? this.#fps : null,
       device,
       // The guide shows someone new around, a thing at a time.
-      hint: this.#run.seconds < HINT_SECONDS && !this.#run.learning,
+      hint: this.#run.seconds < HINT_SECONDS && !this.#stint.learning,
       tip: playing ? this.#guide.up : null,
     });
     this.#hud.showPicker(this.#picker());
@@ -3694,7 +3689,7 @@ export class GameScene extends Scene {
    * @returns The points, or `null` when that isn't why the run ended
    */
   get #lacked(): TNullable<number> {
-    return this.#player.dead && this.#revivals > 0 && !this.#ransom ? this.#revivePrice - Math.floor(this.#run.score.score) - this.#savings : null;
+    return this.#player.dead && this.#revivals > 0 && !this.#ransom ? this.#revivePrice - Math.floor(this.#stint.score.score) - this.#savings : null;
   }
 
   /**
@@ -3722,7 +3717,7 @@ export class GameScene extends Scene {
       this.#menu.offerRevival({ ...paid, left: this.#revivals });
     }
     else if (phase === "over") {
-      const { earned, kills, bestCombo } = this.#run.score;
+      const { earned, kills, bestCombo } = this.#stint.score;
       const recorded = !DEV.on;
       const round = this.#roundNumber;
       const banked = this.#bank();
@@ -3736,17 +3731,17 @@ export class GameScene extends Scene {
         seconds: this.#run.seconds,
         outcome: this.#run.outcome,
         mode: MODES[this.#choice.mode].name,
-        details: statRows(this.#run.stats),
+        details: statRows(this.#stint.stats),
         place,
         short: place === null ? 0 : (recordsFor(this.#progress, this.#choice.mode)[0]?.score ?? 0) - earned,
-        unlocked: this.#run.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
+        unlocked: this.#stint.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
         recorded,
         banked: banked && { points: banked.points, doubled: this.#daily !== null && banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
         lacked: this.#lacked,
         day: this.#daily,
         threat: this.#threat,
-        streak: this.#run.streak,
-        tasks: this.#run.tasks,
+        streak: this.#stint.streak,
+        tasks: this.#stint.tasks,
       });
     }
     else {
@@ -3913,6 +3908,7 @@ export class GameScene extends Scene {
     this.#arsenal.reset(this.#stock);
     this.#player.reset(grid, playerSpawn);
     this.#run = createRun();
+    this.#seat.stint = createStint();
     this.#arm();
     this.#setPhase(engine, "playing");
     this.#feedback.deployed(this.#modifier);
@@ -3954,8 +3950,9 @@ export class GameScene extends Scene {
     this.#rig.track(this.#player.pos, ZERO);
     this.#rig.snap();
     this.#run = createRun();
+    this.#seat.stint = createStint();
     this.#arm();
-    this.#inReach = null;
+    this.#seat.inReach = null;
     this.#setPhase(engine, phase);
 
     if (phase === "playing") {
