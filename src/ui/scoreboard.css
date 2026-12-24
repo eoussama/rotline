@@ -1,0 +1,99 @@
+/* How everyone in a run did: a line each, edged in the color of their seat. */
+.scoreboard {
+  width: 100%;
+  margin: 0 0 12px;
+  border-spacing: 0 3px;
+  font-size: calc(15px * var(--type));
+  text-align: start;
+}
+
+.scoreboard__head {
+  padding: 0 8px 1px;
+  color: var(--ink-dim);
+  font-size: calc(11px * var(--type));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: end;
+  text-transform: uppercase;
+}
+
+.scoreboard__head:first-child {
+  text-align: start;
+}
+
+.scoreboard__who,
+.scoreboard__figure {
+  padding: 3px 8px;
+  background: rgb(0 0 0 / 30%);
+}
+
+.scoreboard__line--own > * {
+  background: color-mix(in srgb, var(--seat) 20%, rgb(0 0 0 / 35%));
+}
+
+.scoreboard__who {
+  border-inline-start: 4px solid var(--seat);
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.scoreboard__who > * {
+  vertical-align: middle;
+}
+
+.scoreboard__picture {
+  width: 24px;
+  height: 24px;
+  margin-inline-end: 7px;
+  object-fit: contain;
+}
+
+.scoreboard__name {
+  color: var(--seat);
+  font-family: var(--display);
+  letter-spacing: 0.03em;
+}
+
+.scoreboard__you {
+  margin-inline-start: 7px;
+  color: var(--ink-dim);
+  font-size: calc(11px * var(--type));
+  font-weight: 600;
+}
+
+.scoreboard__figure {
+  font-family: var(--display);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.scoreboard__figure:last-child {
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+
+@media (max-width: 500px) {
+  .scoreboard {
+    font-size: calc(13px * var(--type));
+  }
+
+  .scoreboard__head {
+    padding-inline: 5px;
+    font-size: calc(10px * var(--type));
+    letter-spacing: 0;
+  }
+
+  .scoreboard__who,
+  .scoreboard__figure {
+    padding-inline: 5px;
+  }
+
+  .scoreboard__picture {
+    width: 20px;
+    height: 20px;
+    margin-inline-end: 5px;
+  }
+}

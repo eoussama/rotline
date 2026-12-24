@@ -8,7 +8,7 @@ import { t } from "./words";
 /**
  * Something a key can be bound to.
  */
-export type TBindable = "up" | "left" | "down" | "right" | "shoot" | "melee" | "dash" | "interact" | "reload" | "swap" | "grenade" | "plant" | "ability" | "build" | "nextRound";
+export type TBindable = "up" | "left" | "down" | "right" | "shoot" | "melee" | "dash" | "interact" | "reload" | "swap" | "grenade" | "plant" | "ability" | "build" | "nextRound" | "call";
 
 /**
  * Something a gamepad's button can be bound to: its sticks move and aim.
@@ -28,8 +28,8 @@ export interface TBindings {
  * What does what until the player changes it.
  */
 export const DEFAULT_BINDINGS: TBindings = {
-  keyboard: { up: "KeyW", left: "KeyA", down: "KeyS", right: "KeyD", shoot: "Space", melee: "KeyV", dash: "ShiftLeft", interact: "KeyE", reload: "KeyR", swap: "KeyQ", grenade: "KeyG", plant: "KeyF", ability: "KeyC", build: "KeyB", nextRound: "KeyN" },
-  gamepad: { shoot: 7, melee: 5, dash: 1, interact: 0, reload: 2, swap: 3, grenade: 4, plant: 6, ability: 11, build: 12, nextRound: 8 },
+  keyboard: { up: "KeyW", left: "KeyA", down: "KeyS", right: "KeyD", shoot: "Space", melee: "KeyV", dash: "ShiftLeft", interact: "KeyE", reload: "KeyR", swap: "KeyQ", grenade: "KeyG", plant: "KeyF", ability: "KeyC", build: "KeyB", nextRound: "KeyN", call: "KeyT" },
+  gamepad: { shoot: 7, melee: 5, dash: 1, interact: 0, reload: 2, swap: 3, grenade: 4, plant: 6, ability: 11, build: 12, nextRound: 8, call: 13 },
 };
 
 /**
@@ -51,6 +51,7 @@ export const BINDABLE_NAMES: Readonly<Record<TBindable, string>> = {
   ability: t("Use your ability"),
   build: t("Build"),
   nextRound: t("Start the next round"),
+  call: t("Call to your team"),
 };
 
 /**
@@ -169,8 +170,9 @@ export function onPad(action: TBindable): action is TPadBindable {
 }
 
 /**
- * Reads saved bindings of one device, which may be missing, old or tampered with. Unless every one can
- * be read and no two are the same, they're all as they come.
+ * Reads saved bindings of one device, which may be missing, old or tampered with. An action that came with a
+ * later version has the key it comes with, or, with that one taken, one that's free. Unless every one can be
+ * read and no two are the same, they're all as they come.
  *
  * @param saved The saved value
  * @param defaults What they are as they come
@@ -182,8 +184,15 @@ function readDevice<K extends string, T>(saved: unknown, defaults: Readonly<Reco
     return defaults;
   }
 
-  const kept = saved as Readonly<Record<string, unknown>>;
+  const kept: Record<string, unknown> = { ...saved };
   const actions = Object.keys(defaults) as K[];
+
+  for (const action of actions.filter(name => kept[name] === undefined)) {
+    const taken = new Set(actions.map(name => kept[name]));
+
+    kept[action] = [defaults[action], ...Object.values<T>(defaults)].find(key => !taken.has(key));
+  }
+
   const read = actions.map(action => kept[action]);
 
   return read.every(able) && new Set(read).size === actions.length ? recordOf(actions, action => kept[action] as T) : defaults;

@@ -1,0 +1,185 @@
+/* The player's team, under their own health: a face ringed in the seat's color, the name, and a slim bar. */
+.crew {
+  --small: 28px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: max-content;
+  gap: 5px;
+  justify-items: start;
+  margin-top: 6px;
+}
+
+.crew[hidden] {
+  display: none;
+}
+
+.crew__mate {
+  --share: 1;
+  display: grid;
+  grid-template: "face name" 1fr "face bar" auto / var(--small) minmax(74px, max-content);
+  gap: 2px 7px;
+  align-items: center;
+  transition: opacity 0.3s;
+}
+
+.crew__face {
+  position: relative;
+  grid-area: face;
+  box-sizing: border-box;
+  width: var(--small);
+  height: var(--small);
+  border: 2px solid var(--tone);
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 35%, #5a534b, #1d1a17);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 70%);
+  overflow: hidden;
+}
+
+.crew__picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.crew__name {
+  grid-area: name;
+  align-self: end;
+  color: var(--tone);
+  font-family: var(--display);
+  font-size: calc(12px * var(--type));
+  line-height: 1.1;
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.crew__bar {
+  grid-area: bar;
+  align-self: start;
+  width: 74px;
+  height: 5px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--bar, var(--good-high)) calc(var(--share) * 100%), rgb(0 0 0 / 55%) 0);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 70%);
+}
+
+.crew__mate[data-low] {
+  --bar: #e0483a;
+}
+
+/* Down, they beat red until someone gets to them; out, they've nothing left to show. */
+.crew__mate[data-state="down"] {
+  --bar: #e0483a;
+}
+
+.crew__mate[data-state="down"] .crew__face {
+  border-color: #e0483a;
+  animation: hud-pulse 0.5s ease-in-out infinite alternate;
+}
+
+.crew__mate[data-state="down"] .crew__name {
+  color: #ff8a7a;
+}
+
+.crew__mate[data-state="out"] {
+  opacity: 0.55;
+}
+
+.crew__mate[data-state="out"] .crew__picture {
+  filter: grayscale(1) brightness(0.6);
+}
+
+.crew__mate[data-state="out"] .crew__bar {
+  visibility: hidden;
+}
+
+/* Nothing has come from their device for a while. */
+.crew__mate[data-silent] {
+  opacity: 0.4;
+}
+
+/* Calls to them, with its key on it. */
+.crew__shout {
+  position: relative;
+  width: var(--small);
+  height: var(--small);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 50%) url("../../assets/ui/icon-call.svg") center / 72% no-repeat;
+  color: inherit;
+  pointer-events: auto;
+  cursor: var(--cursor-hand);
+}
+
+/* As big under a thumb as it needs to be, however small it looks. */
+.crew__shout::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.crew__shout[data-held] {
+  filter: brightness(1.5);
+}
+
+.crew__key {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 6px);
+  translate: 0 -50%;
+}
+
+.crew__key:empty {
+  display: none;
+}
+
+/* On a phone, held either way, only their faces are left, each with its health running round it, all in a row. */
+@media (max-height: 500px), (max-width: 500px) {
+  .crew {
+    --small: min(26px, 6.6vw);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    gap: min(6px, 1.5vw);
+    justify-content: start;
+    margin-top: 3px;
+  }
+
+  .crew__mate {
+    grid-template: "face" / var(--small);
+  }
+
+  .crew__name,
+  .crew__bar {
+    display: none;
+  }
+
+  .crew__face {
+    padding: 3px;
+    border: 0;
+    border-radius: 50%;
+    background: conic-gradient(var(--tone) calc(var(--share) * 1turn), rgb(20 17 14 / 85%) 0);
+  }
+
+  .crew__picture {
+    border-radius: 50%;
+    background: #2a2622;
+  }
+
+  .crew__mate[data-low] .crew__face,
+  .crew__mate[data-state="down"] .crew__face {
+    background: conic-gradient(var(--bar) calc(var(--share) * 1turn), rgb(20 17 14 / 85%) 0);
+  }
+
+  .crew__shout {
+    border-radius: 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crew__mate[data-state="down"] .crew__face {
+    animation: none;
+  }
+}

@@ -10,6 +10,7 @@ import type { TTips } from "../core/tips";
 import type { TAction, TDevice } from "../input/player-input";
 import type { TAbilityView } from "../systems/ability";
 import type { TGoalView } from "../systems/goals";
+import type { TMateView } from "./crew-panel";
 import type { TWaymark } from "./waymarks";
 
 import { isDefined } from "@eoussama/core";
@@ -22,6 +23,7 @@ import { points } from "../core/format";
 import { fixed, GAP, inOrder, t } from "../core/words";
 import { moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
+import { CrewPanel } from "./crew-panel";
 import { button, chip, element, icon, playButton, replay, setText } from "./dom";
 import { Waymarks } from "./waymarks";
 
@@ -544,6 +546,27 @@ export interface TBuildingView {
 }
 
 /**
+ * How the player fares in a run with others while they're not on their feet.
+ */
+export interface TFallen {
+  /** Down, being helped up by a teammate, or out until the next round */
+  readonly state: "down" | "helped" | "out";
+  /** The share of their time that's left, or how far along helping them up is */
+  readonly left: number;
+  /** Whether there's someone else to watch */
+  readonly watches: boolean;
+}
+
+/**
+ * What each of those is called.
+ */
+const FALLEN: Readonly<Record<TFallen["state"], string>> = {
+  down: t("You're down"),
+  helped: t("A teammate is helping you up"),
+  out: t("You're out until the next round"),
+};
+
+/**
  * The numbers the HUD shows each frame.
  */
 export interface THudState {
@@ -580,6 +603,10 @@ export interface THudState {
   readonly building: TNullable<TBuildingView>;
   /** Where the run's mode wants the player next */
   readonly waymarks: readonly TWaymark[];
+  /** The player's team, none in a run played alone */
+  readonly mates: readonly TMateView[];
+  /** How the player fares while down or out in a run with others, or `null` while they're up */
+  readonly fallen: TNullable<TFallen>;
   /** What the station in reach offers, or `null` */
   readonly prompt: TNullable<TOffer>;
   readonly banner: TNullable<TBanner>;
@@ -693,6 +720,7 @@ export class Hud {
   #shownBuilding: TNullable<string> = null;
   /** Marks for where the run's mode wants the player next */
   readonly #waymarks = new Waymarks();
+  readonly #crew: CrewPanel;
   /** The ability's charge last shown, so its ring is only repainted as it changes */
   #shownCharge = "";
   /** What the round asks for, and how far along it is */
@@ -767,6 +795,10 @@ export class Hud {
   readonly #bannerTwist: HTMLElement;
   readonly #bannerTwistName: HTMLElement;
   /** Starts the next round early, for the bonus it shows */
+  /** How the player fares while they're down or out, which also calls for help, or watches someone else */
+  readonly #fallen: HTMLButtonElement;
+  readonly #fallenBar = element("span", "hud__fallen-bar");
+  #fallenKey = "";
   readonly #early: HTMLButtonElement;
   /** What it counts down to, and what it pays */
   readonly #earlyRound = chip("hud__detail", "");
@@ -857,7 +889,8 @@ export class Hud {
     this.#contract.append(this.#contractText, this.#contractCount);
     this.#contract.hidden = true;
     standing.append(this.#round, this.#twist, this.#contract);
-    left.append(this.#survivor, health, this.#cooldowns, standing, this.#perks);
+    this.#crew = new CrewPanel(() => onAction("call"));
+    left.append(this.#survivor, health, this.#cooldowns, standing, this.#perks, this.#crew.root);
 
     const center = element("div", "hud__center");
 
@@ -950,7 +983,8 @@ export class Hud {
     this.#tip = element("div", "hud__tip legible");
     this.#tip.role = "status";
     this.#tip.hidden = true;
-    prompts.append(this.#tip, this.#early, this.#prompt);
+    this.#fallen = playButton("hud__prompt hud__fallen plate--steel", t("Call to your team"), () => onAction(this.#fallen.dataset.state === "out" ? "swap" : "call"));
+    prompts.append(this.#tip, this.#early, this.#fallen, this.#prompt);
     this.#call = element("div", "hud__call");
     this.#callName = element("div", "hud__call-name stencil");
     this.#callDetail = element("div", "hud__call-detail legible");
@@ -1124,6 +1158,8 @@ export class Hud {
 
     this.#showPrompt(state.prompt, state.device, state.score, state.earned);
     this.#waymarks.show(state.waymarks);
+    this.#crew.show(state.mates, state.device);
+    this.#showFallen(state.fallen, state.device);
 
     showChips(this.#perks, state.perks.map(perk => ({ text: perk.name, color: perk.color })));
     showChips(this.#buffs, state.buffs.map(buff => ({ text: `${buff.name} ${Math.ceil(buff.seconds)}`, color: buff.color })));
@@ -1706,6 +1742,37 @@ export class Hud {
 
     setText(this.#earlyRound, t("{round} in {seconds}", { round: early.round, seconds: early.seconds }));
     setText(this.#earlyBonus, bonus);
+  }
+
+  /**
+   * Shows how the player fares while they're down or out.
+   *
+   * @param fallen How, or `null` while they're up
+   * @param device The device used last, which names the buttons to press
+   */
+  #showFallen(fallen: TNullable<TFallen>, device: TDevice): void {
+    this.#fallen.hidden = !fallen;
+
+    if (!fallen) {
+      this.#fallenKey = "";
+
+      return;
+    }
+
+    const { state, left, watches } = fallen;
+    const key = `${state}|${device}|${watches}`;
+
+    if (key !== this.#fallenKey) {
+      const press = pressFor(state === "out" ? "swap" : "call", device);
+      const does = state === "helped" ? null : state === "down" ? t("Call for help") : watches ? t("Watch someone else") : null;
+
+      this.#fallenKey = key;
+      this.#fallen.dataset.state = state;
+      fillPrompt(this.#fallen, null, FALLEN[state], does === null ? [] : [...(press === "" ? [] : [chip("hud__key", press)]), chip("hud__detail", does)]);
+      this.#fallen.append(this.#fallenBar);
+    }
+
+    this.#fallenBar.style.setProperty("--share", left.toFixed(3));
   }
 
   /**

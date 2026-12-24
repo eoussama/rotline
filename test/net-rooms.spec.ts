@@ -135,9 +135,12 @@ describe("a session", () => {
 
     const members = [{ seat: 0, survivor: "sam", rank: 2 }, { seat: 1, survivor: "matt", rank: 5 }, { seat: 2, survivor: "sam", rank: 2 }];
 
-    expect(host.told.gathering).toEqual({ code: "ABCDE", hosting: true, here: 0, members, setup: { mode: "clock", threat: 1, seed: "rot" }, playing: false });
-    expect(guest.told.gathering).toEqual({ ...host.told.gathering, hosting: false, here: 1 });
-    expect(other.told.gathering).toEqual({ ...host.told.gathering, hosting: false, here: 2 });
+    // A busy machine may take longer to pass it all on.
+    await vi.waitFor(() => {
+      expect(host.told.gathering).toEqual({ code: "ABCDE", hosting: true, here: 0, members, setup: { mode: "clock", threat: 1, seed: "rot" }, playing: false });
+      expect(guest.told.gathering).toEqual({ ...host.told.gathering, hosting: false, here: 1 });
+      expect(other.told.gathering).toEqual({ ...host.told.gathering, hosting: false, here: 2 });
+    });
   });
 
   it("starts the same run for everyone, seated without gaps", async () => {

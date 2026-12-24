@@ -10,6 +10,7 @@ import type { TBenchPick } from "../core/loadout";
 import type { TTally } from "../core/progress";
 import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
+import type { TTeamCall } from "../core/team-call";
 import type { TBox, TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { Ability } from "./ability";
@@ -214,6 +215,12 @@ export class Seat {
   standing: TStanding = UP;
   /** The seat of the teammate they're helping up, if any */
   helping: TNullable<number> = null;
+
+  /** What they're calling to their team */
+  calling: TNullable<TTeamCall> = null;
+
+  /** Seconds left to thank whoever got them up */
+  grateful = 0;
   /** Whether the trigger was held through a throw or a pick-up, so it waits for its release before firing or throwing */
   triggerSpent = false;
   /** Whether the trigger was down last frame, so building tells a fresh pull from one held */

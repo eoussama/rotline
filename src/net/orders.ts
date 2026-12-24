@@ -23,7 +23,7 @@ export interface TSentOrder {
 /**
  * The buttons an order can hold, which both ends count the same way. The others only work menus.
  */
-const BUTTONS = ["interact", "reload", "swap", "melee", "dash", "grenade", "plant", "ability", "nextRound", "build"] as const satisfies readonly TAction[];
+const BUTTONS = ["interact", "reload", "swap", "melee", "dash", "grenade", "plant", "ability", "nextRound", "build", "call"] as const satisfies readonly TAction[];
 
 /**
  * The kinds of device, which both ends count the same way.

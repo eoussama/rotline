@@ -241,6 +241,7 @@ export class PlayerInput {
       nextRound: either("nextRound"),
       ability: either("ability"),
       build: either("build"),
+      call: either("call"),
     };
     const padUp = padPressed(Buttons.DpadUp);
     const padDown = padPressed(Buttons.DpadDown);

@@ -5,8 +5,7 @@ import type { Zombie } from "../actors/characters/zombie";
 import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
 
-import { paintCanvas } from "../art/canvas";
-import { displayFont } from "../art/display-font";
+import { Labels } from "../art/labels";
 import { ELITES } from "../content/elites";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { t } from "../core/words";
@@ -15,10 +14,9 @@ import { SETTINGS } from "../settings";
 
 
 /**
- * How a name is painted, in the HUD's display face, outlined so it reads over anything: its size
- * painted, in pixels, and drawn, in world units, and its colors, a boss's own.
+ * How high a name is drawn, in world units, and its colors, a boss's own.
  */
-const LABEL = { size: 36, drawn: 10, outline: 6, ink: "#f3efe2", boss: "#ff6a4d", shadow: "#140d0a" } as const;
+const LABEL = { drawn: 10, ink: "#f3efe2", boss: "#ff6a4d" } as const;
 
 /**
  * How a tag is laid out over a zombie, in world units: the bar's height, its width against the
@@ -66,8 +64,7 @@ interface TTag {
  */
 export class HealthBars {
   readonly #tags = new Map<Zombie, TTag>();
-  /** Each name's painted label, painted the first time it's shown */
-  readonly #labels = new Map<string, HTMLCanvasElement>();
+  readonly #labels = new Labels();
   #hovered: TNullable<Zombie> = null;
 
   /**
@@ -188,9 +185,6 @@ export class HealthBars {
     // Over the top of the zombie as it's drawn now, however tall its kind stands.
     const barTop = zombie.graphics.bounds.top - LAYOUT.over - LAYOUT.bar - going * MOTION.rise;
     const left = zombie.pos.x - width / 2;
-    const label = this.#label(nameOf(zombie), colorOf(zombie));
-    const labelHeight = LABEL.drawn;
-    const labelWidth = (label.width / label.height) * labelHeight;
     const scale = 0.85 + pop * 0.15;
 
     context.save();
@@ -201,27 +195,8 @@ export class HealthBars {
     context.drawRectangle(vec(left - 0.5, barTop - 0.5), width + 1, LAYOUT.bar + 1, COLORS.back);
     context.drawRectangle(vec(left, barTop), width * tag.trail, LAYOUT.bar, COLORS.trail);
     context.drawRectangle(vec(left, barTop), width * share(zombie), LAYOUT.bar, isBoss(zombie.kind) ? COLORS.boss : COLORS.health);
-    context.drawImage(label, 0, 0, label.width, label.height, zombie.pos.x - labelWidth / 2, barTop - LAYOUT.gap - labelHeight, labelWidth, labelHeight);
+    this.#labels.draw(context, nameOf(zombie), colorOf(zombie), { x: zombie.pos.x, y: barTop - LAYOUT.gap }, LABEL.drawn);
     context.restore();
-  }
-
-  /**
-   * Gets a name's label in a color, painting it the first time.
-   *
-   * @param name The name
-   * @param color Its color, as CSS
-   * @returns The label
-   */
-  #label(name: string, color: string): HTMLCanvasElement {
-    const key = `${name}|${color}`;
-    let label = this.#labels.get(key);
-
-    if (!label) {
-      label = paintLabel(name, color);
-      this.#labels.set(key, label);
-    }
-
-    return label;
   }
 }
 
@@ -259,36 +234,4 @@ function colorOf(zombie: Zombie): string {
   }
 
   return isBoss(zombie.kind) ? LABEL.boss : LABEL.ink;
-}
-
-/**
- * Paints a name, outlined.
- *
- * @param name The name
- * @param color Its color, as CSS
- * @returns The label
- */
-function paintLabel(name: string, color: string): HTMLCanvasElement {
-  const text = name.toUpperCase();
-  const font = displayFont(LABEL.size);
-  const measure = paintCanvas(1, 1, () => undefined).getContext("2d");
-
-  if (measure) {
-    measure.font = font;
-  }
-
-  const width = Math.ceil((measure?.measureText(text).width ?? text.length * LABEL.size * 0.6) + LABEL.outline * 2);
-  const height = Math.ceil(LABEL.size * 1.3 + LABEL.outline);
-
-  return paintCanvas(width, height, (context) => {
-    context.font = font;
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.lineJoin = "round";
-    context.lineWidth = LABEL.outline;
-    context.strokeStyle = LABEL.shadow;
-    context.fillStyle = color;
-    context.strokeText(text, width / 2, height / 2);
-    context.fillText(text, width / 2, height / 2);
-  });
 }

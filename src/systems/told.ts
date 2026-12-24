@@ -1,3 +1,4 @@
+import type { TCallId } from "../content/calls";
 import type { TBlast } from "../content/weapons";
 import type { TVec } from "../core/vec";
 import type { Bullets } from "./bullets";
@@ -8,6 +9,7 @@ import type { Pickups } from "./pickups";
 import type { Seat } from "./seat";
 
 import { Zombie } from "../actors/characters/zombie";
+import { startCall } from "../core/team-call";
 import { SETTINGS } from "../settings";
 import { playCue } from "./cues";
 
@@ -86,6 +88,12 @@ function reflect(stage: TToldStage, cue: TCue): void {
 
     case "roundCleared":
       pickups.gather();
+      break;
+
+    case "called":
+      if (seat) {
+        seat.calling = startCall(first as TCallId);
+      }
       break;
 
     default:

@@ -4,6 +4,7 @@ import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TAbilityEffect } from "../content/abilities";
 import type { TBarrelId } from "../content/barrels";
+import type { TCallId } from "../content/calls";
 import type { TContractId } from "../content/contracts";
 import type { TExplosive } from "../content/explosives";
 import type { TPartId } from "../content/getaway";
@@ -85,6 +86,12 @@ const CHEERS = { level: 0, goal: 1, reveal: 1, ability: 2, cleared: 2, secondWin
  * threat or a round's twist, and the survivor's own ability let go.
  */
 const STABS = { arrival: -3, fall: -1, twist: 0, ability: 4 } as const;
+
+/**
+ * The notes of each call to the team, in semitones from its first: up for "over here", back and forth for help,
+ * and settling down for thanks.
+ */
+const CALL_NOTES: Readonly<Record<TCallId, readonly number[]>> = { here: [0, 7], help: [7, 3, 7, 3], thanks: [7, 4, 0] };
 
 /**
  * The ring under someone who's back on their feet: how far it reaches, and its color.
@@ -1669,6 +1676,15 @@ export class Feedback {
    */
   companion(did: "fetched" | "bit", at: TVec): void {
     this.#playAt(did === "bit" ? "pugBite" : "pugBark", at);
+  }
+
+  /**
+   * Someone called to their team, which their words over them and the marks toward them show.
+   *
+   * @param call What they called
+   */
+  called(call: TCallId): void {
+    this.#mixer.synth?.call(CALL_NOTES[call]);
   }
 
   /**

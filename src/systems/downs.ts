@@ -7,6 +7,7 @@ import type { Seat } from "./seat";
 
 import { SURVIVORS } from "../content/survivors";
 import { goDown, stepDown, UP } from "../core/downs";
+import { GRATEFUL } from "../core/team-call";
 import { nearestTo } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -34,6 +35,8 @@ export interface TDownListeners {
   readonly up: () => void;
   /** Called as they bleed out */
   readonly out: () => void;
+  /** They got a teammate back up */
+  readonly helped: () => void;
 }
 
 /**
@@ -80,7 +83,12 @@ export class Downs {
       const { standing, up } = stepDown(seat.standing, seconds, helped, downs);
 
       if (up) {
+        for (const helper of seats.filter(({ helping, player }) => helping === seat.id && !player.dead)) {
+          this.#turn.as(helper.id, this.#on.helped);
+        }
+
         this.#raise(seat, downs.keep);
+        seat.grateful = GRATEFUL;
       }
       else if (standing.state !== seat.standing.state) {
         seat.standing = standing;

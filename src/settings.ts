@@ -637,6 +637,8 @@ export const SETTINGS = {
       hype: { root: 82, level: 0.2, ring: 0.85 },
       /** Healing's chime: how loud, and its first bell's pitch, in hertz */
       heal: { level: 0.16, root: 784 },
+      /** A call to the team: its first note, how far apart and how long its notes are, in seconds, and what's kept of their edge */
+      call: { level: 0.2, root: 392, beat: 0.12, seconds: 0.24, bright: 1500 },
     },
   },
   aimAssist: {

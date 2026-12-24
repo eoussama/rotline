@@ -13,6 +13,7 @@ import type { TStatRow } from "../core/run-stats";
 import type { TLanguageId } from "../core/words";
 import type { TApart } from "../systems/together";
 import type { TRoomView } from "./lobby";
+import type { TScoreboard } from "./scoreboard";
 import type { TShareable, TShared } from "./share";
 
 import { isDefined } from "@eoussama/core";
@@ -42,6 +43,7 @@ import { canRumble } from "../systems/rumble";
 import { armoryPicture } from "./armory-pictures";
 import { button, chip, element, icon, replay, setText } from "./dom";
 import { APART, lobbyBoard, lobbyLine } from "./lobby";
+import { scoreTable } from "./scoreboard";
 import { roomLink, share, shareLink, shareText } from "./share";
 import { TITLE_BUTTONS } from "./title";
 
@@ -114,6 +116,8 @@ export interface TMenuActions {
   /** The highlight moved, or an item was used, for a sound */
   readonly moved: () => void;
   readonly used: () => void;
+  /** Tells how everyone in the run is doing, or `null` for one played alone */
+  readonly standings: () => TNullable<TScoreboard>;
   /** The rooms players gather in, only there when the game can bring them together */
   readonly room?: TRoomActions;
   /** Opens dev mode's panel, only there in dev mode */
@@ -166,6 +170,8 @@ export interface TRunSummary extends TShareable {
   readonly lacked: TNullable<number>;
   /** Why it was cut off, for one with others whose room was gone before it was over, or `null` */
   readonly cut: TNullable<TApart>;
+  /** How everyone did, for a run with others, or `null` */
+  readonly crew: TNullable<TScoreboard>;
   /** The days in a row it made, each paid for, or `null` when it wasn't the day's first run */
   readonly streak: TNullable<number>;
   /** The day's tasks it finished */
@@ -621,6 +627,8 @@ export class Menu {
   readonly #panel: HTMLElement;
   /** How the run went in detail */
   readonly #details: HTMLElement;
+  /** How everyone in the run did, or does, for one with others */
+  readonly #crew = element("div", "menu__crew");
   /** The records screen's best runs and milestones */
   readonly #board: HTMLElement;
   readonly #list: HTMLElement;
@@ -715,7 +723,7 @@ export class Menu {
     const build = element("p", "menu__version");
 
     build.textContent = `v${version}`;
-    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#place, this.#counter, this.#summary, this.#banked, this.#unlocked, this.#details, this.#board, this.#list, this.#seedLine, build);
+    panel.append(this.#title, element("div", "menu__tape tape"), this.#tagline, this.#place, this.#counter, this.#summary, this.#crew, this.#banked, this.#unlocked, this.#details, this.#board, this.#list, this.#seedLine, build);
     this.#root.append(panel);
     container.append(this.#root);
 
@@ -771,6 +779,7 @@ export class Menu {
     this.#counter.hidden = screen !== "armory";
     this.#summary.hidden = screen !== "over";
     this.#details.hidden = screen !== "over";
+    this.#showCrew(screen === "over" ? this.#ended?.crew ?? null : screen === "paused" ? this.#actions.standings() : null);
     this.#place.hidden = screen !== "over" || this.#place.textContent === "";
     this.#unlocked.hidden = screen !== "over" || this.#unlocked.childElementCount === 0;
     this.#board.hidden = screen !== "records" && screen !== "daily" && screen !== "lobby";
@@ -955,6 +964,16 @@ export class Menu {
     this.show("over");
     setText(this.#title, summary.cut ? t("Cut off") : ending.title);
     setText(this.#tagline, summary.cut ? APART[summary.cut] : isDefined(summary.lacked) ? t("You were {points} short of getting back up.", { points: points(summary.lacked) }) : ending.tagline);
+  }
+
+  /**
+   * Shows how everyone in the run did.
+   *
+   * @param board How, or `null` for a run played alone
+   */
+  #showCrew(board: TNullable<TScoreboard>): void {
+    this.#crew.hidden = !board;
+    this.#crew.replaceChildren(...(board ? [scoreTable(board)] : []));
   }
 
   /**
@@ -1268,7 +1287,8 @@ export class Menu {
 
       case "controls":
         return [
-          ...(Object.keys(BINDABLE_NAMES) as TBindable[]).map(action => ({ kind: "binding" as const, label: BINDABLE_NAMES[action], action })),
+          // There's no one to call to in a game that's only ever played alone.
+          ...(Object.keys(BINDABLE_NAMES) as TBindable[]).filter(action => action !== "call" || this.#actions.room).map(action => ({ kind: "binding" as const, label: BINDABLE_NAMES[action], action })),
           { kind: "button", label: t("Reset controls"), use: () => this.#bind(DEFAULT_BINDINGS) },
           { kind: "button", label: t("Back"), use: () => this.#back() },
         ];

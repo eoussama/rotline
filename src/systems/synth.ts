@@ -589,6 +589,27 @@ export class Synth {
   }
 
   /**
+   * Plays a call to the team: a few soft, round notes, like a whistle across the street.
+   *
+   * @param notes The notes, in semitones from the first one's pitch
+   */
+  call(notes: readonly number[]): void {
+    const { level, root, beat, seconds, bright } = SETTINGS.audio.synth.call;
+    const now = this.#context.currentTime;
+
+    for (const [index, note] of notes.entries()) {
+      const pitch = root * 2 ** (note / 12);
+      const at = now + index * beat;
+      const tone = new OscillatorNode(this.#context, { type: "triangle", frequency: pitch });
+
+      // Each slides up into its pitch, as a whistle does.
+      tone.frequency.setValueAtTime(pitch * 0.94, at);
+      tone.frequency.exponentialRampToValueAtTime(pitch, at + 0.04);
+      this.#voice(tone, { level, attack: 0.02, decay: seconds }, at, new BiquadFilterNode(this.#context, { type: "lowpass", frequency: bright, Q: 0.5 }));
+    }
+  }
+
+  /**
    * Plays an electric crackle, such as a hit arcing on: a short burst of bright grit.
    */
   zap(): void {

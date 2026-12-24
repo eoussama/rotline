@@ -105,7 +105,6 @@ export function lobbyBoard(gathering: TNullable<TGathering>): readonly HTMLEleme
  * What the room is waiting for.
  *
  * @param room The room
- * @param room.gathering
  * @param loading How far a run about to start has loaded, in words, if one is
  * @returns It, in words
  */

@@ -334,6 +334,11 @@
   animation: waymark-bob 0.9s ease-in-out infinite alternate;
 }
 
+/* Plain to see where it is, it needs no mark there. */
+.waymark--quiet.waymark--there {
+  display: none;
+}
+
 /* Wanted there now: it beats. */
 .waymark--urgent {
   opacity: 1;
@@ -1363,6 +1368,41 @@
   font: calc(11px * var(--type))/1.5 var(--display);
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* The player down, with their time running out along its foot, helped up, or out. */
+.hud__fallen {
+  --bar: #e0483a;
+  position: relative;
+  padding-bottom: 9px;
+}
+
+.hud__fallen .hud__prompt-body {
+  justify-items: center;
+}
+
+.hud__fallen .hud__action {
+  color: #ff7a68;
+}
+
+.hud__fallen[data-state="helped"] {
+  --bar: var(--good-high);
+}
+
+.hud__fallen[data-state="helped"] .hud__action {
+  color: var(--good);
+}
+
+.hud__fallen[data-state="out"] .hud__fallen-bar {
+  display: none;
+}
+
+.hud__fallen-bar {
+  position: absolute;
+  inset: auto 4px 3px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--bar) calc(var(--share, 0) * 100%), rgb(0 0 0 / 55%) 0);
 }
 
 /* Used: a gold pop when it works, what was paid rising off it; a shake and a red flash when it's

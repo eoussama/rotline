@@ -1,3 +1,7 @@
+import type { TNullable } from "@eoussama/core";
+
+
+
 /**
  * Where a player stands in a run with others: up and fighting, down and bleeding out while a teammate can
  * still help them up, or out, until the next round brings them back.
@@ -22,6 +26,17 @@ export interface TDownRules {
  * Up and fighting.
  */
 export const UP: TStanding = { state: "up" };
+
+/**
+ * How someone down fares, as shares: what's left of their time, and how far along helping them up is.
+ *
+ * @param standing Whether they're down
+ * @param rules How long it all takes
+ * @returns The shares, or `null` for anyone who isn't down
+ */
+export function downShares(standing: TStanding, rules: TDownRules): TNullable<{ readonly left: number; readonly helped: number }> {
+  return standing.state === "down" ? { left: standing.bleed / rules.bleed, helped: standing.helped / rules.help } : null;
+}
 
 /**
  * Goes down: bleeding out, no one helping yet.

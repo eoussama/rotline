@@ -37,13 +37,21 @@ describe("bindings", () => {
   });
 
   it("read what was saved, or come as they do when any of it makes no sense", () => {
-    const changed = bindKey(bindButton(DEFAULT_BINDINGS, "swap", 13), "build", "KeyT");
+    const changed = bindKey(bindButton(DEFAULT_BINDINGS, "swap", 14), "build", "KeyX");
 
     expect(readBindings(JSON.parse(JSON.stringify(changed)))).toEqual(changed);
     expect(readBindings({ keyboard: { ...DEFAULT_BINDINGS.keyboard, reload: "KeyE" } })).toEqual(DEFAULT_BINDINGS);
     expect(readBindings({ keyboard: { ...DEFAULT_BINDINGS.keyboard, reload: 4 }, gamepad: { shoot: "RT" } })).toEqual(DEFAULT_BINDINGS);
     expect(readBindings(null)).toEqual(DEFAULT_BINDINGS);
     expect(readPreferences({ bindings: changed }, defaultPreferences(false)).bindings).toEqual(changed);
+  });
+
+  it("keep what a player set as an action is added, which has its own key or one that's free", () => {
+    const { call: _key, ...keyboard } = bindKey(DEFAULT_BINDINGS, "build", "KeyX").keyboard;
+    const { call: _button, ...gamepad } = DEFAULT_BINDINGS.gamepad;
+
+    expect(readBindings({ keyboard, gamepad })).toEqual(bindKey(DEFAULT_BINDINGS, "build", "KeyX"));
+    expect(readBindings({ keyboard: { ...keyboard, build: "KeyT" }, gamepad }).keyboard).toEqual({ ...DEFAULT_BINDINGS.keyboard, build: "KeyT", call: "KeyB" });
   });
 
   it("name keys as they're written on the player's keyboard", () => {

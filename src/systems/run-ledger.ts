@@ -96,14 +96,15 @@ function runSection(run: TRunLedgerNeeds["run"]): TLedgerSection {
  * @returns The section
  */
 function crewSection(seats: readonly Seat[], turn: Turn): TLedgerSection {
-  return ledgerSection<Pick<TScore, "earned" | "kills">>({
-    list: () => seats.map(({ id, stint: { score: { earned, kills } } }) => [id, { earned: Math.floor(earned), kills }]),
-    put: (id, made) => {
+  return ledgerSection<Pick<TScore, "earned" | "kills"> & Pick<TRunStats, "helps">>({
+    list: () => seats.map(({ id, stint: { score: { earned, kills }, stats: { helps } } }) => [id, { earned: Math.floor(earned), kills, helps }]),
+    put: (id, { helps, ...made }) => {
       const seat = seats[Number(id)];
 
       // A player knows better of themselves.
       if (seat && seat.id !== turn.here) {
         seat.stint.score = { ...seat.stint.score, ...made };
+        seat.stint.stats = { ...seat.stint.stats, helps };
       }
 
       return true;

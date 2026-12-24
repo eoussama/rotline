@@ -25,6 +25,8 @@ export interface TWaymark {
   readonly share: TNullable<number>;
   /** Whether the player is wanted there now */
   readonly urgent: boolean;
+  /** Whether it goes while its place is in sight, for what's plain to see there */
+  readonly quiet?: boolean;
 }
 
 /**
@@ -102,15 +104,17 @@ export class Waymarks {
    * @param mark.at Where that is on the page
    * @param mark.share How far along something there is
    * @param mark.urgent Whether the player is wanted there now
+   * @param mark.quiet Whether it goes while that's in sight
    * @param pin It
    */
-  #place({ at: thing, share, urgent }: TWaymark, pin: TPin): void {
+  #place({ at: thing, share, urgent, quiet = false }: TWaymark, pin: TPin): void {
     const { at, turn } = markIn(this.#room, { x: thing.x, y: thing.y - HOVER });
     // In sight, it points down at the thing right under it.
     const drawn = `${at.x.toFixed(1)}|${at.y.toFixed(1)}|${(turn ?? Math.PI / 2).toFixed(2)}|${(share ?? 0).toFixed(3)}`;
 
     pin.root.classList.toggle("waymark--there", turn === null);
     pin.root.classList.toggle("waymark--urgent", urgent);
+    pin.root.classList.toggle("waymark--quiet", quiet);
     pin.root.classList.toggle("waymark--shared", share !== null);
 
     if (drawn === pin.drawn) {

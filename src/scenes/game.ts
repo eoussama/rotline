@@ -25,6 +25,7 @@ import type { TRunEvent } from "../core/run-stats";
 import type { TSeed } from "../core/seed";
 import type { TPlacedStation } from "../core/stations";
 import type { TBox, TVec } from "../core/vec";
+import type { TCrewTag } from "../fx/crew-tags";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TRunner } from "../resources";
@@ -40,10 +41,12 @@ import type { TRun } from "../systems/run";
 import type { TCardMove, TInReach, TOrder, TProfile, TStint } from "../systems/seat";
 import type { TApart } from "../systems/together";
 import type { TToldStage } from "../systems/told";
+import type { TMateView } from "../ui/crew-panel";
 import type { DevPanel } from "../ui/dev-panel";
+import type { TBanner, TBossBar, TEarlyStart, TFallen, TPicker, TPickerChoice, TTwist } from "../ui/hud";
 
-import type { TBanner, TBossBar, TEarlyStart, TPicker, TPickerChoice, TTwist } from "../ui/hud";
 import type { TRoomActions, TRunChoice } from "../ui/menu";
+import type { TScoreboard } from "../ui/scoreboard";
 import type { TWaymark } from "../ui/waymarks";
 import { invariant, isDefined } from "@eoussama/core";
 
@@ -55,6 +58,7 @@ import { paintDefenses } from "../art/defenses";
 import { createSurvivorSkin, survivorBody } from "../art/wardrobe";
 import { BARRELS } from "../content/barrels";
 import { WALL_TIERS } from "../content/building";
+import { TEAM_CALLS } from "../content/calls";
 import { BOUNTY_REWARD, ELITES } from "../content/elites";
 import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVE_KINDS, EXPLOSIVES, GRENADE_THROW } from "../content/explosives";
@@ -65,6 +69,7 @@ import { MODIFIERS } from "../content/modifiers";
 import { MODS } from "../content/mods";
 import { perkEffect, PERKS, REVIVE } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
+import { seatColor } from "../content/seats";
 import { SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
 import { lookOf, tierAt, tierColor } from "../content/tiers";
@@ -80,10 +85,10 @@ import { slideCircle } from "../core/collision";
 import { bossGrit, crewPlan } from "../core/crew";
 import { addCrit } from "../core/crit";
 import { dailySeed, dayOf } from "../core/daily";
-import { UP } from "../core/downs";
+import { downShares, UP } from "../core/downs";
 import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
-import { clock } from "../core/format";
+import { clock, points } from "../core/format";
 import { createLevel } from "../core/fragment";
 import { getawayGoal } from "../core/getaway";
 import { isSolid, nearestTiles, tileAt, tileCenter } from "../core/grid";
@@ -107,6 +112,7 @@ import { earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, sco
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
 import { rerollPrice, useStation } from "../core/stations";
+import { callFor, canCall, fadeCall, GRATEFUL, startCall } from "../core/team-call";
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
 import { Turn } from "../core/turn";
@@ -117,6 +123,7 @@ import { t } from "../core/words";
 import { DEV } from "../dev";
 import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
+import { CrewTags } from "../fx/crew-tags";
 import { Highlight } from "../fx/highlight";
 import { warmShaders } from "../fx/materials";
 import { readLayout, useBindings } from "../input/controls";
@@ -357,6 +364,7 @@ export class GameScene extends Scene {
     down: () => this.#cues.downed(this.#name),
     up: () => this.#cues.gotUp(this.#player.pos, this.#name),
     out: () => this.#cues.bledOut(this.#name),
+    helped: () => this.#count({ kind: "help" }),
   });
 
   /** Who else is in the run, if anyone, as the next one starts and while it goes on */
@@ -382,6 +390,8 @@ export class GameScene extends Scene {
   #highlight!: Highlight;
   /** The dash's look on the survivor */
   #chroma!: ChromaSplit;
+  /** What tells players apart in the town */
+  #crewTags!: CrewTags;
   #crosshair!: Crosshair;
   readonly #rig = new CameraRig();
   /** Keeps the camera within the town, which moves its edges as it grows */
@@ -729,6 +739,7 @@ export class GameScene extends Scene {
     this.#arm();
     this.#highlight = new Highlight(this);
     this.#chroma = new ChromaSplit(this);
+    this.#crewTags = new CrewTags(this);
     this.#crosshair = new Crosshair(container);
     this.#hud = new Hud(
       container,
@@ -772,6 +783,7 @@ export class GameScene extends Scene {
         this.#restart(engine, "title");
       },
       room: this.#together.able ? this.#roomActions(engine) : undefined,
+      standings: () => this.#standings(),
       change: preferences => this.#applyPreferences(preferences),
       moved: () => this.#cues.sound("menuMove"),
       used: () => this.#cues.sound("menuConfirm"),
@@ -1280,6 +1292,7 @@ export class GameScene extends Scene {
 
     this.#chroma.show(this.#player, this.#player.dashing.left, this.#player.dashing.direction);
     this.#updateTimescale(engine);
+    this.#crewTags.tags = this.#crowded && this.#phase !== "title" ? this.#seats.map(seat => this.#tagOf(seat)) : [];
     this.#updateHud(input.device);
     this.#updateCrosshair(input, real);
 
@@ -1499,6 +1512,10 @@ export class GameScene extends Scene {
       this.#turn.decide(() => this.#rush());
     }
 
+    if (pressed.has("call") && this.#crowded) {
+      this.#call();
+    }
+
     if (pressed.has("ability") && !this.#player.dead && !aboard) {
       this.#useAbility();
     }
@@ -1650,6 +1667,11 @@ export class GameScene extends Scene {
     const aboard = this.#aboard;
     const walkerHealth = this.#walkerHealth;
 
+    for (const seat of this.#seats) {
+      seat.calling = fadeCall(seat.calling, own);
+      seat.grateful = Math.max(0, seat.grateful - own);
+    }
+
     this.#world.carrying.update(seconds, this.#world.fixtures);
     this.#getaway?.update(this.#seats.map(({ player }) => player.pos), seconds);
 
@@ -1719,6 +1741,7 @@ export class GameScene extends Scene {
     }
 
     if (this.#crowded && this.#seat.standing.state !== "up") {
+      this.#point(null, true, seconds);
       this.#payBack(input.using, own);
 
       return;
@@ -2009,6 +2032,20 @@ export class GameScene extends Scene {
 
       default:
         return inReach.kind;
+    }
+  }
+
+  /**
+   * Has the player call to their team: for help, to say thanks, or for them to come over, as it stands.
+   */
+  #call(): void {
+    const seat = this.#seat;
+    const call = callFor(seat.standing, seat.grateful);
+
+    if (call && canCall(seat.calling)) {
+      seat.calling = startCall(call);
+      seat.grateful = 0;
+      this.#cues.called(call);
     }
   }
 
@@ -4034,10 +4071,10 @@ export class GameScene extends Scene {
    *
    * @returns The marks, none in any other mode
    */
-  #waymarks(): TWaymark[] {
+  #boatMarks(): TWaymark[] {
     const getaway = this.#getaway;
 
-    if (!getaway || this.#phase !== "playing" || this.#player.dead) {
+    if (!getaway || this.#player.dead) {
       return [];
     }
 
@@ -4050,6 +4087,107 @@ export class GameScene extends Scene {
         ? { id, picture: BoatIconUrl, color: BOAT_COLOR, at: { x, y }, share: phase === "warming" ? warmth : null, urgent: phase === "boarding" || (phase === "warming" && !minded) }
         : { id, picture: partPicture(id), color: PARTS[id].color, at: { x, y }, share: null, urgent: false };
     });
+  }
+
+  /**
+   * Gets the marks toward teammates out of sight, those who are down or call beating.
+   *
+   * @returns The marks, none for a player who's out, who sees with a teammate's eyes
+   */
+  #mateMarks(): TWaymark[] {
+    if (this.#own.standing.state === "out") {
+      return [];
+    }
+
+    return this.#others.filter(({ standing }) => standing.state !== "out").map((seat) => {
+      const { id, player, profile, calling, standing } = seat;
+      const { x, y } = this.engine.screen.worldToPageCoordinates(vec(player.pos.x, player.pos.y));
+      const down = downShares(standing, SETTINGS.crew.downs);
+
+      return { id: `seat${id}`, picture: PortraitUrls[profile.survivor], color: seatColor(id), at: { x, y }, share: down ? down.left : null, urgent: isDefined(down) || isDefined(calling), quiet: true };
+    });
+  }
+
+  /**
+   * Gets the player's teammates as the HUD lists them.
+   *
+   * @returns The teammates
+   */
+  #mates(): TMateView[] {
+    return this.#others.map((seat) => {
+      const { id, player: { health }, profile, standing } = seat;
+      const down = downShares(standing, SETTINGS.crew.downs);
+
+      return {
+        seat: id,
+        name: SURVIVORS[profile.survivor].name,
+        picture: PortraitUrls[profile.survivor],
+        color: seatColor(id),
+        state: standing.state,
+        share: down ? down.left : health.current / health.max,
+        silent: !this.#turn.follows && this.#live && (this.#company?.silence(id) ?? 0) > TROUBLE_MS,
+      };
+    });
+  }
+
+  /**
+   * Sets how everyone in the run is doing side by side, whoever made the most points first.
+   *
+   * @returns It, or `null` for a run played alone
+   */
+  #standings(): TNullable<TScoreboard> {
+    return !this.#crowded
+      ? null
+      : {
+          heads: [t("Score"), t("Kills"), t("Helped up")],
+          lines: this.#seats.toSorted((one, other) => other.stint.score.earned - one.stint.score.earned).map(({ id, profile: { survivor }, stint: { score, stats } }) => ({
+            seat: id,
+            name: SURVIVORS[survivor].name,
+            picture: PortraitUrls[survivor],
+            color: seatColor(id),
+            own: id === this.#turn.here,
+            figures: [points(score.earned), points(score.kills), points(stats.helps)],
+          })),
+        };
+  }
+
+  /**
+   * Tells how the player fares while they're down or out and others play on.
+   *
+   * @returns It, or `null` while they're up, or once there's no one left to come
+   */
+  #fallen(): TNullable<TFallen> {
+    const { standing } = this.#own;
+    const others = this.#others.filter(({ player }) => !player.dead);
+
+    if (!this.#crowded || standing.state === "up" || others.length === 0) {
+      return null;
+    }
+
+    const { left, helped } = downShares(standing, SETTINGS.crew.downs) ?? { left: 0, helped: 0 };
+
+    return { state: standing.state === "out" ? "out" : helped > 0 ? "helped" : "down", left: helped > 0 ? helped : left, watches: others.length > 1 };
+  }
+
+  /**
+   * Tells who a player is, how they are and what they call, for what's drawn around them.
+   *
+   * @param seat The player's seat
+   * @returns Their tag
+   */
+  #tagOf(seat: Seat): TCrewTag {
+    const { id, player, profile, calling, standing } = seat;
+
+    return {
+      own: id === this.#turn.here,
+      at: player.pos,
+      head: player.graphics.bounds.top,
+      name: SURVIVORS[profile.survivor].name,
+      color: seatColor(id),
+      health: player.health.current / player.health.max,
+      down: downShares(standing, SETTINGS.crew.downs),
+      call: calling && standing.state !== "out" ? { text: TEAM_CALLS[calling.id].text, age: TEAM_CALLS[calling.id].seconds - calling.left } : null,
+    };
   }
 
   /**
@@ -4272,7 +4410,9 @@ export class GameScene extends Scene {
       ability: this.#ability.view,
       contract: this.#endless || this.#aboard || this.#run.rounds.phase !== "fighting" ? null : this.#seat.goals.view,
       building: this.#building.unlocked ? { active: this.#building.active, gate: this.#building.gate, removable: this.#building.removable } : null,
-      waymarks: this.#waymarks(),
+      waymarks: this.#phase === "playing" ? [...this.#boatMarks(), ...this.#mateMarks()] : [],
+      mates: this.#mates(),
+      fallen: playing ? this.#fallen() : null,
       prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? this.#seat.inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       early: playing ? this.#early() : null,
@@ -4355,6 +4495,7 @@ export class GameScene extends Scene {
         banked: banked && { points: banked.points, doubled: this.#daily !== null && banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
         lacked: this.#lacked,
         cut: this.#cut,
+        crew: this.#standings(),
         day: this.#daily,
         threat: this.#threat,
         streak: this.#stint.streak,
@@ -4692,6 +4833,8 @@ export class GameScene extends Scene {
       seat.inReach = null;
       seat.standing = UP;
       seat.helping = null;
+      seat.calling = null;
+      seat.grateful = 0;
     });
     this.#rig.track(this.#player.pos, ZERO);
     this.#arm();
@@ -4791,6 +4934,11 @@ export class GameScene extends Scene {
 
     if (!seat) {
       return;
+    }
+
+    // Only a teammate's help takes someone from down to up with some of it done.
+    if (look.standing === "up" && seat.standing.state === "down" && seat.standing.helped > 0) {
+      seat.grateful = GRATEFUL;
     }
 
     seat.standing = look.standing === "down" ? { state: "down", bleed: look.bleed, helped: look.helped } : { state: look.standing };
