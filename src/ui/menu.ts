@@ -1672,8 +1672,12 @@ export class Menu {
   #takeUp(): void {
     const { gathering } = this.#room;
     const hosts = gathering?.hosting === true && !gathering.strangers;
+    const before = this.#hosts;
 
-    if (hosts && !this.#hosts) {
+    // Noted first, as what they change is heard of right here again.
+    this.#hosts = hosts;
+
+    if (hosts && !before) {
       const { mode, threat, seed, match } = gathering.setup;
       const tier = Math.min(threat, topThreat(this.#progress));
 
@@ -1686,8 +1690,6 @@ export class Menu {
         this.#actions.room?.change(this.#choice, seed);
       }
     }
-
-    this.#hosts = hosts;
   }
 
   /**
