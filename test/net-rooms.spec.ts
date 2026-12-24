@@ -1,6 +1,6 @@
 import type { GuestParty } from "../src/net/guest";
-import type { TRoomEars, TWayIn } from "../src/net/rooms";
-import type { TToRoom } from "../src/net/rooms-protocol";
+import type { TRoomEars, TRoomKey, TWayIn } from "../src/net/rooms";
+import type { TFromRoom, TToRoom } from "../src/net/rooms-protocol";
 import type { TGathering, TMeans, TParting, TSessionNeeds } from "../src/net/session";
 import type { TCompany, TMuster, TStage } from "../src/systems/company";
 import type { TProfile } from "../src/systems/seat";
@@ -13,7 +13,7 @@ import { BARE_STOCK, FULL_STOCK } from "../src/core/armory";
 import { seededRandom } from "../src/core/random";
 import { HostParty } from "../src/net/host";
 import { RoomDoor } from "../src/net/rooms";
-import { CODE_LENGTH, LONGEST_MESSAGE, makeCode, readCode, readFromRoom, readToRoom } from "../src/net/rooms-protocol";
+import { CODE_LENGTH, LONGEST_MESSAGE, makeCode, PING, PONG, readCode, readFromRoom, readToRoom } from "../src/net/rooms-protocol";
 import { Session } from "../src/net/session";
 import { readProfile, readStock } from "../src/systems/profiles";
 import { matchStock } from "../src/world/arena";
@@ -25,9 +25,9 @@ import { loopback } from "./fixtures/loopback";
  * A made-up service with one room, whose players are connected without a network.
  *
  * @returns How a session gets to the others by it, what each said to it, and ways to have a player drop out without a
- * word, and to have them told to connect to the host again before the host is
+ * word, to have them told to connect to the host again before the host is, and to not let them back in
  */
-function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void; readonly meet: (peer: number) => void } {
+function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void; readonly meet: (peer: number) => void; readonly bar: (peer: number) => void } {
   const said: (readonly [peer: number, message: TToRoom])[] = [];
   const ears = new Map<number, TRoomEars>();
   const ends: { readonly peers: readonly number[]; readonly hang: () => void }[] = [];
@@ -70,7 +70,7 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
 
         ears.set(you, theirs);
         host = ears.has(host) ? host : you;
-        theirs.entered(key ?? { code, key: `${you}` }, you, host);
+        theirs.entered(key ?? { code, key: `${you}` }, you, host, key !== null);
 
         if (you !== host) {
           introduce(you);
@@ -107,6 +107,7 @@ function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message
     },
     said,
     meet: peer => ears.get(peer)?.meet(host, [], false),
+    bar: peer => ears.get(peer)?.refused("unknown"),
     vanish: (peer) => {
       ears.delete(peer);
       [...ears.values()].forEach(({ left }) => left(peer));
@@ -207,38 +208,118 @@ describe("the way into a room", () => {
     vi.useRealTimers();
   });
 
-  it("is tried again for as long as it takes", () => {
+  const ROOM = { code: "ABCDE", key: "key" };
+
+  /**
+   * Knocks on the door of a service that says only what it's told to.
+   *
+   * @param way How the player gets in
+   * @param key What gets them back in
+   * @returns The door, what's heard of it, where it knocked, and a way to have the service say something
+   */
+  function knock(way: TWayIn, key: TRoomKey | null = null) {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
 
-    const sockets: EventTarget[] = [];
+    const sockets: (EventTarget & { readonly url: URL; readonly sent: string[] })[] = [];
 
     vi.stubGlobal("WebSocket", class extends EventTarget {
       static readonly OPEN = 1;
-      readonly readyState = 3;
+      readonly readyState = 1;
+      readonly sent: string[] = [];
+      readonly url: URL;
 
-      constructor() {
+      constructor(url: URL) {
         super();
+        this.url = url;
         sockets.push(this);
+      }
+
+      send(text: string): void {
+        this.sent.push(text);
       }
 
       close(): void {}
     });
 
     const refused = vi.fn();
+    const entered = vi.fn();
     const nothing = (): void => {};
-    const door = new RoomDoor("https://rooms", "1", { by: "opening" }, null, { entered: nothing, moved: nothing, meet: nothing, left: nothing, signal: nothing, refused });
+    const door = new RoomDoor("https://rooms", "1", way, key, { entered, moved: nothing, meet: nothing, left: nothing, signal: nothing, refused });
+    const say = (what: TFromRoom | typeof PONG): unknown => sockets.at(-1)?.dispatchEvent(new MessageEvent("message", { data: what === PONG ? PONG : JSON.stringify(what) }));
 
-    sockets[0]?.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ say: "in", code: "ABCDE", key: "key", you: 0, host: 0 }) }));
+    return { door, refused, entered, sockets, say };
+  }
+
+  it("is tried again for as long as it takes", () => {
+    const { door, refused, sockets, say } = knock({ by: "opening" });
+
+    say({ say: "in", ...ROOM, you: 0, host: 0 });
 
     for (let tries = 0; tries < 40; tries++) {
       sockets.at(-1)?.dispatchEvent(new Event("close"));
       vi.advanceTimersByTime(30_000);
     }
 
-    expect(sockets).toHaveLength(41);
+    expect(sockets.length).toBeGreaterThan(40);
     expect(refused).not.toHaveBeenCalled();
     door.close();
+  });
+
+  it("is taken anew once the service goes quiet, at once when it's needed", () => {
+    const { door, sockets, say } = knock({ by: "opening" });
+
+    say({ say: "in", ...ROOM, you: 0, host: 0 });
+
+    for (let pings = 0; pings < 4; pings++) {
+      vi.advanceTimersByTime(25_000);
+      say(PONG);
+    }
+
+    expect(sockets.map(({ sent }) => sent)).toEqual([[PING, PING, PING, PING]]);
+    // From here on, nothing comes through anymore.
+    door.hurry();
+    door.hurry();
+    vi.advanceTimersByTime(7000);
+    expect(sockets.map(({ url, sent }) => [url.pathname, sent.length])).toEqual([["/v1/host", 5], ["/v1/back/ABCDE", 0]]);
+    door.close();
+  });
+
+  it("isn't given up on when there were too many tries, nor tried any sooner", () => {
+    const { door, refused, sockets, say } = knock({ by: "opening" });
+
+    say({ say: "in", ...ROOM, you: 0, host: 0 });
+    sockets[0]?.dispatchEvent(new Event("close"));
+    vi.advanceTimersByTime(1000);
+    say({ say: "no", why: "busy" });
+
+    for (let seconds = 0; seconds < 14; seconds++) {
+      door.hurry();
+      vi.advanceTimersByTime(1000);
+    }
+
+    expect(sockets).toHaveLength(2);
+    vi.advanceTimersByTime(2000);
+    expect(sockets).toHaveLength(3);
+    expect(sockets[2]?.url.searchParams.get("key")).toBe("key");
+    expect(refused).not.toHaveBeenCalled();
+    door.close();
+  });
+
+  it("tells whether the player's back in the room they had", () => {
+    const back = knock({ by: "code", code: "ABCDE" }, ROOM);
+
+    back.say({ say: "in", ...ROOM, you: 1, host: 0 });
+    expect(back.entered).toHaveBeenCalledWith(ROOM, 1, 0, true);
+    back.door.close();
+
+    const anew = knock({ by: "quick", kind: "coop" }, ROOM);
+
+    anew.say({ say: "no", why: "unknown" });
+    anew.say({ say: "in", code: "FGHJK", key: "new", you: 2, host: 0 });
+    expect(anew.sockets.map(({ url }) => url.pathname)).toEqual(["/v1/back/ABCDE", "/v1/quick/coop"]);
+    expect(anew.entered).toHaveBeenCalledWith({ code: "FGHJK", key: "new" }, 2, 0, false);
+    anew.door.close();
   });
 });
 
@@ -609,6 +690,33 @@ describe("a session", () => {
     dial.mockRestore();
   });
 
+  it("has someone who lost the line while the run loads on the host's device wait for it, not be told it's over", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+
+    const guest = playerIn(means, "ABCDE", "lis", "lis");
+
+    await settle();
+    host.session.start();
+    await settle();
+    expect(guest.told.musters).toHaveLength(1);
+    // Theirs stands already, and the host's doesn't.
+    begin(guest.told.musters[0]?.party);
+    means.vanish(1);
+    means.meet(1);
+
+    const back = playerIn(means, "ABCDE", "lis", "lis");
+
+    await vi.waitFor(() => expect(back.told.gathering).toMatchObject({ here: 1, playing: "survival" }));
+    back.session.join();
+    await settle();
+    expect(back.told.musters).toEqual([]);
+    begin(host.told.musters[0]?.party);
+    await vi.waitFor(() => expect(back.told.musters[0]?.party.here).toBe(1));
+  });
+
   it("tells whoever hosts next of a run they weren't in that it's over", async () => {
     const means = serviceOf();
     const host = playerIn(means, null, "sam");
@@ -648,6 +756,58 @@ describe("a session", () => {
     expect([first, second].map(({ told }) => told.musters.map(({ mode, match }) => [mode, match.even, match.players]))).toEqual([[["deathmatch", true, 2]], [["deathmatch", true, 2]]]);
     first.session.leave();
     second.session.leave();
+    vi.useRealTimers();
+  });
+
+  it("has a stranger come into a run that started without them, however long it takes to", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
+
+    const means = serviceOf();
+    const { session, told } = playerIn(means, "coop", "sam");
+
+    await vi.advanceTimersByTimeAsync(100);
+    playerIn(means, "coop", "nia");
+
+    for (let second = 0; second < 90 && told.musters.length === 0; second++) {
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    const [ours] = told.musters;
+    const party = ours?.party as HostParty;
+
+    begin(party);
+
+    const admit = vi.spyOn(party, "admit").mockResolvedValue(null);
+    const late = playerIn(means, "coop", "lis");
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(admit.mock.calls.length).toBeGreaterThan(2);
+    expect(late.told.musters).toEqual([]);
+    admit.mockRestore();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(late.told.musters).toHaveLength(1);
+    session.leave();
+    late.session.leave();
+    vi.useRealTimers();
+  });
+
+  it("tells a player waiting by themselves that no one can come in anymore, and leaves those who play alone", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
+
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    const guest = playerIn(means, "ABCDE", "lis");
+
+    await vi.advanceTimersByTimeAsync(100);
+    means.bar(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(host.told.parted).toEqual([]);
+    guest.session.leave();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(host.told.parted).toEqual(["closed"]);
     vi.useRealTimers();
   });
 

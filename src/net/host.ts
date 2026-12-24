@@ -210,6 +210,9 @@ export class HostParty implements THostParty {
   /** Whether another device took the run over from this one */
   #ceded = false;
   #stage: TStage | null = null;
+  /** Done waiting once the town stands on this device, or never will */
+  readonly #built: Promise<void>;
+  #build = (): void => {};
   #shared: LedgerTeller | null = null;
   #cues: TTold[] = [];
   #begun = 0;
@@ -237,6 +240,7 @@ export class HostParty implements THostParty {
     this.#tongue = tongue;
     this.#from = from;
     this.#awaited = new Set(from?.awaited);
+    this.#built = new Promise(resolve => (this.#build = resolve));
     profiles.forEach((profile, seat) => profile && this.#sitters.set(seat, { who: null, profile, until: 0, teller: null }));
     guests.forEach(guest => this.#seat(guest, false));
     this.pool = from?.pool ?? pooled(this.profiles.flatMap(profile => (profile ? [profile.stock] : [])));
@@ -347,6 +351,7 @@ export class HostParty implements THostParty {
    * would keep all of this one in memory.
    */
   end(): void {
+    this.#build();
     this.#ears.splice(0).forEach(forget => forget());
   }
 
@@ -380,6 +385,9 @@ export class HostParty implements THostParty {
    */
   async admit(comer: TComer): Promise<TNullable<TAdmission>> {
     const { seat, who, line } = comer;
+
+    await this.#built;
+
     const stage = this.#stage;
     const before = this.#sitters.get(seat);
     const back = before?.who === who;
@@ -454,6 +462,7 @@ export class HostParty implements THostParty {
    */
   begin(stage: TStage): void {
     this.#stage = stage;
+    this.#build();
     this.#begun = performance.now();
     this.#shared = new LedgerTeller(stage.ledger.shared);
     stage.turn.lags.push(...stage.seats.map(() => 0));

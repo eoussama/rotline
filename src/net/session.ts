@@ -110,7 +110,7 @@ export interface TGathering {
  * Why a player isn't in a room anymore, or never got in: the service turned them away or can't be reached,
  * they can't get through to the host, the host left with no one to take over, or the connection to them was lost.
  */
-export type TParting = TRefusal | "unreachable" | "blocked" | "over" | "lost";
+export type TParting = TRefusal | "unreachable" | "blocked" | "closed" | "over" | "lost";
 
 /**
  * What a session is set up with, and tells of.
@@ -313,8 +313,6 @@ export class Session {
   readonly #tongue = gameTongue();
   readonly #door: ReturnType<TMeans["knock"]>;
   readonly #kind: TQuickKind | null;
-  /** Whether the player was in the room before, on a page that was loaded again */
-  readonly #returned: boolean;
   readonly #timer: ReturnType<typeof setInterval>;
 
   #hosting = false;
@@ -328,6 +326,8 @@ export class Session {
   #seeking: TSeeking | null = null;
   /** Whether a host ever let this player in */
   #welcomed = false;
+  /** Why the service doesn't take this player back into the room, which goes on without it for as long as it can */
+  #barred: TNullable<TParting> = null;
 
   #profile: TProfile;
   #setup: TSetup;
@@ -390,13 +390,12 @@ export class Session {
     this.#needs = needs;
     this.#means = means;
     this.#kind = way.by === "quick" ? way.kind : null;
-    this.#returned = key !== null;
     this.#profile = needs.profile;
     this.#setup = readSetup(needs.setup);
     this.#timer = setInterval(() => this.#tick(), TOUCH.tick);
     // Two builds of the same version may still not know the same words.
     this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, way, key, {
-      entered: (opened, you, host) => this.#enter(opened, you, host),
+      entered: (opened, you, host, back) => this.#enter(opened, you, host, back),
       moved: host => this.#move(host),
       meet: (peer, ice, strangers) => this.#meet(peer, { ice, strangers }),
       left: peer => this.#gone(peer),
@@ -405,6 +404,9 @@ export class Session {
         // Those who are in go on with whoever's there: only no one new gets in.
         if (this.#you < 0) {
           this.#part(why);
+        }
+        else {
+          this.#barred = why === "unknown" ? "closed" : why;
         }
       },
     });
@@ -504,8 +506,9 @@ export class Session {
    * @param key What gets them back in
    * @param you Their number
    * @param host The host's
+   * @param back Whether they were in it before, on a page that was loaded again
    */
-  #enter(key: TRoomKey, you: number, host: number): void {
+  #enter(key: TRoomKey, you: number, host: number, back: boolean): void {
     this.#code = key.code;
     this.#you = you;
     this.#hostPeer = host;
@@ -514,9 +517,9 @@ export class Session {
 
     if (!this.#hosting) {
       // Whoever comes back has to ask for the host, and to anyone new they're introduced.
-      this.#seek(this.#returned);
+      this.#seek(back);
     }
-    else if (this.#returned) {
+    else if (back) {
       // Whoever else is there knows more of the room than a page that was just loaded again.
       this.#door.say({ say: "hand", to: null, leaving: false });
     }
@@ -661,6 +664,13 @@ export class Session {
       return;
     }
 
+    // No one's left to ask for another.
+    if (this.#barred) {
+      this.#part(this.#barred);
+
+      return;
+    }
+
     this.#host = null;
     this.#drop(host);
     this.#door.hurry();
@@ -699,10 +709,15 @@ export class Session {
    */
   #tick(): void {
     const now = performance.now();
+    const passed = now - this.#ticked;
 
-    // What wasn't heard while the page stood still says nothing of the others.
-    if (now - this.#ticked > TOUCH.tick * 3) {
+    // What wasn't heard while the page stood still says nothing of the others, and a way to them wasn't looked for.
+    if (passed > TOUCH.tick * 3) {
       this.#woke = now;
+
+      if (this.#seeking) {
+        this.#seeking.until += passed;
+      }
     }
 
     this.#ticked = now;
@@ -729,6 +744,13 @@ export class Session {
    * @param now When it is
    */
   #tend(now: number): void {
+    // A room no one can come into anymore is no use to someone waiting in it alone.
+    if (this.#barred && !this.#playing && this.#guests.size === 0) {
+      this.#part(this.#barred);
+
+      return;
+    }
+
     this.#seated.forEach(({ line }) => this.#say(line, { say: "still" }));
 
     if (this.#expected.length > 0 && now > this.#expires) {
@@ -809,6 +831,11 @@ export class Session {
 
       if (quiet > (this.#playing && this.#party?.ready ? TOUCH.quiet.run : TOUCH.quiet.room)) {
         this.#lose(true);
+      }
+      // Strangers go into whichever run is on as they come, or as soon as it can be come into.
+      else if (this.#kind && this.#playing && !this.#party && !this.#rejoins && now > this.#askedAt + STRANGERS.join) {
+        this.#askedAt = now;
+        this.join();
       }
     }
   }
@@ -1094,33 +1121,25 @@ export class Session {
   }
 
   /**
-   * Goes back into the run this player was on as the host was lost, if it's still on. And strangers go into
-   * whichever is on as they come.
+   * Goes back into the run this player was on as the host was lost, if it's still on.
    *
    * @param run The number of the run that's on, or of the last there was
    */
   #comeBack(run: number): void {
     const party = this.#party;
     const line = this.#host?.line;
-    const now = performance.now();
 
-    if (!line) {
+    if (!line || !this.#rejoins) {
       return;
     }
 
-    if (this.#rejoins) {
-      if (this.#playing && run === this.#run) {
-        // What this device decided for itself since isn't what became of the run.
-        this.#say(line, { say: "join", run: party instanceof GuestParty && party.ready && party.here === this.#here ? run : null });
-      }
-      else {
-        this.#rejoins = false;
-        this.#end();
-      }
+    if (this.#playing && run === this.#run) {
+      // What this device decided for itself since isn't what became of the run.
+      this.#say(line, { say: "join", run: party instanceof GuestParty && party.ready && party.here === this.#here ? run : null });
     }
-    else if (this.#kind && this.#playing && !party && now > this.#askedAt + STRANGERS.join) {
-      this.#askedAt = now;
-      this.join();
+    else {
+      this.#rejoins = false;
+      this.#end();
     }
   }
 

@@ -5,11 +5,11 @@ import { PING, PONG, readFromRoom } from "./rooms-protocol";
 
 
 /**
- * How often the service is told that a player's still there, how long it may take to answer the first time,
- * and how long a player whose connection to it was lost waits before trying to get back in, longer every time and
- * at most, all in milliseconds.
+ * How often the service is told that a player's still there, how long it may take to answer the first time and
+ * from then on, and how long a player whose connection to it was lost waits before trying to get back in, longer
+ * every time and at most, or after too many tries, all in milliseconds.
  */
-const RULES = { ping: 25_000, answer: 12_000, again: 1000, longest: 30_000 } as const;
+const RULES = { ping: 25_000, answer: 12_000, pong: 5000, again: 1000, longest: 30_000, busy: 15_000 } as const;
 
 /**
  * How a player gets to a room: by opening one, into someone's by its code, or to wherever strangers wait for
@@ -32,8 +32,8 @@ export interface TRoomKey {
  * What a session is told by the service.
  */
 export interface TRoomEars {
-  /** The player's in the room, with what gets them back in, their number and the host's, who may be themselves */
-  readonly entered: (key: TRoomKey, you: number, host: number) => void;
+  /** The player's in the room, with what gets them back in, their number and the host's, who may be themselves, and whether they're back in the one they had */
+  readonly entered: (key: TRoomKey, you: number, host: number, back: boolean) => void;
   /** Someone else hosts the room from now on, who may be the player */
   readonly moved: (host: number) => void;
   /** Someone's there to connect to */
@@ -42,7 +42,7 @@ export interface TRoomEars {
   readonly left: (peer: number) => void;
   /** What another player says about how to connect */
   readonly signal: (from: number, data: unknown) => void;
-  /** The service can't be reached, or let the player into no room */
+  /** The service can't be reached, or let the player into no room, or not back into theirs */
   readonly refused: (why: TRefusal | "unreachable") => void;
 }
 
@@ -65,6 +65,8 @@ export class RoomDoor {
   #key: TRoomKey | null;
   #host = -1;
   #entered = false;
+  /** Whether trying again any sooner would only be one more of too many tries */
+  #waits = false;
   #closed = false;
 
   /**
@@ -103,11 +105,37 @@ export class RoomDoor {
     const socket = new WebSocket(url);
 
     this.#socket = socket;
-    // One that never answers is no better than one that can't be reached.
-    this.#answering = window.setTimeout(() => socket.close(), RULES.answer);
-    this.#pinging = window.setInterval(() => socket.readyState === WebSocket.OPEN && socket.send(PING), RULES.ping);
+    this.#waits = false;
+    this.#expect(socket, RULES.answer);
+    this.#pinging = window.setInterval(() => this.#check(), RULES.ping);
     socket.addEventListener("message", ({ data }) => socket === this.#socket && this.#hear(String(data)));
     socket.addEventListener("close", () => this.#lost(socket));
+  }
+
+  /**
+   * Waits for the service to say something. One that never answers is no better than one that can't be reached.
+   *
+   * @param socket The connection
+   * @param within How long it has, in milliseconds
+   */
+  #expect(socket: WebSocket, within: number): void {
+    this.#answering = window.setTimeout(() => {
+      socket.close();
+      // Closing one that leads nowhere can take a browser a minute.
+      this.#lost(socket);
+    }, within);
+  }
+
+  /**
+   * Checks that the service still hears the player: a connection may be gone without either end being told.
+   */
+  #check(): void {
+    const socket = this.#socket;
+
+    if (socket?.readyState === WebSocket.OPEN && this.#answering === 0) {
+      socket.send(PING);
+      this.#expect(socket, RULES.pong);
+    }
   }
 
   /**
@@ -117,6 +145,9 @@ export class RoomDoor {
    */
   #hear(text: string): void {
     const message = text === PONG ? null : readFromRoom(text);
+
+    window.clearTimeout(this.#answering);
+    this.#answering = 0;
 
     if (message && !this.#closed) {
       this.#take(message);
@@ -129,23 +160,24 @@ export class RoomDoor {
    * @param message What
    */
   #take(message: TFromRoom): void {
-    window.clearTimeout(this.#answering);
-
     switch (message.say) {
-      case "in":
+      case "in": {
+        const back = this.#key !== null;
+
         this.#tries = 0;
         this.#key = { code: message.code, key: message.key };
 
         if (!this.#entered) {
           this.#entered = true;
           this.#host = message.host;
-          this.#ears.entered(this.#key, message.you, message.host);
+          this.#ears.entered(this.#key, message.you, message.host, back);
         }
         else {
           this.#move(message.host);
         }
 
         break;
+      }
 
       case "host":
         this.#move(message.host);
@@ -186,14 +218,23 @@ export class RoomDoor {
   }
 
   /**
-   * Takes no for an answer, unless it's only that the room they had no longer knows them.
+   * Takes no for an answer, unless it's only that the room they had no longer knows them, or that they're to try
+   * again later to get back into the one they're in.
    *
    * @param why Why
    */
   #refuse(why: TRefusal): void {
-    if (this.#key && !this.#entered && this.#way.by !== "opening") {
-      const socket = this.#socket;
+    const socket = this.#socket;
 
+    if (why === "busy" && this.#entered && socket) {
+      socket.close();
+      this.#lost(socket, RULES.busy);
+      this.#waits = true;
+
+      return;
+    }
+
+    if (this.#key && !this.#entered && this.#way.by !== "opening") {
       this.#rest();
       this.#key = null;
       this.#socket = null;
@@ -212,8 +253,9 @@ export class RoomDoor {
    * who's not there. Those already playing go on without it.
    *
    * @param socket The connection
+   * @param wait How long to wait first, in milliseconds
    */
-  #lost(socket: WebSocket): void {
+  #lost(socket: WebSocket, wait: number = Math.min(RULES.longest, RULES.again * 2 ** this.#tries)): void {
     if (socket !== this.#socket) {
       return;
     }
@@ -230,7 +272,7 @@ export class RoomDoor {
       this.#ears.refused("unreachable");
     }
     else {
-      this.#retrying = window.setTimeout(() => this.#knock(), Math.min(RULES.longest, RULES.again * 2 ** this.#tries));
+      this.#retrying = window.setTimeout(() => this.#knock(), wait);
       this.#tries += 1;
     }
   }
@@ -242,13 +284,17 @@ export class RoomDoor {
     window.clearTimeout(this.#answering);
     window.clearTimeout(this.#retrying);
     window.clearInterval(this.#pinging);
+    this.#answering = 0;
   }
 
   /**
-   * Goes back in now rather than later, as the service is needed.
+   * Goes back in now rather than later, as the service is needed, or makes sure that it still hears the player.
    */
   hurry(): void {
-    if (!this.#socket && !this.#closed && this.#entered) {
+    if (this.#socket) {
+      this.#check();
+    }
+    else if (this.#entered && !this.#closed && !this.#waits) {
       this.#rest();
       this.#tries = 0;
       this.#knock();

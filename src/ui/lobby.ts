@@ -37,6 +37,7 @@ export const APART: Readonly<Record<TApart, string>> = {
   busy: t("Too many tries. Wait a minute, and try again."),
   unreachable: t("The rooms can't be reached. Check your connection, and try again."),
   blocked: t("No way through to the other player. Another network may let you."),
+  closed: t("The room closed while you were away."),
   over: t("Everyone else left."),
   lost: t("The connection to the others was lost."),
   art: t("Couldn't load: try again"),
