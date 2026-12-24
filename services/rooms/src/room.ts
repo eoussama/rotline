@@ -53,6 +53,8 @@ interface TCaller {
   readonly peer: number;
   /** How many messages they sent */
   readonly said: number;
+  /** When they came */
+  readonly since: number;
 }
 
 /**
@@ -118,12 +120,15 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * The numbers of everyone who's there, lowest first.
+   * The numbers of everyone who's there, whoever has been the longest first: they know more of what's going on than
+   * someone who just came, or whose page was just loaded again.
    *
    * @returns The numbers
    */
   get #there(): readonly number[] {
-    return [...new Set(this.ctx.getWebSockets().filter(({ readyState }) => readyState === WebSocket.OPEN).map(socket => (socket.deserializeAttachment() as TCaller).peer))].toSorted((one, other) => one - other);
+    const callers = this.ctx.getWebSockets().filter(({ readyState }) => readyState === WebSocket.OPEN).map(socket => socket.deserializeAttachment() as TCaller);
+
+    return [...new Set(callers.toSorted((one, other) => one.since - other.since || one.peer - other.peer).map(({ peer }) => peer))];
   }
 
   /**
@@ -415,7 +420,7 @@ export class Room extends DurableObject<Env> {
     const { 0: theirs, 1: ours } = new WebSocketPair();
 
     this.ctx.acceptWebSocket(ours, [String(peer)]);
-    ours.serializeAttachment({ peer, said: 0 } satisfies TCaller);
+    ours.serializeAttachment({ peer, said: 0, since: Date.now() } satisfies TCaller);
     ours.send(JSON.stringify({ say: "in", code, key: keys[peer] ?? "", you: peer, host } satisfies TFromRoom));
 
     return new Response(null, { status: 101, webSocket: theirs });
@@ -449,7 +454,7 @@ export class Room extends DurableObject<Env> {
    * @returns When it's passed on
    */
   override async webSocketMessage(socket: WebSocket, text: string | ArrayBuffer): Promise<void> {
-    const { peer, said } = socket.deserializeAttachment() as TCaller;
+    const { peer, said, since } = socket.deserializeAttachment() as TCaller;
     const message = typeof text === "string" ? readToRoom(text) : null;
     const record = await this.#remembered();
 
@@ -461,7 +466,7 @@ export class Room extends DurableObject<Env> {
 
     const hosts = peer === record.host;
 
-    socket.serializeAttachment({ peer, said: said + 1 } satisfies TCaller);
+    socket.serializeAttachment({ peer, said: said + 1, since } satisfies TCaller);
 
     switch (message.say) {
       case "signal":
