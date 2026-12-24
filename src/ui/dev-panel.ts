@@ -276,14 +276,21 @@ export class DevPanel {
    * @param event The key
    */
   #typed(event: KeyboardEvent): void {
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) {
+    const { target, key } = event;
+
+    if (target instanceof HTMLInputElement) {
       event.stopPropagation();
 
-      if (event.key === "Escape") {
+      if (key === "Escape") {
         this.#needs.toggle();
       }
     }
-    else if (event.key === "Enter" || event.key === " " || event.key.startsWith("Arrow")) {
+    else if (target instanceof HTMLSelectElement && key === " ") {
+      // It opens the list to pick from, which has the keys to itself until it closes.
+      event.stopPropagation();
+    }
+    else if (key === "Enter" || key.startsWith("Arrow") || (key.length === 1 && !event.ctrlKey && !event.metaKey)) {
+      // Letters too: some move as the arrows do, and a list would jump to what starts with them.
       event.preventDefault();
     }
   }
