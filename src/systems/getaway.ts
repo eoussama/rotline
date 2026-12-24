@@ -1,14 +1,14 @@
 import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { TPartId } from "../content/getaway";
-import type { TGetawayState } from "../core/getaway";
+import type { TGetawayState, TRider } from "../core/getaway";
 import type { TLedgerSection } from "../core/ledger";
 import type { TOffer } from "../core/stations";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { THarbor } from "../world/harbor";
 
-import { invariant } from "@eoussama/core";
+import { invariant, isDefined } from "@eoussama/core";
 import { Actor, vec } from "excalibur";
 
 import { drawPart, partFoot } from "../art/boat-parts";
@@ -16,7 +16,7 @@ import { depthAt } from "../art/depth";
 import { artScale, propLook } from "../art/map-art";
 import { Afloat } from "../art/water";
 import { GETAWAY, PARTS } from "../content/getaway";
-import { castOff, fitPart, lastStand, MOORED, sailedBy, startEngine, stepGetaway } from "../core/getaway";
+import { fitPart, getOff, getOn, lastStand, MOORED, riderOf, sailedBy, startEngine, stepGetaway } from "../core/getaway";
 import { ledgerSection } from "../core/ledger";
 import { propFrame } from "../core/props";
 import { add, closestInBox, distance, nearestTo, scale } from "../core/vec";
@@ -33,11 +33,21 @@ import { WAYS } from "../world/lattice";
 const BOAT = "trawler";
 
 /**
- * Places on the boat from the middle of its hull on the water, in tiles, as it points right: where the
- * player stands, on the bow, and who came with them, beside them; and where its engine smokes from and
- * churns up the water.
+ * Places on the boat from the middle of its hull on the water, in tiles, as it points right: where its engine
+ * smokes from and churns up the water.
  */
-const ABOARD = { deck: { x: 1.7, y: -0.42 }, beside: { x: 2.2, y: -0.34 }, funnel: { x: 0.9, y: -1.85 }, stern: { x: -2.6, y: 0.35 } } as const;
+const ABOARD = { funnel: { x: 0.9, y: -1.85 }, stern: { x: -2.6, y: 0.35 } } as const;
+
+/**
+ * Where on the boat each player stands, and who came with them, beside them: the first on the bow, then
+ * across the deck behind the cabin.
+ */
+const DECK = [
+  { stand: { x: 1.7, y: -0.42 }, beside: { x: 2.2, y: -0.34 } },
+  { stand: { x: -0.75, y: -0.42 }, beside: { x: -0.3, y: -0.34 } },
+  { stand: { x: -1.6, y: -0.42 }, beside: { x: -1.2, y: -0.34 } },
+  { stand: { x: -2.4, y: -0.42 }, beside: { x: -2, y: -0.34 } },
+] as const;
 
 /**
  * How the player gets on board: seconds the hop takes, and how high it goes, in world units.
@@ -75,7 +85,8 @@ interface TPart {
  * What's true of a part and of the boat, which everyone who plays along must agree on.
  */
 type TPartState = Pick<TPart, "where" | "holder" | "at">;
-type TBoatState = Pick<TGetawayState, "phase" | "fitted" | "minded"> & { readonly ashore: TVec };
+type TBoatState = Pick<TGetawayState, "phase" | "fitted" | "minded"> & { readonly riders: readonly Omit<TRider, "on">[] };
+type TBoatWhen = Pick<TGetawayState, "warmth" | "sailed" | "waited"> & { readonly on: readonly number[] };
 
 /**
  * What the player can do about getting away where they stand.
@@ -84,7 +95,7 @@ export interface TGetawayInReach {
   readonly offer: TOffer;
   readonly distance: number;
   readonly view: TNullable<Actor>;
-  readonly target: { readonly kind: "part"; readonly part: TPartId } | { readonly kind: "engine" } | { readonly kind: "board" };
+  readonly target: { readonly kind: "part"; readonly part: TPartId } | { readonly kind: "engine" } | { readonly kind: "board" } | { readonly kind: "ashore" };
 }
 
 /**
@@ -107,6 +118,18 @@ export interface TGetawayListeners {
   readonly boss: () => void;
   /** The engine is warm */
   readonly warm: () => void;
+  /** The boat waited long enough, and cast off */
+  readonly off: () => void;
+}
+
+/**
+ * Finds someone's place on the boat.
+ *
+ * @param rider Who, or `null` for the first
+ * @returns Where they stand, and who came with them beside them
+ */
+function placeOf(rider: TNullable<TRider>): (typeof DECK)[number] {
+  return DECK[rider?.place ?? 0] ?? DECK[0];
 }
 
 /**
@@ -124,8 +147,6 @@ export class Getaway {
   readonly #berth: { readonly image: TVec; readonly shadow: TNullable<TVec>; readonly foot: number };
   readonly #parts: readonly TPart[];
   #state: TGetawayState = MOORED;
-  /** Where the player got on from */
-  #ashore: TVec;
   #puff = 0;
   #wash = 0;
 
@@ -148,7 +169,6 @@ export class Getaway {
     this.#harbor = harbor;
     this.#turn = turn;
     this.#on = on;
-    this.#ashore = this.#world(harbor.board);
     this.#berth = { image: frame.image, shadow: frame.shadow, foot: frame.base.bottom };
     this.#boat.scale = vec(scale, scale);
     this.#boat.graphics.use(new Afloat(sprite, 0));
@@ -176,19 +196,23 @@ export class Getaway {
   /**
    * The boat's state, and where each of its parts is and who has it.
    */
-  readonly ledger: TLedgerSection = ledgerSection<TPartState | TBoatState, TNullable<Pick<TGetawayState, "warmth" | "sailed">>>({
-    list: () => [
-      [BOAT, { phase: this.#state.phase, fitted: this.#state.fitted, minded: this.#state.minded, ashore: this.#ashore }, { warmth: this.#state.warmth, sailed: this.#state.sailed }],
-      ...this.#parts.map(({ part, where, holder, at }) => [part, { where, holder, at }] as const),
-    ],
+  readonly ledger: TLedgerSection = ledgerSection<TPartState | TBoatState, TNullable<TBoatWhen>>({
+    list: () => {
+      const { phase, fitted, minded, riders, warmth, sailed, waited } = this.#state;
+
+      return [
+        [BOAT, { phase, fitted, minded, riders: riders.map(({ seat, from, place }) => ({ seat, from, place })) }, { warmth, sailed, waited, on: riders.map(({ on }) => on) }],
+        ...this.#parts.map(({ part, where, holder, at }) => [part, { where, holder, at }] as const),
+      ];
+    },
     put: (key, state, when) => {
       const part = this.#parts.find(other => other.part === key);
 
       if ("phase" in state) {
-        const { ashore, ...rest } = state;
+        const { riders, ...rest } = state;
+        const { on = [], ...times } = when ?? {};
 
-        this.#ashore = ashore;
-        this.#state = { ...this.#state, ...rest, ...when };
+        this.#state = { ...this.#state, ...rest, ...times, riders: riders.map((rider, index) => ({ ...rider, on: on[index] ?? 0 })) };
       }
       else if (part) {
         Object.assign(part, state);
@@ -216,9 +240,9 @@ export class Getaway {
   }
 
   /**
-   * Whether the player is on the boat, leaving.
+   * Whether the boat is off, with whoever got on it.
    *
-   * @returns Whether they are
+   * @returns Whether it is
    */
   get sailing(): boolean {
     return this.#state.phase === "sailing" || this.#state.phase === "gone";
@@ -243,27 +267,50 @@ export class Getaway {
   }
 
   /**
-   * Where the player is on the boat: hopping over from the pier, then on its deck.
+   * Checks whether someone is on board.
    *
+   * @param seat Their seat, the player's by default
+   * @returns Whether they are
+   */
+  carries(seat = this.#turn.seat): boolean {
+    return isDefined(riderOf(this.#state, seat));
+  }
+
+  /**
+   * Where someone on board got on from.
+   *
+   * @param seat Their seat
+   * @returns The spot on the pier, or `null` if they aren't on board
+   */
+  pierOf(seat: number): TNullable<TVec> {
+    return riderOf(this.#state, seat)?.from ?? null;
+  }
+
+  /**
+   * Where someone on board is: hopping over from the pier, then in their place on deck.
+   *
+   * @param rider Who, the player by default
    * @returns The spot
    */
-  get deck(): TVec {
-    const deck = this.#onBoat(ABOARD.deck);
-    const share = Math.min(1, this.#state.sailed / HOP.seconds);
+  deck(rider: TNullable<TRider> = riderOf(this.#state, this.#turn.seat)): TVec {
+    const deck = this.#onBoat(placeOf(rider).stand);
+    const { from, on } = rider ?? { from: deck, on: HOP.seconds };
+    const share = Math.min(1, on / HOP.seconds);
 
     return {
-      x: this.#ashore.x + (deck.x - this.#ashore.x) * share,
-      y: this.#ashore.y + (deck.y - this.#ashore.y) * share - Math.sin(share * Math.PI) * HOP.peak,
+      x: from.x + (deck.x - from.x) * share,
+      y: from.y + (deck.y - from.y) * share - Math.sin(share * Math.PI) * HOP.peak,
     };
   }
 
   /**
-   * Where the player's companion sits on the boat.
+   * Where the companion of someone on board sits.
    *
-   * @returns The spot, by the player's
+   * @param rider Who, the player by default
+   * @returns The spot, by theirs
    */
-  get beside(): TVec {
-    return this.#onBoat(ABOARD.beside);
+  beside(rider: TNullable<TRider> = riderOf(this.#state, this.#turn.seat)): TVec {
+    return this.#onBoat(placeOf(rider).beside);
   }
 
   /**
@@ -337,6 +384,10 @@ export class Getaway {
    */
   nearest(feet: TVec): TNullable<TGetawayInReach> {
     const { phase } = this.#state;
+
+    if (this.carries()) {
+      return this.sailing ? null : { offer: offerOf(t("Step off the boat")), distance: 0, view: null, target: { kind: "ashore" } };
+    }
 
     if ((phase === "ready" || phase === "boarding") && this.#atBoat(feet)) {
       const target = { kind: phase === "ready" ? "engine" : "board" } as const;
@@ -420,13 +471,27 @@ export class Getaway {
   }
 
   /**
-   * Casts off with the player on board, once the engine is warm.
+   * Gets the player on board, once the engine is warm. The boat casts off with the last who can still make it.
    *
    * @param feet Where the player stands, by the boat
+   * @param ashore How many others could still get on
    */
-  castOff(feet: TVec): void {
-    this.#ashore = { x: feet.x, y: feet.y };
-    this.#state = castOff(this.#state);
+  board(feet: TVec, ashore: number): void {
+    this.#state = getOn(this.#state, this.#turn.seat, { x: feet.x, y: feet.y }, ashore);
+  }
+
+  /**
+   * Gets the player off again, while the boat waits.
+   *
+   * @returns Where they step off to, or `null` if they aren't on it, or it's off
+   */
+  stepOff(): TNullable<TVec> {
+    const rider = riderOf(this.#state, this.#turn.seat);
+    const was = this.#state;
+
+    this.#state = getOff(was, this.#turn.seat);
+
+    return rider && this.#state !== was ? rider.from : null;
   }
 
   /**
@@ -445,16 +510,17 @@ export class Getaway {
   }
 
   /**
-   * Moves getting away on a frame: the engine warms while anyone is near, puffing, and the boat sails
-   * off.
+   * Moves getting away on a frame: the engine warms while anyone is near, puffing, and the boat waits for
+   * who's still ashore, and sails off.
    *
    * @param feet Where each player stands
+   * @param ashore How many could still get on
    * @param seconds The frame time
    */
-  update(feet: readonly TVec[], seconds: number): void {
+  update(feet: readonly TVec[], ashore: number, seconds: number): void {
     const boat = this.#world(this.#harbor.boat);
     const near = feet.some(at => distance(at, boat) <= GETAWAY.hold * SETTINGS.tileSize);
-    const { state, events } = stepGetaway(this.#state, seconds, near);
+    const { state, events } = stepGetaway(this.#state, seconds, near, ashore);
 
     this.#state = state;
 
@@ -467,7 +533,15 @@ export class Getaway {
       if (events.includes("warm")) {
         this.#on.warm();
       }
+
+      if (events.includes("off")) {
+        this.#on.off();
+      }
     });
+
+    if (this.#state.phase === "boarding") {
+      this.#float(0);
+    }
 
     if (this.#state.phase === "sailing") {
       this.#float(sailedBy(this.#state.sailed));
@@ -554,7 +628,10 @@ export class Getaway {
     const { x, y } = this.#course(sailed);
 
     this.#boat.pos = vec(image.x + x, image.y + y);
-    this.#boat.z = this.sailing ? depthAt(Math.min(this.deck.y, this.beside.y)) - UNDERFOOT : depthAt(foot);
+    const { riders } = this.#state;
+
+    // Everyone on it is drawn over it.
+    this.#boat.z = riders.length > 0 ? depthAt(Math.min(...riders.flatMap(rider => [this.deck(rider).y, this.beside(rider).y]))) - UNDERFOOT : depthAt(foot);
 
     if (shadow) {
       this.#shadow.pos = vec(shadow.x + x, shadow.y + y);

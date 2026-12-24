@@ -39,6 +39,8 @@ export const GETAWAY = {
   hold: 12,
   /** How far through that something big turns up, from 0 to 1 */
   bossAt: 0.45,
+  /** How long the boat waits in all for teammates still ashore, while anyone's on board, in seconds */
+  waitSeconds: 20,
   /** How long the breaks between rounds last while it warms up, in seconds: a breath, no more */
   breakSeconds: 2,
   /** How near a part the player must be to pick it up, and how near the boat's hull to use the boat, in world units */

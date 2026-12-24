@@ -313,6 +313,7 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
   timeUp: { title: t("Time's up"), tagline: t("You held the line to the end.") },
   held: { title: t("You made it"), tagline: t("The line held.") },
   escaped: { title: t("You got away"), tagline: t("The town is behind you.") },
+  left: { title: t("Left behind"), tagline: t("The boat went without you.") },
 };
 
 /**

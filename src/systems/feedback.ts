@@ -989,14 +989,36 @@ export class Feedback {
   }
 
   /**
-   * The boat cast off with the player on it: the engine opens up, and the run's end plays out under the
-   * bars.
+   * Someone got on the boat, which now waits a while for the rest.
+   *
+   * @param at Where they got on from
+   * @param name Who
+   */
+  boarded(at: TVec, name: string): void {
+    this.#playAt("board", at, 0.7);
+
+    if (this.#elsewhere) {
+      this.#callOut("reply", t("{name} is on board", { name }), 0, null);
+    }
+  }
+
+  /**
+   * The boat cast off: the engine opens up, and for whoever's on it the run's end plays out under the bars.
    *
    * @param at Where its smoke comes out
+   * @param aboard Whether the player is on it, rather than left behind
    */
-  castOff(at: TVec): void {
+  castOff(at: TVec, aboard: boolean): void {
     this.#fx.chug(at, 10);
     this.#playAt("board", at, 0.7);
+
+    if (!aboard) {
+      this.#mixer.synth?.whoosh(true, 0.9, 0.5);
+      this.#announce("alarm", t("Left behind"), 3, t("The boat went without you"), { shown: () => this.#mixer.synth?.sting(STABS.fall, true) });
+
+      return;
+    }
+
     this.#mixer.synth?.whoosh(true, 0.9, 0.5);
     this.#mixer.synth?.cheer(CHEERS.secondWind);
     this.#bars = Math.max(this.#bars, GETAWAY.sail.seconds);

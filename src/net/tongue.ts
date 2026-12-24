@@ -49,7 +49,7 @@ const PHRASES = [
   // The parts of the ledger.
   "growth doors boards props barrels chests box traps pieces hammers defenses hands pools mines pickups powers boat run crew perks loadout score goal bench stats",
   // What's told about the town and what's in it.
-  "node reached as down held air gone at placed by prop health tile gate owner lasting tier turned edges open paid worn spot phase payer prize usesLeft gun melee explosive upgrades kind amount fetched life hop position radius wild age armed chained blast damage playerDamage id strength stage flashes aim fitted minded ashore warmth sailed",
+  "node reached as down held air gone at placed by prop health tile gate owner lasting tier turned edges open paid worn spot phase payer prize usesLeft gun melee explosive upgrades kind amount fetched life hop position radius wild age armed chained blast damage playerDamage id strength stage flashes aim fitted minded riders from warmth sailed waited on",
   // How something flies.
   "x y z vx vy vz spin angle ground gravity bounce friction drag rest settled turn",
   // How the run goes.

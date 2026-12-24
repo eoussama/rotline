@@ -304,6 +304,8 @@ export class Player extends Character {
    * @param blockers Other ground that blocks, such as the bases of stands
    */
   step(grid: TGrid, move: TVec, aim: TVec, seconds: number, blockers: readonly TBox[] = []): void {
+    this.#riding = false;
+
     if (this.dead) {
       this.pose = "death";
       this.graphics.opacity = 1;

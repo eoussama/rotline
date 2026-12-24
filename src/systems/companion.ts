@@ -222,6 +222,19 @@ export class Companion {
   }
 
   /**
+   * Has the companion turn up by the player, such as once they're back on the ground.
+   *
+   * @param owner Where the player stands
+   */
+  settle(owner: TVec): void {
+    this.#errand = { kind: "settle" };
+
+    if (this.#along) {
+      this.#rejoin(this.#along, owner);
+    }
+  }
+
+  /**
    * Sits the companion by the player on what they ride, such as a boat's deck.
    *
    * @param at Where it sits

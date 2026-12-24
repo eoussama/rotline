@@ -567,6 +567,35 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Everyone the horde comes for: whoever still stands ashore, and those on the boat only once no one does.
+   *
+   * @returns Their seats
+   */
+  get #hunted(): readonly Seat[] {
+    const ashore = this.#ashore.filter(({ player }) => !player.dead);
+
+    return ashore.length > 0 ? ashore : this.#standing;
+  }
+
+  /**
+   * Everyone who isn't on the boat out of town.
+   *
+   * @returns Their seats
+   */
+  get #ashore(): readonly Seat[] {
+    return this.#crew.filter(({ id }) => this.#getaway?.carries(id) !== true);
+  }
+
+  /**
+   * Whether the boat out of town is off.
+   *
+   * @returns Whether it is
+   */
+  get #sailing(): boolean {
+    return this.#getaway?.sailing === true;
+  }
+
+  /**
    * Whether anyone else is in the run.
    *
    * @returns Whether anyone is
@@ -1577,7 +1606,7 @@ export class GameScene extends Scene {
     }
 
     if (aboard) {
-      this.#player.ride(aboard.deck, input.aim, own);
+      this.#player.ride(aboard.deck(), input.aim, own);
     }
     else {
       this.#player.step(this.#level.grid("player"), input.move, input.aim, own, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
@@ -1700,7 +1729,6 @@ export class GameScene extends Scene {
    * @param own The frame time by the players' own clocks
    */
   #go(seconds: number, own: number): void {
-    const aboard = this.#aboard;
     const walkerHealth = this.#walkerHealth;
 
     for (const seat of this.#crew) {
@@ -1709,10 +1737,11 @@ export class GameScene extends Scene {
     }
 
     this.#world.carrying.update(seconds, this.#world.fixtures);
-    this.#getaway?.update(this.#crew.map(({ player }) => player.pos), seconds);
+    // Only the device that runs the game knows for sure who can't make it to the boat anymore.
+    this.#getaway?.update(this.#crew.map(({ player }) => player.pos), this.#turn.follows ? 1 : this.#ashore.filter(({ standing }) => standing.state !== "out").length, seconds);
 
     // No more of them come once there's no one left to come for. And another device's horde is only shown here.
-    if (!aboard && !this.#turn.follows) {
+    if (!this.#sailing && !this.#turn.follows) {
       this.#poll();
       this.#spawn(seconds);
     }
@@ -1720,7 +1749,7 @@ export class GameScene extends Scene {
     this.#horde.sight = this.#sight;
 
     if (!this.#turn.follows) {
-      this.#horde.update(this.#standing, seconds, this.#views, this.#breakables, this.#defenses);
+      this.#horde.update(this.#hunted, seconds, this.#views, this.#breakables, this.#defenses);
     }
 
     this.#world.fires.update(this.camera.viewport, seconds, this.#views);
@@ -1747,8 +1776,10 @@ export class GameScene extends Scene {
         return;
       }
 
+      const aboard = this.#aboard;
+
       if (aboard) {
-        companion.ride(aboard.beside, seconds);
+        companion.ride(aboard.beside(), seconds);
       }
       else {
         companion.update({ pos: player.pos, hurt: player.hurting, dead: player.dead }, walkerHealth, seconds);
@@ -1842,13 +1873,16 @@ export class GameScene extends Scene {
 
       if (outcome === "escaped") {
         this.#each((seat) => {
-          seat.stint.score = scorePickup(seat.stint.score, GETAWAY.bonus);
-          this.#count({ kind: "escape" });
+          // Whoever the boat left without got nowhere.
+          if (this.#aboard) {
+            seat.stint.score = scorePickup(seat.stint.score, GETAWAY.bonus);
+            this.#count({ kind: "escape" });
+          }
         });
         this.#checkMilestones();
       }
 
-      this.#cues.ended(outcome !== "timeUp");
+      this.#each(() => this.#cues.ended(outcome === "escaped" ? isDefined(this.#aboard) : outcome !== "timeUp"));
       this.#end(engine);
     }
   }
@@ -2265,10 +2299,16 @@ export class GameScene extends Scene {
       return;
     }
 
-    // Nor is there anything to reach from the boat.
+    const getaway = this.#getaway?.nearest(feet);
+
+    // Nor is there anything to reach from the boat, but the pier again while it waits.
     if (this.#aboard) {
-      this.#seat.inReach = null;
+      this.#seat.inReach = getaway ? { kind: "getaway", ...getaway } : null;
       this.#point(null, true, seconds);
+
+      if (getaway && pressed && !this.#turn.follows) {
+        this.#getAway(getaway.target, feet);
+      }
 
       return;
     }
@@ -2285,7 +2325,6 @@ export class GameScene extends Scene {
       return;
     }
 
-    const getaway = this.#getaway?.nearest(feet);
     const perk = this.#world.perks.nearest(feet, score, range);
     const box = this.#world.box.nearest(feet, score, range, this.#arsenal.loadout);
     const trap = this.#world.traps.nearest(feet, score, range);
@@ -2465,9 +2504,37 @@ export class GameScene extends Scene {
         break;
 
       case "board":
-        getaway.castOff(feet);
-        this.#cues.castOff(getaway.funnel);
+        getaway.board(feet, this.#ashore.filter(({ id, standing }) => id !== this.#turn.seat && standing.state !== "out").length);
+
+        if (getaway.sailing) {
+          this.#castOff();
+        }
+        else {
+          this.#cues.boarded(feet, this.#name);
+        }
         break;
+
+      case "ashore": {
+        const from = getaway.stepOff();
+
+        if (from) {
+          this.#player.pos.setTo(from.x, from.y);
+          this.#seat.companion.settle(from);
+          this.#cues.sound("board");
+        }
+        break;
+      }
+    }
+  }
+
+  /**
+   * The boat's off: whoever's on it got away, and whoever isn't is left behind.
+   */
+  #castOff(): void {
+    const { funnel } = this.#getaway ?? {};
+
+    if (funnel) {
+      this.#each(() => this.#cues.castOff(funnel, isDefined(this.#aboard)));
     }
   }
 
@@ -3605,12 +3672,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * The boat out of town, once the player has got away on it.
+   * The boat out of town, with the player on it.
    *
    * @returns The boat, or `null` while they're ashore
    */
   get #aboard(): TNullable<Getaway> {
-    return this.#getaway?.sailing ? this.#getaway : null;
+    return this.#getaway?.carries() ? this.#getaway : null;
   }
 
   /**
@@ -3630,7 +3697,7 @@ export class GameScene extends Scene {
    * @returns The rounds after it and the seconds skipped, or `null` when it can't be
    */
   get #skippable(): ReturnType<typeof startEarly> {
-    return this.#endless || this.#aboard || this.#getaway?.lastStand ? null : startEarly(this.#run.rounds);
+    return this.#endless || this.#sailing || this.#getaway?.lastStand ? null : startEarly(this.#run.rounds);
   }
 
   /**
@@ -4148,7 +4215,7 @@ export class GameScene extends Scene {
     }
 
     if (this.#getaway) {
-      return getawayGoal(this.#getaway.state);
+      return getawayGoal(this.#getaway.state, this.#turn.seat);
     }
 
     return this.#choice.mode === "target" ? t("of {round}", { round: MODE_RULES.targetRound }) : null;
@@ -4498,7 +4565,7 @@ export class GameScene extends Scene {
         fuel: this.#arsenal.fuel,
       },
       ability: this.#ability.view,
-      contract: this.#endless || this.#aboard || this.#run.rounds.phase !== "fighting" ? null : this.#seat.goals.view,
+      contract: this.#endless || this.#sailing || this.#run.rounds.phase !== "fighting" ? null : this.#seat.goals.view,
       building: this.#building.unlocked ? { active: this.#building.active, gate: this.#building.gate, removable: this.#building.removable } : null,
       waymarks: this.#phase === "playing" ? [...this.#boatMarks(), ...this.#mateMarks()] : [],
       mates: this.#mates(),
@@ -4507,7 +4574,7 @@ export class GameScene extends Scene {
       banner: playing ? this.#banner() : null,
       early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,
-      boss: this.#aboard ? null : this.#bossBar(),
+      boss: this.#sailing ? null : this.#bossBar(),
       perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perk === "bloodMoney" ? t("{perk} · {left} left", { perk: PERKS[perk].name, left: this.#revivals }) : perkName(perk, this.#world.perks.rank(perk)) })),
       trouble: this.#live && this.#running && (this.#company?.silence(0) ?? 0) > TROUBLE_MS,
       buffs: (["doublePoints", "instakill"] as const)
@@ -4575,7 +4642,7 @@ export class GameScene extends Scene {
         kills,
         bestCombo,
         seconds: this.#run.seconds,
-        outcome: this.#run.outcome,
+        outcome: this.#run.outcome === "escaped" && !this.#aboard ? "left" : this.#run.outcome,
         mode: MODES[this.#choice.mode].name,
         details: statRows(this.#stint.stats),
         place,
@@ -4657,6 +4724,7 @@ export class GameScene extends Scene {
       wash: at => this.#feedback.washed(at),
       boss: () => this.#sendBoss(),
       warm: () => this.#cues.engineWarm(),
+      off: () => this.#castOff(),
     });
     this.#fitCamera();
 
@@ -5237,7 +5305,7 @@ export class GameScene extends Scene {
    * @returns Whether it is
    */
   get #closing(): boolean {
-    return this.#run.over || this.#run.lost || isDefined(this.#aboard);
+    return this.#run.over || this.#run.lost || this.#sailing;
   }
 
   /**
@@ -5254,7 +5322,7 @@ export class GameScene extends Scene {
     this.#appear(seat);
     this.#turn.as(id, () => {
       if (mate && !player.dead) {
-        this.#standBy(mate.player.pos);
+        this.#standBy(mate);
         player.shield(SETTINGS.crew.downs.guard);
       }
 
@@ -5270,13 +5338,14 @@ export class GameScene extends Scene {
   /**
    * Has the player turn up beside a teammate, each on a side of their own so no one stands in anyone else.
    *
-   * @param mate Where the teammate stands
+   * @param mate The teammate, on the boat perhaps, which no one turns up on
    */
-  #standBy(mate: TVec): void {
+  #standBy(mate: Seat): void {
     const side = (this.#turn.seat / MOST_SEATS) * Math.PI * 2;
+    const { x, y } = this.#getaway?.pierOf(mate.id) ?? mate.player.pos;
 
-    this.#player.pos.setTo(mate.x, mate.y);
-    this.#nudge({ x: mate.x + Math.cos(side) * BESIDE, y: mate.y + Math.sin(side) * BESIDE });
+    this.#player.pos.setTo(x, y);
+    this.#nudge({ x: x + Math.cos(side) * BESIDE, y: y + Math.sin(side) * BESIDE });
   }
 
   /**

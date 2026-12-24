@@ -28,12 +28,13 @@ export const CUES = {
   beam: "each",
   bite: "each",
   bledOut: "each",
+  boarded: "each",
   bounty: "each",
   burning: "all",
   burst: "each",
   called: "all",
   came: "each",
-  castOff: "all",
+  castOff: "own",
   charging: "each",
   chilled: "all",
   clink: "all",
@@ -46,7 +47,7 @@ export const CUES = {
   deployed: "all",
   doused: "all",
   downed: "each",
-  ended: "all",
+  ended: "own",
   engineStarted: "all",
   engineWarm: "all",
   explode: "all",
@@ -257,7 +258,7 @@ export function isMomentous(cue: TCue): boolean {
 /**
  * How a teammate is, which everyone hears of wherever they are.
  */
-const OF_TEAMMATES: ReadonlySet<TCueId> = new Set(["bledOut", "came", "downed", "gotUp", "went"]);
+const OF_TEAMMATES: ReadonlySet<TCueId> = new Set(["bledOut", "boarded", "came", "downed", "gotUp", "went"]);
 
 /**
  * Checks whether everyone is told of a cue wherever they are, though it's only felt by whoever it's about.
