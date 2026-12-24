@@ -9,12 +9,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { callerOf } from "../services/rooms/src/callers";
 import { MOST_KEYS, withKey } from "../services/rooms/src/keys";
 import { USUAL_MATCH } from "../src/content/versus";
-import { FULL_STOCK } from "../src/core/armory";
+import { BARE_STOCK, FULL_STOCK } from "../src/core/armory";
 import { seededRandom } from "../src/core/random";
 import { HostParty } from "../src/net/host";
 import { RoomDoor } from "../src/net/rooms";
 import { CODE_LENGTH, LONGEST_MESSAGE, makeCode, readCode, readFromRoom, readToRoom } from "../src/net/rooms-protocol";
 import { Session } from "../src/net/session";
+import { readProfile, readStock } from "../src/systems/profiles";
+import { matchStock } from "../src/world/arena";
 import { loopback } from "./fixtures/loopback";
 
 
@@ -735,5 +737,32 @@ describe("a session", () => {
     expect(host.told.gathering?.members).toHaveLength(1);
     expect(fake.told.parted).toEqual(["lost"]);
     warn.mockRestore();
+  });
+
+  it("shows nothing a host has to say for themselves", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+
+    const guest = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+    expect(guest.told.gathering?.members).toHaveLength(2);
+    host.session.play({ survivor: "sam", rank: "free points at example.com" as unknown as number, boons: new Set(), stock: FULL_STOCK });
+    await vi.waitFor(() => expect(guest.told.gathering?.members.map(({ survivor }) => survivor)).toEqual(["lis"]));
+    host.session.leave();
+    guest.session.leave();
+  });
+
+  it("passes on nothing a guest brings that there's no such thing as", () => {
+    const { stock } = readProfile({ survivor: "sam", rank: 1, boons: [], locked: ["gun:shotgun", "wall:wood", "Buy my things"], fresh: ["gun:smg", "gun:none"] });
+
+    expect(stock).toEqual({ locked: new Set(["gun:shotgun", "wall:wood"]), fresh: ["gun:smg"] });
+
+    // All there is to do without, in a run or a match, gets across.
+    for (const { locked } of [BARE_STOCK, matchStock(BARE_STOCK)]) {
+      expect(readStock({ locked: [...locked], fresh: [] }).locked).toEqual(locked);
+    }
   });
 });

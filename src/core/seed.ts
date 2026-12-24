@@ -1,6 +1,6 @@
 import type { TRandom } from "./random";
 
-import { spellCode } from "./code";
+import { CODE_LETTERS, spellCode } from "./code";
 import { seededRandom } from "./random";
 
 
@@ -99,4 +99,14 @@ export function randomSeed(random: TRandom = Math.random): TSeed {
   const text = spellCode(RANDOM_SEED_LENGTH, random);
 
   return seedOf(text) ?? { text, value: 0 };
+}
+
+/**
+ * Checks whether a seed looks like one the game rolled by itself, rather than one somebody typed.
+ *
+ * @param text The seed's text
+ * @returns Whether it does
+ */
+export function isRolled(text: string): boolean {
+  return text.length === RANDOM_SEED_LENGTH && [...text].every(letter => CODE_LETTERS.includes(letter));
 }

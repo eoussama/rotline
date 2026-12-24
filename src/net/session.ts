@@ -18,7 +18,7 @@ import { SURVIVORS } from "../content/survivors";
 import { THREAT_TIERS } from "../content/threat";
 import { MATCH } from "../content/versus";
 import { quickSetup, quickWait } from "../core/quick";
-import { randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
+import { isRolled, randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
 import { matchProfile, readProfile, readStock, sentProfile, sentStock } from "../systems/profiles";
 import { Writer } from "./bytes";
 import { GuestParty } from "./guest";
@@ -1024,7 +1024,7 @@ export class Session {
 
         this.#here = said.here;
         this.#hostSeat = said.host;
-        this.#members = said.members.filter(({ seat, survivor }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor));
+        this.#members = said.members.filter(({ seat, survivor, rank }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor) && Number.isInteger(rank));
         this.#crew = new Map(said.crew.filter(([, seat]) => isSeat(seat)));
         this.#setup = readSetup(said.setup);
         this.#playing = said.playing === true;
@@ -1285,6 +1285,11 @@ export class Session {
     const seed = seedOf(said.seed.slice(0, TYPED_SEED_LENGTH));
     const line = this.#host?.line;
     const before = this.#party;
+
+    // Nobody gets to name a town for strangers to read.
+    if (this.#kind !== null && !isRolled(said.seed)) {
+      throw new RangeError("The host rolled no town there could be");
+    }
 
     if (!line || !seed || !isSeat(here) || !Number.isInteger(run) || !profiles[here] || profiles.length > ROOM_SEATS || !Number.isInteger(players) || players < 1 || players > ROOM_SEATS) {
       throw new RangeError("The host starts no run there can be");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { valueNoise } from "../src/core/noise";
-import { diceFor, mixSeed, randomSeed, seedOf } from "../src/core/seed";
+import { diceFor, isRolled, mixSeed, randomSeed, seedOf } from "../src/core/seed";
 
 
 
@@ -16,7 +16,10 @@ describe("seeds", () => {
   it("rolls random seeds six letters long, with no look-alikes", () => {
     for (let index = 0; index < 50; index++) {
       expect(randomSeed().text).toMatch(/^[2-9A-HJ-NP-Z]{6}$/);
+      expect(isRolled(randomSeed().text)).toBe(true);
     }
+
+    expect(["rot", "ABCDE", "ABCDE1", "abcdef", "BUY MY THINGS", ""].map(isRolled)).toEqual([false, false, false, false, false, false]);
   });
 
   it("mixes the same inputs the same way, and nearby ones apart", () => {

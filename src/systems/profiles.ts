@@ -6,7 +6,7 @@ import type { TProfile } from "./seat";
 
 import { BOONS } from "../content/milestones";
 import { SURVIVORS } from "../content/survivors";
-import { FULL_STOCK } from "../core/armory";
+import { BARE_STOCK, FULL_STOCK } from "../core/armory";
 import { MASTERY } from "../core/mastery";
 import { matchStock } from "../world/arena";
 
@@ -16,6 +16,11 @@ import { matchStock } from "../world/arena";
  * The most things a player can say they do without: far more than there are.
  */
 const MOST_NAMES = 0x400;
+
+/**
+ * Everything a run or a match can go without.
+ */
+const { locked: KNOWN } = matchStock(BARE_STOCK);
 
 /**
  * What a run can bring, as it's sent.
@@ -80,14 +85,17 @@ function namesIn(list: unknown): readonly string[] {
 }
 
 /**
- * Reads what a run can bring back out of what was sent.
+ * Reads what a run can bring back out of what was sent, leaving out what there's no such thing as: it's passed on
+ * to everyone else, who'd take it for something the host made up.
  *
  * @param stock What was sent
  * @returns What it can bring
  * @throws {RangeError} If it makes no sense
  */
 export function readStock(stock: TSentStock): TStock {
-  return { locked: new Set(namesIn(stock.locked)), fresh: namesIn(stock.fresh) as readonly TArmoryKey[] };
+  const [locked, fresh] = [stock.locked, stock.fresh].map(list => namesIn(list).filter((key): key is TArmoryKey => KNOWN.has(key)));
+
+  return { locked: new Set(locked), fresh: fresh ?? [] };
 }
 
 /**
