@@ -14,6 +14,7 @@ import { seededRandom } from "../src/core/random";
 import { HostParty } from "../src/net/host";
 import { RoomDoor } from "../src/net/rooms";
 import { CODE_LENGTH, LONGEST_MESSAGE, makeCode, PING, PONG, readCode, readFromRoom, readToRoom } from "../src/net/rooms-protocol";
+import { RtcLink } from "../src/net/rtc";
 import { Session } from "../src/net/session";
 import { readProfile, readStock } from "../src/systems/profiles";
 import { matchStock } from "../src/world/arena";
@@ -360,6 +361,57 @@ describe("the way into a room", () => {
     expect(anew.sockets.map(({ url }) => url.pathname)).toEqual(["/v1/back/ABCDE", "/v1/quick/coop"]);
     expect(anew.entered).toHaveBeenCalledWith({ code: "FGHJK", key: "new" }, 2, 0, false);
     anew.door.close();
+  });
+});
+
+describe("what players are told of how to reach each other", () => {
+  const HOME = "203.0.113.7";
+  const way = `candidate:1 1 udp 41885439 198.51.100.4 50000 typ relay raddr ${HOME} rport 61234 generation 0`;
+
+  /**
+   * Has a made-up browser find a way to be reached, and offer it.
+   *
+   * @param strangers Whether it's to a stranger
+   * @returns All it said, as text
+   */
+  async function told(strangers: boolean): Promise<string> {
+    const said: unknown[] = [];
+
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("RTCPeerConnection", class extends EventTarget {
+      readonly localDescription = { toJSON: () => ({ type: "offer", sdp: `v=0\r\na=${way}\r\na=end-of-candidates\r\n` }) };
+      createDataChannel = (): EventTarget => new EventTarget();
+      setLocalDescription = async (): Promise<void> => {
+        this.dispatchEvent(Object.assign(new Event("icecandidate"), { candidate: { toJSON: () => ({ candidate: way, sdpMid: "0", sdpMLineIndex: 0 }) } }));
+        this.dispatchEvent(Object.assign(new Event("icecandidate"), { candidate: null }));
+      };
+
+      close = (): void => {};
+    });
+
+    const link = new RtcLink({ ice: [], strangers, calls: true, signal: data => said.push(data), opened: () => {}, failed: () => {} });
+
+    await vi.waitFor(() => expect(said).toHaveLength(3));
+    link.close();
+
+    return JSON.stringify(said);
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves out where a stranger is, but not how the relay reaches them", async () => {
+    const said = await told(true);
+
+    expect(said).not.toContain(HOME);
+    expect(said.match(/198\.51\.100\.4 50000 typ relay raddr 0\.0\.0\.0 rport 9/g)).toHaveLength(2);
+    expect(said).toContain("a=end-of-candidates");
+    expect(said).toContain("\"sdpMid\":\"0\"");
+  });
+
+  it("is all there is among friends", async () => {
+    expect((await told(false)).match(/raddr 203\.0\.113\.7 rport 61234/g)).toHaveLength(2);
   });
 });
 

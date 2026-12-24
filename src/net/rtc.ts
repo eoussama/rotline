@@ -11,6 +11,17 @@ import type { TIceServer } from "./rooms-protocol";
 const RULES = { connect: 25_000, heal: 12_000, jam: 0x10000 } as const;
 
 /**
+ * Leaves the address a player is known by to the relay out of what's said about reaching them through it. Nothing needs
+ * it to connect, and not every browser is sure to leave it out by itself.
+ *
+ * @param text What a browser says about how it may be reached
+ * @returns The same, with the placeholders there are for it
+ */
+export function veiled(text: string): string {
+  return text.replaceAll(/ raddr \S+ rport \d+/g, " raddr 0.0.0.0 rport 9");
+}
+
+/**
  * What it takes to connect to another player.
  */
 export interface TRtcNeeds {
@@ -79,7 +90,7 @@ export class RtcLink implements TLink {
       channel.addEventListener("message", ({ data }) => data instanceof ArrayBuffer && this.#come(way, new Uint8Array(data)));
     }
 
-    this.#peer.addEventListener("icecandidate", ({ candidate }) => needs.signal({ way: candidate?.toJSON() ?? null } satisfies TSignal));
+    this.#peer.addEventListener("icecandidate", ({ candidate }) => this.#tell({ way: candidate?.toJSON() ?? null }));
     this.#peer.addEventListener("connectionstatechange", () => this.#changed());
 
     if (calls) {
@@ -126,7 +137,29 @@ export class RtcLink implements TLink {
    */
   async #call(): Promise<void> {
     await this.#peer.setLocalDescription();
-    this.#needs.signal({ offer: this.#peer.localDescription?.toJSON() } satisfies TSignal);
+    this.#tell({ offer: this.#peer.localDescription?.toJSON() });
+  }
+
+  /**
+   * Tells the other end something about how to connect, and a stranger nothing of where this player is.
+   *
+   * @param said What
+   */
+  #tell(said: TSignal): void {
+    const { signal, strangers } = this.#needs;
+
+    if (!strangers) {
+      signal(said);
+
+      return;
+    }
+
+    const { offer, way } = said;
+
+    signal({
+      offer: offer?.sdp ? { ...offer, sdp: veiled(offer.sdp) } : offer,
+      way: way?.candidate ? { ...way, candidate: veiled(way.candidate) } : way,
+    } satisfies TSignal);
   }
 
   /**
