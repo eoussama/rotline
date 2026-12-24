@@ -372,6 +372,8 @@ export class GameScene extends Scene {
   #loaded: TSeed | null = this.#linked;
   /** Who the run is played as, and how, as picked before it */
   #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH };
+  /** Who the player is in the room they're in, and what's next in it, which may change while a run is on */
+  #plans: TRunChoice = this.#choice;
   /** How many there were as the match started, which its arena is as big as */
   #players = 1;
   /** The run about to start, while its art loads, or `null` with none */
@@ -430,7 +432,7 @@ export class GameScene extends Scene {
   #company: TNullable<TCompany> = null;
   /** The room the player is in with others, if any */
   readonly #together = new Together({
-    profile: () => this.#profileFor(this.#choice, stockOf(this.#progress)),
+    profile: () => this.#profileFor(this.#plans, stockOf(this.#progress)),
     changed: () => this.#gather(),
     start: muster => void this.muster(this.engine, muster),
     carryOn: party => this.#carryOn(party),
@@ -5167,15 +5169,15 @@ export class GameScene extends Scene {
 
     return {
       open: (choice, seed) => {
-        this.#choice = choice;
+        this.#plans = choice;
         this.#together.open(setupOf(choice, seed));
       },
       join: (code, choice) => {
-        this.#choice = choice;
+        this.#plans = choice;
         this.#together.join(code);
       },
       change: (choice, seed) => {
-        this.#choice = choice;
+        this.#plans = choice;
         this.#together.play();
         this.#together.plan(setupOf(choice, seed));
       },
@@ -5200,7 +5202,7 @@ export class GameScene extends Scene {
       },
       look: () => this.#together.look(),
       meet: (kind, choice) => {
-        this.#choice = choice;
+        this.#plans = choice;
         this.#together.meet(kind);
       },
       leave: () => {
