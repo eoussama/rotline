@@ -1,0 +1,231 @@
+import type { TNullable } from "@eoussama/core";
+import type { Turn } from "../core/turn";
+import type { TVec } from "../core/vec";
+import type { Feedback } from "./feedback";
+
+import { Zombie } from "../actors/characters/zombie";
+import { isBoss } from "../content/zombies";
+
+
+
+/**
+ * Who a cue is for: only whoever's doing it is, such as a reload; everyone, but felt only by whoever's doing it
+ * is, such as a shot; or everyone alike, such as a blast.
+ */
+export type TAudience = "own" | "each" | "all";
+
+/**
+ * Everything the game tells the screen and the speakers as it happens, and who each is for. What a device works
+ * out by itself, such as footsteps and fires flickering, isn't here.
+ */
+export const CUES = {
+  ability: "each",
+  abilityOver: "own",
+  abilityReady: "own",
+  arc: "each",
+  armed: "all",
+  arrival: "all",
+  beam: "each",
+  bite: "each",
+  bounty: "each",
+  burning: "all",
+  burst: "each",
+  castOff: "all",
+  charging: "each",
+  chilled: "all",
+  clink: "all",
+  collect: "each",
+  combo: "own",
+  companion: "all",
+  confirm: "own",
+  dash: "each",
+  dent: "all",
+  deployed: "all",
+  doused: "all",
+  ended: "all",
+  engineStarted: "all",
+  engineWarm: "all",
+  explode: "all",
+  fall: "own",
+  fitted: "all",
+  goalMet: "own",
+  goalMissed: "own",
+  hit: "each",
+  hurl: "all",
+  hurt: "each",
+  impact: "own",
+  jet: "all",
+  kickback: "each",
+  kill: "each",
+  knock: "all",
+  landed: "all",
+  leapt: "all",
+  nailBoard: "each",
+  newcomer: "all",
+  openDoor: "each",
+  quake: "each",
+  raised: "all",
+  reelTick: "all",
+  reinforced: "all",
+  reload: "own",
+  reloadEnd: "own",
+  reveal: "all",
+  revived: "each",
+  ricochet: "all",
+  roar: "all",
+  rocket: "all",
+  roundAhead: "all",
+  roundCleared: "all",
+  roundStarted: "all",
+  rushed: "all",
+  sawed: "each",
+  scorch: "each",
+  scream: "all",
+  sentry: "all",
+  shatter: "all",
+  shattered: "all",
+  shot: "each",
+  shred: "all",
+  sound: "own",
+  spared: "each",
+  spilled: "all",
+  splash: "all",
+  strike: "own",
+  supplies: "each",
+  swing: "each",
+  swirl: "all",
+  swung: "all",
+  tearBoard: "all",
+  thump: "all",
+  toss: "each",
+  trail: "all",
+  turn: "own",
+  upgrade: "each",
+  vent: "all",
+  volley: "each",
+  worn: "all",
+} as const satisfies Partial<Record<keyof Feedback, TAudience>>;
+
+/**
+ * A cue's name.
+ */
+export type TCueId = keyof typeof CUES;
+
+/**
+ * What takes the cues: the feedback itself when playing alone, or with others, what passes them on too.
+ */
+export type TCues = Pick<Feedback, TCueId>;
+
+/**
+ * Something the game told the screen and the speakers: what, whose doing it was, and what about it.
+ */
+export interface TCue {
+  readonly id: TCueId;
+  /** The seat of whoever's doing it was */
+  readonly seat: number;
+  readonly about: readonly unknown[];
+}
+
+/**
+ * What playing a cue on this device takes.
+ */
+export interface TCueStage {
+  readonly feedback: Feedback;
+  readonly turn: Turn;
+  /** Where a seat's player is */
+  readonly at: (seat: number) => TVec;
+  /** Whether a spot is on this screen, or all but */
+  readonly sees: (at: TVec) => boolean;
+}
+
+/**
+ * Whether something is a spot in the world.
+ *
+ * @param value The thing
+ * @returns Whether it is
+ */
+function isSpot(value: unknown): value is TVec {
+  return typeof value === "object" && value !== null && "x" in value && "y" in value && typeof value.x === "number" && typeof value.y === "number";
+}
+
+/**
+ * Finds where a cue happened: the first spot it tells of, or the zombie it's about.
+ *
+ * @param about What it tells
+ * @returns Where, or `null` for one that's of no place, such as a round starting
+ */
+export function placeOf(about: readonly unknown[]): TNullable<TVec> {
+  for (const value of about) {
+    const thing: unknown = Array.isArray(value) ? value[0] : value;
+
+    if (thing instanceof Zombie) {
+      return thing.pos;
+    }
+
+    if (isSpot(thing)) {
+      return thing;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Checks whether everyone feels a cue wherever they are, as they do the biggest moments of a run.
+ *
+ * @param cue The cue
+ * @returns Whether they do
+ */
+function isMomentous(cue: TCue): boolean {
+  const { id, about: [first] } = cue;
+
+  return (id === "kill" && first instanceof Zombie && isBoss(first.kind)) || (id === "explode" && first === "nuke") || id === "engineStarted" || id === "fitted";
+}
+
+/**
+ * Plays a cue on this device, as much of it as concerns whoever plays here.
+ *
+ * @param stage What it takes
+ * @param cue The cue
+ */
+export function playCue(stage: TCueStage, cue: TCue): void {
+  const { feedback, turn, at, sees } = stage;
+  const { id, seat, about } = cue;
+  const mine = seat === turn.here;
+  const audience: TAudience = CUES[id];
+  const show = (): void => {
+    // Each cue's name goes with what it tells, which the types can't follow through the list of them all.
+    (feedback[id] as (...args: readonly unknown[]) => void).call(feedback, ...about);
+  };
+
+  if (audience === "own" && !mine) {
+    return;
+  }
+
+  const place = placeOf(about);
+
+  if (mine || isMomentous(cue) || (audience === "all" && (!place || sees(place)))) {
+    show();
+  }
+  else {
+    feedback.across(audience === "each" ? at(seat) : place ?? at(seat), show);
+  }
+}
+
+/**
+ * Makes what takes the cues while others play along: it plays each here, and passes it on.
+ *
+ * @param stage What playing them here takes
+ * @param pass Passes a cue on
+ * @returns It
+ */
+export function relayCues(stage: TCueStage, pass: (cue: TCue) => void): TCues {
+  const relay = (id: TCueId) => (...about: readonly unknown[]): void => {
+    const cue: TCue = { id, seat: stage.turn.seat, about };
+
+    playCue(stage, cue);
+    pass(cue);
+  };
+
+  return Object.fromEntries((Object.keys(CUES) as TCueId[]).map(id => [id, relay(id)])) as unknown as TCues;
+}

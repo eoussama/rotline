@@ -324,6 +324,13 @@ export class Feedback {
   #release = 0;
   /** Real seconds the black bars stay over the screen */
   #bars = 0;
+  /** Whether what's shown now is someone else's doing, which is seen and heard but never felt */
+  #elsewhere = false;
+  /**
+   * Whether others play along, whose world can't stop for one player's blow: only moments they all share, such
+   * as a round's last kill, slow it then
+   */
+  together = false;
   /** What the player feels in their hands */
   readonly #rumble = new Rumble();
   /** Whether the player is falling, which holds the world slow and the bars over it */
@@ -476,6 +483,24 @@ export class Feedback {
   }
 
   /**
+   * Shows what someone else did, or what happened out of the player's sight: it's seen where it is and heard
+   * from there, but shakes nothing, slows nothing, and isn't called out.
+   *
+   * @param at Where it happened
+   * @param act Shows it
+   */
+  across(at: TVec, act: () => void): void {
+    this.#elsewhere = true;
+
+    try {
+      this.#mixer.fade(this.#heard(at), act);
+    }
+    finally {
+      this.#elsewhere = false;
+    }
+  }
+
+  /**
    * Plays a sound effect.
    *
    * @param id The sound
@@ -484,7 +509,7 @@ export class Feedback {
     this.#mixer.play(id);
 
     // What was paid for clicks in the hand.
-    if (id === "buy" || id === "upgrade") {
+    if (!this.#elsewhere && (id === "buy" || id === "upgrade")) {
       this.#rumble.feel(SETTINGS.feel.rumble.buy);
     }
   }
@@ -503,11 +528,15 @@ export class Feedback {
 
     this.#mixer.play(gun);
     this.#fx.muzzle(gun, muzzle, angle);
-    this.#lastShot = this.#clock;
-    const shook = shotTrauma(damage, pellets, perDamage, maxShotTrauma);
 
-    this.#trauma = kickTrauma(this.#trauma, shook);
-    this.#rumble.kick(shook / maxShotTrauma);
+    if (!this.#elsewhere) {
+      const shook = shotTrauma(damage, pellets, perDamage, maxShotTrauma);
+
+      this.#lastShot = this.#clock;
+      this.#trauma = kickTrauma(this.#trauma, shook);
+      this.#rumble.kick(shook / maxShotTrauma);
+    }
+
     const { kick, punch, report } = SETTINGS.feel.guns[gun];
 
     if (report > 0) {
@@ -583,7 +612,7 @@ export class Feedback {
   hit(zombie: Zombie, hit: THit): void {
     const { killed, travel, force, critical, armored } = hit;
 
-    this.#fx.bleed(zombie, hit, this.#preferences.damageNumbers);
+    this.#fx.bleed(zombie, hit, this.#preferences.damageNumbers && !this.#elsewhere);
 
     if (critical) {
       this.#fx.critical(zombie.bodyCenter);
@@ -723,7 +752,7 @@ export class Feedback {
 
     this.#fx.saw(tip, angle, bit);
 
-    if (bit) {
+    if (bit && !this.#elsewhere) {
       this.#lastBite = this.#clock;
       this.#rumble.kick(trauma);
       this.#stop(stop);
@@ -992,7 +1021,7 @@ export class Feedback {
     if (effect.kind === "heal") {
       this.#mixer.synth?.heal(1, false);
       this.#fx.mend(at, 40);
-      this.#post.heal(1);
+      this.#glow(1);
     }
 
     if (effect.kind === "slow") {
@@ -1191,7 +1220,7 @@ export class Feedback {
 
     // A fiery blast lights up the screen for an instant, but not for those who'd rather it held
     // still.
-    if (flash && this.#preferences.screenShake) {
+    if (flash && this.#preferences.screenShake && !this.#elsewhere) {
       this.#post.flash(SETTINGS.post.flash.blast);
     }
 
@@ -1202,7 +1231,10 @@ export class Feedback {
     if (boom) {
       this.#mixer.play("explosion");
       this.#mixer.synth?.boom(0.45);
-      this.#nearBlast(position, radius);
+
+      if (!this.#elsewhere) {
+        this.#nearBlast(position, radius);
+      }
     }
     else if (kind === "pop") {
       this.#mixer.play("pop", 1, 2);
@@ -1440,6 +1472,12 @@ export class Feedback {
     this.#fx.flare(body, big);
     this.#mixer.play(zombie.kind === "hound" ? "houndDeath" : "zombieDeath", 1, 1 + Math.min(this.#combo * KILL_CLIMB.perKill, KILL_CLIMB.most));
     this.#lastKill = { x: body.x, y: body.y };
+
+    // Someone else's kill is theirs to celebrate.
+    if (this.#elsewhere) {
+      return;
+    }
+
     this.#recent += 1;
 
     if (!this.#blooded) {
@@ -1505,7 +1543,10 @@ export class Feedback {
 
     this.impact("bigKill");
     this.#punchIn(SETTINGS.feel.punch.blast * (0.6 + MULTI_KILLS.indexOf(call) * 0.4));
-    this.#slow(call.slow);
+    if (!this.together) {
+      this.#slow(call.slow);
+    }
+
     this.#split(0.35 + MULTI_KILLS.indexOf(call) * 0.25);
   }
 
@@ -1583,7 +1624,7 @@ export class Feedback {
 
     this.#fx.collect(at, tint ?? COLLECT_GLINT);
 
-    if (kind !== "coin") {
+    if (kind !== "coin" || this.#elsewhere) {
       this.#mixer.play(kind);
 
       return;
@@ -1662,7 +1703,18 @@ export class Feedback {
     this.#fx.pulse(at, medkit ? 48 : 32, HEAL_GREEN);
     this.#fx.collect(at, HEAL_GREEN);
     this.#fx.mend(at, medkit ? 26 : 14);
-    this.#post.heal(medkit ? 1 : 0.6);
+    this.#glow(medkit ? 1 : 0.6);
+  }
+
+  /**
+   * Has the screen glow green as the player is healed.
+   *
+   * @param strength How strongly, from 0 to 1
+   */
+  #glow(strength: number): void {
+    if (!this.#elsewhere) {
+      this.#post.heal(strength);
+    }
   }
 
   /**
@@ -1932,6 +1984,10 @@ export class Feedback {
    * @param line What to say
    */
   #say(line: TAnnouncerLine): void {
+    if (this.#elsewhere) {
+      return;
+    }
+
     const weight = SAYING[line];
 
     if (this.#clock < this.#saying.until && weight <= this.#saying.weight) {
@@ -1957,6 +2013,10 @@ export class Feedback {
    * @param more Its color, what it counts and what sounds with it, if any
    */
   #announce(kind: TCallKind, name: string, tier = 0, detail: TNullable<string> = null, more: Partial<Pick<TCall, "color" | "counts" | "shown">> = {}): void {
+    if (this.#elsewhere) {
+      return;
+    }
+
     this.#calls = addCall(this.#calls, { kind, name, tier, detail, color: null, counts: null, shown: null, ...more });
   }
 
@@ -1967,6 +2027,12 @@ export class Feedback {
    * @param voice How high they grunt, as a share of the recording's pitch
    */
   hurt(amount: number, voice: number): void {
+    if (this.#elsewhere) {
+      this.#mixer.play("playerVoice", 1, voice);
+
+      return;
+    }
+
     const trauma = amount * SETTINGS.feel.hurtTrauma;
 
     this.#post.hurt(amount);
@@ -2005,7 +2071,7 @@ export class Feedback {
    * @param seconds How long, in real seconds
    */
   #stop(seconds: number): void {
-    if (seconds > 0) {
+    if (seconds > 0 && !this.#elsewhere && !this.together) {
       this.#warps.push(warp({ speed: SETTINGS.feel.holdSlow, hold: seconds, ease: 0 }));
     }
   }
@@ -2026,6 +2092,10 @@ export class Feedback {
    * @param moment What happened
    */
   #moment(moment: TMoment): void {
+    if (this.#elsewhere || (this.together && moment === "secondWind")) {
+      return;
+    }
+
     const shape = SETTINGS.feel.slowMotion[moment];
 
     this.#slow(shape);
@@ -2041,7 +2111,7 @@ export class Feedback {
    * @param strength How hard, from 0 to 1
    */
   #bend(at: TVec, strength: number): void {
-    if (this.#preferences.screenShake) {
+    if (this.#preferences.screenShake && !this.#elsewhere) {
       this.#post.wave(at, strength);
     }
   }
@@ -2053,7 +2123,7 @@ export class Feedback {
    * @param amount How far, from 0 to 1
    */
   #split(amount: number): void {
-    if (this.#preferences.screenShake) {
+    if (this.#preferences.screenShake && !this.#elsewhere) {
       this.#post.aberrate(amount);
     }
   }
@@ -2065,6 +2135,10 @@ export class Feedback {
    * @param distance How far
    */
   #kickBack(angle: number, distance: number): void {
+    if (this.#elsewhere) {
+      return;
+    }
+
     this.#kick = { x: this.#kick.x - Math.cos(angle) * distance, y: this.#kick.y - Math.sin(angle) * distance };
   }
 
@@ -2074,6 +2148,10 @@ export class Feedback {
    * @param amount How far, as a share of the zoom
    */
   #punchIn(amount: number): void {
+    if (this.#elsewhere) {
+      return;
+    }
+
     this.#punch = Math.min(this.#punch + amount, SETTINGS.feel.punch.blast * 1.5);
   }
 
@@ -2167,6 +2245,10 @@ export class Feedback {
    * @param trauma How hard, from 0 to 1
    */
   #shake(trauma: number): void {
+    if (this.#elsewhere) {
+      return;
+    }
+
     this.#trauma = addTrauma(this.#trauma, trauma);
     this.#rumble.feel(trauma);
   }
@@ -2290,7 +2372,8 @@ export class Feedback {
    * @param loudness How loud it is up close, from 0 to 1
    */
   #playAt(id: TSoundId, position: TVec, rate = 1, loudness = 1): void {
-    const volume = loudness * this.#heard(position);
+    // Someone else's doing is faded as a whole already.
+    const volume = loudness * (this.#elsewhere ? 1 : this.#heard(position));
 
     if (volume > 0.02) {
       this.#mixer.play(id, volume, rate);

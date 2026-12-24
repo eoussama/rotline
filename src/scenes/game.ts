@@ -29,6 +29,7 @@ import type { TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TBuildDone } from "../systems/building";
+import type { TCues } from "../systems/cues";
 import type { DevMode } from "../systems/dev-mode";
 import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
@@ -387,7 +388,7 @@ export class GameScene extends Scene {
   #pickups!: Pickups;
   #powerUps!: PowerUps;
   readonly #vortexes = new Vortexes(this.#turn, {
-    swirl: (at, radius, share) => this.#feedback.swirl(at, radius, share),
+    swirl: (at, radius, share) => this.#cues.swirl(at, radius, share),
     close: (at, blast) => this.#explode(at, blast),
   });
 
@@ -396,6 +397,8 @@ export class GameScene extends Scene {
 
   #effects!: Effects;
   #feedback!: Feedback;
+  /** What's told of all that happens as it does: the feedback itself, or with others along, what passes it on to them too */
+  #cues!: TCues;
   #highlight!: Highlight;
   /** The dash's look on the survivor */
   #chroma!: ChromaSplit;
@@ -587,25 +590,26 @@ export class GameScene extends Scene {
       shade: point => this.#level.shadeAt(point),
       bodies: () => this.#horde.zombies,
     });
+    this.#cues = this.#feedback;
     // Added before anything else, so what comes after is drawn over them.
     const player = this.#embody(0);
 
     this.#horde = new Horde(this, this.#level, this.#turn, {
-      hit: (zombie, hit) => this.#feedback.hit(zombie, hit),
+      hit: (zombie, hit) => this.#cues.hit(zombie, hit),
       kill: zombie => this.#onKill(zombie),
       slam: position => this.#onSlam(position),
-      tear: (window, zombie) => this.#feedback.tearBoard(this.#middle(window.tiles), Math.atan2(zombie.facingTo.y, zombie.facingTo.x)),
+      tear: (window, zombie) => this.#cues.tearBoard(this.#middle(window.tiles), Math.atan2(zombie.facingTo.y, zombie.facingTo.x)),
       step: zombie => this.#feedback.zombieStep(zombie),
-      broke: (zombie, into) => this.#feedback.burst(zombie, into === "crawler"),
+      broke: (zombie, into) => this.#cues.burst(zombie, into === "crawler"),
       // A charge hits harder than even a hydrant takes.
       rammed: barrel => this.#detonate(barrel),
-      burning: zombie => this.#feedback.burning(zombie),
-      struck: zombie => this.#feedback.bite(zombie),
+      burning: zombie => this.#cues.burning(zombie),
+      struck: zombie => this.#cues.bite(zombie),
       hurl: (zombie, targets) => this.#hurl(zombie, targets),
-      scream: zombie => this.#feedback.scream(zombie.bodyCenter),
-      leapt: zombie => this.#feedback.leapt(zombie),
+      scream: zombie => this.#cues.scream(zombie.bodyCenter),
+      leapt: zombie => this.#cues.leapt(zombie),
       // A boss comes down like a slam; anything smaller just lands.
-      landed: zombie => (isBoss(zombie.kind) ? this.#onSlam(zombie.pos) : this.#feedback.landed(zombie)),
+      landed: zombie => (isBoss(zombie.kind) ? this.#onSlam(zombie.pos) : this.#cues.landed(zombie)),
       summon: (zombie, count) => this.#summon(zombie, count),
       erupt: (at, blast) => {
         this.#explode(at, blast, "barrel", this.#seats);
@@ -623,7 +627,7 @@ export class GameScene extends Scene {
 
         this.#crosshair.hit(killed, critical);
         this.#count({ kind: "hit" });
-        this.#feedback.confirm(killed, shot);
+        this.#cues.confirm(killed, shot);
 
         if (critical) {
           this.#count({ kind: "critical", count: 1 });
@@ -635,39 +639,39 @@ export class GameScene extends Scene {
         }
       },
       shattered: (at, { radius, share }, damage) => {
-        this.#feedback.shattered(at, radius);
+        this.#cues.shattered(at, radius);
         this.#shockwave(at, radius, damage * share, 0);
       },
-      ended: (path, end) => this.#feedback.trail(path, end),
+      ended: (path, end) => this.#cues.trail(path, end),
       burst: (at, blast, kind) => (kind === "rocket" ? this.#landed(at, blast, "shell") : this.#explode(at, blast, "pop")),
-      rocket: (at, angle) => this.#feedback.rocket(at, angle),
-      arc: (from, to) => this.#feedback.arc(from, to),
-      chilled: at => this.#feedback.chilled(at),
+      rocket: (at, angle) => this.#cues.rocket(at, angle),
+      arc: (from, to) => this.#cues.arc(from, to),
+      chilled: at => this.#cues.chilled(at),
       refund: gun => this.#arsenal.refund(gun),
     }, () => this.#world.carrying);
     this.#explosives = new Explosives(this, this.#level, this.#turn, {
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
-      landed: at => this.#feedback.clink(at),
-      armed: at => this.#feedback.armed(at),
+      landed: at => this.#cues.clink(at),
+      armed: at => this.#cues.armed(at),
     });
     this.#defenses = new Defenses(this, this.#level, this.#turn, {
       fire: (from, direction, shot, feet) => {
         this.#bullets.fire(from, direction, shot, feet);
-        this.#feedback.sentry(from, Math.atan2(direction.y, direction.x));
+        this.#cues.sentry(from, Math.atan2(direction.y, direction.x));
       },
-      zap: (from, to) => this.#feedback.arc(from, to),
-      thump: at => this.#feedback.thump(at),
+      zap: (from, to) => this.#cues.arc(from, to),
+      thump: at => this.#cues.thump(at),
       lob: (from, to, seconds, peak, blast) => this.#explosives.lob("shell", from, to, seconds, peak, blast),
       burst: (at, blast) => this.#explode(at, blast),
-      vent: (at, radius) => this.#feedback.vent(at, radius),
-      bite: at => this.#feedback.shred(at),
-      dented: at => this.#feedback.dent(at),
-      worn: at => this.#feedback.worn(at),
+      vent: (at, radius) => this.#cues.vent(at, radius),
+      bite: at => this.#cues.shred(at),
+      dented: at => this.#cues.dent(at),
+      worn: at => this.#cues.worn(at),
     });
     this.#building = new Building(this, this.#level, this.#turn, {
-      struck: at => this.#feedback.knock(at),
-      broke: (at, chips) => this.#feedback.shatter(at, chips),
-      swung: at => this.#feedback.swung(at),
+      struck: at => this.#cues.knock(at),
+      broke: (at, chips) => this.#cues.shatter(at, chips),
+      swung: at => this.#cues.swung(at),
     });
     this.#world = this.#buildWorld();
     player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
@@ -718,8 +722,8 @@ export class GameScene extends Scene {
         this.#restart(engine, "title");
       },
       change: preferences => this.#applyPreferences(preferences),
-      moved: () => this.#feedback.sound("menuMove"),
-      used: () => this.#feedback.sound("menuConfirm"),
+      moved: () => this.#cues.sound("menuMove"),
+      used: () => this.#cues.sound("menuConfirm"),
       dev: DEV.on ? () => this.#toggleDev(engine) : undefined,
     });
     this.#menu.seed = this.#seed.text;
@@ -781,7 +785,7 @@ export class GameScene extends Scene {
     // What hurts them can be anyone's doing, but it's theirs to feel.
     const player = new Player(createSurvivorSkin(), {
       hurt: (amount, lost) => this.#turn.as(id, () => {
-        this.#feedback.hurt(amount, SURVIVORS[this.#seat.profile.survivor].voice);
+        this.#cues.hurt(amount, SURVIVORS[this.#seat.profile.survivor].voice);
         this.#count({ kind: "hurt", amount: lost });
       }),
       spared: () => this.#turn.as(id, () => this.#onSpared()),
@@ -804,23 +808,23 @@ export class GameScene extends Scene {
       shot: (gun, muzzle, angle, damage, pellets) => {
         const { back, shove } = SETTINGS.feel.guns[gun];
 
-        this.#feedback.shot(gun, muzzle, angle, damage, pellets);
+        this.#cues.shot(gun, muzzle, angle, damage, pellets);
         this.#player.recoil(angle, back, shove);
         this.#crosshair.shot();
         this.#count({ kind: "shot", gun, pellets });
       },
-      dry: () => this.#feedback.sound("dryFire"),
+      dry: () => this.#cues.sound("dryFire"),
       reload: gun => this.#onReload(gun),
-      reloadEnd: () => this.#feedback.reloadEnd(),
+      reloadEnd: () => this.#cues.reloadEnd(),
       swing: (melee, origin, angle, caught) => {
-        this.#feedback.swing(melee, origin, angle);
+        this.#cues.swing(melee, origin, angle);
         this.#swingAtThings(melee, origin, angle, caught);
       },
       criticals: count => this.#count({ kind: "critical", count }),
-      strike: critical => this.#feedback.strike(critical),
+      strike: critical => this.#cues.strike(critical),
       felled: kills => this.#felled(kills),
       quake: (at, radius, damage) => {
-        this.#feedback.quake(at, radius);
+        this.#cues.quake(at, radius);
 
         const kills = this.#shockwave(at, radius, damage, SETTINGS.knockback.blast * QUAKE_PUSH);
 
@@ -828,15 +832,15 @@ export class GameScene extends Scene {
           this.#felled(kills);
         }
       },
-      arc: (from, to) => this.#feedback.arc(from, to),
+      arc: (from, to) => this.#cues.arc(from, to),
       sawed: (tip, angle, bit) => this.#onSawed(tip, angle, bit),
       lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast, this.#player.pos),
-      beam: (from, to, color) => this.#feedback.beam(from, to, color),
-      charging: (muzzle, share) => this.#feedback.charging(muzzle, share),
+      beam: (from, to, color) => this.#cues.beam(from, to, color),
+      charging: (muzzle, share) => this.#cues.charging(muzzle, share),
     });
     const companion = new Companion(this, { level: this.#level, horde: this.#horde, pickups: this.#pickups, grip: at => this.#effects.grip(at), fixtures: () => this.#world.fixtures }, {
-      fetched: at => this.#feedback.companion("fetched", at),
-      bit: zombie => this.#feedback.companion("bit", zombie.pos),
+      fetched: at => this.#cues.companion("fetched", at),
+      bit: zombie => this.#cues.companion("bit", zombie.pos),
     });
     const perks = new PerkKit({
       player,
@@ -847,12 +851,12 @@ export class GameScene extends Scene {
       base: () => this.#base,
     });
     const ability = new Ability({ player, arsenal, bullets: this.#bullets, horde: this.#horde, random: this.#random }, {
-      ready: () => this.#feedback.abilityReady(),
-      used: (effect, at, color) => this.#feedback.ability(ABILITIES[this.#seat.profile.survivor].name, effect, at, color),
-      over: () => this.#feedback.abilityOver(),
+      ready: () => this.#cues.abilityReady(),
+      used: (effect, at, color) => this.#cues.ability(ABILITIES[this.#seat.profile.survivor].name, effect, at, color),
+      over: () => this.#cues.abilityOver(),
       wave: (at, radius, damage, push) => this.#shockwave(at, radius, damage, push),
       healed: share => this.#heal(this.#player.health.max * share),
-      volley: at => this.#feedback.volley(at),
+      volley: at => this.#cues.volley(at),
       shell: (to, blast) => this.#explosives.lob("shell", { x: to.x - CALLED_SHELL.from, y: to.y - CALLED_SHELL.from / 2 }, to, CALLED_SHELL.seconds, CALLED_SHELL.peak, blast),
     });
     // The first player's goals roll the run's dice; everyone else's their own, so they don't shift its rolls.
@@ -860,9 +864,9 @@ export class GameScene extends Scene {
       met: (goal, points, inRow) => {
         this.#stint.score = scorePickup(this.#stint.score, points);
         this.#count({ kind: "goal" });
-        this.#feedback.goalMet(goal, points, inRow);
+        this.#cues.goalMet(goal, points, inRow);
       },
-      missed: () => this.#feedback.goalMissed(),
+      missed: () => this.#cues.goalMissed(),
     });
 
     return new Seat({ id, player, arsenal, ability, perks, companion, goals });
@@ -957,8 +961,8 @@ export class GameScene extends Scene {
       tabs: mode.tabs,
       live,
       toggle: () => this.#toggleDev(engine),
-      moved: () => this.#feedback.sound("menuMove"),
-      used: () => this.#feedback.sound("menuConfirm"),
+      moved: () => this.#cues.sound("menuMove"),
+      used: () => this.#cues.sound("menuConfirm"),
     });
 
     this.#dev = { mode, panel, resumes: false };
@@ -1286,7 +1290,7 @@ export class GameScene extends Scene {
       const way = length(input.move) > 0 ? input.move : this.#stint.aim;
 
       if (this.#player.dash(way)) {
-        this.#feedback.dash(this.#player.pos, Math.atan2(way.y, way.x));
+        this.#cues.dash(this.#player.pos, Math.atan2(way.y, way.x));
       }
     }
 
@@ -1310,7 +1314,7 @@ export class GameScene extends Scene {
 
     // With full hands, reloading turns what the player holds instead.
     if (pressed.has("reload") && !this.#player.dead && this.#handsFull && (this.#world.carrying.turn() || this.#defenses.turn())) {
-      this.#feedback.turn();
+      this.#cues.turn();
     }
 
     this.#player.carry(this.#handsFull);
@@ -1368,12 +1372,12 @@ export class GameScene extends Scene {
     }
     else if (this.#getaway?.held && input.fire && !this.#seat.triggerSpent) {
       this.#getaway.drop(this.#player.pos);
-      this.#feedback.clink(this.#player.pos);
+      this.#cues.clink(this.#player.pos);
       this.#seat.triggerSpent = true;
     }
     else if (this.#world.carrying.carrying && input.fire && !this.#seat.triggerSpent) {
       this.#world.carrying.throw(this.#player.pos, this.#stint.aim);
-      this.#feedback.sound("swing");
+      this.#cues.sound("swing");
       this.#seat.triggerSpent = true;
     }
 
@@ -1493,7 +1497,7 @@ export class GameScene extends Scene {
     this.#each(({ player, stint }) => {
       if (player.dead && !stint.fallen) {
         stint.fallen = true;
-        this.#feedback.fall();
+        this.#cues.fall();
       }
     });
 
@@ -1532,7 +1536,7 @@ export class GameScene extends Scene {
         this.#checkMilestones();
       }
 
-      this.#feedback.ended(outcome !== "timeUp");
+      this.#cues.ended(outcome !== "timeUp");
       this.#setPhase(engine, "over");
     }
   }
@@ -1584,7 +1588,7 @@ export class GameScene extends Scene {
 
     // Another tab may have spent what the bank had.
     if (this.#phase !== "fallen" || !paid) {
-      this.#feedback.sound("denied");
+      this.#cues.sound("denied");
 
       return;
     }
@@ -1604,7 +1608,7 @@ export class GameScene extends Scene {
     this.#setPhase(engine, "playing");
     this.#seat.triggerSpent = true;
     this.#shockwave(this.#player.pos, radius, damage, push);
-    this.#feedback.revived(this.#player.pos, radius, this.#revivals);
+    this.#cues.revived(this.#player.pos, radius, this.#revivals);
   }
 
   /**
@@ -1708,13 +1712,13 @@ export class GameScene extends Scene {
     if (building.active && (!free || pressed.has("swap"))) {
       building.leave();
       this.#seat.triggerSpent = true;
-      this.#feedback.turn();
+      this.#cues.turn();
     }
     else if (pressed.has("build") && !this.#player.dead) {
       if (free && building.toggle()) {
         // A trigger already held as the hammer goes away doesn't fire.
         this.#seat.triggerSpent = true;
-        this.#feedback.turn();
+        this.#cues.turn();
       }
       else {
         this.#refuse();
@@ -1727,7 +1731,7 @@ export class GameScene extends Scene {
 
     if (pressed.has("reload")) {
       building.switch();
-      this.#feedback.turn();
+      this.#cues.turn();
     }
 
     if (pressed.has("melee")) {
@@ -1739,7 +1743,7 @@ export class GameScene extends Scene {
           this.#stint.score = refund(this.#stint.score, taken.points);
           this.#count({ kind: "refund", points: taken.points });
         });
-        this.#feedback.shatter(taken.at, taken.chips);
+        this.#cues.shatter(taken.at, taken.chips);
       }
       else {
         this.#refuse();
@@ -1800,10 +1804,10 @@ export class GameScene extends Scene {
     this.#hud.react("success");
 
     if (done.did === "upgraded") {
-      this.#feedback.reinforced(done.at);
+      this.#cues.reinforced(done.at);
     }
     else {
-      this.#feedback.nailBoard(done.at);
+      this.#cues.nailBoard(done.at);
     }
   }
 
@@ -1903,7 +1907,7 @@ export class GameScene extends Scene {
         this.#stint.rebuilding = 0;
         this.#level.changeBoards(inReach.window, 1);
         this.#spend(inReach.offer.price);
-        this.#feedback.nailBoard(this.#middle(inReach.window.tiles));
+        this.#cues.nailBoard(this.#middle(inReach.window.tiles));
       }
 
       return;
@@ -1937,7 +1941,7 @@ export class GameScene extends Scene {
 
     if (inReach.kind === "carry") {
       this.#world.carrying.pickUp(inReach.item);
-      this.#feedback.sound("board");
+      this.#cues.sound("board");
       // A trigger already held when it's lifted doesn't throw it.
       this.#seat.triggerSpent = true;
 
@@ -1945,7 +1949,7 @@ export class GameScene extends Scene {
     }
 
     if (inReach.kind === "defense") {
-      this.#feedback.clink(inReach.device.at);
+      this.#cues.clink(inReach.device.at);
       this.#defenses.pickUp(inReach.device);
 
       return;
@@ -1970,7 +1974,7 @@ export class GameScene extends Scene {
         this.#count({ kind: "door" });
         this.#level.open(inReach.door);
         this.#world.reach(inReach.door);
-        this.#feedback.openDoor(inReach.door.tiles.map(tile => tileCenter(this.#level.data.grid, tile)));
+        this.#cues.openDoor(inReach.door.tiles.map(tile => tileCenter(this.#level.data.grid, tile)));
         break;
 
       case "perk": {
@@ -1982,7 +1986,7 @@ export class GameScene extends Scene {
         // every rank past the first bigger.
         const rank = this.#world.perks.rank(inReach.perk);
 
-        this.#feedback.upgrade(this.#player.bodyCenter, Color.fromHex(PERKS[inReach.perk].color), perkName(inReach.perk, rank), rank >= 2, perkRank(inReach.perk, rank).description);
+        this.#cues.upgrade(this.#player.bodyCenter, Color.fromHex(PERKS[inReach.perk].color), perkName(inReach.perk, rank), rank >= 2, perkRank(inReach.perk, rank).description);
         break;
       }
 
@@ -2040,17 +2044,17 @@ export class GameScene extends Scene {
     switch (target.kind) {
       case "part":
         getaway.pickUp(target.part);
-        this.#feedback.sound("board");
+        this.#cues.sound("board");
         break;
 
       case "engine":
         getaway.start();
-        this.#feedback.engineStarted(getaway.funnel);
+        this.#cues.engineStarted(getaway.funnel);
         break;
 
       case "board":
         getaway.castOff(feet);
-        this.#feedback.castOff(getaway.funnel);
+        this.#cues.castOff(getaway.funnel);
         break;
     }
   }
@@ -2064,7 +2068,7 @@ export class GameScene extends Scene {
     const boss = bossBetween(this.#roundNumber, this.#run.cast);
 
     this.#horde.spawn(boss, kindHealth(boss, plan.zombieHealth), plan.speedFactor);
-    this.#feedback.arrival();
+    this.#cues.arrival();
   }
 
   /**
@@ -2073,13 +2077,13 @@ export class GameScene extends Scene {
    * @param gun The gun reloading
    */
   #onReload(gun: TGunId): void {
-    this.#feedback.reload(gun);
+    this.#cues.reload(gun);
 
     if (this.#perks.owns("kickback")) {
       const { radius, damage, push } = perkEffect("kickback", this.#perks.rank("kickback"));
 
       this.#shockwave(this.#player.pos, radius, damage, push);
-      this.#feedback.kickback(this.#player.pos, radius);
+      this.#cues.kickback(this.#player.pos, radius);
     }
   }
 
@@ -2090,7 +2094,7 @@ export class GameScene extends Scene {
     const { radius, damage, push } = perkEffect("secondWind", this.#perks.rank("secondWind"));
 
     this.#shockwave(this.#player.pos, radius, damage, push);
-    this.#feedback.spared(this.#player.pos, radius);
+    this.#cues.spared(this.#player.pos, radius);
   }
 
   /**
@@ -2100,7 +2104,7 @@ export class GameScene extends Scene {
     const { radius, burn } = perkEffect("afterburner", this.#perks.rank("afterburner"));
 
     this.#horde.igniteAround(this.#player.bodyCenter, radius, burn);
-    this.#feedback.scorch(this.#player.pos);
+    this.#cues.scorch(this.#player.pos);
   }
 
   /**
@@ -2109,7 +2113,7 @@ export class GameScene extends Scene {
    * @param id The power-up
    */
   #onPowerUp(id: TPowerUpId): void {
-    this.#feedback.sound("powerUp");
+    this.#cues.sound("powerUp");
 
     switch (id) {
       case "maxAmmo":
@@ -2123,7 +2127,7 @@ export class GameScene extends Scene {
         }
 
         this.#each(({ stint }) => stint.score = scorePickup(stint.score, SETTINGS.powerUps.nukePoints));
-        this.#feedback.explode("nuke", this.#player.pos, SETTINGS.resolution.width / 2);
+        this.#cues.explode("nuke", this.#player.pos, SETTINGS.resolution.width / 2);
         break;
 
       default:
@@ -2142,7 +2146,7 @@ export class GameScene extends Scene {
     const barrel = this.#level.barrelAt(position);
 
     if (!isDefined(barrel)) {
-      this.#feedback.ricochet(position, direction);
+      this.#cues.ricochet(position, direction);
 
       return;
     }
@@ -2232,10 +2236,10 @@ export class GameScene extends Scene {
     }
 
     if (this.#effects.pour(center, spill)) {
-      this.#feedback.spilled(kind, center, spill.radius);
+      this.#cues.spilled(kind, center, spill.radius);
     }
     else {
-      this.#feedback.doused(center);
+      this.#cues.doused(center);
     }
   }
 
@@ -2252,7 +2256,7 @@ export class GameScene extends Scene {
   #explode(center: TVec, blast: TBlast, look: TExplosion = "barrel", hurts: readonly Seat[] = [this.#seat]): void {
     const { radius, damage, playerDamage, burn } = blast;
 
-    this.#feedback.explode(look, center, radius);
+    this.#cues.explode(look, center, radius);
     this.#blastAround(center, radius, playerDamage, hurts);
     // A small burst shoves less, so a fast gun's bursts don't fling the crowd about.
     this.#blowBack(center, radius, damage, SETTINGS.knockback.blast * (look === "pop" ? POP_PUSH : 1));
@@ -2311,7 +2315,7 @@ export class GameScene extends Scene {
       this.#effects.spill(at);
     }
 
-    this.#feedback.splash(kind, at, blast.radius);
+    this.#cues.splash(kind, at, blast.radius);
   }
 
   /**
@@ -2329,7 +2333,7 @@ export class GameScene extends Scene {
       this.#explosives.lob(projectile, from, to, Math.max(0.25, distance(from, to) / speed), peak, blast);
     }
 
-    this.#feedback.hurl(projectile, from, ZOMBIES[zombie.kind].boss === true);
+    this.#cues.hurl(projectile, from, ZOMBIES[zombie.kind].boss === true);
   }
 
   /**
@@ -2353,12 +2357,12 @@ export class GameScene extends Scene {
       this.#horde.spawnAt(called, kindHealth(called, plan.zombieHealth), plan.speedFactor, at, raised);
 
       if (raised) {
-        this.#feedback.raised(at);
+        this.#cues.raised(at);
       }
     }
 
     if (!raised && come > 0) {
-      this.#feedback.roar();
+      this.#cues.roar();
     }
   }
 
@@ -2429,7 +2433,7 @@ export class GameScene extends Scene {
    * @param bit Whether they bit a zombie
    */
   #onSawed(tip: TVec, angle: number, bit: boolean): void {
-    this.#feedback.sawed(tip, angle, bit);
+    this.#cues.sawed(tip, angle, bit);
     this.#swingAtThings(this.#arsenal.loadout.melee, this.#player.bodyCenter, angle, bit);
   }
 
@@ -2456,7 +2460,7 @@ export class GameScene extends Scene {
       this.#count({ kind: "ability" });
     }
     else {
-      this.#feedback.sound("denied");
+      this.#cues.sound("denied");
     }
   }
 
@@ -2567,7 +2571,7 @@ export class GameScene extends Scene {
 
     this.#arsenal.loadout = spent;
     this.#explosives.lob("grenade", from, flight.to, flight.seconds, peak, EXPLOSIVES.grenade.blast, this.#player.pos);
-    this.#feedback.toss(from);
+    this.#cues.toss(from);
     this.#count({ kind: "explosive", explosive: "grenade" });
   }
 
@@ -2891,14 +2895,14 @@ export class GameScene extends Scene {
     const bought = buyItem(this.#progress, item);
 
     if (!bought) {
-      this.#feedback.sound("denied");
+      this.#cues.sound("denied");
 
       return;
     }
 
     this.#keep(bought);
     this.#menu.unlocked(item);
-    this.#feedback.sound("upgrade");
+    this.#cues.sound("upgrade");
   }
 
   /**
@@ -2980,7 +2984,7 @@ export class GameScene extends Scene {
     this.#stint.rerolls += 1;
     this.#stint.choices = this.#arsenal.rollBench(this.#world.perks.owned, this.#seat.profile.stock, this.#stint.choices);
     this.#stint.highlighted = 0;
-    this.#feedback.sound("buy");
+    this.#cues.sound("buy");
   }
 
   /**
@@ -3042,7 +3046,7 @@ export class GameScene extends Scene {
    * Something was bought: the till rings and the prompt pops gold.
    */
   #paid(): void {
-    this.#feedback.sound("buy");
+    this.#cues.sound("buy");
     this.#hud.react("success");
   }
 
@@ -3050,7 +3054,7 @@ export class GameScene extends Scene {
    * Something couldn't be used: a buzz, and the prompt shakes red.
    */
   #refuse(): void {
-    this.#feedback.sound("denied");
+    this.#cues.sound("denied");
     this.#hud.react("fail");
   }
 
@@ -3080,7 +3084,7 @@ export class GameScene extends Scene {
 
       this.#world.stations.empty(placed);
       this.#pickups.drop(rollSupplies(this.#roundNumber, this.#random), before);
-      this.#feedback.supplies(before, gained.length > 0 ? gained.join(", ") : null);
+      this.#cues.supplies(before, gained.length > 0 ? gained.join(", ") : null);
 
       return;
     }
@@ -3160,10 +3164,10 @@ export class GameScene extends Scene {
     const put = this.#getaway?.put(feet);
 
     if (put?.did === "down") {
-      this.#feedback.clink(put.at);
+      this.#cues.clink(put.at);
     }
     else if (put && this.#getaway) {
-      this.#feedback.fitted(put.at, PARTS[put.part].title, PART_IDS.length - this.#getaway.state.fitted.length);
+      this.#cues.fitted(put.at, PARTS[put.part].title, PART_IDS.length - this.#getaway.state.fitted.length);
     }
 
     if (put) {
@@ -3177,7 +3181,7 @@ export class GameScene extends Scene {
     const at = this.#defenses.place(this.#defenseStrength);
 
     if (isDefined(at)) {
-      this.#feedback.clink(at);
+      this.#cues.clink(at);
     }
 
     return isDefined(at);
@@ -3202,7 +3206,7 @@ export class GameScene extends Scene {
   #pointAt(index: TNullable<number>): void {
     if (isDefined(index) && index !== this.#stint.highlighted && index < this.#stint.choices.length) {
       this.#stint.highlighted = index;
-      this.#feedback.sound("menuMove");
+      this.#cues.sound("menuMove");
     }
   }
 
@@ -3221,7 +3225,7 @@ export class GameScene extends Scene {
 
     if (navigate !== 0) {
       this.#stint.highlighted = (this.#stint.highlighted + navigate + choices.length) % choices.length;
-      this.#feedback.sound("menuMove");
+      this.#cues.sound("menuMove");
     }
 
     if (isDefined(pick)) {
@@ -3243,7 +3247,7 @@ export class GameScene extends Scene {
       this.#stint.score = refund(this.#stint.score, pickPrice);
       this.#stint.dealt.set(this.#handKey, { choices, rerolls: this.#stint.rerolls });
       this.#stint.choices = [];
-      this.#feedback.sound("menuConfirm");
+      this.#cues.sound("menuConfirm");
       this.#setPhase(engine, "playing");
     }
   }
@@ -3267,11 +3271,11 @@ export class GameScene extends Scene {
       evolution: gunName(gun),
     };
 
-    this.#feedback.upgrade(this.#player.bodyCenter, tierGlow(level, gun.evolved), calls[pick.kind], tierUp || pick.kind !== "upgrade", levelBrings(was, level, gun.evolved));
+    this.#cues.upgrade(this.#player.bodyCenter, tierGlow(level, gun.evolved), calls[pick.kind], tierUp || pick.kind !== "upgrade", levelBrings(was, level, gun.evolved));
 
     // An evolution is the biggest moment a gun has: it lands like a boss kill.
     if (pick.kind === "evolution") {
-      this.#feedback.impact("bossKill");
+      this.#cues.impact("bossKill");
     }
   }
 
@@ -3331,7 +3335,7 @@ export class GameScene extends Scene {
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
       this.#run.titledAt = this.#run.seconds;
-      this.#feedback.roundStarted(step.started === this.#run.first, modifier);
+      this.#cues.roundStarted(step.started === this.#run.first, modifier);
 
       const { started } = step;
 
@@ -3347,7 +3351,7 @@ export class GameScene extends Scene {
       const fresh = plan.special === null ? newcomer(step.started, this.#run.cast) : null;
 
       if (fresh) {
-        this.#feedback.newcomer(fresh.kind);
+        this.#cues.newcomer(fresh.kind);
       }
 
       // A boss round opens with the boss of its turn, and the Butcher's round with the
@@ -3356,7 +3360,7 @@ export class GameScene extends Scene {
 
       if (isDefined(leader)) {
         this.#horde.spawn(leader, kindHealth(leader, plan.zombieHealth), plan.speedFactor);
-        this.#feedback.arrival();
+        this.#cues.arrival();
       }
     }
 
@@ -3373,11 +3377,11 @@ export class GameScene extends Scene {
       this.#run.cleared = cleared;
       this.#run.titledAt = this.#run.seconds;
       this.#each(({ stint }) => stint.score = scoreRound(stint.score, cleared, SETTINGS.scoring, times));
-      this.#feedback.roundCleared();
+      this.#cues.roundCleared();
       this.#pickups.gather();
       // The next round's modifier is rolled now, so the break can tell what's coming.
       this.#castRound(step.cleared + 1);
-      this.#feedback.roundAhead(this.#modifier);
+      this.#cues.roundAhead(this.#modifier);
 
       // Surviving the hounds refills every gun.
       if (special === "hounds") {
@@ -3398,7 +3402,7 @@ export class GameScene extends Scene {
 
     this.#run.rounds = early.state;
     this.#each(({ stint }) => stint.score = scoreEarly(stint.score, early.state.round + 1, early.skipped, SETTINGS.scoring));
-    this.#feedback.rushed();
+    this.#cues.rushed();
   }
 
   /**
@@ -3412,7 +3416,7 @@ export class GameScene extends Scene {
     const modifier = this.#modifier;
 
     this.#scoreKill(zombie);
-    this.#feedback.kill(zombie);
+    this.#cues.kill(zombie);
     this.#count({ kind: "kill", zombie: zombie.kind, elite: isDefined(zombie.elite), boss: isBoss(zombie.kind) });
     this.#perks.killed();
     this.#ability.killed(this.#roundNumber, ZOMBIES[zombie.kind].points * (zombie.raised ? RAISED_WORTH : 1));
@@ -3439,7 +3443,7 @@ export class GameScene extends Scene {
     // A bounty pays a fortune and a medkit, and says so.
     if (zombie.elite === "bounty") {
       this.#pickups.drop([{ kind: "coin", amount: BOUNTY_REWARD.coins }, { kind: "medkit", amount: 1 }], position);
-      this.#feedback.bounty(zombie.bodyCenter);
+      this.#cues.bounty(zombie.bodyCenter);
     }
 
     // In a volatile round every zombie bursts as it dies, setting off those around it, but never
@@ -3456,14 +3460,14 @@ export class GameScene extends Scene {
     // An ember leaves the ground burning where it falls.
     if (ZOMBIES[zombie.kind].fiery) {
       if (!this.#effects.spill(position, "fire")) {
-        this.#feedback.doused(position);
+        this.#cues.doused(position);
       }
     }
 
     if (zombie.kind === "bloater") {
       const { blastRadius, blastDamage: damage } = SETTINGS.bloater;
 
-      this.#feedback.explode("bloater", position, blastRadius);
+      this.#cues.explode("bloater", position, blastRadius);
       this.#effects.spill(position);
       this.#blastAround(position, blastRadius, damage, this.#seats);
       this.#batter(position, blastRadius, damage);
@@ -3484,7 +3488,7 @@ export class GameScene extends Scene {
 
     this.#stint.score = scoreKill(this.#stint.score, SETTINGS.scoring, ZOMBIES[zombie.kind].points * elite * (zombie.raised ? RAISED_WORTH : 1) * this.#pointsFactor * (this.#modifier?.points ?? 1));
     zombie.paid = this.#stint.score.earned - before;
-    this.#feedback.combo(combo, this.#stint.score.combo);
+    this.#cues.combo(combo, this.#stint.score.combo);
     this.#count({ kind: "combo", combo: this.#stint.score.combo });
 
     if (this.#perks.killHeal > 0) {
@@ -3512,7 +3516,7 @@ export class GameScene extends Scene {
   #onSlam(position: TVec): void {
     const { slamRadius, slamDamage } = SETTINGS.powers;
 
-    this.#feedback.explode("slam", position, slamRadius);
+    this.#cues.explode("slam", position, slamRadius);
     this.#blastAround(position, slamRadius, slamDamage, this.#seats);
     this.#batter(position, slamRadius, slamDamage);
   }
@@ -3557,7 +3561,7 @@ export class GameScene extends Scene {
    * @param tint Its tint, such as a coin's tier, or `null` for its own
    */
   #onCollect(kind: TDropKind, amount: number, at: TVec, tint: TNullable<Color>): void {
-    this.#feedback.collect(kind, at, tint);
+    this.#cues.collect(kind, at, tint);
 
     switch (kind) {
       case "coin":
@@ -3964,15 +3968,15 @@ export class GameScene extends Scene {
       carry: {
         blast: (center, kind) => this.#burst(center, kind),
         detonate: barrel => this.#detonate(barrel),
-        land: () => this.#feedback.sound("board"),
-        struck: (at, iron) => this.#feedback.knock(at, iron),
-        broke: (at, chips) => this.#feedback.shatter(at, chips),
+        land: () => this.#cues.sound("board"),
+        struck: (at, iron) => this.#cues.knock(at, iron),
+        broke: (at, chips) => this.#cues.shatter(at, chips),
       },
       box: {
-        tick: (at, step) => this.#feedback.reelTick(at, step),
-        reveal: (at, color) => this.#feedback.reveal(at, color),
+        tick: (at, step) => this.#cues.reelTick(at, step),
+        reveal: (at, color) => this.#cues.reveal(at, color),
       },
-      traps: { jet: (kind, at) => this.#feedback.jet(kind, at) },
+      traps: { jet: (kind, at) => this.#cues.jet(kind, at) },
       fires: {
         flicker: (at, ground) => this.#feedback.flicker(at, this.#level.baseAt(ground)),
         steam: at => this.#feedback.steamed(at),
@@ -3988,7 +3992,7 @@ export class GameScene extends Scene {
       puff: at => this.#feedback.chugged(at),
       wash: at => this.#feedback.washed(at),
       boss: () => this.#sendBoss(),
-      warm: () => this.#feedback.engineWarm(),
+      warm: () => this.#cues.engineWarm(),
     });
     this.#fitCamera();
 
@@ -4091,7 +4095,7 @@ export class GameScene extends Scene {
     this.#defenses.reset();
     this.#begin();
     this.#setPhase(engine, "playing");
-    this.#feedback.deployed(this.#modifier);
+    this.#cues.deployed(this.#modifier);
   }
 
   /**
@@ -4157,7 +4161,7 @@ export class GameScene extends Scene {
     this.#setPhase(engine, phase);
 
     if (phase === "playing") {
-      this.#feedback.deployed(this.#modifier);
+      this.#cues.deployed(this.#modifier);
     }
   }
 }

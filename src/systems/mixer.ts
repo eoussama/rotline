@@ -153,7 +153,8 @@ const HUSH_GLIDE = 0.15;
 export class Mixer {
   readonly #random: TRandom;
   readonly #buffers = new Map<string, AudioBuffer>();
-  readonly #voices = new Map<TSoundId, TVoices>();
+  /** The voices each sound plays on: its own name's for the player's doings, and others for everyone else's */
+  readonly #voices = new Map<string, TVoices>();
   #graph: TNullable<TGraph> = null;
   /** The weather whose sounds play under it all */
   #weather: TNullable<TWeatherSpec> = null;
@@ -170,6 +171,10 @@ export class Mixer {
   #duck = 0;
   /** How deep slow motion holds the world, which deepens new sounds */
   #slowed = 0;
+  /** How loud what's played now is, while it's someone else's doing, or `null` for the player's own */
+  #faded: TNullable<{ readonly loudness: number }> = null;
+  /** The synth for others' doings, and how loud it is, made with the first of them */
+  #across: TNullable<{ readonly synth: Synth; readonly gain: GainNode }> = null;
   /** Whether everything but the menu is held silent, and whether the town is hushed */
   #held = false;
   #hushed = false;
@@ -219,7 +224,28 @@ export class Mixer {
    * @returns The synth, or `null`
    */
   get synth(): TNullable<Synth> {
-    return this.#effectsVolume > 0 && !this.#held ? (this.#graph?.synth ?? null) : null;
+    const graph = this.#graph;
+
+    if (this.#effectsVolume <= 0 || this.#held || !graph) {
+      return null;
+    }
+
+    if (!this.#faded) {
+      return graph.synth;
+    }
+
+    const { context, effects, clear } = graph;
+
+    if (!this.#across) {
+      const gain = new GainNode(context);
+
+      gain.connect(effects);
+      this.#across = { synth: new Synth(context, gain, clear, gain, this.#random), gain };
+    }
+
+    this.#across.gain.gain.value = this.#faded.loudness;
+
+    return this.#across.synth;
   }
 
   /**
@@ -341,7 +367,9 @@ export class Mixer {
    * @param amount How far, from 0 to 1
    */
   duck(amount: number): void {
-    this.#duck = Math.min(1, Math.max(this.#duck, amount));
+    if (!this.#faded) {
+      this.#duck = Math.min(1, Math.max(this.#duck, amount));
+    }
   }
 
   /**
@@ -353,6 +381,40 @@ export class Mixer {
    * @param rate How fast it plays, as a share of its own rate: higher sounds higher
    */
   play(id: TSoundId, volume = 1, rate = 1): void {
+    const { loudness } = this.#faded ?? { loudness: 1 };
+
+    this.#start(id, volume * loudness, rate, this.#faded ? `${id}~` : id);
+  }
+
+  /**
+   * Has everything asked for meanwhile sound fainter, as what someone else does across the street, on voices
+   * of its own so none of it cuts what the player does short.
+   *
+   * @param loudness How loud, from 0 to 1
+   * @param act What plays the sounds
+   */
+  fade(loudness: number, act: () => void): void {
+    const was = this.#faded;
+
+    this.#faded = { loudness };
+
+    try {
+      act();
+    }
+    finally {
+      this.#faded = was;
+    }
+  }
+
+  /**
+   * Starts a sound effect.
+   *
+   * @param id The sound
+   * @param volume Scales its loudness
+   * @param rate How fast it plays, as a share of its own rate
+   * @param voice Whose voices it plays on: those of the player's own doing, or of others'
+   */
+  #start(id: TSoundId, volume: number, rate: number, voice: string): void {
     const graph = this.#graph;
     const output = graph?.sounds.get(id);
     const sound = SOUNDS[id];
@@ -370,7 +432,7 @@ export class Mixer {
     }
 
     const now = graph.context.currentTime;
-    const voices = this.#voices.get(id) ?? { playing: [], lastStarted: -Infinity, lastFile: null };
+    const voices = this.#voices.get(voice) ?? { playing: [], lastStarted: -Infinity, lastFile: null };
     const start = voiceStart(voices.playing.length, voices.lastStarted, now, sound);
     const others = sound.files.filter(file => file !== voices.lastFile);
     const file = start === "skip" ? null : pickOne(others.length > 0 ? others : sound.files, this.#random);
@@ -392,7 +454,7 @@ export class Mixer {
 
     const source = graph.context.createBufferSource();
     const gain = graph.context.createGain();
-    const voice: TVoice = { source, gain };
+    const playing: TVoice = { source, gain };
 
     source.buffer = buffer;
     // Slow motion deepens what's heard through it, as if the sound slowed with the world; the town
@@ -413,7 +475,7 @@ export class Mixer {
       gain.connect(output);
     }
     source.addEventListener("ended", () => {
-      const index = voices.playing.indexOf(voice);
+      const index = voices.playing.indexOf(playing);
 
       if (index !== -1) {
         voices.playing.splice(index, 1);
@@ -421,10 +483,10 @@ export class Mixer {
 
       gain.disconnect();
     });
-    voices.playing.push(voice);
+    voices.playing.push(playing);
     voices.lastStarted = now;
     voices.lastFile = file;
-    this.#voices.set(id, voices);
+    this.#voices.set(voice, voices);
     source.start();
   }
 
