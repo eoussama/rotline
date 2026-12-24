@@ -753,7 +753,7 @@ export class GameScene extends Scene {
       giveUp: () => this.#setPhase(engine, "over"),
       retry: (choice) => {
         // A tier of threat bought since the last run is on for this one, but never for a daily run.
-        this.#ready(this.#daily ? { ...choice, threat: 0 } : choice, this.#daily, (able) => {
+        this.#ready(this.#daily ? { ...choice, threat: 0 } : choice, (able) => {
           this.#choice = able;
           this.#restart(engine);
         });
@@ -1244,13 +1244,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * What the bank has for the run to draw on. Runs that bank nothing, such as a daily run played again,
-   * leave it alone too.
+   * What the bank has for the run to draw on. Runs that bank nothing leave it alone too.
    *
    * @returns The points
    */
   get #savings(): number {
-    return !this.#endless && !DEBUG.testing && owed(this.#progress, this.#earnings, this.#run.banked).rate > 0 ? this.#progress.bank : 0;
+    return this.#endless || DEBUG.testing ? 0 : this.#progress.bank;
   }
 
   /**
@@ -2335,8 +2334,7 @@ export class GameScene extends Scene {
       return specialRound(round) === null ? DEBUG.modifier : null;
     }
 
-    // A daily run is the same for everyone, whatever they've unlocked.
-    const open = this.#daily ? Object.values(MODIFIERS).map(({ id }) => id) : availableModifiers(unlockedModifiers(this.#progress));
+    const open = availableModifiers(unlockedModifiers(this.#progress));
 
     return rollModifier(round, fairModifiers(open, round, this.#run.cast), this.#run.modifier, this.#random);
   }
@@ -2544,7 +2542,7 @@ export class GameScene extends Scene {
    * @returns The name
    */
   get #stockKey(): string {
-    const stock = this.#daily ? "everything" : `${this.#progress.bought.length}|${this.#progress.fresh.join()}`;
+    const stock = `${this.#progress.bought.length}|${this.#progress.fresh.join()}`;
 
     // Only a run out by boat needs the harbor.
     return this.#choice.mode === "escape" ? `${stock}|harbor` : stock;
@@ -3538,7 +3536,7 @@ export class GameScene extends Scene {
         short: place === null ? 0 : (recordsFor(this.#progress, this.#choice.mode)[0]?.score ?? 0) - earned,
         unlocked: this.#run.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
         recorded,
-        banked: banked && { points: banked.points, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
+        banked: banked && { points: banked.points, doubled: this.#daily !== null && banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
         lacked: this.#lacked,
         day: this.#daily,
         threat: this.#choice.threat,
@@ -3570,8 +3568,7 @@ export class GameScene extends Scene {
       this.#menu.seed = this.#seed.text;
     }
 
-    // A daily run has everything, so its town is the same for everyone, and shows what's left to unlock.
-    this.#stock = this.#daily ? FULL_STOCK : stockOf(this.#progress);
+    this.#stock = stockOf(this.#progress);
     this.#stocked = this.#stockKey;
 
     const world = new World({
@@ -3633,7 +3630,7 @@ export class GameScene extends Scene {
    * @param daily The day whose daily run it is, or `null` for any other
    */
   #choose(engine: Engine, choice: TRunChoice, loaded: TSeed | null, daily: TNullable<string> = null): void {
-    this.#ready(choice, daily, (able) => {
+    this.#ready(choice, (able) => {
       this.#loaded = loaded;
       this.#daily = daily;
       this.#choice = able;
@@ -3653,10 +3650,9 @@ export class GameScene extends Scene {
    * no run, and the menu says to try again.
    *
    * @param choice Who to play as, and how
-   * @param daily The day whose daily run it is, or `null` for any other
    * @param start Starts the run, as whoever's art loaded
    */
-  #ready(choice: TRunChoice, daily: TNullable<string>, start: (able: TRunChoice) => void): void {
+  #ready(choice: TRunChoice, start: (able: TRunChoice) => void): void {
     // Pressed again while it loads, the first press goes on.
     if (this.#starting) {
       return;
@@ -3664,7 +3660,7 @@ export class GameScene extends Scene {
 
     const starting = new AbortController();
     const { signal } = starting;
-    const companion = companionOf(isDefined(daily) ? FULL_STOCK : stockOf(this.#progress));
+    const companion = companionOf(stockOf(this.#progress));
     const showProgress = (share: number): void => {
       this.#menu.loading = share;
     };

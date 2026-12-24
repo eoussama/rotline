@@ -211,15 +211,14 @@ function readMastery(saved: unknown, records: readonly TRecord[]): TProgress["ma
 }
 
 /**
- * Works out how many times over a run banks its points: once, or for a daily run more the first time
- * that day, and nothing after.
+ * Works out how many times over a run banks its points: once, or more for the day's first daily run.
  *
  * @param progress The progress
  * @param day The day, for a daily run, or `null`
  * @returns How many times over
  */
 export function bankRate(progress: TProgress, day: TNullable<string>): number {
-  return day === null ? 1 : progress.daily === day ? 0 : DAILY_BONUS;
+  return day === null || progress.daily === day ? 1 : DAILY_BONUS;
 }
 
 /**
@@ -244,7 +243,7 @@ export interface TEarnings {
 export interface TTally {
   /** The points it earned that are banked, before any bonus */
   readonly earned: number;
-  /** The points that put in the bank, with any bonus, none for a day's daily run played again */
+  /** The points that put in the bank, with any bonus */
   readonly points: number;
   /** How many times over it banks its points: more than once for the day's first daily run, or under threat */
   readonly rate: number;

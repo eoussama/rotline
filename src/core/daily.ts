@@ -1,7 +1,6 @@
 /**
- * How many times over a day's first daily run banks its points. Any more that day are practice and
- * bank nothing: with everything unlocked they earn far more than a player's own runs, and would make
- * unlocking anything pointless.
+ * How many times over a day's first daily run banks its points. Any more that day bank them once, as any
+ * other run does.
  */
 export const DAILY_BONUS = 2;
 

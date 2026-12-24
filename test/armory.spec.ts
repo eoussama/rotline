@@ -54,14 +54,14 @@ describe("the bank", () => {
     expect(bankRun(NO_PROGRESS, run(-5, null, "lis")).points).toBe(0);
   });
 
-  it("doubles the first daily run of a day, and banks nothing for the rest, without ranking up twice as fast", () => {
+  it("doubles the first daily run of a day, and banks the rest as any other, without ranking up twice as fast", () => {
     const first = bankRun(NO_PROGRESS, run(1000, "2026-12-22"));
     const again = bankRun(first.progress, run(1000, "2026-12-22"));
 
     expect(first).toMatchObject({ points: 1000 * DAILY_BONUS, rate: DAILY_BONUS });
     expect(first.progress.mastery.sam).toBe(1000);
-    expect(again).toMatchObject({ points: 0, rate: 0 });
-    expect(again.progress).toMatchObject({ bank: 2000, mastery: { sam: 2000 } });
+    expect(again).toMatchObject({ points: 1000, rate: 1 });
+    expect(again.progress).toMatchObject({ bank: 3000, mastery: { sam: 2000 } });
     expect(bankRun(again.progress, run(1000, "2026-12-23")).rate).toBe(DAILY_BONUS);
   });
 
@@ -92,10 +92,10 @@ describe("the bank", () => {
     expect(bankRun(elsewhere, run(3000, null), midway).progress).toMatchObject({ bank: 2300, bought: ["gun:shotgun"], fresh: ["gun:shotgun"], mastery: { sam: 3000 } });
   });
 
-  it("ends what a run brought early being new, and leaves what it didn't: all of it for a daily run, and what was bought since it started", () => {
+  it("ends what a run brought early being new, a daily run too, and leaves what was bought since it started", () => {
     const fresh = { ...NO_PROGRESS, bought: ["gun:sniper" as const, "gun:shotgun" as const], fresh: ["gun:sniper" as const, "gun:shotgun" as const] };
 
-    expect(bankRun(fresh, run(1000, "2026-12-22")).progress.fresh).toEqual(["gun:sniper", "gun:shotgun"]);
+    expect(bankRun(fresh, run(1000, "2026-12-22", "sam", ["gun:sniper", "gun:shotgun"])).progress.fresh).toEqual([]);
     expect(bankRun(fresh, run(1000, null, "sam", ["gun:sniper"])).progress.fresh).toEqual(["gun:shotgun"]);
   });
 

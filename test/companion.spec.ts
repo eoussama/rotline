@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { ARMORY } from "../src/content/armory";
 import { COMPANIONS } from "../src/content/companions";
-import { buyItem, companionOf, FULL_STOCK, stockOf } from "../src/core/armory";
+import { buyItem, companionOf, stockOf } from "../src/core/armory";
 import { errandOf, paceOf } from "../src/core/companion";
 import { NO_PROGRESS } from "../src/core/progress";
 
@@ -63,12 +63,11 @@ describe("the pug's errands", () => {
 });
 
 describe("the pug in the armory", () => {
-  it("comes along once it's unlocked, and on every daily run", () => {
+  it("comes along once it's unlocked", () => {
     const item = ARMORY.find(({ key }) => key === "companion:pug")!;
 
     expect(companionOf(stockOf(NO_PROGRESS))).toBeNull();
     expect(companionOf(stockOf(buyItem({ ...NO_PROGRESS, bank: item.price }, item)!))).toBe("pug");
-    expect(companionOf(FULL_STOCK)).toBe("pug");
   });
 
   it("has its art baked", () => {

@@ -150,8 +150,9 @@ export interface TRunSummary extends TShareable {
  * What a finished run brought the player to keep.
  */
 export interface TBankedLine {
-  /** The points banked, none for a day's daily run played again */
   readonly points: number;
+  /** Whether they were doubled, for the day's first daily run */
+  readonly doubled: boolean;
   /** The rank reached with the survivor, if it's a new one */
   readonly rank: TNullable<number>;
   readonly survivor: string;
@@ -1439,7 +1440,7 @@ export class Menu {
    */
   #setupLine(): string {
     if (this.#daily) {
-      return this.#progress.daily === dayOf(Date.now()) ? t("Today's town, the same for everyone, with everything unlocked. You've banked today's run, so this one is practice.") : t("Today's town, the same for everyone, with everything unlocked. Your first run in it banks double.");
+      return this.#progress.daily === dayOf(Date.now()) ? t("Today's town, the same for everyone, with what you've unlocked in it. You've had today's double, so this run banks as usual.") : t("Today's town, the same for everyone, with what you've unlocked in it. Your first run today banks double.");
     }
 
     const fresh = ARMORY.filter(item => this.#progress.fresh.includes(item.key)).map(item => item.name);
@@ -1475,27 +1476,20 @@ export class Menu {
    *
    * @param summary The run
    * @param summary.banked What it banked, or `null` when it banked nothing
-   * @param summary.day The day, for a daily run
    * @param summary.threat The threat it was played at
    * @param summary.streak The days in a row it made, and what that paid
    * @param summary.tasks The day's tasks it finished
    */
-  #showBanked({ banked, day, threat, streak, tasks }: TRunSummary): void {
+  #showBanked({ banked, threat, streak, tasks }: TRunSummary): void {
     const next = nextItem(this.#progress);
     const lines: HTMLElement[] = [];
 
-    if (banked?.points === 0) {
-      const line = element("p", "menu__banked-line");
-
-      line.append(chip("menu__banked-text", t("Practice: today's daily run is banked already")), chip("menu__bank stencil", points(this.#progress.bank)));
-      lines.push(line);
-    }
-    else if (banked) {
+    if (banked) {
       const line = element("p", "menu__banked-line");
 
       line.append(
         chip("menu__banked-points stencil", `+${points(banked.points)}`),
-        chip("menu__banked-text", isDefined(day) ? t("banked, doubled for today's first daily run") : threat > 0 ? t("banked, {share} more for threat {threat}", { share: percent(threatOf(threat).pay - 1), threat }) : t("banked")),
+        chip("menu__banked-text", banked.doubled ? t("banked, doubled for today's first daily run") : threat > 0 ? t("banked, {share} more for threat {threat}", { share: percent(threatOf(threat).pay - 1), threat }) : t("banked")),
         chip("menu__bank stencil", points(this.#progress.bank)),
       );
       lines.push(line);
