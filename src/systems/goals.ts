@@ -112,6 +112,15 @@ export class Goals {
   }
 
   /**
+   * How many goals were met in a row, which the next one pays more for.
+   *
+   * @returns How many
+   */
+  get inRow(): number {
+    return this.#inRow;
+  }
+
+  /**
    * Has goals settled here from now on, which another device did so far.
    *
    * @param round The round it is, which what they pay goes by
@@ -124,9 +133,11 @@ export class Goals {
    * Shows a goal as another device tells it stands, which settles it there and not here.
    *
    * @param contract How it stands, or `null` for none
+   * @param inRow How many were met in a row before it
    */
-  follow(contract: TNullable<TContract>): void {
+  follow(contract: TNullable<TContract>, inRow: number): void {
     this.#contract = contract;
+    this.#inRow = inRow;
   }
 
   /**

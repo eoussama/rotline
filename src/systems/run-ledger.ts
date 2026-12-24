@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TContract } from "../core/contracts";
 import type { TLedger, TLedgerSection } from "../core/ledger";
@@ -218,34 +219,34 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
     own: new Map([
       ["perks", perkSection(seat, perks)],
       ["loadout", loadoutSection(seat)],
-      ["score", ledgerSection<Omit<TScore, "comboTimer"> & Pick<TStint, "lent">, number>({
+      ["score", ledgerSection<Omit<TScore, "comboTimer"> & Pick<TStint, "lent" | "skipped">, number>({
         list: () => {
-          const { score: { comboTimer, ...score }, lent } = seat().stint;
+          const { score: { comboTimer, ...score }, lent, skipped } = seat().stint;
 
-          return [[0, { ...score, lent }, comboTimer]];
+          return [[0, { ...score, lent, skipped }, comboTimer]];
         },
         put: (_, told, comboTimer) => {
           const { stint } = seat();
           // It's banked from on this device, so it isn't taken at anyone's word.
-          const { lent, ...score } = soundTallies({ ...told, comboTimer }, { ...stint.score, lent: stint.lent });
+          const { lent, skipped, ...score } = soundTallies({ ...told, comboTimer }, { ...stint.score, lent: stint.lent, skipped: stint.skipped });
 
-          Object.assign(stint, { lent, score });
+          // What they're lent isn't earned.
+          Object.assign(stint, { lent, skipped, given: stint.given + lent - stint.lent, score });
 
           return true;
         },
       })],
-      ["goal", ledgerSection<TContract>({
+      ["goal", ledgerSection<{ readonly contract: TNullable<TContract>; readonly inRow: number }>({
         list: () => {
-          const { contract } = seat().goals;
+          const { contract, inRow } = seat().goals;
 
-          return contract ? [[0, contract]] : [];
+          return [[0, { contract, inRow }]];
         },
-        put: (_, contract) => {
-          seat().goals.follow(contract);
+        put: (_, { contract, inRow }) => {
+          seat().goals.follow(contract, inRow);
 
           return true;
         },
-        drop: () => seat().goals.follow(null),
       })],
       ["bench", ledgerSection<Pick<TStint, "choices" | "pickPrice" | "rerolls" | "hand">>({
         list: () => {

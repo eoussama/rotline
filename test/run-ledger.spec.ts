@@ -10,6 +10,7 @@ import { bankRun, NO_PROGRESS, readProgress } from "../src/core/progress";
 import { createStats } from "../src/core/run-stats";
 import { createScore } from "../src/core/scoring";
 import { Turn } from "../src/core/turn";
+import { Goals } from "../src/systems/goals";
 import { runLedger } from "../src/systems/run-ledger";
 import { createStint } from "../src/systems/seat";
 
@@ -22,13 +23,15 @@ const SAVED = { ...NO_PROGRESS, bank: 480_000, mastery: { sam: 90_000 } };
  *
  * @returns How their run stands, and what the ledger puts in it
  */
-function guest(): { readonly stint: TStint; readonly part: (name: string) => TLedgerSection } {
+function guest(): { readonly stint: TStint; readonly goals: Goals; readonly part: (name: string) => TLedgerSection } {
   const stint: TStint = { ...createStint(), score: { ...createScore(), earned: 1200 }, given: 500, highlighted: 2 };
-  const needs = { turn: new Turn(), seats: [{ id: 0, stint }], dealt: () => {} } as unknown as TRunLedgerNeeds;
+  const goals = new Goals(Math.random, { met: () => {}, missed: () => {} });
+  const needs = { turn: new Turn(), seats: [{ id: 0, stint, goals }], dealt: () => {} } as unknown as TRunLedgerNeeds;
   const { own } = runLedger(needs);
 
   return {
     stint,
+    goals,
     part: (name) => {
       const section = own.get(name);
 
@@ -55,13 +58,14 @@ describe("what a host tells of a guest's run", () => {
   it("is taken in as it's told", () => {
     const { stint, part } = guest();
 
-    part("score").put(0, { score: 900, earned: 4000, kills: 31, combo: 3, bestCombo: 12, lent: 250 }, 1.5);
+    part("score").put(0, { score: 900, earned: 4000, kills: 31, combo: 3, bestCombo: 12, lent: 250, skipped: 6 }, 1.5);
     part("stats").put(0, { ...createStats(), kills: 31, bosses: ["brute"], shotsByGun: { pistol: 40 } }, null);
 
     expect(stint.score).toEqual({ score: 900, earned: 4000, kills: 31, combo: 3, bestCombo: 12, comboTimer: 1.5 });
-    expect(stint.lent).toBe(250);
+    // What they were lent for coming late isn't theirs to bank.
+    expect(stint).toMatchObject({ lent: 250, skipped: 6, given: 750 });
     expect(stint.stats).toMatchObject({ kills: 31, bosses: ["brute"], shotsByGun: { pistol: 40 } });
-    expect(kept(stint)).toMatchObject({ bank: 483_500, mastery: { sam: 93_500 } });
+    expect(kept(stint)).toMatchObject({ bank: 483_250, mastery: { sam: 93_250 } });
   });
 
   it.each([Infinity, -Infinity, Number.NaN, -5000, 1e300, null, "4000", undefined])("never costs them what they saved, as with %s points", (earned) => {
@@ -80,6 +84,20 @@ describe("what a host tells of a guest's run", () => {
 
     expect(stint).toMatchObject({ choices: ["card"], pickPrice: 1500, rerolls: 1, hand: 4, highlighted: 0, banked: null, given: 500 });
     expect(kept(stint).bank).toBe(480_700);
+  });
+});
+
+describe("a run that's taken over", () => {
+  it.each([{ id: "blades", target: 20, done: 4, state: "open" } as const, null])("goes on from how many goals each player met in a row, with %o set", (contract) => {
+    const [host, heir] = [guest(), guest()];
+
+    host.goals.follow(contract, 3);
+    for (const [key, what, when] of host.part("goal").list()) {
+      heir.part("goal").put(key, what, when);
+    }
+
+    expect(heir.goals.contract).toEqual(host.goals.contract);
+    expect(heir.goals.inRow).toBe(3);
   });
 });
 
