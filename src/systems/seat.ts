@@ -5,6 +5,7 @@ import type { TBoonId, TMilestoneId } from "../content/milestones";
 import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
 import type { TStock } from "../core/armory";
+import type { TStanding } from "../core/downs";
 import type { TBenchPick } from "../core/loadout";
 import type { TTally } from "../core/progress";
 import type { TRunStats } from "../core/run-stats";
@@ -18,6 +19,7 @@ import type { TMendInReach } from "./building";
 import type { TCarryInReach } from "./carrying";
 import type { Companion } from "./companion";
 import type { TDefenseInReach } from "./defenses";
+import type { TMateInReach } from "./downs";
 import type { TGetawayInReach } from "./getaway";
 import type { Goals } from "./goals";
 import type { TBoxInReach } from "./mystery-box";
@@ -28,6 +30,7 @@ import type { TTrapInReach } from "./traps";
 
 import { FULL_STOCK } from "../core/armory";
 import { dayOf } from "../core/daily";
+import { UP } from "../core/downs";
 import { createStats } from "../core/run-stats";
 import { createScore } from "../core/scoring";
 import { ZERO } from "../core/vec";
@@ -47,7 +50,9 @@ export type TInReach
     | ({ readonly kind: "carry" } & TCarryInReach)
     | ({ readonly kind: "getaway" } & TGetawayInReach)
     | ({ readonly kind: "defense" } & TDefenseInReach)
-    | ({ readonly kind: "mend" } & TMendInReach);
+    | ({ readonly kind: "mend" } & TMendInReach)
+    | ({ readonly kind: "mate" } & TMateInReach)
+    | ({ readonly kind: "ransom" } & Omit<TMateInReach, "seat">);
 
 /**
  * What a player asks for over a frame, or over a stretch of one.
@@ -60,7 +65,15 @@ export interface TOrder {
   readonly own: number;
   /** How long it lasts by the world's */
   readonly seconds: number;
+  /** What they do about the cards the bench dealt them, if anything */
+  readonly card?: TCardMove;
 }
+
+/**
+ * What a player does about the bench's cards: takes one, by its place, has them dealt again, or turns them
+ * down.
+ */
+export type TCardMove = number | "again" | "back";
 
 /**
  * Nothing asked for at all.
@@ -111,8 +124,6 @@ export interface TStint {
   rebuilding: number;
   /** Seconds the player's death has left to play before the run ends */
   dying: number;
-  /** Whether the player's fall has been marked, so it sounds once */
-  fallen: boolean;
   /** How the run is going, counted as it's played */
   stats: TRunStats;
   /** Its stats as they last counted toward the day's tasks, and as they were last looked at for any done */
@@ -153,7 +164,6 @@ export function createStint(): TStint {
     goal: null,
     rebuilding: 0,
     dying: SETTINGS.player.deathSeconds,
-    fallen: false,
     stats,
     counted: stats,
     checked: stats,
@@ -196,6 +206,10 @@ export class Seat {
   stint: TStint = createStint();
   /** What they could use where they stand */
   inReach: TNullable<TInReach> = null;
+  /** Whether they're up, down or out, which only teammates can tell apart: alone, a fall ends the run */
+  standing: TStanding = UP;
+  /** The seat of the teammate they're helping up, if any */
+  helping: TNullable<number> = null;
   /** Whether the trigger was held through a throw or a pick-up, so it waits for its release before firing or throwing */
   triggerSpent = false;
   /** Whether the trigger was down last frame, so building tells a fresh pull from one held */

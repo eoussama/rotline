@@ -10,6 +10,7 @@ import type { TPowerUpId } from "../content/power-ups";
 import type { TDeed, TNearby } from "../content/tips";
 import type { TBlast, TCrit, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
+import type { TZombieKind } from "../content/zombies";
 import type { TStock } from "../core/armory";
 import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
@@ -25,16 +26,18 @@ import type { TRoundPlan, TRoundState } from "../core/rounds";
 import type { TRunEvent } from "../core/run-stats";
 import type { TSeed } from "../core/seed";
 import type { TPlacedStation } from "../core/stations";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
+import type { TRunner } from "../resources";
 import type { TBuildDone } from "../systems/building";
+import type { TCompany } from "../systems/company";
 import type { TCues } from "../systems/cues";
 import type { DevMode } from "../systems/dev-mode";
 import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
-import type { TInReach, TOrder, TProfile, TStint } from "../systems/seat";
+import type { TCardMove, TInReach, TOrder, TProfile, TStint } from "../systems/seat";
 import type { DevPanel } from "../ui/dev-panel";
 
 import type { TBanner, TBossBar, TEarlyStart, TPicker, TPickerChoice, TTwist } from "../ui/hud";
@@ -74,8 +77,10 @@ import { isLow } from "../core/ammo";
 import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, stockOf } from "../core/armory";
 import { takePrize } from "../core/box";
 import { rollSupplies } from "../core/chest";
+import { bossGrit, crewPlan } from "../core/crew";
 import { addCrit } from "../core/crit";
 import { dailySeed, dayOf } from "../core/daily";
+import { UP } from "../core/downs";
 import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { clock, percent } from "../core/format";
@@ -125,7 +130,9 @@ import { Arsenal } from "../systems/arsenal";
 import { Building } from "../systems/building";
 import { Bullets } from "../systems/bullets";
 import { Companion } from "../systems/companion";
+import { relayCues } from "../systems/cues";
 import { Defenses } from "../systems/defenses";
+import { Downs } from "../systems/downs";
 import { Effects } from "../systems/effects";
 import { Explosives } from "../systems/explosives";
 import { Feedback } from "../systems/feedback";
@@ -268,6 +275,11 @@ const DICE_SALT = 7;
 const PLAYER_REACH = 64;
 
 /**
+ * How far past the screen's edge what happens is still felt as if on it, with others in the run.
+ */
+const NEARBY = 80;
+
+/**
  * How much past a swing's reach a barrel's middle can be and still be caught: about
  * half a barrel, since the swing only needs to touch it.
  */
@@ -315,6 +327,8 @@ interface TRun {
   modifier: TNullable<TModifierId>;
   /** Whether the round's bounty has yet to be put on a zombie */
   bounty: boolean;
+  /** Whether no one's left standing, which ends it unless they pay their way back */
+  lost: boolean;
 }
 
 /**
@@ -337,6 +351,7 @@ function createRun(): TRun {
     outcome: "fell",
     modifier: null,
     bounty: false,
+    lost: false,
   };
 }
 
@@ -393,6 +408,16 @@ export class GameScene extends Scene {
   });
 
   /** Shows a new player around */
+  readonly #downs = new Downs(this.#turn, {
+    down: () => this.#cues.downed(this.#name),
+    up: () => this.#cues.gotUp(this.#player.pos, this.#name),
+    out: () => this.#cues.bledOut(this.#name),
+  });
+
+  /** Who else is in the run, if anyone, as the next one starts and while it goes on */
+  #company: TNullable<TCompany> = null;
+  /** The seat of the teammate shown to someone who's out of the run until the next round */
+  #watching = 0;
   readonly #guide = new Guide(learned => this.#keep({ ...this.#progress, learned }));
 
   #effects!: Effects;
@@ -542,6 +567,63 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Whether anyone else is in the run.
+   *
+   * @returns Whether anyone is
+   */
+  get #crowded(): boolean {
+    return this.#seats.length > 1;
+  }
+
+  /**
+   * What every player's screen shows, in world units.
+   *
+   * @returns The views
+   */
+  get #views(): readonly TBox[] {
+    return this.#seats.map(({ view }) => view);
+  }
+
+  /**
+   * Whose side of the run this screen shows: its own player's, or, once they've bled out, that of a teammate
+   * who's still standing.
+   *
+   * @returns Their seat
+   */
+  get #watched(): Seat {
+    const own = this.#own;
+
+    if (own.standing.state !== "out") {
+      return own;
+    }
+
+    const standing = this.#seats.filter(({ player }) => !player.dead);
+
+    return standing.find(({ id }) => id === this.#watching) ?? standing[0] ?? own;
+  }
+
+  /**
+   * Turns to the next teammate still standing, for someone who's out.
+   */
+  #watchNext(): void {
+    const standing = this.#seats.filter(({ player }) => !player.dead);
+
+    this.#watching = standing[(standing.indexOf(this.#watched) + 1) % Math.max(1, standing.length)]?.id ?? this.#watching;
+    this.#rig.snap();
+  }
+
+  /**
+   * How much health a zombie comes with. A boss holds out longer against more players.
+   *
+   * @param kind Its kind
+   * @param plan The round's plan
+   * @returns Its health, in pistol hits
+   */
+  #healthOf(kind: TZombieKind, plan: TRoundPlan): number {
+    return kindHealth(kind, plan.zombieHealth) * (isBoss(kind) ? bossGrit(this.#seats.length) : 1);
+  }
+
+  /**
    * Whether zombies come without end instead of in rounds, as dev mode can have it.
    *
    * @returns Whether they do
@@ -625,7 +707,10 @@ export class GameScene extends Scene {
           return;
         }
 
-        this.#crosshair.hit(killed, critical);
+        if (this.#turn.mine) {
+          this.#crosshair.hit(killed, critical);
+        }
+
         this.#count({ kind: "hit" });
         this.#cues.confirm(killed, shot);
 
@@ -810,7 +895,11 @@ export class GameScene extends Scene {
 
         this.#cues.shot(gun, muzzle, angle, damage, pellets);
         this.#player.recoil(angle, back, shove);
-        this.#crosshair.shot();
+
+        if (this.#turn.mine) {
+          this.#crosshair.shot();
+        }
+
         this.#count({ kind: "shot", gun, pellets });
       },
       dry: () => this.#cues.sound("dryFire"),
@@ -909,7 +998,7 @@ export class GameScene extends Scene {
       send: (kind, elite) => {
         const plan = this.#plan(this.#roundNumber);
 
-        this.#horde.spawn(kind, kindHealth(kind, plan.zombieHealth), plan.speedFactor, elite);
+        this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor, elite);
       },
       powerUp: id => this.#onPowerUp(id),
       deploy: (id, turn) => {
@@ -931,6 +1020,14 @@ export class GameScene extends Scene {
           this.#world.reach(door);
         }
       },
+      fell: () => {
+        const mate = this.#others.find(({ player }) => !player.dead);
+
+        if (mate) {
+          mate.player.health = { ...mate.player.health, current: 0 };
+        }
+      },
+      standIns: { turn: this.#turn, level: this.#level, horde: this.#horde, seats: () => this.#seats },
       fitBoat: () => {
         const getaway = this.#getaway;
 
@@ -1168,6 +1265,7 @@ export class GameScene extends Scene {
     const { maxMultiplier } = SETTINGS.scoring;
 
     const getaway = this.#getaway;
+    const { player: seen } = this.#watched;
 
     this.#feedback.update(real, seconds, {
       paused: this.#phase === "paused",
@@ -1179,10 +1277,10 @@ export class GameScene extends Scene {
       mood: musicMood(this.#fighting),
       weather: this.#weather,
       alive: { zombies: zombies.length, hounds: zombies.filter(zombie => zombie.kind === "hound").length },
-      listener: this.#player.pos,
-      health: this.#player.health.current / this.#player.health.max,
+      listener: seen.pos,
+      health: seen.health.current / seen.health.max,
       fighting: this.#fighting && this.#phase === "playing",
-      near: this.#player.dead ? 0 : this.#horde.bodiesWithin(this.#player.bodyCenter, SETTINGS.feel.heat.nearRadius).length,
+      near: seen.dead ? 0 : this.#horde.bodiesWithin(seen.bodyCenter, SETTINGS.feel.heat.nearRadius).length,
       boss: zombies.some(zombie => isBoss(zombie.kind)),
       combo: (multiplier(this.#stint.score, SETTINGS.scoring) - 1) / (maxMultiplier - 1),
       calling: this.#phase === "playing",
@@ -1190,18 +1288,20 @@ export class GameScene extends Scene {
       view: this.camera.viewport,
       // The town takes on a modifier's look only while its round is fought.
       modifier: this.#fighting && !this.#endless ? this.#modifier : null,
-      light: this.#player.bodyCenter,
+      light: seen.bodyCenter,
       sight: partsBoost(this.#arsenal.gun, "sight"),
       choking: this.#player.dead ? 0 : this.#effects.choking,
-      fire: this.#world.fires.closest(this.#player.pos),
+      fire: this.#world.fires.closest(seen.pos),
       engine: getaway && this.#phase === "playing" ? { power: getaway.power, at: getaway.at } : null,
       gushing: this.#phase === "playing" ? this.#effects.gushing : [],
     });
-    this.#world.seeThrough.update(this.#player, real);
+    this.#world.seeThrough.update(seen, real);
 
     // The town grows a piece a frame past the screen's edges and after a door opens, and the
     // camera's reach with it.
-    if (this.#world.update(this.camera.viewport)) {
+    this.#own.view = this.camera.viewport;
+
+    if (this.#world.update(this.camera.viewport, this.#views)) {
       this.#fitCamera();
     }
 
@@ -1211,7 +1311,7 @@ export class GameScene extends Scene {
     this.#updateCrosshair(input, real);
 
     for (const label of this.#world.labels) {
-      label.reveal(this.#player.pos);
+      label.reveal(seen.pos);
     }
   }
 
@@ -1258,6 +1358,11 @@ export class GameScene extends Scene {
     this.#own.orders = [{ input, pressed, own, seconds }];
     this.#own.view = this.camera.viewport;
 
+    for (const seat of this.#company ? this.#others : []) {
+      Object.assign(seat, this.#company?.ask(seat, own, seconds));
+    }
+
+
     this.#each((seat) => {
       seat.hear();
       seat.orders.forEach(order => this.#control(order));
@@ -1277,13 +1382,22 @@ export class GameScene extends Scene {
    * @param order What they ask for, and for how long
    */
   #control(order: TOrder): void {
-    const { input, pressed, own, seconds } = order;
+    const { input, pressed, own, seconds, card } = order;
     const before = { x: this.#player.pos.x, y: this.#player.pos.y };
+
+    if (isDefined(card)) {
+      this.#play(card);
+    }
+
 
     // Once the boat's off, all there is to do is shoot back at the pier.
     const aboard = this.#aboard;
     const free = this.#free;
     const building = this.#hammer(pressed);
+
+    if (pressed.has("swap") && this.#turn.mine && this.#seat.standing.state === "out") {
+      this.#watchNext();
+    }
 
     // A dash goes the way the player moves, or, standing still, the way they aim.
     if (pressed.has("dash") && free) {
@@ -1346,7 +1460,7 @@ export class GameScene extends Scene {
     }
 
     if (!this.#player.dead && !aboard) {
-      this.#feedback.walk(before, this.#player.pos);
+      this.#walked(before);
     }
 
     if (length(input.aim) > 0) {
@@ -1357,7 +1471,9 @@ export class GameScene extends Scene {
     }
 
     if (this.#turn.mine) {
-      this.#rig.track(this.#player.pos, this.#stint.aim);
+      const { player, stint } = this.#watched;
+
+      this.#rig.track(player.pos, stint.aim);
       this.#feedback.hover(isDefined(input.target) ? this.#horde.bodyAt(input.target) : null);
     }
 
@@ -1402,6 +1518,23 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Lets the steps of whoever's turn it is be heard and seen: someone else's from where they are.
+   *
+   * @param before Where they stood
+   */
+  #walked(before: TVec): void {
+    const { pos } = this.#player;
+    const step = (): void => this.#feedback.walk(before, pos, this.#turn.seat);
+
+    if (this.#turn.mine) {
+      step();
+    }
+    else {
+      this.#feedback.across(pos, step);
+    }
+  }
+
+  /**
    * A walker's health this round. What hurts zombies by their own toughness goes by the round's alone: threat
    * toughens them against it too.
    *
@@ -1431,8 +1564,8 @@ export class GameScene extends Scene {
     }
 
     this.#horde.sight = this.#sight;
-    this.#horde.update(this.#standing, seconds, this.#seats.map(({ view }) => view), this.#breakables, this.#defenses);
-    this.#world.fires.update(this.camera.viewport, seconds);
+    this.#horde.update(this.#standing, seconds, this.#views, this.#breakables, this.#defenses);
+    this.#world.fires.update(this.camera.viewport, seconds, this.#views);
     this.#effects.update({ horde: this.#horde, seats: this.#seats, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#world.traps.update(this.#horde, this.#seats.map(({ player }) => player), seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
@@ -1482,27 +1615,36 @@ export class GameScene extends Scene {
       this.#teach(input, pressed, own);
     }
 
+    if (this.#crowded && this.#seat.standing.state !== "up") {
+      this.#payBack(input.using, own);
+
+      return;
+    }
+
     this.#build(input, pressed.has("interact"), seconds);
     this.#interact(engine, pressed.has("interact") && able, input.using && able, seconds);
   }
 
   /**
-   * Plays out the last player's death, in slow motion, before the run ends.
+   * Has those who fall go down while a teammate still stands, and plays out the last one's death, in slow
+   * motion, before the run ends.
    *
    * @param engine The engine object
    * @param own The frame time by the players' own clocks
    * @returns Whether no one's left standing
    */
   #fall(engine: Engine, own: number): boolean {
-    this.#each(({ player, stint }) => {
-      if (player.dead && !stint.fallen) {
-        stint.fallen = true;
-        this.#cues.fall();
-      }
-    });
-
     if (this.#seats.some(({ player }) => !player.dead)) {
+      if (this.#crowded) {
+        this.#downs.update(this.#seats, own);
+      }
+
       return false;
+    }
+
+    if (!this.#run.lost) {
+      this.#run.lost = true;
+      this.#each(() => this.#cues.fall());
     }
 
     this.#stint.dying -= own / SETTINGS.player.deathSlow;
@@ -1510,7 +1652,7 @@ export class GameScene extends Scene {
     if (this.#stint.dying <= 0) {
       // What the run earned so far is there to pay with.
       this.#bank();
-      this.#setPhase(engine, this.#ransom ? "fallen" : "over");
+      this.#setPhase(engine, this.#ransom && !this.#crowded ? "fallen" : "over");
     }
 
     return true;
@@ -1593,7 +1735,7 @@ export class GameScene extends Scene {
       return;
     }
 
-    const { keep, guard, radius, damage, push } = REVIVE;
+    const { keep, guard } = REVIVE;
 
     this.#spend(paid.hand);
 
@@ -1603,10 +1745,58 @@ export class GameScene extends Scene {
 
     this.#count({ kind: "revive" });
     this.#stint.dying = SETTINGS.player.deathSeconds;
-    this.#stint.fallen = false;
+    this.#run.lost = false;
     this.#player.revive(keep, guard);
     this.#setPhase(engine, "playing");
     this.#seat.triggerSpent = true;
+    this.#risen();
+  }
+
+  /**
+   * Lets someone who's down with Blood Money buy their own way back up, with the points in their hand, by
+   * holding use: teammates may be too far off, or busy.
+   *
+   * @param held Whether they hold it
+   * @param seconds The time passed
+   */
+  #payBack(held: boolean, seconds: number): void {
+    const price = this.#revivePrice;
+
+    if (this.#seat.standing.state === "out" || this.#revivals === 0) {
+      this.#seat.inReach = null;
+
+      return;
+    }
+
+    const short = this.#stint.score.score < price;
+
+    this.#seat.inReach = {
+      kind: "ransom",
+      offer: { action: "helpUp", label: t("Get back up"), price, scoreGate: 0, blocked: short ? "points" : null, hold: true, color: PERKS.bloodMoney.color },
+      distance: 0,
+      view: this.#player,
+    };
+    this.#stint.rebuilding = held && !short ? this.#stint.rebuilding + seconds : 0;
+
+    if (this.#stint.rebuilding >= SETTINGS.crew.pay) {
+      const { keep, guard } = REVIVE;
+
+      this.#stint.rebuilding = 0;
+      this.#spend(price);
+      this.#count({ kind: "revive" });
+      this.#player.revive(keep, guard);
+      this.#seat.standing = UP;
+      this.#seat.triggerSpent = true;
+      this.#risen();
+    }
+  }
+
+  /**
+   * Throws the zombies back around someone who paid to get up.
+   */
+  #risen(): void {
+    const { radius, damage, push } = REVIVE;
+
     this.#shockwave(this.#player.pos, radius, damage, push);
     this.#cues.revived(this.#player.pos, radius, this.#revivals);
   }
@@ -1691,6 +1881,10 @@ export class GameScene extends Scene {
       case "getaway":
 
       case "mend":
+
+      case "mate":
+
+      case "ransom":
         return null;
 
       default:
@@ -1801,7 +1995,7 @@ export class GameScene extends Scene {
     }
 
     this.#spend(done.price);
-    this.#hud.react("success");
+    this.#react("success");
 
     if (done.did === "upgraded") {
       this.#cues.reinforced(done.at);
@@ -1844,6 +2038,8 @@ export class GameScene extends Scene {
       this.#world.stations.show(this.#arsenal.loadout, score);
     }
 
+    this.#seat.helping = null;
+
     // Full hands can only set down what they carry.
     if (this.#handsFull) {
       this.#seat.inReach = null;
@@ -1870,6 +2066,18 @@ export class GameScene extends Scene {
     if (this.#aboard) {
       this.#seat.inReach = null;
       this.#point(null, true, seconds);
+
+      return;
+    }
+
+    // Nothing comes before a teammate who's down.
+    const mate = this.#crowded && !this.#player.dead ? this.#downs.nearest(this.#seats, feet) : null;
+
+    if (mate) {
+      this.#seat.inReach = { kind: "mate", ...mate };
+      this.#seat.helping = held ? mate.seat : null;
+      this.#stint.rebuilding = 0;
+      this.#point(mate.view, true, seconds);
 
       return;
     }
@@ -2067,7 +2275,7 @@ export class GameScene extends Scene {
     const plan = this.#plan(Math.max(this.#roundNumber, 1));
     const boss = bossBetween(this.#roundNumber, this.#run.cast);
 
-    this.#horde.spawn(boss, kindHealth(boss, plan.zombieHealth), plan.speedFactor);
+    this.#horde.spawn(boss, this.#healthOf(boss, plan), plan.speedFactor);
     this.#cues.arrival();
   }
 
@@ -2354,7 +2562,7 @@ export class GameScene extends Scene {
       const angle = (index / count) * Math.PI * 2 + this.#random();
       const at = offset(zombie.pos, angle, SUMMON_REACH);
 
-      this.#horde.spawnAt(called, kindHealth(called, plan.zombieHealth), plan.speedFactor, at, raised);
+      this.#horde.spawnAt(called, this.#healthOf(called, plan), plan.speedFactor, at, raised);
 
       if (raised) {
         this.#cues.raised(at);
@@ -2652,7 +2860,7 @@ export class GameScene extends Scene {
    * @returns The plan
    */
   #threatened(round: number): TRoundPlan {
-    return threatenedPlan(roundPlan(round), this.#threat);
+    return crewPlan(threatenedPlan(roundPlan(round), this.#threat), this.#seats.length);
   }
 
   /**
@@ -2931,7 +3139,37 @@ export class GameScene extends Scene {
     this.#stint.rerolls = rerolls;
     this.#stint.highlighted = 0;
     this.#stint.pickPrice = price;
-    this.#setPhase(engine, "picking");
+    this.#show(engine, "picking");
+  }
+
+  /**
+   * Turns the player's own screen to something else. Whoever else's turn it is has a screen of their own.
+   *
+   * @param engine The engine object
+   * @param phase What to
+   */
+  #show(engine: Engine, phase: TPhase): void {
+    if (this.#turn.mine) {
+      this.#setPhase(engine, phase);
+    }
+  }
+
+  /**
+   * Does what someone on another device decided about the cards the bench dealt them.
+   *
+   * @param card What they decided
+   */
+  #play(card: TCardMove): void {
+    if (this.#stint.choices.length === 0) {
+      return;
+    }
+
+    if (card === "again") {
+      this.#reroll();
+    }
+    else {
+      this.#pickUpgrade(this.engine, card === "back" ? null : card, 0, card === "back");
+    }
   }
 
   /**
@@ -3047,7 +3285,7 @@ export class GameScene extends Scene {
    */
   #paid(): void {
     this.#cues.sound("buy");
-    this.#hud.react("success");
+    this.#react("success");
   }
 
   /**
@@ -3055,7 +3293,18 @@ export class GameScene extends Scene {
    */
   #refuse(): void {
     this.#cues.sound("denied");
-    this.#hud.react("fail");
+    this.#react("fail");
+  }
+
+  /**
+   * Shows on the player's own screen that what they used worked, or didn't.
+   *
+   * @param reaction Which
+   */
+  #react(reaction: "success" | "fail"): void {
+    if (this.#turn.mine) {
+      this.#hud.react(reaction);
+    }
   }
 
   /**
@@ -3231,24 +3480,30 @@ export class GameScene extends Scene {
     if (isDefined(pick)) {
       const was = this.#arsenal.gun;
 
-      this.#hud.closePicker(picked);
+      if (this.#turn.mine) {
+        this.#hud.closePicker(picked);
+      }
+
       this.#count({ kind: "spend", points: pickPrice ?? 0 });
       this.#stint.dealt.delete(this.#handKey);
       this.#arsenal.improve(pick);
       this.#stint.choices = [];
-      this.#setPhase(engine, "playing");
+      this.#show(engine, "playing");
       this.#celebrate(was, pick);
 
       return;
     }
 
     if (cancel && isDefined(pickPrice)) {
-      this.#hud.closePicker(null);
+      if (this.#turn.mine) {
+        this.#hud.closePicker(null);
+      }
+
       this.#stint.score = refund(this.#stint.score, pickPrice);
       this.#stint.dealt.set(this.#handKey, { choices, rerolls: this.#stint.rerolls });
       this.#stint.choices = [];
       this.#cues.sound("menuConfirm");
-      this.#setPhase(engine, "playing");
+      this.#show(engine, "playing");
     }
   }
 
@@ -3329,7 +3584,7 @@ export class GameScene extends Scene {
       const elite = plan.special === "hounds" ? null : this.#run.bounty ? "bounty" : rollElite(step.state.round, this.#random, modifier?.elites);
 
       this.#run.bounty = false;
-      this.#horde.spawn(kind, kindHealth(kind, plan.zombieHealth), plan.speedFactor, elite);
+      this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor, elite);
     }
 
     if (isDefined(step.started)) {
@@ -3339,8 +3594,9 @@ export class GameScene extends Scene {
 
       const { started } = step;
 
-      // Every round opens a fresh allowance of power-ups, and a fresh second wind.
+      // Every round opens a fresh allowance of power-ups, and a fresh second wind, and brings back who's out.
       this.#powerUps.newRound();
+      this.#downs.bringBack(this.#seats);
       this.#each(({ player, perks, goals, arsenal }) => {
         this.#count({ kind: "round", round: started });
         player.secondWind ||= perks.owns("secondWind");
@@ -3359,7 +3615,7 @@ export class GameScene extends Scene {
       const leader = plan.special === "boss" ? bossFor(step.started, this.#run.cast) : plan.special === "butcher" ? "butcher" : null;
 
       if (isDefined(leader)) {
-        this.#horde.spawn(leader, kindHealth(leader, plan.zombieHealth), plan.speedFactor);
+        this.#horde.spawn(leader, this.#healthOf(leader, plan), plan.speedFactor);
         this.#cues.arrival();
       }
     }
@@ -4050,14 +4306,16 @@ export class GameScene extends Scene {
 
     const starting = new AbortController();
     const { signal } = starting;
-    const companion = companionOf(stockOf(this.#progress));
+    const company = this.#dev?.mode.company(this.#profileFor(choice, stockOf(this.#progress))) ?? null;
+    const own: TRunner = { survivor: choice.survivor, companion: companionOf(stockOf(this.#progress)) };
+    const others = (company?.profiles ?? []).map(({ survivor, stock }): TRunner => ({ survivor, companion: companionOf(stock) }));
     const showProgress = (share: number): void => {
       this.#menu.loading = share;
     };
 
     this.#starting = starting;
 
-    void loadRun(choice.survivor, companion, showProgress, signal).then(({ survivor, horde }) => {
+    void loadRun([own, ...others], showProgress, signal).then(({ survivors: [loaded], horde }) => {
       // The player went back, or picked someone else, while it loaded.
       if (signal.aborted) {
         return;
@@ -4072,7 +4330,8 @@ export class GameScene extends Scene {
       }
 
       // A body that won't load leaves the run to Sam, who loads with the game.
-      start(survivor ? choice : { ...choice, survivor: "sam" });
+      this.#company = company;
+      start(loaded ? choice : { ...choice, survivor: "sam" });
     });
   }
 
@@ -4103,18 +4362,76 @@ export class GameScene extends Scene {
    * them.
    */
   #begin(): void {
-    const { grid, playerSpawn } = this.#level.data;
+    const { grid } = this.#level.data;
 
-    this.#own.profile = this.#brought;
+    this.#seatAll([this.#brought, ...this.#company?.profiles ?? []]);
+    this.#tellAll();
     this.#run = createRun();
+
+    const starts = this.#level.startsFor(this.#seats.length);
+
     this.#each((seat) => {
       seat.arsenal.reset(seat.profile.stock);
-      seat.player.reset(grid, playerSpawn);
+      seat.player.reset(grid, starts[seat.id] ?? this.#level.data.playerSpawn);
       seat.stint = createStint();
       seat.inReach = null;
+      seat.standing = UP;
+      seat.helping = null;
     });
     this.#rig.track(this.#player.pos, ZERO);
     this.#arm();
+  }
+
+  /**
+   * Has everything that happens told to whoever else is in the run, and only the player's own doings felt.
+   * Alone, it all goes straight to the screen and the speakers.
+   */
+  #tellAll(): void {
+    this.#feedback.together = this.#crowded;
+    this.#cues = this.#crowded
+      ? relayCues({
+          feedback: this.#feedback,
+          turn: this.#turn,
+          at: seat => this.#seats[seat]?.player.pos ?? ZERO,
+          sees: at => circleTouchesBox(at, NEARBY, this.camera.viewport),
+        }, cue => this.#company?.tell(cue))
+      : this.#feedback;
+  }
+
+  /**
+   * Seats everyone who plays, with what each brings, and has those no longer there leave.
+   *
+   * @param profiles What each brings, by seat
+   */
+  #seatAll(profiles: readonly TProfile[]): void {
+    for (const { id, player, companion } of this.#seats.splice(profiles.length)) {
+      this.#turn.as(id, () => companion.join(null, player.pos));
+      this.remove(player);
+    }
+
+    while (this.#seats.length < profiles.length) {
+      const id = this.#seats.length;
+
+      this.#seats.push(this.#sit(id, this.#embody(id)));
+    }
+
+    for (const [id, profile] of profiles.entries()) {
+      const { [id]: seat } = this.#seats;
+
+      if (seat) {
+        seat.profile = profile;
+        seat.view = this.camera.viewport;
+      }
+    }
+  }
+
+  /**
+   * What the player goes by: their survivor's name.
+   *
+   * @returns The name
+   */
+  get #name(): string {
+    return SURVIVORS[this.#seat.profile.survivor].name;
   }
 
   /**
@@ -4123,9 +4440,20 @@ export class GameScene extends Scene {
    * @returns It
    */
   get #brought(): TProfile {
-    const { survivor } = this.#choice;
+    return this.#profileFor(this.#choice, this.#stock);
+  }
 
-    return { survivor, rank: masteryOf(this.#progress.mastery[survivor] ?? 0).rank, boons: unlockedBoons(this.#progress), stock: this.#stock };
+  /**
+   * What the player on this device brings to a run they pick from their own progress.
+   *
+   * @param choice Who they play as
+   * @param stock What they've unlocked
+   * @returns It
+   */
+  #profileFor(choice: TRunChoice, stock: TStock): TProfile {
+    const { survivor } = choice;
+
+    return { survivor, rank: masteryOf(this.#progress.mastery[survivor] ?? 0).rank, boons: unlockedBoons(this.#progress), stock };
   }
 
   /**
@@ -4156,6 +4484,7 @@ export class GameScene extends Scene {
     this.#effects.reset();
     this.#feedback.reset();
     this.#powerUps.reset();
+    this.#company = phase === "title" ? null : this.#company;
     this.#begin();
     this.#rig.snap();
     this.#setPhase(engine, phase);

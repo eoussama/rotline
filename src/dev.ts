@@ -17,6 +17,7 @@ import { GUNS, MELEE } from "./content/weapons";
 import { WEATHERS } from "./content/weather";
 import { ZOMBIES } from "./content/zombies";
 import { perkRanks } from "./core/perks";
+import { MOST_SEATS } from "./core/turn";
 import { SETTINGS } from "./settings";
 
 
@@ -60,6 +61,8 @@ export interface TDevOptions {
   readonly endless: boolean;
   /** How many of them */
   readonly zombies: number;
+  /** How many play, the others by themselves */
+  readonly players: number;
   /** The only kinds of zombie to come, or none for the usual */
   readonly kinds: readonly TZombieKind[];
   /** The modifier every regular round comes with, or `null` for the usual dice */
@@ -101,6 +104,7 @@ export const AS_USUAL: TDevOptions = {
   round: 1,
   endless: false,
   zombies: 100,
+  players: 1,
   kinds: [],
   modifier: null,
   weather: null,
@@ -116,6 +120,7 @@ export const DEV_RANGES: Readonly<Record<TDevNumber, { readonly least: number; r
   time: { least: 0.1, most: 3, step: 0.1 },
   round: { least: 1, most: 99, step: 1 },
   zombies: { least: 0, most: SETTINGS.endless.max, step: 25 },
+  players: { least: 1, most: MOST_SEATS, step: 1 },
 };
 
 /**
@@ -181,6 +186,7 @@ export function readDevOptions(kept: unknown): TDevOptions {
     round: Math.round(number("round")),
     endless: flag("endless"),
     zombies: Math.round(number("zombies")),
+    players: Math.round(number("players")),
     kinds: some(kept.kinds, ZOMBIES),
     modifier: one(kept.modifier, MODIFIERS),
     weather: one(kept.weather, WEATHERS),

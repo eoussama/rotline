@@ -14,8 +14,11 @@ import type { TDevFlag, TDevNumber } from "../dev";
 import type { TDevChoice, TDevItem, TDevTab } from "../ui/dev-panel";
 import type { Ability } from "./ability";
 import type { Arsenal } from "./arsenal";
+import type { TCompany } from "./company";
 import type { Defenses } from "./defenses";
 import type { PerkKit } from "./perk-kit";
+import type { TProfile } from "./seat";
+import type { TStandInNeeds } from "./stand-ins";
 import type { World } from "./world";
 
 
@@ -36,6 +39,7 @@ import { NO_PROGRESS } from "../core/progress";
 import { changeDev, DEV, DEV_RANGES } from "../dev";
 import { SETTINGS } from "../settings";
 import { loadProgress } from "./saved-progress";
+import { StandIns } from "./stand-ins";
 
 
 
@@ -81,6 +85,10 @@ export interface TDevNeeds {
   readonly fitBoat: () => void;
   /** Starts over, in the town a seed grows, or the same one again for `null` */
   readonly restart: (seed: TNullable<string>) => void;
+  /** Has the nearest of the others go down */
+  readonly fell: () => void;
+  /** What the others who play along by themselves need */
+  readonly standIns: TStandInNeeds;
 }
 
 /**
@@ -165,6 +173,18 @@ export class DevMode {
   }
 
   /**
+   * Who plays along with the next run.
+   *
+   * @param like What the player brings to it
+   * @returns The others, or `null` with none
+   */
+  company(like: TProfile): TNullable<TCompany> {
+    const { players } = DEV.options;
+
+    return players > 1 ? new StandIns(this.#needs.standIns, players - 1, like) : null;
+  }
+
+  /**
    * Keeps up what never runs out, a frame at a time.
    */
   update(): void {
@@ -198,6 +218,7 @@ export class DevMode {
       { name: "Perks", items: this.#perks },
       { name: "Zombies", items: this.#zombies },
       { name: "Town", items: this.#town },
+      { name: "Others", items: this.#others },
     ];
   }
 
@@ -406,6 +427,18 @@ export class DevMode {
         live: true,
         buttons: [{ name: "Now", use: () => Array.from({ length: this.#sent.count }, () => send(this.#sent.kind, this.#sent.elite)) }],
       },
+    ];
+  }
+
+  /**
+   * Others who play along by themselves.
+   *
+   * @returns The items
+   */
+  get #others(): readonly TDevItem[] {
+    return [
+      this.#number("players", "Players", "From the next run on. The others play by themselves"),
+      { kind: "buttons", label: "Right now", live: true, buttons: [{ name: "One goes down", use: this.#needs.fell }] },
     ];
   }
 

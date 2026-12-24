@@ -73,6 +73,11 @@ const CHEERS = { level: 0, goal: 1, reveal: 1, ability: 2, cleared: 2, secondWin
 const STABS = { arrival: -3, fall: -1, twist: 0, ability: 4 } as const;
 
 /**
+ * The ring under someone who's back on their feet: how far it reaches, and its color.
+ */
+const UP_AGAIN = { radius: 70, color: Color.fromHex("#8fe39a") } as const;
+
+/**
  * How much each of the announcer's lines matters: one said while a line that matters as much or
  * more is still being said is left unsaid, and one that matters more cuts it off.
  */
@@ -371,7 +376,7 @@ export class Feedback {
   /** Where the player stands, who hears everything from there */
   #listener: TVec = { x: 0, y: 0 };
   /** How far into the player's next stride they are */
-  #stride = 0;
+  readonly #strides: number[] = [];
 
   /**
    * Creates the feedback.
@@ -1090,15 +1095,16 @@ export class Feedback {
   }
 
   /**
-   * The player walked: a faint footstep and a puff of dust every stride.
+   * A player walked: a faint footstep and a puff of dust every stride.
    *
    * @param from Where they stood
    * @param to Where they stand now
+   * @param who Their seat
    */
-  walk(from: TVec, to: TVec): void {
-    const walked = strides(this.#stride, distance(from, to), SETTINGS.audio.playerStride);
+  walk(from: TVec, to: TVec, who = 0): void {
+    const walked = strides(this.#strides[who] ?? 0, distance(from, to), SETTINGS.audio.playerStride);
 
-    this.#stride = walked.carry;
+    this.#strides[who] = walked.carry;
 
     if (walked.steps > 0) {
       this.#mixer.play("step");
@@ -2013,11 +2019,73 @@ export class Feedback {
    * @param more Its color, what it counts and what sounds with it, if any
    */
   #announce(kind: TCallKind, name: string, tier = 0, detail: TNullable<string> = null, more: Partial<Pick<TCall, "color" | "counts" | "shown">> = {}): void {
+    if (!this.#elsewhere) {
+      this.#callOut(kind, name, tier, detail, more);
+    }
+  }
+
+  /**
+   * Has something called out over the game as {@link Feedback.#announce} does, even someone else's doing.
+   *
+   * @param kind What it's about, which tells how much it matters
+   * @param name What to call
+   * @param tier How big a moment it is, from 0 up
+   * @param detail A line under it, if any
+   * @param more Its color, what it counts and what sounds with it, if any
+   */
+  #callOut(kind: TCallKind, name: string, tier: number, detail: TNullable<string>, more: Partial<Pick<TCall, "color" | "counts" | "shown">> = {}): void {
+    this.#calls = addCall(this.#calls, { kind, name, tier, detail, color: null, counts: null, shown: null, ...more });
+  }
+
+  /**
+   * Someone went down with teammates still standing: they feel it, and everyone else is told who needs help.
+   *
+   * @param name Who
+   */
+  downed(name: string): void {
+    this.#mixer.synth?.sting(STABS.fall, true);
+    this.#mixer.synth?.boom(0.8);
+
     if (this.#elsewhere) {
+      this.#callOut("alarm", t("{name} is down", { name }), 1, t("Stand by them and hold use to help"));
+
       return;
     }
 
-    this.#calls = addCall(this.#calls, { kind, name, tier, detail, color: null, counts: null, shown: null, ...more });
+    this.#mixer.duck(1);
+    this.#split(0.7);
+  }
+
+  /**
+   * Someone who fell is back on their feet.
+   *
+   * @param at Where they stand
+   * @param name Who
+   */
+  gotUp(at: TVec, name: string): void {
+    this.#fx.pulse(at, UP_AGAIN.radius, UP_AGAIN.color);
+    this.#mixer.synth?.cheer(CHEERS.secondWind);
+
+    if (this.#elsewhere) {
+      this.#callOut("reply", t("{name} is back up", { name }), 0, null);
+
+      return;
+    }
+
+    this.#announce("alarm", t("Back on your feet"), 1);
+  }
+
+  /**
+   * Someone bled out, and is out until the next round.
+   *
+   * @param name Who
+   */
+  bledOut(name: string): void {
+    this.#mixer.synth?.boom(0.5);
+
+    if (this.#elsewhere) {
+      this.#callOut("alarm", t("{name} bled out", { name }), 1, t("The next round brings them back"));
+    }
   }
 
   /**

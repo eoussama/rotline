@@ -49,6 +49,13 @@ const GROUND_REACH = 2;
 const CLEAR_STEP = 4;
 
 /**
+ * Where those who play along start, in tiles from the first player, best first, and how clear of anything
+ * solid each spot must be.
+ */
+const STARTS: readonly TTile[] = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: -1 }, { x: 2, y: 0 }, { x: -2, y: 0 }, { x: 0, y: 2 }];
+const START_ROOM = 12;
+
+/**
  * How finely a line of sight is followed, in world units.
  */
 const SIGHT_STEP = 6;
@@ -745,6 +752,21 @@ export class Level {
     }
 
     standingBases(this.#barrels, this.#state).forEach((box, index) => this.#walkers.add(box, index));
+  }
+
+  /**
+   * Finds where the players of a run start: the first on the level's own spot, everyone else on the clear
+   * tiles around it.
+   *
+   * @param count How many play
+   * @returns Their tiles
+   */
+  startsFor(count: number): TTile[] {
+    const { playerSpawn } = this.data;
+    const grid = this.grid("player");
+    const clear = STARTS.map(({ x, y }) => ({ x: playerSpawn.x + x, y: playerSpawn.y + y })).filter(tile => !isSolid(grid, tile.x, tile.y) && this.playerBlockersNear(tileCenter(grid, tile), START_ROOM).length === 0);
+
+    return [playerSpawn, ...clear].slice(0, count);
   }
 
   /**

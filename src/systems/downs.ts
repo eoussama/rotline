@@ -1,0 +1,151 @@
+import type { TNullable } from "@eoussama/core";
+import type { Actor } from "excalibur";
+import type { TOffer } from "../core/stations";
+import type { Turn } from "../core/turn";
+import type { TVec } from "../core/vec";
+import type { Seat } from "./seat";
+
+import { SURVIVORS } from "../content/survivors";
+import { goDown, stepDown, UP } from "../core/downs";
+import { nearestTo } from "../core/vec";
+import { t } from "../core/words";
+import { SETTINGS } from "../settings";
+
+
+
+/**
+ * What the player can do about a teammate who's down beside them.
+ */
+export interface TMateInReach {
+  readonly offer: TOffer;
+  readonly distance: number;
+  /** Who it is, which lights up */
+  readonly view: Actor;
+  readonly seat: number;
+}
+
+/**
+ * What downs bring about, each in the turn of whoever it's about.
+ */
+export interface TDownListeners {
+  /** Called as they go down */
+  readonly down: () => void;
+  /** Called as they get up, helped by a teammate or as a round brings them back */
+  readonly up: () => void;
+  /** Called as they bleed out */
+  readonly out: () => void;
+}
+
+/**
+ * How those who fall with teammates still standing go down, are helped back up, bleed out, and come back with
+ * the next round. Someone playing alone never goes down: their run is over.
+ */
+export class Downs {
+  readonly #turn: Turn;
+  readonly #on: TDownListeners;
+
+  /**
+   * Has no one down.
+   *
+   * @param turn Whose turn it is
+   * @param on Called as things happen
+   */
+  constructor(turn: Turn, on: TDownListeners) {
+    this.#turn = turn;
+    this.#on = on;
+  }
+
+  /**
+   * Has whoever just fell go down, and lets those who are bleed, or get up as teammates help them.
+   *
+   * @param seats Everyone in the run
+   * @param seconds The time passed
+   */
+  update(seats: readonly Seat[], seconds: number): void {
+    const { downs } = SETTINGS.crew;
+
+    for (const seat of seats) {
+      if (!seat.player.dead) {
+        seat.standing = UP;
+        continue;
+      }
+
+      if (seat.standing.state === "up") {
+        seat.standing = goDown(downs);
+        this.#turn.as(seat.id, this.#on.down);
+        continue;
+      }
+
+      const helped = seats.some(({ helping, player }) => helping === seat.id && !player.dead);
+      const { standing, up } = stepDown(seat.standing, seconds, helped, downs);
+
+      if (up) {
+        this.#raise(seat, downs.keep);
+      }
+      else if (standing.state !== seat.standing.state) {
+        seat.standing = standing;
+        this.#turn.as(seat.id, this.#on.out);
+      }
+      else {
+        seat.standing = standing;
+      }
+    }
+  }
+
+  /**
+   * Brings back everyone who bled out, beside a teammate who's standing, with all their health.
+   *
+   * @param seats Everyone in the run
+   */
+  bringBack(seats: readonly Seat[]): void {
+    const mate = seats.find(({ player }) => !player.dead);
+
+    if (!mate) {
+      return;
+    }
+
+    for (const seat of seats.filter(({ standing }) => standing.state === "out")) {
+      seat.player.pos.setTo(mate.player.pos.x, mate.player.pos.y);
+      this.#raise(seat, 1);
+    }
+  }
+
+  /**
+   * Gets someone who fell back on their feet.
+   *
+   * @param seat Their seat
+   * @param keep The share of their health they get up with
+   */
+  #raise(seat: Seat, keep: number): void {
+    seat.standing = UP;
+    // A trigger held through it doesn't fire.
+    seat.triggerSpent = true;
+    seat.player.revive(keep, SETTINGS.crew.downs.guard);
+    this.#turn.as(seat.id, this.#on.up);
+  }
+
+  /**
+   * Finds the teammate nearest the player who's down and can be helped up.
+   *
+   * @param seats Everyone in the run
+   * @param feet Where the player stands
+   * @returns The teammate, or `null` with none near enough
+   */
+  nearest(seats: readonly Seat[], feet: TVec): TNullable<TMateInReach> {
+    const fallen = seats.filter(({ id, standing }) => id !== this.#turn.seat && standing.state === "down");
+    const found = nearestTo(fallen, ({ player }) => player.pos, feet, SETTINGS.crew.reach);
+
+    if (!found) {
+      return null;
+    }
+
+    const { item: { id, player, profile }, distance } = found;
+
+    return {
+      offer: { action: "helpUp", label: t("Help {name} up", { name: SURVIVORS[profile.survivor].name }), price: 0, scoreGate: 0, blocked: null, hold: true },
+      distance,
+      view: player,
+      seat: id,
+    };
+  }
+}

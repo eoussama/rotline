@@ -1,0 +1,86 @@
+import type { Feedback } from "../src/systems/feedback";
+
+import { describe, expect, it, vi } from "vitest";
+
+import { Turn } from "../src/core/turn";
+import { CUES, placeOf, playCue, relayCues } from "../src/systems/cues";
+
+
+
+/**
+ * Feedback that only writes down what it's told, and which of it is someone else's.
+ *
+ * @returns It, and what it was told
+ */
+function listener(): { feedback: Feedback; told: string[] } {
+  const told: string[] = [];
+  let across = false;
+  const feedback = {
+    across: (at: { x: number }, act: () => void) => {
+      across = true;
+      told.push(`from ${at.x}`);
+      act();
+      across = false;
+    },
+  } as Record<string, unknown>;
+
+  for (const id of Object.keys(CUES)) {
+    feedback[id] = () => told.push(across ? `${id}, theirs` : id);
+  }
+
+  return { feedback: feedback as unknown as Feedback, told };
+}
+
+describe("cues", () => {
+  it("finds where one happens from what it tells of", () => {
+    expect(placeOf(["pop", { x: 3, y: 4 }, 20])).toEqual({ x: 3, y: 4 });
+    expect(placeOf([[{ x: 1, y: 2 }, { x: 9, y: 9 }]])).toEqual({ x: 1, y: 2 });
+    expect(placeOf(["buy", null, 3])).toBeNull();
+  });
+
+  it("shows the player's own doings as they always are", () => {
+    const { feedback, told } = listener();
+    const stage = { feedback, turn: new Turn(), at: () => ({ x: 0, y: 0 }), sees: () => false };
+
+    playCue(stage, { id: "reload", seat: 0, about: ["pistol"] });
+    playCue(stage, { id: "dash", seat: 0, about: [{ x: 5, y: 5 }, 0] });
+
+    expect(told).toEqual(["reload", "dash"]);
+  });
+
+  it("keeps what's only for someone else to themselves, and shows the rest from where they are", () => {
+    const { feedback, told } = listener();
+    const stage = { feedback, turn: new Turn(), at: (seat: number) => ({ x: seat * 100, y: 0 }), sees: () => false };
+
+    playCue(stage, { id: "reload", seat: 1, about: ["pistol"] });
+    playCue(stage, { id: "dash", seat: 1, about: [{ x: 5, y: 5 }, 0] });
+
+    expect(told).toEqual(["from 100", "dash, theirs"]);
+  });
+
+  it("shows what's for everyone in full where it's seen, and from afar where it isn't", () => {
+    const { feedback, told } = listener();
+    const stage = { feedback, turn: new Turn(), at: () => ({ x: 0, y: 0 }), sees: ({ x }: { x: number }) => x < 100 };
+
+    playCue(stage, { id: "explode", seat: 1, about: ["barrel", { x: 50, y: 0 }, 60] });
+    playCue(stage, { id: "explode", seat: 1, about: ["barrel", { x: 500, y: 0 }, 60] });
+    // A nuke is felt wherever it goes off, and so is what has no place, such as a round starting.
+    playCue(stage, { id: "explode", seat: 1, about: ["nuke", { x: 500, y: 0 }, 60] });
+    playCue(stage, { id: "roundStarted", seat: 0, about: [true, null] });
+
+    expect(told).toEqual(["explode", "from 500", "explode, theirs", "explode", "roundStarted"]);
+  });
+
+  it("passes each on with whose turn it was, after showing it here", () => {
+    const { feedback, told } = listener();
+    const turn = new Turn();
+    const pass = vi.fn();
+    const cues = relayCues({ feedback, turn, at: () => ({ x: 7, y: 0 }), sees: () => true }, pass);
+
+    cues.combo(1, 2);
+    turn.as(2, () => cues.combo(3, 4));
+
+    expect(told).toEqual(["combo"]);
+    expect(pass.mock.calls.map(([cue]) => cue as unknown)).toEqual([{ id: "combo", seat: 0, about: [1, 2] }, { id: "combo", seat: 2, about: [3, 4] }]);
+  });
+});

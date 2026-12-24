@@ -302,33 +302,45 @@ async function insist(image: ImageSource): Promise<void> {
 }
 
 /**
+ * Someone in a run, by what has to be loaded for them.
+ */
+export interface TRunner {
+  readonly survivor: TSurvivorId;
+  /** The companion they bring along, if any */
+  readonly companion: TNullable<TCompanionId>;
+}
+
+/**
  * What of a run's art has loaded.
  */
 export interface TRunArt {
-  /** Whether the survivor's body has */
-  readonly survivor: boolean;
+  /** Whether each survivor's body has, in the order they were asked for */
+  readonly survivors: readonly boolean[];
   /** Whether every zombie has: without one, the player would fight what they can't see */
   readonly horde: boolean;
 }
 
 /**
- * Loads what a run needs past what the title does: the survivor's body, the companion coming along,
+ * Loads what a run needs past what the title does: every survivor's body, the companions coming along,
  * and the art that comes late. A companion that won't load stays home. What the run is sure to show
  * then goes on the graphics card, so nothing freezes the first time it turns up, and what only the last
  * run showed makes room for it.
  *
- * @param id The survivor
- * @param companion The companion coming along, if any
+ * @param runners Everyone in the run
  * @param progress Told how much of it is ready, from 0 to 1, at first and as each file is
  * @param canceled Tells when the player backs out, after which nothing more goes on the graphics card or
  * off it for this run: another may be playing
  * @returns What of it loaded, once all of it has or was given up on
  */
-export async function loadRun(id: TSurvivorId, companion: TNullable<TCompanionId>, progress: (share: number) => void, canceled: AbortSignal): Promise<TRunArt> {
-  const own = [SurvivorBodies[id], ...(companion ? [CompanionArt[companion].image] : [])];
-  const { gun = "pistol", melee = "knife" } = SURVIVORS[id].start;
+export async function loadRun(runners: readonly TRunner[], progress: (share: number) => void, canceled: AbortSignal): Promise<TRunArt> {
+  const own = [...new Set(runners.flatMap(({ survivor, companion }) => [SurvivorBodies[survivor], ...(companion ? [CompanionArt[companion].image] : [])]))];
+  const weapons = runners.flatMap(({ survivor }) => {
+    const { gun = "pistol", melee = "knife" } = SURVIVORS[survivor].start;
+
+    return ["pistol", "knife", gun, melee] as const;
+  });
   const files = [...own, ...LATE_IMAGES];
-  const shown = [...new Set([...own, ...(["pistol", "knife", gun, melee] as const).map(weapon => Resources.weaponLayers[weapon]), ...COMMON_IMAGES])];
+  const shown = [...new Set([...own, ...weapons.map(weapon => Resources.weaponLayers[weapon]), ...COMMON_IMAGES])];
   const tell = (): void => {
     if (!canceled.aborted) {
       progress((files.filter(image => image.isLoaded).length + shown.filter(image => shelf.has(image)).length) / (files.length + shown.length));
@@ -351,7 +363,7 @@ export async function loadRun(id: TSurvivorId, companion: TNullable<TCompanionId
     shelf.keepOnly(shown);
   }
 
-  return { survivor: SurvivorBodies[id].isLoaded, horde: CREATURE_SHEETS.every(name => Resources.creatures[name].isLoaded) };
+  return { survivors: runners.map(({ survivor }) => SurvivorBodies[survivor].isLoaded), horde: CREATURE_SHEETS.every(name => Resources.creatures[name].isLoaded) };
 }
 
 /**
