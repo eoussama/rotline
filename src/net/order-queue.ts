@@ -1,4 +1,5 @@
 import type { TSentOrder } from "./orders";
+import { isDefined } from "@eoussama/core";
 
 
 
@@ -11,7 +12,7 @@ const RULES = {
   /** How much faster they're spent for each second waiting past that, and the fastest */
   hurry: 12,
   fastest: 2.5,
-  /** The most kept waiting: past it the oldest are let go of */
+  /** The most kept waiting: past it the oldest are let go of, but for what was pressed */
   most: 0.5,
   /** How far ahead of the clock anyone's time may run, and how much faster than ours their clock may tick */
   ahead: 0.35,
@@ -19,6 +20,26 @@ const RULES = {
   /** How long nothing is heard before they stop going on with what they were doing */
   silence: 0.3,
 } as const;
+
+/**
+ * Has an order do what one let go of before it was to do at once: a press is given only once, so going without
+ * it would be noticed, unlike a step or a shot in a hold.
+ *
+ * @param gone The one let go of
+ * @param next The one after it
+ * @returns The one after it, with both
+ */
+function withPresses(gone: TSentOrder, next: TSentOrder): TSentOrder {
+  const card = next.order.card ?? gone.order.card;
+
+  if (gone.order.pressed.size === 0 && card === next.order.card) {
+    return next;
+  }
+
+  const pressed = new Set([...gone.order.pressed, ...next.order.pressed]);
+
+  return { ...next, order: { ...next.order, ...(isDefined(card) ? { card } : {}), input: { ...next.order.input, pressed }, pressed } };
+}
 
 /**
  * The orders of someone playing over the network, on their way to being carried out. They come in bunches, or
@@ -120,6 +141,10 @@ export class OrderQueue {
       this.#waiting.shift();
       this.#last = oldest.seq;
       left -= oldest.order.own;
+
+      if (this.#waiting[0]) {
+        this.#waiting[0] = withPresses(oldest, this.#waiting[0]);
+      }
     }
 
     return taken;

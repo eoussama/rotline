@@ -217,6 +217,23 @@ describe("the order queue", () => {
     expect(own).toBeGreaterThan(9.5);
   });
 
+  it("still gives what was pressed in the orders it lets go of", () => {
+    const queue = new OrderQueue();
+    const pressed = (seq: number): TOrder["pressed"] => new Set(seq === 3 ? ["interact"] : seq === 60 ? ["dash"] : []);
+    const taken: TSentOrder[] = [];
+
+    // Two seconds of orders at once, after a stall.
+    queue.add(Array.from({ length: 120 }, (_, index) => ({ ...sent(index + 1), order: order(FRAME, {}, pressed(index + 1)) })));
+
+    for (let frame = 0; frame < 120; frame++) {
+      taken.push(...queue.take(FRAME));
+    }
+
+    expect(taken.length).toBeLessThan(60);
+    expect(taken.flatMap(({ order: each }) => [...each.pressed]).toSorted()).toEqual(["dash", "interact"]);
+    expect(taken.flatMap(({ order: each }) => [...each.input.pressed]).toSorted()).toEqual(["dash", "interact"]);
+  });
+
   it("keeps up with a clock that runs a little fast, for hours", () => {
     const queue = new OrderQueue();
     let taken = 0;
