@@ -149,6 +149,7 @@ import { applyComfort } from "../ui/comfort";
 import { Crosshair } from "../ui/crosshair";
 import { Hud } from "../ui/hud";
 import { Menu } from "../ui/menu";
+import { readLink } from "../ui/share";
 
 
 
@@ -431,7 +432,7 @@ export class GameScene extends Scene {
   /** The run's seed, which its town grows from and its dice roll from */
   #seed: TSeed = randomSeed();
   /** The page address's seed, such as a friend's shared run's, for the first run that asks for no other */
-  #linked: TSeed | null = DEBUG.seed ? seedOf(DEBUG.seed) : null;
+  #linked: TSeed | null = seedOf(readLink(window.location.search) ?? "");
   /** The seed the player chose: the day's for a daily run, else the one they loaded, or the page address's; every run replays it until they play a random town again */
   #loaded: TSeed | null = this.#linked;
   /** Who the run is played as, and how, as picked before it */

@@ -60,6 +60,17 @@ export function shareLink(run: TShareable, seed: string): string {
 }
 
 /**
+ * Reads the town's seed from a link to a shared run. Sites add keys of their own to the links shared on
+ * them, which mean nothing here.
+ *
+ * @param search The page address's query string, such as `?seed=rot`
+ * @returns The seed, or `null` with none
+ */
+export function readLink(search: string): TNullable<string> {
+  return new URLSearchParams(search).get("seed")?.trim() || null;
+}
+
+/**
  * Shares a message and a link: with the device's own sharing on a phone, or by copying them.
  *
  * @param text The message

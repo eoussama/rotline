@@ -20,7 +20,7 @@ import { SETTINGS } from "./settings";
 
 /**
  * Testing switches read from the page address, such as `?zombies=200&invincible&rich&round=10`,
- * the town's seed, such as `?seed=rot`, a gun to start with, such as `?gun=launcher`, mods on it,
+ * a gun to start with, such as `?gun=launcher`, mods on it,
  * such as `?mods=explosive,chain`, perks to start with, such as `?perks=kickback,secondWind`,
  * defenses set down around the start, such as `?defenses=turret,spikes`, and a defense in hand,
  * such as `?hold=spikes`. `?build` opens every make of wall, `?tips` shows every tip afresh, and `?testing`
@@ -37,8 +37,6 @@ export interface TDebugSwitches {
   readonly rich: boolean;
   /** The round the run starts at, such as 10 for the first boss */
   readonly round: number;
-  /** The seed the first run's town grows from, such as `?seed=rot`, or `null` for one of its own */
-  readonly seed: TNullable<string>;
   /** A gun every run starts with in hand, such as `?gun=railGun`, or `null` for the pistol alone */
   readonly gun: TNullable<TGunId>;
   /** A melee weapon every run starts with, such as `?melee=chainsaw`, or `null` for the survivor's own */
@@ -89,7 +87,7 @@ function listed<T extends string>(value: TNullable<string>, known: readonly T[])
 export function readDebugSwitches(search: string): TDebugSwitches {
   const params = new URLSearchParams(search);
   const requested = Number.parseInt(params.get("zombies") ?? "", 10);
-  const switches: Omit<TDebugSwitches, "seed" | "testing"> = {
+  const switches: Omit<TDebugSwitches, "testing"> = {
     zombies: Number.isFinite(requested) ? Math.min(Math.max(requested, 0), SETTINGS.endless.max) : null,
     invincible: params.has("invincible"),
     rich: params.has("rich"),
@@ -110,10 +108,9 @@ export function readDebugSwitches(search: string): TDebugSwitches {
 
   return {
     ...switches,
-    // A seed alone changes nothing but the town, which anyone can replay; and sites add keys of their own to
-    // the links shared on them.
+    // A shared run's seed changes nothing but the town, which anyone can replay; and sites add keys of their
+    // own to the links shared on them.
     testing: params.has("testing") || [...params.keys()].some(key => Object.hasOwn(switches, key)),
-    seed: params.get("seed")?.trim() || null,
   };
 }
 

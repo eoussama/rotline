@@ -7,11 +7,11 @@ import { SETTINGS } from "../src/settings";
 
 describe("readDebugSwitches", () => {
   it("plays rounds without switches", () => {
-    expect(readDebugSwitches("")).toEqual({ testing: false, zombies: null, invincible: false, rich: false, round: 1, seed: null, gun: null, melee: null, ability: false, kinds: [], mods: [], perks: [], defenses: [], hold: null, build: false, tips: false, modifier: null, weather: null });
+    expect(readDebugSwitches("")).toEqual({ testing: false, zombies: null, invincible: false, rich: false, round: 1, gun: null, melee: null, ability: false, kinds: [], mods: [], perks: [], defenses: [], hold: null, build: false, tips: false, modifier: null, weather: null });
   });
 
   it("reads the endless zombie count, invincibility and riches", () => {
-    expect(readDebugSwitches("?zombies=200&invincible&rich&round=10&seed=rot")).toEqual({ testing: true, zombies: 200, invincible: true, rich: true, round: 10, seed: "rot", gun: null, melee: null, ability: false, kinds: [], mods: [], perks: [], defenses: [], hold: null, build: false, tips: false, modifier: null, weather: null });
+    expect(readDebugSwitches("?zombies=200&invincible&rich&round=10")).toEqual({ testing: true, zombies: 200, invincible: true, rich: true, round: 10, gun: null, melee: null, ability: false, kinds: [], mods: [], perks: [], defenses: [], hold: null, build: false, tips: false, modifier: null, weather: null });
   });
 
   it("counts a seed alone as playing for real, and any other switch as testing", () => {
@@ -21,7 +21,7 @@ describe("readDebugSwitches", () => {
   });
 
   it("plays for real on a shared link, whatever the site it was shared on adds to it", () => {
-    expect(readDebugSwitches("?seed=rot&fbclid=IwAR0&utm_source=chat&toString=1")).toMatchObject({ testing: false, seed: "rot" });
+    expect(readDebugSwitches("?seed=rot&fbclid=IwAR0&utm_source=chat&toString=1")).toMatchObject({ testing: false });
   });
 
   it("starts with a gun by its id, and ignores one that isn't a gun", () => {
