@@ -56,6 +56,17 @@ const spoken: { language: TLanguageId; dictionary: TDictionary; numbers: Intl.Nu
 };
 
 /**
+ * How numbers with just so many digits after their point are written, by how many. Working one out takes
+ * far longer than writing with it.
+ */
+const fractions = new Map<number, Intl.NumberFormat>();
+
+/**
+ * Each text said so far, split at its gaps, by what it says in English: every other part is a gap's name.
+ */
+const said = new Map<string, readonly string[]>();
+
+/**
  * Sets the language spoken.
  *
  * @param language The language
@@ -66,6 +77,8 @@ export function speak(language: TLanguageId, dictionary: TDictionary = {}): void
   spoken.dictionary = dictionary;
   spoken.numbers = new Intl.NumberFormat(LANGUAGES[language].locale);
   spoken.shares = new Intl.NumberFormat(LANGUAGES[language].locale, { style: "percent" });
+  fractions.clear();
+  said.clear();
 }
 
 /**
@@ -139,7 +152,14 @@ export function decimal(value: number): string {
  * @returns It, such as `1.80`
  */
 export function fixed(value: number, digits: number): string {
-  return value.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+  let written = fractions.get(digits);
+
+  if (!written) {
+    written = new Intl.NumberFormat(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+    fractions.set(digits, written);
+  }
+
+  return written.format(value);
 }
 
 /**
@@ -171,7 +191,14 @@ export function inSentence(name: string): string {
  * @returns The text, with its gaps filled
  */
 export function t(text: string, values: TValues = {}): string {
-  return (spoken.dictionary[text] ?? text).replace(GAP, (gap, name: string) => String(values[name] ?? gap));
+  let parts = said.get(text);
+
+  if (!parts) {
+    parts = (spoken.dictionary[text] ?? text).split(GAP);
+    said.set(text, parts);
+  }
+
+  return parts.length === 1 ? parts[0] ?? "" : parts.map((part, index) => (index % 2 === 0 ? part : values[part] ?? `{${part}}`)).join("");
 }
 
 /**

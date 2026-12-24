@@ -167,7 +167,7 @@ void main() {${START}
   float depth = edge.x;
   vec3 color = mix(vec3(0.325, 0.42, 0.15), vec3(0.235, 0.325, 0.10), smoothstep(3.0 * unit, 3.6 * unit, depth));
   color = mix(color, vec3(0.200, 0.282, 0.085), smoothstep(0.5, 0.515, texture(u_noise, p * 0.13 + sway * 0.5 + own).r) * step(5.0 * unit, depth));
-  for (float i = 0.0; i < 9.0; i++) {
+  for (float i = 0.0; i < 9.0 && depth > -0.2 * unit; i++) {
     float turn = time * (0.35 + 0.25 * hash(i)) + hash(i + own) * 9.0;
     float seed = floor(turn) * 3.1 + i * 7.7;
     float life = fract(turn);
@@ -237,8 +237,8 @@ void main() {${START}
   float broken = smoothstep(0.52, 0.56, texture(u_noise, vec2(turn * 2.0 + line * 0.37, line * 0.23 + own)).r);
   float stroke = smoothstep(0.0, 0.07, across) * smoothstep(0.24, 0.17, across) * broken * smoothstep(2.0 * unit, 6.0 * unit, depth);
   color = mix(color, vec3(0.50, 0.605, 0.635), stroke * smoothstep(1.0, 0.55, far));
-  // Rings where drops land.
-  for (float i = 0.0; i < 14.0; i++) {
+  // Rings where drops land, but for the corners of the quad, where there's no water to see them on.
+  for (float i = 0.0; i < 14.0 && depth > -0.2 * unit; i++) {
     float beat = time * (1.1 + 0.6 * hash(i)) + hash(i + own) * 9.0;
     float seed = floor(beat) * 3.1 + i * 7.7;
     float life = fract(beat);

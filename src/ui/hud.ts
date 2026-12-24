@@ -1152,7 +1152,10 @@ export class Hud {
 
     this.#hint.classList.toggle("hud__hint--shown", state.hint);
 
-    setText(this.#hint, hintFor(state.device, state.weapons.pouch, isDefined(state.building)));
+    if (state.hint) {
+      setText(this.#hint, hintFor(state.device, state.weapons.pouch, isDefined(state.building)));
+    }
+
     this.#showTip(state.tip, state.device);
 
     if (state.device !== this.#device) {

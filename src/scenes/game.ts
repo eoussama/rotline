@@ -1359,7 +1359,7 @@ export class GameScene extends Scene {
     }
 
     if (!inReach) {
-      return this.#level.barrelsWithin(this.#player.pos, HYDRANT_NEAR).some(barrel => this.#level.barrelKind(barrel) === "hydrant") ? "hydrant" : null;
+      return this.#guide.teaches("hydrant") && this.#level.barrelsWithin(this.#player.pos, HYDRANT_NEAR).some(barrel => this.#level.barrelKind(barrel) === "hydrant") ? "hydrant" : null;
     }
 
     switch (inReach.kind) {
