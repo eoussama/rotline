@@ -121,8 +121,9 @@ export class OrderQueue {
 
     this.#silent += seconds;
     this.#allowed = Math.min(RULES.ahead, this.#allowed + seconds * RULES.drift);
-    // With none waiting, time isn't saved up: whatever comes next is spent as it comes.
-    this.#owed = Math.min(this.#owed, seconds) + seconds * hurry;
+    // With none waiting, time isn't saved up: whatever comes next is spent as it comes. One that lasts for many of
+    // this device's frames takes as many to save up for.
+    this.#owed = Math.min(this.#owed, Math.max(seconds, (this.#waiting[0]?.order.own ?? 0) / 2)) + seconds * hurry;
 
     for (let next = this.#waiting[0]; next && next.order.own / 2 <= this.#owed && next.order.own <= this.#allowed; next = this.#waiting[0]) {
       this.#waiting.shift();

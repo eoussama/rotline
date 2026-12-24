@@ -244,6 +244,40 @@ describe("the order queue", () => {
     expect(own).toBeGreaterThan(9.5);
   });
 
+  it.each([[144, 20], [240, 30], [60, 15], [30, 144]])("carries out all that's asked for, at %i frames a second here and %i there", (here, there) => {
+    const queue = new OrderQueue();
+    let given = 0;
+    let own = 0;
+
+    for (let frame = 0; frame < here * 10; frame++) {
+      while (given / there <= frame / here) {
+        given += 1;
+        queue.add([sent(given, 1 / there)]);
+      }
+
+      own += queue.take(1 / here).reduce((sum, { order: { own: each } }) => sum + each, 0);
+    }
+
+    expect(own).toBeGreaterThan(9.7);
+    expect(own).toBeLessThan(10 * 1.02 + 0.4);
+    expect(queue.last).toBeGreaterThan(given - 0.3 * there);
+  });
+
+  it("gets over a hitch at once, however fast it goes here", () => {
+    const queue = new OrderQueue();
+
+    queue.add([sent(1, 0.1)]);
+
+    let frames = 0;
+
+    while (queue.last === 0 && frames < 144) {
+      queue.take(1 / 144);
+      frames += 1;
+    }
+
+    expect(frames / 144).toBeLessThan(0.1);
+  });
+
   it("still gives what was pressed in the orders it lets go of", () => {
     const queue = new OrderQueue();
     const pressed = (seq: number): TOrder["pressed"] => new Set(seq === 3 ? ["interact"] : seq === 60 ? ["dash"] : []);
