@@ -507,9 +507,10 @@ describe("a session", () => {
   /**
    * Has the host of three drop out, and the first guest take the run over with the other on their way back to it.
    *
+   * @param gone Who the other plays as if they had long dropped out by then, or `null` when they were still there
    * @returns All of it, and a way to have the other come back
    */
-  function takeoverOf() {
+  function takeoverOf(gone: TProfile | null = null) {
     const { host, others: [heir, other], pass } = sessionOf(2);
 
     if (!heir || !other) {
@@ -520,12 +521,20 @@ describe("a session", () => {
     host.scars.set(1, "deep");
     host.purse[2] = 70;
     pass(150);
+
+    if (gone) {
+      other.line.close();
+      pass(10_000 / 16);
+      [host, heir].forEach(({ stage }) => Object.assign(stage.seats[2] ?? {}, { away: true, profile: gone }));
+      pass(100);
+    }
+
     host.party.cede();
     heir.line.close();
     other.line.close();
 
     const { profiles, ...from } = heir.party.known;
-    const led = new HostParty({ run: 1, here: 1, profiles, guests: [], from: { ...from, awaited: [2] } }, TONGUE);
+    const led = new HostParty({ run: 1, here: 1, profiles, guests: [], from: { ...from, awaited: gone ? [] : [2] } }, TONGUE);
     const astray = vi.fn();
 
     heir.stage.turn.follows = false;
@@ -576,34 +585,9 @@ describe("a session", () => {
   });
 
   it("gives someone who dropped out before the host changed what they had, once they're back", async () => {
-    const { host, others: [heir, other], pass } = sessionOf(2);
-    const lis: TProfile = { ...PROFILE, survivor: "lis" };
+    const { heir, led } = takeoverOf({ ...PROFILE, survivor: "lis" });
 
-    if (!heir || !other) {
-      throw new Error("There's no one to take over");
-    }
-
-    host.purse[2] = 70;
-    pass(150);
-    other.line.close();
-    pass(10_000 / 16);
-
-    for (const { stage } of [host, heir]) {
-      Object.assign(stage.seats[2] ?? {}, { away: true, profile: lis });
-    }
-
-    pass(100);
-    host.party.cede();
-    heir.line.close();
-
-    const { profiles, ...from } = heir.party.known;
-    const led = new HostParty({ run: 1, here: 1, profiles, guests: [], from: { ...from, awaited: [] } }, TONGUE);
-
-    heir.stage.turn.follows = false;
-    heir.stage.turn.lags.length = 0;
-    led.begin(heir.stage);
     expect(led.there(2)).toBe(false);
-    led.recognize(2, "2");
 
     const { back, profiles: brought } = await led.admit({ seat: 2, who: "2", profile: PROFILE, line: new Line(loopback()[0], 0x10000) }) ?? {};
 
@@ -611,6 +595,30 @@ describe("a session", () => {
     expect(brought?.[2]?.survivor).toBe("lis");
     expect(heir.came).toEqual(["2 lis back"]);
     expect(heir.purse).toEqual([0, 0, 70]);
+  });
+
+  it("tells whoever comes in what those who are gone had, for them to have it back whoever hosts by then", async () => {
+    const lis: TProfile = { ...PROFILE, survivor: "lis" };
+    const { heir, led } = takeoverOf(lis);
+    const [end, theirs] = loopback({ delay: 40, jitter: 0, loss: 0 });
+
+    await led.admit({ seat: 0, who: "0", profile: PROFILE, line: new Line(end, 0x10000) });
+
+    const { stage } = stageOf(3, 0, true);
+    const next = new GuestParty({ run: 1, here: 0, late: true, again: false, astray: () => {}, profiles: led.profiles, pool: led.pool }, new Line(theirs, 0x100000), TONGUE);
+
+    Object.assign(stage.seats[2] ?? {}, { away: true, profile: lis });
+    next.begin(stage);
+
+    for (let frame = 0; frame < 200; frame++) {
+      vi.advanceTimersByTime(16);
+      led.report();
+      next.heed(0.016);
+    }
+
+    expect(heir.stage.seats[2]?.away).toBe(true);
+    expect(next.known.spares.has(2)).toBe(true);
+    expect(next.known.profiles[2]?.survivor).toBe("lis");
   });
 
   it("has a guest whose town can't go back to how it is come into the run anew", async () => {

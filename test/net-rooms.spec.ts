@@ -1,5 +1,4 @@
 import type { GuestParty } from "../src/net/guest";
-import type { HostParty } from "../src/net/host";
 import type { TRoomEars, TWayIn } from "../src/net/rooms";
 import type { TToRoom } from "../src/net/rooms-protocol";
 import type { TGathering, TMeans, TParting, TSessionNeeds } from "../src/net/session";
@@ -11,6 +10,7 @@ import { MOST_KEYS, withKey } from "../services/rooms/src/keys";
 import { USUAL_MATCH } from "../src/content/versus";
 import { FULL_STOCK } from "../src/core/armory";
 import { seededRandom } from "../src/core/random";
+import { HostParty } from "../src/net/host";
 import { RoomDoor } from "../src/net/rooms";
 import { CODE_LENGTH, LONGEST_MESSAGE, makeCode, readCode, readFromRoom, readToRoom } from "../src/net/rooms-protocol";
 import { Session } from "../src/net/session";
@@ -493,6 +493,35 @@ describe("a session", () => {
     expect([heir, other].map(({ told }) => [told.musters.length, told.ended, told.parted])).toEqual([[1, 0, []], [1, 0, []]]);
     // What the one before knows them by is no use with the next.
     expect([...new Set(other.told.knownBy)]).toEqual(["ABCDE/0", "ABCDE/1"]);
+  });
+
+  it("still knows someone who dropped out and is back in the room, but not in the run, as its host goes", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+
+    const heir = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+    playerIn(means, "ABCDE", "nia", "nia");
+    await settle();
+    host.session.start();
+    await settle();
+    begin(host.told.musters[0]?.party);
+
+    const aboard = vi.spyOn(host.told.musters[0]?.party as HostParty, "aboard").mockReturnValue(true);
+    const party = heir.told.musters[0]?.party as GuestParty;
+    const recognize = vi.spyOn(HostParty.prototype, "recognize");
+
+    vi.spyOn(party, "ready", "get").mockReturnValue(true);
+    begin(party);
+    await vi.waitFor(() => expect(heir.told.gathering?.members.map(member => member.aboard)).toEqual([true, true, true]), 3000);
+    aboard.mockImplementation(seat => seat !== 2);
+    await vi.waitFor(() => expect(heir.told.gathering?.members.map(member => member.aboard)).toEqual([true, true, false]), 3000);
+    means.vanish(0);
+    await vi.waitFor(() => expect(recognize).toHaveBeenCalledWith(2, "nia to ABCDE/1"), 3000);
+    recognize.mockRestore();
   });
 
   it("doesn't wait for someone who drops out before they're back in a run that was taken over", async () => {

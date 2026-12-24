@@ -56,7 +56,7 @@ const PHRASES = [
   // How the run goes.
   "round first cast cleared outcome modifier bounty lost over beat seconds timer toSpawn fought titled endless break fighting earned kills off on cooling idle parts ready warming boarding sailing",
   // What a player carries, picks and is after.
-  "rev fittings guns active explosives ammo magazine reserve reloading magazineSize maxReserve reloadTime level evolved mod mods rank perks boons score best bestCombo combo comboTimer target done state open met missed choices pickPrice rerolls name description color rarity",
+  "rev fittings guns active explosives ammo magazine reserve reloading magazineSize maxReserve reloadTime level evolved mod mods rank perks boons score best bestCombo combo comboTimer lent skipped contract inRow target done state open met missed choices hand pickPrice rerolls name description color rarity",
   // How players do against each other.
   "match duelists phase winner final alone side deaths assists dealt wins settled beat means seat helped place even pairing players",
   // How a hit lands.

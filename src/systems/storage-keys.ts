@@ -22,11 +22,6 @@ export const PROGRESS_KEY = "rotline.progress";
 const WHO_KEY = "rotline.who";
 
 /**
- * How many hosts a player is still known by, the latest they met.
- */
-const KNOWN_BY = 24;
-
-/**
  * What tells the player from anyone else, by whom it was told to.
  */
 const WHO = new Map<string, string>();
@@ -49,9 +44,7 @@ export function whoFor(code: string, host: number): string {
 
   const who = WHO.get(place) ?? Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
 
-  WHO.delete(place);
   WHO.set(place, who);
-  [...WHO.keys()].slice(0, -KNOWN_BY).forEach(met => WHO.delete(met));
   tryCatchSync(() => window.sessionStorage.setItem(WHO_KEY, JSON.stringify(Object.fromEntries(WHO))));
 
   return who;

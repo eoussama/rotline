@@ -290,6 +290,16 @@ function aboardOf(members: readonly TMember[]): string {
 }
 
 /**
+ * Lists the seats of those in a room.
+ *
+ * @param members Who's in it
+ * @returns Each one's, by their number
+ */
+function seatsOf(members: readonly TMember[]): readonly (readonly [number, number])[] {
+  return members.map(({ peer, seat }) => [peer, seat]);
+}
+
+/**
  * A room this player is in, with everyone else in it: who they are, what's played next, and getting everyone
  * into the run at once. The service lets them find each other, and from then on they all talk straight to the
  * host: whoever opened the room, and once they leave or can't be reached, another of them, who takes over
@@ -324,8 +334,6 @@ export class Session {
   #hostSeat = 0;
   /** Who's in the room, as its host last told */
   #members: readonly TMember[] = [];
-  /** The seats of those who dropped out of the run that's on, by their number, for this player to know them by should they host */
-  #left: ReadonlyMap<number, number> = new Map();
   /** The seat everyone who ever came in had, by what tells them from anyone else, and by their number */
   readonly #seats = new Map<string, number>();
   #peers: ReadonlyMap<number, number> = new Map();
@@ -339,8 +347,11 @@ export class Session {
   #town: TPlayed | null = null;
   #playing = false;
   #run = 0;
-  /** The numbers of those who were on the run as this player took it over */
-  #crew: ReadonlySet<number> = new Set();
+  /**
+   * The seats of those who are on the run or dropped out of it, by their number, as its host last told, for this
+   * player to know them by should they take it over
+   */
+  #crew: ReadonlyMap<number, number> = new Map();
   /** Whether this player goes back into the run as soon as there's a host again */
   #rejoins = false;
 
@@ -558,7 +569,8 @@ export class Session {
     this.#rejoins = false;
     this.#shut = null;
     this.#hosting = true;
-    this.#peers = new Map([...this.#left, ...members.map(({ peer, seat }) => [peer, seat] as const)]);
+    // Whoever hosted so far may be back, too, and is known by their number then.
+    this.#peers = new Map([...this.#crew, ...seatsOf(members)]);
     this.#expected = others;
     this.#expires = performance.now() + TOUCH.over;
 
@@ -567,8 +579,6 @@ export class Session {
       const crew = others.filter(({ aboard }) => aboard);
       const led = new HostParty({ run: this.#run, here: party.here, profiles, guests: [], from: { ...known, awaited: crew.map(({ seat }) => seat) } }, this.#tongue);
 
-      // Whoever hosted so far may be back, too, and is known by their number then.
-      this.#crew = new Set([...this.#left.keys(), ...members.filter(({ aboard }) => aboard).map(({ peer }) => peer)]);
       this.#party = led;
       this.#needs.carryOn(led);
     }
@@ -591,7 +601,7 @@ export class Session {
   #standDown(): void {
     const guests = [...this.#guests.values()];
 
-    this.#members = this.#present;
+    this.#take(this.#present, this.#playing);
     this.#guests.clear();
     this.#hosting = false;
     this.#expected = [];
@@ -1054,16 +1064,16 @@ export class Session {
   }
 
   /**
-   * Takes the host's word on who's in the room, and notes who dropped out of the run.
+   * Takes the host's word on who's in the room, and notes who's on the run, or dropped out of it.
    *
    * @param members Everyone in it
    * @param on Whether the run that was on still is
    */
   #take(members: readonly TMember[], on: boolean): void {
-    const were = on ? [...this.#left, ...this.#members.filter(({ aboard }) => aboard).map(({ peer, seat }) => [peer, seat] as const)] : [];
+    // Someone else may have the seat of one who dropped out by now.
+    const left = [...(on ? this.#crew : [])].filter(([peer, seat]) => !members.some(member => member.seat === seat && member.peer !== peer));
 
-    // Someone else may have their seat by now.
-    this.#left = new Map(were.filter(([, seat]) => !members.some(member => member.seat === seat)));
+    this.#crew = new Map([...left, ...seatsOf(members.filter(({ aboard }) => aboard))]);
     this.#members = members;
   }
 
@@ -1121,7 +1131,7 @@ export class Session {
       this.#seats.set(who, seat);
       this.#expected = this.#expected.filter(member => member.peer !== peer);
 
-      if (this.#crew.has(peer) && this.#peers.get(peer) === seat) {
+      if (this.#crew.get(peer) === seat) {
         this.#led?.recognize(seat, who);
       }
     }
@@ -1243,7 +1253,7 @@ export class Session {
     this.#playing = true;
     this.#startsAt = null;
     this.#startedAt = performance.now();
-    this.#crew = new Set();
+    this.#crew = new Map();
     this.#expected = [];
 
     this.#led?.end();

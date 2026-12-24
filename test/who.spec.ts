@@ -46,19 +46,4 @@ describe("what tells a player from anyone else in a room", () => {
 
     expect(whoFor("ABCDE", 1)).toBe(whoFor("ABCDE", 1));
   });
-
-  it("is only kept for the hosts met last", async () => {
-    const whoFor = await page();
-    const first = whoFor("ABCDE", 0);
-    const second = whoFor("ABCDE", 1);
-
-    // The first was met again since.
-    for (let host = 2; host < 40; host++) {
-      whoFor("ABCDE", host);
-      whoFor("ABCDE", 0);
-    }
-
-    expect(whoFor("ABCDE", 0)).toBe(first);
-    expect(whoFor("ABCDE", 1)).not.toBe(second);
-  });
 });

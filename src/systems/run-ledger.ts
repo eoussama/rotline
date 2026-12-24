@@ -1,10 +1,9 @@
-import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
-import type { TContract } from "../core/contracts";
 import type { TLedger, TLedgerSection } from "../core/ledger";
 import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { Turn } from "../core/turn";
+import type { Goals } from "./goals";
 import type { PerkMachines } from "./perk-machines";
 import type { TSentProfile } from "./profiles";
 import type { TRun } from "./run";
@@ -236,7 +235,7 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
           return true;
         },
       })],
-      ["goal", ledgerSection<{ readonly contract: TNullable<TContract>; readonly inRow: number }>({
+      ["goal", ledgerSection<Pick<Goals, "contract" | "inRow">>({
         list: () => {
           const { contract, inRow } = seat().goals;
 
