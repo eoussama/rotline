@@ -1487,15 +1487,18 @@ export class GameScene extends Scene {
 
   /**
    * Keeps count of how long the player has done nothing at all in a run with strangers, who'd be better off with
-   * someone else.
+   * someone else. The count stands still while they can't do anything, as zombies soon have down whoever just stands there.
    *
    * @param stirred Whether they did anything this frame
    * @param seconds How long it took
    */
   #stirred(stirred: boolean, seconds: number): void {
-    const counts = this.#live && this.#going && isDefined(this.#together.meeting) && this.#own.standing.state === "up";
-
-    this.#idle = stirred || !counts ? 0 : this.#idle + seconds;
+    if (stirred || !this.#live || !isDefined(this.#together.meeting)) {
+      this.#idle = 0;
+    }
+    else if (this.#going && this.#own.standing.state === "up") {
+      this.#idle += seconds;
+    }
 
     if (this.#idle > IDLE.out) {
       this.#idle = 0;
@@ -4610,7 +4613,7 @@ export class GameScene extends Scene {
       return { title: t("Get ready"), subtitle: t("Waiting for the others") };
     }
 
-    if (this.#idle > IDLE.told) {
+    if (this.#idle > IDLE.told && this.#own.standing.state === "up") {
       return { title: t("Still there?"), subtitle: t("Move, or the others go on without you") };
     }
 

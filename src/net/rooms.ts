@@ -91,7 +91,8 @@ export class RoomDoor {
   #knock(): void {
     const way = this.#way;
     const path = this.#key ? `back/${this.#key.code}` : way.by === "opening" ? "host" : way.by === "code" ? `join/${way.code}` : `quick/${way.kind}`;
-    const url = new URL(`/v1/${path}`, this.#base);
+    // Older browsers take no other kind of address for a socket.
+    const url = new URL(`/v1/${path}`, this.#base.replace(/^http/, "ws"));
 
     url.searchParams.set("version", this.#version);
 
