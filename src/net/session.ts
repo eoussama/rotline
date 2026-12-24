@@ -360,6 +360,8 @@ export class Session {
    * them by, even one who came along only after they were gone
    */
   #crew: ReadonlyMap<number, number> = new Map();
+  /** Those who left the run this player hosts for good, or whose page closed, and have none of it anymore, by their number */
+  readonly #quit = new Set<number>();
   /** Whether this player goes back into the run as soon as there's a host again */
   #rejoins = false;
 
@@ -558,8 +560,8 @@ export class Session {
       return;
     }
 
-    // No one else knows of a run they were on by themselves all along. It goes on, and the room without them.
-    if (this.#hosting && this.#playing && [...this.#crew.keys()].every(peer => peer === this.#you)) {
+    // No one else has a run they're on by themselves. It goes on, and the room without them.
+    if (this.#hosting && this.#playing && [...this.#crew.keys()].every(peer => peer === this.#you || this.#quit.has(peer))) {
       this.#barred = "closed";
       this.#door.close();
 
@@ -1061,6 +1063,7 @@ export class Session {
           this.#led?.dismiss(guest.seat);
         }
 
+        this.#quit.add(guest.peer);
         guest.line?.close();
         break;
 
@@ -1148,7 +1151,10 @@ export class Session {
     // Someone else may have the seat of one who dropped out by now.
     const left = [...(this.#playing ? this.#crew : [])].filter(([peer, seat]) => !members.some(member => member.seat === seat && member.peer !== peer));
 
-    this.#crew = new Map([...left, ...seatsOf(members.filter(({ aboard }) => aboard))]);
+    const aboard = seatsOf(members.filter(member => member.aboard));
+
+    this.#crew = new Map([...left, ...aboard]);
+    aboard.forEach(([peer]) => this.#quit.delete(peer));
     this.#members = members;
   }
 
@@ -1320,7 +1326,8 @@ export class Session {
     this.#playing = mode;
     this.#startsAt = null;
     this.#startedAt = performance.now();
-    this.#crew = new Map();
+    this.#crew = new Map(seated.map(({ peer, seat }) => [peer, seat]));
+    this.#quit.clear();
     this.#expected = [];
 
     this.#led?.end();

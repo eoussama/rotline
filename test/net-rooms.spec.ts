@@ -808,6 +808,39 @@ describe("a session", () => {
     await vi.waitFor(() => expect(told.parted).toEqual(["closed"]), 3000);
   });
 
+  it("goes on with a run everyone else left, but not with one someone else still has, or is only just loading", async () => {
+    const means = serviceOf();
+    const { session, told } = playerIn(means, null, "sam");
+
+    await settle();
+
+    const guest = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+    session.start();
+    await settle();
+    begin(told.musters[0]?.party);
+    guest.session.leave();
+    await vi.waitFor(() => expect(told.gathering?.members).toHaveLength(1));
+    means.ears.get(0)?.moved(7, true);
+    expect(told.gathering).toMatchObject({ hosting: true, playing: "survival" });
+    session.leave();
+
+    const others = serviceOf();
+    const host = playerIn(others, null, "sam");
+
+    await settle();
+    playerIn(others, "ABCDE", "lis");
+    await settle();
+    host.session.start();
+    await settle();
+    // The guest's town isn't built yet.
+    begin(host.told.musters[0]?.party);
+    others.ears.get(0)?.moved(1, true);
+    expect(host.told.gathering).toMatchObject({ hosting: false });
+    host.session.leave();
+  });
+
   it("has a host who comes back to a room someone else hosts by now be a guest in it", async () => {
     const means = serviceOf();
     const { session, told } = playerIn(means, null, "sam");
