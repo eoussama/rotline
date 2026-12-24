@@ -548,9 +548,6 @@ export class Player extends Character {
   }
 
   /**
-   *
-   */
-  /**
    * Changes what wears off or comes back by itself.
    */
   set stamina([dashes, guard, reel, chilled, stunned]: readonly [dashes: number, guard: number, reel: number, chilled: number, stunned: number]) {
