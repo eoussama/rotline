@@ -6,6 +6,7 @@ import type { Feedback } from "./feedback";
 import { Character } from "../actors/characters/character";
 import { Zombie } from "../actors/characters/zombie";
 import { isBoss } from "../content/zombies";
+import { isSpot } from "../core/vec";
 
 
 
@@ -218,16 +219,6 @@ export interface TCueStage {
   readonly at: (seat: number) => TVec;
   /** Whether a spot is on this screen, or all but */
   readonly sees: (at: TVec) => boolean;
-}
-
-/**
- * Whether something is a spot in the world.
- *
- * @param value The thing
- * @returns Whether it is
- */
-export function isSpot(value: unknown): value is TVec {
-  return typeof value === "object" && value !== null && "x" in value && "y" in value && typeof value.x === "number" && typeof value.y === "number";
 }
 
 /**

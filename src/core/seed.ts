@@ -1,5 +1,6 @@
 import type { TRandom } from "./random";
 
+import { spellCode } from "./code";
 import { seededRandom } from "./random";
 
 
@@ -12,11 +13,6 @@ export interface TSeed {
   readonly text: string;
   readonly value: number;
 }
-
-/**
- * The letters a random seed is spelled with: no look-alikes such as 0 and O, or 1 and I.
- */
-const SEED_LETTERS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 /**
  * How long a random seed is.
@@ -100,7 +96,7 @@ export function seedOf(text: string): TSeed | null {
  * @returns The seed
  */
 export function randomSeed(random: TRandom = Math.random): TSeed {
-  const text = Array.from({ length: RANDOM_SEED_LENGTH }, () => SEED_LETTERS[Math.floor(random() * SEED_LETTERS.length)] ?? "A").join("");
+  const text = spellCode(RANDOM_SEED_LENGTH, random);
 
   return seedOf(text) ?? { text, value: 0 };
 }

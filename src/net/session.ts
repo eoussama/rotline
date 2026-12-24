@@ -435,6 +435,15 @@ export class Session {
   }
 
   /**
+   * The guests who said who they are, whoever's device can take on the most first.
+   *
+   * @returns Them
+   */
+  get #strongest(): readonly (TComer & Pick<TOther, "peer" | "power">)[] {
+    return this.#seated.toSorted((a, b) => b.power - a.power);
+  }
+
+  /**
    * Everyone in the room this player hosts, with those who are about to be back in it.
    *
    * @returns Them, by seat
@@ -756,7 +765,7 @@ export class Session {
       return;
     }
 
-    const strongest = this.#seated.toSorted((a, b) => b.power - a.power)[0];
+    const [strongest] = this.#strongest;
 
     if (startsAt - now < STRANGERS.handOver && strongest && strongest.power > this.#needs.power * STRANGERS.stronger && this.#handed !== this.#run) {
       this.#handed = this.#run;
@@ -1309,8 +1318,7 @@ export class Session {
       return;
     }
 
-    const heirs = this.#seated.filter(({ seat }) => !led || (led.aboard(seat) && led.silence(seat) < TOUCH.tick));
-    const heir = heirs.toSorted((a, b) => b.power - a.power)[0];
+    const heir = this.#strongest.find(({ seat }) => !led || (led.aboard(seat) && led.silence(seat) < TOUCH.tick));
 
     if (heir) {
       this.#yieldedAt = now;
@@ -1337,7 +1345,7 @@ export class Session {
     }
 
     if (this.#hosting) {
-      const heirs = this.#seated.toSorted((a, b) => b.power - a.power);
+      const heirs = this.#strongest;
       const heir = heirs.find(({ seat }) => this.#led?.aboard(seat)) ?? heirs[0];
 
       this.#door.say({ say: "hand", to: heir?.peer ?? null, leaving: true });

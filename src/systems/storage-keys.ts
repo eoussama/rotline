@@ -63,8 +63,7 @@ export interface TKeptRoom extends TRoomKey {
  * @returns It, or `null` with none, or none that's still worth going back to
  */
 export function keptRoom(): TNullable<TKeptRoom> {
-  const [, room] = tryCatchSync(() => JSON.parse(window.sessionStorage.getItem(ROOM_KEY) ?? "null") as Partial<TKeptRoom> | null);
-  const { code, key, kind = null, at = 0 } = room ?? {};
+  const { code, key, kind = null, at = 0 } = readSaved(ROOM_KEY, "sessionStorage") as Partial<TKeptRoom> | null ?? {};
 
   return typeof code === "string" && typeof key === "string" && (kind === null || Date.now() - at < STRANGERS_WAIT) ? { code, key, kind, at } : null;
 }
@@ -83,10 +82,11 @@ export function keepRoom(room: TNullable<TKeptRoom>): void {
  * anything, so every failure reads as nothing.
  *
  * @param key Where it's kept
+ * @param storage What keeps it: for good, or for as long as the page's tab is open
  * @returns It, to be checked before it's used, or nothing
  */
-export function readSaved(key: string): unknown {
-  const [, saved] = tryCatchSync(() => JSON.parse(window.localStorage.getItem(key) ?? "null") as unknown);
+export function readSaved(key: string, storage: "localStorage" | "sessionStorage" = "localStorage"): unknown {
+  const [, saved] = tryCatchSync(() => JSON.parse(window[storage].getItem(key) ?? "null") as unknown);
 
   return saved;
 }

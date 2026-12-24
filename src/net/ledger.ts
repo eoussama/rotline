@@ -79,13 +79,6 @@ export class LedgerTeller {
   whole(): TLedgerNews[] {
     return [...this.#ledger].flatMap(([name, section]) => [...section.list()].map(([key, what, when = null]): TLedgerNews => [name, key, what, when]));
   }
-
-  /**
-   * Forgets what was told, as for another run.
-   */
-  reset(): void {
-    this.#told.clear();
-  }
 }
 
 /**
@@ -174,12 +167,5 @@ export class LedgerKeeper {
     }
 
     return section.put(key, what[0], what[1] ?? null);
-  }
-
-  /**
-   * Lets go of what waited, as for another run.
-   */
-  reset(): void {
-    this.#early = [];
   }
 }

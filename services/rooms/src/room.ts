@@ -2,7 +2,7 @@ import type { TFromRoom, TIceServer, TQuickKind, TRefusal } from "../../../src/n
 import type { TZone } from "./finder.ts";
 
 import { DurableObject } from "cloudflare:workers";
-import { LONGEST_MESSAGE, PING, PONG, readQuick, readToRoom, ROOM_SEATS } from "../../../src/net/rooms-protocol.ts";
+import { PING, PONG, readQuick, readToRoom, ROOM_SEATS } from "../../../src/net/rooms-protocol.ts";
 import { FINDER, zoneOf } from "./finder.ts";
 
 
@@ -399,7 +399,7 @@ export class Room extends DurableObject<Env> {
    */
   override async webSocketMessage(socket: WebSocket, text: string | ArrayBuffer): Promise<void> {
     const { peer, said } = socket.deserializeAttachment() as TCaller;
-    const message = typeof text === "string" && text.length <= LONGEST_MESSAGE ? readToRoom(text) : null;
+    const message = typeof text === "string" ? readToRoom(text) : null;
     const record = await this.ctx.storage.get<TRecord>("record");
 
     if (!message || !record || said >= RULES.messages) {

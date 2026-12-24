@@ -43,6 +43,15 @@ export interface TListed {
 }
 
 /**
+ * Makes up a room's code that no one can guess.
+ *
+ * @returns The code
+ */
+export function newCode(): string {
+  return makeCode(() => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32);
+}
+
+/**
  * Gets the part of the world a player is in.
  *
  * @param place A continent's code, or a part of the world already
@@ -86,16 +95,17 @@ export class Finder extends DurableObject<Env> {
     const { version, kind, zone } = wish;
     const now = Date.now();
     const gone = [...this.#rooms].filter(([, { at }]) => now - at > FORGOTTEN).map(([code]) => code);
-    const free = [...this.#rooms].filter(([code, room]) => !gone.includes(code) && !not.includes(code) && room.version === version && room.kind === kind && room.seats < ROOM_SEATS);
-    const near = free.filter(([, room]) => room.zone === zone);
-    const [found] = (near.length > 0 || kind === "versus" ? near : free).toSorted(([, one], [, other]) => other.seats - one.seats || one.at - other.at);
-    const code = found?.[0] ?? makeCode(() => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32);
 
     gone.forEach(old => this.#rooms.delete(old));
 
     if (gone.length > 0) {
       await this.ctx.storage.delete(gone);
     }
+
+    const free = [...this.#rooms].filter(([code, room]) => !not.includes(code) && room.version === version && room.kind === kind && room.seats < ROOM_SEATS);
+    const near = free.filter(([, room]) => room.zone === zone);
+    const [found] = (near.length > 0 || kind === "versus" ? near : free).toSorted(([, one], [, other]) => other.seats - one.seats || one.at - other.at);
+    const code = found?.[0] ?? newCode();
 
     // Their seat is taken from here on, for no one else to be sent to it.
     await this.list(code, { version, kind, zone: found?.[1].zone ?? zone, seats: (found?.[1].seats ?? 0) + 1 });

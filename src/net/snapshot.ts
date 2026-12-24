@@ -243,6 +243,19 @@ function readBody(reader: Reader, from: TVec): TBodyLook {
 }
 
 /**
+ * Writes where a player or their animal is, however far off: someone on the other side of town is farther than
+ * two bytes tell.
+ *
+ * @param writer What to write with
+ * @param at Where they are
+ * @param from The spot it's told from
+ */
+function writeFar(writer: Writer, at: TVec, from: TVec): void {
+  writer.whole(Math.round((at.x - from.x) * FINE));
+  writer.whole(Math.round((at.y - from.y) * FINE));
+}
+
+/**
  * Writes a player's look.
  *
  * @param writer What to write with
@@ -254,9 +267,7 @@ function writePlayer(writer: Writer, player: TPlayerLook, from: TVec): void {
 
   writer.u8(seat * POSE_ROOM + POSES.indexOf(pose));
   writer.u8((evolved ? SHOWS.evolved : 0) + (sawing ? SHOWS.sawing : 0) + (carrying ? SHOWS.carrying : 0) + (guarded ? SHOWS.guarded : 0) + (pet ? SHOWS.pet : 0) + (burning ? SHOWS.burning : 0) + (loud ? SHOWS.loud : 0));
-  // Someone on the other side of town is farther than two bytes tell.
-  writer.whole(Math.round((at.x - from.x) * FINE));
-  writer.whole(Math.round((at.y - from.y) * FINE));
+  writeFar(writer, at, from);
   writer.u8(turnOf(facing));
   writer.u8(shareOf(health));
   writer.u8(GUN_LIST.indexOf(gun));
@@ -270,8 +281,7 @@ function writePlayer(writer: Writer, player: TPlayerLook, from: TVec): void {
   }
 
   if (pet) {
-    writer.whole(Math.round((pet.at.x - from.x) * FINE));
-    writer.whole(Math.round((pet.at.y - from.y) * FINE));
+    writeFar(writer, pet.at, from);
     writer.u8(turnOf(pet.facing));
     writer.u8(POSES.indexOf(pet.pose));
   }
@@ -405,7 +415,7 @@ function readSpent(reader: Reader): TPlayerSpent {
 export function writeSnapshot(first: readonly number[], snapshot: TSnapshot): Uint8Array<ArrayBuffer>[] {
   const { time, ack, speed, alive, near, core, spent, players, bodies } = snapshot;
   const from = { x: Math.round(near.x), y: Math.round(near.y) };
-  const pieces: { writer: Writer; count: number; countAt: number }[] = [];
+  const pieces: { writer: Writer; count: number }[] = [];
   const start = (): { writer: Writer; count: number } => {
     const writer = new Writer();
     const index = pieces.length;
@@ -426,7 +436,7 @@ export function writeSnapshot(first: readonly number[], snapshot: TSnapshot): Ui
       players.forEach(player => writePlayer(writer, player, from));
     }
 
-    const piece = { writer, count: 0, countAt: 0 };
+    const piece = { writer, count: 0 };
 
     pieces.push(piece);
 

@@ -24,6 +24,18 @@ export type TFittings = Omit<TLoadout, "active" | "explosives" | "guns"> & { rea
 export type TRounds = Pick<TLoadout, "active" | "explosives"> & { readonly guns: readonly Pick<TAmmo, "magazine" | "reserve" | "reloading">[] };
 
 /**
+ * How far off each count is from what it was. Two that never run out are no different, though taking one from the
+ * other isn't nothing.
+ *
+ * @param counts The counts
+ * @param were What they were
+ * @returns How far off each is
+ */
+export function countsOff(counts: readonly number[], were: readonly number[]): readonly number[] {
+  return counts.map((count, index) => (count === were[index] ? 0 : count - (were[index] ?? count)));
+}
+
+/**
  * How many counts there are of each gun: the rounds in it, and those to spare.
  */
 const PER_GUN = 2;

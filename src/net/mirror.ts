@@ -1,9 +1,9 @@
 import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
 import type { TBodyLook, TPetLook, TPlayerLook } from "../systems/looks";
-import type { TSnapshot, TSnapshotPiece } from "./snapshot";
+import type { TSnapshotPiece } from "./snapshot";
 
-import { distance } from "../core/vec";
+import { between, distance } from "../core/vec";
 
 
 
@@ -51,18 +51,6 @@ interface TGathered {
 }
 
 /**
- * Finds a spot between two.
- *
- * @param from One
- * @param to The other
- * @param share How far along
- * @returns The spot
- */
-function between(from: TVec, to: TVec, share: number): TVec {
-  return { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
-}
-
-/**
  * Turns from one angle toward another, the short way round.
  *
  * @param from One
@@ -88,9 +76,8 @@ export class Mirror {
    * Takes in a piece as it comes.
    *
    * @param piece The piece
-   * @returns The moment's head, the first time it comes
    */
-  add(piece: TSnapshotPiece): TNullable<Pick<TSnapshot, "ack" | "core" | "spent">> {
+  add(piece: TSnapshotPiece): void {
     const { time, index, count, head, bodies } = piece;
     let into = this.#gathered.find(other => other.time === time);
 
@@ -103,8 +90,6 @@ export class Mirror {
     into.pieces.add(index);
     into.head ??= head;
     bodies.forEach(body => into.bodies.set(body.id, body));
-
-    return head;
   }
 
   /**
@@ -230,13 +215,5 @@ export class Mirror {
     }
 
     return shown;
-  }
-
-  /**
-   * Forgets everything, as for another run.
-   */
-  reset(): void {
-    this.#gathered = [];
-    this.#fallen.clear();
   }
 }

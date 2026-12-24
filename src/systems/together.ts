@@ -10,7 +10,9 @@ import { tryCatch } from "@eoussama/core";
 
 import { version } from "../../package.json";
 import { USUAL_MATCH } from "../content/versus";
+import { quickSetup } from "../core/quick";
 import { DEV } from "../dev";
+import { touchScreen } from "../input/touch-screen";
 import { ROOMS_URL } from "./rooms-url";
 import { keepRoom, keptRoom, whoHere } from "./storage-keys";
 
@@ -35,7 +37,7 @@ export type TApart = TParting | "art" | "ended" | "idle";
  * @returns A number to hold against other devices'
  */
 function powerHere(): number {
-  return Math.min(12, navigator.hardwareConcurrency || 4) * (window.matchMedia("(pointer: coarse)").matches ? 0.5 : 1);
+  return Math.min(12, navigator.hardwareConcurrency || 4) * (touchScreen() ? 0.5 : 1);
 }
 
 /**
@@ -178,7 +180,7 @@ export class Together {
    * @param kind Whether to play together or against each other
    */
   meet(kind: TQuickKind): void {
-    void this.#enter({ by: "quick", kind }, { mode: kind === "coop" ? "survival" : "deathmatch", threat: 0, seed: "", match: USUAL_MATCH });
+    void this.#enter({ by: "quick", kind }, quickSetup(kind, 1, 0));
   }
 
   /**

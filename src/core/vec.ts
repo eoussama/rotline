@@ -103,6 +103,28 @@ export function boxAround(center: TVec, radius: number): TBox {
 export const ZERO: TVec = { x: 0, y: 0 };
 
 /**
+ * Whether something is a point.
+ *
+ * @param value The thing
+ * @returns Whether it is
+ */
+export function isSpot(value: unknown): value is TVec {
+  return typeof value === "object" && value !== null && "x" in value && "y" in value && typeof value.x === "number" && typeof value.y === "number";
+}
+
+/**
+ * Finds a point on the way from one to another.
+ *
+ * @param from One
+ * @param to The other
+ * @param share How far along
+ * @returns The point
+ */
+export function between(from: TVec, to: TVec, share: number): TVec {
+  return { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
+}
+
+/**
  * Builds a vector.
  *
  * @param x The horizontal component

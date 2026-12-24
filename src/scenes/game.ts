@@ -1551,7 +1551,7 @@ export class GameScene extends Scene {
     // Nor does it go on before those who are on their way back to it are there. They may be by the time a frame
     // begins that took none of its time yet.
     if (company && (company.held || seconds === 0)) {
-      company.report(own);
+      company.report();
 
       return;
     }
@@ -1587,7 +1587,7 @@ export class GameScene extends Scene {
       this.#finish(engine);
     }
 
-    company?.report(own);
+    company?.report();
   }
 
   /**

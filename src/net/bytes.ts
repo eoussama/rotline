@@ -1,3 +1,7 @@
+import type { TVec } from "../core/vec";
+
+
+
 /**
  * How many bytes a writer starts with room for.
  */
@@ -12,6 +16,11 @@ const PER_BYTE = 0x80;
  * The most bytes a whole number takes: enough for any a browser holds exactly.
  */
 const LONGEST = 8;
+
+/**
+ * How finely a way is told: parts of a full turn, as many as two bytes hold.
+ */
+const TURN = 0x10000;
 
 /**
  * Turns text into bytes and back, the same everywhere.
@@ -164,6 +173,15 @@ export class Writer {
    */
   whole(value: number): void {
     this.count(value < 0 ? -value * 2 - 1 : value * 2);
+  }
+
+  /**
+   * Writes which way something points, in two bytes.
+   *
+   * @param value The way, however long
+   */
+  way(value: TVec): void {
+    this.u16((Math.round((Math.atan2(value.y, value.x) / (Math.PI * 2)) * TURN) + TURN) % TURN);
   }
 
   /**
@@ -334,6 +352,17 @@ export class Reader {
     const value = this.count();
 
     return value % 2 === 1 ? -(value + 1) / 2 : value / 2;
+  }
+
+  /**
+   * Reads which way something points.
+   *
+   * @returns The way, as long as 1
+   */
+  way(): TVec {
+    const angle = (this.u16() / TURN) * Math.PI * 2;
+
+    return { x: Math.cos(angle), y: Math.sin(angle) };
   }
 
   /**

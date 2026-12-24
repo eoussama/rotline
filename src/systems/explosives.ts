@@ -15,7 +15,7 @@ import { explosiveShadow, explosiveSprite, paintExplosives } from "../art/explos
 import { GRENADE_THROW, MINE_SENSOR } from "../content/explosives";
 import { ledgerSection } from "../core/ledger";
 import { shellHeight, traceShot } from "../core/shot";
-import { distance } from "../core/vec";
+import { between, distance } from "../core/vec";
 
 
 
@@ -351,7 +351,7 @@ export class Explosives {
   #ground(charge: TCharge): TVec {
     const progress = charge.flight > 0 ? charge.elapsed / charge.flight : 1;
 
-    return { x: charge.from.x + (charge.to.x - charge.from.x) * progress, y: charge.from.y + (charge.to.y - charge.from.y) * progress };
+    return between(charge.from, charge.to, progress);
   }
 
   /**

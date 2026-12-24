@@ -1,7 +1,8 @@
 import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
 
-import { distance, length, sub } from "../core/vec";
+import { add, distance, length, scale, sub, ZERO } from "../core/vec";
+import { countsOff } from "../systems/spent";
 
 
 
@@ -127,12 +128,7 @@ export class Reckoning {
       return null;
     }
 
-    // Two that never run out are no different, though taking one from the other isn't nothing.
-    const off = counts.map((count, index) => {
-      const by = count === note.counts[index] ? 0 : count - (note.counts[index] ?? count);
-
-      return Math.abs(by) < SLIGHT ? 0 : by;
-    });
+    const off = countsOff(counts, note.counts).map(by => (Math.abs(by) < SLIGHT ? 0 : by));
 
     // What's put right now holds for everything they did since.
     this.#notes = this.#notes.map(found => ({ ...found, counts: found.counts.map((count, index) => count + (off[index] ?? 0)) }));
@@ -152,7 +148,7 @@ export class Reckoning {
     this.#stuck = far > STUCK.off ? this.#stuck + seconds : 0;
 
     if (far < CLOSE) {
-      return { by: { x: 0, y: 0 }, leaps: false };
+      return { by: ZERO, leaps: false };
     }
 
     if (far > LEAP || this.#stuck > STUCK.seconds) {
@@ -163,7 +159,7 @@ export class Reckoning {
 
     const share = 1 - Math.exp(-EASE * seconds);
 
-    return { by: { x: this.#owed.x * share, y: this.#owed.y * share }, leaps: false };
+    return { by: scale(this.#owed, share), leaps: false };
   }
 
   /**
@@ -181,7 +177,7 @@ export class Reckoning {
     }
 
     this.#owed = sub(this.#owed, by);
-    this.#notes = this.#notes.map(note => ({ ...note, at: { x: note.at.x + by.x, y: note.at.y + by.y } }));
+    this.#notes = this.#notes.map(note => ({ ...note, at: add(note.at, by) }));
   }
 
   /**
@@ -190,15 +186,5 @@ export class Reckoning {
    */
   forget(): void {
     this.#notes = this.#notes.map(note => ({ ...note, counts: [] }));
-  }
-
-  /**
-   * Starts over, such as for a new run.
-   */
-  reset(): void {
-    this.#notes = [];
-    this.#owed = { x: 0, y: 0 };
-    this.#heard = -1;
-    this.#stuck = 0;
   }
 }

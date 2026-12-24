@@ -2,8 +2,10 @@
  * How a guest's screen follows the host's clock, in milliseconds.
  */
 const RULES = {
-  /** How long the messages it goes by are kept */
+  /** How long the messages it goes by are kept, how often they're weighed up, and how few are each time one comes */
   memory: 3000,
+  weigh: 200,
+  few: 20,
   /** The least and the most it stays behind */
   least: 90,
   most: 350,
@@ -24,6 +26,11 @@ const RULES = {
  */
 export class Playout {
   #heard: { readonly at: number; readonly offset: number }[] = [];
+  #weighed = 0;
+  /** How far the host's clock is ahead of the one here, by the message that took the least time on its way */
+  #ahead = 0;
+  /** How far the screen stays behind the messages that come quickest, so nearly all of them come in time */
+  #delay: number = RULES.least;
   #shown: number | null = null;
   #ticked = 0;
 
@@ -34,39 +41,31 @@ export class Playout {
    * @param now The time here
    */
   hear(sent: number, now: number): void {
-    this.#heard = [...this.#heard.filter(({ at }) => now - at < RULES.memory), { at: now, offset: sent - now }];
+    const offset = sent - now;
+
+    this.#heard.push({ at: now, offset });
+
+    // One more of many changes little, unless it's the quickest yet.
+    if (now >= this.#weighed + RULES.weigh || this.#heard.length < RULES.few || offset > this.#ahead) {
+      this.#weigh(now);
+    }
   }
 
   /**
-   * How far the host's clock is ahead of the one here, by the message that took the least time on its way.
-   *
-   * @returns The milliseconds, or 0 before any came
-   */
-  get #ahead(): number {
-    return this.#heard.length > 0 ? Math.max(...this.#heard.map(({ offset }) => offset)) : 0;
-  }
-
-  /**
-   * How far the screen stays behind the messages that come quickest, so nearly all of them come in time.
-   *
-   * @returns The milliseconds
-   */
-  get delay(): number {
-    const ahead = this.#ahead;
-    const late = this.#heard.map(({ offset }) => ahead - offset).sort((a, b) => a - b);
-    const most = late[Math.min(late.length - 1, Math.floor(late.length * RULES.share))] ?? 0;
-
-    return Math.min(RULES.most, Math.max(RULES.least, most + RULES.room));
-  }
-
-  /**
-   * The host's time as near as it can be told from here: late by as long as the quickest message takes.
+   * Works out how late the messages of late came.
    *
    * @param now The time here
-   * @returns The host's time
    */
-  hostTime(now: number): number {
-    return now + this.#ahead;
+  #weigh(now: number): void {
+    this.#weighed = now;
+    this.#heard = this.#heard.filter(({ at }) => now - at < RULES.memory);
+
+    const offsets = this.#heard.map(({ offset }) => offset).sort((a, b) => b - a);
+    const [ahead = 0] = offsets;
+    const slow = offsets[Math.min(offsets.length - 1, Math.floor(offsets.length * RULES.share))] ?? ahead;
+
+    this.#ahead = ahead;
+    this.#delay = Math.min(RULES.most, Math.max(RULES.least, ahead - slow + RULES.room));
   }
 
   /**
@@ -85,7 +84,7 @@ export class Playout {
    * @returns The moment it shows, in the host's time
    */
   tick(now: number): number {
-    const target = this.hostTime(now) - this.delay;
+    const target = now + this.#ahead - this.#delay;
     const passed = now - this.#ticked;
 
     this.#ticked = now;
@@ -102,13 +101,5 @@ export class Playout {
     this.#shown += passed * (1 + bend);
 
     return this.#shown;
-  }
-
-  /**
-   * Forgets everything, as for another host.
-   */
-  reset(): void {
-    this.#heard = [];
-    this.#shown = null;
   }
 }

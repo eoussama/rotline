@@ -1,5 +1,7 @@
 import type { TVec } from "./vec";
 
+import { between } from "./vec";
+
 
 
 /**
@@ -28,7 +30,7 @@ export function slicePath(points: readonly TVec[], from: number, to: number): TV
     const at = (distance: number): TVec => {
       const share = length > 0 ? (distance - walked) / length : 0;
 
-      return { x: start.x + (end.x - start.x) * share, y: start.y + (end.y - start.y) * share };
+      return between(start, end, share);
     };
 
     if (walked + length > from) {

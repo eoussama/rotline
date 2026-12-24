@@ -10,10 +10,10 @@ import { describe, expect, it, vi } from "vitest";
 import { USUAL_MATCH } from "../src/content/versus";
 import { FULL_STOCK } from "../src/core/armory";
 import { seededRandom } from "../src/core/random";
-import { loopback } from "../src/net/link";
 import { CODE_LENGTH, LONGEST_MESSAGE, makeCode, readCode, readFromRoom, readToRoom } from "../src/net/rooms-protocol";
 
 import { Session } from "../src/net/session";
+import { loopback } from "./fixtures/loopback";
 
 
 

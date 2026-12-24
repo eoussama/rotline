@@ -8,15 +8,13 @@ import { sameValue } from "../src/core/ledger";
 import { seededRandom } from "../src/core/random";
 import { Reader, Writer } from "../src/net/bytes";
 import { LedgerKeeper, LedgerTeller } from "../src/net/ledger";
-import { loopback } from "../src/net/link";
 import { OrderQueue } from "../src/net/order-queue";
 import { readOrders, tidyOrder, unwrap, writeOrders } from "../src/net/orders";
 import { Playout } from "../src/net/playout";
 import { readValue, tongueOf, writeValue } from "../src/net/values";
+import { loopback } from "./fixtures/loopback";
 
 
-
-const read = (bytes: Uint8Array): Reader => new Reader(bytes);
 
 function order(own = 1 / 60, more: Partial<TOrder["input"]> = {}, pressed: TOrder["pressed"] = new Set()): TOrder {
   return {
@@ -151,7 +149,7 @@ describe("orders", () => {
       { seq: 65_536, seen: 70_020, order: { ...order(0.007, { target: null, aim: { x: 0, y: 0 }, device: "keyboard", fire: false }), card: "again" } },
       { seq: 65_537, seen: 70_040, order: { ...order(), card: 2 } },
     ];
-    const tidy = given.map(each => tidyOrder(writer, read, each));
+    const tidy = given.map(each => tidyOrder(writer, each));
 
     writer.clear();
     writeOrders(writer, tidy);

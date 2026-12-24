@@ -19,7 +19,7 @@ import { GETAWAY, PARTS } from "../content/getaway";
 import { fitPart, getOff, getOn, lastStand, MOORED, riderOf, sailedBy, startEngine, stepGetaway } from "../core/getaway";
 import { ledgerSection } from "../core/ledger";
 import { propFrame } from "../core/props";
-import { add, closestInBox, distance, nearestTo, scale } from "../core/vec";
+import { add, between, closestInBox, distance, nearestTo, scale } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
 import { hullOf } from "../world/harbor";
@@ -296,11 +296,9 @@ export class Getaway {
     const deck = this.#onBoat(placeOf(rider).stand);
     const { from, on } = rider ?? { from: deck, on: HOP.seconds };
     const share = Math.min(1, on / HOP.seconds);
+    const { x, y } = between(from, deck, share);
 
-    return {
-      x: from.x + (deck.x - from.x) * share,
-      y: from.y + (deck.y - from.y) * share - Math.sin(share * Math.PI) * HOP.peak,
-    };
+    return { x, y: y - Math.sin(share * Math.PI) * HOP.peak };
   }
 
   /**

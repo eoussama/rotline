@@ -14,8 +14,9 @@ import type { TSpare, TSpares } from "./spares";
 import type { TTongue } from "./values";
 
 import { isDefined, tryCatchSync } from "@eoussama/core";
+import { add } from "../core/vec";
 import { countsOf, putRight } from "../systems/spent";
-import { Reader as Bytes, Writer } from "./bytes";
+import { Writer } from "./bytes";
 import { LedgerKeeper } from "./ledger";
 import { TALKS } from "./line";
 import { Mirror } from "./mirror";
@@ -178,15 +179,6 @@ export class GuestParty implements TGuestParty {
    */
   silence(): number {
     return this.#line.open ? this.#line.silence : Infinity;
-  }
-
-  /**
-   * How far behind the host's this player's view of the others is.
-   *
-   * @returns How far, in milliseconds
-   */
-  get delay(): number {
-    return this.#playout.delay;
   }
 
   /**
@@ -442,7 +434,7 @@ export class GuestParty implements TGuestParty {
 
     const { by, leaps } = this.#reckoning.ease(own);
     const { x, y } = seat.player.pos;
-    const to = { x: x + by.x, y: y + by.y };
+    const to = add({ x, y }, by);
 
     if (by.x === 0 && by.y === 0) {
       return;
@@ -499,7 +491,7 @@ export class GuestParty implements TGuestParty {
   order(order: TOrder): TOrder {
     this.#seq += 1;
 
-    const sent = tidyOrder(this.#writer, bytes => new Bytes(bytes), { seq: this.#seq, seen: this.#playout.shown, order });
+    const sent = tidyOrder(this.#writer, { seq: this.#seq, seen: this.#playout.shown, order });
 
     this.#orders = [...this.#orders, sent].slice(-RULES.again);
 

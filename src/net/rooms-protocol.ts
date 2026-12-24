@@ -3,10 +3,10 @@
  * them: once they're connected, they play without it. Both ends are built from this file.
  */
 
-/**
- * The letters a room's code is made of: no look-alikes such as 0 and O, or 1 and I.
- */
-const CODE_LETTERS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+import { CODE_LETTERS, spellCode } from "../core/code";
+import { MOST_SEATS } from "../core/turn";
+
+
 
 /**
  * How long a room's code is.
@@ -14,9 +14,9 @@ const CODE_LETTERS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 export const CODE_LENGTH = 5;
 
 /**
- * How many players fit in a room.
+ * How many players fit in a room: as many as in a run.
  */
-export const ROOM_SEATS = 4;
+export const ROOM_SEATS = MOST_SEATS;
 
 /**
  * The most a message may come to, in characters: a description of a connection is a few thousand.
@@ -97,7 +97,7 @@ export type TToRoom
  * @returns The code
  */
 export function makeCode(random: () => number): string {
-  return Array.from({ length: CODE_LENGTH }, () => CODE_LETTERS[Math.floor(random() * CODE_LETTERS.length)] ?? "A").join("");
+  return spellCode(CODE_LENGTH, random);
 }
 
 /**

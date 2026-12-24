@@ -2,11 +2,12 @@ import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
 import type { TAction, TDevice } from "../input/player-input";
 import type { TCardMove, TOrder } from "../systems/seat";
-import type { Reader, Writer } from "./bytes";
+import type { Writer } from "./bytes";
 
 import { isDefined } from "@eoussama/core";
 
-import { length, ZERO } from "../core/vec";
+import { length, normalize, ZERO } from "../core/vec";
+import { Reader } from "./bytes";
 
 
 
@@ -52,10 +53,9 @@ const PER_SECOND = 10_000;
 const LONGEST = 0.1;
 
 /**
- * How many steps a push of the stick, a turn all the way round and a unit of the world are kept to.
+ * How many steps a push of the stick and a unit of the world are kept to.
  */
 const STICK = 127;
-const TURN = 0x10000;
 const FINE = 8;
 
 /**
@@ -102,7 +102,7 @@ function writeOrder(writer: Writer, sent: TSentOrder): void {
   writer.u8(Math.round(move.y * STICK) + STICK);
 
   if (aims) {
-    writer.u16((Math.round((Math.atan2(aim.y, aim.x) / (Math.PI * 2)) * TURN) + TURN) % TURN);
+    writer.way(aim);
   }
 
   if (isDefined(target)) {
@@ -127,9 +127,8 @@ function writeOrder(writer: Writer, sent: TSentOrder): void {
  */
 function readMove(reader: Reader): TVec {
   const move = { x: (reader.u8() - STICK) / STICK, y: (reader.u8() - STICK) / STICK };
-  const push = length(move);
 
-  return push > 1 ? { x: move.x / push, y: move.y / push } : move;
+  return length(move) > 1 ? normalize(move) : move;
 }
 
 /**
@@ -160,7 +159,7 @@ function readOrder(reader: Reader, seq: number, now: number): TSentOrder {
   const own = Math.min(LONGEST, reader.count() / PER_SECOND);
   const seen = Math.min(now, unwrap(reader.u16(), now));
   const move = readMove(reader);
-  const angle = has(HOLDS.aims) ? (reader.u16() / TURN) * Math.PI * 2 : null;
+  const aim = has(HOLDS.aims) ? reader.way() : ZERO;
   const target = has(HOLDS.target) ? { x: reader.whole() / FINE, y: reader.whole() / FINE } : null;
   const buttons = has(HOLDS.buttons) ? reader.count() : 0;
   const card = has(HOLDS.card) ? { card: readCard(reader) } : {};
@@ -172,7 +171,7 @@ function readOrder(reader: Reader, seq: number, now: number): TSentOrder {
     order: {
       input: {
         move,
-        aim: isDefined(angle) ? { x: Math.cos(angle), y: Math.sin(angle) } : ZERO,
+        aim,
         target,
         fire: has(HOLDS.fire),
         meleeHeld: has(HOLDS.melee),
@@ -224,15 +223,14 @@ export function readOrders(reader: Reader, last: number, now: number): TSentOrde
  * Makes an order just what the other end will read, so both work with the same numbers to the last digit.
  *
  * @param writer What to write with, which is cleared first
- * @param read Makes a reader of what was written
  * @param sent The order as it was given
  * @returns It as it's read
  */
-export function tidyOrder(writer: Writer, read: (bytes: Uint8Array) => Reader, sent: TSentOrder): TSentOrder {
+export function tidyOrder(writer: Writer, sent: TSentOrder): TSentOrder {
   writer.clear();
   writeOrder(writer, sent);
 
-  const tidy: TNullable<TSentOrder> = readOrder(read(writer.bytes), sent.seq, sent.seen);
+  const tidy: TNullable<TSentOrder> = readOrder(new Reader(writer.bytes), sent.seq, sent.seen);
 
   return { ...tidy, seen: sent.seen, order: { ...tidy.order, seconds: sent.order.seconds } };
 }

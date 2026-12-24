@@ -16,11 +16,11 @@ import { Reader, Writer } from "../src/net/bytes";
 import { GuestParty } from "../src/net/guest";
 import { HostParty } from "../src/net/host";
 import { Line, TALKS } from "../src/net/line";
-import { loopback } from "../src/net/link";
 import { parcel, Unpacker } from "../src/net/parcels";
 import { FarZombie, gameTongue } from "../src/net/tongue";
 import { readValue, writeValue } from "../src/net/values";
 import { STILL } from "../src/systems/seat";
+import { loopback } from "./fixtures/loopback";
 
 
 

@@ -1,7 +1,10 @@
 import type { TNullable } from "@eoussama/core";
+import type { TVec } from "../core/vec";
 import type { Reader, Writer } from "./bytes";
 
 import { isDefined } from "@eoussama/core";
+
+import { isSpot } from "../core/vec";
 
 
 
@@ -21,10 +24,8 @@ const SMALL = 0x80;
 const FINE = 256;
 
 /**
- * How many parts a full turn is told in, and how near to a length of 1 makes a pair of numbers a way
- * something goes, rather than a place.
+ * How near to a length of 1 makes a pair of numbers a way something goes, rather than a place.
  */
-const TURN = 0x10000;
 const UNIT = 1e-6;
 
 /**
@@ -123,8 +124,8 @@ function writeNumber(writer: Writer, value: number): void {
  * @param value The thing
  * @returns Whether it is
  */
-function isSpot(value: object): value is { readonly x: number; readonly y: number } {
-  return "x" in value && "y" in value && typeof value.x === "number" && typeof value.y === "number" && (Object.getPrototypeOf(value) !== Object.prototype || Object.keys(value).length === 2);
+function isBareSpot(value: object): value is TVec {
+  return isSpot(value) && (Object.getPrototypeOf(value) !== Object.prototype || Object.keys(value).length === 2);
 }
 
 /**
@@ -179,11 +180,11 @@ export function writeValue(writer: Writer, tongue: TTongue, value: unknown): voi
     writer.count(value.length);
     value.forEach(item => writeValue(writer, tongue, item));
   }
-  else if (isSpot(value) && Math.abs(Math.hypot(value.x, value.y) - 1) < UNIT) {
+  else if (isBareSpot(value) && Math.abs(Math.hypot(value.x, value.y) - 1) < UNIT) {
     writer.u8(TAGS.way);
-    writer.u16((Math.round((Math.atan2(value.y, value.x) / (Math.PI * 2)) * TURN) + TURN) % TURN);
+    writer.way(value);
   }
-  else if (isSpot(value)) {
+  else if (isBareSpot(value)) {
     writer.u8(TAGS.spot);
     writer.whole(Math.round(value.x * FINE));
     writer.whole(Math.round(value.y * FINE));
@@ -289,11 +290,8 @@ export function readValue(reader: Reader, tongue: TTongue, deep = 0): unknown {
     case TAGS.spot:
       return { x: reader.whole() / FINE, y: reader.whole() / FINE };
 
-    case TAGS.way: {
-      const angle = (reader.u16() / TURN) * Math.PI * 2;
-
-      return { x: Math.cos(angle), y: Math.sin(angle) };
-    }
+    case TAGS.way:
+      return reader.way();
 
     case TAGS.fields: {
       const fields = Array.from({ length: readLength(reader) }, (): [string, unknown] => [readText(reader, tongue, reader.u8()), readValue(reader, tongue, deep + 1)]);

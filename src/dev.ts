@@ -19,6 +19,7 @@ import { ZOMBIES } from "./content/zombies";
 import { perkRanks } from "./core/perks";
 import { MOST_SEATS } from "./core/turn";
 import { SETTINGS } from "./settings";
+import { readSaved } from "./systems/storage-keys";
 
 
 
@@ -200,9 +201,7 @@ export function readDevOptions(kept: unknown): TDevOptions {
  * @returns The options
  */
 function keptOptions(): TDevOptions {
-  const [, kept] = tryCatchSync(() => JSON.parse(window.sessionStorage.getItem(OPTIONS_KEY) ?? "null") as unknown);
-
-  return readDevOptions(kept);
+  return readDevOptions(readSaved(OPTIONS_KEY, "sessionStorage"));
 }
 
 /**

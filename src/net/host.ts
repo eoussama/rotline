@@ -14,10 +14,10 @@ import type { TTongue } from "./values";
 import { Player } from "../actors/characters/player";
 import { Zombie } from "../actors/characters/zombie";
 import { pooled } from "../core/armory";
-import { closestInBox, distance } from "../core/vec";
-import { CUES, isMomentous, isNews, isSpot, placeOf } from "../systems/cues";
+import { boxMiddle, closestInBox, distance, isSpot } from "../core/vec";
+import { CUES, isMomentous, isNews, placeOf } from "../systems/cues";
 import { STILL } from "../systems/seat";
-import { countsOf, putRight, revise } from "../systems/spent";
+import { countsOf, countsOff, putRight, revise } from "../systems/spent";
 import { Writer } from "./bytes";
 import { LedgerKeeper, LedgerTeller } from "./ledger";
 import { TALKS } from "./line";
@@ -477,7 +477,7 @@ export class HostParty implements THostParty {
       const counts = countsOf(seat);
 
       if (counts.length === spare.counts.length) {
-        putRight(seat, spare.counts.map((count, index) => (count === counts[index] ? 0 : count - (counts[index] ?? count))));
+        putRight(seat, countsOff(spare.counts, counts));
       }
 
       // What they have may make them tougher, but no less hurt.
@@ -779,9 +779,7 @@ export class HostParty implements THostParty {
       return null;
     }
 
-    const { left, top, right, bottom } = seat.view;
-
-    return seat.standing.state === "out" ? { x: (left + right) / 2, y: (top + bottom) / 2 } : { x: seat.player.pos.x, y: seat.player.pos.y };
+    return seat.standing.state === "out" ? boxMiddle(seat.view) : { x: seat.player.pos.x, y: seat.player.pos.y };
   }
 
   /**

@@ -125,12 +125,8 @@ export interface THostParty extends TParty {
    * thrown on its way.
    */
   readonly tell: (cue: TCue | TFlight) => void;
-  /**
-   * Called at each frame's end, with all that came of it decided.
-   *
-   * @param own The frame time by the players' own clocks
-   */
-  readonly report: (own: number) => void;
+  /** Called at each frame's end, with all that came of it decided */
+  readonly report: () => void;
 }
 
 /**

@@ -16,7 +16,7 @@ import { IDLE_PERKS } from "../content/versus";
 import { inStock } from "../core/armory";
 import { shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
-import { beside, insideWorld, isLaid, keyOf, ringOf } from "./lattice";
+import { beside, insideWorld, isLaid, keyOf, ringOf, WAY_LIST } from "./lattice";
 
 
 
@@ -144,7 +144,7 @@ function streetsIn(arena: TArena, streets: Streets): TNullable<number> {
   let laid = 0;
 
   for (const node of seen.values()) {
-    for (const way of ["north", "south", "east", "west"] as const) {
+    for (const way of WAY_LIST) {
       const next = beside(node, way);
 
       if (inArena(arena, next) && isLaid(streets.street(node, way))) {
@@ -170,14 +170,8 @@ function streetsIn(arena: TArena, streets: Streets): TNullable<number> {
  */
 export function arenasOf(seed: number, streets: Streets, players: number, place: TNullable<TDistrict> = null): TArena[] {
   const size = players > 2 ? SIZES.crowd : SIZES.duel;
-  const corners: TNode[] = [];
-
-  for (let y = -RINGS.farthest; y <= RINGS.farthest; y++) {
-    for (let x = -RINGS.farthest; x <= RINGS.farthest; x++) {
-      corners.push({ x, y });
-    }
-  }
-
+  const { farthest } = RINGS;
+  const corners = arenaNodes({ from: { x: -farthest, y: -farthest }, to: { x: farthest, y: farthest } });
   const arenas = shuffled(corners, diceFor(seed, ARENA_SALT, size.y)).map((from): TArena => ({ from, to: { x: from.x + size.x - 1, y: from.y + size.y - 1 } }));
   const crossings = size.x * size.y;
   const found: { readonly arena: TArena; readonly worth: number }[] = [];

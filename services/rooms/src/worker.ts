@@ -1,7 +1,7 @@
 import type { TQuickKind } from "../../../src/net/rooms-protocol.ts";
 
-import { makeCode, readCode, readQuick } from "../../../src/net/rooms-protocol.ts";
-import { FINDER, zoneOf } from "./finder.ts";
+import { readCode, readQuick } from "../../../src/net/rooms-protocol.ts";
+import { FINDER, newCode, zoneOf } from "./finder.ts";
 import { refuse, relayOf } from "./room.ts";
 
 
@@ -73,7 +73,7 @@ async function sendTo(env: Env, request: Request, as: TWay, code: string, more: 
  */
 async function open(env: Env, request: Request): Promise<Response> {
   for (let tries = 0; tries < TRIES; tries++) {
-    const answer = await sendTo(env, request, "host", makeCode(() => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32));
+    const answer = await sendTo(env, request, "host", newCode());
 
     if (answer.status !== 409) {
       return answer;
