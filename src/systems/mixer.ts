@@ -93,7 +93,8 @@ interface TGraph {
   readonly whole: GainNode;
   /** What's heard from the town itself: its weather, the wind and what's far off, on the ambiance volume */
   readonly outdoors: GainNode;
-  /** What the menu's own sounds play on while the rest is held, and how loud */
+  /** What the menu's own sounds play on while the rest is held, on a context of its own, and how loud */
+  readonly front: AudioContext;
   readonly menu: GainNode;
   readonly effects: GainNode;
   readonly music: GainNode;
@@ -258,7 +259,10 @@ export class Mixer {
       return;
     }
 
-    const { context, whole } = graph;
+    const { context, front, whole } = graph;
+
+    // The menu can be heard whenever the page can be seen.
+    void (document.hidden ? front.suspend() : front.resume());
 
     if (this.#silent) {
       whole.gain.setTargetAtTime(0, context.currentTime, HOLD_FADE / 4);
@@ -594,6 +598,7 @@ export class Mixer {
       context,
       whole,
       outdoors,
+      front,
       menu,
       effects,
       music,
@@ -613,7 +618,6 @@ export class Mixer {
       this.#graph.weather.play(this.#heard(this.#weather));
     }
 
-    void front.resume();
     this.#breathe();
     // Fall silent while the game can't be seen, such as in another tab.
     document.addEventListener("visibilitychange", () => this.#breathe());
