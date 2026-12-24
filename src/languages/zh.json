@@ -741,6 +741,8 @@
   "Start now": "立即开始",
   "{key}: start the next round now, for {points} points": "{key}：立即开始下一波，获得{points}点",
   "{round} in {seconds}": "{seconds}秒后{round}",
+  "{ready} of {all} ready": "{ready}/{all} 已准备",
+  "Ready: waiting for the others": "已准备：等待其他人",
   "Throw": "投掷",
   "Turn": "旋转",
   "Take down +{points}": "拆除+{points}",

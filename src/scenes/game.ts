@@ -1545,7 +1545,7 @@ export class GameScene extends Scene {
     }
 
     if (pressed.has("nextRound")) {
-      this.#turn.decide(() => this.#rush());
+      this.#turn.decide(() => this.#hurry());
     }
 
     if (pressed.has("call") && this.#crowded) {
@@ -1713,6 +1713,7 @@ export class GameScene extends Scene {
 
     // No more of them come once there's no one left to come for. And another device's horde is only shown here.
     if (!aboard && !this.#turn.follows) {
+      this.#poll();
       this.#spawn(seconds);
     }
 
@@ -3894,6 +3895,46 @@ export class GameScene extends Scene {
   }
 
   /**
+   * The player would have the next round start now, or, asked again, not yet. Alone, it does; with others,
+   * once everyone standing would.
+   */
+  #hurry(): void {
+    if (!this.#live) {
+      this.#rush();
+    }
+    else if (isDefined(this.#skippable) && this.#seat.standing.state === "up") {
+      this.#seat.eager = !this.#seat.eager;
+      this.#cues.sound(this.#seat.eager ? "menuConfirm" : "menuMove");
+    }
+  }
+
+  /**
+   * How many of those standing would have the next round start now, playing with others.
+   *
+   * @returns The count, or `null` alone
+   */
+  get #votes(): TNullable<{ readonly ready: number; readonly of: number }> {
+    const voters = this.#live ? this.#crew.filter(({ standing }) => standing.state === "up") : [];
+
+    return voters.length > 0 ? { ready: voters.filter(({ eager }) => eager).length, of: voters.length } : null;
+  }
+
+  /**
+   * Starts the next round once everyone standing would have it, and forgets who would once it's on.
+   */
+  #poll(): void {
+    const votes = this.#votes;
+
+    if (votes && votes.ready === votes.of) {
+      this.#rush();
+    }
+
+    if (!isDefined(this.#skippable)) {
+      this.#each(seat => seat.eager = false);
+    }
+  }
+
+  /**
    * Starts the next round now, during a break, for a bonus that grows with the time skipped.
    */
   #rush(): void {
@@ -4281,19 +4322,20 @@ export class GameScene extends Scene {
   /**
    * Gets what the button that starts the next round now says, during a break.
    *
-   * @returns The next round, the seconds until it starts by itself and the points for starting it now,
-   *   or `null` outside a break
+   * @returns The next round, the seconds until it starts by itself, the points for starting it now and who
+   *   would, or `null` outside a break, or for who isn't standing
    */
   #early(): TNullable<TEarlyStart> {
     const early = this.#skippable;
 
-    if (!isDefined(early)) {
+    if (!isDefined(early) || this.#seat.standing.state !== "up") {
       return null;
     }
 
     const next = early.state.round + 1;
+    const votes = this.#votes;
 
-    return { round: roundName(next), seconds: Math.ceil(early.skipped), bonus: earlyBonus(next, early.skipped, SETTINGS.scoring) };
+    return { round: roundName(next), seconds: Math.ceil(early.skipped), votes: votes && votes.of > 1 ? { ...votes, mine: this.#seat.eager } : null, bonus: earlyBonus(next, early.skipped, SETTINGS.scoring) };
   }
 
   /**
@@ -4904,6 +4946,7 @@ export class GameScene extends Scene {
     seat.inReach = null;
     seat.standing = UP;
     seat.helping = null;
+    seat.eager = false;
     seat.calling = null;
     seat.grateful = 0;
   }
@@ -5150,6 +5193,7 @@ export class GameScene extends Scene {
 
     seat.away = true;
     seat.helping = null;
+    seat.eager = false;
     seat.calling = null;
     seat.orders = [];
     seat.asked = STILL;

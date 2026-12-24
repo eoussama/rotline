@@ -217,6 +217,8 @@ export class Seat {
   standing: TStanding = UP;
   /** The seat of the teammate they're helping up, if any */
   helping: TNullable<number> = null;
+  /** Whether they'd have the next round start now, which it does once everyone standing would */
+  eager = false;
 
   /** What they're calling to their team */
   calling: TNullable<TTeamCall> = null;

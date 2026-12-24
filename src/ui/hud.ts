@@ -226,6 +226,8 @@ export interface TBanner {
 export interface TEarlyStart {
   readonly round: string;
   readonly seconds: number;
+  /** Playing with others: how many of them would start now, and whether the player is one, or `null` when it's up to the player alone */
+  readonly votes: TNullable<{ readonly ready: number; readonly of: number; readonly mine: boolean }>;
   readonly bonus: number;
 }
 
@@ -806,6 +808,7 @@ export class Hud {
   /** What it counts down to, and what it pays */
   readonly #earlyRound = chip("hud__detail", "");
   readonly #earlyBonus = chip("hud__cost", "");
+  readonly #earlyVotes = chip("hud__votes", "");
   /** The key the early start names, to skip rebuilding it when nothing changed */
   #earlyKey = "";
   readonly #call: HTMLElement;
@@ -1741,11 +1744,27 @@ export class Hud {
     }
 
     const key = device === "touch" ? t("Tap") : pressFor("nextRound", device);
+    const { votes } = early;
+    const mine = votes?.mine === true;
+    const parts = `${key}|${mine}`;
 
     // Its parts stay as it counts down, so a press that spans a second still lands on it.
-    if (key !== this.#earlyKey) {
-      this.#earlyKey = key;
-      fillPrompt(this.#early, device === "touch" ? null : key, t("Start now"), [this.#earlyRound, this.#earlyBonus]);
+    if (parts !== this.#earlyKey) {
+      this.#earlyKey = parts;
+      this.#early.classList.toggle("hud__prompt--ready", mine);
+      fillPrompt(this.#early, device === "touch" ? null : key, mine ? t("Ready: waiting for the others") : t("Start now"), [this.#earlyVotes, this.#earlyRound, this.#earlyBonus]);
+    }
+
+    this.#earlyVotes.hidden = !isDefined(votes);
+
+    if (votes) {
+      const count = t("{ready} of {all} ready", { ready: votes.ready, all: votes.of });
+
+      // One more, or one fewer, catches the eye.
+      if (count !== this.#earlyVotes.textContent) {
+        setText(this.#earlyVotes, count);
+        replay(this.#earlyVotes, "hud__votes--in");
+      }
     }
 
     const bonus = inOrder(`+${points(early.bonus)}`);

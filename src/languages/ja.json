@@ -741,6 +741,8 @@
   "Start now": "今すぐ開始",
   "{key}: start the next round now, for {points} points": "{key}：次のラウンドを今すぐ開始、+{points}ポイント",
   "{round} in {seconds}": "{round}まで{seconds}秒",
+  "{ready} of {all} ready": "{all}人中{ready}人が準備完了",
+  "Ready: waiting for the others": "準備完了：仲間を待っています",
   "Throw": "投げる",
   "Turn": "回転",
   "Take down +{points}": "撤去 +{points}",

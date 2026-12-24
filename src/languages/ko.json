@@ -741,6 +741,8 @@
   "Start now": "지금 시작",
   "{key}: start the next round now, for {points} points": "{key}: 다음 라운드를 지금 시작하고 {points}포인트 받기",
   "{round} in {seconds}": "{seconds}초 후 {round}",
+  "{ready} of {all} ready": "{all}명 중 {ready}명 준비",
+  "Ready: waiting for the others": "준비 완료: 다른 사람을 기다리는 중",
   "Throw": "던지기",
   "Turn": "회전",
   "Take down +{points}": "철거 +{points}",

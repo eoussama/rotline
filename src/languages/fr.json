@@ -741,6 +741,8 @@
   "Start now": "Lancer",
   "{key}: start the next round now, for {points} points": "{key}\u00A0: lancer la manche suivante, pour {points} points",
   "{round} in {seconds}": "{round} dans {seconds}",
+  "{ready} of {all} ready": "{ready} sur {all} prêts",
+  "Ready: waiting for the others": "Prêt : on attend les autres",
   "Throw": "Lancer",
   "Turn": "Tourner",
   "Take down +{points}": "Démonter +{points}",

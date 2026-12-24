@@ -741,6 +741,8 @@
   "Start now": "Começar já",
   "{key}: start the next round now, for {points} points": "{key}: começa já a próxima rodada, por {points} pontos",
   "{round} in {seconds}": "{round} em {seconds}",
+  "{ready} of {all} ready": "{ready} de {all} prontos",
+  "Ready: waiting for the others": "Pronto: esperando os outros",
   "Throw": "Jogar",
   "Turn": "Girar",
   "Take down +{points}": "Desmontar +{points}",

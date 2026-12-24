@@ -1370,6 +1370,35 @@
   text-transform: uppercase;
 }
 
+/* How many would start the next round now, playing with others; it pops as another does. */
+.hud__votes {
+  padding: 0 7px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 12%);
+  color: var(--good);
+  font-size: calc(12px * var(--type));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud__votes[hidden] {
+  display: none;
+}
+
+.hud__votes--in {
+  animation: votes-in 0.35s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+
+@keyframes votes-in {
+  from {
+    scale: 1.35;
+  }
+}
+
+.hud__prompt--ready .hud__action {
+  color: var(--good);
+}
+
 /* The player down, with their time running out along its foot, helped up, or out. */
 .hud__fallen {
   --bar: #e0483a;

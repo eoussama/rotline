@@ -741,6 +741,8 @@
   "Start now": "ابدأ الآن",
   "{key}: start the next round now, for {points} points": "{key}: ابدأ الجولة التالية الآن، مقابل نقاط: {points}",
   "{round} in {seconds}": "{round} بعد {seconds}",
+  "{ready} of {all} ready": "{ready} من {all} جاهزون",
+  "Ready: waiting for the others": "جاهز: بانتظار الآخرين",
   "Throw": "رمي",
   "Turn": "تدوير",
   "Take down +{points}": "هدم ‎+{points}",
