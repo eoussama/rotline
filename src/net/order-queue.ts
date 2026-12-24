@@ -39,6 +39,16 @@ function withPresses(gone: TSentOrder, next: TSentOrder): TSentOrder {
 }
 
 /**
+ * Tells how much time has to be saved up for an order to be carried out.
+ *
+ * @param sent The order, if there is one
+ * @returns Half of what it lasts, in seconds, so what comes evenly goes evenly
+ */
+function dueAt(sent: TSentOrder | undefined): number {
+  return (sent?.order.own ?? 0) / 2;
+}
+
+/**
  * The orders of someone playing over the network, on their way to being carried out. They come in bunches, or
  * late, or twice, or not at all, and this hands them out as evenly as they were given. Nobody gets more time
  * than has passed: orders that claim to last longer wait, and are dropped in the end.
@@ -123,9 +133,9 @@ export class OrderQueue {
     this.#allowed = Math.min(RULES.ahead, this.#allowed + seconds * RULES.drift);
     // With none waiting, time isn't saved up: whatever comes next is spent as it comes. One that lasts for many of
     // this device's frames takes as many to save up for.
-    this.#owed = Math.min(this.#owed, Math.max(seconds, (this.#waiting[0]?.order.own ?? 0) / 2)) + seconds * hurry;
+    this.#owed = Math.min(this.#owed, Math.max(seconds, dueAt(this.#waiting[0]))) + seconds * hurry;
 
-    for (let next = this.#waiting[0]; next && next.order.own / 2 <= this.#owed && next.order.own <= this.#allowed; next = this.#waiting[0]) {
+    for (let next = this.#waiting[0]; next && dueAt(next) <= this.#owed && next.order.own <= this.#allowed; next = this.#waiting[0]) {
       this.#waiting.shift();
       this.#owed -= next.order.own;
       this.#allowed -= next.order.own;

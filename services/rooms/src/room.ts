@@ -160,7 +160,6 @@ export class Room extends DurableObject<Env> {
    */
   async #back(record: TRecord | undefined, version: string, key: string | null): Promise<Response> {
     const [peer] = Object.entries(record?.keys ?? {}).find(([, theirs]) => theirs === key) ?? [];
-    const there = this.#there;
 
     if (!record || peer === undefined) {
       return refuse("unknown");
@@ -171,7 +170,7 @@ export class Room extends DurableObject<Env> {
     }
 
     // Someone else may have taken their place while they were away.
-    if (!there.includes(Number(peer)) && there.length >= ROOM_SEATS) {
+    if (!this.#socketOf(Number(peer)) && this.#there.length >= ROOM_SEATS) {
       return refuse("full");
     }
 
@@ -225,7 +224,8 @@ export class Room extends DurableObject<Env> {
       return turnAway(open);
     }
 
-    const ice = await this.#ice(open.strangers !== null);
+    // With no one there to meet, there's nothing to connect with.
+    const ice = this.#there.length === 0 ? PLAIN_ICE : await this.#ice(open.strangers !== null);
     // Others may have come in while the relay answered, or the room been shut, or handed to someone else. From
     // here on nothing's waited for but the room's own memory, which lets no one else in between.
     const now = this.#openTo(await this.#remembered(), version);
@@ -243,8 +243,9 @@ export class Room extends DurableObject<Env> {
 
     const record = this.#socketOf(now.host) ? now : await this.#elect(now, null, true, ice);
     const { next: peer, keys, host } = record;
-    const alone = this.#there.length === 0;
-    const next = { ...record, next: peer + 1, host: alone ? peer : host, keys: withKey(keys, peer, crypto.randomUUID(), [...this.#there, host]) };
+    const there = this.#there;
+    const alone = there.length === 0;
+    const next = { ...record, next: peer + 1, host: alone ? peer : host, keys: withKey(keys, peer, crypto.randomUUID(), [...there, host]) };
 
     await this.ctx.storage.put("record", next);
 
@@ -454,7 +455,8 @@ export class Room extends DurableObject<Env> {
    * @returns When it's passed on
    */
   override async webSocketMessage(socket: WebSocket, text: string | ArrayBuffer): Promise<void> {
-    const { peer, said, since } = socket.deserializeAttachment() as TCaller;
+    const caller = socket.deserializeAttachment() as TCaller;
+    const { peer, said } = caller;
     const message = typeof text === "string" ? readToRoom(text) : null;
     const record = await this.#remembered();
 
@@ -466,7 +468,7 @@ export class Room extends DurableObject<Env> {
 
     const hosts = peer === record.host;
 
-    socket.serializeAttachment({ peer, said: said + 1, since } satisfies TCaller);
+    socket.serializeAttachment({ ...caller, said: said + 1 } satisfies TCaller);
 
     switch (message.say) {
       case "signal":

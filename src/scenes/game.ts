@@ -1555,7 +1555,7 @@ export class GameScene extends Scene {
    * @returns The speed, from 0 for stopped to 1 for full speed
    */
   get #drama(): number {
-    return this.#feedback.timeScale * (!this.#versus && this.#alive.length === 0 && !this.#hopeful ? SETTINGS.player.deathSlow : 1);
+    return this.#feedback.timeScale * (this.#run.lost ? SETTINGS.player.deathSlow : 1);
   }
 
   /**
@@ -2017,7 +2017,7 @@ export class GameScene extends Scene {
    * @returns Whether anyone can
    */
   get #hopeful(): boolean {
-    return this.#crowded && !this.#versus && !this.#run.lost && this.#crew.some(({ id, standing }) => standing.state !== "out" && this.#turn.as(id, () => this.#revivals > 0 && this.#stint.score.score >= this.#revivePrice));
+    return this.#crowded && !this.#versus && this.#crew.some(({ id }) => this.#turn.as(id, () => this.#redeemable && this.#stint.score.score >= this.#revivePrice));
   }
 
   /**
@@ -2029,7 +2029,7 @@ export class GameScene extends Scene {
    * @returns Whether no one's left standing
    */
   #fall(engine: Engine, own: number): boolean {
-    const standing = this.#alive.length > 0;
+    const standing = this.#crew.some(({ player }) => !player.dead);
 
     if (standing || this.#hopeful) {
       if (this.#crowded) {
@@ -2169,6 +2169,15 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Whether the player, down with others in the run, can still get themselves back up, once they have the points.
+   *
+   * @returns Whether they can
+   */
+  get #redeemable(): boolean {
+    return this.#seat.standing.state !== "out" && this.#revivals > 0 && !this.#run.lost;
+  }
+
+  /**
    * Lets someone who's down with Blood Money buy their own way back up, with the points in their hand, by
    * holding use: teammates may be too far off, or busy.
    *
@@ -2178,7 +2187,7 @@ export class GameScene extends Scene {
   #payBack(held: boolean, seconds: number): void {
     const price = this.#revivePrice;
 
-    if (this.#seat.standing.state === "out" || this.#revivals === 0 || this.#run.lost) {
+    if (!this.#redeemable) {
       this.#seat.inReach = null;
 
       return;
