@@ -131,7 +131,7 @@ export class Turn {
 export class PerSeat<T> {
   readonly #turn: Turn;
   readonly #make: (seat: number) => T;
-  readonly #each: (T | undefined)[] = [];
+  readonly #each: T[] = [];
 
   /**
    * Starts with nothing made: each seat's is as it's first asked for.
@@ -180,14 +180,8 @@ export class PerSeat<T> {
    * @returns Each, in the order of the seats
    */
   get all(): readonly T[] {
-    return this.#each.filter((own): own is T => own !== undefined);
-  }
-
-  /**
-   * Forgets what's theirs, whoever's turn it is, so it starts over as it's next asked for.
-   */
-  forget(): void {
-    this.#each[this.#turn.seat] = undefined;
+    // A seat never asked for is a hole in the list, which this passes over.
+    return Object.values(this.#each);
   }
 
   /**

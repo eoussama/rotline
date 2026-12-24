@@ -1,5 +1,4 @@
 import type { TSentOrder } from "./orders";
-import { isDefined } from "@eoussama/core";
 
 
 
@@ -30,15 +29,13 @@ const RULES = {
  * @returns The one after it, with both
  */
 function withPresses(gone: TSentOrder, next: TSentOrder): TSentOrder {
-  const card = next.order.card ?? gone.order.card;
-
-  if (gone.order.pressed.size === 0 && card === next.order.card) {
+  if (gone.order.pressed.size === 0) {
     return next;
   }
 
   const pressed = new Set([...gone.order.pressed, ...next.order.pressed]);
 
-  return { ...next, order: { ...next.order, ...(isDefined(card) ? { card } : {}), input: { ...next.order.input, pressed }, pressed } };
+  return { ...next, order: { ...next.order, input: { ...next.order.input, pressed }, pressed } };
 }
 
 /**

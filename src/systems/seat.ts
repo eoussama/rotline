@@ -67,8 +67,8 @@ export interface TOrder {
   readonly own: number;
   /** How long it lasts by the world's */
   readonly seconds: number;
-  /** What they do about the cards the bench dealt them, if anything */
-  readonly card?: TCardMove;
+  /** What they do about the cards they were dealt, if anything */
+  readonly card?: TCardPlay;
   /** Which of the player's orders it is, when another device takes it too: what it rolls comes out the same on both */
   readonly seq?: number;
 }
@@ -78,6 +78,15 @@ export interface TOrder {
  * down.
  */
 export type TCardMove = number | "again" | "back";
+
+/**
+ * What a player does about one hand of cards. It goes with every order until the device that runs the game answers,
+ * which only heeds it for the hand it's about.
+ */
+export interface TCardPlay {
+  readonly hand: number;
+  readonly move: TCardMove;
+}
 
 /**
  * Nothing asked for at all.
@@ -116,6 +125,8 @@ export interface TStint {
   pickPrice: TNullable<number>;
   /** How many times the pick being made was rolled again */
   rerolls: number;
+  /** Which of the hands they were dealt they last had */
+  hand: number;
   /** The cards dealt and turned down, by the gun and level they were dealt for: asked again, the bench deals the same */
   readonly dealt: Map<string, Pick<TStint, "choices" | "rerolls">>;
   /** The points it started with, which were given rather than earned */
@@ -165,6 +176,7 @@ export function createStint(): TStint {
     highlighted: 0,
     pickPrice: null,
     rerolls: 0,
+    hand: 0,
     dealt: new Map(),
     given: 0,
     lent: 0,

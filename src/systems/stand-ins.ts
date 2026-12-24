@@ -100,7 +100,7 @@ export class StandIns implements THostParty {
     };
 
     // Dealt cards, they take the first.
-    return { orders: [{ input, pressed, own, seconds, ...(seat.stint.choices.length > 0 && { card: 0 }) }], view: this.#viewFrom(player.pos, leader.view) };
+    return { orders: [{ input, pressed, own, seconds, ...(seat.stint.choices.length > 0 && { card: { hand: seat.stint.hand, move: 0 } }) }], view: this.#viewFrom(player.pos, leader.view) };
   }
 
   /**

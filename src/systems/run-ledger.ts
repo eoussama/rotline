@@ -247,14 +247,14 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
         },
         drop: () => seat().goals.follow(null),
       })],
-      ["bench", ledgerSection<Pick<TStint, "choices" | "pickPrice" | "rerolls">>({
+      ["bench", ledgerSection<Pick<TStint, "choices" | "pickPrice" | "rerolls" | "hand">>({
         list: () => {
-          const { choices, pickPrice, rerolls } = seat().stint;
+          const { choices, pickPrice, rerolls, hand } = seat().stint;
 
-          return choices.length > 0 ? [[0, { choices, pickPrice, rerolls }]] : [];
+          return choices.length > 0 ? [[0, { choices, pickPrice, rerolls, hand }]] : [];
         },
-        put: (_, { choices, pickPrice, rerolls }) => {
-          Object.assign(seat().stint, { choices, pickPrice, rerolls, highlighted: 0 });
+        put: (_, { choices, pickPrice, rerolls, hand }) => {
+          Object.assign(seat().stint, { choices, pickPrice, rerolls, hand, highlighted: 0 });
           dealt();
 
           return true;

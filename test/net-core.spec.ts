@@ -146,8 +146,8 @@ describe("orders", () => {
     const writer = new Writer();
     const given: TSentOrder[] = [
       { seq: 65_535, seen: 70_001.4, order: order(0.0166, {}, new Set(["dash", "build", "interact"])) },
-      { seq: 65_536, seen: 70_020, order: { ...order(0.007, { target: null, aim: { x: 0, y: 0 }, device: "keyboard", fire: false }), card: "again" } },
-      { seq: 65_537, seen: 70_040, order: { ...order(), card: 2 } },
+      { seq: 65_536, seen: 70_020, order: { ...order(0.007, { target: null, aim: { x: 0, y: 0 }, device: "keyboard", fire: false }), card: { hand: 300, move: "again" } } },
+      { seq: 65_537, seen: 70_040, order: { ...order(), card: { hand: 3, move: 2 } } },
     ];
     const tidy = given.map(each => tidyOrder(writer, each));
 
@@ -159,7 +159,7 @@ describe("orders", () => {
     expect(back.map(({ seq }) => seq)).toEqual([65_535, 65_536, 65_537]);
     expect(back.map(each => each.order.input)).toEqual(tidy.map(each => each.order.input));
     expect(back.map(each => each.order.own)).toEqual(tidy.map(each => each.order.own));
-    expect(back.map(each => each.order.card)).toEqual([undefined, "again", 2]);
+    expect(back.map(each => each.order.card)).toEqual([undefined, { hand: 300, move: "again" }, { hand: 3, move: 2 }]);
     expect(back.map(({ seen }) => seen)).toEqual([70_001, 70_020, 70_040]);
     expect([...back[0]?.order.pressed ?? []]).toEqual(["interact", "dash", "build"]);
     expect(writer.length).toBeLessThan(70);

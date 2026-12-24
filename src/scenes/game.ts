@@ -42,7 +42,7 @@ import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
 import type { TPlayerLook } from "../systems/looks";
 import type { TRun } from "../systems/run";
-import type { TCardMove, TInReach, TOrder, TProfile, TStint } from "../systems/seat";
+import type { TCardMove, TCardPlay, TInReach, TOrder, TProfile, TStint } from "../systems/seat";
 import type { TApart } from "../systems/together";
 import type { TToldStage } from "../systems/told";
 import type { TFall } from "../systems/versus";
@@ -200,11 +200,6 @@ const MAX_FRAME_SECONDS = 0.05;
  * How long the host can go unheard before the player is told the connection is in trouble, in milliseconds.
  */
 const TROUBLE_MS = 1200;
-
-/**
- * Seconds cards dealt again by another device may take to come, before the ones shown can be picked from after all.
- */
-const REDEAL_SECONDS = 3;
 
 /**
  * Seconds a player whose connection is in trouble is kept from harm at a time, for as long as nothing's heard
@@ -492,10 +487,8 @@ export class GameScene extends Scene {
   /** The upgrade the mouse last moved onto in the picker, until the next frame */
   #hudPoint: TNullable<number> = null;
   #interrupted = false;
-  /** What the player does about the bench's cards, to go with their next order to the device that runs the game */
-  #card: TNullable<TCardMove> = null;
-  /** Seconds the cards still aren't taken for, with new ones on their way from the device that runs the game */
-  #redealing = 0;
+  /** What the player does about the cards they had, to go with their orders until the device that runs the game answers */
+  #card: TNullable<TCardPlay & Pick<TStint, "choices">> = null;
   /** How fast the world goes on the device that runs the game, as told */
   #told = 1;
   /** Dev mode, once it has loaded, and whether closing its panel goes on with the run; `null` when playing for real */
@@ -1364,10 +1357,8 @@ export class GameScene extends Scene {
       case "picking": {
         this.#pointAt(pointed);
 
-        this.#redealing = Math.max(0, this.#redealing - real);
-
-        // Cards just dealt are never taken before they're seen.
-        const seen = this.#redealing === 0;
+        // With others on their way from the device that runs the game, the ones still shown aren't there to take.
+        const seen = !isDefined(this.#card);
         const picked = !seen ? null : pressed.has("confirm") ? this.#stint.highlighted : pick;
         const navigate = input.navigate + input.adjust;
         const cancel = pressed.has("pause") || pressed.has("back");
@@ -1647,7 +1638,6 @@ export class GameScene extends Scene {
     const card = this.#card;
 
     this.#told = speed;
-    this.#card = null;
     this.#run.seconds += own;
     this.#run.rounds = { ...rounds, timer: Math.max(0, rounds.timer - own * speed) };
 
@@ -1659,7 +1649,7 @@ export class GameScene extends Scene {
     this.#checkMilestones();
     this.#checkTasks();
     this.#checkGoal();
-    seat.orders = [host.order({ input, pressed, own, seconds: own * speed, ...(isDefined(card) && { card }) })];
+    seat.orders = [host.order({ input, pressed, own, seconds: own * speed, ...(card && { card: { hand: card.hand, move: card.move } }) })];
     seat.view = this.camera.viewport;
     seat.hear();
     seat.orders.forEach(order => this.#obey(order));
@@ -3659,6 +3649,7 @@ export class GameScene extends Scene {
       this.#player.shield(SETTINGS.crew.cards.looking);
     }
 
+    this.#stint.hand += 1;
     this.#stint.choices = choices;
     this.#stint.rerolls = rerolls;
     this.#stint.highlighted = 0;
@@ -3680,12 +3671,13 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Turns to the bench's cards as they're dealt on the device that runs the game, and back once they're gone.
+   * Turns to the bench's cards as they're dealt on the device that runs the game, and back once they're gone. Either
+   * way it has answered what the player did about the ones before.
    */
   #deal(): void {
     const dealt = this.#stint.choices.length > 0;
 
-    this.#redealing = 0;
+    this.#card = null;
 
     if (this.#turn.mine && this.#phase === (dealt ? "playing" : "picking")) {
       this.#setPhase(this.engine, dealt ? "picking" : "playing");
@@ -3693,21 +3685,36 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Does what someone on another device decided about the cards the bench dealt them.
+   * Does what someone on another device decided about the cards they were dealt, which it says until it's answered.
    *
-   * @param card What they decided
+   * @param card What they decided, about which hand
+   * @param card.hand The hand
+   * @param card.move What they decided
    */
-  #play(card: TCardMove): void {
-    if (this.#stint.choices.length === 0) {
+  #play({ hand, move }: TCardPlay): void {
+    if (this.#stint.choices.length === 0 || hand !== this.#stint.hand) {
       return;
     }
 
-    if (card === "again") {
+    if (move === "again") {
       this.#reroll();
+      // Dealt again or not, that's the answer.
+      this.#stint.hand += 1;
     }
     else {
-      this.#pickUpgrade(this.engine, card === "back" ? null : card, 0, card === "back");
+      this.#pickUpgrade(this.engine, move === "back" ? null : move, 0, move === "back");
     }
+  }
+
+  /**
+   * Has the device that runs the game hear what the player decides about the cards they have.
+   *
+   * @param move What they decided
+   */
+  #decide(move: TCardMove): void {
+    const { hand, choices } = this.#stint;
+
+    this.#card = { hand, move, choices };
   }
 
   /**
@@ -3757,8 +3764,7 @@ export class GameScene extends Scene {
     }
 
     if (this.#turn.follows) {
-      this.#card = "again";
-      this.#redealing = REDEAL_SECONDS;
+      this.#decide("again");
 
       return;
     }
@@ -4027,9 +4033,9 @@ export class GameScene extends Scene {
 
     const done = isDefined(pick) || (cancel && isDefined(pickPrice));
 
-    // The cards are dealt on another device, which hears of it with the player's next order.
+    // The cards are dealt on another device, which hears of it with the player's orders.
     if (this.#turn.follows && done) {
-      this.#card = isDefined(pick) ? picked : "back";
+      this.#decide(isDefined(pick) && isDefined(picked) ? picked : "back");
       this.#hud.closePicker(isDefined(pick) ? picked : null);
       this.#stint.choices = [];
       this.#show(engine, "playing");
@@ -5247,13 +5253,13 @@ export class GameScene extends Scene {
     this.#company = party;
     this.#turn.follows = party.follows;
     this.#turn.lags.length = 0;
-    this.#card = null;
     this.#tellAll();
 
     if (!party.follows) {
       this.#lead();
     }
 
+    this.#card = null;
     party.begin(this.#stage);
     this.#backstage.check();
   }
@@ -5263,12 +5269,16 @@ export class GameScene extends Scene {
    */
   #lead(): void {
     const { round } = this.#run.rounds;
+    const { choices } = this.#card ?? this.#stint;
     const plan = this.#plan(Math.max(this.#roundNumber, 1));
     const { speedFactor } = plan;
 
     this.#told = 1;
     this.#world.follow(null);
     this.#seats.forEach(({ goals }) => goals.lead(round));
+    // Whoever ran the game so far never answered what the player last did about their cards, so those are theirs again.
+    this.#stint.choices = choices;
+    this.#deal();
 
     // Those too far off to have been shown come at them anew.
     for (let left = this.#horde.lead(speedFactor); left > 0; left--) {
@@ -6074,7 +6084,7 @@ export class GameScene extends Scene {
       seat.profile = profile;
       this.#newcomers.add(id);
       this.#turn.as(id, () => {
-        this.#world.box.restock();
+        this.#world.box.restock(profile.stock);
         this.#startOver(seat);
         this.#outfit();
 
@@ -6131,7 +6141,7 @@ export class GameScene extends Scene {
       seat.profile = profile;
       this.#appear(seat);
       this.#turn.as(id, () => {
-        this.#world.box.restock();
+        this.#world.box.restock(profile.stock);
         this.#startOver(seat);
         this.#outfit();
         this.#joined();

@@ -1,7 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
 import type { TAction, TDevice } from "../input/player-input";
-import type { TCardMove, TOrder } from "../systems/seat";
+import type { TCardPlay, TOrder } from "../systems/seat";
 import type { Writer } from "./bytes";
 
 import { isDefined } from "@eoussama/core";
@@ -115,7 +115,8 @@ function writeOrder(writer: Writer, sent: TSentOrder): void {
   }
 
   if (isDefined(card)) {
-    writer.u8(card === "again" ? AGAIN : card === "back" ? BACK : card);
+    writer.count(card.hand);
+    writer.u8(card.move === "again" ? AGAIN : card.move === "back" ? BACK : card.move);
   }
 }
 
@@ -132,15 +133,16 @@ function readMove(reader: Reader): TVec {
 }
 
 /**
- * Reads what an order does about the bench's cards.
+ * Reads what an order does about the cards its player was dealt.
  *
  * @param reader What to read from
- * @returns The move
+ * @returns It
  */
-function readCard(reader: Reader): TCardMove {
-  const card = reader.u8();
+function readCard(reader: Reader): TCardPlay {
+  const hand = reader.count();
+  const move = reader.u8();
 
-  return card === AGAIN ? "again" : card === BACK ? "back" : card;
+  return { hand, move: move === AGAIN ? "again" : move === BACK ? "back" : move };
 }
 
 /**

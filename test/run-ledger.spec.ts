@@ -11,6 +11,7 @@ import { createStats } from "../src/core/run-stats";
 import { createScore } from "../src/core/scoring";
 import { Turn } from "../src/core/turn";
 import { runLedger } from "../src/systems/run-ledger";
+import { createStint } from "../src/systems/seat";
 
 
 
@@ -22,7 +23,7 @@ const SAVED = { ...NO_PROGRESS, bank: 480_000, mastery: { sam: 90_000 } };
  * @returns How their run stands, and what the ledger puts in it
  */
 function guest(): { readonly stint: TStint; readonly part: (name: string) => TLedgerSection } {
-  const stint = { score: { ...createScore(), earned: 1200 }, lent: 0, stats: createStats(), banked: null, given: 500, choices: [], pickPrice: null, rerolls: 0, highlighted: 2 } as unknown as TStint;
+  const stint: TStint = { ...createStint(), score: { ...createScore(), earned: 1200 }, given: 500, highlighted: 2 };
   const needs = { turn: new Turn(), seats: [{ id: 0, stint }], dealt: () => {} } as unknown as TRunLedgerNeeds;
   const { own } = runLedger(needs);
 
@@ -75,9 +76,9 @@ describe("what a host tells of a guest's run", () => {
   it("only deals cards along with them, and nothing of what they banked", () => {
     const { stint, part } = guest();
 
-    part("bench").put(0, { choices: ["card"], pickPrice: 1500, rerolls: 1, banked: { earned: 0, points: 0, rate: -480, rank: null }, given: -1e9 }, null);
+    part("bench").put(0, { choices: ["card"], pickPrice: 1500, rerolls: 1, hand: 4, banked: { earned: 0, points: 0, rate: -480, rank: null }, given: -1e9 }, null);
 
-    expect(stint).toMatchObject({ choices: ["card"], pickPrice: 1500, rerolls: 1, highlighted: 0, banked: null, given: 500 });
+    expect(stint).toMatchObject({ choices: ["card"], pickPrice: 1500, rerolls: 1, hand: 4, highlighted: 0, banked: null, given: 500 });
     expect(kept(stint).bank).toBe(480_700);
   });
 });

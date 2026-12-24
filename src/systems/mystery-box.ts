@@ -292,10 +292,12 @@ export class MysteryBox {
   }
 
   /**
-   * Forgets what the player could win, for someone new in their seat, who has unlocked other things.
+   * Changes what the player can win, for someone new in their seat, who has unlocked other things.
+   *
+   * @param stock What their runs can bring
    */
-  restock(): void {
-    this.#stocks.forget();
+  restock(stock: TStock): void {
+    this.#stocks.now = stock;
   }
 
   /**
