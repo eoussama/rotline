@@ -6,7 +6,9 @@ import type { TProfile } from "./seat";
 
 import { BOONS } from "../content/milestones";
 import { SURVIVORS } from "../content/survivors";
+import { FULL_STOCK } from "../core/armory";
 import { MASTERY } from "../core/mastery";
+import { matchStock } from "../world/arena";
 
 
 
@@ -108,4 +110,18 @@ export function readProfile(profile: TSentProfile): TProfile {
     boons: new Set(namesIn(boons).filter((boon): boon is TBoonId => Object.hasOwn(BOONS, boon))),
     stock: readStock(profile),
   };
+}
+
+/**
+ * What a player brings to a match: all they'd bring to a run, but for what a match has no use for, or, on equal
+ * footing, only who they play as, with everything there is to buy.
+ *
+ * @param profile What they'd bring to a run
+ * @param even Whether everyone starts the same
+ * @returns What they bring
+ */
+export function matchProfile(profile: TProfile, even: boolean): TProfile {
+  const { survivor, stock } = profile;
+
+  return even ? { survivor, rank: 1, boons: new Set(), stock: matchStock(FULL_STOCK) } : { ...profile, stock: matchStock(stock) };
 }

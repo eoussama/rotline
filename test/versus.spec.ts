@@ -6,7 +6,7 @@ import { MODES, RUN_MODES, VERSUS_MODES } from "../src/content/modes";
 import { MATCH, MATCH_PAY, RIVAL_BLOWS, RIVAL_HARM, RIVAL_SHOTS, VERSUS_RULES } from "../src/content/versus";
 import { GUNS, MELEE } from "../src/content/weapons";
 import { seededRandom } from "../src/core/random";
-import { blastHarm, blowHarm, createDuelist, createMatch, creditOf, intrusion, leaderOf, matchPay, pairingsOf, placings, safestSpot, shotHarm, sideForLate, sidesOf, stepMatch, temper, waveHarm, winnerOf } from "../src/core/versus";
+import { blastHarm, blowHarm, createDuelist, createMatch, creditOf, intrusion, leaderOf, matchPay, pairingsOf, placings, safestSpot, shotHarm, sideForLate, sidesOf, spreadSpots, stepMatch, temper, waveHarm, winnerOf } from "../src/core/versus";
 import { SETTINGS } from "../src/settings";
 
 
@@ -56,7 +56,7 @@ describe("modes", () => {
 });
 
 describe("stepMatch", () => {
-  const two = [{ ...duelist(0), standing: true }, { ...duelist(1), standing: true }];
+  const two = [{ ...duelist(0), standing: true, here: true }, { ...duelist(1), standing: true, here: true }];
 
   it("plays a match against the clock from getting ready to its end", () => {
     const begun = until(createMatch(), match => stepMatch(match, deathmatch, two, 0.1));
@@ -64,7 +64,7 @@ describe("stepMatch", () => {
     expect(begun.event).toBe("begun");
     expect(begun.took).toBeCloseTo(MATCH.ready, 0);
 
-    const won = until(begun.match, match => stepMatch(match, deathmatch, [{ ...duelist(0, { kills: 2 }), standing: true }, { ...duelist(1, { kills: 5 }), standing: false }], 0.1));
+    const won = until(begun.match, match => stepMatch(match, deathmatch, [{ ...duelist(0, { kills: 2 }), standing: true, here: true }, { ...duelist(1, { kills: 5 }), standing: false, here: true }], 0.1));
 
     expect(won.event).toBe("won");
     expect(won.took).toBeCloseTo(deathmatch.seconds ?? 0, 0);
@@ -77,7 +77,7 @@ describe("stepMatch", () => {
 
     expect(stepMatch(match, lastStanding, two, 300).event).toBeNull();
 
-    const won = stepMatch(match, lastStanding, [{ ...duelist(0), standing: true }, { ...duelist(1), standing: false }], 0.1);
+    const won = stepMatch(match, lastStanding, [{ ...duelist(0), standing: true, here: true }, { ...duelist(1), standing: false, here: true }], 0.1);
 
     expect(won).toMatchObject({ event: "won", match: { winner: 0, final: false } });
 
@@ -89,12 +89,12 @@ describe("stepMatch", () => {
   it("gives a round nobody survived to no one", () => {
     const { match } = until(createMatch(), found => stepMatch(found, lastStanding, two, 0.1));
 
-    expect(stepMatch(match, lastStanding, two.map(found => ({ ...found, standing: false })), 0.1)).toMatchObject({ event: "won", match: { winner: null, final: false } });
+    expect(stepMatch(match, lastStanding, two.map(found => ({ ...found, standing: false, here: true })), 0.1)).toMatchObject({ event: "won", match: { winner: null, final: false } });
   });
 
   it("is over with the last round it takes", () => {
     const { match } = until(createMatch(), found => stepMatch(found, lastStanding, two, 0.1));
-    const won = stepMatch(match, lastStanding, [{ ...duelist(0, { wins: 2 }), standing: true }, { ...duelist(1, { wins: 2 }), standing: false }], 0.1);
+    const won = stepMatch(match, lastStanding, [{ ...duelist(0, { wins: 2 }), standing: true, here: true }, { ...duelist(1, { wins: 2 }), standing: false, here: true }], 0.1);
 
     expect(won.match).toMatchObject({ winner: 0, final: true });
   });
@@ -107,6 +107,17 @@ describe("stepMatch", () => {
     expect(won.match).toMatchObject({ winner: 0, final: true });
     // Someone who was only gone for a moment is no reason to end it.
     expect(stepMatch({ ...match, alone: 5 }, deathmatch, two, 0.1).match.alone).toBe(0);
+  });
+});
+
+describe("a side that's gone", () => {
+  it("neither keeps a round going nor wins one", () => {
+    const all = [{ ...duelist(0), standing: true, here: true }, { ...duelist(1), standing: false, here: true }, { ...duelist(2), standing: true, here: false }];
+    const on: TMatch = { ...createMatch(), phase: "on", timer: 20 };
+    const { match, event } = until(on, now => stepMatch(now, lastStanding, all, 0.1));
+
+    expect(event).toBe("won");
+    expect(match.winner).toBe(0);
   });
 });
 
@@ -223,6 +234,23 @@ describe("safestSpot", () => {
 
     expect(safestSpot([], [], random)).toBeNull();
     expect(safestSpot(spots, [], random)).not.toBeNull();
+  });
+});
+
+describe("spreadSpots", () => {
+  const spots = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 400, y: 0 }, { x: 410, y: 0 }, { x: 0, y: 400 }, { x: 400, y: 400 }];
+
+  it("keeps sides apart, and each together", () => {
+    const [first, foe, mate, other] = spreadSpots(spots, [0, 1, 0, 1], seededRandom(2)) as [typeof spots[0], typeof spots[0], typeof spots[0], typeof spots[0]];
+    const apart = (one: typeof first, two: typeof first): number => Math.hypot(one.x - two.x, one.y - two.y);
+
+    expect(new Set([first, foe, mate, other]).size).toBe(4);
+    expect(apart(first, foe)).toBeGreaterThan(apart(first, mate));
+  });
+
+  it("gives as many as there are", () => {
+    expect(spreadSpots(spots.slice(0, 1), [0, 1], seededRandom(2))).toHaveLength(1);
+    expect(spreadSpots([], [0, 1], seededRandom(2))).toEqual([]);
   });
 });
 

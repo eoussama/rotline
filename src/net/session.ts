@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
+import type { TMatchSetup } from "../content/versus";
 import type { TMuster } from "../systems/company";
 import type { TSentProfile, TSentStock } from "../systems/profiles";
 import type { TProfile } from "../systems/seat";
@@ -11,10 +12,12 @@ import type { TRoomEars } from "./rooms";
 import type { TRefusal, TToRoom } from "./rooms-protocol";
 import type { TRtcNeeds } from "./rtc";
 
-import { MODES } from "../content/modes";
+import { ARENAS } from "../content/arenas";
+import { isVersus, MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
+import { MATCH } from "../content/versus";
 import { randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
-import { readProfile, readStock, sentProfile, sentStock } from "../systems/profiles";
+import { matchProfile, readProfile, readStock, sentProfile, sentStock } from "../systems/profiles";
 import { Writer } from "./bytes";
 import { GuestParty } from "./guest";
 import { HostParty } from "./host";
@@ -43,6 +46,8 @@ export interface TSetup {
   readonly threat: number;
   /** The seed of the town, or nothing for a new one every run */
   readonly seed: string;
+  /** What's settled for a match, should the mode be one */
+  readonly match: TMatchSetup;
 }
 
 /**
@@ -130,6 +135,8 @@ type TSaid
       readonly here: number;
       readonly seed: string;
       readonly setup: TSetup;
+      /** How many there were as it started, which a match's arena is as big as */
+      readonly players: number;
       /** What everyone who's in it brings, by seat */
       readonly profiles: readonly TNullable<TSentProfile>[];
       /** What the town holds */
@@ -146,13 +153,24 @@ type TSaid
  * @throws {RangeError} For nonsense
  */
 function readSetup(setup: TSetup): TSetup {
-  const { mode, threat, seed } = setup;
+  const { mode, threat, seed, match: { place, even, pairing } } = setup;
 
-  if (!Object.hasOwn(MODES, mode) || !Number.isInteger(threat) || typeof seed !== "string") {
+  if (!Object.hasOwn(MODES, mode) || !Number.isInteger(threat) || typeof seed !== "string" || (place !== null && !Object.hasOwn(ARENAS, place)) || !Number.isInteger(pairing)) {
     throw new RangeError("The host plays nothing there is");
   }
 
-  return { mode, threat: Math.max(0, threat), seed: seed.slice(0, TYPED_SEED_LENGTH) };
+  return { mode, threat: Math.max(0, threat), seed: seed.slice(0, TYPED_SEED_LENGTH), match: { place, even: even === true, pairing: Math.min(ROOM_SEATS - 2, Math.max(0, pairing)) } };
+}
+
+/**
+ * What a player brings to what's played.
+ *
+ * @param setup What that is
+ * @param profile What they have
+ * @returns What of it they bring
+ */
+function broughtTo(setup: TSetup, profile: TProfile): TProfile {
+  return isVersus(setup.mode) ? matchProfile(profile, setup.match.even) : profile;
 }
 
 /**
@@ -193,7 +211,7 @@ export class Session {
   /** The run everyone's on, by its host */
   #party: HostParty | null = null;
   /** The town it's played in, and how */
-  #town: Pick<Extract<TSaid, { readonly say: "start" }>, "seed" | "setup"> | null = null;
+  #town: Pick<Extract<TSaid, { readonly say: "start" }>, "seed" | "setup" | "players"> | null = null;
   /** The seat everyone who ever came in had, by what tells them from anyone else */
   readonly #seats = new Map<string, number>();
   #playing = false;
@@ -477,7 +495,7 @@ export class Session {
 
     guest.coming = true;
 
-    const profiles = await party.admit({ seat, who, profile, line });
+    const profiles = await party.admit({ seat, who, profile: broughtTo(town.setup, profile), line });
 
     guest.coming = false;
 
@@ -537,21 +555,27 @@ export class Session {
 
     const seated = this.#seated;
     const setup = this.#setup;
-    const { mode, threat } = setup;
+    const { mode, threat, match } = setup;
     const seed = seedOf(setup.seed) ?? randomSeed();
+    const players = seated.length + 1;
+
+    // There's no match without anyone to play against.
+    if (isVersus(mode) && players < MATCH.players) {
+      return;
+    }
 
     this.#run += 1;
     this.#playing = true;
 
-    const party = new HostParty(this.#run, this.#profile, seated, this.#tongue);
-    const town = { seed: seed.text, setup };
+    const party = new HostParty(this.#run, broughtTo(setup, this.#profile), seated.map(comer => ({ ...comer, profile: broughtTo(setup, comer.profile) })), this.#tongue);
+    const town = { seed: seed.text, setup, players };
     const profiles = party.profiles.map(profile => profile && sentProfile(profile));
 
     this.#party = party;
     this.#town = town;
     seated.forEach(({ line, seat }) => this.#say(line, { say: "start", late: false, run: this.#run, here: seat, ...town, profiles, pool: sentStock(party.pool) }));
     this.#gather();
-    this.#needs.start({ party, seed, mode, threat });
+    this.#needs.start({ party, seed, mode, threat, match: { ...match, players } });
   }
 
   /**
@@ -561,19 +585,19 @@ export class Session {
    * @throws {RangeError} For nonsense
    */
   #follow(said: Extract<TSaid, { say: "start" }>): void {
-    const { run, here, late, setup } = said;
+    const { run, here, late, setup, players } = said;
     const profiles = said.profiles.map(profile => profile && readProfile(profile));
-    const { mode, threat } = readSetup(setup);
+    const { mode, threat, match } = readSetup(setup);
     const seed = seedOf(said.seed);
     const line = this.#host?.line;
 
-    if (!line || !seed || !Number.isInteger(here) || here < 1 || !profiles[here] || profiles.length > ROOM_SEATS) {
+    if (!line || !seed || !Number.isInteger(here) || here < 1 || !profiles[here] || profiles.length > ROOM_SEATS || !Number.isInteger(players) || players < 1 || players > ROOM_SEATS) {
       throw new RangeError("The host starts no run there can be");
     }
 
     this.#playing = true;
     this.#gather();
-    this.#needs.start({ party: new GuestParty({ run, here, late, profiles, pool: readStock(said.pool) }, line, this.#tongue), seed, mode, threat });
+    this.#needs.start({ party: new GuestParty({ run, here, late, profiles, pool: readStock(said.pool) }, line, this.#tongue), seed, mode, threat, match: { ...match, players } });
   }
 
   /**

@@ -7,6 +7,7 @@ import type { TProfile } from "./seat";
 import { tryCatch } from "@eoussama/core";
 
 import { version } from "../../package.json";
+import { USUAL_MATCH } from "../content/versus";
 import { DEV } from "../dev";
 import { ROOMS_URL } from "./rooms-url";
 import { whoHere } from "./storage-keys";
@@ -106,7 +107,7 @@ export class Together {
    * @param code The room's code
    */
   join(code: string): void {
-    void this.#enter(code, { mode: "survival", threat: 0, seed: "" });
+    void this.#enter(code, { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH });
   }
 
   /**

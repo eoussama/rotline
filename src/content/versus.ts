@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TRegen } from "../core/health";
+import type { TDistrict } from "../world/districts";
 import type { TVersusId } from "./modes";
 import type { TPerkId } from "./perks";
 import type { TGunId, TMeleeId } from "./weapons";
@@ -47,11 +48,39 @@ export const VERSUS_RULES: Readonly<Record<TVersusId, TVersusRules>> = {
 };
 
 /**
+ * What a match's host settles before it starts.
+ */
+export interface TMatchSetup {
+  /** The part of town it's played in, or `null` for wherever suits it best */
+  readonly place: TNullable<TDistrict>;
+
+  /** Whether everyone starts the same, with everything there is to buy, or brings what they've unlocked */
+  readonly even: boolean;
+
+  /** Which of the others the host is with, where they play in twos, from 0 */
+  readonly pairing: number;
+}
+
+/**
+ * A match as it's played: what was settled, and how many there were as it started, which its arena is as big
+ * as.
+ */
+export interface TMatchPlan extends TMatchSetup {
+  readonly players: number;
+}
+
+/**
+ * How a match goes with nothing else settled: anywhere, on equal footing.
+ */
+export const USUAL_MATCH: TMatchSetup = { place: null, even: true, pairing: 0 };
+
+/**
  * How a match goes: seconds everyone waits before it's on and between a round's end and the next, how long
  * someone's out before they're back, how long nothing touches them then, how long after a hit it still counts
- * toward the kill, and how long nobody but one side may be there before it's over.
+ * toward the kill, how long nobody but one side may be there before it's over, how many it takes, and how many
+ * times over a kill heals whoever has a perk for it, as there are fewer to be had than against zombies.
  */
-export const MATCH = { ready: 5, settled: 4.5, back: 3, guard: 1.6, blame: 7, alone: 6, players: 2 } as const;
+export const MATCH = { ready: 5, settled: 4.5, back: 3, guard: 1.6, blame: 7, alone: 6, players: 2, feast: 6 } as const;
 
 /**
  * What a match pays in points to spend while it's on: what everyone starts with, for a kill, for having helped

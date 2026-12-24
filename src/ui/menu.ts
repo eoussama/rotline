@@ -4,6 +4,7 @@ import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
+import type { TMatchSetup } from "../content/versus";
 import type { TBindable, TBindings } from "../core/bindings";
 import type { TOutcome } from "../core/modes";
 import type { TColorVision, TLevelPreference, TOptionPreference, TPreferences, TTextSize, TTogglePreference } from "../core/preferences";
@@ -25,6 +26,7 @@ import { MILESTONES, unlockDescription, unlockName } from "../content/milestones
 import { MODES, RUN_MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { STREAK_PAY, TASK_PAY } from "../content/tasks";
+import { USUAL_MATCH } from "../content/versus";
 import { canBuy, neededFor, nextItem, onShow, topThreat, unlockedOf } from "../core/armory";
 import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
 import { DAILY_BONUS, dayOf } from "../core/daily";
@@ -65,6 +67,8 @@ export interface TRunChoice {
   readonly mode: TModeId;
   /** The tier of threat, 0 for none */
   readonly threat: number;
+  /** What's settled for a match, should the mode be one */
+  readonly match: TMatchSetup;
 }
 
 /**
@@ -663,7 +667,7 @@ export class Menu {
   #rows: HTMLElement[] = [];
   #highlighted = 0;
   /** Who the next run is played as, and how */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0 };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH };
   /** The seed typed before picking, which the run then grows its town from, or `null` for a random town */
   #pendingSeed: TNullable<string> = null;
   /** Whether the run being set up is today's */

@@ -24,6 +24,8 @@ export interface TPerkKitNeeds {
   /** The run's town, which holds the perks bought and is built afresh for each run */
   readonly world: () => World;
   /** What the survivor reloads, swings and lands critical hits at before any perk */
+  /** Holds back how much stronger something makes a player, against others who may not have it */
+  readonly temper: (factor: number) => number;
   readonly base: () => { readonly reload: number; readonly melee: number; readonly crit: TCrit };
 }
 
@@ -80,7 +82,7 @@ export class PerkKit {
         break;
 
       case "toughSkin":
-        player.toughen(perkEffect("health", rank));
+        player.toughen(this.#needs.temper(perkEffect("health", rank)));
         break;
 
       case "fleetFoot":
@@ -220,7 +222,7 @@ export class PerkKit {
    * @returns What multiplies the fire rate, 1 or more
    */
   get fireRate(): number {
-    return this.#frenzy.kills > 0 ? frenzyRate(this.#frenzy, perkEffect("frenzy", this.rank("frenzy"))) : 1;
+    return this.#frenzy.kills > 0 ? this.#needs.temper(frenzyRate(this.#frenzy, perkEffect("frenzy", this.rank("frenzy")))) : 1;
   }
 
   /**

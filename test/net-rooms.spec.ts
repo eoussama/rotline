@@ -4,6 +4,7 @@ import type { TMuster, TStage } from "../src/systems/company";
 import type { TProfile } from "../src/systems/seat";
 
 import { describe, expect, it, vi } from "vitest";
+import { USUAL_MATCH } from "../src/content/versus";
 import { FULL_STOCK } from "../src/core/armory";
 import { seededRandom } from "../src/core/random";
 import { loopback } from "../src/net/link";
@@ -77,7 +78,7 @@ function playerIn(means: TMeans, code: string | null, survivor: TProfile["surviv
     version: "1",
     who,
     profile: { survivor, rank: 2, boons: new Set(), stock: FULL_STOCK },
-    setup: { mode: "survival", threat: 0, seed: "" },
+    setup: { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH },
     changed: gathering => (told.gathering = gathering),
     start: muster => told.musters.push(muster),
     parted: why => told.parted.push(why),
@@ -131,7 +132,7 @@ describe("a session", () => {
     const other = playerIn(means, "ABCDE", "sam");
 
     await settle();
-    host.session.plan({ mode: "clock", threat: 1, seed: "rot" });
+    host.session.plan({ mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH });
     guest.session.play({ survivor: "matt", rank: 9, boons: new Set(), stock: FULL_STOCK });
     await settle();
 
@@ -139,7 +140,7 @@ describe("a session", () => {
 
     // A busy machine may take longer to pass it all on.
     await vi.waitFor(() => {
-      expect(host.told.gathering).toEqual({ code: "ABCDE", hosting: true, here: 0, members, setup: { mode: "clock", threat: 1, seed: "rot" }, playing: false });
+      expect(host.told.gathering).toEqual({ code: "ABCDE", hosting: true, here: 0, members, setup: { mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH }, playing: false });
       expect(guest.told.gathering).toEqual({ ...host.told.gathering, hosting: false, here: 1 });
       expect(other.told.gathering).toEqual({ ...host.told.gathering, hosting: false, here: 2 });
     });
@@ -177,6 +178,34 @@ describe("a session", () => {
     host.session.rest();
     await settle();
     expect(second.told.gathering?.playing).toBe(false);
+  });
+
+  it("starts a match only with someone to play against, and the same one for everyone", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+    const match = { place: "docks", even: true, pairing: 0 } as const;
+
+    await settle();
+    host.session.plan({ mode: "deathmatch", threat: 0, seed: "rot", match });
+    host.session.start();
+    await settle();
+    expect(host.told.musters).toEqual([]);
+
+    const guest = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+    await vi.waitFor(() => expect(guest.told.gathering?.setup).toEqual({ mode: "deathmatch", threat: 0, seed: "rot", match }));
+    host.session.start();
+    await settle();
+
+    const [ours] = host.told.musters;
+    const [theirs] = guest.told.musters;
+
+    expect(ours).toMatchObject({ mode: "deathmatch", match: { ...match, players: 2 } });
+    expect(theirs).toMatchObject({ mode: "deathmatch", match: { ...match, players: 2 } });
+    expect(theirs?.party.profiles).toEqual(ours?.party.profiles);
+    // On equal footing, nobody's rank counts.
+    expect(ours?.party.profiles.map(profile => profile?.rank)).toEqual([1, 1]);
   });
 
   it("lets a guest into the run that's on, and gives back their seat to one who comes back", async () => {

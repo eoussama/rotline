@@ -718,7 +718,28 @@ function improveActiveGun(loadout: TLoadout, improve: (gun: TOwnedGun) => TOwned
  * @returns The new loadout
  */
 export function refillAll(loadout: TLoadout): TLoadout {
-  const refilled = loadout.guns.reduce((filled, gun) => refillGun(filled, gun.id), loadout);
+  return { ...refillGuns(loadout), explosives: loadout.pouch };
+}
 
-  return { ...refilled, explosives: refilled.pouch };
+/**
+ * Gets someone who's back in a match ready for more: every carried gun refilled, and as many of each explosive
+ * as they'd start with, should they have fewer.
+ *
+ * @param loadout The loadout
+ * @returns The new loadout
+ */
+export function rearm(loadout: TLoadout): TLoadout {
+  const { explosives, pouch } = loadout;
+
+  return { ...refillGuns(loadout), explosives: recordOf(EXPLOSIVE_KINDS, kind => Math.max(explosives[kind], Math.min(pouch[kind], EXPLOSIVES[kind].start))) };
+}
+
+/**
+ * Refills every carried gun: a full magazine and the most it can carry.
+ *
+ * @param loadout The loadout
+ * @returns The new loadout
+ */
+function refillGuns(loadout: TLoadout): TLoadout {
+  return loadout.guns.reduce((filled, gun) => refillGun(filled, gun.id), loadout);
 }

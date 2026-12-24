@@ -52,10 +52,12 @@ export interface TDuelist {
 }
 
 /**
- * A player as a match's course depends on them: how they do, and whether they're standing.
+ * A player as a match's course depends on them: how they do, whether they're standing, and whether they're
+ * still there. What someone who left did still counts for a side with anyone left on it.
  */
 export interface TContender extends TDuelist {
   readonly standing: boolean;
+  readonly here: boolean;
 }
 
 /**
@@ -152,7 +154,8 @@ export function leaderOf(duelists: readonly Pick<TDuelist, "kills">[]): TNullabl
  * @returns The match, and what the step brought, or `null` for nothing
  */
 export function stepMatch(match: TMatch, rules: TVersusRules, contenders: readonly TContender[], seconds: number): { readonly match: TMatch; readonly event: TNullable<TMatchEvent> } {
-  const sides = new Set(contenders.map(({ side }) => side));
+  const sides = new Set(contenders.filter(({ here }) => here).map(({ side }) => side));
+  const counted = contenders.filter(({ side }) => sides.has(side));
   const alone = sides.size > 1 ? 0 : match.alone + seconds;
 
   if (match.phase === "over") {
@@ -160,11 +163,11 @@ export function stepMatch(match: TMatch, rules: TVersusRules, contenders: readon
   }
 
   if (alone >= MATCH.alone && match.phase !== "settled") {
-    return { match: { ...match, phase: "settled", timer: MATCH.settled, winner: winnerOf(contenders, rules), final: true, alone }, event: "won" };
+    return { match: { ...match, phase: "settled", timer: MATCH.settled, winner: winnerOf(counted, rules), final: true, alone }, event: "won" };
   }
 
   if (match.phase === "on" && rules.seconds === null) {
-    const standing = new Set(contenders.filter(contender => contender.standing).map(({ side }) => side));
+    const standing = new Set(counted.filter(contender => contender.here && contender.standing).map(({ side }) => side));
     const timer = match.timer + seconds;
 
     if (standing.size > 1 || sides.size < 2) {
@@ -172,7 +175,7 @@ export function stepMatch(match: TMatch, rules: TVersusRules, contenders: readon
     }
 
     const [winner = null] = standing;
-    const wins = Math.max(0, ...contenders.filter(({ side }) => side === winner).map(contender => contender.wins)) + 1;
+    const wins = Math.max(0, ...counted.filter(({ side }) => side === winner).map(contender => contender.wins)) + 1;
 
     return { match: { ...match, phase: "settled", timer: MATCH.settled, winner, final: winner !== null && wins >= (rules.wins ?? Infinity), alone }, event: "won" };
   }
@@ -188,7 +191,7 @@ export function stepMatch(match: TMatch, rules: TVersusRules, contenders: readon
       return { match: { ...match, phase: "on", timer: rules.seconds ?? 0, alone }, event: "begun" };
 
     case "on":
-      return { match: { ...match, phase: "settled", timer: MATCH.settled, winner: winnerOf(contenders, rules), final: true, alone }, event: "won" };
+      return { match: { ...match, phase: "settled", timer: MATCH.settled, winner: winnerOf(counted, rules), final: true, alone }, event: "won" };
 
     case "settled":
       return match.final
@@ -339,6 +342,33 @@ export function safestSpot<T extends TVec>(spots: readonly T[], threats: readonl
   const best = spots.map(spot => ({ spot, far: nearest(spot) })).sort((one, other) => other.far - one.far);
 
   return pickOne(best.slice(0, Math.max(1, Math.ceil(best.length * CHOICE))), random)?.spot ?? null;
+}
+
+/**
+ * Spreads players over the spots they can come in at, each as far as can be from those not on their side, and
+ * partners side by side.
+ *
+ * @param spots The spots
+ * @param sides The side of each player
+ * @param random The dice
+ * @returns The spot of each, in the same order, with fewer when there aren't enough
+ */
+export function spreadSpots<T extends TVec>(spots: readonly T[], sides: readonly number[], random: TRandom): T[] {
+  const taken: { readonly side: number; readonly spot: T }[] = [];
+
+  for (const side of sides) {
+    const free = spots.filter(spot => taken.every(({ spot: other }) => other !== spot));
+    const partner = taken.find(other => other.side === side);
+    const spot = partner
+      ? free.toSorted((one, other) => distance(one, partner.spot) - distance(other, partner.spot))[0]
+      : safestSpot(free, taken.map(({ spot: other }) => other), random);
+
+    if (spot) {
+      taken.push({ side, spot });
+    }
+  }
+
+  return taken.map(({ spot }) => spot);
 }
 
 /**

@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TModeId } from "../content/modes";
+import type { TMatchPlan } from "../content/versus";
 import type { TZombieKind } from "../content/zombies";
 import type { TStock } from "../core/armory";
 import type { TSeed } from "../core/seed";
@@ -162,4 +163,6 @@ export interface TMuster {
   readonly mode: TModeId;
   /** The tier of threat it's played at, 0 for none */
   readonly threat: number;
+  /** What was settled for a match, which means nothing to a run */
+  readonly match: TMatchPlan;
 }

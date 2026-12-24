@@ -15,12 +15,14 @@ import type { TPerkId } from "../content/perks";
 import type { TAnnouncerLine, TSoundId } from "../content/sounds";
 import type { TSurvivorId } from "../content/survivors";
 import type { TTrapKind } from "../content/traps";
+import type { TMeans } from "../content/versus";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
 import type { TProjectile, TZombieKind } from "../content/zombies";
 import type { TCall, TCallKind } from "../core/callouts";
 import type { TDropKind, THealKind } from "../core/drops";
 import type { TBurst, TCallout } from "../core/feel";
+import type { TFeedLine } from "../core/kill-feed";
 import type { TBenchPick, TOwnedGun } from "../core/loadout";
 import type { TMood } from "../core/mix";
 import type { TPreferences } from "../core/preferences";
@@ -55,6 +57,7 @@ import { isHeal } from "../core/drops";
 import { addTrauma, beatsBetween, comboCall, countBurst, decayTrauma, kickTrauma, QUIET, shakeOffset, shotTrauma, smoothDamp, smoothDampVec, woundedness } from "../core/feel";
 import { points } from "../core/format";
 import { easeHeat, fadeKills, heatOf } from "../core/heat";
+import { addFall, stepFeed } from "../core/kill-feed";
 import { gunName, levelBrings, levelOf } from "../core/loadout";
 import { falloff, strides } from "../core/mix";
 import { perkName, perkRank } from "../core/perks";
@@ -366,6 +369,8 @@ export class Feedback {
   #falling = false;
   /** What's called out in the middle of the screen, one thing at a time */
   #calls = NO_CALLS;
+  /** Who felled whom of late, in a match */
+  #feed: readonly TFeedLine[] = [];
   /** How much the announcer's line being said matters, and until when it's said, on the real clock */
   #saying = { weight: 0, until: -Infinity };
   /** Whether this run has had its first kill, which the announcer calls */
@@ -2211,6 +2216,77 @@ export class Feedback {
   }
 
   /**
+   * Who felled whom of late in a match, oldest first.
+   *
+   * @returns The lines
+   */
+  get feed(): readonly TFeedLine[] {
+    return this.#feed;
+  }
+
+  /**
+   * Someone fell in a match, which everyone hears of.
+   *
+   * @param by The seat of whoever did it, or `null` for nobody
+   * @param seat Whose seat fell
+   * @param means With what
+   */
+  slain(by: TNullable<number>, seat: number, means: TNullable<TMeans>): void {
+    this.#feed = addFall(this.#feed, { by, seat, means });
+    this.#mixer.synth?.boom(0.35);
+  }
+
+  /**
+   * The player felled another in a match.
+   *
+   * @param name Whom
+   * @param leader Whether they were ahead of everyone
+   */
+  tookOut(name: string, leader: boolean): void {
+    this.#mixer.synth?.cheer(leader ? CHEERS.secondWind : CHEERS.ability);
+    this.#announce("reply", t("You got {name}", { name }), leader ? 2 : 1, leader ? t("They were in the lead") : null);
+    this.impact("bigKill");
+  }
+
+  /**
+   * The player was felled in a match.
+   */
+  takenOut(): void {
+    this.#mixer.synth?.sting(STABS.fall, true);
+    this.#mixer.synth?.boom(0.9);
+    this.#mixer.duck(1);
+    this.#split(0.8);
+    // What was being called to them is behind them now.
+    this.#calls = NO_CALLS;
+  }
+
+  /**
+   * Someone's back in a match.
+   *
+   * @param at Where
+   */
+  returned(at: TVec): void {
+    this.#fx.pulse(at, UP_AGAIN.radius, UP_AGAIN.color);
+    this.#mixer.synth?.cheer(CHEERS.level);
+  }
+
+  /**
+   * A round of a match is settled, with more to come.
+   *
+   * @param won Whether the player won it
+   */
+  roundSettled(won: boolean): void {
+    this.#mixer.play("roundCleared");
+
+    if (won) {
+      this.#mixer.synth?.cheer(CHEERS.cleared);
+    }
+    else {
+      this.#mixer.synth?.sting(STABS.twist, true);
+    }
+  }
+
+  /**
    * Someone left the run, or hasn't been heard from in long.
    *
    * @param name Who
@@ -2424,6 +2500,8 @@ export class Feedback {
     this.#mixer.synth?.gush(Math.max(0, ...scene.gushing.map(({ power, at }) => power * this.#heard(at, GUSH_HEARD))));
     this.#mixer.synth?.engine(scene.engine ? this.#heard(scene.engine.at, ENGINE_HEARD) : 0, scene.engine?.power ?? 0);
 
+    this.#feed = stepFeed(this.#feed, real);
+
     // Calls wait while the game does, so none is missed behind a menu or the picker.
     if (scene.calling) {
       this.#calls = stepCalls(this.#calls, real, { taken: scene.titled, hot: this.#heat >= SETTINGS.calls.hot }, SETTINGS.calls);
@@ -2604,6 +2682,7 @@ export class Feedback {
     this.#bars = 0;
     this.#falling = false;
     this.#calls = NO_CALLS;
+    this.#feed = [];
     this.#jolts = [];
     this.#saying = { weight: 0, until: -Infinity };
     this.#blooded = false;
