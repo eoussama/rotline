@@ -38,6 +38,11 @@
   direction: ltr;
 }
 
+/* Turned around by itself, it needs its margin on the other side to stay at the end of its row. */
+:root[dir="rtl"] .picker__gain {
+  margin-inline: 0 auto;
+}
+
 /* Arrows that mean "becomes" point on. */
 :root[dir="rtl"] :is(.picker__arrow, .picker__lv-arrow) {
   scale: -1 1;
