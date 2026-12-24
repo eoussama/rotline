@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TTile } from "./grid";
 import type { TBox, TVec } from "./vec";
 
-import { add, closestInBox, dot, length, scale, sub } from "./vec";
+import { add, closestInBox, dot, length, scale, sub, wayOf } from "./vec";
 
 
 
@@ -46,7 +46,7 @@ export function setDownSpots(feet: TVec, facing: TVec, distance: number): TVec[]
       for (const reach of [1, 2, 0.7]) {
         const angle = Math.atan2(facing.y, facing.x) + turn + (way < 0 ? Math.PI : 0);
 
-        spots.push(add(feet, scale({ x: Math.cos(angle), y: Math.sin(angle) }, distance * reach)));
+        spots.push(add(feet, scale(wayOf(angle), distance * reach)));
       }
     }
   }

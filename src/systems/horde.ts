@@ -36,12 +36,13 @@ import { afterHit } from "../core/health";
 import { addPush, shove, stepPush } from "../core/knockback";
 import { boardedWindowAhead, inWindow } from "../core/level";
 import { strides } from "../core/mix";
+import { Past } from "../core/past";
 import { createPowers, endCharge, stepPowers } from "../core/powers";
 import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
 import { chainTargets, traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
-import { add, boxMiddle, circleTouchesBox, closest, distance, dot, inBox, length, normalize, rotate, scale, sub, ZERO } from "../core/vec";
+import { add, boxMiddle, circleTouchesBox, closest, distance, dot, inBox, length, normalize, rotate, scale, sub, wayOf, ZERO } from "../core/vec";
 import { shaderMaterial } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -287,19 +288,6 @@ const BOSS_DRAG = 0.12;
 const SPLIT_GAP = 10;
 
 /**
- * How long where the zombies stood is remembered, in milliseconds, for the shots of those who see them later.
- */
-const REMEMBERED = 450;
-
-/**
- * Where every zombie stood at one moment.
- */
-interface TPast {
-  readonly time: number;
-  readonly spots: ReadonlyMap<Zombie, { readonly tag: number; readonly x: number; readonly y: number }>;
-}
-
-/**
  * A fire that only shows, on a zombie someone else's device burns.
  */
 const ALIGHT: TBurn = { ...UNBURNT, seconds: 1 };
@@ -342,8 +330,8 @@ export class Horde {
   #sought = false;
   /** How many zombies turned on each machine this frame */
   readonly #attackers = new Map<TDevice, number>();
-  /** Where the zombies stood over the last moments, newest last, while anyone sees them late */
-  #past: TPast[] = [];
+  /** Where the zombies stood over the last moments, while anyone sees them late */
+  readonly #past = new Past();
   /** How many zombies there are in all, told by whoever runs the game, as only those near are shown */
   #told = 0;
   /** The outlines elites and the frenzied glow in, made once each, by color and the sprite's tint */
@@ -418,7 +406,7 @@ export class Horde {
     this.#gather();
     this.#waiting = [];
     this.#arrivals = [];
-    this.#past = [];
+    this.#past.forget();
     this.#told = 0;
     this.#hash.clear();
 
@@ -1271,7 +1259,7 @@ export class Horde {
     zombie.chill = glow === "chill" ? 1 : 0;
     zombie.burn = burning ? ALIGHT : UNBURNT;
     zombie.speed = winds?.pace ?? zombie.speed;
-    zombie.powers = winds ? { phase: "windup", move: winds.move, timer: winds.left, cooldown: 0, direction: { x: Math.cos(winds.angle), y: Math.sin(winds.angle) } } : createPowers(0);
+    zombie.powers = winds ? { phase: "windup", move: winds.move, timer: winds.left, cooldown: 0, direction: wayOf(winds.angle) } : createPowers(0);
     zombie.health = isDefined(health) ? zombie.maxHealth * health : zombie.health;
 
     this.#light(zombie);
@@ -1350,48 +1338,19 @@ export class Horde {
   }
 
   /**
-   * Remembers where every zombie stands now, for the shots of those who see it a moment later.
-   *
-   * @param time The time, in milliseconds
-   */
-  #remember(time: number): void {
-    if (this.#turn.lags.length === 0) {
-      return;
-    }
-
-    this.#past = [...this.#past.filter(past => time - past.time < REMEMBERED), { time, spots: new Map(this.#zombies.map(zombie => [zombie, { tag: zombie.tag, x: zombie.pos.x, y: zombie.pos.y }])) }];
-  }
-
-  /**
    * Does something with every zombie back where whoever's turn it is saw it: over a network they see a moment
    * late, and what they hit on their screen has to count.
    *
    * @param act What's done
    */
   rewound(act: () => void): void {
-    const { lag } = this.#turn;
-    const seen = lag > 0 ? performance.now() - lag : Infinity;
-    const past = this.#past.findLast(({ time }) => time <= seen) ?? this.#past[0];
+    const undo = this.#past.goBack(this.#turn.lag, this.#zombies);
 
-    if (lag <= 0 || !past) {
+    if (!undo) {
       act();
 
       return;
     }
-
-    const moved = this.#zombies.flatMap((zombie) => {
-      const then = past.spots.get(zombie);
-
-      if (then?.tag !== zombie.tag) {
-        return [];
-      }
-
-      const now = { x: zombie.pos.x, y: zombie.pos.y };
-
-      zombie.pos.setTo(then.x, then.y);
-
-      return [{ zombie, tag: zombie.tag, now, then }];
-    });
 
     this.#rebuildHash();
 
@@ -1399,13 +1358,7 @@ export class Horde {
       act();
     }
     finally {
-      for (const { zombie, tag, now, then } of moved) {
-        // Whatever moved it meanwhile moves it from where it really is.
-        if (zombie.tag === tag) {
-          zombie.pos.setTo(now.x + zombie.pos.x - then.x, now.y + zombie.pos.y - then.y);
-        }
-      }
-
+      undo();
       this.#rebuildHash();
     }
   }
@@ -1476,7 +1429,10 @@ export class Horde {
       }
     }
 
-    this.#remember(performance.now());
+
+    if (this.#turn.lags.length > 0) {
+      this.#past.remember(this.#zombies);
+    }
   }
 
   /**

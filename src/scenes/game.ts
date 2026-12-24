@@ -31,10 +31,11 @@ import type { TMatchEvent } from "../core/versus";
 import type { TCrewTag } from "../fx/crew-tags";
 import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
+import type { TSetup } from "../net/session";
 import type { TRunner } from "../resources";
 import type { TBuildDone } from "../systems/building";
 import type { TCompany, TGuestParty, THostParty, TMuster, TStage } from "../systems/company";
-import type { TCues, TCueStage, TFlight } from "../systems/cues";
+import type { TCue, TCues, TCueStage, TFlight } from "../systems/cues";
 import type { DevMode } from "../systems/dev-mode";
 import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
@@ -122,7 +123,7 @@ import { callFor, canCall, fadeCall, GRATEFUL, startCall } from "../core/team-ca
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
 import { MOST_SEATS, Turn } from "../core/turn";
-import { circleTouchesBox, closestInBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
+import { circleTouchesBox, closestInBox, distance, length, normalize, offset, sub, wayOf, ZERO } from "../core/vec";
 import { blastHarm, createMatch, temper, waveHarm } from "../core/versus";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
@@ -147,7 +148,7 @@ import { Bullets } from "../systems/bullets";
 import { Companion } from "../systems/companion";
 import { relayCues } from "../systems/cues";
 import { Defenses } from "../systems/defenses";
-import { Downs } from "../systems/downs";
+import { Downs, rise } from "../systems/downs";
 import { Effects } from "../systems/effects";
 import { Explosives } from "../systems/explosives";
 import { Feedback } from "../systems/feedback";
@@ -159,7 +160,7 @@ import { Level } from "../systems/level";
 import { PerkKit } from "../systems/perk-kit";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
-import { Rivals } from "../systems/rivals";
+import { asSeen, Rivals } from "../systems/rivals";
 import { createRun } from "../systems/run";
 import { runLedger } from "../systems/run-ledger";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
@@ -501,7 +502,7 @@ export class GameScene extends Scene {
   get #seat(): Seat {
     const { [this.#turn.seat]: seat } = this.#seats;
 
-    invariant(seat, `Nobody sits in seat ${this.#turn.seat}`);
+    invariant(seat, "Nobody sits in the seat whose turn it is");
 
     return seat;
   }
@@ -577,9 +578,18 @@ export class GameScene extends Scene {
   get #own(): Seat {
     const { [this.#turn.here]: seat } = this.#seats;
 
-    invariant(seat, `Nobody sits in seat ${this.#turn.here}`);
+    invariant(seat, "Nobody sits in the seat played here");
 
     return seat;
+  }
+
+  /**
+   * Pays the player points that no kill did.
+   *
+   * @param points How many
+   */
+  #gain(points: number): void {
+    this.#stint.score = scorePickup(this.#stint.score, points);
   }
 
   /**
@@ -609,9 +619,18 @@ export class GameScene extends Scene {
    * @returns Their seats
    */
   get #standing(): readonly Seat[] {
-    const standing = this.#crew.filter(({ player }) => !player.dead);
+    const alive = this.#alive;
 
-    return standing.length > 0 ? standing : this.#crew;
+    return alive.length > 0 ? alive : this.#crew;
+  }
+
+  /**
+   * Everyone who isn't down, out or dead.
+   *
+   * @returns Their seats, none once everyone fell
+   */
+  get #alive(): readonly Seat[] {
+    return this.#crew.filter(({ player }) => !player.dead);
   }
 
   /**
@@ -675,18 +694,18 @@ export class GameScene extends Scene {
       return own;
     }
 
-    const standing = this.#crew.filter(({ player }) => !player.dead);
+    const alive = this.#alive;
 
-    return standing.find(({ id }) => id === this.#watching) ?? standing[0] ?? own;
+    return alive.find(({ id }) => id === this.#watching) ?? alive[0] ?? own;
   }
 
   /**
    * Turns to the next teammate still standing, for someone who's out.
    */
   #watchNext(): void {
-    const standing = this.#crew.filter(({ player }) => !player.dead);
+    const alive = this.#alive;
 
-    this.#watching = standing[(standing.indexOf(this.#watched) + 1) % Math.max(1, standing.length)]?.id ?? this.#watching;
+    this.#watching = alive[(alive.indexOf(this.#watched) + 1) % Math.max(1, alive.length)]?.id ?? this.#watching;
     this.#rig.snap();
   }
 
@@ -801,7 +820,7 @@ export class GameScene extends Scene {
 
         // Some rounds turn what they kill to gold.
         if (killed && zombie && isDefined(shot.midas)) {
-          this.#stint.score = scorePickup(this.#stint.score, Math.round(zombie.paid * shot.midas));
+          this.#gain(Math.round(zombie.paid * shot.midas));
         }
       },
       shattered: (at, { radius, share }, damage) => {
@@ -1064,7 +1083,7 @@ export class GameScene extends Scene {
     // The first player's goals roll the run's dice; everyone else's their own, so they don't shift its rolls.
     const goals = new Goals(id === 0 ? this.#random : Math.random, {
       met: ({ id: goal, target }, points, inRow) => {
-        this.#stint.score = scorePickup(this.#stint.score, points);
+        this.#gain(points);
         this.#count({ kind: "goal" });
         this.#cues.goalMet(goal, target, points, inRow);
       },
@@ -1400,7 +1419,7 @@ export class GameScene extends Scene {
       weather: this.#weather,
       alive: { zombies: zombies.length, hounds: zombies.filter(zombie => zombie.kind === "hound").length },
       listener: seen.pos,
-      health: seen.health.current / seen.health.max,
+      health: seen.healthShare,
       fighting: this.#fighting && this.#phase === "playing",
       near: seen.dead ? 0 : this.#horde.bodiesWithin(seen.bodyCenter, SETTINGS.feel.heat.nearRadius).length,
       boss: zombies.some(zombie => isBoss(zombie.kind)),
@@ -1570,10 +1589,7 @@ export class GameScene extends Scene {
 
     if (company) {
       this.#callRoll(company);
-    }
-
-    for (const seat of company ? this.#others : []) {
-      Object.assign(seat, company?.ask(seat, own, seconds));
+      this.#others.forEach(seat => Object.assign(seat, company.ask(seat, own, seconds)));
     }
 
     this.#each((seat) => {
@@ -1661,7 +1677,7 @@ export class GameScene extends Scene {
       act();
     }
     else {
-      this.#horde.rewound(() => (this.#rivals ? this.#rivals.rewound(act) : act()));
+      asSeen(this.#horde, this.#rivals, act);
     }
 
     this.#dice = dice;
@@ -1744,7 +1760,7 @@ export class GameScene extends Scene {
       this.#player.ride(aboard.deck(), input.aim, own);
     }
     else {
-      this.#player.step(this.#level.grid("player"), input.move, input.aim, own, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
+      this.#player.step(this.#level.grid("player"), input.move, input.aim, own, this.#blocksNear(this.#player.pos));
 
       if (DEV.options.noclip) {
         const { x, y } = closestInBox(this.#player.pos, this.#bounds.target);
@@ -1780,11 +1796,7 @@ export class GameScene extends Scene {
     // A fresh pull of the trigger throws what the player carries, or lets go of a part of the boat's, and
     // the gun then waits for its release; the dead let it fall.
     if (!alive) {
-      this.#turn.decide(() => {
-        this.#world.carrying.drop(this.#player.pos);
-        this.#defenses.drop(this.#player.pos, this.#defenseStrength);
-        this.#getaway?.drop(this.#player.pos);
-      });
+      this.#turn.decide(() => this.#dropAll());
     }
     else if (this.#getaway?.held && input.fire && !this.#seat.triggerSpent) {
       this.#turn.decide(() => this.#getaway?.drop(this.#player.pos));
@@ -1827,6 +1839,16 @@ export class GameScene extends Scene {
     this.#world.carrying.hold(pos, hands, z, aim, seconds, this.#world.fixtures);
     this.#defenses.carry(pos, hands, z, aim, this.#world.fixtures);
     this.#getaway?.carry(hands, z);
+  }
+
+  /**
+   * Lists what a player bumps into around a point besides the walls.
+   *
+   * @param at The point
+   * @returns The ground each thing takes up
+   */
+  #blocksNear(at: TVec): readonly TBox[] {
+    return [...this.#level.playerBlockersNear(at, PLAYER_REACH), ...this.#world.fixtures];
   }
 
   /**
@@ -1912,20 +1934,18 @@ export class GameScene extends Scene {
     this.#building.update(seconds);
     this.#rivals?.update(seconds);
 
-    this.#each(({ companion, player }) => {
-      if (this.#turn.follows) {
-        return;
-      }
+    if (!this.#turn.follows) {
+      this.#each(({ companion, player }) => {
+        const aboard = this.#aboard;
 
-      const aboard = this.#aboard;
-
-      if (aboard) {
-        companion.ride(aboard.beside(), seconds);
-      }
-      else {
-        companion.update({ pos: player.pos, hurt: player.hurting, dead: player.dead }, walkerHealth, seconds);
-      }
-    });
+        if (aboard) {
+          companion.ride(aboard.beside(), seconds);
+        }
+        else {
+          companion.update({ pos: player.pos, hurt: player.hurting, dead: player.dead }, walkerHealth, seconds);
+        }
+      });
+    }
 
     // What someone drops as they fall in a match isn't theirs to take.
     this.#pickups.update(this.#crew.filter(({ player }) => !this.#versus || !player.dead).map(({ id, player }) => ({ seat: id, at: player.pos, hurt: player.hurting })), seconds);
@@ -2020,10 +2040,10 @@ export class GameScene extends Scene {
       this.#run.outcome = outcome;
 
       if (outcome === "escaped") {
-        this.#each((seat) => {
+        this.#each(() => {
           // Whoever the boat left without got nowhere.
           if (this.#aboard) {
-            seat.stint.score = scorePickup(seat.stint.score, GETAWAY.bonus);
+            this.#gain(GETAWAY.bonus);
             this.#count({ kind: "escape" });
           }
         });
@@ -2108,9 +2128,8 @@ export class GameScene extends Scene {
     this.#count({ kind: "revive" });
     this.#stint.dying = SETTINGS.player.deathSeconds;
     this.#run.lost = false;
-    this.#player.revive(keep, guard);
+    rise(this.#seat, keep, guard);
     this.#setPhase(engine, "playing");
-    this.#seat.triggerSpent = true;
     this.#risen();
   }
 
@@ -2146,9 +2165,7 @@ export class GameScene extends Scene {
       this.#stint.rebuilding = 0;
       this.#spend(price);
       this.#count({ kind: "revive" });
-      this.#player.revive(keep, guard);
-      this.#seat.standing = UP;
-      this.#seat.triggerSpent = true;
+      rise(this.#seat, keep, guard);
       this.#risen();
     }
   }
@@ -2199,7 +2216,7 @@ export class GameScene extends Scene {
       holding: this.#defenses.heldOffer ? "defense" : this.#world.carrying.carrying ? "prop" : null,
       magazine: ammo.reloading > 0 ? 1 : ammo.magazine / Math.max(1, ammo.magazineSize),
       spare: ammo.reserve > 0,
-      health: this.#player.health.current / this.#player.health.max,
+      health: this.#player.healthShare,
       close: this.#horde.bodiesWithin(this.#player.bodyCenter, SETTINGS.feel.heat.nearRadius).length,
       kills: this.#stint.score.kills,
       grenades: loadout.explosives.grenade,
@@ -2754,7 +2771,7 @@ export class GameScene extends Scene {
           this.#scoreKill(zombie);
         }
 
-        this.#each(({ stint }) => stint.score = scorePickup(stint.score, SETTINGS.powerUps.nukePoints));
+        this.#each(() => this.#gain(SETTINGS.powerUps.nukePoints));
         this.#cues.explode("nuke", this.#player.pos, SETTINGS.resolution.width / 2);
         break;
 
@@ -2805,7 +2822,7 @@ export class GameScene extends Scene {
    */
   #swingAtBarrels(melee: TMeleeId, origin: TVec, angle: number): void {
     const { reach, arc } = MELEE[melee];
-    const aim = { x: Math.cos(angle), y: Math.sin(angle) };
+    const aim = wayOf(angle);
 
     for (const barrel of this.#level.barrelsWithin(origin, reach + BARREL_REACH)) {
       if (this.#touchy(barrel) && inSwing(origin, aim, this.#world.barrels.center(barrel), reach + BARREL_REACH, arc)) {
@@ -2895,7 +2912,7 @@ export class GameScene extends Scene {
       this.#horde.igniteAround(center, radius, burn);
 
       if (!hurts) {
-        this.#rivals?.bodiesWithin(center, radius).forEach(rival => this.#rivals?.ignite(rival));
+        this.#rivals?.igniteAround(center, radius);
       }
     }
 
@@ -3092,7 +3109,7 @@ export class GameScene extends Scene {
     const { reach, arc, damage } = MELEE[melee];
 
     this.#swingAtBarrels(melee, origin, angle);
-    this.#world.carrying.swingAt(origin, { x: Math.cos(angle), y: Math.sin(angle) }, reach, arc, damage, caught);
+    this.#world.carrying.swingAt(origin, wayOf(angle), reach, arc, damage, caught);
   }
 
   /**
@@ -3183,7 +3200,7 @@ export class GameScene extends Scene {
     const start = (this.#versus ? MATCH_POINTS.start : 0) + (points ?? 0) + (boons.has("deepPockets") ? BOON_EFFECTS.points : 0) + (boons.has("wellSupplied") ? BOON_EFFECTS.supplies : 0);
 
     if (start > 0) {
-      this.#stint.score = scorePickup(this.#stint.score, start);
+      this.#gain(start);
     }
 
     this.#stint.given = this.#stint.score.earned;
@@ -4368,8 +4385,8 @@ export class GameScene extends Scene {
     switch (kind) {
       case "coin":
         // Coins pay everyone, whoever picks them up, but for players up against each other.
-        (this.#versus ? [this.#seat] : this.#crew).forEach(({ id, stint }) => this.#turn.as(id, () => {
-          stint.score = scorePickup(stint.score, amount * this.#pointsFactor);
+        (this.#versus ? [this.#seat] : this.#crew).forEach(({ id }) => this.#turn.as(id, () => {
+          this.#gain(amount * this.#pointsFactor);
           this.#count({ kind: "coin" });
         }));
         break;
@@ -4436,6 +4453,15 @@ export class GameScene extends Scene {
   }
 
   /**
+   * How everyone in the run is told of on the screen.
+   *
+   * @returns Them, by seat
+   */
+  get #lineup(): readonly TPlayerView[] {
+    return this.#crew.map(seat => this.#viewOf(seat));
+  }
+
+  /**
    * Tells who a player is, the same wherever they're shown. In a match of two sides they go by their side's
    * color.
    *
@@ -4490,7 +4516,7 @@ export class GameScene extends Scene {
    */
   #mates(): TMateView[] {
     const versus = this.#versus;
-    const listed = versus ? inPlace(versus, this.#crew.map(seat => this.#viewOf(seat))) : this.#others.map(seat => this.#viewOf(seat));
+    const listed = versus ? inPlace(versus, this.#lineup) : this.#others.map(seat => this.#viewOf(seat));
 
     return listed.flatMap((view) => {
       const { [view.seat]: seat } = this.#seats;
@@ -4499,13 +4525,13 @@ export class GameScene extends Scene {
         return [];
       }
 
-      const { id, player: { health }, standing } = seat;
+      const { id, player, standing } = seat;
       const down = downShares(standing, SETTINGS.crew.downs);
 
       return [{
         ...view,
         state: standing.state,
-        share: down ? down.left : view.own || this.#isRival(seat) ? null : health.current / health.max,
+        share: down ? down.left : view.own || this.#isRival(seat) ? null : player.healthShare,
         tally: versus && (versus.rules.wins === null ? versus.tally(id).kills : versus.tally(id).wins),
         silent: !view.own && !this.#turn.follows && this.#unheard(id),
       }];
@@ -4520,7 +4546,7 @@ export class GameScene extends Scene {
    */
   #standings(): TNullable<TScoreboard> {
     if (this.#versus) {
-      return matchTable(this.#versus, this.#crew.map(seat => this.#viewOf(seat)));
+      return matchTable(this.#versus, this.#lineup);
     }
 
     return !this.#crowded
@@ -4580,7 +4606,7 @@ export class GameScene extends Scene {
       head: player.graphics.bounds.top,
       name,
       color,
-      health: this.#isRival(seat) ? null : player.health.current / player.health.max,
+      health: this.#isRival(seat) ? null : player.healthShare,
       down: downShares(standing, SETTINGS.crew.downs),
       call: calling && standing.state !== "out" ? { text: TEAM_CALLS[calling.id].text, age: TEAM_CALLS[calling.id].seconds - calling.left } : null,
     };
@@ -4620,7 +4646,7 @@ export class GameScene extends Scene {
     }
 
     if (this.#versus) {
-      return matchBanner(this.#versus, this.#crew.map(seat => this.#viewOf(seat)), this.#run.seconds - this.#run.titledAt);
+      return matchBanner(this.#versus, this.#lineup, this.#run.seconds - this.#run.titledAt);
     }
 
     if (this.#endless || this.#run.seconds - this.#run.titledAt >= TITLE_SECONDS) {
@@ -4911,7 +4937,7 @@ export class GameScene extends Scene {
         lacked: this.#lacked,
         cut: this.#cut,
         crew: this.#standings(),
-        match: this.#versus && matchEnd(this.#versus, this.#crew.map(seat => this.#viewOf(seat))),
+        match: this.#versus && matchEnd(this.#versus, this.#lineup),
         day: this.#daily,
         threat: this.#threat,
         streak: this.#stint.streak,
@@ -5094,10 +5120,13 @@ export class GameScene extends Scene {
    * @returns It
    */
   #roomActions(engine: Engine): TRoomActions {
+    // Who they play as is no business of the room's.
+    const setupOf = ({ mode, threat, match }: TRunChoice, seed: string): TSetup => ({ mode, threat, seed, match });
+
     return {
       open: (choice, seed) => {
         this.#choice = choice;
-        this.#together.open({ mode: choice.mode, threat: choice.threat, seed, match: choice.match });
+        this.#together.open(setupOf(choice, seed));
       },
       join: (code, choice) => {
         this.#choice = choice;
@@ -5106,7 +5135,7 @@ export class GameScene extends Scene {
       change: (choice, seed) => {
         this.#choice = choice;
         this.#together.play();
-        this.#together.plan({ mode: choice.mode, threat: choice.threat, seed, match: choice.match });
+        this.#together.plan(setupOf(choice, seed));
       },
       start: () => {
         if (lacksRivals(this.#together.gathering)) {
@@ -5220,11 +5249,7 @@ export class GameScene extends Scene {
    */
   #missed(): void {
     this.#stopStarting();
-
-    if (this.#live && this.#running) {
-      this.#cut = "ended";
-      this.#end(this.engine);
-    }
+    this.#cutShort("ended");
   }
 
   /**
@@ -5236,13 +5261,26 @@ export class GameScene extends Scene {
     this.#stopStarting();
     markRoom(null);
 
-    if (this.#live && this.#running) {
+    if (!this.#cutShort(why)) {
+      this.#menu.gather();
+    }
+  }
+
+  /**
+   * Ends a run with others that's going on, as it can't go on for this player.
+   *
+   * @param why Why not
+   * @returns Whether there was one
+   */
+  #cutShort(why: TApart | "ended"): boolean {
+    const cut = this.#live && this.#running;
+
+    if (cut) {
       this.#cut = why;
       this.#end(this.engine);
     }
-    else {
-      this.#menu.gather();
-    }
+
+    return cut;
   }
 
   /**
@@ -5406,7 +5444,7 @@ export class GameScene extends Scene {
     }, {
       fell: fall => this.#takenOut(fall),
       back: () => this.#backIn(),
-      wage: wage => this.#each(({ stint }) => stint.score = scorePickup(stint.score, wage)),
+      wage: wage => this.#each(() => this.#gain(wage)),
       turned: event => this.#turned(event),
     });
   }
@@ -5501,7 +5539,7 @@ export class GameScene extends Scene {
 
     if (by !== null) {
       this.#turn.as(by, () => {
-        this.#stint.score = scorePickup(this.#stint.score, kill + (leader ? bounty : 0));
+        this.#gain(kill + (leader ? bounty : 0));
         this.#perks.killed();
         this.#cues.tookOut(name, leader);
 
@@ -5512,9 +5550,7 @@ export class GameScene extends Scene {
     }
 
     for (const helper of helped) {
-      this.#turn.as(helper, () => {
-        this.#stint.score = scorePickup(this.#stint.score, assist);
-      });
+      this.#turn.as(helper, () => this.#gain(assist));
     }
   }
 
@@ -5707,7 +5743,7 @@ export class GameScene extends Scene {
       const before = { x: player.pos.x, y: player.pos.y };
 
       player.mimic(look, seconds);
-      stint.aim = { x: Math.cos(look.facing), y: Math.sin(look.facing) };
+      stint.aim = wayOf(look.facing);
 
       if (look.pet) {
         companion.mimic(look.pet, seconds);
@@ -5729,7 +5765,7 @@ export class GameScene extends Scene {
    */
   #nudge(to: TVec): TVec {
     const { pos } = this.#player;
-    const { x, y } = slideCircle(this.#level.grid("player"), pos, to, SETTINGS.player.radius, [...this.#level.playerBlockersNear(pos, PLAYER_REACH), ...this.#world.fixtures]);
+    const { x, y } = slideCircle(this.#level.grid("player"), pos, to, SETTINGS.player.radius, this.#blocksNear(pos));
 
     pos.setTo(x, y);
 
@@ -5743,8 +5779,17 @@ export class GameScene extends Scene {
    * @param about What about it
    */
   #pass(id: TFlight["id"], about: readonly unknown[]): void {
+    this.#tell({ id, seat: this.#turn.seat, about, foretold: this.#turn.foretold });
+  }
+
+  /**
+   * Tells whoever else is in the run of something, on the device that runs the game.
+   *
+   * @param told What
+   */
+  #tell(told: TCue | TFlight): void {
     if (this.#company && !this.#company.follows) {
-      this.#company.tell({ id, seat: this.#turn.seat, about, foretold: this.#turn.foretold });
+      this.#company.tell(told);
     }
   }
 
@@ -5753,16 +5798,8 @@ export class GameScene extends Scene {
    * Alone, it all goes straight to the screen and the speakers.
    */
   #tellAll(): void {
-    const company = this.#company;
-
     this.#feedback.together = this.#crowded;
-    this.#cues = this.#crowded
-      ? relayCues(this.#cueStage, (cue) => {
-          if (!company?.follows) {
-            company?.tell(cue);
-          }
-        })
-      : this.#feedback;
+    this.#cues = this.#crowded ? relayCues(this.#cueStage, cue => this.#tell(cue)) : this.#feedback;
   }
 
   /**
@@ -5941,17 +5978,24 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Lets fall whatever the player has in their hands.
+   */
+  #dropAll(): void {
+    const { pos } = this.#player;
+
+    this.#world.carrying.drop(pos);
+    this.#defenses.drop(pos, this.#defenseStrength);
+    this.#getaway?.drop(pos);
+  }
+
+  /**
    * Has someone go from the run while it's on, leaving behind what was in their hands.
    *
    * @param seat Their seat
    */
   #goOut(seat: Seat): void {
     this.#turn.as(seat.id, () => {
-      const { pos } = this.#player;
-
-      this.#world.carrying.drop(pos);
-      this.#defenses.drop(pos, this.#defenseStrength);
-      this.#getaway?.drop(pos);
+      this.#dropAll();
 
       if (this.#building.active) {
         this.#building.leave();
@@ -6003,7 +6047,7 @@ export class GameScene extends Scene {
 
         // Everyone else had the rounds so far to get what the ones ahead take.
         this.#stint.lent = Math.min(most, Math.floor((share * earned) / Math.max(1, crew.length) / 10) * 10);
-        this.#stint.score = scorePickup(this.#stint.score, this.#stint.lent);
+        this.#gain(this.#stint.lent);
         this.#stint.given = this.#stint.score.earned;
         this.#stint.skipped = phase === "break" ? round : Math.max(0, round - 1);
       });

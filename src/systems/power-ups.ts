@@ -11,7 +11,7 @@ import { Actor, Color, vec } from "excalibur";
 
 import { artScale, spinAnimation } from "../art/map-art";
 import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
-import { magnetStep } from "../core/drops";
+import { awaitWord, magnetStep } from "../core/drops";
 import { ledgerSection } from "../core/ledger";
 import { createBuffs, grant, tickBuffs } from "../core/power-ups";
 import { recordOf } from "../core/record";
@@ -37,11 +37,6 @@ const PICKUP_DEPTH = 7.5;
  * How close the player must come to pick one up.
  */
 const REACH = 18;
-
-/**
- * How long one waits, out of sight, for word that it was taken, in seconds. Without any, it's still there.
- */
-const WAIT = 1;
 
 /**
  * What the timed ones granted go by in the ledger, where those on the ground go by their number.
@@ -308,7 +303,7 @@ export class PowerUps {
 
       // Whether a player got it is for whoever runs the game to say; with no word, it's there again.
       if (isDefined(pickup.reached)) {
-        pickup.reached = pickup.reached + seconds < WAIT ? pickup.reached + seconds : null;
+        pickup.reached = awaitWord(pickup.reached, seconds);
 
         return pickup.life > 0;
       }

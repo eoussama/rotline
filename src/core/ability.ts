@@ -2,6 +2,7 @@ import type { TAbilityEffect, TAbilitySpec } from "../content/abilities";
 
 import { CHARGE_PER_ROUND } from "../content/abilities";
 import { atRank } from "./ranks";
+import { wayOf } from "./vec";
 
 
 
@@ -45,6 +46,6 @@ export function ringOfWays(count: number, turn: number): { readonly x: number; r
   return Array.from({ length: count }, (_, index) => {
     const angle = turn + (index / count) * Math.PI * 2;
 
-    return { x: Math.cos(angle), y: Math.sin(angle) };
+    return wayOf(angle);
   });
 }

@@ -225,9 +225,6 @@ export class Ability {
   }
 
   /**
-   *
-   */
-  /**
    * Charges it so far, whatever it had.
    */
   set charge(charge: number) {
@@ -289,7 +286,7 @@ export class Ability {
       case "fire":
         this.#on.wave(at, effect.radius, effect.damage * this.#walker, effect.push);
         this.#needs.horde.igniteAround(at, effect.radius, { ...effect.burn, perSecond: effect.burn.perSecond * this.#walker });
-        this.rivals?.bodiesWithin(at, effect.radius).forEach(rival => this.rivals?.ignite(rival));
+        this.rivals?.igniteAround(at, effect.radius);
         break;
 
       case "shells":

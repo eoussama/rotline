@@ -151,17 +151,14 @@ export interface TCue {
  * Something others are told of that isn't a cue of its own: a shot fired or something lobbed, which they show
  * flying, or how what a player used took to it, which shows on that player's screen alone.
  */
-export interface TFlight {
+export interface TFlight extends Omit<TCue, "id"> {
   readonly id: "fired" | "lobbed" | "reacted";
-  readonly seat: number;
-  readonly about: readonly unknown[];
-  readonly foretold?: boolean;
 }
 
 /**
  * Cues every device works out by itself, such as what trails a shot it shows in flight. They're never passed on.
  */
-export const LOCAL_CUES: ReadonlySet<TCueId> = new Set<TCueId>(["burning", "deployed", "jet", "reelTick", "ricochet", "rocket", "trail"]);
+const LOCAL_CUES: ReadonlySet<TCueId> = new Set<TCueId>(["burning", "deployed", "jet", "reelTick", "ricochet", "rocket", "trail"]);
 
 /**
  * Cues that can follow from a player's own order alone, which their own device then plays at once.

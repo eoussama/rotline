@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TPlayerView } from "./scoreboard";
 
 import { chip, element, icon } from "./dom";
 
@@ -9,11 +10,7 @@ import "./kill-feed.css";
 /**
  * One end of a line: a player, as everything in a match shows them.
  */
-export interface TFeedPlayer {
-  readonly name: string;
-  readonly picture: string;
-  readonly color: string;
-}
+export type TFeedPlayer = Pick<TPlayerView, "name" | "picture" | "color">;
 
 /**
  * One line of the feed as it's shown.
@@ -42,11 +39,9 @@ export interface TFeedView {
 function whoIn(player: TFeedPlayer): HTMLElement {
   const { name, picture, color } = player;
   const who = element("span", "feed__who");
-  const face = icon("feed__face");
 
-  face.src = picture;
   who.style.setProperty("--tone", color);
-  who.append(face, chip("feed__name", name));
+  who.append(icon("feed__face", picture), chip("feed__name", name));
 
   return who;
 }

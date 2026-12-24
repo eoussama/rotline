@@ -1,12 +1,15 @@
 import type { TNullable } from "@eoussama/core";
 import type { Player } from "../actors/characters/player";
 import type { TMeans } from "../content/versus";
+import type { TMoving } from "../core/past";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
+import type { Horde } from "./horde";
 import type { Level } from "./level";
 import type { Seat } from "./seat";
 import { RIVAL_HARM } from "../content/versus";
 import { inSwing } from "../core/melee";
+import { Past } from "../core/past";
 import { distance } from "../core/vec";
 
 
@@ -15,11 +18,6 @@ import { distance } from "../core/vec";
  * How near a player's middle a shot has to pass to hit them, as a zombie of their size.
  */
 const BODY_RADIUS = 12;
-
-/**
- * How long where everyone stood is remembered, in milliseconds, for the shots of those who see them later.
- */
-const REMEMBERED = 450;
 
 /**
  * Seconds between the flares of the flames on a burning player.
@@ -102,7 +100,7 @@ export class Rivals {
   /** Seconds since each one's flames flared, by seat */
   readonly #flares = new Map<number, number>();
   /** Where everyone stood a moment ago, for the shots of those who see them later */
-  #past: { readonly time: number; readonly spots: ReadonlyMap<number, TVec> }[] = [];
+  readonly #past = new Past();
 
   /**
    * Sets players against each other.
@@ -123,8 +121,25 @@ export class Rivals {
    */
   get #open(): Player[] {
     const { seat: own } = this.#turn;
+    const open: Player[] = [];
 
-    return this.#needs.seats().filter(({ id, player, standing }) => this.#needs.foes(own, id) && standing.state === "up" && !player.dead && !player.untouchable).map(({ player }) => player);
+    // Asked for with every step of every bullet.
+    for (const { id, player, standing } of this.#needs.seats()) {
+      if (standing.state === "up" && !player.dead && !player.untouchable && this.#needs.foes(own, id)) {
+        open.push(player);
+      }
+    }
+
+    return open;
+  }
+
+  /**
+   * Lists everyone by what puts them back where they were seen.
+   *
+   * @returns Where they stand, by seat
+   */
+  get #moving(): TMoving[] {
+    return this.#needs.seats().map(({ id, player }) => ({ tag: id, pos: player.pos }));
   }
 
   /**
@@ -145,7 +160,7 @@ export class Rivals {
    * @returns Them
    */
   bodiesAt(position: TVec): Player[] {
-    return this.#open.filter(player => distance(player.bodyCenter, position) <= BODY_RADIUS);
+    return this.bodiesWithin(position, BODY_RADIUS);
   }
 
   /**
@@ -271,6 +286,18 @@ export class Rivals {
   }
 
   /**
+   * Sets fire to every rival with their middle within reach of a point.
+   *
+   * @param center The point
+   * @param radius How far around it
+   */
+  igniteAround(center: TVec, radius: number): void {
+    for (const player of this.bodiesWithin(center, radius)) {
+      this.ignite(player);
+    }
+  }
+
+  /**
    * Slows a rival with cold for a while.
    *
    * @param player The rival
@@ -317,9 +344,7 @@ export class Rivals {
     }
 
     if (this.#turn.lags.length > 0) {
-      const time = performance.now();
-
-      this.#past = [...this.#past.filter(past => time - past.time < REMEMBERED), { time, spots: new Map(this.#needs.seats().map(({ id, player }) => [id, { x: player.pos.x, y: player.pos.y }])) }];
+      this.#past.remember(this.#moving);
     }
   }
 
@@ -331,36 +356,13 @@ export class Rivals {
    */
   rewound(act: () => void): void {
     const { lag, seat: own } = this.#turn;
-    const seen = lag > 0 ? performance.now() - lag : Infinity;
-    const past = this.#past.findLast(({ time }) => time <= seen) ?? this.#past[0];
-
-    if (lag <= 0 || !past) {
-      act();
-
-      return;
-    }
-
-    const moved = this.#needs.seats().flatMap(({ id, player: { pos } }) => {
-      const then = past.spots.get(id);
-      const now = { x: pos.x, y: pos.y };
-
-      if (id === own || !then) {
-        return [];
-      }
-
-      pos.setTo(then.x, then.y);
-
-      return [{ pos, now, then }];
-    });
+    const undo = this.#past.goBack(lag, this.#moving.filter(({ tag }) => tag !== own));
 
     try {
       act();
     }
     finally {
-      for (const { pos, now, then } of moved) {
-        // Whatever moved them meanwhile moves them from where they really are.
-        pos.setTo(now.x + pos.x - then.x, now.y + pos.y - then.y);
-      }
+      undo?.();
     }
   }
 
@@ -409,4 +411,15 @@ export class Rivals {
       this.douse(seat);
     }
   }
+}
+
+/**
+ * Does something with everything that can be hit back where whoever's turn it is saw it.
+ *
+ * @param horde The zombies
+ * @param rivals The other players, where players fight each other
+ * @param act What's done
+ */
+export function asSeen(horde: Horde, rivals: TNullable<Rivals>, act: () => void): void {
+  horde.rewound(() => (rivals ? rivals.rewound(act) : act()));
 }

@@ -92,7 +92,7 @@ export function matchBanner(versus: Versus, players: readonly TPlayerView[], sin
  */
 export function matchHud(versus: Versus, players: readonly TPlayerView[], feed: readonly TFeedLine[]): THudMatch {
   const { left, state: { round }, rules: { wins, paired } } = versus;
-  const here = players.find(({ own }) => own)?.seat ?? 0;
+  const here = ownSeat(players);
   const { kills, deaths, side } = versus.tally(here);
   const scores = paired ? [side, 1 - side].map(one => points(versus.score(one))) : null;
 
@@ -140,7 +140,7 @@ export function matchTable(versus: Versus, players: readonly TPlayerView[]): TSc
  */
 export function matchEnd(versus: Versus, players: readonly TPlayerView[]): TMatchEnd {
   const { state: { winner, final }, rules } = versus;
-  const here = players.find(({ own }) => own)?.seat ?? 0;
+  const here = ownSeat(players);
   const { kills, deaths, assists, dealt, wins } = versus.tally(here);
   const place = versus.place(here);
   const won = winner !== null && winsIt(versus, players);
@@ -176,6 +176,16 @@ export function inPlace(versus: Versus, players: readonly TPlayerView[]): readon
 }
 
 /**
+ * Finds the seat of who plays here.
+ *
+ * @param players Everyone in the match
+ * @returns Their seat
+ */
+function ownSeat(players: readonly TPlayerView[]): number {
+  return players.find(({ own }) => own)?.seat ?? 0;
+}
+
+/**
  * Tells whether the player is on the side that won.
  *
  * @param versus The match
@@ -183,9 +193,7 @@ export function inPlace(versus: Versus, players: readonly TPlayerView[]): readon
  * @returns Whether they are
  */
 function winsIt(versus: Versus, players: readonly TPlayerView[]): boolean {
-  const own = players.find(player => player.own);
-
-  return own !== undefined && versus.tally(own.seat).side === versus.state.winner;
+  return versus.tally(ownSeat(players)).side === versus.state.winner;
 }
 
 /**

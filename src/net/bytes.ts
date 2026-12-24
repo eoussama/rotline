@@ -1,4 +1,5 @@
 import type { TVec } from "../core/vec";
+import { wayOf } from "../core/vec";
 
 
 
@@ -362,7 +363,7 @@ export class Reader {
   way(): TVec {
     const angle = (this.u16() / TURN) * Math.PI * 2;
 
-    return { x: Math.cos(angle), y: Math.sin(angle) };
+    return wayOf(angle);
   }
 
   /**

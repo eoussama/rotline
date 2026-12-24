@@ -164,17 +164,9 @@ export class Explosives {
   readonly ledger: TLedgerSection = ledgerSection<TMineState, number>({
     list: () => this.#charges.filter(({ kind }) => kind === "mine").map(({ key, armed, chained, owner, blast, to, fuse }) => [key, { armed, chained, owner, blast, at: { x: to.x, y: to.y } }, fuse]),
     put: (key, { at, blast, owner, armed, chained }, fuse) => {
-      const known = this.#mine(key);
+      const mine = this.#mine(key) ?? this.#turn.as(owner, () => this.#lay(Number(key), at, blast));
 
-      if (!known) {
-        const next = Math.max(this.#count, Number(key) + 1);
-
-        this.#count = Number(key);
-        this.#turn.as(owner, () => this.plant(at, blast));
-        this.#count = next;
-      }
-
-      Object.assign(known ?? this.#mine(key) ?? {}, { armed, chained, fuse });
+      Object.assign(mine, { armed, chained, fuse });
 
       return true;
     },
@@ -204,8 +196,24 @@ export class Explosives {
    * @param blast Its burst
    */
   plant(at: TVec, blast: TBlast): void {
-    this.#add({ kind: "mine", blast, from: at, to: at, raised: 0, flight: 0, peak: 0, elapsed: 0, fuse: MINE_SENSOR.arm, armed: false, chained: false });
+    this.#lay(this.#count, at, blast);
+  }
+
+  /**
+   * Plants a sensor bomb under what tells it from the others.
+   *
+   * @param key What does
+   * @param at Where it lies
+   * @param blast Its burst
+   * @returns The bomb
+   */
+  #lay(key: number, at: TVec, blast: TBlast): TCharge {
+    const mine = this.#add({ kind: "mine", blast, from: at, to: at, raised: 0, flight: 0, peak: 0, elapsed: 0, fuse: MINE_SENSOR.arm, armed: false, chained: false }, key);
+
+    this.#count = Math.max(this.#count, key + 1);
     this.#on.landed(at);
+
+    return mine;
   }
 
   /**
@@ -252,8 +260,10 @@ export class Explosives {
    * Starts a charge, drawn where it begins.
    *
    * @param charge The charge
+   * @param key What tells it from the others, for a sensor bomb
+   * @returns The charge
    */
-  #add(charge: Omit<TCharge, "owner" | "key" | "foretold" | "body" | "shadow">): void {
+  #add(charge: Omit<TCharge, "owner" | "key" | "foretold" | "body" | "shadow">, key = 0): TCharge {
     const body = new Actor({ pos: vec(charge.from.x, charge.from.y) });
     const shadow = new Actor({ pos: vec(charge.from.x, charge.from.y), z: -0.4 });
 
@@ -262,10 +272,12 @@ export class Explosives {
     this.#scene.add(shadow);
     this.#scene.add(body);
 
-    const added = { ...charge, owner: this.#turn.seat, key: charge.kind === "mine" ? this.#count++ : 0, foretold: this.#turn.foretold, body, shadow };
+    const added = { ...charge, owner: this.#turn.seat, key, foretold: this.#turn.foretold, body, shadow };
 
     this.#charges.push(added);
     this.#show(added);
+
+    return added;
   }
 
   /**

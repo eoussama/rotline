@@ -15,7 +15,7 @@ import { dashLeft, dashReadiness, dashWorth, READY, startDash, stepDash, untouch
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, heal, isDead, isFatal, spare, tick } from "../../core/health";
 import { addPush, stepPush } from "../../core/knockback";
-import { add, scale, ZERO } from "../../core/vec";
+import { add, scale, wayOf, ZERO } from "../../core/vec";
 import { DEV } from "../../dev";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
@@ -241,6 +241,15 @@ export class Player extends Character {
    */
   get health(): THealth {
     return this.#health;
+  }
+
+  /**
+   * How much of their health is left.
+   *
+   * @returns The share, from 0 to 1
+   */
+  get healthShare(): number {
+    return this.#health.current / this.#health.max;
   }
 
   /**
@@ -579,7 +588,7 @@ export class Player extends Character {
     this.#carrying = carrying;
 
     if (!this.swinging) {
-      this.face({ x: Math.cos(facing), y: Math.sin(facing) });
+      this.face(wayOf(facing));
     }
 
     this.#skin.settle(seconds);
@@ -592,14 +601,12 @@ export class Player extends Character {
    *
    * @returns It
    */
-  get seen(): Pick<TPlayerLook, "at" | "facing" | "pose" | "health" | "gun" | "level" | "evolved" | "melee" | "sawing" | "carrying" | "guarded" | "burning"> {
+  override get seen(): Pick<TPlayerLook, "at" | "facing" | "pose" | "health" | "gun" | "level" | "evolved" | "melee" | "sawing" | "carrying" | "guarded" | "burning"> {
     const { gun, level, evolved, melee, sawing } = this.#gear;
 
     return {
-      at: { x: this.pos.x, y: this.pos.y },
-      facing: Math.atan2(this.facing.y, this.facing.x),
-      pose: this.pose,
-      health: this.#health.current / this.#health.max,
+      ...super.seen,
+      health: this.healthShare,
       gun,
       level,
       evolved,

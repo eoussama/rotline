@@ -458,9 +458,6 @@ export class Arsenal {
   }
 
   /**
-   *
-   */
-  /**
    * Fills the tank so far, whatever was in it.
    */
   set tank(fuel: number) {

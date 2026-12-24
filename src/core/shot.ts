@@ -5,7 +5,7 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { hitsWall } from "./collision";
-import { closest, distance, dot, length, normalize, rotate, sub } from "./vec";
+import { closest, distance, dot, length, normalize, rotate, sub, wayOf } from "./vec";
 
 
 
@@ -199,7 +199,7 @@ export function spreadShot(aim: TVec, pellets: number, spread: number, random: T
     const jitter = (random() * 2 - 1) * (pellets === 1 ? spread : spread / pellets);
     const angle = base + fan + jitter;
 
-    return { x: Math.cos(angle), y: Math.sin(angle) };
+    return wayOf(angle);
   });
 }
 

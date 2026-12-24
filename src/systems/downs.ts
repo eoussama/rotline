@@ -83,23 +83,25 @@ export class Downs {
         continue;
       }
 
-      const helped = seats.some(({ helping, player }) => helping === seat.id && !player.dead);
-      const { standing, up } = stepDown(seat.standing, seconds, helped, downs);
+      const helpers = seats.filter(({ helping, player }) => helping === seat.id && !player.dead);
+      const { standing, up } = stepDown(seat.standing, seconds, helpers.length > 0, downs);
 
       if (up) {
-        for (const helper of seats.filter(({ helping, player }) => helping === seat.id && !player.dead)) {
-          this.#turn.as(helper.id, this.#on.helped);
+        for (const { id } of helpers) {
+          this.#turn.as(id, this.#on.helped);
         }
 
         this.#raise(seat, downs.keep);
         seat.grateful = GRATEFUL;
       }
-      else if (standing.state !== seat.standing.state) {
-        seat.standing = standing;
-        this.#turn.as(seat.id, this.#on.out);
-      }
       else {
+        const bledOut = standing.state !== seat.standing.state;
+
         seat.standing = standing;
+
+        if (bledOut) {
+          this.#turn.as(seat.id, this.#on.out);
+        }
       }
     }
   }
@@ -129,10 +131,7 @@ export class Downs {
    * @param keep The share of their health they get up with
    */
   #raise(seat: Seat, keep: number): void {
-    seat.standing = UP;
-    // A trigger held through it doesn't fire.
-    seat.triggerSpent = true;
-    seat.player.revive(keep, SETTINGS.crew.downs.guard);
+    rise(seat, keep, SETTINGS.crew.downs.guard);
     this.#turn.as(seat.id, this.#on.up);
   }
 
@@ -161,4 +160,18 @@ export class Downs {
       seat: id,
     };
   }
+}
+
+/**
+ * Gets a player back on their feet.
+ *
+ * @param seat Whose they are
+ * @param keep How much of their health they get up with, from 0 to 1
+ * @param guard How long nothing hurts them, in seconds
+ */
+export function rise(seat: Pick<Seat, "player" | "standing" | "triggerSpent">, keep: number, guard: number): void {
+  seat.standing = UP;
+  // A trigger held through it doesn't fire.
+  seat.triggerSpent = true;
+  seat.player.revive(keep, guard);
 }

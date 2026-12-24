@@ -58,12 +58,10 @@ export function scoreTable(board: TScoreboard): HTMLElement {
   body.append(...board.lines.map(({ name, picture, color, own, figures }) => {
     const row = element("tr", own ? "scoreboard__line scoreboard__line--own" : "scoreboard__line");
     const who = element("th", "scoreboard__who");
-    const face = icon("scoreboard__picture");
 
     who.scope = "row";
-    face.src = picture;
     row.style.setProperty("--seat", color);
-    who.append(face, chip("scoreboard__name", name), ...(own ? [chip("scoreboard__you", t("You"))] : []));
+    who.append(icon("scoreboard__picture", picture), chip("scoreboard__name", name), ...(own ? [chip("scoreboard__you", t("You"))] : []));
     row.append(who, ...figures.map((figure) => {
       const cell = element("td", "scoreboard__figure");
 

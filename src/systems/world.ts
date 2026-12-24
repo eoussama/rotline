@@ -9,7 +9,6 @@ import type { TDoor } from "../core/level";
 import type { TRandom } from "../core/random";
 import type { Turn } from "../core/turn";
 import type { TBox } from "../core/vec";
-import type { TArena } from "../world/arena";
 import type { TDistrict } from "../world/districts";
 import type { THarbor } from "../world/harbor";
 import type { TNode } from "../world/lattice";
@@ -212,15 +211,6 @@ export class World {
   }
 
   /**
-   * The part of town a match is played in.
-   *
-   * @returns The arena, or `null` in a run's town
-   */
-  get arena(): TNullable<TArena> {
-    return this.#plan.arena;
-  }
-
-  /**
    * Where players come into a match.
    *
    * @returns The tiles, with nothing in the way on any
@@ -239,16 +229,6 @@ export class World {
     for (const node of door.opens ?? []) {
       this.#reached.push(node);
     }
-  }
-
-  /**
-   * Every crossing built so far, in the order they were: a town of the same seed that follows it comes out
-   * the same, down to what each door and window is numbered.
-   *
-   * @returns The crossings
-   */
-  get grown(): readonly TGrowth[] {
-    return this.#grown;
   }
 
   /**
@@ -329,7 +309,7 @@ export class World {
    * @param rushed Whether to grow all that can be at once, with no one there to notice the frames it takes
    * @returns Whether the town grew this frame
    */
-  update(view: TBox, views: readonly TBox[] = [view], rushed = false): boolean {
+  update(view: TBox, views: readonly TBox[], rushed: boolean): boolean {
     this.#stage.update(view);
     this.#extend(views);
 

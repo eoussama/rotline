@@ -458,7 +458,16 @@ export class Carrying {
    * @returns Whether it is
    */
   #aloft(item: TCarryable): boolean {
-    return this.#flying.some(flying => flying.item === item) || this.#hands.all.some(held => held?.item === item);
+    return this.#lifted.includes(item);
+  }
+
+  /**
+   * Everything off the ground: in anyone's hands, or in the air.
+   *
+   * @returns The things
+   */
+  get #lifted(): readonly TCarryable[] {
+    return [...this.#flying, ...this.#hands.all.filter(isDefined)].map(({ item }) => item);
   }
 
   /**
@@ -523,7 +532,16 @@ export class Carrying {
       }
     }
 
-    return this.#standing.itemsNear(boxAround(point, reach)).filter(item => !this.#aloft(item) && (!isDefined(item.barrel) || this.#level.state.barrels.has(item.barrel)));
+    const near = this.#standing.itemsNear(boxAround(point, reach));
+
+    // Asked for with every step of every bullet, and mostly there's nothing there.
+    if (near.length === 0) {
+      return near;
+    }
+
+    const aloft = this.#lifted;
+
+    return near.filter(item => !aloft.includes(item) && (!isDefined(item.barrel) || this.#level.state.barrels.has(item.barrel)));
   }
 
   /**

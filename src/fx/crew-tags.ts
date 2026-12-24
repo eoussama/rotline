@@ -110,16 +110,16 @@ export class CrewTags {
   #drawTag(context: ExcaliburGraphicsContext, tag: TCrewTag): void {
     const { own, at: { x }, head, name, color, health, down, call } = tag;
     const foot = head - LAYOUT.over;
-    const helped = (down?.helped ?? 0) > 0;
-    const bar = helped ? down?.helped : down?.left ?? health;
-    const barred = !own && bar !== null && bar !== undefined && (down !== null || bar < 1);
+    const { helped, left } = down ?? { helped: 0, left: health };
+    const bar = helped > 0 ? helped : left;
+    const barred = !own && bar !== null && (down !== null || bar < 1);
 
     if (barred) {
       const left = x - LAYOUT.width / 2;
       const top = foot - LAYOUT.bar;
 
       context.drawRectangle(vec(left - 0.5, top - 0.5), LAYOUT.width + 1, LAYOUT.bar + 1, COLORS.back);
-      context.drawRectangle(vec(left, top), LAYOUT.width * Math.min(1, Math.max(0, bar)), LAYOUT.bar, helped ? COLORS.help : down ? COLORS.bleed : Color.fromHex(color));
+      context.drawRectangle(vec(left, top), LAYOUT.width * Math.min(1, Math.max(0, bar)), LAYOUT.bar, helped > 0 ? COLORS.help : down ? COLORS.bleed : Color.fromHex(color));
     }
 
     const y = foot - (barred ? LAYOUT.bar + LAYOUT.gap : 0);

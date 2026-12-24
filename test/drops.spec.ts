@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { coinTierOf, healDrop, isHeal, magnetStep, rollCoinTier, rollDrops } from "../src/core/drops";
+import { awaitWord, coinTierOf, healDrop, isHeal, magnetStep, rollCoinTier, rollDrops } from "../src/core/drops";
 
 
 
@@ -94,5 +94,13 @@ describe("magnetStep", () => {
 
   it("never overshoots the player", () => {
     expect(magnetStep({ x: 0, y: 0 }, { x: 5, y: 0 }, 50, 1000, 1)).toEqual({ x: 5, y: 0 });
+  });
+});
+
+describe("awaitWord", () => {
+  it("waits a second in all, then is there again", () => {
+    expect(awaitWord(0, 0.4)).toBeCloseTo(0.4);
+    expect(awaitWord(0.4, 0.4)).toBeCloseTo(0.8);
+    expect(awaitWord(0.8, 0.4)).toBeNull();
   });
 });

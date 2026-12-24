@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TVec } from "./vec";
 
 import { pickWeighted } from "./random";
@@ -160,6 +161,23 @@ export function healDrop(worth: number, heals: THealDrops, wounded: boolean, rol
   }
 
   return roll < medkit + heals.syringe * boost ? "syringe" : null;
+}
+
+/**
+ * How long something that reached a player waits, out of sight, for word that they got it, in seconds.
+ */
+const WORD = 1;
+
+/**
+ * Has something that reached a player wait for word that they got it, on a device that's told so. With none, it
+ * wasn't taken, and it's there again.
+ *
+ * @param waited How long it's waited, in seconds
+ * @param seconds The time passed
+ * @returns How long it has now, or `null` once it's waited enough
+ */
+export function awaitWord(waited: number, seconds: number): TNullable<number> {
+  return waited + seconds < WORD ? waited + seconds : null;
 }
 
 /**

@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TDevice } from "../input/player-input";
+import type { TPlayerView } from "./scoreboard";
 
 import { t } from "../core/words";
 import { pressFor } from "../input/controls";
@@ -11,19 +12,12 @@ import "./crew-panel.css";
 /**
  * A teammate as the panel shows them.
  */
-export interface TMateView {
-  readonly seat: number;
-  readonly name: string;
-  readonly picture: string;
-  /** Their seat's color, as CSS */
-  readonly color: string;
+export interface TMateView extends TPlayerView {
   readonly state: "up" | "down" | "out";
   /** The share of health they have left, or, down, of the time to help them, or `null` for a rival's, which nobody's shown */
   readonly share: TNullable<number>;
   /** What they've scored in a match, or `null` in a run */
   readonly tally: TNullable<number>;
-  /** Whether they're who plays here, who's only listed in a match */
-  readonly own: boolean;
   /** Whether nothing has come from their device for a while */
   readonly silent: boolean;
 }
@@ -119,11 +113,9 @@ export class CrewPanel {
       const root = element("div", own ? "crew__mate crew__mate--own" : "crew__mate");
       const tally = chip("crew__tally", scored === null ? "" : String(scored));
       const face = element("span", "crew__face");
-      const image = icon("crew__picture");
 
-      image.src = picture;
       root.style.setProperty("--tone", color);
-      face.append(image);
+      face.append(icon("crew__picture", picture));
       tally.hidden = scored === null;
       root.append(face, chip("crew__name", name), element("span", "crew__bar"), tally);
       this.#rows.push({ root, tally, drawn: "" });

@@ -13,7 +13,7 @@ import { Pickup } from "../actors/pickup";
 import { artScale, propSprite, spinAnimation } from "../art/map-art";
 import { tierTint } from "../art/tiers";
 import { launch, stepDebris } from "../core/debris";
-import { coinTierOf, isHeal, magnetStep } from "../core/drops";
+import { awaitWord, coinTierOf, isHeal, magnetStep } from "../core/drops";
 import { ledgerSection } from "../core/ledger";
 import { PerSeat } from "../core/turn";
 import { closest, distance, offset } from "../core/vec";
@@ -80,11 +80,6 @@ function wanted(kind: TDropKind, hurt: boolean): boolean {
  * How far apart drops from one kill land, so they don't stack.
  */
 const SCATTER = 10;
-
-/**
- * How long something waits, out of sight, for word that it was taken, in seconds. Without any, it's still there.
- */
-const WAIT = 1;
 
 /**
  * What's true of a pickup, which everyone who plays along must agree on.
@@ -325,7 +320,9 @@ export class Pickups {
 
       pickup.graphics.offset.y = 0;
 
-      if (this.#waits(pickup, seconds)) {
+      if (isDefined(pickup.reached)) {
+        pickup.reached = awaitWord(pickup.reached, seconds);
+
         return pickup.life > 0;
       }
 
@@ -364,31 +361,9 @@ export class Pickups {
     });
 
     // Gathering ends once everything wanted is in; healing left for later doesn't hold it open.
-    if (!this.#pickups.active.some(pickup => isDefined(this.#takerOf(pickup, takers)))) {
+    if (this.#gathering && !this.#pickups.active.some(pickup => isDefined(this.#takerOf(pickup, takers)))) {
       this.#gathering = false;
     }
-  }
-
-  /**
-   * Has a pickup that reached whoever takes it wait, out of sight, for word that they got it. With none, it
-   * wasn't taken, and it's there again.
-   *
-   * @param pickup The pickup
-   * @param seconds The frame time
-   * @returns Whether it waits
-   */
-  #waits(pickup: Pickup, seconds: number): boolean {
-    if (!isDefined(pickup.reached)) {
-      return false;
-    }
-
-    pickup.reached += seconds;
-
-    if (pickup.reached >= WAIT) {
-      pickup.reached = null;
-    }
-
-    return true;
   }
 
   /**
@@ -400,6 +375,13 @@ export class Pickups {
    * @returns Them, or `null` when no one has a use for it
    */
   #takerOf(pickup: Pickup, takers: readonly TTaker[]): TNullable<TTaker> {
+    const [first, ...others] = takers;
+
+    // Alone, there's nobody to choose between.
+    if (first && others.length === 0) {
+      return wanted(pickup.kind, first.hurt) ? first : null;
+    }
+
     const wanting = takers.filter(taker => wanted(pickup.kind, taker.hurt));
 
     if (wanting.length <= 1) {

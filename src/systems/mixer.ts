@@ -172,7 +172,7 @@ export class Mixer {
   /** How deep slow motion holds the world, which deepens new sounds */
   #slowed = 0;
   /** How loud what's played now is, while it's someone else's doing, or `null` for the player's own */
-  #faded: TNullable<{ readonly loudness: number }> = null;
+  #faded: TNullable<number> = null;
   /** The synth for others' doings, and how loud it is, made with the first of them */
   #across: TNullable<{ readonly synth: Synth; readonly gain: GainNode }> = null;
   /** Whether everything but the menu is held silent, and whether the town is hushed */
@@ -230,7 +230,7 @@ export class Mixer {
       return null;
     }
 
-    if (!this.#faded) {
+    if (this.#faded === null) {
       return graph.synth;
     }
 
@@ -243,7 +243,7 @@ export class Mixer {
       this.#across = { synth: new Synth(context, gain, clear, gain, this.#random), gain };
     }
 
-    this.#across.gain.gain.value = this.#faded.loudness;
+    this.#across.gain.gain.value = this.#faded;
 
     return this.#across.synth;
   }
@@ -367,7 +367,7 @@ export class Mixer {
    * @param amount How far, from 0 to 1
    */
   duck(amount: number): void {
-    if (!this.#faded) {
+    if (this.#faded === null) {
       this.#duck = Math.min(1, Math.max(this.#duck, amount));
     }
   }
@@ -381,9 +381,7 @@ export class Mixer {
    * @param rate How fast it plays, as a share of its own rate: higher sounds higher
    */
   play(id: TSoundId, volume = 1, rate = 1): void {
-    const { loudness } = this.#faded ?? { loudness: 1 };
-
-    this.#start(id, volume * loudness, rate, this.#faded ? `${id}~` : id);
+    this.#start(id, volume * (this.#faded ?? 1), rate, this.#faded === null ? id : `${id}~`);
   }
 
   /**
@@ -396,7 +394,7 @@ export class Mixer {
   fade(loudness: number, act: () => void): void {
     const was = this.#faded;
 
-    this.#faded = { loudness };
+    this.#faded = loudness;
 
     try {
       act();

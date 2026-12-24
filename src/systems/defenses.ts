@@ -308,20 +308,7 @@ export class Defenses {
    */
   #make(key: number, state: TDeviceState, wear: number): void {
     const { id, at, owner, strength, turned, stage, flashes, aim } = state;
-    let device = this.#devices.find(other => other.key === key);
-
-    if (!device) {
-      const next = Math.max(this.#count, key + 1);
-
-      this.#count = key;
-      this.#turn.as(owner, () => this.deploy(id, at, strength, wear, turned));
-      this.#count = next;
-      device = this.#devices.at(-1);
-    }
-
-    if (!device) {
-      return;
-    }
+    const device = this.#devices.find(other => other.key === key) ?? this.#turn.as(owner, () => this.#stand(key, id, at, strength, wear, turned));
 
     if (flashes > device.flashes && id in LIT_SECONDS) {
       device.lit = LIT_SECONDS[id as keyof typeof LIT_SECONDS];
@@ -524,11 +511,32 @@ export class Defenses {
    * @param turned Whether it's turned a quarter turn
    */
   deploy(id: TDefenseId, at: TVec, strength: number, wear: number = DEFENSES[id].wear, turned = false): void {
+    this.#stand(this.#count, id, at, strength, wear, turned);
+  }
+
+  /**
+   * Sets a defense down under what tells it from the others.
+   *
+   * @param key What does
+   * @param id Which defense
+   * @param at Where it stands
+   * @param strength Multiplies its damage
+   * @param wear How much use it has left
+   * @param turned Whether it's turned a quarter turn
+   * @returns The defense
+   */
+  #stand(key: number, id: TDefenseId, at: TVec, strength: number, wear: number, turned: boolean): TDevice {
     const stage = wornStage(wear, DEFENSES[id].wear, WEAR_STAGES);
     const view = new DefenseView(this.#scene, id, turned, stage);
 
     view.stand(at, standingDepth(id, at));
-    this.#devices.push({ key: this.#count++, id, at: { x: at.x, y: at.y }, owner: this.#turn.seat, view, strength, wear, stage, cooldown: 0, lit: 0, flashes: 0, shaking: 0, aim: view.aimFor(Math.PI / 2), turned });
+
+    const device: TDevice = { key, id, at: { x: at.x, y: at.y }, owner: this.#turn.seat, view, strength, wear, stage, cooldown: 0, lit: 0, flashes: 0, shaking: 0, aim: view.aimFor(Math.PI / 2), turned };
+
+    this.#count = Math.max(this.#count, key + 1);
+    this.#devices.push(device);
+
+    return device;
   }
 
   /**

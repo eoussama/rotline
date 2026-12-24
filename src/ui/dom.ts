@@ -36,13 +36,18 @@ export function chip(className: string, text: string): HTMLSpanElement {
  * Creates a picture that says nothing by itself, such as an icon beside its name.
  *
  * @param className The class name
+ * @param src Where it is, for one that never changes
  * @returns The picture
  */
-export function icon(className: string): HTMLImageElement {
+export function icon(className: string, src?: string): HTMLImageElement {
   const created = element("img", className);
 
   created.alt = "";
   created.draggable = false;
+
+  if (src !== undefined) {
+    created.src = src;
+  }
 
   return created;
 }

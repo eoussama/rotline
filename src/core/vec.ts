@@ -169,6 +169,16 @@ export function scale(a: TVec, factor: number): TVec {
 }
 
 /**
+ * Turns an angle into the way it points.
+ *
+ * @param angle The angle, in radians
+ * @returns The direction, one long
+ */
+export function wayOf(angle: number): TVec {
+  return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
+/**
  * Finds the point some way off from another.
  *
  * @param from The point

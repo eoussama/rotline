@@ -1077,15 +1077,14 @@ export class Feedback {
   castOff(at: TVec, aboard: boolean): void {
     this.#fx.chug(at, 10);
     this.#playAt("board", at, 0.7);
+    this.#mixer.synth?.whoosh(true, 0.9, 0.5);
 
     if (!aboard) {
-      this.#mixer.synth?.whoosh(true, 0.9, 0.5);
       this.#announce("alarm", t("Left behind"), 3, t("The boat went without you"), { shown: () => this.#mixer.synth?.sting(STABS.fall, true) });
 
       return;
     }
 
-    this.#mixer.synth?.whoosh(true, 0.9, 0.5);
     this.#mixer.synth?.cheer(CHEERS.secondWind);
     this.#bars = Math.max(this.#bars, GETAWAY.sail.seconds);
     // Whatever was being called, such as to get on board, is behind them now.
@@ -1213,7 +1212,7 @@ export class Feedback {
    * @param to Where they stand now
    * @param who Their seat
    */
-  walk(from: TVec, to: TVec, who = 0): void {
+  walk(from: TVec, to: TVec, who: number): void {
     const walked = strides(this.#strides[who] ?? 0, distance(from, to), SETTINGS.audio.playerStride);
 
     this.#strides[who] = walked.carry;

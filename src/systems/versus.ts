@@ -9,11 +9,11 @@ import type { TBlame, TContender, TDuelist, TMatch, TMatchEvent } from "../core/
 import type { Seat } from "./seat";
 import { isDefined } from "@eoussama/core";
 import { MATCH, MATCH_POINTS } from "../content/versus";
-import { UP } from "../core/downs";
 import { tileCenter } from "../core/grid";
 import { ledgerSection } from "../core/ledger";
 import { rearm } from "../core/loadout";
 import { createDuelist, createMatch, creditOf, intrusion, leaderOf, matchPay, placings, safestSpot, sideForLate, sideScore, sidesOf, spreadSpots, stepMatch, winnerOf } from "../core/versus";
+import { rise } from "./downs";
 
 
 
@@ -631,11 +631,8 @@ export class Versus {
       player.pos.setTo(at.x, at.y);
     }
 
-    player.revive(1, MATCH.guard);
+    rise(seat, 1, MATCH.guard);
     arsenal.loadout = rearm(arsenal.loadout);
-    seat.standing = UP;
-    // A trigger held through it doesn't fire.
-    seat.triggerSpent = true;
     this.#needs.turn.as(id, this.#on.back);
   }
 }

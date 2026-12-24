@@ -23,6 +23,7 @@ import { closest, distance, dot, normalize, rotate, scale, sub } from "../core/v
 import { shotHarm } from "../core/versus";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
+import { asSeen } from "./rivals";
 
 
 
@@ -219,7 +220,7 @@ export class Bullets {
     for (const owner of new Set(this.#bullets.active.map(bullet => bullet.owner))) {
       const act = (): void => this.#bullets.sweep(bullet => bullet.owner !== owner || this.#step(bullet, horde, seconds));
 
-      this.#turn.as(owner, () => horde.rewound(() => (this.rivals ? this.rivals.rewound(act) : act())));
+      this.#turn.as(owner, () => asSeen(horde, this.rivals, act));
     }
   }
 

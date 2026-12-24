@@ -637,12 +637,14 @@ export class Traps {
         this.#on.jet(kind, nozzle);
       }
 
+      const owner = this.#owners[index] ?? this.#turn.seat;
+
       this.#sinceShock[index] = (this.#sinceShock[index] ?? 0) + seconds;
 
       if ((this.#sinceShock[index] ?? 0) >= shock) {
         this.#sinceShock[index] = (this.#sinceShock[index] ?? 0) - shock;
 
-        this.#turn.as(this.#owners[index] ?? this.#turn.seat, () => {
+        this.#turn.as(owner, () => {
           for (const zombie of horde.zombies.filter(found => covers(found.pos))) {
             if (burn) {
               horde.ignite(zombie, { seconds: burn.seconds, perSecond: burn.perSecond * walkerHealth });
@@ -657,17 +659,15 @@ export class Traps {
         });
       }
 
-      for (const player of playerDamage > 0 ? players : []) {
-        if (covers(player.pos)) {
+      for (const player of players.filter(({ pos }) => covers(pos))) {
+        if (playerDamage > 0) {
           const { current: before } = player.health;
 
           player.hurt(playerDamage * seconds, kind === "fire");
-          this.#turn.as(this.#owners[index] ?? this.#turn.seat, () => this.rivals?.blame(player, before - player.health.current, "trap"));
+          this.#turn.as(owner, () => this.rivals?.blame(player, before - player.health.current, "trap"));
         }
-      }
 
-      for (const player of chill && this.rivals ? players : []) {
-        if (covers(player.pos)) {
+        if (chill) {
           this.rivals?.chill(player);
         }
       }

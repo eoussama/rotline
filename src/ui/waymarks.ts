@@ -84,12 +84,10 @@ export class Waymarks {
   #pin({ id, picture, color }: TWaymark): TPin {
     const root = element("div", "waymark");
     const face = element("span", "waymark__face");
-    const image = icon("waymark__picture");
     const pin = { root, drawn: "" };
 
-    image.src = picture;
     root.style.setProperty("--tone", color);
-    face.append(image);
+    face.append(icon("waymark__picture", picture));
     root.append(element("span", "waymark__arrow"), face);
     this.root.append(root);
     this.#pins.set(id, pin);

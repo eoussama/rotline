@@ -2,7 +2,7 @@ import type { TPose } from "../../art/skin";
 import type { TVec } from "../../core/vec";
 import type { TPetLook } from "../../systems/looks";
 
-import { distance } from "../../core/vec";
+import { distance, wayOf } from "../../core/vec";
 import { Character } from "./character";
 
 
@@ -43,15 +43,6 @@ export class Follower extends Character {
   }
 
   /**
-   * What it looks like, for another device to show.
-   *
-   * @returns It
-   */
-  get seen(): TPetLook {
-    return { at: { x: this.pos.x, y: this.pos.y }, facing: Math.atan2(this.facing.y, this.facing.x), pose: this.pose };
-  }
-
-  /**
    * Shows it as whoever runs the game last told of it.
    *
    * @param look What it looks like
@@ -62,7 +53,7 @@ export class Follower extends Character {
 
     this.graphics.opacity = Math.min(1, this.graphics.opacity + seconds / FADE_IN);
     this.pose = pose;
-    this.face({ x: Math.cos(facing), y: Math.sin(facing) });
+    this.face(wayOf(facing));
     this.pos.setTo(at.x, at.y);
   }
 

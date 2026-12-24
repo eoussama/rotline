@@ -13,6 +13,7 @@ import type { TBodyLook } from "../../systems/looks";
 import { UNBURNT } from "../../core/burn";
 import { createPowers } from "../../core/powers";
 import { bendToward } from "../../core/shot";
+import { wayOf } from "../../core/vec";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
 
@@ -266,7 +267,7 @@ export class Zombie extends Character {
     const { at, facing, pose, hop, shown } = look;
 
     this.pos.setTo(at.x, at.y);
-    this.facing = { x: Math.cos(facing), y: Math.sin(facing) };
+    this.facing = wayOf(facing);
     this.pose = pose;
     this.hop(hop);
 
@@ -281,13 +282,11 @@ export class Zombie extends Character {
    *
    * @returns Its place, the way it faces, its pose, how high it is and how much of it shows
    */
-  get seen(): Pick<TBodyLook, "id" | "kind" | "at" | "facing" | "pose" | "elite" | "hop" | "shown"> {
+  override get seen(): Pick<TBodyLook, "id" | "kind" | "at" | "facing" | "pose" | "elite" | "hop" | "shown"> {
     return {
+      ...super.seen,
       id: this.tag,
       kind: this.kind,
-      at: { x: this.pos.x, y: this.pos.y },
-      facing: Math.atan2(this.facing.y, this.facing.x),
-      pose: this.pose,
       elite: this.elite,
       hop: -this.graphics.offset.y * this.scale.y,
       shown: this.#emerged,

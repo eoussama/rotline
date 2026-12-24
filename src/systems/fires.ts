@@ -186,7 +186,7 @@ export class Fires {
    * @param seconds The frame time
    * @param views What every player sees
    */
-  update(view: TBox, seconds: number, views: readonly TBox[] = [view]): void {
+  update(view: TBox, seconds: number, views: readonly TBox[]): void {
     this.#near = this.#burning.filter(({ at }) => views.some(seen => circleTouchesBox(at, NEAR, seen)));
     this.#since += seconds;
 

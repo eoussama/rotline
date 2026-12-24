@@ -278,6 +278,14 @@ interface TChoiceItem {
 }
 
 /**
+ * One of two things a line picks between.
+ */
+interface TWay {
+  readonly name: string;
+  readonly means: string;
+}
+
+/**
  * Every survivor and mode, in the order they're stepped through.
  */
 const SURVIVOR_IDS = Object.keys(SURVIVORS) as readonly TSurvivorId[];
@@ -432,6 +440,29 @@ function modeChoice<T extends TModeId>(modes: readonly T[], picked: () => T, pic
     pick: index => pick(at(index)),
     name: index => MODES[at(index)].name,
     describe: index => MODES[at(index)].description,
+  };
+}
+
+/**
+ * Builds a line that picks between two things.
+ *
+ * @param name What it settles
+ * @param ways What each is called, and what it means
+ * @param second Tells whether the second is picked
+ * @param pick Picks one, by whether it's the second
+ * @returns The line
+ */
+function eitherChoice(name: string, ways: readonly [TWay, TWay], second: () => boolean, pick: (second: boolean) => void): TChoiceItem {
+  const at = (index: number): TWay => ways[index === 1 ? 1 : 0];
+
+  return {
+    kind: "choice",
+    label: name,
+    count: 2,
+    picked: () => (second() ? 1 : 0),
+    pick: index => pick(index === 1),
+    name: index => at(index).name,
+    describe: index => at(index).means,
   };
 }
 
@@ -1116,6 +1147,16 @@ export class Menu {
   }
 
   /**
+   * Has a button say how far a run's art has loaded while it does, and its own words otherwise.
+   *
+   * @param words Its own words
+   * @returns What tells what it says
+   */
+  #unlessLoading(words: string): () => string {
+    return () => this.#loadingText ?? words;
+  }
+
+  /**
    * The run's seed, shown under the pause and game-over screens.
    *
    * @returns The seed, as the player would type it
@@ -1393,15 +1434,26 @@ export class Menu {
       this.#own = survivor;
     }
 
-    if (mode && isVersus(mode)) {
-      this.#versusMode = mode;
-    }
-    else if (mode) {
-      this.#runMode = mode;
+    if (mode) {
+      this.#remember(mode);
     }
 
     if (this.#screen === "lobby") {
       this.#actions.room?.change(this.#choice, this.#roomSeed);
+    }
+  }
+
+  /**
+   * Keeps which mode was picked last, of those played together and of those against each other.
+   *
+   * @param mode The mode
+   */
+  #remember(mode: TModeId): void {
+    if (isVersus(mode)) {
+      this.#versusMode = mode;
+    }
+    else {
+      this.#runMode = mode;
     }
   }
 
@@ -1453,10 +1505,10 @@ export class Menu {
               },
               enter: () => this.#move(1),
             },
-            { kind: "button" as const, label: t("Start"), use: () => this.#actions.room?.start(), text: () => this.#loadingText ?? t("Start") },
+            { kind: "button" as const, label: t("Start"), use: () => this.#actions.room?.start(), text: this.#unlessLoading(t("Start")) },
           ]
         : []),
-      ...(!hosting && !strangers && playing ? [{ kind: "button" as const, label: joining, use: () => this.#actions.room?.jumpIn(), text: () => this.#loadingText ?? joining }] : []),
+      ...(!hosting && !strangers && playing ? [{ kind: "button" as const, label: joining, use: () => this.#actions.room?.jumpIn(), text: this.#unlessLoading(joining) }] : []),
       ...(code === null ? [] : [{ kind: "button" as const, label: t("Invite"), use: () => this.#invite(code), text: () => INVITED[this.#invited ?? "dropped"] }]),
       this.#armoryButton(),
       leave,
@@ -1470,15 +1522,12 @@ export class Menu {
    * @returns The line
    */
   #gameChoice(): TChoiceItem {
-    return {
-      kind: "choice",
-      label: t("Game"),
-      count: 2,
-      picked: () => (isVersus(this.#choice.mode) ? 1 : 0),
-      pick: index => this.#pick({ mode: index === 1 ? this.#versusMode : this.#runMode }),
-      name: index => (index === 1 ? t("Versus") : t("Co-op")),
-      describe: index => (index === 1 ? t("Against each other, in a part of the town") : t("All together against the dead")),
-    };
+    const ways = [
+      { name: t("Co-op"), means: t("All together against the dead") },
+      { name: t("Versus"), means: t("Against each other, in a part of the town") },
+    ] as const;
+
+    return eitherChoice(t("Game"), ways, () => isVersus(this.#choice.mode), versus => this.#pick({ mode: versus ? this.#versusMode : this.#runMode }));
   }
 
   /**
@@ -1496,18 +1545,14 @@ export class Menu {
       return place && ARENAS[place];
     };
     const pairings = pairingsOf(members.length);
+    const footings = [
+      { name: t("Equal footing"), means: t("Everyone starts the same and can buy anything") },
+      { name: t("Own progress"), means: t("Everyone brings what they've unlocked and earned") },
+    ] as const;
 
     return [
       modeChoice(VERSUS_MODES, () => this.#versusMode, picked => this.#pick({ mode: picked })),
-      {
-        kind: "choice",
-        label: t("Footing"),
-        count: 2,
-        picked: () => (this.#choice.match.even ? 0 : 1),
-        pick: index => change({ even: index === 0 }),
-        name: index => (index === 0 ? t("Equal footing") : t("Own progress")),
-        describe: index => (index === 0 ? t("Everyone starts the same and can buy anything") : t("Everyone brings what they've unlocked and earned")),
-      },
+      eitherChoice(t("Footing"), footings, () => !this.#choice.match.even, own => change({ even: !own })),
       ...(this.#choice.mode === "teams" && pairings > 1
         ? [{
             kind: "choice" as const,
@@ -1540,11 +1585,10 @@ export class Menu {
    */
   #nextRun(): readonly TButtonItem[] {
     const { here, gathering } = this.#room;
-    const text = (label: string) => (): string => this.#loadingText ?? label;
     const back: TButtonItem = { kind: "button", label: t("Back to the room"), use: () => this.#actions.room?.gather() };
 
     if (!here) {
-      return [{ kind: "button", label: t("Try again"), use: () => this.#actions.retry({ ...this.#choice, mode: this.#runMode }), text: text(t("Try again")) }];
+      return [{ kind: "button", label: t("Try again"), use: () => this.#actions.retry({ ...this.#choice, mode: this.#runMode }), text: this.#unlessLoading(t("Try again")) }];
     }
 
     if (this.#room.meeting) {
@@ -1553,7 +1597,7 @@ export class Menu {
       return [{ ...back, label: again, text: () => this.#loadingText ?? (isDefined(gathering?.startsIn) ? t("Next one in {seconds}", { seconds: gathering.startsIn }) : again) }];
     }
 
-    return gathering?.hosting ? [{ kind: "button", label: t("Play again"), use: () => this.#actions.room?.start(), text: text(t("Play again")) }, back] : [{ ...back, text: text(back.label) }];
+    return gathering?.hosting ? [{ kind: "button", label: t("Play again"), use: () => this.#actions.room?.start(), text: this.#unlessLoading(t("Play again")) }, back] : [{ ...back, text: this.#unlessLoading(back.label) }];
   }
 
   /**
@@ -1630,13 +1674,7 @@ export class Menu {
 
       this.#roomSeed = seed;
       this.#choice = { ...this.#choice, mode, threat: tier, match };
-
-      if (isVersus(mode)) {
-        this.#versusMode = mode;
-      }
-      else {
-        this.#runMode = mode;
-      }
+      this.#remember(mode);
 
       // A tier they've yet to unlock themselves isn't theirs to call.
       if (tier !== threat) {
@@ -2079,11 +2117,9 @@ export class Menu {
 
     if (next && (banked || this.#progress.bank > 0)) {
       const goal = button(`menu__next${this.#canAfford(next) ? " menu__next--ready" : ""}`, t("Armory: {name}", { name: next.name }), () => this.show("armory"));
-      const picture = icon("menu__picture");
       const left = next.price - this.#progress.bank;
 
-      picture.src = armoryPicture(next);
-      goal.append(picture, chip("menu__next-name", next.name), chip("menu__next-left", left > 0 ? t("{points} to go", { points: points(left) }) : t("Ready to unlock")), barOf(Math.min(1, this.#progress.bank / next.price)));
+      goal.append(icon("menu__picture", armoryPicture(next)), chip("menu__next-name", next.name), chip("menu__next-left", left > 0 ? t("{points} to go", { points: points(left) }) : t("Ready to unlock")), barOf(Math.min(1, this.#progress.bank / next.price)));
       lines.push(goal);
     }
 
@@ -2206,18 +2242,15 @@ export class Menu {
       return [];
     }
 
-    return [{
-      kind: "choice",
-      label: t("Runs"),
-      count: 2,
-      picked: () => (this.#recordsShared ? 1 : 0),
-      pick: (index) => {
-        this.#recordsShared = index === 1;
-        this.#showBoard();
-      },
-      name: index => (index === 1 ? t("Co-op") : t("Alone")),
-      describe: index => (index === 1 ? t("Your best runs with friends") : t("Your best runs on your own")),
-    }];
+    const ways = [
+      { name: t("Alone"), means: t("Your best runs on your own") },
+      { name: t("Co-op"), means: t("Your best runs with friends") },
+    ] as const;
+
+    return [eitherChoice(t("Runs"), ways, () => this.#recordsShared, (shared) => {
+      this.#recordsShared = shared;
+      this.#showBoard();
+    })];
   }
 
   /**

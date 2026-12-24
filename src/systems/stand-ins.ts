@@ -12,6 +12,7 @@ import type { Seat, TProfile } from "./seat";
 
 import { SURVIVORS } from "../content/survivors";
 import { add, closest, distance, normalize, scale, sub, ZERO } from "../core/vec";
+import { STILL } from "./seat";
 
 
 
@@ -88,6 +89,7 @@ export class StandIns implements THostParty {
     const target = near && { x: near.bodyCenter.x, y: near.bodyCenter.y };
     const pressed = new Set<TAction>(seat.ability.view.charge >= 1 && near ? ["ability"] : []);
     const input: TFrameInput = {
+      ...STILL.input,
       move: this.#wayFor(seat, fallen ?? leader, near, fallen !== null),
       aim: target ? normalize(sub(target, player.bodyCenter)) : ZERO,
       target,
@@ -95,12 +97,6 @@ export class StandIns implements THostParty {
       meleeHeld: near !== null && distance(near.pos, player.pos) < PLAY.swing,
       using: fallen !== null,
       pressed,
-      pick: null,
-      navigate: 0,
-      adjust: 0,
-      zoom: 0,
-      button: null,
-      device: "keyboard",
     };
 
     // Dealt cards, they take the first.
