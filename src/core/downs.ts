@@ -9,7 +9,8 @@ import type { TNullable } from "@eoussama/core";
 export type TStanding
   = | { readonly state: "up" }
     | { readonly state: "down"; readonly bleed: number; readonly helped: number }
-    | { readonly state: "out" };
+    /** They're due once a round that began brings them back, as soon as anyone stands for them to turn up beside */
+    | { readonly state: "out"; readonly due?: boolean };
 
 /**
  * How downs work: seconds to bleed out, seconds a teammate holds use to help them up, the share of health

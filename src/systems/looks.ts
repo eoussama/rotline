@@ -65,6 +65,8 @@ export interface TPlayerLook {
   readonly loud: boolean;
   /** Whether they're up, down with so many seconds left, or out until the next round */
   readonly standing: "up" | "down" | "out";
+  /** Whether they're out and only wait for someone to stand to be back */
+  readonly due: boolean;
   readonly bleed: number;
   /** How far along a teammate is helping them up, from 0 to 1 */
   readonly helped: number;

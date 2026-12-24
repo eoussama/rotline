@@ -183,6 +183,7 @@ function lookOf(seat: Seat): TPlayerLook {
     seat: id,
     loud: loud > 0,
     standing: standing.state,
+    due: standing.state === "out" && standing.due === true,
     bleed: standing.state === "down" ? standing.bleed : 0,
     helped: standing.state === "down" ? standing.helped : 0,
     pet: companion.seen,

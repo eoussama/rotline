@@ -5816,7 +5816,7 @@ export class GameScene extends Scene {
     seat.triggerSpent ||= seat.standing.state !== "up" && look.standing === "up";
     seat.player.burning = look.burning;
     seat.loud = look.loud ? 1 : 0;
-    seat.standing = look.standing === "down" ? { state: "down", bleed: look.bleed, helped: look.helped } : { state: look.standing };
+    seat.standing = look.standing === "down" ? { state: "down", bleed: look.bleed, helped: look.helped } : { state: look.standing, due: look.due };
 
     if (seat.id === this.#turn.here) {
       return;

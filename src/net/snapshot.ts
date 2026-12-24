@@ -68,7 +68,7 @@ const TELLS = { elite: 1, rage: 2, chill: 4, hop: 8, rising: 16, winds: 32, heal
 /**
  * What a player's bytes tell of.
  */
-const SHOWS = { evolved: 1, sawing: 2, carrying: 4, guarded: 8, pet: 16, burning: 32, loud: 64 } as const;
+const SHOWS = { evolved: 1, sawing: 2, carrying: 4, guarded: 8, pet: 16, burning: 32, loud: 64, due: 128 } as const;
 
 /**
  * How many poses fit in a byte beside the kind, and how fine places, angles, shares and seconds are kept.
@@ -263,10 +263,10 @@ function writeFar(writer: Writer, at: TVec, from: TVec): void {
  * @param from The spot places are told from
  */
 function writePlayer(writer: Writer, player: TPlayerLook, from: TVec): void {
-  const { seat, at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded, burning, loud, standing, bleed, helped, pet } = player;
+  const { seat, at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded, burning, loud, standing, due, bleed, helped, pet } = player;
 
   writer.u8(seat * POSE_ROOM + POSES.indexOf(pose));
-  writer.u8((evolved ? SHOWS.evolved : 0) + (sawing ? SHOWS.sawing : 0) + (carrying ? SHOWS.carrying : 0) + (guarded ? SHOWS.guarded : 0) + (pet ? SHOWS.pet : 0) + (burning ? SHOWS.burning : 0) + (loud ? SHOWS.loud : 0));
+  writer.u8((evolved ? SHOWS.evolved : 0) + (sawing ? SHOWS.sawing : 0) + (carrying ? SHOWS.carrying : 0) + (guarded ? SHOWS.guarded : 0) + (pet ? SHOWS.pet : 0) + (burning ? SHOWS.burning : 0) + (loud ? SHOWS.loud : 0) + (due ? SHOWS.due : 0));
   writeFar(writer, at, from);
   writer.u8(turnOf(facing));
   writer.u8(shareOf(health));
@@ -318,6 +318,7 @@ function readPlayer(reader: Reader, from: TVec): TPlayerLook {
     guarded: has(SHOWS.guarded),
     burning: has(SHOWS.burning),
     loud: has(SHOWS.loud),
+    due: has(SHOWS.due),
     at: readFar(reader, from),
     facing: readAngle(reader),
     health: reader.u8() / SHARE,

@@ -15,7 +15,7 @@ function body(id: number, x: number, more: Partial<TBodyLook> = {}): TBodyLook {
 }
 
 function player(seat: number, x: number, more: Partial<TPlayerLook> = {}): TPlayerLook {
-  return { seat, at: { x, y: 3000 }, facing: 1, pose: "idle", health: 0.5, gun: "smg", level: 7, evolved: false, melee: "bat", sawing: false, carrying: true, guarded: false, burning: false, loud: false, standing: "up", bleed: 0, helped: 0, pet: null, ...more };
+  return { seat, at: { x, y: 3000 }, facing: 1, pose: "idle", health: 0.5, gun: "smg", level: 7, evolved: false, melee: "bat", sawing: false, carrying: true, guarded: false, burning: false, loud: false, standing: "up", due: false, bleed: 0, helped: 0, pet: null, ...more };
 }
 
 function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly TPlayerLook[] = [player(0, 5000)]): TSnapshot {
@@ -45,7 +45,7 @@ function through(sent: TSnapshot): TSnapshotPiece[] {
 describe("snapshots", () => {
   it("come through as they were, near enough not to see", () => {
     const special = body(65_535, 5400.3, { kind: "butcher", pose: "attack", elite: "bounty", hop: 40, shown: 0.4, winds: { move: "slam", angle: 2, left: 0.5, pace: 48 }, burning: true, health: 0.75 });
-    const sent = snapshot(90_000, [body(1, 4000.13), special], [player(0, 5000), player(3, 9000, { standing: "down", bleed: 21.5, helped: 0.5, pet: { at: { x: 8990, y: 3010 }, facing: 1, pose: "rush" } })]);
+    const sent = snapshot(90_000, [body(1, 4000.13), special], [player(0, 5000), player(3, 9000, { standing: "down", bleed: 21.5, helped: 0.5, pet: { at: { x: 8990, y: 3010 }, facing: 1, pose: "rush" } }), player(2, 7000, { standing: "out", due: true })]);
     const [piece] = through(sent);
 
     expect(piece?.count).toBe(1);
@@ -56,6 +56,7 @@ describe("snapshots", () => {
     expect(piece?.bodies[1]).toMatchObject({ id: 65_535, kind: "butcher", pose: "attack", elite: "bounty", hop: 40, burning: true, winds: { move: "slam", left: 0.5, pace: 48 } });
     expect(piece?.bodies[1]?.health).toBeCloseTo(0.75, 2);
     expect(piece?.head?.players[1]).toMatchObject({ seat: 3, standing: "down", bleed: 21.5, gun: "smg", level: 7, carrying: true });
+    expect(piece?.head?.players.map(({ due }) => due)).toEqual([false, false, true]);
     expect(piece?.head?.players[1]?.pet?.at.x).toBeCloseTo(8990, 0);
   });
 
