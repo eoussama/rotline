@@ -140,6 +140,14 @@ export class PerkMachines {
   }
 
   /**
+   * Forgets every perk bought.
+   */
+  reset(): void {
+    this.#ranks = new Map();
+    this.#show();
+  }
+
+  /**
    * Finds the machine closest to the player, within reach.
    *
    * @param feet Where the player stands

@@ -233,9 +233,17 @@ export class PerkKit {
   }
 
   /**
-   * Forgets every perk, for a fresh run.
+   * Forgets every perk, for a fresh run, even one on the town as it stands: what they changed of the
+   * player, the weapons and the defenses is forgotten with those.
    */
   reset(): void {
+    const { pickups, world } = this.#needs;
+    const { perks, box, traps } = world();
+
     this.#frenzy = CALM;
+    perks.reset();
+    box.luck = 0;
+    traps.longer = 1;
+    pickups.reach = 1;
   }
 }
