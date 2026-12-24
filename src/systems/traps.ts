@@ -9,6 +9,7 @@ import type { TLevel } from "../core/level";
 import type { TScore } from "../core/scoring";
 import type { TOffer } from "../core/stations";
 import type { TTrap, TTrapState } from "../core/traps";
+import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Horde } from "./horde";
 
@@ -22,6 +23,7 @@ import { points } from "../core/format";
 import { reachPoint, tileAt, tilesBox } from "../core/grid";
 import { pickOne } from "../core/random";
 import { createTrap, stepTrap, switchOn, trapOffer } from "../core/traps";
+import { PerSeat } from "../core/turn";
 import { nearestTo } from "../core/vec";
 import { t } from "../core/words";
 import { shaderMaterial, useShader } from "../fx/materials";
@@ -420,15 +422,18 @@ interface TLaidTrap {
 /**
  * The traps built into the streets: live wires, fire jets and coolant leaks, each switched on at its
  * terminal for a price, working on every zombie that crosses it, who keeps coming regardless, and
- * hurting the player who does, then resting before it can run again.
+ * hurting any player who does, then resting before it can run again.
  */
 export class Traps {
   readonly #stage: Stage;
   readonly #level: TLevel;
   readonly #traps: TLaidTrap[] = [];
   readonly #on: TTrapListeners;
-  /** Multiplies how long live wires run, such as with a perk */
-  longer = 1;
+  readonly #turn: Turn;
+  /** Multiplies how long live wires run for each player who switches them on, such as with a perk */
+  readonly #longer: PerSeat<number>;
+  /** The seat of whoever switched each trap on last, whose kills are its kills */
+  readonly #owners: number[] = [];
   /** Seconds since each running trap last shocked the zombies on it, and since a nozzle blew */
   #sinceShock: number[] = [];
   #sinceJet = 0;
@@ -449,12 +454,33 @@ export class Traps {
    *
    * @param stage The town's stage
    * @param level The level, whose walls the terminals stand against
+   * @param turn Whose turn it is
    * @param on What to call as they run
    */
-  constructor(stage: Stage, level: TLevel, on: TTrapListeners) {
+  constructor(stage: Stage, level: TLevel, turn: Turn, on: TTrapListeners) {
     this.#stage = stage;
     this.#level = level;
+    this.#turn = turn;
     this.#on = on;
+    this.#longer = new PerSeat(turn, () => 1);
+  }
+
+  /**
+   * How much longer than usual live wires run when the player switches them on, such as with a perk.
+   *
+   * @returns What multiplies it
+   */
+  get longer(): number {
+    return this.#longer.now;
+  }
+
+  /**
+   * Changes how long live wires run when the player switches them on, such as with a perk.
+   *
+   * @param longer Multiplies it
+   */
+  set longer(longer: number) {
+    this.#longer.now = longer;
   }
 
   /**
@@ -520,20 +546,21 @@ export class Traps {
     const index = this.#traps.findIndex(laid => laid.trap === trap);
 
     if (index !== -1) {
+      this.#owners[index] = this.#turn.seat;
       this.#states[index] = switchOn(SETTINGS.traps, trap.kind === "wires" ? this.longer : 1);
     }
   }
 
   /**
-   * Runs the traps for one frame: shocks zombies on running ones every so often, and burns a
+   * Runs the traps for one frame: shocks zombies on running ones every so often, and burns any
    * player on them.
    *
    * @param horde The horde
-   * @param player The player
+   * @param players The players
    * @param seconds The frame time
    * @param walkerHealth A walker's health this round, which the shocks are measured against
    */
-  update(horde: Horde, player: Player, seconds: number, walkerHealth: number): void {
+  update(horde: Horde, players: readonly Player[], seconds: number, walkerHealth: number): void {
     const { shock } = SETTINGS.traps;
     const { grid } = this.#level;
 
@@ -582,21 +609,25 @@ export class Traps {
       if ((this.#sinceShock[index] ?? 0) >= shock) {
         this.#sinceShock[index] = (this.#sinceShock[index] ?? 0) - shock;
 
-        for (const zombie of horde.zombies.filter(found => covers(found.pos))) {
-          if (burn) {
-            horde.ignite(zombie, { seconds: burn.seconds, perSecond: burn.perSecond * walkerHealth });
-          }
+        this.#turn.as(this.#owners[index] ?? this.#turn.seat, () => {
+          for (const zombie of horde.zombies.filter(found => covers(found.pos))) {
+            if (burn) {
+              horde.ignite(zombie, { seconds: burn.seconds, perSecond: burn.perSecond * walkerHealth });
+            }
 
-          if (chill) {
-            horde.chill(zombie, chill);
-          }
+            if (chill) {
+              horde.chill(zombie, chill);
+            }
 
-          horde.hit(zombie, damage * walkerHealth * shock, null, 0, { steady: true });
-        }
+            horde.hit(zombie, damage * walkerHealth * shock, null, 0, { steady: true });
+          }
+        });
       }
 
-      if (playerDamage > 0 && covers(player.pos)) {
-        player.hurt(playerDamage * seconds, kind === "fire");
+      for (const player of playerDamage > 0 ? players : []) {
+        if (covers(player.pos)) {
+          player.hurt(playerDamage * seconds, kind === "fire");
+        }
       }
     }
   }

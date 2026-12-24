@@ -104,7 +104,7 @@ import { rerollPrice, useStation } from "../core/stations";
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
 import { Turn } from "../core/turn";
-import { closestInBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
+import { circleTouchesBox, closestInBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
 import { inOrder, inSentence, t } from "../core/words";
@@ -386,7 +386,7 @@ export class GameScene extends Scene {
   #getaway: TNullable<Getaway> = null;
   #pickups!: Pickups;
   #powerUps!: PowerUps;
-  readonly #vortexes = new Vortexes({
+  readonly #vortexes = new Vortexes(this.#turn, {
     swirl: (at, radius, share) => this.#feedback.swirl(at, radius, share),
     close: (at, blast) => this.#explode(at, blast),
   });
@@ -486,6 +486,15 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Everyone else in the run, besides whoever's turn it is.
+   *
+   * @returns Their seats
+   */
+  get #others(): readonly Seat[] {
+    return this.#seats.filter(({ id }) => id !== this.#turn.seat);
+  }
+
+  /**
    * Whether zombies come without end instead of in rounds, as dev mode can have it.
    *
    * @returns Whether they do
@@ -537,7 +546,7 @@ export class GameScene extends Scene {
     // Added before anything else, so what comes after is drawn over them.
     const player = this.#embody(0);
 
-    this.#horde = new Horde(this, this.#level, {
+    this.#horde = new Horde(this, this.#level, this.#turn, {
       hit: (zombie, hit) => this.#feedback.hit(zombie, hit),
       kill: zombie => this.#onKill(zombie),
       slam: position => this.#onSlam(position),
@@ -559,8 +568,8 @@ export class GameScene extends Scene {
         this.#batter(at, blast.radius, blast.playerDamage);
       },
     });
-    this.#effects = new Effects(this);
-    this.#bullets = new Bullets(this, this.#level, {
+    this.#effects = new Effects(this, this.#turn);
+    this.#bullets = new Bullets(this, this.#level, this.#turn, {
       wall: (position, direction) => this.#onBulletWall(position, direction),
       // Only the player's own shots mark the crosshair and tick; a turret's hits are its own.
       struck: (killed, shot, critical, zombie) => {
@@ -592,12 +601,12 @@ export class GameScene extends Scene {
       chilled: at => this.#feedback.chilled(at),
       refund: gun => this.#arsenal.refund(gun),
     }, () => this.#world.carrying);
-    this.#explosives = new Explosives(this, this.#level, {
+    this.#explosives = new Explosives(this, this.#level, this.#turn, {
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
       landed: at => this.#feedback.clink(at),
       armed: at => this.#feedback.armed(at),
     });
-    this.#defenses = new Defenses(this, this.#level, {
+    this.#defenses = new Defenses(this, this.#level, this.#turn, {
       fire: (from, direction, shot, feet) => {
         this.#bullets.fire(from, direction, shot, feet);
         this.#feedback.sentry(from, Math.atan2(direction.y, direction.x));
@@ -611,15 +620,15 @@ export class GameScene extends Scene {
       dented: at => this.#feedback.dent(at),
       worn: at => this.#feedback.worn(at),
     });
-    this.#building = new Building(this, this.#level, {
+    this.#building = new Building(this, this.#level, this.#turn, {
       struck: at => this.#feedback.knock(at),
       broke: (at, chips) => this.#feedback.shatter(at, chips),
       swung: at => this.#feedback.swung(at),
     });
     this.#world = this.#buildWorld();
     player.reset(this.#level.data.grid, this.#level.data.playerSpawn);
-    this.#powerUps = new PowerUps(this, id => this.#onPowerUp(id));
-    this.#pickups = new Pickups(this, (kind, amount, at, tint) => this.#onCollect(kind, amount, at, tint));
+    this.#powerUps = new PowerUps(this, this.#turn, id => this.#onPowerUp(id));
+    this.#pickups = new Pickups(this, this.#turn, (kind, amount, at, tint) => this.#onCollect(kind, amount, at, tint));
     this.#seats.push(this.#sit(0, player));
     this.#arm();
     this.#highlight = new Highlight(this);
@@ -1244,7 +1253,7 @@ export class GameScene extends Scene {
       const { left, direction } = this.#player.dashing;
 
       // A dash opens a gate as walking does, whatever the stick says by then.
-      this.#building.swing(this.#player.pos, left > 0 ? direction : input.move, box => this.#horde.treads(box));
+      this.#building.swing(this.#player.pos, left > 0 ? direction : input.move, this.#others.map(({ player }) => player.pos), box => this.#horde.treads(box));
     }
 
     if (aboard) {
@@ -1316,10 +1325,11 @@ export class GameScene extends Scene {
     const walkerHealth = kindHealth("walker", roundPlan(this.#roundNumber).zombieHealth);
 
     this.#ability.update(own, walkerHealth);
-    this.#world.carrying.update(this.#player.pos, this.#player.hands, this.#player.z, this.#stint.aim, seconds, this.#world.fixtures);
+    this.#world.carrying.hold(this.#player.pos, this.#player.hands, this.#player.z, this.#stint.aim, seconds, this.#world.fixtures);
+    this.#world.carrying.update(seconds, this.#world.fixtures);
     this.#defenses.carry(this.#player.pos, this.#player.hands, this.#player.z, this.#stint.aim, this.#world.fixtures);
     this.#getaway?.carry(this.#player.hands, this.#player.z);
-    this.#getaway?.update(this.#player.pos, seconds);
+    this.#getaway?.update(this.#seats.map(({ player }) => player.pos), seconds);
 
     // No more of them come once there's no one left to come for.
     if (!aboard) {
@@ -1329,11 +1339,11 @@ export class GameScene extends Scene {
     this.#horde.sight = this.#sight;
     this.#horde.update(this.#player, seconds, this.camera.viewport, this.#breakables, this.#defenses);
     this.#world.fires.update(this.camera.viewport, seconds);
-    this.#effects.update({ horde: this.#horde, player: this.#player, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
-    this.#world.traps.update(this.#horde, this.#player, seconds, walkerHealth);
+    this.#effects.update({ horde: this.#horde, seats: this.#seats, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
+    this.#world.traps.update(this.#horde, this.#seats.map(({ player }) => player), seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
     this.#world.box.update(seconds);
-    this.#powerUps.update(this.#player.pos, seconds, this.#pickups.reach);
+    this.#powerUps.update(this.#seats.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
     this.#horde.round = this.#roundNumber;
     const { blowFactor } = this.#threatened(this.#roundNumber);
@@ -1347,16 +1357,14 @@ export class GameScene extends Scene {
     this.#defenses.update(this.#horde, seconds);
     this.#building.update(seconds);
 
-    const hurt = this.#player.health.current < this.#player.health.max;
-
     if (aboard) {
       this.#seat.companion.ride(aboard.beside, seconds);
     }
     else {
-      this.#seat.companion.update({ pos: this.#player.pos, hurt, dead: this.#player.dead }, walkerHealth, seconds);
+      this.#seat.companion.update({ pos: this.#player.pos, hurt: this.#player.hurting, dead: this.#player.dead }, walkerHealth, seconds);
     }
 
-    this.#pickups.update(this.#player.pos, seconds, hurt);
+    this.#pickups.update(this.#seats.map(({ id, player }) => ({ seat: id, at: player.pos, hurt: player.hurting })), seconds);
     this.#stint.score = tickScore(this.#stint.score, seconds);
 
     // What this frame brought may have killed them since, and the dead use nothing.
@@ -1599,8 +1607,11 @@ export class GameScene extends Scene {
       const taken = building.takeDown();
 
       if (taken) {
-        this.#stint.score = refund(this.#stint.score, taken.points);
-        this.#count({ kind: "refund", points: taken.points });
+        // What it's still worth goes to whoever paid for it.
+        this.#turn.as(taken.owner, () => {
+          this.#stint.score = refund(this.#stint.score, taken.points);
+          this.#count({ kind: "refund", points: taken.points });
+        });
         this.#feedback.shatter(taken.at, taken.chips);
       }
       else {
@@ -1631,7 +1642,7 @@ export class GameScene extends Scene {
       points: this.#stint.score.score,
       discount: this.#arsenal.loadout.defenseDiscount,
       others: this.#world.fixtures,
-      taken: box => this.#horde.treads(box) || this.#defenses.covers(box),
+      taken: box => this.#horde.treads(box) || this.#defenses.covers(box) || this.#others.some(({ player }) => circleTouchesBox(player.pos, SETTINGS.player.radius, box)),
     });
 
     if (!this.#building.active || this.#player.dead) {
@@ -2330,7 +2341,8 @@ export class GameScene extends Scene {
     this.#arsenal.meleeBoost = base.melee;
     this.#arsenal.crit = base.crit;
     this.#defenses.tune({ lasting: survivor.building ?? 1 });
-    this.#building.reset(this.#makes, survivor.building ?? 1);
+    this.#building.reset();
+    this.#building.equip(this.#makes, survivor.building ?? 1);
     this.#perks.reset();
     this.#guide.reset();
     this.#seat.goals.reset();
@@ -3775,6 +3787,7 @@ export class GameScene extends Scene {
       seed: this.#seed.value,
       level: this.#level,
       horde: this.#horde,
+      turn: this.#turn,
       random: this.#random,
       carry: {
         blast: (center, kind) => this.#burst(center, kind),
@@ -3794,11 +3807,12 @@ export class GameScene extends Scene {
       },
       wet: this.#effects.wet,
       stock: this.#stock,
+      stocks: () => this.#stock,
       harbor: this.#choice.mode === "escape",
     });
 
     this.#getaway?.dispose();
-    this.#getaway = world.harbor && new Getaway(this, world.harbor, {
+    this.#getaway = world.harbor && new Getaway(this, world.harbor, this.#turn, {
       puff: at => this.#feedback.chugged(at),
       wash: at => this.#feedback.washed(at),
       boss: () => this.#sendBoss(),

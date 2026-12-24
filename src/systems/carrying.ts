@@ -7,6 +7,7 @@ import type { TDebris } from "../core/debris";
 import type { TTile } from "../core/grid";
 import type { TBlocker } from "../core/level";
 import type { TOffer } from "../core/stations";
+import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Horde, TBreakable } from "./horde";
 import type { Level } from "./level";
@@ -26,6 +27,7 @@ import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
+import { PerSeat } from "../core/turn";
 import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -115,6 +117,27 @@ interface TCarryable extends TBreakable {
 }
 
 /**
+ * What a player has over their head.
+ */
+interface TLifted {
+  readonly item: TCarryable;
+  /** How high it's held, from the last frame, for where a throw starts */
+  lift: number;
+}
+
+/**
+ * Something thrown, or let fall, on its way down.
+ */
+interface TFlying {
+  readonly item: TCarryable;
+  /** The seat of whoever threw it, whose hit it is */
+  readonly owner: number;
+  readonly debris: TDebris;
+  readonly hit: Set<unknown>;
+  readonly wear: number;
+}
+
+/**
  * What carrying tells the scene, for blasts and sound.
  */
 export interface TCarryListeners {
@@ -150,16 +173,17 @@ export class Carrying {
   readonly #stage: Stage;
   readonly #level: Level;
   readonly #horde: Horde;
+  readonly #turn: Turn;
   readonly #items: TCarryable[] = [];
   /** The things, filed by where they stand, so finding one in reach looks only nearby */
   readonly #standing = new BoxIndex<TCarryable>(REACH_BUCKET);
   /** Whether a thing was put somewhere new since they were filed */
   #moved = false;
   readonly #on: TCarryListeners;
-  #held: TNullable<TCarryable> = null;
-  /** How high the carried thing is held, from the last frame, for where a throw starts */
-  #lift = 0;
-  #flying: TNullable<{ readonly item: TCarryable; readonly debris: TDebris; readonly hit: Set<unknown>; readonly wear: number }> = null;
+  /** What each player carries */
+  readonly #hands: PerSeat<TNullable<TLifted>>;
+  /** What's in the air */
+  #flying: readonly TFlying[] = [];
   /** The things shaking from a blow, and the seconds each has left */
   readonly #shaking = new Map<TCarryable, number>();
   /** A faint copy of the carried thing where it would be set down, the tile it takes, and where a throw would land */
@@ -178,13 +202,16 @@ export class Carrying {
    * @param stage The town's stage, which files things again where they're put down
    * @param level The level, which tracks where props and barrels stand
    * @param horde The horde thrown props hit
+   * @param turn Whose turn it is
    * @param on Called when a thrown barrel bursts and when a thing lands
    */
-  constructor(stage: Stage, level: Level, horde: Horde, on: TCarryListeners) {
+  constructor(stage: Stage, level: Level, horde: Horde, turn: Turn, on: TCarryListeners) {
     this.#stage = stage;
     this.#level = level;
     this.#horde = horde;
+    this.#turn = turn;
     this.#on = on;
+    this.#hands = new PerSeat(turn, () => null);
     paintMarkers();
     // Each mark has its own copy of its sprite, so each takes its own tint.
     this.#tileMark.graphics.use(markerSprite("tile").clone());
@@ -246,6 +273,25 @@ export class Carrying {
   }
 
   /**
+   * What the player carries.
+   *
+   * @returns It, or `null` with nothing carried
+   */
+  get #held(): TNullable<TCarryable> {
+    return this.#hands.now?.item ?? null;
+  }
+
+  /**
+   * Whether something is off the ground: in anyone's hands, or in the air.
+   *
+   * @param item The thing
+   * @returns Whether it is
+   */
+  #aloft(item: TCarryable): boolean {
+    return this.#flying.some(flying => flying.item === item) || this.#hands.all.some(held => held?.item === item);
+  }
+
+  /**
    * Whether the player is carrying something.
    *
    * @returns Whether they are
@@ -264,14 +310,15 @@ export class Carrying {
   }
 
   /**
-   * Finds the nearest thing the player can pick up, while their hands are free.
+   * Finds the nearest thing the player can pick up, while their hands are free and nothing they threw is
+   * still in the air.
    *
    * @param feet Where the player stands
    * @param range How far they reach
    * @returns It, or `null`
    */
   nearest(feet: TVec, range: number): TNullable<TCarryInReach> {
-    if (this.#held || this.#flying) {
+    if (this.#held || this.#flying.some(({ owner }) => owner === this.#turn.seat)) {
       return null;
     }
 
@@ -306,7 +353,7 @@ export class Carrying {
       }
     }
 
-    return this.#standing.itemsNear(boxAround(point, reach)).filter(item => item !== this.#held && item !== this.#flying?.item && (!isDefined(item.barrel) || this.#level.state.barrels.has(item.barrel)));
+    return this.#standing.itemsNear(boxAround(point, reach)).filter(item => !this.#aloft(item) && (!isDefined(item.barrel) || this.#level.state.barrels.has(item.barrel)));
   }
 
   /**
@@ -455,7 +502,7 @@ export class Carrying {
     }
 
     item.body.graphics.opacity = SETTINGS.carry.held.opacity;
-    this.#held = item;
+    this.#hands.now = { item, lift: 0 };
   }
 
   /**
@@ -482,10 +529,13 @@ export class Carrying {
       return false;
     }
 
-    this.#held = null;
+    this.#hands.now = null;
     item.body.graphics.opacity = 1;
     this.#settle(item, tileCenter(grid, target.tile), tilesBox(grid, [target.tile]));
-    this.#hideMarks();
+
+    if (this.#turn.mine) {
+      this.#hideMarks();
+    }
 
     return true;
   }
@@ -509,7 +559,7 @@ export class Carrying {
       return null;
     }
 
-    const placed = new Set(this.#items.filter(other => other.placed && other !== item && other !== this.#flying?.item).map(other => keyOf(tileAt(grid, boxMiddle(other.blocks)))));
+    const placed = new Set(this.#items.filter(other => other.placed && other !== item && !this.#aloft(other)).map(other => keyOf(tileAt(grid, boxMiddle(other.blocks)))));
 
     return snapTile(ahead, {
       clear,
@@ -528,8 +578,9 @@ export class Carrying {
    * @param facing The way they face
    * @param seconds The frame time
    * @param others Other ground it mustn't land on
+   * @param lift How high it's held
    */
-  #mark(item: TCarryable, feet: TVec, facing: TVec, seconds: number, others: readonly TBox[]): void {
+  #mark(item: TCarryable, feet: TVec, facing: TVec, seconds: number, others: readonly TBox[], lift: number): void {
     const { grid } = this.#level.data;
     const target = this.#aim(item, feet, facing, others);
     const moved = target?.tile.x !== this.#target?.tile.x || target?.tile.y !== this.#target?.tile.y;
@@ -565,7 +616,7 @@ export class Carrying {
     }
 
     // A throw flies the way the player faces from over their head, as one would.
-    const throwing = launch(feet.x, feet.y, Math.atan2(facing.y, facing.x), SETTINGS.carry.throwSpeed, SETTINGS.carry.throwLift, 0, this.#lift);
+    const throwing = launch(feet.x, feet.y, Math.atan2(facing.y, facing.x), SETTINGS.carry.throwSpeed, SETTINGS.carry.throwLift, 0, lift);
     const landing = restingPoint(throwing, SETTINGS.fx.debris, point => this.#walled(point, others), WALL_BOUNCE);
     const ring = this.#landingMark.graphics.current;
 
@@ -663,38 +714,63 @@ export class Carrying {
   }
 
   /**
-   * Holds the carried thing over the player, and flies a thrown one: it knocks down the first
-   * zombie it hits, then lands.
+   * Holds the carried thing over the player.
    *
    * @param feet Where the player stands
    * @param hands The top of the player's raised hands, which the thing rests on
    * @param depth How far forward the player is drawn
    * @param facing The way the player faces, which a carried thing is set down and thrown
    * @param seconds The frame time
-   * @param others Other ground a landing thing mustn't settle on
+   * @param others Other ground it mustn't be set down on
    */
-  update(feet: TVec, hands: TVec, depth: number, facing: TVec, seconds: number, others: readonly TBox[]): void {
-    const held = this.#held;
+  hold(feet: TVec, hands: TVec, depth: number, facing: TVec, seconds: number, others: readonly TBox[]): void {
+    const held = this.#hands.now;
 
     if (held) {
+      const { item } = held;
+
       // Centered over the hands, its drawn bottom (its base's front edge) settled into them.
-      this.#lift = feet.y + held.bodyOffset.y - hands.y - SETTINGS.carry.held.sink;
-      show(held, { x: hands.x, y: feet.y }, this.#lift);
-      held.body.z = depth + 0.001;
-      this.#mark(held, feet, facing, seconds, others);
+      held.lift = feet.y + item.bodyOffset.y - hands.y - SETTINGS.carry.held.sink;
+      show(item, { x: hands.x, y: feet.y }, held.lift);
+      item.body.z = depth + 0.001;
+    }
+
+    // Only whoever carries it is shown where it would go.
+    if (!this.#turn.mine) {
+      return;
+    }
+
+    if (held) {
+      this.#mark(held.item, feet, facing, seconds, others, held.lift);
     }
     else if (isDefined(this.#target) || this.#landingMark.graphics.isVisible) {
       this.#hideMarks();
     }
+  }
 
+  /**
+   * Settles what was struck lately, and flies what was thrown, each in the turn of whoever threw it: it
+   * knocks down the first zombie it hits, then lands.
+   *
+   * @param seconds The frame time
+   * @param others Other ground a landing thing mustn't settle on
+   */
+  update(seconds: number, others: readonly TBox[]): void {
     this.#shake(seconds);
 
-    const flying = this.#flying;
-
-    if (!flying) {
-      return;
+    for (const flying of this.#flying) {
+      this.#turn.as(flying.owner, () => this.#fly(flying, seconds, others));
     }
+  }
 
+  /**
+   * Flies a thrown thing for a frame.
+   *
+   * @param flying It
+   * @param seconds The frame time
+   * @param others Other ground it mustn't settle on
+   */
+  #fly(flying: TFlying, seconds: number, others: readonly TBox[]): void {
     const { item, debris } = flying;
 
     // Walls and bigger props stop it, and it drops back off them.
@@ -710,7 +786,7 @@ export class Carrying {
       flying.hit.add(struck);
 
       if (isDefined(item.barrel)) {
-        this.#blast(item);
+        this.#blast(flying);
 
         return;
       }
@@ -724,7 +800,7 @@ export class Carrying {
 
     if (debris.resting) {
       if (isDefined(item.barrel)) {
-        this.#blast(item);
+        this.#blast(flying);
 
         return;
       }
@@ -733,7 +809,7 @@ export class Carrying {
       const near = { x: debris.x, y: debris.y };
       const spot = [near, ...setDownSpots(near, { x: 1, y: 0 }, SETTINGS.carry.setDown)].find(at => this.#clear(baseAt(item, at), null, others)) ?? boxMiddle(item.base);
 
-      this.#flying = null;
+      this.#ground(flying);
       this.#settle(item, spot);
 
       // Every throw takes its toll once it lands.
@@ -812,32 +888,42 @@ export class Carrying {
    * @param wear How much it wears down once it lands
    */
   #launch(feet: TVec, angle: number, speed: number, lift: number, wear: number): void {
-    const item = this.#held;
+    const held = this.#hands.now;
 
-    if (!item) {
+    if (!held) {
       return;
     }
 
-    this.#held = null;
+    const { item } = held;
+
+    this.#hands.now = null;
     item.body.graphics.opacity = 1;
-    this.#flying = { item, debris: launch(feet.x, feet.y, angle, speed, lift, 0, this.#lift), hit: new Set(), wear };
+    this.#flying = [...this.#flying, { item, owner: this.#turn.seat, debris: launch(feet.x, feet.y, angle, speed, lift, 0, held.lift), hit: new Set(), wear }];
+  }
+
+  /**
+   * Takes a thrown thing out of the air.
+   *
+   * @param flying It
+   */
+  #ground(flying: TFlying): void {
+    this.#flying = this.#flying.filter(other => other !== flying);
   }
 
   /**
    * Bursts a thrown barrel where it is, gone for the rest of the run.
    *
-   * @param item The barrel
+   * @param flying The barrel
    */
-  #blast(item: TCarryable): void {
-    const at = this.#flying?.debris ?? boxMiddle(item.base);
+  #blast(flying: TFlying): void {
+    const { item, debris } = flying;
 
-    this.#flying = null;
-
+    this.#ground(flying);
     this.#discard(item);
 
     if (isDefined(item.barrel)) {
       this.#level.dropBarrel(item.barrel);
-      this.#on.blast({ x: at.x, y: at.y }, this.#level.barrelKind(item.barrel));
+      this.#on.blast({ x: debris.x, y: debris.y }, this.#level.barrelKind(item.barrel));
     }
   }
 

@@ -115,6 +115,8 @@ export class Bullet extends Actor {
   span = 1;
   /** What it carries from its gun, for what its hits do beyond their damage */
   shot: TShot = PLAIN_SHOT;
+  /** The seat of whoever fired it, whose hits are its hits */
+  owner = 0;
 
   /**
    * Creates a bullet.

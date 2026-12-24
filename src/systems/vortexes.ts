@@ -1,4 +1,5 @@
 import type { TBlast, TPull } from "../content/weapons";
+import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Horde } from "./horde";
 
@@ -15,11 +16,12 @@ export interface TVortexListeners {
 }
 
 /**
- * A hole open in the air: where, what it bursts with as it closes, how it drags, and the seconds it
- * has been open.
+ * A hole open in the air: where, whose, by their seat, what it bursts with as it closes, how it drags, and
+ * the seconds it has been open.
  */
 interface TVortex {
   readonly at: TVec;
+  readonly owner: number;
   readonly blast: TBlast;
   readonly pull: TPull;
   age: number;
@@ -35,15 +37,18 @@ const SWIRL_EVERY = 0.06;
  * Holes in the air that drag zombies in from all around, then close with a burst.
  */
 export class Vortexes {
+  readonly #turn: Turn;
   readonly #on: TVortexListeners;
   #open: TVortex[] = [];
 
   /**
    * Starts with none open.
    *
-   * @param on What to call as they swirl and close
+   * @param turn Whose turn it is
+   * @param on What to call as they swirl and close, the latter in the turn of whoever opened it
    */
-  constructor(on: TVortexListeners) {
+  constructor(turn: Turn, on: TVortexListeners) {
+    this.#turn = turn;
     this.#on = on;
   }
 
@@ -57,7 +62,7 @@ export class Vortexes {
   open(at: TVec, blast: TBlast, pull: TPull): void {
     const { pull: _, ...burst } = blast;
 
-    this.#open.push({ at: { x: at.x, y: at.y }, blast: burst, pull, age: 0, swirled: SWIRL_EVERY });
+    this.#open.push({ at: { x: at.x, y: at.y }, owner: this.#turn.seat, blast: burst, pull, age: 0, swirled: SWIRL_EVERY });
   }
 
   /**
@@ -89,8 +94,8 @@ export class Vortexes {
     // Closing one can open another, so they're let go of first.
     this.#open = this.#open.filter(vortex => !closing.includes(vortex));
 
-    for (const { at, blast } of closing) {
-      this.#on.close(at, blast);
+    for (const { at, owner, blast } of closing) {
+      this.#turn.as(owner, () => this.#on.close(at, blast));
     }
   }
 

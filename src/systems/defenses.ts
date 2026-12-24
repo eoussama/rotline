@@ -5,6 +5,7 @@ import type { Zombie } from "../actors/characters/zombie";
 import type { TDefenseId } from "../content/defenses";
 import type { TBlast } from "../content/weapons";
 import type { TBlockReason, TOffer } from "../core/stations";
+import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
@@ -18,6 +19,7 @@ import { DEFENSE_RULES, DEFENSES } from "../content/defenses";
 import { setDownSpots, SHAKE, shakeSway } from "../core/carry";
 import { footprint, pickTarget, spikesReach, thickest, wornStage } from "../core/defenses";
 import { blastDamage } from "../core/hazards";
+import { PerSeat } from "../core/turn";
 import { boxesOverlap, distance, normalize, offset, sub } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -65,6 +67,8 @@ export interface TDefenseInReach {
 export interface TDevice {
   readonly id: TDefenseId;
   readonly at: TVec;
+  /** The seat of whoever set it down, whose perks help it and whose kills are its kills */
+  readonly owner: number;
   readonly view: DefenseView;
   /** Multiplies its damage, by the round it was set down in */
   readonly strength: number;
@@ -206,31 +210,55 @@ const TRACER = Color.fromHex("#ffc75a");
 export class Defenses {
   readonly #scene: Scene;
   readonly #level: Level;
+  readonly #turn: Turn;
   readonly #on: TDefenseListeners;
   #devices: TDevice[] = [];
-  #held: TNullable<THeld> = null;
-  #tuning: TDefenseTuning = PLAIN;
+  /** What each player has in their hands, and what their perks make of theirs */
+  readonly #hands: PerSeat<TNullable<THeld>>;
+  readonly #tunings: PerSeat<TDefenseTuning>;
 
   /**
    * Readies the defenses.
    *
    * @param scene The scene they're drawn in
    * @param level The level, whose walls block a turret's sight and where defenses go
-   * @param on What to call as they work
+   * @param turn Whose turn it is
+   * @param on What to call as they work, each in the turn of whoever set it down
    */
-  constructor(scene: Scene, level: Level, on: TDefenseListeners) {
+  constructor(scene: Scene, level: Level, turn: Turn, on: TDefenseListeners) {
     this.#scene = scene;
     this.#level = level;
+    this.#turn = turn;
     this.#on = on;
+    this.#hands = new PerSeat(turn, () => null);
+    this.#tunings = new PerSeat(turn, () => PLAIN);
   }
 
   /**
-   * Makes defenses better, those set down already too, such as with a perk bought.
+   * The defense in the player's hands.
+   *
+   * @returns It, or `null`
+   */
+  get #held(): TNullable<THeld> {
+    return this.#hands.now;
+  }
+
+  /**
+   * What the player's perks make of their defenses.
+   *
+   * @returns What
+   */
+  get #tuning(): TDefenseTuning {
+    return this.#tunings.now;
+  }
+
+  /**
+   * Makes the player's defenses better, those set down already too, such as with a perk bought.
    *
    * @param tuning What changes
    */
   tune(tuning: Partial<TDefenseTuning>): void {
-    this.#tuning = { ...this.#tuning, ...tuning };
+    this.#tunings.now = { ...this.#tuning, ...tuning };
   }
 
   /**
@@ -286,7 +314,7 @@ export class Defenses {
     const view = new DefenseView(this.#scene, id, turned, stage, SETTINGS.carry.held.opacity);
     const ghost = new DefenseView(this.#scene, id, turned, stage, GHOST_OPACITY);
 
-    this.#held = { id, wear, view, ghost, turned, spot: null };
+    this.#hands.now = { id, wear, view, ghost, turned, spot: null };
   }
 
   /**
@@ -358,7 +386,8 @@ export class Defenses {
 
     held.view.raise(hands, SETTINGS.carry.held.sink, depth + 0.001);
     held.spot = setDownSpots(feet, facing, PLACE_REACH).find(spot => this.#fits(held.id, spot, others, held.turned)) ?? null;
-    held.ghost.reveal(isDefined(held.spot));
+    // Only whoever holds it is shown where it would go.
+    held.ghost.reveal(isDefined(held.spot) && this.#turn.mine);
 
     if (held.spot) {
       held.ghost.stand(held.spot, standingDepth(held.id, held.spot));
@@ -416,7 +445,7 @@ export class Defenses {
     const view = new DefenseView(this.#scene, id, turned, stage);
 
     view.stand(at, standingDepth(id, at));
-    this.#devices.push({ id, at: { x: at.x, y: at.y }, view, strength, wear, stage, cooldown: 0, lit: 0, shaking: 0, aim: view.aimFor(Math.PI / 2), turned });
+    this.#devices.push({ id, at: { x: at.x, y: at.y }, owner: this.#turn.seat, view, strength, wear, stage, cooldown: 0, lit: 0, shaking: 0, aim: view.aimFor(Math.PI / 2), turned });
   }
 
   /**
@@ -461,7 +490,9 @@ export class Defenses {
    * @param use How much
    */
   #use(device: TDevice, use: number): void {
-    device.wear -= use / (Math.sqrt(this.#tuning.strength) * this.#tuning.lasting);
+    const { strength, lasting } = this.#tunings.of(device.owner);
+
+    device.wear -= use / (Math.sqrt(strength) * lasting);
   }
 
   /**
@@ -490,54 +521,69 @@ export class Defenses {
   }
 
   /**
-   * Runs every defense for a frame, taking away those worn out.
+   * Runs every defense for a frame, each in the turn of whoever set it down, taking away those worn out.
    *
    * @param horde The horde they work on
    * @param seconds The frame time
    */
   update(horde: Horde, seconds: number): void {
-    this.#devices = this.#devices.filter((device) => {
-      device.cooldown = Math.max(0, device.cooldown - seconds);
-
-      if (device.shaking > 0) {
-        device.shaking = Math.max(0, device.shaking - seconds);
-        device.view.stand({ x: device.at.x + shakeSway(device.shaking), y: device.at.y }, standingDepth(device.id, device.at));
-      }
-
-      this.#dim(device, seconds);
-      this.#work(device, horde, seconds);
-
-      if (device.wear > 0) {
-        this.#age(device);
-
-        return true;
-      }
-
-      device.view.remove();
-      this.#on.worn(device.at, device.id);
-
-      if (device.id === "boombox") {
-        const { radius, damage } = DEFENSE_RULES.boombox.blast;
-        const { blast, damage: harder } = this.#tuning.heavyBass;
-
-        this.#on.burst(device.at, { radius: radius * blast, damage: damage * harder * this.#strength(device), playerDamage: OWN_BLAST });
-      }
-
-      return false;
-    });
+    this.#devices = this.#devices.filter(device => this.#turn.as(device.owner, () => this.#run(device, horde, seconds)));
   }
 
   /**
-   * Takes every defense away, and out of the player's hands, for a fresh run.
+   * Runs a defense for a frame.
+   *
+   * @param device The defense
+   * @param horde The horde it works on
+   * @param seconds The frame time
+   * @returns Whether it's still standing
+   */
+  #run(device: TDevice, horde: Horde, seconds: number): boolean {
+    device.cooldown = Math.max(0, device.cooldown - seconds);
+
+    if (device.shaking > 0) {
+      device.shaking = Math.max(0, device.shaking - seconds);
+      device.view.stand({ x: device.at.x + shakeSway(device.shaking), y: device.at.y }, standingDepth(device.id, device.at));
+    }
+
+    this.#dim(device, seconds);
+    this.#work(device, horde, seconds);
+
+    if (device.wear > 0) {
+      this.#age(device);
+
+      return true;
+    }
+
+    device.view.remove();
+    this.#on.worn(device.at, device.id);
+
+    if (device.id === "boombox") {
+      const { radius, damage } = DEFENSE_RULES.boombox.blast;
+      const { blast, damage: harder } = this.#tuning.heavyBass;
+
+      this.#on.burst(device.at, { radius: radius * blast, damage: damage * harder * this.#strength(device), playerDamage: OWN_BLAST });
+    }
+
+    return false;
+  }
+
+  /**
+   * Takes every defense away, and out of everyone's hands, for a fresh run.
    */
   reset(): void {
     for (const device of this.#devices) {
       device.view.remove();
     }
 
+    for (const held of this.#hands.all) {
+      held?.view.remove();
+      held?.ghost.remove();
+    }
+
     this.#devices = [];
-    this.#tuning = PLAIN;
-    this.#letGo();
+    this.#hands.reset();
+    this.#tunings.reset();
   }
 
   /**
@@ -872,11 +918,9 @@ export class Defenses {
    * Lets go of the defense in the player's hands, taking it out of the scene.
    */
   #letGo(): void {
-    if (this.#held) {
-      this.#held.view.remove();
-      this.#held.ghost.remove();
-      this.#held = null;
-    }
+    this.#held?.view.remove();
+    this.#held?.ghost.remove();
+    this.#hands.now = null;
   }
 }
 

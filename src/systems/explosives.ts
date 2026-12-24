@@ -1,5 +1,6 @@
 import type { Scene } from "excalibur";
 import type { TBlast } from "../content/weapons";
+import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
@@ -31,6 +32,8 @@ export type TLobbed = Exclude<TChargeKind, "mine">;
  */
 interface TCharge {
   readonly kind: TChargeKind;
+  /** The seat of whoever threw, fired or planted it, whose blast it is */
+  readonly owner: number;
   readonly body: Actor;
   readonly shadow: Actor;
   readonly blast: TBlast;
@@ -90,6 +93,7 @@ const BLINK_RATE = 2.5;
 export class Explosives {
   readonly #scene: Scene;
   readonly #level: Level;
+  readonly #turn: Turn;
   readonly #on: TExplosivesListeners;
   #charges: TCharge[] = [];
   #clock = 0;
@@ -99,11 +103,13 @@ export class Explosives {
    *
    * @param scene The scene explosives are drawn in
    * @param level The level, whose walls stop them in flight
-   * @param on What to call as they land, arm and blow up
+   * @param turn Whose turn it is
+   * @param on What to call as they land, arm and blow up, in the turn of whoever they're from
    */
-  constructor(scene: Scene, level: Level, on: TExplosivesListeners) {
+  constructor(scene: Scene, level: Level, turn: Turn, on: TExplosivesListeners) {
     this.#scene = scene;
     this.#level = level;
+    this.#turn = turn;
     this.#on = on;
     paintExplosives();
   }
@@ -163,7 +169,7 @@ export class Explosives {
    */
   update(horde: Horde, seconds: number): void {
     this.#clock += seconds;
-    this.#charges = this.#charges.filter(charge => this.#step(charge, horde, seconds));
+    this.#charges = this.#charges.filter(charge => this.#turn.as(charge.owner, () => this.#step(charge, horde, seconds)));
   }
 
   /**
@@ -183,7 +189,7 @@ export class Explosives {
    *
    * @param charge The charge
    */
-  #add(charge: Omit<TCharge, "body" | "shadow">): void {
+  #add(charge: Omit<TCharge, "owner" | "body" | "shadow">): void {
     const body = new Actor({ pos: vec(charge.from.x, charge.from.y) });
     const shadow = new Actor({ pos: vec(charge.from.x, charge.from.y), z: -0.4 });
 
@@ -192,7 +198,7 @@ export class Explosives {
     this.#scene.add(shadow);
     this.#scene.add(body);
 
-    const added = { ...charge, body, shadow };
+    const added = { ...charge, owner: this.#turn.seat, body, shadow };
 
     this.#charges.push(added);
     this.#show(added);

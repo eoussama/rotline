@@ -5,6 +5,7 @@ import type { TWallTier } from "../content/building";
 import type { TPieceKind } from "../core/building";
 import type { TTile } from "../core/grid";
 import type { TOffer } from "../core/stations";
+import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { TBreakable } from "./horde";
 import type { Level } from "./level";
@@ -21,6 +22,7 @@ import { armsOf, BESIDE, EDGES, edgesOf, mendStep, nextTier, pieceGrounds, piece
 import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
+import { PerSeat } from "../core/turn";
 import { circleTouchesBox, closest, closestInBox, distance, dot, sub } from "../core/vec";
 import { inSentence, t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -51,6 +53,9 @@ const PUSH = 0.35;
 export interface TPiece {
   readonly tile: TTile;
   readonly gate: boolean;
+  /** The seat of whoever built it, and how much longer than most what they build lasts */
+  readonly owner: number;
+  readonly lasting: number;
   tier: TWallTier;
   /** Whether it runs up and down the screen: a gate always as built, a wall while it joins nothing */
   readonly turned: boolean;
@@ -83,6 +88,39 @@ type TJob
  * Nothing to do.
  */
 const IDLE: TJob = { kind: "none", piece: null };
+
+/**
+ * What one player is at with their hammer.
+ */
+interface THammer {
+  /** What their walls can be made of, and how much longer they last */
+  open: ReadonlySet<TWallTier>;
+  lasting: number;
+  /** Whether it's out */
+  active: boolean;
+  /** Whether a gate is up next, rather than a wall */
+  gate: boolean;
+  job: TJob;
+  site: TNullable<TBuildSite>;
+  /**
+   * While use is held, what it goes on doing from piece to piece, the tile it began on, whether the mouse
+   * points the way, and the tiles meant so far, each good for one piece a hold
+   */
+  sweep: TNullable<{ readonly kind: TJob["kind"]; readonly from: TNullable<TTile>; readonly pointed: boolean; readonly done: Set<string> }>;
+  /** Seconds spent on the next step of mending */
+  mending: number;
+  /** The tile built on last and the one meant, and for how many seconds more a press there does nothing: a double tap never makes a new wall over, or builds two */
+  readonly fresh: { keys: readonly string[]; left: number };
+}
+
+/**
+ * Creates a hammer put away, with nothing to build with yet.
+ *
+ * @returns The hammer
+ */
+function createHammer(): THammer {
+  return { open: new Set(), lasting: 1, active: false, gate: false, job: IDLE, site: null, sweep: null, mending: 0, fresh: { keys: [], left: 0 } };
+}
 
 /**
  * What came of a press or a hold: a piece built, made over, mended a step or taken down, what it cost,
@@ -146,39 +184,28 @@ export class Building {
   might = 1;
   readonly #scene: Scene;
   readonly #level: Level;
+  readonly #turn: Turn;
   readonly #on: TBuildListeners;
   readonly #pieces = new Map<string, TPiece>();
   readonly #ghost = new Actor();
   readonly #mark = new Actor({ z: MARKS.depth });
-  /** What walls can be made of, and how much longer they last */
-  #open: ReadonlySet<TWallTier> = new Set();
-  #lasting = 1;
-  #active = false;
-  /** Whether a gate is up next, rather than a wall */
-  #gate = false;
-  #job: TJob = IDLE;
-  #site: TNullable<TBuildSite> = null;
-  /**
-   * While use is held, what it goes on doing from piece to piece, the tile it began on, whether the mouse
-   * points the way, and the tiles meant so far, each good for one piece a hold
-   */
-  #sweep: TNullable<{ readonly kind: TJob["kind"]; readonly from: TNullable<TTile>; readonly pointed: boolean; readonly done: Set<string> }> = null;
-  /** Seconds spent on the next step of mending */
-  #mending = 0;
-  /** The tile built on last and the one meant, and for how many seconds more a press there does nothing: a double tap never makes a new wall over, or builds two */
-  readonly #fresh: { keys: readonly string[]; left: number } = { keys: [], left: 0 };
+  /** What each player is at with their hammer */
+  readonly #hammers: PerSeat<THammer>;
 
   /**
    * Readies the builder.
    *
    * @param scene The scene pieces are drawn in
    * @param level The level they stand in
+   * @param turn Whose turn it is
    * @param on What to call as pieces are struck and broken
    */
-  constructor(scene: Scene, level: Level, on: TBuildListeners) {
+  constructor(scene: Scene, level: Level, turn: Turn, on: TBuildListeners) {
     this.#scene = scene;
     this.#level = level;
+    this.#turn = turn;
     this.#on = on;
+    this.#hammers = new PerSeat(turn, createHammer);
     paintMarkers();
     this.#mark.graphics.use(markerSprite("tile").clone());
     this.#ghost.graphics.opacity = MARKS.ghost;
@@ -190,12 +217,21 @@ export class Building {
   }
 
   /**
+   * What the player is at with their hammer.
+   *
+   * @returns It
+   */
+  get #hammer(): THammer {
+    return this.#hammers.now;
+  }
+
+  /**
    * Whether the player has anything to build with.
    *
    * @returns Whether they do
    */
   get unlocked(): boolean {
-    return this.#open.size > 0;
+    return this.#hammer.open.size > 0;
   }
 
   /**
@@ -204,7 +240,7 @@ export class Building {
    * @returns The makes
    */
   get open(): ReadonlySet<TWallTier> {
-    return this.#open;
+    return this.#hammer.open;
   }
 
   /**
@@ -213,7 +249,7 @@ export class Building {
    * @param open The makes
    */
   set open(open: ReadonlySet<TWallTier>) {
-    this.#open = open;
+    this.#hammer.open = open;
   }
 
   /**
@@ -222,7 +258,7 @@ export class Building {
    * @returns Whether they are
    */
   get active(): boolean {
-    return this.#active;
+    return this.#hammer.active;
   }
 
   /**
@@ -231,7 +267,7 @@ export class Building {
    * @returns Whether it does
    */
   get gate(): boolean {
-    return this.#gate;
+    return this.#hammer.gate;
   }
 
   /**
@@ -240,7 +276,7 @@ export class Building {
    * @returns The piece
    */
   get #next(): TPieceKind {
-    return { gate: this.#gate, tier: WALL_TIERS[0] };
+    return { gate: this.#hammer.gate, tier: WALL_TIERS[0] };
   }
 
   /**
@@ -258,7 +294,7 @@ export class Building {
    * @returns It, or `null`
    */
   get #pointed(): TNullable<TPiece> {
-    return this.#job.kind === "build" ? null : this.#job.piece;
+    return this.#hammer.job.kind === "build" ? null : this.#hammer.job.piece;
   }
 
   /**
@@ -272,21 +308,26 @@ export class Building {
 
   /**
    * Starts a run with nothing built.
-   *
-   * @param open What walls can be made of
-   * @param lasting How much longer they last, such as for a survivor good at building
    */
-  reset(open: ReadonlySet<TWallTier>, lasting: number): void {
+  reset(): void {
     for (const piece of this.#pieces.values()) {
       this.#scene.remove(piece.view);
       this.#level.unbuild(piece.tile);
     }
 
     this.#pieces.clear();
-    this.#open = open;
-    this.#lasting = lasting;
-    this.#gate = false;
-    this.leave();
+    this.#hammers.reset();
+    this.#hide();
+  }
+
+  /**
+   * Readies the player's hammer for a run.
+   *
+   * @param open What their walls can be made of
+   * @param lasting How much longer they last, such as for a survivor good at building
+   */
+  equip(open: ReadonlySet<TWallTier>, lasting: number): void {
+    Object.assign(this.#hammer, { open, lasting });
   }
 
   /**
@@ -295,25 +336,32 @@ export class Building {
    * @returns Whether that could be done
    */
   toggle(): boolean {
-    if (this.#active) {
+    if (this.#hammer.active) {
       this.leave();
 
       return true;
     }
 
-    this.#active = this.unlocked;
+    this.#hammer.active = this.unlocked;
 
-    return this.#active;
+    return this.#hammer.active;
   }
 
   /**
    * Puts the hammer away.
    */
   leave(): void {
-    this.#active = false;
-    this.#sweep = null;
-    this.#mending = 0;
-    this.#job = IDLE;
+    Object.assign(this.#hammer, { active: false, sweep: null, mending: 0, job: IDLE });
+
+    if (this.#turn.mine) {
+      this.#hide();
+    }
+  }
+
+  /**
+   * Hides what shows where a piece would go.
+   */
+  #hide(): void {
     this.#ghost.graphics.isVisible = false;
     this.#mark.graphics.isVisible = false;
   }
@@ -322,8 +370,8 @@ export class Building {
    * Turns from building walls to gates, or back.
    */
   switch(): void {
-    this.#gate = !this.#gate;
-    this.#sweep = null;
+    this.#hammer.gate = !this.#hammer.gate;
+    this.#hammer.sweep = null;
   }
 
   /**
@@ -333,16 +381,27 @@ export class Building {
    * @param site What they stand, face and point at, and have to spend
    */
   aim(site: TBuildSite): void {
-    this.#site = site;
+    this.#hammer.site = site;
 
-    if (!this.#active) {
+    if (!this.#hammer.active) {
       return;
     }
 
-    this.#job = this.#jobAt(site);
+    this.#hammer.job = this.#jobAt(site);
 
+    // Only whoever builds is shown where it would go.
+    if (this.#turn.mine) {
+      this.#show(this.#hammer.job);
+    }
+  }
+
+  /**
+   * Shows what the player would do where they point.
+   *
+   * @param job What
+   */
+  #show(job: TJob): void {
     const { grid } = this.#level.data;
-    const job = this.#job;
     const tile = job.kind === "build" ? job.tile : job.piece?.tile;
     const tint = this.#mark.graphics.current;
 
@@ -376,15 +435,15 @@ export class Building {
    * @returns The offer, or `null` when not building
    */
   get offer(): TNullable<TOffer> {
-    const site = this.#site;
+    const site = this.#hammer.site;
 
-    if (!this.#active || !site) {
+    if (!this.#hammer.active || !site) {
       return null;
     }
 
-    const job = this.#job;
+    const job = this.#hammer.job;
     const piece = this.#pointed;
-    const shared = { action: "build", scoreGate: 0, switches: this.#gate ? t("Wall") : t("Gate"), ...(piece && { salvage: salvageOf(piece.paid, piece.health / this.#most(piece)) }) } as const;
+    const shared = { action: "build", scoreGate: 0, switches: this.#hammer.gate ? t("Wall") : t("Gate"), ...(piece && { salvage: salvageOf(piece.paid, piece.health / this.#most(piece)) }) } as const;
     const priced = (label: string, price: number, more: Partial<TOffer> = {}): TOffer => ({ ...shared, label, price, blocked: site.points < price ? "points" : null, ...more });
 
     switch (job.kind) {
@@ -414,28 +473,28 @@ export class Building {
    * @returns What was done, `"refused"` for a press that couldn't be, or `null` for nothing
    */
   work(pressed: boolean, held: boolean, seconds: number): TNullable<TBuildDone | "refused"> {
-    const job = this.#job;
+    const job = this.#hammer.job;
     const { offer } = this;
     const tile = job.kind === "build" ? job.tile : job.piece?.tile ?? null;
     const key = tile ? keyOf(tile) : "";
     // The magnet can put a piece beside the tile meant, which stays open, so it's the one meant that's done.
     const meant = job.kind === "build" ? keyOf(job.meant) : key;
 
-    this.#fresh.left -= seconds;
+    this.#hammer.fresh.left -= seconds;
 
-    if (pressed && this.#fresh.left > 0 && this.#fresh.keys.includes(meant)) {
+    if (pressed && this.#hammer.fresh.left > 0 && this.#hammer.fresh.keys.includes(meant)) {
       return null;
     }
 
     if (pressed) {
-      this.#sweep = { kind: job.kind, from: tile, pointed: isDefined(this.#site && this.#under(this.#site)), done: new Set() };
-      this.#mending = 0;
+      this.#hammer.sweep = { kind: job.kind, from: tile, pointed: isDefined(this.#hammer.site && this.#under(this.#hammer.site)), done: new Set() };
+      this.#hammer.mending = 0;
     }
     else if (!held) {
-      this.#sweep = null;
+      this.#hammer.sweep = null;
     }
 
-    const sweep = this.#sweep;
+    const sweep = this.#hammer.sweep;
 
     if (!sweep || !offer || job.kind !== sweep.kind) {
       return null;
@@ -458,7 +517,7 @@ export class Building {
     switch (job.kind) {
       case "build":
         this.#raise(job.tile, job.turned, offer.price);
-        Object.assign(this.#fresh, { keys: [key, meant], left: BUILD_RULES.fresh });
+        Object.assign(this.#hammer.fresh, { keys: [key, meant], left: BUILD_RULES.fresh });
 
         return { did: "built", price: offer.price, at: this.#middleOf(job) };
 
@@ -482,15 +541,15 @@ export class Building {
   mend(piece: TPiece, seconds: number): TNullable<TBuildDone> {
     const most = this.#most(piece);
 
-    this.#mending += seconds;
+    this.#hammer.mending += seconds;
 
-    if (this.#mending < BUILD_RULES.mend.seconds || piece.health >= most) {
+    if (this.#hammer.mending < BUILD_RULES.mend.seconds || piece.health >= most) {
       return null;
     }
 
-    const step = mendStep(piece, piece.health, most, this.#site?.discount ?? 1);
+    const step = mendStep(piece, piece.health, most, this.#hammer.site?.discount ?? 1);
 
-    this.#mending = 0;
+    this.#hammer.mending = 0;
     piece.health = step.health;
     this.#age(piece);
 
@@ -501,15 +560,16 @@ export class Building {
    * Stops mending, so the next step starts from nothing.
    */
   rest(): void {
-    this.#mending = 0;
+    this.#hammer.mending = 0;
   }
 
   /**
    * Takes down the piece the player points at.
    *
-   * @returns The points it gives back and where it stood, or `null` when they point at none
+   * @returns The points it gives back and to whom, whoever built it, and where it stood, or `null` when they
+   * point at none
    */
-  takeDown(): TNullable<{ readonly points: number; readonly at: TVec; readonly chips: string }> {
+  takeDown(): TNullable<{ readonly points: number; readonly owner: number; readonly at: TVec; readonly chips: string }> {
     const piece = this.removable ? this.#pointed : null;
 
     if (!piece) {
@@ -519,9 +579,9 @@ export class Building {
     const points = salvageOf(piece.paid, piece.health / this.#most(piece));
 
     this.#clear(piece);
-    this.#job = IDLE;
+    this.#hammer.job = IDLE;
 
-    return { points, at: this.#middleOf(piece), chips: WALLS[piece.tier].chips };
+    return { points, owner: piece.owner, at: this.#middleOf(piece), chips: WALLS[piece.tier].chips };
   }
 
   /**
@@ -596,9 +656,10 @@ export class Building {
    *
    * @param feet Where the player stands
    * @param move The way they walk
+   * @param others Where any other players stand
    * @param occupied Whether a zombie stands on some ground
    */
-  swing(feet: TVec, move: TVec, occupied: (box: TBox) => boolean): void {
+  swing(feet: TVec, move: TVec, others: readonly TVec[], occupied: (box: TBox) => boolean): void {
     const { opens, shuts } = BUILD_RULES.gateReach;
 
     for (const piece of this.#pieces.values()) {
@@ -610,11 +671,11 @@ export class Building {
 
       const way = sub(closestInBox(feet, leaf.base), feet);
       const pushed = (): boolean => circleTouchesBox(feet, SETTINGS.player.radius + opens, leaf.base) && dot(way, move) >= PUSH * Math.hypot(way.x, way.y) * Math.hypot(move.x, move.y) && (move.x !== 0 || move.y !== 0);
-      const clear = (): boolean => !circleTouchesBox(feet, SETTINGS.player.radius + shuts, leaf.base) && !occupied(leaf.base);
+      const clear = (): boolean => ![feet, ...others].some(at => circleTouchesBox(at, SETTINGS.player.radius + shuts, leaf.base)) && !occupied(leaf.base);
 
       if (piece.open ? clear() : pushed()) {
         piece.open = !piece.open;
-        this.#show(piece);
+        this.#draw(piece);
         this.#on.swung(this.#middleOf(piece));
       }
     }
@@ -644,7 +705,7 @@ export class Building {
   #jobAt(site: TBuildSite): TJob {
     const { grid } = this.#level.data;
     const { feet, facing } = site;
-    const sweep = this.#sweep;
+    const sweep = this.#hammer.sweep;
     const under = this.#under(site);
 
     // The mouse says exactly where, and a row swept with it holds its line by itself, as the view slides
@@ -707,10 +768,10 @@ export class Building {
    * @returns The job, or, with nothing in the row they can do, what's where they point
    */
   #jobInRow(row: readonly TTile[], site: TBuildSite): TJob {
-    for (const tile of row.filter(each => !this.#sweep?.done.has(keyOf(each)))) {
+    for (const tile of row.filter(each => !this.#hammer.sweep?.done.has(keyOf(each)))) {
       const job = this.#jobOn(tile, site);
 
-      if (job.kind !== this.#sweep?.kind || this.#costOf(job, site) > site.points) {
+      if (job.kind !== this.#hammer.sweep?.kind || this.#costOf(job, site) > site.points) {
         continue;
       }
 
@@ -731,7 +792,7 @@ export class Building {
    * @returns The job
    */
   #jobFor(piece: TPiece): TJob {
-    const tier = nextTier(piece.tier, this.#open);
+    const tier = nextTier(piece.tier, this.#hammer.open);
 
     return piece.health < this.#most(piece) ? { kind: "mend", piece } : tier ? { kind: "upgrade", piece, tier } : { kind: "none", piece };
   }
@@ -865,7 +926,8 @@ export class Building {
   #raise(tile: TTile, turned: boolean, paid: number): void {
     const view = new Actor();
     const look = this.#lookOf(tile, this.#next, turned);
-    const piece: TPiece = { tile, ...look, health: pieceHealth(look, this.#lasting), paid, view, stage: 0, shaking: 0, parts: [] };
+    const { lasting } = this.#hammer;
+    const piece: TPiece = { tile, owner: this.#turn.seat, lasting, ...look, health: pieceHealth(look, lasting), paid, view, stage: 0, shaking: 0, parts: [] };
 
     this.#pieces.set(keyOf(tile), piece);
     this.#scene.add(view);
@@ -884,7 +946,7 @@ export class Building {
     piece.paid += paid;
     piece.health = this.#most(piece);
     piece.stage = 0;
-    this.#show(piece);
+    this.#draw(piece);
   }
 
   /**
@@ -909,7 +971,7 @@ export class Building {
    */
   #sidesOf(piece: TPiece, coming: number): number {
     const edges = rejoined(piece.edges, this.#lookOf(piece.tile, piece, piece.turned).edges, coming, piece.turned);
-    const clear = this.#groundsOf(piece.tile, { ...piece, edges }).every(ground => this.#level.groundClear(ground, this.#site?.others ?? [], piece.tile));
+    const clear = this.#groundsOf(piece.tile, { ...piece, edges }).every(ground => this.#level.groundClear(ground, this.#hammer.site?.others ?? [], piece.tile));
 
     return clear ? edges : piece.edges;
   }
@@ -929,7 +991,7 @@ export class Building {
       if (piece) {
         piece.edges = this.#sidesOf(piece, built && (built.edges & edge) !== 0 ? opposite(edge) : 0);
         piece.parts = this.#groundsOf(piece.tile, piece).map(ground => ({ base: ground, blocks: ground, placed: true, struck: (amount: number) => this.#strike(piece, amount * this.might) }));
-        this.#show(piece);
+        this.#draw(piece);
       }
     }
   }
@@ -939,7 +1001,7 @@ export class Building {
    *
    * @param piece The piece
    */
-  #show(piece: TPiece): void {
+  #draw(piece: TPiece): void {
     const middle = this.#middleOf(piece);
     const boxes = piece.parts.map(part => part.blocks);
 
@@ -960,7 +1022,7 @@ export class Building {
 
     if (stage !== piece.stage) {
       piece.stage = stage;
-      this.#show(piece);
+      this.#draw(piece);
     }
   }
 
@@ -999,7 +1061,7 @@ export class Building {
    * @returns The health
    */
   #most(piece: TPiece): number {
-    return pieceHealth(piece, this.#lasting);
+    return pieceHealth(piece, piece.lasting);
   }
 
   /**

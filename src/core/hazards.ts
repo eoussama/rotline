@@ -25,6 +25,8 @@ export interface TPool {
   readonly wild: boolean;
   /** Seconds it has lain there, for one that was spilled rather than there all along */
   readonly age?: number;
+  /** The seat of whoever's doing it was, whose kills are its kills, for one that was spilled */
+  readonly owner?: number;
 }
 
 /**

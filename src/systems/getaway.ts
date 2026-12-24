@@ -3,6 +3,7 @@ import type { Scene } from "excalibur";
 import type { TPartId } from "../content/getaway";
 import type { TGetawayState } from "../core/getaway";
 import type { TOffer } from "../core/stations";
+import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { THarbor } from "../world/harbor";
 
@@ -57,12 +58,14 @@ const PUFFS = { warming: 0.55, warm: 0.3, wash: 0.12 } as const;
 const SHADOW_DEPTH = -0.75;
 
 /**
- * A part of the boat's: where it lies, and whether it's lying there, in the player's hands or fitted.
+ * A part of the boat's: where it lies, and whether it's lying there, in someone's hands or fitted.
  */
 interface TPart {
   readonly part: TPartId;
   at: TVec;
   where: "lying" | "held" | "fitted";
+  /** The seat of whoever holds it, or held it last */
+  holder: number;
   readonly view: Actor;
 }
 
@@ -105,6 +108,7 @@ export interface TGetawayListeners {
 export class Getaway {
   readonly #scene: Scene;
   readonly #harbor: THarbor;
+  readonly #turn: Turn;
   readonly #on: TGetawayListeners;
   readonly #boat = new Actor({ anchor: vec(0, 1) });
   readonly #shadow = new Actor({ anchor: vec(0, 0), z: SHADOW_DEPTH });
@@ -122,9 +126,10 @@ export class Getaway {
    *
    * @param scene The scene they're drawn in
    * @param harbor Where they go
+   * @param turn Whose turn it is
    * @param on What to call as the boat gets going
    */
-  constructor(scene: Scene, harbor: THarbor, on: TGetawayListeners) {
+  constructor(scene: Scene, harbor: THarbor, turn: Turn, on: TGetawayListeners) {
     const { spec, sprite, shadow } = propLook(BOAT);
     const middle = this.#world(harbor.boat);
     const frame = propFrame(spec, middle, SETTINGS.tileSize);
@@ -133,6 +138,7 @@ export class Getaway {
     invariant(frame, "The boat has no hull to float on");
     this.#scene = scene;
     this.#harbor = harbor;
+    this.#turn = turn;
     this.#on = on;
     this.#ashore = this.#world(harbor.board);
     this.#berth = { image: frame.image, shadow: frame.shadow, foot: frame.base.bottom };
@@ -153,7 +159,7 @@ export class Getaway {
 
       scene.add(view);
 
-      return { part, at: this.#world({ x: tile.x + 0.5, y: tile.y + 0.5 }), where: "lying", view };
+      return { part, at: this.#world({ x: tile.x + 0.5, y: tile.y + 0.5 }), where: "lying", holder: 0, view };
     });
     this.#parts.forEach(part => this.#lay(part));
     this.#float(0);
@@ -318,6 +324,7 @@ export class Getaway {
 
     if (found && !this.#held) {
       found.where = "held";
+      found.holder = this.#turn.seat;
       drawPart(found.view, part, true);
     }
   }
@@ -397,14 +404,15 @@ export class Getaway {
   }
 
   /**
-   * Moves getting away on a frame: the engine warms while the player is near, puffing, and the boat sails
+   * Moves getting away on a frame: the engine warms while anyone is near, puffing, and the boat sails
    * off.
    *
-   * @param feet Where the player stands
+   * @param feet Where each player stands
    * @param seconds The frame time
    */
-  update(feet: TVec, seconds: number): void {
-    const near = distance(feet, this.#world(this.#harbor.boat)) <= GETAWAY.hold * SETTINGS.tileSize;
+  update(feet: readonly TVec[], seconds: number): void {
+    const boat = this.#world(this.#harbor.boat);
+    const near = feet.some(at => distance(at, boat) <= GETAWAY.hold * SETTINGS.tileSize);
     const { state, events } = stepGetaway(this.#state, seconds, near);
 
     this.#state = state;
@@ -463,7 +471,7 @@ export class Getaway {
    * @returns It, or `undefined`
    */
   get #held(): TPart | undefined {
-    return this.#parts.find(part => part.where === "held");
+    return this.#parts.find(part => part.where === "held" && part.holder === this.#turn.seat);
   }
 
   /**

@@ -10,6 +10,7 @@ import type { TFlowField } from "../core/flow-field";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TPowerMove, TPowerTarget } from "../core/powers";
+import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Defenses, TDevice } from "./defenses";
 import type { Level } from "./level";
@@ -274,6 +275,7 @@ export class Horde {
   /** One white-out shared by every zombie flashing from a hit, or nothing without WebGL */
   readonly #flash: TNullable<Material>;
   readonly #level: Level;
+  readonly #turn: Turn;
   readonly #pools = new Map<TZombieKind, ActorPool<Zombie>>();
   readonly #hash = new SpatialHash<Zombie>(SETTINGS.tileSize);
   readonly #on: THordeListeners;
@@ -299,12 +301,14 @@ export class Horde {
    *
    * @param scene The scene zombies are added to
    * @param level The level, whose grids route and stop zombies and whose spawns they come from
+   * @param turn Whose turn it is
    * @param on What to call as the horde fights
    */
-  constructor(scene: Scene, level: Level, on: THordeListeners) {
+  constructor(scene: Scene, level: Level, turn: Turn, on: THordeListeners) {
     this.#scene = scene;
     this.#flash = shaderMaterial(scene, "hitFlash");
     this.#level = level;
+    this.#turn = turn;
     this.#on = on;
   }
 
@@ -449,6 +453,7 @@ export class Horde {
     }
 
     zombie.burn = ignite(zombie.burn, burn.seconds, burn.perSecond, burn.spreads);
+    zombie.burner = this.#turn.seat;
   }
 
   /**
@@ -612,7 +617,7 @@ export class Horde {
         zombie.scorch = 0;
         zombie.sinceScorch = 0;
         this.#on.burning(zombie);
-        this.hit(zombie, scorch, null, 0, { steady: true });
+        this.#turn.as(zombie.burner, () => this.hit(zombie, scorch, null, 0, { steady: true }));
       }
     }
   }

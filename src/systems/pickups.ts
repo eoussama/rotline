@@ -1,8 +1,10 @@
 import type { TNullable } from "@eoussama/core";
 import type { Scene, Sprite } from "excalibur";
 import type { TDrop, TDropKind } from "../core/drops";
+import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 
+import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
 
 import { Pickup } from "../actors/pickup";
@@ -10,7 +12,8 @@ import { artScale, propSprite, spinAnimation } from "../art/map-art";
 import { tierTint } from "../art/tiers";
 import { launch, stepDebris } from "../core/debris";
 import { coinTierOf, isHeal, magnetStep } from "../core/drops";
-import { distance, offset } from "../core/vec";
+import { PerSeat } from "../core/turn";
+import { closest, distance, offset } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
 
@@ -47,6 +50,18 @@ function scaled(sprite: Sprite, scale: number): Sprite {
 export type TCollectListener = (kind: TDropKind, amount: number, at: TVec, tint: TNullable<Color>) => void;
 
 /**
+ * A player who can pick things up.
+ */
+export interface TTaker {
+  /** Their seat */
+  readonly seat: number;
+  /** Where they stand */
+  readonly at: TVec;
+  /** Whether they're hurt, which healing pickups wait for */
+  readonly hurt: boolean;
+}
+
+/**
  * Checks whether the player has a use for a pickup now: one that heals waits until they're hurt, rather
  * than being wasted.
  *
@@ -75,26 +90,31 @@ const CACHE_LOOK = { tint: Color.fromHex("#ffd84a"), size: 1.7 } as const;
 const HEAL_LOOK = { size: 1.6, breathe: 0.08, rate: 5, waiting: 0.5 } as const;
 
 /**
- * Drops pickups, pulls them toward the player, collects them and clears the old ones.
+ * Drops pickups, pulls them toward the nearest player with a use for them, collects them and clears the
+ * old ones.
  */
 export class Pickups {
+  readonly #turn: Turn;
   readonly #onCollect: TCollectListener;
   readonly #pickups: ActorPool<Pickup>;
-  /** How much farther off pickups fly to the player, such as with a perk */
-  reach = 1;
-  /** Whether everything lying about is flying to the player, after a round is cleared */
+  /** How much farther off pickups fly to each player, such as with a perk */
+  readonly #reaches: PerSeat<number>;
+  /** Whether everything lying about is flying to the players, after a round is cleared */
   #gathering = false;
 
   /**
    * Creates the pickup system.
    *
    * @param scene The scene pickups are added to
-   * @param onCollect Called when the player collects a pickup
+   * @param turn Whose turn it is
+   * @param onCollect Called when a player collects a pickup, in their turn
    */
-  constructor(scene: Scene, onCollect: TCollectListener) {
+  constructor(scene: Scene, turn: Turn, onCollect: TCollectListener) {
     const scale = artScale(SETTINGS.tileSize);
 
+    this.#turn = turn;
     this.#onCollect = onCollect;
+    this.#reaches = new PerSeat(turn, () => 1);
     // Each pickup spins on its own, so each gets its own coin animation.
     this.#pickups = new ActorPool<Pickup>(scene, () => new Pickup({
       coin: spinAnimation("coin", scale * COIN_SCALE, COIN_FRAME_MS),
@@ -103,6 +123,24 @@ export class Pickups {
       syringe: scaled(propSprite("syringe"), scale),
       medkit: scaled(propSprite("medkit"), scale),
     }));
+  }
+
+  /**
+   * How much farther off pickups fly to the player, such as with a perk.
+   *
+   * @returns What multiplies it
+   */
+  get reach(): number {
+    return this.#reaches.now;
+  }
+
+  /**
+   * Changes how much farther off pickups fly to the player.
+   *
+   * @param reach What multiplies it
+   */
+  set reach(reach: number) {
+    this.#reaches.now = reach;
   }
 
   /**
@@ -143,7 +181,7 @@ export class Pickups {
   }
 
   /**
-   * Pulls everything lying about to the player, such as when a round is cleared, until it's all
+   * Pulls everything lying about to the players, such as when a round is cleared, until it's all
    * collected.
    */
   gather(): void {
@@ -161,7 +199,7 @@ export class Pickups {
   waiting(player: TVec, hurt: boolean): Pickup[] {
     const reach = SETTINGS.drops.magnetRadius * this.reach;
 
-    return this.#gathering ? [] : this.#pickups.active.filter(pickup => pickup.hop.resting && !pickup.fetched && wanted(pickup.kind, hurt) && distance(pickup.pos, player) > reach);
+    return this.#gathering ? [] : this.#pickups.active.filter(pickup => pickup.hop.resting && !isDefined(pickup.fetched) && wanted(pickup.kind, hurt) && distance(pickup.pos, player) > reach);
   }
 
   /**
@@ -173,7 +211,9 @@ export class Pickups {
    */
   fetch(at: TVec, reach: number, hurt: boolean): void {
     for (const pickup of this.#pickups.active) {
-      pickup.fetched ||= pickup.hop.resting && wanted(pickup.kind, hurt) && distance(pickup.pos, at) <= reach;
+      if (!isDefined(pickup.fetched) && pickup.hop.resting && wanted(pickup.kind, hurt) && distance(pickup.pos, at) <= reach) {
+        pickup.fetched = this.#turn.seat;
+      }
     }
   }
 
@@ -181,23 +221,20 @@ export class Pickups {
    * Removes every pickup.
    */
   reset(): void {
-    this.reach = 1;
+    this.#reaches.reset();
     this.#gathering = false;
     this.#pickups.reset();
   }
 
   /**
    * Ages, pulls and collects pickups for one frame. Something that heals stays where it lies while
-   * the player is at full health, rather than being wasted, until they're hurt or it fades.
+   * every player is at full health, rather than being wasted, until one is hurt or it fades.
    *
-   * @param player Where the player stands
+   * @param takers The players
    * @param seconds The frame time
-   * @param hurt Whether the player is hurt, which healing pickups wait for
    */
-  update(player: TVec, seconds: number, hurt: boolean): void {
+  update(takers: readonly TTaker[], seconds: number): void {
     const { blink, collectRadius, magnetSpeed } = SETTINGS.drops;
-    // Once a round is cleared, everything left flies to the player wherever it lies.
-    const magnetRadius = this.#gathering ? Infinity : SETTINGS.drops.magnetRadius * this.reach;
 
     this.#pickups.sweep((pickup) => {
       pickup.life -= seconds;
@@ -212,12 +249,13 @@ export class Pickups {
 
       pickup.graphics.offset.y = 0;
 
-      const position = wanted(pickup.kind, hurt) ? magnetStep(pickup.pos, player, pickup.fetched ? Infinity : magnetRadius, magnetSpeed, seconds) : pickup.pos;
+      const taker = this.#takerOf(pickup, takers);
+      const position = taker ? magnetStep(pickup.pos, taker.at, this.#pull(pickup, taker), magnetSpeed, seconds) : pickup.pos;
 
       pickup.pos.setTo(position.x, position.y);
 
-      if (wanted(pickup.kind, hurt) && distance(player, position) <= collectRadius) {
-        this.#onCollect(pickup.kind, pickup.amount, position, pickup.tint);
+      if (taker && distance(taker.at, position) <= collectRadius) {
+        this.#turn.as(taker.seat, () => this.#onCollect(pickup.kind, pickup.amount, position, pickup.tint));
 
         return false;
       }
@@ -230,7 +268,7 @@ export class Pickups {
       }
 
       // Blink while about to disappear.
-      const shown = wanted(pickup.kind, hurt) ? 1 : HEAL_LOOK.waiting;
+      const shown = taker ? 1 : HEAL_LOOK.waiting;
 
       pickup.graphics.opacity = pickup.life < blink && Math.floor(pickup.life * 6) % 2 === 0 ? 0.3 : shown;
 
@@ -238,8 +276,41 @@ export class Pickups {
     });
 
     // Gathering ends once everything wanted is in; healing left for later doesn't hold it open.
-    if (!this.#pickups.active.some(pickup => wanted(pickup.kind, hurt))) {
+    if (!this.#pickups.active.some(pickup => isDefined(this.#takerOf(pickup, takers)))) {
       this.#gathering = false;
     }
+  }
+
+  /**
+   * Finds who a pickup would go to: whoever's companion fetched it, or else the nearest player with a use
+   * for it, of those it would fly to if there are any.
+   *
+   * @param pickup The pickup
+   * @param takers The players
+   * @returns Them, or `null` when no one has a use for it
+   */
+  #takerOf(pickup: Pickup, takers: readonly TTaker[]): TNullable<TTaker> {
+    const wanting = takers.filter(taker => wanted(pickup.kind, taker.hurt));
+
+    if (wanting.length <= 1) {
+      return wanting[0] ?? null;
+    }
+
+    const gap = (taker: TTaker): number => distance(taker.at, pickup.pos);
+    const drawn = wanting.filter(taker => gap(taker) <= this.#pull(pickup, taker));
+
+    return wanting.find(({ seat }) => seat === pickup.fetched) ?? closest(drawn.length > 0 ? drawn : wanting, gap, Infinity)?.item ?? null;
+  }
+
+  /**
+   * Gets how far off a pickup flies to a player: from anywhere once their companion got to it, or a round is
+   * cleared.
+   *
+   * @param pickup The pickup
+   * @param taker The player
+   * @returns The distance
+   */
+  #pull(pickup: Pickup, taker: TTaker): number {
+    return this.#gathering || pickup.fetched === taker.seat ? Infinity : SETTINGS.drops.magnetRadius * this.#reaches.of(taker.seat);
   }
 }

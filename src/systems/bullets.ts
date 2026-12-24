@@ -2,6 +2,7 @@ import type { Scene } from "excalibur";
 import type { TBulletKind, TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TBlast, TGunId, TShatter } from "../content/weapons";
+import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Carrying } from "./carrying";
 import type { Horde } from "./horde";
@@ -82,6 +83,7 @@ export interface TBulletListeners {
  */
 export class Bullets {
   readonly #level: Level;
+  readonly #turn: Turn;
   readonly #on: TBulletListeners;
   readonly #bullets: ActorPool<Bullet>;
   readonly #things: () => TShootables;
@@ -91,11 +93,13 @@ export class Bullets {
    *
    * @param scene The scene bullets are added to
    * @param level The level, whose walls and closed doors stop bullets
-   * @param on What to call as bullets strike walls and stop
+   * @param turn Whose turn it is
+   * @param on What to call as bullets strike walls and stop, in the turn of whoever fired them
    * @param things Gets the breakable things bullets strike, in the town as it is now
    */
-  constructor(scene: Scene, level: Level, on: TBulletListeners, things: () => TShootables) {
+  constructor(scene: Scene, level: Level, turn: Turn, on: TBulletListeners, things: () => TShootables) {
     this.#level = level;
+    this.#turn = turn;
     this.#on = on;
     this.#things = things;
     this.#bullets = new ActorPool<Bullet>(scene, () => new Bullet());
@@ -114,7 +118,10 @@ export class Bullets {
     // One standing right at breakable things, such as a wall of them, shoots over them.
     const over = [position, below(position)].flatMap(point => this.#things().near(point, SETTINGS.carry.shootOver));
 
-    this.#bullets.acquire().launch(position, direction, shot, this.#path(position, feet), over, skip);
+    const bullet = this.#bullets.acquire();
+
+    bullet.owner = this.#turn.seat;
+    bullet.launch(position, direction, shot, this.#path(position, feet), over, skip);
   }
 
   /**
@@ -186,7 +193,7 @@ export class Bullets {
    * @param seconds The frame time
    */
   update(horde: Horde, seconds: number): void {
-    this.#bullets.sweep((bullet) => {
+    this.#bullets.sweep(bullet => this.#turn.as(bullet.owner, () => {
       const flying = this.#fly(bullet, horde, seconds);
 
       if (!flying && bullet.kind !== "rocket") {
@@ -194,7 +201,7 @@ export class Bullets {
       }
 
       return flying;
-    });
+    }));
   }
 
   /**

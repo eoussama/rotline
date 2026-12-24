@@ -3,6 +3,7 @@ import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TPool, TPoolKind, TSmoke } from "../core/hazards";
+import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Horde } from "./horde";
 
@@ -11,6 +12,7 @@ import { Actor, Circle, Color, Rectangle, vec } from "excalibur";
 
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { agePools, blastDamage, breathe, poolAt, pressure } from "../core/hazards";
+import { PerSeat } from "../core/turn";
 import { distance } from "../core/vec";
 import { ownWidth, POOL_ROOM } from "../fx/ground-shaders";
 import { shaderMaterial, useShader } from "../fx/materials";
@@ -233,7 +235,8 @@ function showAll<V, T>(views: ActorPool<V>, items: readonly T[], show: (view: V,
  */
 export interface TGrounded {
   readonly horde: Horde;
-  readonly player: Player;
+  /** The players, each with their seat */
+  readonly seats: readonly { readonly id: number; readonly player: Player }[];
   /** A walker's health this round, which what zombies take is measured against */
   readonly walkerHealth: number;
   /** The ground burning around the town, which never goes out */
@@ -244,10 +247,11 @@ export interface TGrounded {
 
 /**
  * What happens on the ground besides the fighting: warnings before big zombies' moves, the pools of
- * acid and fire zombies leave behind, which burn the player, and what barrels spill, which gets
- * everyone; and the smoke of what burns around town, which chokes the player.
+ * acid and fire zombies leave behind, which burn the players, and what barrels spill, which gets
+ * everyone; and the smoke of what burns around town, which chokes the players.
  */
 export class Effects {
+  readonly #turn: Turn;
   readonly #warnings: ActorPool<Warning>;
   readonly #poolViews: Readonly<Record<TPoolKind, ActorPool<Pool>>>;
   /** The water shooting out of burst hydrants */
@@ -259,30 +263,33 @@ export class Effects {
   #lying: readonly TPool[] = [];
   /** The zombies glue or water holds back this frame */
   #mired: Zombie[] = [];
-  /** Seconds since acid last bit zombies, of breath the player has left, and since they last coughed */
+  /** Seconds since acid last bit zombies */
   #sinceBite = 0;
-  #breath: number = SETTINGS.fires.smoke.breath;
-  #sinceCough = 0;
+  /** The seconds of breath each player has left, and since they last coughed */
+  readonly #breaths: PerSeat<{ left: number; sinceCough: number }>;
 
   /**
    * Creates the effects.
    *
    * @param scene The scene they're drawn in
+   * @param turn Whose turn it is
    */
-  constructor(scene: Scene) {
+  constructor(scene: Scene, turn: Turn) {
     const views = (kind: TPoolKind): ActorPool<Pool> => {
       const material = shaderMaterial(scene, kind);
 
       return new ActorPool<Pool>(scene, () => new Pool(kind, material));
     };
 
+    this.#turn = turn;
+    this.#breaths = new PerSeat(turn, () => ({ left: SETTINGS.fires.smoke.breath, sinceCough: 0 }));
     this.#warnings = new ActorPool<Warning>(scene, () => new Warning(scene)).stock(WARNINGS_STOCKED);
     this.#poolViews = { acid: views("acid"), fire: views("fire"), glue: views("glue"), frost: views("frost"), water: views("water") };
     this.#fountains = new ActorPool<Fountain>(scene, () => new Fountain(scene));
   }
 
   /**
-   * Leaves a pool where a zombie fell or spat, which hurts only the player. The rain puts fire out
+   * Leaves a pool where a zombie fell or spat, which hurts only the players. The rain puts fire out
    * before it takes.
    *
    * @param position Where
@@ -320,7 +327,7 @@ export class Effects {
       this.#pools = this.#pools.filter(({ kind, position }) => kind !== "fire" || distance(position, pool.position) > pool.radius);
     }
 
-    this.#pools.push({ ...pool, position: { x: pool.position.x, y: pool.position.y } });
+    this.#pools.push({ ...pool, position: { x: pool.position.x, y: pool.position.y }, owner: this.#turn.seat });
 
     return true;
   }
@@ -349,12 +356,12 @@ export class Effects {
   }
 
   /**
-   * How much of their breath smoke has taken from the player, for the screen to darken by.
+   * How much of their breath smoke has taken from whoever plays on this device, for the screen to darken by.
    *
    * @returns From 0, breathing freely, to 1, choking
    */
   get choking(): number {
-    return 1 - this.#breath / SETTINGS.fires.smoke.breath;
+    return 1 - this.#breaths.of(this.#turn.here).left / SETTINGS.fires.smoke.breath;
   }
 
   /**
@@ -371,9 +378,8 @@ export class Effects {
     this.#pools = [];
     this.#lying = [];
     this.#mired = [];
-    this.#breath = SETTINGS.fires.smoke.breath;
+    this.#breaths.reset();
     this.#sinceBite = 0;
-    this.#sinceCough = 0;
   }
 
   /**
@@ -384,7 +390,7 @@ export class Effects {
    * @param seconds The frame time
    */
   update(on: TGrounded, seconds: number): void {
-    const { horde, player, burning } = on;
+    const { horde, seats, burning } = on;
 
     showAll(this.#warnings, horde.zombies.filter(zombie => zombie.powers.phase === "windup"), (view, zombie) => view.showFor(zombie));
     this.#pools = agePools(this.#pools, seconds);
@@ -396,16 +402,25 @@ export class Effects {
 
       showAll(views, pools, (view, pool) => view.show(pool));
 
-      // Acid eats at them in the middle of a fire too.
-      if (damage > 0 && poolAt(pools, player.pos)) {
-        player.hurt(damage * seconds, kind === "fire");
+      for (const { player } of damage > 0 ? seats : []) {
+        // Acid eats at them in the middle of a fire too.
+        if (poolAt(pools, player.pos)) {
+          player.hurt(damage * seconds, kind === "fire");
+        }
       }
     }
 
     showAll(this.#fountains, this.#pools.filter(({ kind, life }) => kind === "water" && life > SETTINGS.pools.water.drains), (view, pool) => view.show(pool));
-    player.grip = this.grip(player.pos);
+
+    for (const { player } of seats) {
+      player.grip = this.grip(player.pos);
+    }
+
     this.#getZombies(on, seconds);
-    this.#choke(player, on.smoke, seconds);
+
+    for (const { id, player } of seats) {
+      this.#choke(id, player, on.smoke, seconds);
+    }
   }
 
   /**
@@ -470,25 +485,28 @@ export class Effects {
           standing.push(zombie);
         }
       });
-      standing.forEach(zombie => touches[pool.kind](zombie, pool));
+      // What burns around town is nobody's doing: whoever drew a zombie in gets it.
+      standing.forEach(zombie => this.#turn.as(pool.owner ?? zombie.prey, () => touches[pool.kind](zombie, pool)));
     }
   }
 
   /**
-   * Lets smoke take the player's breath while they stand in it, and choke them once it's gone.
+   * Lets smoke take a player's breath while they stand in it, and choke them once it's gone.
    *
+   * @param seat The player's seat
    * @param player The player
    * @param smoke The smoke near them
    * @param seconds The frame time
    */
-  #choke(player: Player, smoke: readonly TSmoke[], seconds: number): void {
+  #choke(seat: number, player: Player, smoke: readonly TSmoke[], seconds: number): void {
     const { damage, every } = SETTINGS.fires.smoke;
+    const breath = this.#breaths.of(seat);
 
-    this.#breath = breathe(this.#breath, !player.dead && isDefined(poolAt(smoke, player.pos)), seconds, SETTINGS.fires.smoke);
-    this.#sinceCough += seconds;
+    breath.left = breathe(breath.left, !player.dead && isDefined(poolAt(smoke, player.pos)), seconds, SETTINGS.fires.smoke);
+    breath.sinceCough += seconds;
 
-    if (this.#breath <= 0 && this.#sinceCough >= every) {
-      this.#sinceCough = 0;
+    if (breath.left <= 0 && breath.sinceCough >= every) {
+      breath.sinceCough = 0;
       player.hurt(damage);
     }
   }

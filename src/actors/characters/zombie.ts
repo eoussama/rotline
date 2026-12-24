@@ -43,8 +43,11 @@ export class Zombie extends Character {
   detour: TVec[] = [];
   /** The machines its charge has already run over */
   readonly trampled = new Set<unknown>();
-  /** How it's burning, if at all */
+  /** How it's burning, if at all, and the seat of whoever set it alight last, whose kill it is if that fells it */
   burn: TBurn = UNBURNT;
+  burner = 0;
+  /** The seat of the player it's after */
+  prey = 0;
   /** The burn damage gathered since its last tick, and the seconds since that tick */
   scorch = 0;
   sinceScorch = 0;
@@ -123,6 +126,8 @@ export class Zombie extends Character {
     this.detour = [];
     this.trampled.clear();
     this.burn = UNBURNT;
+    this.burner = 0;
+    this.prey = 0;
     this.scorch = 0;
     this.sinceScorch = 0;
     this.powers = createPowers(SETTINGS.powers.firstCooldown);

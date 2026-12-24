@@ -12,6 +12,7 @@ import type { TLoadout } from "../core/loadout";
 import type { TRandom } from "../core/random";
 import type { TScore } from "../core/scoring";
 import type { TOffer } from "../core/stations";
+import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 
 import type { TWeaponId } from "../resources";
@@ -27,6 +28,7 @@ import { inStock } from "../core/armory";
 import { boxOffer, boxPrice, boxWeapons, nextSpot, prizeName, reelStep, rollPrize, usesBeforeMoving } from "../core/box";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
+import { PerSeat } from "../core/turn";
 import { distance } from "../core/vec";
 import { t } from "../core/words";
 import { Resources } from "../resources";
@@ -108,16 +110,19 @@ export interface TBoxInReach {
 
 /**
  * The mystery box: it stands on one of the level's box spots, spins for a random prize when paid,
- * offers the prize for a while, and after a few uses moves to another spot. Empty spots show
+ * offers it for a while to whoever paid, and after a few uses moves to another spot. Empty spots show
  * nothing.
  */
 export class MysteryBox {
   /** The round being played, which sets the box's price and how upgraded its guns come */
   round = 1;
-  /** How many upgrades more its guns come with, such as from a perk */
-  luck = 0;
-  /** What the player's runs can bring, and what they unlocked since the last, which it rolls first */
-  #stock: TStock;
+  /** How many upgrades more its guns come with for each player, such as from a perk */
+  readonly #lucks: PerSeat<number>;
+  /** What each player's runs can bring, and what they unlocked since the last, which it rolls first */
+  readonly #stocks: PerSeat<TStock>;
+  readonly #turn: Turn;
+  /** The seat of whoever paid for the roll under way, whose prize it is */
+  #payer = 0;
   readonly #stage: Stage;
   readonly #level: TLevel;
   readonly #random: TRandom;
@@ -155,15 +160,20 @@ export class MysteryBox {
    * @param stage The town's stage
    * @param level The level, whose walls the box stands against
    * @param random The random generator
+   * @param turn Whose turn it is
    * @param on What to call as the reel ticks and lands
-   * @param stock What the player's runs can bring
+   * @param stocks What a seat's player's runs can bring
    */
-  constructor(stage: Stage, level: TLevel, random: TRandom, on: TBoxListeners, stock: TStock) {
+  constructor(stage: Stage, level: TLevel, random: TRandom, turn: Turn, on: TBoxListeners, stocks: (seat: number) => TStock) {
+    const stock = stocks(turn.here);
+
     this.#stage = stage;
     this.#level = level;
     this.#random = random;
+    this.#turn = turn;
     this.#on = on;
-    this.#stock = stock;
+    this.#lucks = new PerSeat(turn, () => 0);
+    this.#stocks = new PerSeat(turn, stocks);
     this.#reel = [...boxWeapons(stock).guns, ...boxWeapons(stock).melee, ...EXPLOSIVE_KINDS.filter(kind => inStock(stock, "explosive", kind))];
     // The sign and the weapon over it move with the box, so they stay in the scene wherever it is.
     this.#sign = stage.add(new Sign(), true);
@@ -172,6 +182,24 @@ export class MysteryBox {
     this.#iconFor("grenade");
     this.#iconFor("mine");
     this.#reset();
+  }
+
+  /**
+   * How many upgrades more the player's guns from it come with, such as from a perk.
+   *
+   * @returns How many
+   */
+  get luck(): number {
+    return this.#lucks.now;
+  }
+
+  /**
+   * Changes how many upgrades more the player's guns from it come with.
+   *
+   * @param luck How many
+   */
+  set luck(luck: number) {
+    this.#lucks.now = luck;
   }
 
   /**
@@ -235,9 +263,10 @@ export class MysteryBox {
       return null;
     }
 
-    const offer = boxOffer(score, loadout, { round: this.round, stock: this.#stock });
+    const offer = boxOffer(score, loadout, { round: this.round, stock: this.#stocks.now });
 
-    switch (this.#phase) {
+    // What's in it is for whoever paid.
+    switch (this.#phase === "offering" && this.#payer !== this.#turn.seat ? "spinning" : this.#phase) {
       case "spinning":
         return { offer: { ...offer, blocked: "busy" }, distance: gap, view: spot.body };
 
@@ -255,7 +284,8 @@ export class MysteryBox {
    * @param loadout What the player carries, which the prize never repeats
    */
   roll(loadout: TLoadout): void {
-    const prize = rollPrize(loadout, this.#random, { round: this.round, luck: this.luck, stock: this.#stock });
+    const stock = this.#stocks.now;
+    const prize = rollPrize(loadout, this.#random, { round: this.round, luck: this.luck, stock });
 
     if (!prize) {
       return;
@@ -264,8 +294,9 @@ export class MysteryBox {
     const won = prize.kind === "gun" ? `gun:${prize.gun}` : prize.kind === "melee" ? `melee:${prize.melee}` : null;
 
     this.#prize = prize;
+    this.#payer = this.#turn.seat;
     // Each thing newly unlocked comes up first just once.
-    this.#stock = { ...this.#stock, fresh: this.#stock.fresh.filter(key => key !== won) };
+    this.#stocks.now = { ...stock, fresh: stock.fresh.filter(key => key !== won) };
     this.#phase = "spinning";
     this.#timer = SETTINGS.box.spinSeconds;
     this.#usesLeft--;
@@ -277,7 +308,7 @@ export class MysteryBox {
    * @returns The prize, or `null` when none is on offer
    */
   take(): TNullable<TBoxPrize> {
-    const prize = this.#phase === "offering" ? this.#prize : null;
+    const prize = this.#phase === "offering" && this.#payer === this.#turn.seat ? this.#prize : null;
 
     if (isDefined(prize)) {
       this.#settle();

@@ -6,6 +6,7 @@ import type { TPerkId } from "../content/perks";
 import type { TLevel } from "../core/level";
 import type { TScore } from "../core/scoring";
 import type { TOffer } from "../core/stations";
+import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 
 import { isDefined } from "@eoussama/core";
@@ -17,6 +18,7 @@ import { PERKS } from "../content/perks";
 import { points, roman } from "../core/format";
 import { reachPoint } from "../core/grid";
 import { perkName, perkOffer, perkRank, perkRanks } from "../core/perks";
+import { PerSeat } from "../core/turn";
 import { nearestTo } from "../core/vec";
 import { t } from "../core/words";
 
@@ -52,11 +54,12 @@ interface TMachine {
 
 /**
  * The level's perk machines, each in its perk's color over a pool of its light, with a sign, and
- * the perks bought this run.
+ * the perks each player bought this run.
  */
 export class PerkMachines {
   readonly #stage: Stage;
   readonly #level: TLevel;
+  readonly #turn: Turn;
   readonly #machines: TMachine[] = [];
 
   /**
@@ -68,18 +71,30 @@ export class PerkMachines {
     return this.#machines.map(machine => machine.sign);
   }
 
-  /** The rank of each perk bought this run */
-  #ranks = new Map<TPerkId, number>();
+  /** The rank of each perk every player bought this run */
+  readonly #owned: PerSeat<ReadonlyMap<TPerkId, number>>;
 
   /**
    * Starts with no machines; the town adds them as it's built.
    *
    * @param stage The town's stage
    * @param level The level, whose walls the machines stand against
+   * @param turn Whose turn it is
    */
-  constructor(stage: Stage, level: TLevel) {
+  constructor(stage: Stage, level: TLevel, turn: Turn) {
     this.#stage = stage;
     this.#level = level;
+    this.#turn = turn;
+    this.#owned = new PerSeat(turn, () => new Map());
+  }
+
+  /**
+   * The rank of each perk the player bought this run.
+   *
+   * @returns The ranks
+   */
+  get #ranks(): ReadonlyMap<TPerkId, number> {
+    return this.#owned.now;
   }
 
   /**
@@ -111,7 +126,7 @@ export class PerkMachines {
   }
 
   /**
-   * The perks bought this run, at any rank.
+   * The perks the player bought this run, at any rank.
    *
    * @returns The perks
    */
@@ -120,7 +135,7 @@ export class PerkMachines {
   }
 
   /**
-   * Gets the rank of a perk bought this run.
+   * Gets the rank of a perk the player bought this run.
    *
    * @param perk The perk
    * @returns Its rank, or 0 if it wasn't bought
@@ -130,20 +145,20 @@ export class PerkMachines {
   }
 
   /**
-   * Records a perk as bought, a rank up from what was owned.
+   * Records a perk as bought by the player, a rank up from what they owned.
    *
    * @param perk The perk
    */
   buy(perk: TPerkId): void {
-    this.#ranks = new Map([...this.#ranks, [perk, Math.min(this.rank(perk) + 1, perkRanks(perk))]]);
+    this.#owned.now = new Map([...this.#ranks, [perk, Math.min(this.rank(perk) + 1, perkRanks(perk))]]);
     this.#show();
   }
 
   /**
-   * Forgets every perk bought.
+   * Forgets every perk the player bought.
    */
   reset(): void {
-    this.#ranks = new Map();
+    this.#owned.now = new Map();
     this.#show();
   }
 
@@ -162,13 +177,15 @@ export class PerkMachines {
   }
 
   /**
-   * Shows each machine's perk and price: its next rank's once one is owned, and grayed out once every
-   * rank is.
+   * Shows each machine's perk and price, as they stand for whoever plays on this device: its next rank's
+   * once one is owned, and grayed out once every rank is.
    */
   #show(): void {
+    const ranks = this.#owned.of(this.#turn.here);
+
     for (const { perk, sign } of this.#machines) {
       const { color } = PERKS[perk];
-      const rank = this.rank(perk);
+      const rank = ranks.get(perk) ?? 0;
       const maxed = rank >= perkRanks(perk);
       const price = t("{points} points", { points: points(perkRank(perk, rank + 1).price) });
       const detail = maxed ? t("Owned") : rank >= 1 ? t("Rank {rank} · {price}", { rank: roman(rank + 1), price }) : price;

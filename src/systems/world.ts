@@ -5,6 +5,7 @@ import type { TStock } from "../core/armory";
 import type { TFragment, TGrowingLevel } from "../core/fragment";
 import type { TDoor } from "../core/level";
 import type { TRandom } from "../core/random";
+import type { Turn } from "../core/turn";
 import type { TBox } from "../core/vec";
 import type { THarbor } from "../world/harbor";
 import type { TNode } from "../world/lattice";
@@ -46,6 +47,8 @@ export interface TWorldNeeds {
   readonly level: Level;
   /** The horde thrown props hit */
   readonly horde: Horde;
+  /** Whose turn it is */
+  readonly turn: Turn;
   /** The run's dice, for the box */
   readonly random: TRandom;
   /** Called when a thrown barrel bursts and when a carried thing lands */
@@ -57,8 +60,9 @@ export interface TWorldNeeds {
   /** What to call as what's on fire around town burns, and whether it's raining, which puts it out */
   readonly fires: TFireListeners;
   readonly wet: boolean;
-  /** What the player's runs can bring */
+  /** What the run can bring, and what each seat's player can have of it */
   readonly stock: TStock;
+  readonly stocks: (seat: number) => TStock;
   /** Whether there's a boat to get away on */
   readonly harbor: boolean;
 }
@@ -113,7 +117,7 @@ export class World {
    * @param needs What the town needs from the rest of the game
    */
   constructor(needs: TWorldNeeds) {
-    const { scene, seed, level, horde, random, carry } = needs;
+    const { scene, seed, level, horde, turn, random, carry } = needs;
     const size = WORLD_CELLS * CELL_TILES;
 
     this.#growing = createLevel(size, size, SETTINGS.tileSize);
@@ -121,13 +125,13 @@ export class World {
     level.start(this.#growing.level);
     this.#stage = new Stage(scene, CELL_TILES * SETTINGS.tileSize);
     this.stations = new Stations(this.#stage, SETTINGS.tileSize);
-    this.perks = new PerkMachines(this.#stage, level.data);
-    this.box = new MysteryBox(this.#stage, level.data, random, needs.box, needs.stock);
-    this.traps = new Traps(this.#stage, level.data, needs.traps);
+    this.perks = new PerkMachines(this.#stage, level.data, turn);
+    this.box = new MysteryBox(this.#stage, level.data, random, turn, needs.box, needs.stocks);
+    this.traps = new Traps(this.#stage, level.data, turn, needs.traps);
     this.barricades = new Barricades(this.#stage, level);
     this.barrels = new Barrels(this.#stage, level);
     this.fires = new Fires(this.#stage, needs.wet, needs.fires);
-    this.carrying = new Carrying(this.#stage, level, horde, carry);
+    this.carrying = new Carrying(this.#stage, level, horde, turn, carry);
     this.seeThrough = new SeeThrough();
     this.#plan = new TownPlan(seed, Art.catalog, needs.stock, needs.harbor);
 

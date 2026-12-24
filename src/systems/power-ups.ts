@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Animation, Material, Scene } from "excalibur";
 import type { TPowerUpId } from "../content/power-ups";
 import type { TBuffs } from "../core/power-ups";
+import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 
 import { Actor, Color, vec } from "excalibur";
@@ -11,7 +12,7 @@ import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
 import { magnetStep } from "../core/drops";
 import { createBuffs, grant, tickBuffs } from "../core/power-ups";
 import { recordOf } from "../core/record";
-import { distance } from "../core/vec";
+import { closest, distance } from "../core/vec";
 import { setTone, shaderMaterial, useShader } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -112,10 +113,23 @@ class PowerUpPickup extends Actor {
 }
 
 /**
+ * A player who can pick a power-up up.
+ */
+export interface TPowerTaker {
+  /** Their seat */
+  readonly seat: number;
+  /** Where they stand */
+  readonly at: TVec;
+  /** How many times farther than usual power-ups fly to them from */
+  readonly reach: number;
+}
+
+/**
  * Power-ups: drops waiting to be picked up, and the timed ones running. Picking one up hands it to
  * the game to apply; the timed ones are tracked here.
  */
 export class PowerUps {
+  readonly #turn: Turn;
   readonly #pickups: ActorPool<PowerUpPickup>;
   readonly #onCollect: (id: TPowerUpId) => void;
   #buffs: TBuffs = createBuffs();
@@ -125,9 +139,11 @@ export class PowerUps {
    * Creates the power-up system.
    *
    * @param scene The scene drops are added to
-   * @param onCollect Called with each power-up picked up
+   * @param turn Whose turn it is
+   * @param onCollect Called with each power-up picked up, in the turn of whoever did
    */
-  constructor(scene: Scene, onCollect: (id: TPowerUpId) => void) {
+  constructor(scene: Scene, turn: Turn, onCollect: (id: TPowerUpId) => void) {
+    this.#turn = turn;
     this.#pickups = new ActorPool<PowerUpPickup>(scene, () => new PowerUpPickup(scene)).stock(PICKUPS_STOCKED);
     this.#onCollect = onCollect;
   }
@@ -187,14 +203,13 @@ export class PowerUps {
   }
 
   /**
-   * Ages drops, pulls them toward the player like coins once they come close, picks up those the
+   * Ages drops, pulls them toward the nearest player like coins once they come close, picks up those a
    * player reaches, and runs the timers down.
    *
-   * @param player Where the player stands
+   * @param takers The players
    * @param seconds The frame time
-   * @param reach How many times farther than usual power-ups fly to the player from
    */
-  update(player: TVec, seconds: number, reach = 1): void {
+  update(takers: readonly TPowerTaker[], seconds: number): void {
     const { magnetRadius, magnetSpeed } = SETTINGS.drops;
 
     this.#buffs = tickBuffs(this.#buffs, seconds);
@@ -202,14 +217,18 @@ export class PowerUps {
       pickup.life -= seconds;
       pickup.bob(LIFE - pickup.life);
 
-      const position = magnetStep(pickup.pos, player, magnetRadius * reach, magnetSpeed, seconds);
+      const taker = closest(takers, ({ at }) => distance(at, pickup.pos), Infinity)?.item;
 
-      pickup.pos.setTo(position.x, position.y);
+      if (taker) {
+        const position = magnetStep(pickup.pos, taker.at, magnetRadius * taker.reach, magnetSpeed, seconds);
 
-      if (distance(position, player) <= REACH) {
-        this.#onCollect(pickup.power);
+        pickup.pos.setTo(position.x, position.y);
 
-        return false;
+        if (distance(position, taker.at) <= REACH) {
+          this.#turn.as(taker.seat, () => this.#onCollect(pickup.power));
+
+          return false;
+        }
       }
 
       // Blink while about to disappear.

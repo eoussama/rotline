@@ -242,6 +242,15 @@ export class Player extends Character {
   }
 
   /**
+   * Whether the player is short of health, so healing is worth picking up.
+   *
+   * @returns Whether they are
+   */
+  get hurting(): boolean {
+    return this.#health.current < this.#health.max;
+  }
+
+  /**
    * Whether the player has died.
    *
    * @returns Whether health is gone

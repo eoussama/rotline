@@ -10,6 +10,18 @@ export const MOST_SEATS = 4;
 export class Turn {
   /** The seat whose turn it is, from 0 */
   seat = 0;
+  /** The seat of whoever plays on this device, whose screen it is */
+  here = 0;
+
+  /**
+   * Whether it's the turn of whoever plays on this device, who alone is shown what only concerns them, such
+   * as where the thing in their hands would go.
+   *
+   * @returns Whether it is
+   */
+  get mine(): boolean {
+    return this.seat === this.here;
+  }
 
   /**
    * Does something as another seat's doing, then hands the turn back to whoever had it.
@@ -38,7 +50,7 @@ export class Turn {
  */
 export class PerSeat<T> {
   readonly #turn: Turn;
-  readonly #make: () => T;
+  readonly #make: (seat: number) => T;
   readonly #each: T[] = [];
 
   /**
@@ -47,7 +59,7 @@ export class PerSeat<T> {
    * @param turn Whose turn it is
    * @param make Makes a seat's own
    */
-  constructor(turn: Turn, make: () => T) {
+  constructor(turn: Turn, make: (seat: number) => T) {
     this.#turn = turn;
     this.#make = make;
   }
@@ -79,16 +91,17 @@ export class PerSeat<T> {
   of(seat: number): T {
     const { [seat]: own } = this.#each;
 
-    return own === undefined ? this.#each[seat] = this.#make() : own;
+    return own === undefined ? this.#each[seat] = this.#make(seat) : own;
   }
 
   /**
    * Lists every seat's, of those that have one.
    *
-   * @returns Each, by seat
+   * @returns Each, in the order of the seats
    */
   get all(): readonly T[] {
-    return this.#each;
+    // A seat never asked for is a hole in the list, which this passes over.
+    return Object.values(this.#each);
   }
 
   /**
