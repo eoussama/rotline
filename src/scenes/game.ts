@@ -6060,6 +6060,8 @@ export class GameScene extends Scene {
 
       this.#cues.went(this.#who);
     });
+    // Whoever takes their seat next isn't the one who's on fire.
+    this.#rivals?.douse(seat.id);
     this.#vanish(seat);
   }
 
