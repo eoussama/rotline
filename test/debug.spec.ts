@@ -17,6 +17,11 @@ describe("readDebugSwitches", () => {
   it("counts a seed alone as playing for real, and any other switch as testing", () => {
     expect(readDebugSwitches("?seed=rot").testing).toBe(false);
     expect(readDebugSwitches("?modifier=bloodMoon")).toMatchObject({ testing: true, modifier: "bloodMoon" });
+    expect(readDebugSwitches("?testing").testing).toBe(true);
+  });
+
+  it("plays for real on a shared link, whatever the site it was shared on adds to it", () => {
+    expect(readDebugSwitches("?seed=rot&fbclid=IwAR0&utm_source=chat&toString=1")).toMatchObject({ testing: false, seed: "rot" });
   });
 
   it("starts with a gun by its id, and ignores one that isn't a gun", () => {

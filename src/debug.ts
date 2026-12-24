@@ -23,7 +23,8 @@ import { SETTINGS } from "./settings";
  * the town's seed, such as `?seed=rot`, a gun to start with, such as `?gun=launcher`, mods on it,
  * such as `?mods=explosive,chain`, perks to start with, such as `?perks=kickback,secondWind`,
  * defenses set down around the start, such as `?defenses=turret,spikes`, and a defense in hand,
- * such as `?hold=spikes`. `?build` opens every make of wall, and `?tips` shows every tip afresh.
+ * such as `?hold=spikes`. `?build` opens every make of wall, `?tips` shows every tip afresh, and `?testing`
+ * changes nothing by itself.
  */
 export interface TDebugSwitches {
   /**
@@ -36,7 +37,7 @@ export interface TDebugSwitches {
   readonly rich: boolean;
   /** The round the run starts at, such as 10 for the first boss */
   readonly round: number;
-  /** The seed every run's town grows from, such as `?seed=rot`, or `null` for the title's own */
+  /** The seed the first run's town grows from, such as `?seed=rot`, or `null` for one of its own */
   readonly seed: TNullable<string>;
   /** A gun every run starts with in hand, such as `?gun=railGun`, or `null` for the pistol alone */
   readonly gun: TNullable<TGunId>;
@@ -88,16 +89,11 @@ function listed<T extends string>(value: TNullable<string>, known: readonly T[])
 export function readDebugSwitches(search: string): TDebugSwitches {
   const params = new URLSearchParams(search);
   const requested = Number.parseInt(params.get("zombies") ?? "", 10);
-  // A seed alone changes nothing but the town, which anyone can replay.
-  const testing = [...params.keys()].some(key => key !== "seed");
-
-  return {
-    testing,
+  const switches: Omit<TDebugSwitches, "seed" | "testing"> = {
     zombies: Number.isFinite(requested) ? Math.min(Math.max(requested, 0), SETTINGS.endless.max) : null,
     invincible: params.has("invincible"),
     rich: params.has("rich"),
     round: Math.max(1, Number.parseInt(params.get("round") ?? "", 10) || 1),
-    seed: params.get("seed")?.trim() || null,
     gun: listed(params.get("gun"), Object.keys(GUNS) as TGunId[])[0] ?? null,
     melee: listed(params.get("melee"), Object.keys(MELEE) as TMeleeId[])[0] ?? null,
     ability: params.has("ability"),
@@ -110,6 +106,14 @@ export function readDebugSwitches(search: string): TDebugSwitches {
     tips: params.has("tips"),
     weather: listed(params.get("weather"), Object.keys(WEATHERS) as TWeatherId[])[0] ?? null,
     modifier: listed(params.get("modifier"), Object.keys(MODIFIERS) as TModifierId[])[0] ?? null,
+  };
+
+  return {
+    ...switches,
+    // A seed alone changes nothing but the town, which anyone can replay; and sites add keys of their own to
+    // the links shared on them.
+    testing: params.has("testing") || [...params.keys()].some(key => Object.hasOwn(switches, key)),
+    seed: params.get("seed")?.trim() || null,
   };
 }
 

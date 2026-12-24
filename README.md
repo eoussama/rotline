@@ -149,7 +149,8 @@ Add these to the page address to test the game, such as `?zombies=200&invincible
 | `hold=ID`    | Start every run with a defense in hand, such as `hold=spikes`               |
 | `modifier=ID` | Every regular round comes with a modifier, such as `modifier=lightsOut` or `modifier=bounty` |
 | `tips`       | Show every tip again, as to a new player                                   |
-| `seed=TEXT`  | Build the town from a seed, such as `seed=K3F9QZ`                          |
+| `seed=TEXT`  | Build the first run's town from a seed, such as `seed=K3F9QZ`              |
+| `testing`    | Change nothing, but keep the run off the records                           |
 
 In endless mode, the `+` and `-` keys add or remove 25 zombies. A run with any switch but `seed` on reaches no milestones and isn't kept among the records.
 

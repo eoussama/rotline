@@ -432,14 +432,14 @@ function createRun(): TRun {
 export class GameScene extends Scene {
   /** The run's seed, which its town grows from and its dice roll from */
   #seed: TSeed = randomSeed();
-  /** The seed the player loaded, which every run replays until they play a random town again */
-  #loaded: TSeed | null = null;
+  /** The page address's seed, such as a friend's shared run's, for the first run that asks for no other */
+  #linked: TSeed | null = DEBUG.seed ? seedOf(DEBUG.seed) : null;
+  /** The seed the player chose: the day's for a daily run, else the one they loaded, or the page address's; every run replays it until they play a random town again */
+  #loaded: TSeed | null = this.#linked;
   /** Who the run is played as, and how, as picked before it */
   #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0 };
   /** The run about to start, while its art loads, or `null` with none */
   #starting: TNullable<AbortController> = null;
-  /** The seed the player chose for the town standing, or `null` for a random one */
-  #chosen: TSeed | null = null;
   /** The day whose daily run is being played, or `null` for any other */
   #daily: TNullable<string> = null;
   /** What this town and its runs can bring, and its name, so unlocking something builds a new one */
@@ -744,7 +744,7 @@ export class GameScene extends Scene {
     this.#input = new PlayerInput(engine, new TouchSticks(engine.canvas, this.#hud.sticks));
     this.#input.assist = preferences.aimAssist;
     this.#menu = new Menu(container, preferences, {
-      play: choice => this.#choose(engine, choice, null),
+      play: choice => this.#choose(engine, choice, this.#linked),
       playSeed: (text, choice) => this.#choose(engine, choice, seedOf(text)),
       playDaily: (choice) => {
         const day = dayOf(Date.now());
@@ -3589,8 +3589,7 @@ export class GameScene extends Scene {
    * @returns The town
    */
   #buildWorld(): World {
-    this.#chosen = this.#chosenSeed();
-    this.#seed = this.#chosen ?? randomSeed();
+    this.#seed = this.#loaded ?? randomSeed();
     this.#dice = seededRandom(mixSeed(this.#seed.value, DICE_SALT));
     this.#weather = WEATHERS[DEBUG.weather ?? weatherOf(this.#seed.value)];
     this.#effects.wet = this.#weather.rain > 0;
@@ -3643,16 +3642,6 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Gets the seed the player chose: the day's for a daily run, else the one they loaded, or the page
-   * address's.
-   *
-   * @returns The seed, or `null` for a random one each run
-   */
-  #chosenSeed(): TSeed | null {
-    return this.#loaded ?? (DEBUG.seed ? seedOf(DEBUG.seed) : null);
-  }
-
-  /**
    * Starts a run as the player picked, once its art is in: on the town behind the menu, refitted for
    * that survivor, unless it isn't the town wanted, which is built first.
    *
@@ -3663,12 +3652,15 @@ export class GameScene extends Scene {
    */
   #choose(engine: Engine, choice: TRunChoice, loaded: TSeed | null, daily: TNullable<string> = null): void {
     this.#ready(choice, (able) => {
+      const moved = loaded?.value !== this.#loaded?.value;
+
       this.#loaded = loaded;
+      this.#linked = loaded === this.#linked ? null : this.#linked;
       this.#daily = daily;
       this.#choice = able;
 
       // Another seed, or something unlocked since this town was built, builds another.
-      if (this.#chosenSeed()?.value !== this.#chosen?.value || this.#stocked !== this.#stockKey) {
+      if (moved || this.#stocked !== this.#stockKey) {
         this.#restart(engine);
       }
       else {
