@@ -1399,7 +1399,7 @@
     grid-template-columns: none;
   }
 
-  .menu[data-screen="over"]:has(.menu__crew:not([hidden])) .menu__item:nth-child(n) {
+  .menu[data-screen="over"]:has(.menu__crew:not([hidden])) .menu__item {
     grid-column: auto;
     padding-inline: 6px;
     font-size: min(13px, 1.7vw);

@@ -99,6 +99,7 @@ import { createLevel } from "../core/fragment";
 import { getawayGoal } from "../core/getaway";
 import { isSolid, nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
+import { sameValue } from "../core/ledger";
 import { inWindow } from "../core/level";
 import { canBlowUp, canEvolve, canReroll, gunName, levelBrings, levelOf, otherGun, partsBoost, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
 import { masteryOf } from "../core/mastery";
@@ -160,6 +161,7 @@ import { Level } from "../systems/level";
 import { PerkKit } from "../systems/perk-kit";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
+import { sentProfile } from "../systems/profiles";
 import { asSeen, Rivals } from "../systems/rivals";
 import { createRun } from "../systems/run";
 import { runLedger } from "../systems/run-ledger";
@@ -1627,13 +1629,6 @@ export class GameScene extends Scene {
     const { input, pressed } = asked;
     const own = Math.min(asked.own, MAX_FRAME_SECONDS);
     const speed = host.heed(own);
-
-    // It ended before they were let in.
-    if (this.#run.over && !host.ready) {
-      this.#missed();
-
-      return;
-    }
 
     // There's nothing to play before the host has let them in, or while there's no way through to one.
     if (!isDefined(speed) || !host.ready || host.held || own === 0) {
@@ -5312,26 +5307,20 @@ export class GameScene extends Scene {
     this.#stopStarting();
     markRoom(null);
 
-    if (!this.#cutShort(why)) {
-      this.#menu.gather();
-    }
+    this.#cutShort(why);
+    this.#menu.gather();
   }
 
   /**
    * Ends a run with others that's going on, as it can't go on for this player.
    *
    * @param why Why not
-   * @returns Whether there was one
    */
-  #cutShort(why: TApart | "ended"): boolean {
-    const cut = this.#live && this.#running;
-
-    if (cut) {
+  #cutShort(why: TApart | "ended"): void {
+    if (this.#live && this.#running) {
       this.#cut = why;
       this.#end(this.engine);
     }
-
-    return cut;
   }
 
   /**
@@ -6126,7 +6115,7 @@ export class GameScene extends Scene {
     const seat = this.#seatAt(id);
 
     // Whoever had the seat went, and this one came, between two tellings.
-    if (!seat.away && seat.profile.survivor !== profile.survivor) {
+    if (!seat.away && !sameValue(sentProfile(seat.profile), sentProfile(profile))) {
       this.#vanish(seat);
     }
 
