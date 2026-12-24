@@ -21,7 +21,7 @@ import { randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
 import { matchProfile, readProfile, readStock, sentProfile, sentStock } from "../systems/profiles";
 import { Writer } from "./bytes";
 import { GuestParty } from "./guest";
-import { HostParty } from "./host";
+import { HostParty, RETURNING } from "./host";
 import { Line, TALKS } from "./line";
 import { RoomDoor } from "./rooms";
 import { ROOM_SEATS } from "./rooms-protocol";
@@ -39,14 +39,14 @@ import { readValue, writeValue } from "./values";
 const RULES = { fromGuest: 0x40000, fromHost: 0x400000, greeting: 10_000, who: 64 } as const;
 
 /**
- * How everyone keeps in touch, in milliseconds. How often a session looks after itself, and how often a host
- * says they're still there. How long there may be no word from them before a guest takes them for lost, on a run
+ * How everyone keeps in touch, in milliseconds. How often a session looks after itself, and a host says
+ * they're still there. How long there may be no word from them before a guest takes them for lost, on a run
  * and outside of one. Then how often a guest asks for a way to whoever hosts, how long a try at connecting may
  * take, and how long they keep at it, which is shorter for one whose host left and handed the room to nobody.
  * And how long a new host outside of a run waits for the others to come over. Last, how long a host's page may be
  * hidden, or their run stand still, before hosting is handed on, and how often that's tried.
  */
-const TOUCH = { tick: 1000, still: 3000, quiet: { run: 7000, room: 15_000 }, ask: 4000, attempt: 12_000, lost: 30_000, left: 12_000, over: 8000, hidden: 20_000, stood: 4000, yield: 5000 } as const;
+const TOUCH = { tick: 1000, quiet: { run: 7000, room: 15_000 }, ask: 4000, attempt: 12_000, lost: 30_000, left: 12_000, over: RETURNING, hidden: 20_000, stood: 4000, yield: 5000 } as const;
 
 /**
  * How strangers' rooms run by themselves, in milliseconds: how long after a run began others may still come into
@@ -342,8 +342,8 @@ export class Session {
   #startsAt: number | null = null;
   #startedAt = 0;
   #restedAt = -Infinity;
-  /** Whether the service lets no one else in */
-  #shut = false;
+  /** Whether the service lets no one else in, as last told from here, or `null` when someone else may have told it */
+  #shut: boolean | null = null;
   /** When the page went out of sight, or `null` while it's seen */
   #hiddenAt: number | null = null;
   /** When hosting was last to be handed on by a device no one's at */
@@ -357,7 +357,6 @@ export class Session {
   #ticked = performance.now();
   /** When this page last came back from having stood still, as a phone's do out of sight */
   #woke = this.#ticked;
-  #stilled = 0;
   /** Who's in the run, as the others were last told */
   #aboard = "";
 
@@ -542,6 +541,7 @@ export class Session {
     this.#host = null;
     this.#seeking = null;
     this.#rejoins = false;
+    this.#shut = null;
     this.#hosting = true;
     this.#peers = new Map(members.map(({ peer, seat }) => [peer, seat]));
     this.#expected = others;
@@ -704,10 +704,7 @@ export class Session {
    * @param now When it is
    */
   #tend(now: number): void {
-    if (now >= this.#stilled + TOUCH.still) {
-      this.#stilled = now;
-      this.#seated.forEach(({ line }) => this.#say(line, { say: "still" }));
-    }
+    this.#seated.forEach(({ line }) => this.#say(line, { say: "still" }));
 
     if (this.#expected.length > 0 && now > this.#expires) {
       this.#expected = [];
@@ -733,9 +730,14 @@ export class Session {
    * @param now When it is
    */
   #pace(kind: TQuickKind, now: number): void {
-    if (this.#playing) {
-      this.#shut ||= now > this.#startedAt + STRANGERS.open && this.#door.say({ say: "shut", shut: true });
+    const shut = this.#playing && (this.#shut === true || now > this.#startedAt + STRANGERS.open);
 
+    // A run that was taken over may be shut already, by whoever hosted it before.
+    if (shut !== this.#shut && (shut || !this.#playing) && this.#door.say({ say: "shut", shut })) {
+      this.#shut = shut;
+    }
+
+    if (this.#playing) {
       return;
     }
 
@@ -907,9 +909,11 @@ export class Session {
   #gone(peer: number): void {
     if (this.#hosting) {
       const guest = this.#guests.get(peer);
+      const awaited = this.#expected.find(member => member.peer === peer);
 
-      if (this.#expected.some(member => member.peer === peer)) {
-        this.#expected = this.#expected.filter(member => member.peer !== peer);
+      if (awaited) {
+        this.#expected = this.#expected.filter(member => member !== awaited);
+        this.#led?.forgo(awaited.seat);
         this.#gather();
       }
 
@@ -1223,6 +1227,8 @@ export class Session {
     this.#crew = new Set();
     this.#expected = [];
 
+    this.#led?.end();
+
     const own = Array.from({ length: this.#here + 1 }, (_, seat) => (seat === this.#here ? broughtTo(setup, this.#profile) : null));
     const party = new HostParty({ run: this.#run, here: this.#here, profiles: own, guests: seated.map(comer => ({ ...comer, profile: broughtTo(setup, comer.profile) })) }, this.#tongue);
     const town = { seed: seed.text, setup, players };
@@ -1281,15 +1287,11 @@ export class Session {
    * Notes that the run is over, and the room is free for the next.
    */
   rest(): void {
+    this.#led?.end();
     this.#playing = false;
     this.#party = null;
     this.#rejoins = false;
     this.#restedAt = performance.now();
-
-    if (this.#hosting && this.#shut) {
-      this.#shut = !this.#door.say({ say: "shut", shut: false });
-    }
-
     this.#gather();
   }
 

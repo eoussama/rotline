@@ -1,6 +1,7 @@
 import type { GuestParty } from "../src/net/guest";
 import type { HostParty } from "../src/net/host";
 import type { TRoomEars, TWayIn } from "../src/net/rooms";
+import type { TToRoom } from "../src/net/rooms-protocol";
 import type { TGathering, TMeans, TParting, TSessionNeeds } from "../src/net/session";
 import type { TCompany, TMuster, TStage } from "../src/systems/company";
 import type { TProfile } from "../src/systems/seat";
@@ -19,9 +20,11 @@ import { Session } from "../src/net/session";
 /**
  * A made-up service with one room, whose players are connected without a network.
  *
- * @returns How a session gets to the others by it, and a way to have a player drop out without a word
+ * @returns How a session gets to the others by it, what each said to it, and a way to have a player drop out without a
+ * word
  */
-function serviceOf(): TMeans & { readonly vanish: (peer: number) => void } {
+function serviceOf(): TMeans & { readonly said: (readonly [peer: number, message: TToRoom])[]; readonly vanish: (peer: number) => void } {
+  const said: (readonly [peer: number, message: TToRoom])[] = [];
   const ears = new Map<number, TRoomEars>();
   const ends: { readonly peers: readonly number[]; readonly hang: () => void }[] = [];
   const opened: (() => void)[] = [];
@@ -72,6 +75,7 @@ function serviceOf(): TMeans & { readonly vanish: (peer: number) => void } {
 
       return {
         say: (message) => {
+          said.push([you, message]);
           queueMicrotask(() => {
             if (message.say === "hand" && you === host) {
               elect(message.to, message.leaving);
@@ -97,8 +101,10 @@ function serviceOf(): TMeans & { readonly vanish: (peer: number) => void } {
 
       return Object.assign(pair[calls ? 1 : 0], { hear: () => {} });
     },
+    said,
     vanish: (peer) => {
       ears.delete(peer);
+      [...ears.values()].forEach(({ left }) => left(peer));
       ends.filter(({ peers }) => peers.includes(peer)).forEach(({ hang }) => hang());
     },
   };
@@ -399,6 +405,39 @@ describe("a session", () => {
     expect([heir, other].map(({ told }) => [told.musters.length, told.ended, told.parted])).toEqual([[1, 0, []], [1, 0, []]]);
   });
 
+  it("doesn't wait for someone who drops out before they're back in a run that was taken over", async () => {
+    const means = serviceOf();
+    const { session, told } = playerIn(means, null, "sam");
+
+    await settle();
+
+    const heir = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+    playerIn(means, "ABCDE", "nia");
+    await settle();
+    session.start();
+    await settle();
+    begin(told.musters[0]?.party);
+    vi.spyOn(told.musters[0]?.party as HostParty, "aboard").mockReturnValue(true);
+
+    const party = heir.told.musters[0]?.party as GuestParty;
+
+    vi.spyOn(party, "ready", "get").mockReturnValue(true);
+    begin(party);
+    await vi.waitFor(() => expect(heir.told.gathering?.members.map(({ aboard }) => aboard)).toEqual([true, true, true]), 3000);
+
+    // Both go before either could connect to the one who's left.
+    const dial = vi.spyOn(means, "dial").mockImplementation(() => Object.assign(loopback()[0], { hear: () => {} }));
+
+    means.vanish(0);
+    await vi.waitFor(() => expect(heir.told.carried).toHaveLength(1));
+    expect(heir.told.carried[0]?.held).toBe("gathering");
+    means.vanish(2);
+    expect(heir.told.carried[0]?.held).toBeNull();
+    dial.mockRestore();
+  });
+
   it("tells whoever hosts next of a run they weren't in that it's over", async () => {
     const means = serviceOf();
     const host = playerIn(means, null, "sam");
@@ -438,6 +477,50 @@ describe("a session", () => {
     expect([first, second].map(({ told }) => told.musters.map(({ mode, match }) => [mode, match.even, match.players]))).toEqual([[["deathmatch", true, 2]], [["deathmatch", true, 2]]]);
     first.session.leave();
     second.session.leave();
+    vi.useRealTimers();
+  });
+
+  it("lets no more strangers in late in a run, and lets them in again after it, whoever hosts by then", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
+
+    const means = serviceOf();
+    const shuts = (): unknown[] => means.said.flatMap(([peer, message]) => (message.say === "shut" ? [[peer, message.shut]] : []));
+    const { told } = playerIn(means, "coop", "sam");
+
+    await vi.advanceTimersByTimeAsync(100);
+    playerIn(means, "coop", "nia");
+
+    for (let second = 0; second < 90 && told.musters.length === 0; second++) {
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    begin(told.musters[0]?.party);
+    vi.spyOn(told.musters[0]?.party as HostParty, "stood", "get").mockReturnValue(0);
+    means.said.length = 0;
+    means.vanish(1);
+    await vi.advanceTimersByTimeAsync(200_000);
+
+    // Someone comes in late, so the run began later for them.
+    const heir = playerIn(means, "coop", "lis");
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    const party = heir.told.musters[0]?.party as GuestParty;
+
+    vi.spyOn(party, "ready", "get").mockReturnValue(true);
+    begin(party);
+    expect(shuts()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(shuts()).toEqual([[0, true]]);
+    means.vanish(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(heir.told.carried).toHaveLength(1);
+    // It stays shut for as long as the run is on.
+    expect(shuts()).toEqual([[0, true]]);
+    heir.session.rest();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(shuts()).toEqual([[0, true], [2, false]]);
+    heir.session.leave();
     vi.useRealTimers();
   });
 

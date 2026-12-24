@@ -36,12 +36,17 @@ import { writeValue } from "./values";
  * in pixels. How far back their shots may strike, in milliseconds. How large a screen of theirs may be, and
  * how far from its middle they may be, in pixels. And how many bytes may wait to be sent to them before
  * where things are is left out. How long the run waits for everyone's town to stand, in milliseconds: anyone
- * slower joins it under way. How long there may be no word from a guest before they're taken for gone, and how
- * long the place of one whose connection was lost is held, both in milliseconds: they may still come back after.
- * And how often everyone's told what the others have to themselves, in milliseconds, with how their runs went in as
+ * slower joins it under way. How long there may be no word from a guest before they're taken for gone, in
+ * milliseconds. And how often everyone's told what the others have to themselves, in milliseconds, with how their runs went in as
  * many tellings.
  */
-const RULES = { snapshots: 50, talks: 15, stats: 60, shares: 3, bodies: 2048, cues: 2600, lag: 350, screen: 4096, stray: 1600, jam: 60_000, patience: 20_000, absence: 10_000, returning: 8000, spares: 1000, reckoned: 5 } as const;
+const RULES = { snapshots: 50, talks: 15, stats: 60, shares: 3, bodies: 2048, cues: 2600, lag: 350, screen: 4096, stray: 1600, jam: 60_000, patience: 20_000, absence: 10_000, spares: 1000, reckoned: 5 } as const;
+
+/**
+ * How long the place of someone whose connection was lost is held, in milliseconds, and how long a run that was taken
+ * over waits for them. They may still come back after.
+ */
+export const RETURNING = 8000;
 
 /**
  * Something that happened, as it was the moment it did.
@@ -199,6 +204,8 @@ export class HostParty implements THostParty {
   readonly #from: TInheritance | null;
   /** Tell what each player has to themselves, by seat */
   readonly #spares = new Map<number, LedgerTeller>();
+  /** Stop listening for each guest's connection to end */
+  readonly #ears: (() => void)[] = [];
   /** Whether another device took the run over from this one */
   #ceded = false;
   #stage: TStage | null = null;
@@ -269,12 +276,12 @@ export class HostParty implements THostParty {
         }
       }
     });
-    line.whenClosed(() => {
+    this.#ears.push(line.whenClosed(() => {
       // One who said they're leaving isn't waited for.
       if (this.#guests.get(seat) === guest) {
         this.#hold(seat);
       }
-    });
+    }));
   }
 
   /**
@@ -283,7 +290,7 @@ export class HostParty implements THostParty {
    * @param seat Their seat
    */
   #hold(seat: number): void {
-    this.#held.set(seat, performance.now() + RULES.returning);
+    this.#held.set(seat, performance.now() + RETURNING);
   }
 
   /**
@@ -294,6 +301,17 @@ export class HostParty implements THostParty {
   dismiss(seat: number): void {
     this.#guests.delete(seat);
     this.#held.delete(seat);
+    this.forgo(seat);
+  }
+
+  /**
+   * Has the run go on without someone who was on their way back to it and won't be there soon, whose place is held
+   * all the same.
+   *
+   * @param seat Their seat
+   */
+  forgo(seat: number): void {
+    this.#awaited.delete(seat);
   }
 
   /**
@@ -315,6 +333,15 @@ export class HostParty implements THostParty {
    */
   cede(): void {
     this.#ceded = true;
+    this.end();
+  }
+
+  /**
+   * Has nothing more to do with those who came into the run, as it's over. They may stay connected for many more, and
+   * would keep all of this one in memory.
+   */
+  end(): void {
+    this.#ears.splice(0).forEach(forget => forget());
   }
 
   /**
@@ -464,7 +491,7 @@ export class HostParty implements THostParty {
    * @param now When it is
    */
   #goOn(now: number): void {
-    if (this.#awaited.size > 0 && now > this.#begun + RULES.returning) {
+    if (this.#awaited.size > 0 && now > this.#begun + RETURNING) {
       this.#awaited.clear();
     }
 
