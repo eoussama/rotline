@@ -237,7 +237,7 @@ export class GuestParty implements TGuestParty {
     }
 
     // Who someone is comes along when all of it is told from the start.
-    for (const [seat, brought, news, counts] of readValue(reader, this.#tongue) as readonly (readonly [number, TNullable<TSentProfile>, readonly TLedgerNews[], readonly number[]])[]) {
+    for (const [seat, brought, news, counts] of readValue(reader, this.#tongue, true) as readonly (readonly [number, TNullable<TSentProfile>, readonly TLedgerNews[], readonly number[]])[]) {
       const before = brought ? { profile: readProfile(brought), news: new Map(), counts } : this.#spares.get(seat);
 
       if (before) {
@@ -257,7 +257,7 @@ export class GuestParty implements TGuestParty {
     }
 
     const time = reader.u32();
-    const [cues, news] = readValue(reader, this.#tongue) as readonly [readonly (readonly [TCue["id"], number, ...unknown[]])[], readonly TLedgerNews[]];
+    const [cues, news] = readValue(reader, this.#tongue, true) as readonly [readonly (readonly [TCue["id"], number, ...unknown[]])[], readonly TLedgerNews[]];
 
     this.#playout.hear(time, performance.now());
 

@@ -39,6 +39,12 @@ const LARGEST = 2 ** 40;
 const DEEPEST = 12;
 
 /**
+ * What the game writes out itself: what something of its own is called, a tile or a color. There's never a space in
+ * it, so nobody gets to have their say on anyone else's screen.
+ */
+const PLAIN = /^[\w:,#-]{0,32}$/;
+
+/**
  * Something of the game's own among the values, such as a zombie or a color: what kind it is, and what tells
  * it apart from the others of its kind.
  */
@@ -208,12 +214,20 @@ export function writeValue(writer: Writer, tongue: TTongue, value: unknown): voi
  *
  * @param reader What to read from
  * @param tongue What both ends agree on
+ * @param plain Whether it's only ever something the game writes out itself
  * @param tag Its first byte
  * @returns The text
+ * @throws {RangeError} For what someone else came up with
  */
-function readText(reader: Reader, tongue: TTongue, tag: number): string {
+function readText(reader: Reader, tongue: TTongue, plain: boolean, tag: number): string {
   if (tag === TAGS.text) {
-    return reader.text();
+    const text = reader.text();
+
+    if (plain && !PLAIN.test(text)) {
+      throw new RangeError("The message says something the game wouldn't");
+    }
+
+    return text;
   }
 
   const word = tag === TAGS.word ? tongue.words[reader.count()] : undefined;
@@ -246,10 +260,11 @@ function readLength(reader: Reader): number {
  *
  * @param reader What to read from
  * @param tongue What both ends agree on
+ * @param plain Whether all that's written out in it is only ever what the game writes out itself
  * @param deep How deep it sits within others
  * @returns The value, which can be anything: whoever wrote it may not be who they say
  */
-export function readValue(reader: Reader, tongue: TTongue, deep = 0): unknown {
+export function readValue(reader: Reader, tongue: TTongue, plain = false, deep = 0): unknown {
   const tag = reader.u8();
 
   if (tag >= SMALL) {
@@ -282,10 +297,10 @@ export function readValue(reader: Reader, tongue: TTongue, deep = 0): unknown {
     case TAGS.text:
 
     case TAGS.word:
-      return readText(reader, tongue, tag);
+      return readText(reader, tongue, plain, tag);
 
     case TAGS.list:
-      return Array.from({ length: readLength(reader) }, () => readValue(reader, tongue, deep + 1));
+      return Array.from({ length: readLength(reader) }, () => readValue(reader, tongue, plain, deep + 1));
 
     case TAGS.spot:
       return { x: reader.whole() / FINE, y: reader.whole() / FINE };
@@ -294,14 +309,14 @@ export function readValue(reader: Reader, tongue: TTongue, deep = 0): unknown {
       return reader.way();
 
     case TAGS.fields: {
-      const fields = Array.from({ length: readLength(reader) }, (): [string, unknown] => [readText(reader, tongue, reader.u8()), readValue(reader, tongue, deep + 1)]);
+      const fields = Array.from({ length: readLength(reader) }, (): [string, unknown] => [readText(reader, tongue, plain, reader.u8()), readValue(reader, tongue, plain, deep + 1)]);
 
       // Made from entries, so a field named after something every object has stays a field of its own.
       return Object.fromEntries(fields);
     }
 
     case TAGS.thing:
-      return tongue.unpack({ kind: reader.count(), about: readValue(reader, tongue, deep + 1) });
+      return tongue.unpack({ kind: reader.count(), about: readValue(reader, tongue, plain, deep + 1) });
 
     default:
       throw new RangeError("The message holds something nobody knows");

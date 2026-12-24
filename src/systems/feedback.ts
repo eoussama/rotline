@@ -10,10 +10,10 @@ import type { TCallId } from "../content/calls";
 import type { TContractId } from "../content/contracts";
 import type { TExplosive } from "../content/explosives";
 import type { TPartId } from "../content/getaway";
-import type { TModifierSpec } from "../content/modifiers";
+import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TPerkId } from "../content/perks";
 import type { TAnnouncerLine, TSoundId } from "../content/sounds";
-import type { TSurvivorId } from "../content/survivors";
+import type { TSurvivorId, TWho } from "../content/survivors";
 import type { TTrapKind } from "../content/traps";
 import type { TMeans } from "../content/versus";
 import type { TGunId, TMeleeId } from "../content/weapons";
@@ -47,9 +47,11 @@ import { CONTRACTS } from "../content/contracts";
 import { BOUNTY_REWARD } from "../content/elites";
 import { EXPLOSIVES } from "../content/explosives";
 import { GETAWAY, PARTS } from "../content/getaway";
+import { MODIFIERS } from "../content/modifiers";
 import { MODS } from "../content/mods";
 import { PERKS } from "../content/perks";
 import { ANNOUNCER, DISTANT } from "../content/sounds";
+import { survivorName } from "../content/survivors";
 import { tierAt, tierFor } from "../content/tiers";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { addCall, callSeconds, hypeDue, NO_CALLS, stepCalls } from "../core/callouts";
@@ -1058,13 +1060,13 @@ export class Feedback {
    * Someone got on the boat, which now waits a while for the rest.
    *
    * @param at Where they got on from
-   * @param name Who
+   * @param who Who
    */
-  boarded(at: TVec, name: string): void {
+  boarded(at: TVec, who: TWho): void {
     this.#playAt("board", at, 0.7);
 
     if (this.#elsewhere) {
-      this.#callOut("reply", t("{name} is on board", { name }), 0, null);
+      this.#callOut("reply", t("{name} is on board", { name: survivorName(...who) }), 0, null);
     }
   }
 
@@ -1469,7 +1471,7 @@ export class Feedback {
    *
    * @param modifier What the first round comes with, if anything
    */
-  deployed(modifier: TNullable<TModifierSpec>): void {
+  deployed(modifier: TNullable<TModifierId>): void {
     this.#mixer.play("rack");
     this.#mixer.synth?.deploy();
     this.roundAhead(modifier);
@@ -1483,7 +1485,7 @@ export class Feedback {
    * @param first Whether it's the run's first round
    * @param modifier The round's modifier, if it has one
    */
-  roundStarted(first: boolean, modifier: TNullable<TModifierSpec> = null): void {
+  roundStarted(first: boolean, modifier: TNullable<TModifierId> = null): void {
     this.#mixer.play("roundStart");
 
     if (first) {
@@ -1493,7 +1495,7 @@ export class Feedback {
     if (modifier) {
       this.#mixer.synth?.sting(STABS.twist, true);
 
-      if (modifier.bounty) {
+      if (MODIFIERS[modifier].bounty) {
         this.#say("targetLocked");
       }
     }
@@ -1509,9 +1511,11 @@ export class Feedback {
    *
    * @param modifier The modifier, if it has one
    */
-  roundAhead(modifier: TNullable<TModifierSpec>): void {
+  roundAhead(modifier: TNullable<TModifierId>): void {
     if (modifier) {
-      this.#announce("word", modifier.name, 2, modifier.description, { color: modifier.color });
+      const { name, description, color } = MODIFIERS[modifier];
+
+      this.#announce("word", name, 2, description, { color });
     }
   }
 
@@ -2215,14 +2219,14 @@ export class Feedback {
   /**
    * Someone went down with teammates still standing: they feel it, and everyone else is told who needs help.
    *
-   * @param name Who
+   * @param who Who
    */
-  downed(name: string): void {
+  downed(who: TWho): void {
     this.#mixer.synth?.sting(STABS.fall, true);
     this.#mixer.synth?.boom(0.8);
 
     if (this.#elsewhere) {
-      this.#callOut("alarm", t("{name} is down", { name }), 1, t("Stand by them and hold use to help"));
+      this.#callOut("alarm", t("{name} is down", { name: survivorName(...who) }), 1, t("Stand by them and hold use to help"));
 
       return;
     }
@@ -2235,14 +2239,14 @@ export class Feedback {
    * Someone who fell is back on their feet.
    *
    * @param at Where they stand
-   * @param name Who
+   * @param who Who
    */
-  gotUp(at: TVec, name: string): void {
+  gotUp(at: TVec, who: TWho): void {
     this.#fx.pulse(at, UP_AGAIN.radius, UP_AGAIN.color);
     this.#mixer.synth?.cheer(CHEERS.secondWind);
 
     if (this.#elsewhere) {
-      this.#callOut("reply", t("{name} is back up", { name }), 0, null);
+      this.#callOut("reply", t("{name} is back up", { name: survivorName(...who) }), 0, null);
 
       return;
     }
@@ -2253,13 +2257,13 @@ export class Feedback {
   /**
    * Someone bled out, and is out until the next round.
    *
-   * @param name Who
+   * @param who Who
    */
-  bledOut(name: string): void {
+  bledOut(who: TWho): void {
     this.#mixer.synth?.boom(0.5);
 
     if (this.#elsewhere) {
-      this.#callOut("alarm", t("{name} bled out", { name }), 1, t("The next round brings them back"));
+      this.#callOut("alarm", t("{name} bled out", { name: survivorName(...who) }), 1, t("The next round brings them back"));
     }
   }
 
@@ -2267,14 +2271,14 @@ export class Feedback {
    * Someone came into the run while it was on.
    *
    * @param at Where they stand
-   * @param name Who
+   * @param who Who
    */
-  came(at: TVec, name: string): void {
+  came(at: TVec, who: TWho): void {
     this.#fx.pulse(at, UP_AGAIN.radius, UP_AGAIN.color);
     this.#mixer.synth?.cheer(CHEERS.secondWind);
 
     if (this.#elsewhere) {
-      this.#callOut("reply", t("{name} joined", { name }), 0, null);
+      this.#callOut("reply", t("{name} joined", { name: survivorName(...who) }), 0, null);
     }
   }
 
@@ -2302,12 +2306,12 @@ export class Feedback {
   /**
    * The player felled another in a match.
    *
-   * @param name Whom
+   * @param who Whom
    * @param leader Whether they were ahead of everyone
    */
-  tookOut(name: string, leader: boolean): void {
+  tookOut(who: TWho, leader: boolean): void {
     this.#mixer.synth?.cheer(leader ? CHEERS.secondWind : CHEERS.ability);
-    this.#announce("reply", t("You got {name}", { name }), leader ? 2 : 1, leader ? t("They were in the lead") : null);
+    this.#announce("reply", t("You got {name}", { name: survivorName(...who) }), leader ? 2 : 1, leader ? t("They were in the lead") : null);
     this.impact("bigKill");
   }
 
@@ -2368,13 +2372,13 @@ export class Feedback {
   /**
    * Someone left the run, or hasn't been heard from in long.
    *
-   * @param name Who
+   * @param who Who
    */
-  went(name: string): void {
+  went(who: TWho): void {
     this.#mixer.synth?.boom(0.4);
 
     if (this.#elsewhere) {
-      this.#callOut("reply", t("{name} left", { name }), 0, null);
+      this.#callOut("reply", t("{name} left", { name: survivorName(...who) }), 0, null);
     }
   }
 

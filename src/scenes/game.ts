@@ -8,7 +8,7 @@ import type { TDefenseId } from "../content/defenses";
 import type { TVersusId } from "../content/modes";
 import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TPowerUpId } from "../content/power-ups";
-import type { TSurvivorId } from "../content/survivors";
+import type { TSurvivorId, TWho } from "../content/survivors";
 import type { TDeed, TNearby } from "../content/tips";
 import type { TBlast, TCrit, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
@@ -75,7 +75,7 @@ import { MODS } from "../content/mods";
 import { perkEffect, PERKS, REVIVE } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { seatColor } from "../content/seats";
-import { SURVIVORS } from "../content/survivors";
+import { survivorName, SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
 import { lookOf, tierAt, tierColor } from "../content/tiers";
 import { TIPS } from "../content/tips";
@@ -421,18 +421,18 @@ export class GameScene extends Scene {
 
   /** Keeps track of who's down, and who's out */
   readonly #downs = new Downs(this.#turn, {
-    down: () => this.#cues.downed(this.#name),
-    up: () => this.#cues.gotUp(this.#player.pos, this.#name),
-    out: () => this.#cues.bledOut(this.#name),
+    down: () => this.#cues.downed(this.#who),
+    up: () => this.#cues.gotUp(this.#player.pos, this.#who),
+    out: () => this.#cues.bledOut(this.#who),
     helped: () => this.#count({ kind: "help" }),
     beside: mate => this.#standBy(mate),
-  }, seat => this.#nameOf(seat));
+  }, seat => survivorName(...this.#whoIs(seat)));
 
   /** Who else is in the run, if anyone, as the next one starts and while it goes on */
   #company: TNullable<TCompany> = null;
   /** The room the player is in with others, if any */
   readonly #together = new Together({
-    profile: () => this.#profileFor(this.#plans, stockOf(this.#progress)),
+    profile: () => this.#profileFor(this.#guise, stockOf(this.#progress)),
     changed: () => this.#gather(),
     start: muster => void this.muster(this.engine, muster),
     carryOn: party => this.#carryOn(party),
@@ -2689,7 +2689,7 @@ export class GameScene extends Scene {
           this.#castOff();
         }
         else {
-          this.#cues.boarded(feet, this.#name);
+          this.#cues.boarded(feet, this.#who);
         }
         break;
 
@@ -4156,7 +4156,7 @@ export class GameScene extends Scene {
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
       this.#run.titledAt = this.#run.seconds;
-      this.#cues.roundStarted(step.started === this.#run.first, modifier);
+      this.#cues.roundStarted(step.started === this.#run.first, modifier?.id);
 
       const { started } = step;
 
@@ -4203,7 +4203,7 @@ export class GameScene extends Scene {
       this.#pickups.gather();
       // The next round's modifier is rolled now, so the break can tell what's coming.
       this.#castRound(step.cleared + 1);
-      this.#cues.roundAhead(this.#modifier);
+      this.#cues.roundAhead(this.#run.modifier);
 
       // Surviving the hounds refills every gun.
       if (special === "hounds") {
@@ -4525,7 +4525,7 @@ export class GameScene extends Scene {
     const { id, profile: { survivor } } = seat;
     const versus = this.#versus;
 
-    return { seat: id, name: this.#nameOf(seat), picture: PortraitUrls[survivor], color: seatColor(versus?.rules.paired ? versus.tally(id).side : id), own: id === this.#turn.here };
+    return { seat: id, name: survivorName(...this.#whoIs(seat)), picture: PortraitUrls[survivor], color: seatColor(versus?.rules.paired ? versus.tally(id).side : id), own: id === this.#turn.here };
   }
 
   /**
@@ -5392,7 +5392,7 @@ export class GameScene extends Scene {
     this.#defenses.reset();
     this.#begin();
     this.#setPhase(engine, "playing");
-    this.#cues.deployed(this.#modifier);
+    this.#cues.deployed(this.#run.modifier);
   }
 
   /**
@@ -5550,7 +5550,7 @@ export class GameScene extends Scene {
       const leader = this.#crew.find(({ id }) => versus.tally(id).side === ahead);
 
       // The score of two sides is up all along.
-      this.#feedback.lastMinute(paired ? null : !leader ? t("Nobody's in the lead") : leader.id === this.#turn.here ? t("You're in the lead") : t("{name} is in the lead", { name: this.#nameOf(leader) }));
+      this.#feedback.lastMinute(paired ? null : !leader ? t("Nobody's in the lead") : leader.id === this.#turn.here ? t("You're in the lead") : t("{name} is in the lead", { name: survivorName(...this.#whoIs(leader)) }));
     }
   }
 
@@ -5582,7 +5582,7 @@ export class GameScene extends Scene {
     const { seat, by, means, helped, leader } = fall;
     const { x, y } = this.#player.pos;
     const { kill, assist, leader: bounty } = MATCH_POINTS;
-    const name = this.#name;
+    const who = this.#who;
 
     // They leave something for whoever's there, and it's not always whoever did it.
     this.#pickups.drop([{ kind: "ammo", amount: 1 }, { kind: "syringe", amount: 1 }], { x, y });
@@ -5594,7 +5594,7 @@ export class GameScene extends Scene {
       this.#turn.as(by, () => {
         this.#gain(kill + (leader ? bounty : 0));
         this.#perks.killed();
-        this.#cues.tookOut(name, leader);
+        this.#cues.tookOut(who, leader);
 
         if (this.#perks.killHeal > 0) {
           this.#heal(this.#perks.killHeal * MATCH.feast);
@@ -6012,7 +6012,7 @@ export class GameScene extends Scene {
       }
 
       this.#joined();
-      this.#cues.came(player.pos, this.#name);
+      this.#cues.came(player.pos, this.#who);
 
       if (anew && isDefined(defense) && !this.#versus) {
         this.#deploy(defense);
@@ -6058,7 +6058,7 @@ export class GameScene extends Scene {
         this.#building.leave();
       }
 
-      this.#cues.went(this.#name);
+      this.#cues.went(this.#who);
     });
     this.#vanish(seat);
   }
@@ -6225,25 +6225,25 @@ export class GameScene extends Scene {
   }
 
   /**
-   * What the player goes by: their survivor's name.
+   * Who the player is to the others.
    *
-   * @returns The name
+   * @returns It
    */
-  get #name(): string {
-    return this.#nameOf(this.#seat);
+  get #who(): TWho {
+    return this.#whoIs(this.#seat);
   }
 
   /**
-   * What anyone goes by: their survivor's name, numbered where several play as the same one.
+   * Who anyone is to the others: who they play as, numbered where several play as the same one.
    *
    * @param seat Them
-   * @returns The name
+   * @returns It
    */
-  #nameOf(seat: Seat): string {
+  #whoIs(seat: Seat): TWho {
     const { survivor } = seat.profile;
     const same = this.#crew.filter(({ profile }) => profile.survivor === survivor);
 
-    return same.length > 1 && same.includes(seat) ? `${SURVIVORS[survivor].name} ${same.indexOf(seat) + 1}` : SURVIVORS[survivor].name;
+    return [survivor, same.length > 1 && same.includes(seat) ? same.indexOf(seat) + 1 : null];
   }
 
   /**
@@ -6317,7 +6317,7 @@ export class GameScene extends Scene {
     this.#setPhase(engine, phase);
 
     if (phase === "playing") {
-      this.#cues.deployed(this.#modifier);
+      this.#cues.deployed(this.#run.modifier);
     }
   }
 }

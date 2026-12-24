@@ -69,12 +69,12 @@ describe("values", () => {
 
   const beasts = new Map([[7, new Beast(7)]]);
   const tongue = tongueOf(["hit", "walker", "hit"], value => (value instanceof Beast ? { kind: 1, about: value.id } : null), ({ about }) => beasts.get(about as number) ?? null);
-  const through = (value: unknown): unknown => {
+  const through = (value: unknown, plain = false): unknown => {
     const writer = new Writer();
 
     writeValue(writer, tongue, value);
 
-    return readValue(new Reader(writer.bytes), tongue);
+    return readValue(new Reader(writer.bytes), tongue, plain);
   };
 
   it("carries plain values across, however deep", () => {
@@ -86,6 +86,17 @@ describe("values", () => {
   it("finds the game's own things on the other end, and leaves out what isn't set", () => {
     expect(through([new Beast(7), new Beast(8)])).toEqual([beasts.get(7), null]);
     expect(through({ a: undefined, b: 1 })).toEqual({ b: 1 });
+  });
+
+  it("carries what the game writes out itself, and nothing anyone else came up with", () => {
+    const own = { hit: ["walker", "trash-bag", "220,-221", "#e0662e", "firstBoss", "survivor:lis", ""] };
+
+    expect(through(own, true)).toEqual(own);
+
+    for (const said of ["Buy my things", { hit: ["Sam 2 says hi"] }, { "a field": 1 }, "x".repeat(33), "http://a.b"]) {
+      expect(through(said)).toEqual(said);
+      expect(() => through(said, true)).toThrow(RangeError);
+    }
   });
 
   it("takes no more bytes than it should", () => {

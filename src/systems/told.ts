@@ -11,7 +11,7 @@ import type { Seat } from "./seat";
 import { Zombie } from "../actors/characters/zombie";
 import { startCall } from "../core/team-call";
 import { SETTINGS } from "../settings";
-import { isCue, isPlain, playCue } from "./cues";
+import { isCue, playCue } from "./cues";
 
 
 
@@ -142,10 +142,6 @@ export function playTold(stage: TToldStage, told: TCue | TFlight): void {
   }
 
   const cue = { ...told, id };
-
-  if (!isPlain(cue)) {
-    return;
-  }
 
   reflect(stage, cue);
   playCue(cues, cue);

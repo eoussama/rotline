@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TDefenseId } from "./defenses";
 import type { TGunId, TMeleeId } from "./weapons";
 import { t } from "../core/words";
@@ -52,3 +53,22 @@ export const SURVIVORS: Readonly<Record<TSurvivorId, TSurvivorSpec>> = {
   rook: { id: "rook", name: "Rook", benefit: t("Defenses last 60% longer, and starts with a burst rifle and a spike strip"), health: 1.1, speed: 0.97, reload: 1, melee: 1, building: 1.6, voice: 1.03, start: { gun: "burstRifle", defense: "spikes" } },
   vex: { id: "vex", name: "Vex", benefit: t("10% more critical hits, and starts with a spiked guitar"), health: 1, speed: 1.08, reload: 1, melee: 1.2, crit: 0.1, voice: 1.06, start: { melee: "guitar" } },
 };
+
+/**
+ * Who a player is to the others: who they play as, and which of those they are from 1, or `null` when no one else
+ * plays as the same one.
+ */
+export type TWho = readonly [survivor: TSurvivorId, number: TNullable<number>];
+
+/**
+ * What a player goes by: their survivor's name, with a number where several play as the same one.
+ *
+ * @param survivor Who they play as
+ * @param number Which of those they are
+ * @returns The name
+ */
+export function survivorName(survivor: TSurvivorId, number: TNullable<number>): string {
+  const { [survivor]: { name } } = SURVIVORS;
+
+  return number === null ? name : `${name} ${number}`;
+}

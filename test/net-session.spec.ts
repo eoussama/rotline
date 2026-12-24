@@ -6,7 +6,7 @@ import type { Seat, TOrder, TProfile } from "../src/systems/seat";
 import { Color } from "excalibur";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAIN_SHOT } from "../src/actors/bullet";
-import { MODIFIERS } from "../src/content/modifiers";
+import { ARMORY } from "../src/content/armory";
 import { FULL_STOCK, pooled } from "../src/core/armory";
 import { UP } from "../src/core/downs";
 import { ledgerSection } from "../src/core/ledger";
@@ -212,13 +212,14 @@ describe("the game's tongue", () => {
 
     writeValue(writer, TONGUE, value);
 
-    return readValue(new Reader(writer.bytes), TONGUE);
+    return readValue(new Reader(writer.bytes), TONGUE, true);
   };
 
   it("carries the game's own things across", () => {
     const color = new Color(12, 200, 7, 1);
+    const unlocks = ARMORY.map(({ key }) => key);
 
-    expect(through(MODIFIERS.bloodMoon)).toBe(MODIFIERS.bloodMoon);
+    expect(through(unlocks)).toEqual(unlocks);
     expect(through(color)).toEqual(color);
     expect(through(new FarZombie(7))).toEqual(new FarZombie(7));
     expect(through({ ...PLAIN_SHOT, damage: 90, gun: "smg", speed: 900, homing: 2, color })).toEqual({ ...PLAIN_SHOT, gun: "smg", speed: 900, homing: 2, color });
@@ -238,7 +239,7 @@ describe("the game's tongue", () => {
     const writer = new Writer();
 
     writer.u8(11);
-    writer.count(3);
+    writer.count(9);
     writeValue(writer, TONGUE, "constructor");
     expect(() => readValue(new Reader(writer.bytes), TONGUE)).toThrow(RangeError);
   });

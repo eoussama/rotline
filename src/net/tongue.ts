@@ -1,5 +1,4 @@
 import type { TShot } from "../actors/bullet";
-import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TThing, TTongue } from "./values";
 
 import { Color } from "excalibur";
@@ -35,7 +34,7 @@ import { tongueOf } from "./values";
 /**
  * The game's own things that cross as something shorter.
  */
-const KINDS = { zombie: 0, color: 1, shot: 2, modifier: 3, player: 4 } as const;
+const KINDS = { zombie: 0, color: 1, shot: 2, player: 3 } as const;
 
 /**
  * How a color's parts are told, each in a byte, and what an empty shade reads as.
@@ -48,15 +47,15 @@ const SHADE = 255;
  */
 const PHRASES = [
   // The parts of the ledger.
-  "growth doors boards props barrels chests box traps pieces hammers defenses hands pools mines pickups powers boat run crew perks loadout score goal bench stats",
+  "growth doors boards props buffs barrels chests box traps pieces hammers defenses hands pools mines pickups powers boat run crew perks loadout score goal bench stats",
   // What's told about the town and what's in it.
-  "node reached as down held air gone at placed by prop health tile gate owner lasting tier turned edges open paid worn spot phase payer prize usesLeft gun melee explosive upgrades kind amount fetched life hop position radius wild age armed chained blast damage playerDamage id strength stage flashes aim fitted minded riders from warmth sailed waited on",
+  "node reached as down held air gone at placed by prop health tile gate owner lasting tier turned edges open paid worn spot phase payer prize usesLeft gun melee explosive upgrades kind amount fetched life hop position radius wild age armed chained blast damage playerDamage id strength stage flashes aim fitted minded riders from warmth sailed waited on where lying holder trawler glue water height rotation resting bit cone barrel supply syringe medkit",
   // How something flies.
   "x y z vx vy vz spin angle ground gravity bounce friction drag rest settled turn",
   // How the run goes.
-  "round first cast cleared outcome modifier bounty lost over beat seconds timer toSpawn fought titled endless break fighting earned kills off on cooling idle parts ready warming boarding sailing",
+  "round first cast cleared outcome modifier bounty lost over beat seconds timer toSpawn fought titled endless break fighting earned kills off on cooling idle parts ready warming boarding sailing debuts firstBoss fell roster eager",
   // What a player carries, picks and is after.
-  "rev fittings guns active explosives ammo magazine reserve reloading magazineSize maxReserve reloadTime level evolved mod mods rank perks boons score best bestCombo combo comboTimer lent skipped contract inRow target done state open met missed choices hand pickPrice rerolls name description color rarity survivor locked fresh",
+  "rev fittings guns active explosives ammo magazine reserve reloading magazineSize maxReserve reloadTime level evolved mod mods rank perks boons score best bestCombo combo comboTimer lent skipped contract inRow target done state open met missed choices hand pickPrice rerolls color survivor locked fresh slots pouch defenseDiscount bullet",
   // How players do against each other.
   "match duelists phase winner final alone side deaths assists dealt wins settled beat means seat helped place even pairing players",
   // How a hit lands.
@@ -112,16 +111,6 @@ function isShot(value: object): value is TShot {
 }
 
 /**
- * Says whether something is a round's modifier.
- *
- * @param value It
- * @returns Whether it is
- */
-function isModifier(value: object): value is TModifierSpec {
-  return "id" in value && MODIFIERS[value.id as TModifierId] === value;
-}
-
-/**
  * Shortens one of the game's own things.
  *
  * @param value Anything
@@ -150,7 +139,7 @@ function pack(value: object): TThing | null {
     return { kind: KINDS.shot, about: [gun, kind, speed, life, color, pierce, bounces, homing, sentry] };
   }
 
-  return isModifier(value) ? { kind: KINDS.modifier, about: value.id } : null;
+  return null;
 }
 
 /**
@@ -187,13 +176,6 @@ function unpack(thing: TThing): unknown {
 
       return { ...PLAIN_SHOT, ...look };
     }
-
-    case KINDS.modifier:
-      if (Object.hasOwn(MODIFIERS, about as string)) {
-        return MODIFIERS[about as TModifierId];
-      }
-
-      break;
 
     default:
       break;

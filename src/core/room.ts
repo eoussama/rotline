@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TGathering, TMember } from "../net/session";
 
 import { isVersus } from "../content/modes";
-import { SURVIVORS } from "../content/survivors";
+import { survivorName } from "../content/survivors";
 import { MATCH } from "../content/versus";
 import { sidesOf } from "./versus";
 
@@ -31,7 +31,7 @@ export function sidesText(members: readonly TMember[], pairing: number): readonl
   const namesOn = (side: number): string => members.filter(({ seat }) => sides.get(seat) === side).map(({ survivor, seat }) => {
     const same = members.filter(other => other.survivor === survivor);
 
-    return same.length > 1 ? `${SURVIVORS[survivor].name} ${same.findIndex(other => other.seat === seat) + 1}` : SURVIVORS[survivor].name;
+    return survivorName(survivor, same.length > 1 ? same.findIndex(other => other.seat === seat) + 1 : null);
   }).join(" + ");
 
   return [namesOn(0), namesOn(1)];

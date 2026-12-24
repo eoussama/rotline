@@ -3,13 +3,9 @@ import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Feedback } from "./feedback";
 
-import { isDefined } from "@eoussama/core";
 import { Character } from "../actors/characters/character";
 import { Zombie } from "../actors/characters/zombie";
-import { MODIFIERS } from "../content/modifiers";
-import { SURVIVORS } from "../content/survivors";
 import { isBoss } from "../content/zombies";
-import { MOST_SEATS } from "../core/turn";
 import { isSpot } from "../core/vec";
 
 
@@ -281,34 +277,6 @@ export function isNews(id: TCueId): boolean {
  */
 export function isCue(id: string): id is TCueId {
   return Object.hasOwn(CUES, id);
-}
-
-/**
- * What players go by: their survivor's name, with a number where several play as the same one.
- */
-const NAMES: ReadonlySet<unknown> = new Set(Object.values(SURVIVORS).flatMap(({ name }) => [name, ...Array.from({ length: MOST_SEATS }, (_, index) => `${name} ${index + 1}`)]));
-
-/**
- * The cues that call someone by their name, and those that call out what a round comes with, by where in what they
- * tell of it is.
- */
-const NAMED: Readonly<Partial<Record<TCueId, number>>> = { bledOut: 0, boarded: 1, came: 1, downed: 0, gotUp: 1, tookOut: 0, went: 0 };
-const TWISTED: Readonly<Partial<Record<TCueId, number>>> = { deployed: 0, roundAhead: 0, roundStarted: 1 };
-
-/**
- * Checks whether a cue another player's device tells of has nothing but the game's own words to show: nobody gets
- * to write on anyone else's screen.
- *
- * @param cue The cue
- * @returns Whether it does
- */
-export function isPlain(cue: TCue): boolean {
-  const { id, about } = cue;
-  const { [id]: named } = NAMED;
-  const { [id]: twisted } = TWISTED;
-  const twist = isDefined(twisted) ? about[twisted] : null;
-
-  return (!isDefined(named) || NAMES.has(about[named])) && (!isDefined(twist) || Object.values<unknown>(MODIFIERS).includes(twist));
 }
 
 /**
