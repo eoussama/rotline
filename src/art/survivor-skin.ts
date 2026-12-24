@@ -196,9 +196,10 @@ export class SurvivorSkin implements TCharacterSkin {
 
     if (!this.#held || (ready && layer !== this.#held.layer)) {
       if (this.#held?.gun === gun) {
-        this.#held.layer.putAway();
+        this.#held.layer.putAway(this);
       }
 
+      layer.hold(this);
       this.#held = { gun, layer };
     }
 

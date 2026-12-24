@@ -66,16 +66,17 @@ export function zombieScale(kind: TZombieKind): number {
 const zombies = new Map<TZombieKind, TCharacterSkin>();
 
 /**
+ * The weapons as they're bought, shared by every survivor.
+ */
+const weapons = perWeapon(id => new SheetFrames(Resources.weaponLayers[id], Sheets.weaponLayers[id]));
+
+/**
  * Creates a survivor's skin. Each survivor needs its own, since the skin keeps their gear.
  *
  * @returns The skin
  */
 export function createSurvivorSkin(): SurvivorSkin {
-  return new SurvivorSkin(
-    survivorBody("sam"),
-    perWeapon(id => new SheetFrames(Resources.weaponLayers[id], Sheets.weaponLayers[id])),
-    CHARACTER_SCALE,
-  );
+  return new SurvivorSkin(survivorBody("sam"), weapons, CHARACTER_SCALE);
 }
 
 /**

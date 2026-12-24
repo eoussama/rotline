@@ -137,7 +137,7 @@ import { readLayout, useBindings } from "../input/controls";
 import { PlayerInput } from "../input/player-input";
 import { touchScreen } from "../input/touch-screen";
 import { TouchSticks } from "../input/touch-sticks";
-import { BoatIconUrl, CompanionArt, gunIconUrl, hasRunner, loadLate, loadRun, loadRunner, PortraitUrls } from "../resources";
+import { BoatIconUrl, CompanionArt, fetchRunner, gunIconUrl, loadLate, loadRun, loadRunner, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
@@ -398,7 +398,7 @@ export class GameScene extends Scene {
   /** The seats of those who came into the run while it was on, until they're there for the first time */
   readonly #newcomers = new Set<number>();
   /** Whose looks are loading for them to come into a run another device decides, by seat */
-  readonly #enrolling = new Map<number, TSurvivorId>();
+  readonly #enrolling = new Map<number, { readonly survivor: TSurvivorId; ready: boolean }>();
   #horde!: Horde;
   #bullets!: Bullets;
   #explosives!: Explosives;
@@ -5161,9 +5161,9 @@ export class GameScene extends Scene {
   #gather(): void {
     const { here, gathering } = this.#together;
 
-    // Whoever is in the room is about to be in a run, so what they look like loads behind the menu, or the run.
+    // Whoever is in the room is about to be in a run, so what they look like downloads behind the menu, or the run.
     for (const { survivor } of gathering?.members ?? []) {
-      void loadRunner({ survivor, companion: null });
+      void fetchRunner({ survivor, companion: null });
     }
 
     if (!here || gathering) {
@@ -5770,8 +5770,8 @@ export class GameScene extends Scene {
    * @param profiles What each brings, by seat, with nothing where no one sits
    */
   #seatAll(profiles: readonly TNullable<TProfile>[]): void {
-    for (const { id, player, companion } of this.#seats.splice(profiles.length)) {
-      this.#turn.as(id, () => companion.join(null, player.pos));
+    for (const { player, companion } of this.#seats.splice(profiles.length)) {
+      companion.leave();
       this.remove(player);
     }
 
@@ -6023,20 +6023,29 @@ export class GameScene extends Scene {
       return true;
     }
 
-    const runner = runnerOf(profile);
-
-    if (!hasRunner(runner)) {
-      if (this.#enrolling.get(id) !== profile.survivor) {
-        this.#enrolling.set(id, profile.survivor);
-        void loadRunner(runner).then(() => this.#enrolling.delete(id));
-      }
-
-      return false;
-    }
-
     const seat = this.#seatAt(id);
 
     if (seat.away) {
+      const coming = this.#enrolling.get(id);
+
+      if (coming?.survivor !== profile.survivor) {
+        const next = { survivor: profile.survivor, ready: false };
+
+        this.#enrolling.set(id, next);
+        void loadRunner(runnerOf(profile)).then((ready) => {
+          next.ready = ready;
+
+          if (!ready && this.#enrolling.get(id) === next) {
+            this.#enrolling.delete(id);
+          }
+        });
+      }
+
+      if (!coming?.ready) {
+        return false;
+      }
+
+      this.#enrolling.delete(id);
       seat.profile = profile;
       this.#appear(seat);
       this.#turn.as(id, () => {

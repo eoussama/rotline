@@ -19,6 +19,8 @@ import { DEFAULT_DIRECTIONS, facingIndex, sheetFrame } from "./sheet";
 export class SheetFrames {
   readonly sheet: TSheetData;
   readonly #image: ImageSource;
+  /** Whoever has it in use, as several players may hold the same gun */
+  readonly #holders = new Set<object>();
 
   /**
    * Wraps a sheet.
@@ -41,10 +43,25 @@ export class SheetFrames {
   }
 
   /**
-   * Clears the sheet off the graphics card, once it's no longer drawn.
+   * Notes that someone uses the sheet, so it stays on the graphics card for as long as they do.
+   *
+   * @param holder Who
    */
-  putAway(): void {
-    shelf.clear(this.#image);
+  hold(holder: object): void {
+    this.#holders.add(holder);
+  }
+
+  /**
+   * Notes that someone no longer uses the sheet, and clears it off the graphics card once no one does.
+   *
+   * @param holder Who
+   */
+  putAway(holder: object): void {
+    this.#holders.delete(holder);
+
+    if (this.#holders.size === 0) {
+      shelf.clear(this.#image);
+    }
   }
 
   /**

@@ -151,6 +151,18 @@ export class Companion {
   }
 
   /**
+   * Takes every companion it ever brought out of the scene, once whoever they went with is gone for good.
+   */
+  leave(): void {
+    for (const body of this.#followers.values()) {
+      this.#scene.remove(body);
+    }
+
+    this.#followers.clear();
+    this.#along = null;
+  }
+
+  /**
    * Lets the companion go about its errand for one frame.
    *
    * @param owner What the player is up to

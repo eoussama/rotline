@@ -379,20 +379,21 @@ function artOf(runner: TRunner): readonly ImageSource[] {
 }
 
 /**
- * Checks whether someone can be shown.
+ * Downloads what someone looks like who may be in the next run. It goes on the graphics card only once they are:
+ * a body takes up a lot of room there, and players look through several before they pick one.
  *
  * @param runner Who
- * @returns Whether what they look like has loaded: a companion that won't load stays home
+ * @returns When it's here, or won't load
  */
-export function hasRunner(runner: TRunner): boolean {
-  return SurvivorBodies[runner.survivor].isLoaded;
+export async function fetchRunner(runner: TRunner): Promise<void> {
+  await Promise.all(artOf(runner).map(insist));
 }
 
 /**
- * Loads what someone looks like who may come into a run, behind whatever goes on meanwhile.
+ * Loads what someone looks like who comes into a run, behind whatever goes on meanwhile.
  *
  * @param runner Who
- * @returns Whether they can be shown now
+ * @returns Whether they can be shown now: a companion that won't load stays home
  */
 export async function loadRunner(runner: TRunner): Promise<boolean> {
   await Promise.all(artOf(runner).map(async (image) => {
@@ -400,7 +401,7 @@ export async function loadRunner(runner: TRunner): Promise<boolean> {
     await shelf.put(image);
   }));
 
-  return hasRunner(runner);
+  return SurvivorBodies[runner.survivor].isLoaded;
 }
 
 /**
