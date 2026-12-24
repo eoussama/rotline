@@ -9,12 +9,12 @@ import { withKey } from "./keys.ts";
 
 
 /**
- * How long a room is kept with no one in it, for a player who lost their connection to come back to, and the
- * longest one is kept at all, in milliseconds. How long what players connect through a relay with works, in
+ * How long a room is kept with no one in it, for a player who lost their connection to come back to, or whose phone put
+ * the game away as they sent someone the room's code, and the longest one is kept at all, in milliseconds. How long what players connect through a relay with works, in
  * seconds. How many messages one player may send: connecting takes a few dozen. And how long a host has to say
  * they're still there, in milliseconds.
  */
-const RULES = { empty: 60_000, oldest: 12 * 3_600_000, relay: 6 * 3600, messages: 2000, answer: 3000 } as const;
+const RULES = { empty: 15 * 60_000, oldest: 12 * 3_600_000, relay: 6 * 3600, messages: 2000, answer: 3000 } as const;
 
 /**
  * Where Cloudflare's relay hands out what players connect through it with.
@@ -180,7 +180,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Checks whether a player can come in.
+   * Checks whether a player can come in. A room among friends that no one's in right now is still open: its host may only
+   * have put the game away for a moment.
    *
    * @param record What the room remembers, if it's open
    * @param version The version of their game
@@ -189,7 +190,7 @@ export class Room extends DurableObject<Env> {
   #openTo(record: TRecord | undefined, version: string): TRecord | TRefusal {
     const there = this.#there.length;
 
-    if (!record || there === 0) {
+    if (!record || (there === 0 && record.strangers)) {
       return "unknown";
     }
 
@@ -205,7 +206,7 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Lets a player in, and introduces them and the host to each other.
+   * Lets a player in, and introduces them and the host to each other. With no one else there, they host it.
    *
    * @param was What the room remembers, if it's open
    * @param version The version of their game
@@ -237,13 +238,17 @@ export class Room extends DurableObject<Env> {
 
     const record = this.#socketOf(now.host) ? now : await this.#elect(now, null, true, ice);
     const { next: peer, keys, host } = record;
-    const next = { ...record, next: peer + 1, keys: withKey(keys, peer, crypto.randomUUID(), [...this.#there, host]) };
+    const alone = this.#there.length === 0;
+    const next = { ...record, next: peer + 1, host: alone ? peer : host, keys: withKey(keys, peer, crypto.randomUUID(), [...this.#there, host]) };
 
     await this.ctx.storage.put("record", next);
 
     const answer = this.#accept(next, peer);
 
-    this.#introduce(next, peer, ice);
+    if (!alone) {
+      this.#introduce(next, peer, ice);
+    }
+
     await this.#list(next);
 
     return answer;
