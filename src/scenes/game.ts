@@ -244,14 +244,14 @@ const GLARE_SIGHT = 0.55;
 const BOMBLET = { share: 0.55, reach: 35, seconds: 0.45, peak: 18 } as const;
 
 /**
- * Seconds the controls hint shows at the start of a run.
+ * Seconds the controls hint shows at the start of a run, long enough to read it through.
  */
-const HINT_SECONDS = 5;
+const HINT_SECONDS = 12;
 
 /**
  * How much longer the wait before a first run's first round is, in seconds, to learn to move and shoot in.
  */
-const LEARNING_SECONDS = 10;
+const LEARNING_SECONDS = 14;
 
 /**
  * How much the + and - testing keys change the endless zombie count.

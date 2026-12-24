@@ -58,13 +58,13 @@ export interface TTipSpec {
   readonly id: TTipId;
   /** Whether it matters now */
   readonly when: (scene: TTipScene) => boolean;
-  /** What the player does once they've got it, which ends it early, if anything */
+  /** What the player does once they've got it, which ticks it off, if anything */
   readonly until?: TDeed;
   /** Whether nothing else makes sense before it, so it comes first */
   readonly basic?: boolean;
   /** Whether it's worth saying in the thick of a fight, when it helps most */
   readonly urgent?: boolean;
-  /** Whether it's about something in reach or in hand, which it stays up with and no longer */
+  /** Whether it's about something in reach or in hand, so it comes up soon after the one before */
   readonly nearby?: boolean;
   /** What it says, with a gap for each key or button, such as `{reload}`; by touch where that's worded otherwise */
   readonly text: string;

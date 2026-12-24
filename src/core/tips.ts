@@ -19,8 +19,7 @@ export interface TTips {
  */
 export interface TTipUp {
   readonly tip: TTipSpec;
-  /** How long it has been up, and how much longer it stays, in seconds */
-  readonly seconds: number;
+  /** How much longer it stays, in seconds */
   readonly left: number;
   /** Whether the player did what it asks */
   readonly done: boolean;
@@ -37,17 +36,36 @@ export interface TTipGate {
 }
 
 /**
- * How tips take turns, in seconds: how long each stays, at the least and more for each letter of it; how
- * long one is up at the least before doing what it asks ends it; how long it then stays with its tick;
- * how long one that no longer matters stays; and the rest between two, which is short for the basics and for
- * what stands right in front of the player.
+ * How tips take turns, in seconds: how long it takes to notice one and look back up from it, and to read
+ * each letter with a game going on; how long each stays at the least; how long one stays once it's ticked;
+ * and the rest between two, which is short for the basics and for what stands right in front of the player.
  */
-const PACE = { least: 4, letter: 0.06, glance: 1.2, ticked: 1, fading: 0.6, rest: 6, soon: 1.5 } as const;
+const PACE = { notice: 3, letter: 0.09, least: 6, ticked: 2, rest: 6, soon: 1.5 } as const;
+
+/**
+ * The characters of Chinese, Japanese and Korean, each of which says and takes about as much as two letters.
+ */
+const DENSE = /[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/g;
 
 /**
  * No tips yet, and none learned.
  */
 export const NO_TIPS: TTips = { up: null, rest: 0, learned: new Set() };
+
+/**
+ * Works out how long a tip takes to read at an easy pace, however the player's device has it worded.
+ *
+ * @param tip The tip
+ * @param tip.text What it says
+ * @param tip.touch What it says by touch
+ * @param tip.pad What it says on a gamepad
+ * @returns The seconds
+ */
+export function readingTime({ text, touch = "", pad = "" }: Pick<TTipSpec, "text" | "touch" | "pad">): number {
+  const letters = Math.max(...[text, touch, pad].map(words => words.length + (words.match(DENSE)?.length ?? 0)));
+
+  return Math.max(PACE.least, PACE.notice + PACE.letter * letters);
+}
 
 /**
  * Finds the tip to show next: the first that matters now and hasn't been learned, the basics before any other.
@@ -71,9 +89,10 @@ function nextTip({ learned, rest }: TTips, scene: TTipScene, hot: boolean): TTip
 }
 
 /**
- * Lets time pass on the tips: one is up at a time, long enough to read, until the player does what it
- * asks or what it's about is behind them, with a rest before the next. One seen long enough to read is
- * learned, and never shown again.
+ * Lets time pass on the tips: one is up at a time, always for as long as it takes to read, whether the
+ * player does what it asks at once or walks away from what it's about, with a rest before the next. While
+ * something else has their attention, its time waits. Once it has been up that long it's learned, and never
+ * shown again.
  *
  * @param tips The tips
  * @param scene What goes on around the player
@@ -89,22 +108,13 @@ export function stepTips(tips: TTips, scene: TTipScene, did: ReadonlySet<TDeed>,
     const rest = Math.max(0, tips.rest - seconds);
     const next = gate.taken ? undefined : nextTip({ ...tips, rest }, scene, gate.hot);
 
-    return next ? { ...tips, up: { tip: next, seconds: 0, left: PACE.least + PACE.letter * next.text.length, done: false }, rest: 0 } : { ...tips, rest };
+    return next ? { ...tips, up: { tip: next, left: readingTime(next), done: false }, rest: 0 } : { ...tips, rest };
   }
 
   const { tip } = up;
-  const shown = up.seconds + seconds;
   const done = up.done || (tip.until !== undefined && did.has(tip.until));
-  // What it asks for done, it stays a moment with its tick; what it's about left behind, it goes.
-  const gone = tip.nearby === true && !done && !tip.when(scene);
-  const ending = done && !up.done ? Math.max(PACE.glance - shown, 0) + PACE.ticked : gone ? PACE.fading : Infinity;
-  const left = Math.min(up.left - seconds, ending);
+  // Ticked right at its end, it stays a moment more, so the tick is seen.
+  const left = Math.max(up.left - (gate.taken ? 0 : seconds), done && !up.done ? PACE.ticked : 0);
 
-  if (left > 0) {
-    return { ...tips, up: { tip, seconds: shown, left, done } };
-  }
-
-  const read = done || shown >= PACE.least / 2;
-
-  return { up: null, rest: PACE.rest, learned: read ? new Set([...learned, tip.id]) : learned };
+  return left > 0 ? { ...tips, up: { tip, left, done } } : { up: null, rest: PACE.rest, learned: new Set([...learned, tip.id]) };
 }

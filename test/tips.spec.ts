@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { TIP_KEYS, TIPS, tipText } from "../src/content/tips";
 import { readProgress } from "../src/core/progress";
-import { NO_TIPS, stepTips } from "../src/core/tips";
+import { NO_TIPS, readingTime, stepTips } from "../src/core/tips";
 
 
 
@@ -50,7 +50,7 @@ describe("tips", () => {
 
     expect(first.up?.tip.id).toBe("move");
 
-    const second = after(first, 4, { ...QUIET, nearby: "barrel" }, new Set(["move"]));
+    const second = after(first, 8, { ...QUIET, nearby: "barrel" }, new Set(["move"]));
 
     expect([...second.learned]).toEqual(["move"]);
     expect(second.up?.tip.id).toBe("shoot");
@@ -70,26 +70,48 @@ describe("tips", () => {
     expect(after(tips, 7, scene).up?.tip.id).toBe("points");
   });
 
-  it("end soon after the player does what they ask, ticked", () => {
+  it("stay as long as they take to read once the player does what they ask, ticked", () => {
     const scene = { ...QUIET, spareGun: true };
     const up = after(knowingAllBut("swap"), 0.1, scene);
+    const time = readingTime(up.up!.tip);
     const done = after(up, 0.2, scene, new Set(["swap"]));
 
     expect(done.up?.done).toBe(true);
-    expect(after(done, 3, scene).up).toBeNull();
-    expect(after(done, 3, scene).learned.has("swap")).toBe(true);
+    expect(after(done, time - 1, scene).up?.done).toBe(true);
+    expect(after(done, time, scene).up).toBeNull();
+    expect(after(done, time, scene).learned.has("swap")).toBe(true);
   });
 
-  it("go once what they're about is left behind, to come back if there was no time to read", () => {
-    const at = { ...QUIET, nearby: "bench" as const };
-    const passed = after(after(knowingAllBut("bench"), 0.5, at), 1, QUIET);
+  it("stay a moment more when what they ask is done right at their end, so the tick is seen", () => {
+    const scene = { ...QUIET, spareGun: true };
+    const up = after(knowingAllBut("swap"), 0.1, scene);
+    const late = after(after(up, readingTime(up.up!.tip) - 0.3, scene), 0.1, scene, new Set(["swap"]));
 
-    expect(passed.up).toBeNull();
-    expect(passed.learned.has("bench")).toBe(false);
+    expect(after(late, 1.5, scene).up?.done).toBe(true);
+    expect(after(late, 2.5, scene).up).toBeNull();
+  });
 
-    const read = after(after(knowingAllBut("bench"), 4, at), 1, QUIET);
+  it("stay as long as they take to read once what they're about is left behind", () => {
+    const up = after(knowingAllBut("bench"), 0.1, { ...QUIET, nearby: "bench" });
+    const time = readingTime(up.up!.tip);
 
-    expect(read.learned.has("bench")).toBe(true);
+    expect(after(up, time - 1, QUIET).up?.tip.id).toBe("bench");
+    expect(after(up, time + 0.1, QUIET).up).toBeNull();
+    expect(after(up, time + 0.1, QUIET).learned.has("bench")).toBe(true);
+  });
+
+  it("wait with their time while something else has the player's attention", () => {
+    const up = after(knowingAllBut("bench"), 0.1, { ...QUIET, nearby: "bench" });
+    const waited = after(up, 30, QUIET, NOTHING, { taken: true, hot: false });
+
+    expect(waited.up?.left).toBe(up.up?.left);
+  });
+
+  it("take longer to read the more they say, by whichever wording is longest, and Chinese more by the character", () => {
+    expect(readingTime({ text: "Move" })).toBe(6);
+    expect(readingTime({ text: "a".repeat(100) })).toBeCloseTo(12);
+    expect(readingTime({ text: "Move", touch: "a".repeat(100) })).toBeCloseTo(12);
+    expect(readingTime({ text: "水".repeat(50) })).toBeCloseTo(12);
   });
 
   it("wait while something else has the screen, and in the thick of a fight but for what helps in it", () => {
