@@ -396,6 +396,24 @@ export class Player extends Character {
   }
 
   /**
+   * Lets what keeps the player from harm run out sooner, such as once they're done with what it was for.
+   *
+   * @param seconds How long it may still last
+   */
+  unshield(seconds: number): void {
+    this.#guard = Math.min(this.#guard, seconds);
+  }
+
+  /**
+   * How long something still keeps the player from harm.
+   *
+   * @returns The seconds left
+   */
+  get shielded(): number {
+    return this.#guard;
+  }
+
+  /**
    * Whether the player is out of harm's way: early in a dash, just after a second wind, or shielded.
    *
    * @returns Whether nothing can hurt them

@@ -1618,6 +1618,42 @@
   text-transform: uppercase;
 }
 
+/* With others playing on meanwhile: how long nothing can touch the player yet, over a line running out. */
+.picker__safe {
+  position: relative;
+  width: fit-content;
+  margin-top: 6px;
+  padding-bottom: 5px;
+  color: #a9dcff;
+  font-size: calc(12px * var(--type));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.picker__safe::before,
+.picker__safe::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-radius: 2px;
+  background: rgb(0 0 0 / 45%);
+}
+
+.picker__safe::after {
+  background: currentcolor;
+  scale: var(--left) 1;
+  transform-origin: left;
+}
+
+:root[dir="rtl"] .picker__safe::after {
+  transform-origin: right;
+}
+
+.picker__safe--over {
+  color: #ff8a7a;
+}
+
 /* The level now and the level it reaches, the new one on the tier's color, and the tier under. */
 .picker__level {
   display: grid;
@@ -1670,6 +1706,7 @@
 }
 
 .picker__ribbon[hidden],
+.picker__safe[hidden],
 .picker__extras[hidden],
 .picker__button[hidden] {
   display: none;

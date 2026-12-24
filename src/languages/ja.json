@@ -671,6 +671,8 @@
   "Take the prize": "中身を受け取る",
   "Mystery box": "謎の箱",
   "Take it! {seconds}": "受け取れ！{seconds}",
+  "Safe for {seconds} s": "あと{seconds}秒は安全",
+  "No longer safe": "もう安全ではない",
   "{points} points": "{points}ポイント",
   "Owned": "所持中",
   "Rank {rank} · {price}": "ランク{rank} · {price}",

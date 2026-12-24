@@ -28,6 +28,8 @@ export const SETTINGS = {
     reach: 44,
     /** Seconds someone down holds use to pay their own way back up, with Blood Money */
     pay: 0.8,
+    /** Seconds nothing touches someone looking at a fresh hand of the bench's cards, as nothing stops for them, and at most that long once they're done */
+    cards: { looking: 6, after: 1 },
     /** What someone who comes into a run that's on starts out with: a share of what the others made so far on average, up to so many points */
     late: { share: 0.4, most: 10_000 },
   },

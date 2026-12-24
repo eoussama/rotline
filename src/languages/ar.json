@@ -671,6 +671,8 @@
   "Take the prize": "أخذ الجائزة",
   "Mystery box": "الصندوق الغامض",
   "Take it! {seconds}": "خذها! {seconds}",
+  "Safe for {seconds} s": "آمن لمدة {seconds} ث",
+  "No longer safe": "لم تعد آمنًا",
   "{points} points": "السعر: {points}",
   "Owned": "لديك",
   "Rank {rank} · {price}": "الرتبة {rank} · {price}",

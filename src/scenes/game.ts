@@ -3345,7 +3345,13 @@ export class GameScene extends Scene {
    * @param price What it cost, which cancelling gives back, or `null` for a gift
    */
   #openPicker(engine: Engine, price: TNullable<number>): void {
-    const { choices, rerolls } = this.#stint.dealt.get(this.#handKey) ?? { choices: this.#arsenal.rollBench(this.#world.perks.owned, this.#seat.profile.stock), rerolls: 0 };
+    const seen = this.#stint.dealt.get(this.#handKey);
+    const { choices, rerolls } = seen ?? { choices: this.#arsenal.rollBench(this.#world.perks.owned, this.#seat.profile.stock), rerolls: 0 };
+
+    // Only a fresh hand is looked at in safety, so putting one back and taking it up again never keeps anyone safe.
+    if (this.#live && !seen) {
+      this.#player.shield(SETTINGS.crew.cards.looking);
+    }
 
     this.#stint.choices = choices;
     this.#stint.rerolls = rerolls;
@@ -3710,14 +3716,20 @@ export class GameScene extends Scene {
       this.#cues.sound("menuMove");
     }
 
+    const done = isDefined(pick) || (cancel && isDefined(pickPrice));
+
     // The cards are dealt on another device, which hears of it with the player's next order.
-    if (this.#turn.follows && (isDefined(pick) || (cancel && isDefined(pickPrice)))) {
+    if (this.#turn.follows && done) {
       this.#card = isDefined(pick) ? picked : "back";
       this.#hud.closePicker(isDefined(pick) ? picked : null);
       this.#stint.choices = [];
       this.#show(engine, "playing");
 
       return;
+    }
+
+    if (this.#live && done) {
+      this.#player.unshield(SETTINGS.crew.cards.after);
     }
 
     if (isDefined(pick)) {
@@ -4320,6 +4332,7 @@ export class GameScene extends Scene {
       // As it looks once upgraded, so a new tier shows what it turns into.
       picture: gunIconUrl(gun.id, level, gun.evolved),
       free: !isDefined(this.#stint.pickPrice),
+      safe: this.#live ? { seconds: Math.ceil(this.#player.shielded), share: Math.min(1, this.#player.shielded / SETTINGS.crew.cards.looking) } : null,
       reroll: isDefined(again) ? { price: again, short: this.#stint.score.score < again } : null,
       level,
       tier: { name: tier.name, color: tierColor(tier), up: tierUp, brings: tierUp ? levelBrings(gun, level, gun.evolved) : null },

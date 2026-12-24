@@ -671,6 +671,8 @@
   "Take the prize": "상품 받기",
   "Mystery box": "미스터리 박스",
   "Take it! {seconds}": "받으세요! {seconds}",
+  "Safe for {seconds} s": "{seconds}초간 안전",
+  "No longer safe": "더는 안전하지 않음",
   "{points} points": "{points}포인트",
   "Owned": "보유 중",
   "Rank {rank} · {price}": "랭크 {rank} · {price}",

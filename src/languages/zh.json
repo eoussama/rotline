@@ -671,6 +671,8 @@
   "Take the prize": "拿走奖品",
   "Mystery box": "神秘箱",
   "Take it! {seconds}": "快拿！{seconds}",
+  "Safe for {seconds} s": "{seconds} 秒内安全",
+  "No longer safe": "不再安全",
   "{points} points": "{points}点",
   "Owned": "已拥有",
   "Rank {rank} · {price}": "{rank}阶 · {price}",

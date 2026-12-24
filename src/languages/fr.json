@@ -671,6 +671,8 @@
   "Take the prize": "Prendre le lot",
   "Mystery box": "Boîte mystère",
   "Take it! {seconds}": "Prends-le\u00A0! {seconds}",
+  "Safe for {seconds} s": "À l'abri {seconds} s",
+  "No longer safe": "Plus à l'abri",
   "{points} points": "{points} points",
   "Owned": "Acquis",
   "Rank {rank} · {price}": "Rang {rank} · {price}",

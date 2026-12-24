@@ -341,6 +341,8 @@ export interface TPicker {
   readonly picture: string;
   /** Whether the pick is free, so it can't be cancelled */
   readonly free: boolean;
+  /** How long the player is still out of harm's way, and what share of it is left, or `null` with nobody else playing on meanwhile */
+  readonly safe: TNullable<{ readonly seconds: number; readonly share: number }>;
   /** The level the gun reaches with the pick */
   readonly level: number;
   /**
@@ -817,6 +819,7 @@ export class Hud {
   readonly #pickerPanel: HTMLElement;
   readonly #pickerGun: HTMLImageElement;
   readonly #pickerTitle: HTMLElement;
+  readonly #pickerSafe: HTMLElement;
   readonly #pickerLevel: HTMLElement;
   readonly #pickerRibbon: HTMLElement;
   readonly #pickerExtras: HTMLElement;
@@ -1017,13 +1020,14 @@ export class Hud {
     this.#pickerGun.alt = "";
     this.#pickerGun.draggable = false;
     this.#pickerTitle = element("h2", "picker__title");
+    this.#pickerSafe = element("div", "picker__safe");
     this.#pickerLevel = element("div", "picker__level");
     this.#pickerRibbon = element("div", "picker__ribbon");
     this.#pickerExtras = element("div", "picker__extras");
     this.#pickerChoices = element("div", "picker__choices");
     this.#pickerHint = element("span", "picker__hint");
     this.#pickerCancel = button("picker__button plate--steel", t("Cancel"), () => onAction("back"));
-    heading.append(this.#pickerTitle);
+    heading.append(this.#pickerTitle, this.#pickerSafe);
     head.append(this.#pickerGun, heading, this.#pickerLevel);
     this.#pickerReroll = button("picker__button plate--steel", t("Roll again"), () => onAction("reroll"));
     foot.append(this.#pickerHint, this.#pickerReroll, this.#pickerCancel);
@@ -1261,6 +1265,15 @@ export class Hud {
     this.#pickerReroll.hidden = !isDefined(picker.reroll);
     showPickerButton(this.#pickerReroll, t("Reroll"), pressFor("reload", device, DEFAULT_BINDINGS), picker.reroll);
     [...this.#pickerChoices.children].forEach((card, index) => card.classList.toggle("picker__choice--highlighted", index === picker.highlighted));
+    this.#pickerSafe.hidden = !picker.safe;
+
+    if (picker.safe) {
+      const { seconds, share } = picker.safe;
+
+      setText(this.#pickerSafe, seconds > 0 ? t("Safe for {seconds} s", { seconds }) : t("No longer safe"));
+      this.#pickerSafe.classList.toggle("picker__safe--over", seconds <= 0);
+      this.#pickerSafe.style.setProperty("--left", share.toFixed(2));
+    }
   }
 
   /**
