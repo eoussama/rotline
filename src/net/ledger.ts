@@ -133,6 +133,28 @@ export class LedgerKeeper {
   }
 
   /**
+   * Makes everything just as it's told, here where it may have come apart from that for lack of word: what
+   * isn't told of goes.
+   *
+   * @param whole All that's so
+   * @returns Whether it could. A door that's open here and nowhere else can't be closed again
+   */
+  settle(whole: readonly TLedgerNews[]): boolean {
+    const told = new Set(whole.map(([name, key]) => `${name} ${key}`));
+    const astray = [...this.#ledger].flatMap(([name, section]) => [...section.list()].flatMap(([key]) => (told.has(`${name} ${key}`) ? [] : [{ section, key }])));
+
+    if (!astray.every(({ section, key }) => section.undoes(key))) {
+      return false;
+    }
+
+    astray.forEach(({ section, key }) => section.drop(key));
+    this.#early = [];
+    this.take(whole);
+
+    return true;
+  }
+
+  /**
    * Makes one change so.
    *
    * @param section The section it's in, or `null` for one nobody here knows, which is let go of

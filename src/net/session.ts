@@ -2,20 +2,21 @@ import type { TNullable } from "@eoussama/core";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TMatchSetup } from "../content/versus";
-import type { TMuster } from "../systems/company";
+import type { TCompany, TMuster } from "../systems/company";
 import type { TSentProfile, TSentStock } from "../systems/profiles";
 import type { TProfile } from "../systems/seat";
 import type { Reader } from "./bytes";
 import type { TComer } from "./host";
 import type { TLink } from "./link";
-import type { TRoomEars } from "./rooms";
-import type { TRefusal, TToRoom } from "./rooms-protocol";
+import type { TRoomEars, TRoomKey, TWayIn } from "./rooms";
+import type { TQuickKind, TRefusal } from "./rooms-protocol";
 import type { TRtcNeeds } from "./rtc";
 
 import { ARENAS } from "../content/arenas";
 import { isVersus, MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { MATCH } from "../content/versus";
+import { quickSetup, quickWait } from "../core/quick";
 import { randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
 import { matchProfile, readProfile, readStock, sentProfile, sentStock } from "../systems/profiles";
 import { Writer } from "./bytes";
@@ -38,6 +39,23 @@ import { readValue, writeValue } from "./values";
 const RULES = { fromGuest: 0x40000, fromHost: 0x400000, greeting: 10_000, who: 64 } as const;
 
 /**
+ * How everyone keeps in touch, in milliseconds. How often a session looks after itself, and how often a host
+ * says they're still there. How long there may be no word from them before a guest takes them for lost, on a run
+ * and outside of one. Then how often a guest asks for a way to whoever hosts, how long a try at connecting may
+ * take, and how long they keep at it, which is shorter for one whose host left and handed the room to nobody.
+ * And how long a new host outside of a run waits for the others to come over. Last, how long a host's page may be
+ * hidden, or their run stand still, before hosting is handed on, and how often that's tried.
+ */
+const TOUCH = { tick: 1000, still: 3000, quiet: { run: 7000, room: 15_000 }, ask: 4000, attempt: 12_000, lost: 30_000, left: 12_000, over: 8000, hidden: 20_000, stood: 4000, yield: 5000 } as const;
+
+/**
+ * How strangers' rooms run by themselves, in milliseconds: how long after a run began others may still come into
+ * it, how long before the next one the strongest device is made the host, and how much stronger it has to be. And
+ * how often a guest asks to come into the run that's on.
+ */
+const STRANGERS = { open: 300_000, handOver: 9000, stronger: 1.4, join: 5000 } as const;
+
+/**
  * What the next run is to be, as its host has it.
  */
 export interface TSetup {
@@ -57,27 +75,39 @@ export interface TMember {
   readonly seat: number;
   readonly survivor: TSurvivorId;
   readonly rank: number;
+  /** What the service numbers them, which everyone in the room knows them by should the host be gone */
+  readonly peer: number;
+  /** Whether they're in the run that's on */
+  readonly aboard: boolean;
 }
 
 /**
  * Who's in a room, and what they're about to play.
  */
 export interface TGathering {
-  /** The room's code, to come in with, or `null` until it has one */
+  /** The room's code, to come in with, or `null` until it has one, and for strangers, who bring no one in */
   readonly code: string | null;
-  /** Whether it's this player's room */
+  /** What brought strangers together, or `null` in a room among friends */
+  readonly strangers: TQuickKind | null;
+  /** Whether this player hosts */
   readonly hosting: boolean;
+  /** The host's seat */
+  readonly host: number;
   /** This player's seat */
   readonly here: number;
   readonly members: readonly TMember[];
   readonly setup: TSetup;
   /** Whether a run is on */
   readonly playing: boolean;
+  /** How many seconds until the next run starts by itself, or `null` where it doesn't, or waits for more players */
+  readonly startsIn: number | null;
+  /** Whether the way to the host is lost, and another is being found */
+  readonly seeking: boolean;
 }
 
 /**
  * Why a player isn't in a room anymore, or never got in: the service turned them away or can't be reached,
- * they can't get through to the host, the host left, or the connection to them was lost.
+ * they can't get through to the host, the host left with no one to take over, or the connection to them was lost.
  */
 export type TParting = TRefusal | "unreachable" | "blocked" | "over" | "lost";
 
@@ -91,12 +121,20 @@ export interface TSessionNeeds {
   readonly version: string;
   /** What tells this player from anyone else, so they get their seat back should they drop out: only the host hears it */
   readonly who: string;
+  /** How much this player's device can take on, by which strangers pick who hosts */
+  readonly power: number;
   readonly profile: TProfile;
   readonly setup: TSetup;
   /** Something about the room changed */
   readonly changed: (gathering: TGathering) => void;
+  /** What gets the player back into the room as who they were, should the page be loaded again */
+  readonly kept: (key: TRoomKey) => void;
   /** A run starts */
   readonly start: (muster: TMuster) => void;
+  /** The run the player is on goes on in place, decided by another device from now on, or by this one */
+  readonly carryOn: (party: TCompany) => void;
+  /** The run the player was on is over, and they weren't there for it */
+  readonly ended: () => void;
   /** They're not in the room anymore */
   readonly parted: (why: TParting) => void;
 }
@@ -105,7 +143,7 @@ export interface TSessionNeeds {
  * How a session gets to the others, which tests do without a network.
  */
 export interface TMeans {
-  readonly knock: (base: string, version: string, code: string | null, ears: TRoomEars) => { readonly say: (message: TToRoom) => void; readonly close: () => void };
+  readonly knock: (base: string, version: string, way: TWayIn, key: TRoomKey | null, ears: TRoomEars) => Pick<RoomDoor, "say" | "hurry" | "close">;
   readonly dial: (needs: TRtcNeeds) => TLink & { readonly hear: (data: unknown) => void };
 }
 
@@ -113,7 +151,7 @@ export interface TMeans {
  * The real way there.
  */
 const REAL: TMeans = {
-  knock: (base, version, code, ears) => new RoomDoor(base, version, code, ears),
+  knock: (base, version, way, key, ears) => new RoomDoor(base, version, way, key, ears),
   dial: needs => new RtcLink(needs),
 };
 
@@ -121,16 +159,30 @@ const REAL: TMeans = {
  * What the host and the guests say to each other outside of a run.
  */
 type TSaid
-  /** Who a guest plays as and what they bring, and what tells them from anyone else, should they drop out and come back */
-  = | { readonly say: "hello"; readonly who: string; readonly profile: TSentProfile }
-    /** A guest wants in on the run that's on */
-    | { readonly say: "join" }
+  /**
+   * Who a guest plays as and what they bring, what tells them from anyone else, should they drop out and come
+   * back, and how much their device can take on
+   */
+  = | { readonly say: "hello"; readonly who: string; readonly profile: TSentProfile; readonly power: number }
+    /** A guest wants in on the run that's on, which may still be there on their device, by its number */
+    | { readonly say: "join"; readonly run: number | null }
     /** What the room is like, and which seat is the guest's */
-    | { readonly say: "room"; readonly here: number; readonly members: readonly TMember[]; readonly setup: TSetup; readonly playing: boolean }
+    | {
+      readonly say: "room";
+      readonly here: number;
+      readonly host: number;
+      readonly members: readonly TMember[];
+      readonly setup: TSetup;
+      readonly playing: boolean;
+      readonly run: number;
+      readonly startsIn: number | null;
+    }
     /** A run starts, or is on already and the guest may come in */
     | {
       readonly say: "start";
       readonly late: boolean;
+      /** Whether they go on in place, as the run is still there on their device */
+      readonly again: boolean;
       readonly run: number;
       readonly here: number;
       readonly seed: string;
@@ -142,7 +194,11 @@ type TSaid
       /** What the town holds */
       readonly pool: TSentStock;
     }
-    /** The host closes the room */
+    /** The run that's on takes no one anymore */
+    | { readonly say: "late" }
+    /** The host is still there */
+    | { readonly say: "still" }
+    /** Whoever says it leaves the room */
     | { readonly say: "bye" };
 
 /**
@@ -163,6 +219,16 @@ function readSetup(setup: TSetup): TSetup {
 }
 
 /**
+ * Checks whether a number is a seat there is.
+ *
+ * @param seat The number
+ * @returns Whether it is
+ */
+function isSeat(seat: number): boolean {
+  return Number.isInteger(seat) && seat >= 0 && seat < ROOM_SEATS;
+}
+
+/**
  * What a player brings to what's played.
  *
  * @param setup What that is
@@ -174,10 +240,12 @@ function broughtTo(setup: TSetup, profile: TProfile): TProfile {
 }
 
 /**
- * Someone the host is connected to, or is about to be.
+ * Someone this player is connected to, or is about to be.
  */
-interface TGuest {
+interface TOther {
   readonly peer: number;
+  /** When they began to connect, in milliseconds */
+  readonly since: number;
   /** The way to them, being made or there */
   link: ReturnType<TMeans["dial"]> | null;
   /** The connection, once there is one */
@@ -189,61 +257,136 @@ interface TGuest {
   /** Whether they're being let into the run that's on */
   coming: boolean;
   profile: TProfile | null;
+  /** How much their device can take on */
+  power: number;
+}
+
+/**
+ * A way to the host being found: until when, when it was last asked for, and why to give up in the end.
+ */
+interface TSeeking {
+  until: number;
+  asked: number;
+  why: TParting;
+}
+
+/**
+ * What was settled for the run that's on, for whoever comes into it.
+ */
+type TPlayed = Pick<Extract<TSaid, { readonly say: "start" }>, "seed" | "setup" | "players">;
+
+/**
+ * Names who of a room is in the run that's on, to tell when that changes.
+ *
+ * @param members Who's in the room
+ * @returns The name
+ */
+function aboardOf(members: readonly TMember[]): string {
+  return members.filter(({ aboard }) => aboard).map(({ seat }) => seat).join();
 }
 
 /**
  * A room this player is in, with everyone else in it: who they are, what's played next, and getting everyone
- * into the run at once. The service lets them find each other, and from then on they talk straight to the host.
+ * into the run at once. The service lets them find each other, and from then on they all talk straight to the
+ * host: whoever opened the room, and once they leave or can't be reached, another of them, who takes over
+ * whatever is going on.
  */
 export class Session {
   readonly #needs: TSessionNeeds;
   readonly #means: TMeans;
   readonly #tongue = gameTongue();
   readonly #door: ReturnType<TMeans["knock"]>;
-  readonly #hosting: boolean;
-  readonly #guests = new Map<number, TGuest>();
-  #host: TGuest | null = null;
+  readonly #kind: TQuickKind | null;
+  /** Whether the player was in the room before, on a page that was loaded again */
+  readonly #returned: boolean;
+  readonly #timer: ReturnType<typeof setInterval>;
+
+  #hosting = false;
+  /** The numbers the service gave this player and the host */
+  #you = -1;
+  #hostPeer = -1;
+  /** Everyone who's connected to this player as the host, or about to be, by number */
+  readonly #guests = new Map<number, TOther>();
+  /** The way to the host, for a guest */
+  #host: TOther | null = null;
+  #seeking: TSeeking | null = null;
+  /** Whether a host ever let this player in */
+  #welcomed = false;
+
   #profile: TProfile;
   #setup: TSetup;
-  #code: string | null;
+  #code: string | null = null;
   #here = 0;
+  #hostSeat = 0;
+  /** Who's in the room, as its host last told */
   #members: readonly TMember[] = [];
-  /** The run everyone's on, by its host */
-  #party: HostParty | null = null;
-  /** The town it's played in, and how */
-  #town: Pick<Extract<TSaid, { readonly say: "start" }>, "seed" | "setup" | "players"> | null = null;
-  /** The seat everyone who ever came in had, by what tells them from anyone else */
+  /** The seat everyone who ever came in had, by what tells them from anyone else, and by their number */
   readonly #seats = new Map<string, number>();
+  #peers: ReadonlyMap<number, number> = new Map();
+  /** Those in the room as this player took it over who aren't here yet, and until when they may be */
+  #expected: readonly TMember[] = [];
+  #expires = 0;
+
+  /** The run everyone's on, by its host, or as a guest follows it */
+  #party: HostParty | GuestParty | null = null;
+  /** The town it's played in, and how */
+  #town: TPlayed | null = null;
   #playing = false;
   #run = 0;
+  /** The numbers of those who were on the run as this player took it over */
+  #crew: ReadonlySet<number> = new Set();
+  /** Whether this player goes back into the run as soon as there's a host again */
+  #rejoins = false;
+
+  /** When the next run starts by itself, among strangers, and when the last one began and ended */
+  #startsAt: number | null = null;
+  #startedAt = 0;
+  #restedAt = -Infinity;
+  /** Whether the service lets no one else in */
+  #shut = false;
+  /** When the page went out of sight, or `null` while it's seen */
+  #hiddenAt: number | null = null;
+  /** When hosting was last to be handed on by a device no one's at */
+  #yieldedAt = -Infinity;
+  /** The run before which the room was last handed to someone else */
+  #handed = -1;
+  /** When a run that's on was last asked to be let into */
+  #askedAt = -Infinity;
+
   #parted = false;
+  #ticked = performance.now();
+  /** When this page last came back from having stood still, as a phone's do out of sight */
+  #woke = this.#ticked;
+  #stilled = 0;
+  /** Who's in the run, as the others were last told */
+  #aboard = "";
 
   /**
-   * Opens a room, or goes into someone's.
+   * Opens a room, or goes into one.
    *
-   * @param code The code of the room to go into, or `null` to open one
+   * @param way How the player gets in
+   * @param key What gets them back in, had they been in one before the page was loaded again
    * @param needs What it's set up with, and tells of
    * @param means How it gets to the others
    */
-  constructor(code: string | null, needs: TSessionNeeds, means: TMeans = REAL) {
+  constructor(way: TWayIn, key: TRoomKey | null, needs: TSessionNeeds, means: TMeans = REAL) {
     this.#needs = needs;
     this.#means = means;
-    this.#hosting = code === null;
-    this.#code = code;
+    this.#kind = way.by === "quick" ? way.kind : null;
+    this.#returned = key !== null;
     this.#profile = needs.profile;
     this.#setup = needs.setup;
+    this.#timer = setInterval(() => this.#tick(), TOUCH.tick);
     // Two builds of the same version may still not know the same words.
-    this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, code, {
-      entered: (opened) => {
-        this.#code = opened ?? this.#code;
-        this.#gather();
-      },
+    this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, way, key, {
+      entered: (opened, you, host) => this.#enter(opened, you, host),
+      moved: host => this.#move(host),
       meet: (peer, ice, strangers) => this.#meet(peer, { ice, strangers }),
       left: peer => this.#gone(peer),
-      signal: (from, data) => (this.#hosting ? this.#guests.get(from) : this.#host)?.link?.hear(data),
+      signal: (from, data) => (this.#hosting ? this.#guests.get(from) : this.#host?.peer === from ? this.#host : null)?.link?.hear(data),
       refused: (why) => {
-        // A host whose room opened goes on with whoever's in it: only no one new gets in.
-        if (!this.#hosting || this.#code === null) {
+        // Those who are in go on with whoever's there: only no one new gets in.
+        if (this.#you < 0) {
           this.#part(why);
         }
       },
@@ -256,12 +399,29 @@ export class Session {
    * @returns All of it
    */
   get gathering(): TGathering {
-    const { survivor, rank } = this.#profile;
-    const members = this.#hosting
-      ? [{ seat: 0, survivor, rank }, ...this.#seated.map(({ seat, profile }) => ({ seat, survivor: profile.survivor, rank: profile.rank }))]
-      : this.#members;
+    const hosting = this.#hosting;
 
-    return { code: this.#code, hosting: this.#hosting, here: this.#here, members, setup: this.#setup, playing: this.#playing };
+    return {
+      code: this.#kind ? null : this.#code,
+      strangers: this.#kind,
+      hosting,
+      host: hosting ? this.#here : this.#hostSeat,
+      here: this.#here,
+      members: hosting ? this.#present : this.#members,
+      setup: this.#setup,
+      playing: this.#playing,
+      startsIn: this.#startsAt === null ? null : Math.max(0, Math.ceil((this.#startsAt - performance.now()) / 1000)),
+      seeking: this.#seeking !== null && this.#welcomed,
+    };
+  }
+
+  /**
+   * The run this player hosts.
+   *
+   * @returns It, or `null` when they host none
+   */
+  get #led(): HostParty | null {
+    return this.#party instanceof HostParty ? this.#party : null;
   }
 
   /**
@@ -269,29 +429,360 @@ export class Session {
    *
    * @returns Them
    */
-  get #seated(): readonly TComer[] {
+  get #seated(): readonly (TComer & Pick<TOther, "peer" | "power">)[] {
     return [...this.#guests.values()]
-      .flatMap(({ seat, who, profile, line }) => (seat !== null && profile && line?.open ? [{ seat, who, profile, line }] : []))
+      .flatMap(({ peer, seat, who, profile, line, power }) => (seat !== null && profile && line?.open ? [{ peer, seat, who, profile, line, power }] : []))
       .toSorted((a, b) => a.seat - b.seat);
+  }
+
+  /**
+   * Everyone in the room this player hosts, with those who are about to be back in it.
+   *
+   * @returns Them, by seat
+   */
+  get #present(): readonly TMember[] {
+    const { survivor, rank } = this.#profile;
+    const led = this.#playing ? this.#led : null;
+    const here = [
+      { seat: this.#here, survivor, rank, peer: this.#you, aboard: led !== null },
+      ...this.#seated.map(({ peer, seat, profile }) => ({ seat, survivor: profile.survivor, rank: profile.rank, peer, aboard: led?.aboard(seat) === true })),
+    ];
+
+    return [...here, ...this.#expected.filter(({ seat }) => !here.some(member => member.seat === seat))].toSorted((a, b) => a.seat - b.seat);
   }
 
   /**
    * Lets it be known that something about the room changed: here, and by the host to every guest.
    */
   #gather(): void {
+    // There's nothing to show of a room whose host hasn't said who's in it yet.
+    if (this.#parted || !(this.#hosting || this.#welcomed)) {
+      return;
+    }
+
     const { gathering } = this;
 
-    if (this.#parted) {
+    if (this.#hosting) {
+      const { host, members, setup, playing, startsIn } = gathering;
+
+      this.#aboard = aboardOf(members);
+      this.#seated.forEach(({ seat, line }) => this.#say(line, { say: "room", here: seat, host, members, setup, playing, run: this.#run, startsIn }));
+    }
+
+    this.#needs.changed(gathering);
+  }
+
+  /**
+   * Takes the player's place in the room, now that the service let them in.
+   *
+   * @param key What gets them back in
+   * @param you Their number
+   * @param host The host's
+   */
+  #enter(key: TRoomKey, you: number, host: number): void {
+    this.#code = key.code;
+    this.#you = you;
+    this.#hostPeer = host;
+    this.#hosting = host === you;
+    this.#needs.kept(key);
+
+    if (!this.#hosting) {
+      // Whoever comes back has to ask for the host, and to anyone new they're introduced.
+      this.#seek(this.#returned);
+    }
+    else if (this.#returned) {
+      // Whoever else is there knows more of the room than a page that was just loaded again.
+      this.#door.say({ say: "hand", to: null, leaving: false });
+    }
+
+    this.#gather();
+  }
+
+  /**
+   * Has someone else host the room from now on, or this player.
+   *
+   * @param host The number of whoever does
+   */
+  #move(host: number): void {
+    const before = this.#hostPeer;
+
+    if (host === before || this.#parted) {
+      return;
+    }
+
+    this.#hostPeer = host;
+
+    if (host === this.#you) {
+      this.#takeOver(before);
+    }
+    else {
+      if (this.#hosting) {
+        this.#standDown();
+      }
+
+      this.#hostSeat = this.#members.find(({ peer }) => peer === host)?.seat ?? this.#hostSeat;
+      this.#seeking = null;
+      this.#lose(false);
+    }
+  }
+
+  /**
+   * Hosts the room from now on, and whatever run is on in it: right where it is, when this player is in it. One
+   * who isn't hands it on to someone who is.
+   *
+   * @param before The number of whoever hosted so far
+   */
+  #takeOver(before: number): void {
+    const party = this.#party;
+    const members = this.#members;
+    const others = members.filter(({ peer }) => peer !== this.#you && peer !== before);
+    const heir = others.find(({ aboard }) => aboard);
+
+    this.#drop(this.#host);
+    this.#host = null;
+    this.#seeking = null;
+    this.#rejoins = false;
+    this.#hosting = true;
+    this.#peers = new Map(members.map(({ peer, seat }) => [peer, seat]));
+    this.#expected = others;
+    this.#expires = performance.now() + TOUCH.over;
+
+    if (this.#playing && party instanceof GuestParty && party.ready) {
+      const { profiles, ...known } = party.known;
+      const crew = others.filter(({ aboard }) => aboard);
+      const led = new HostParty({ run: this.#run, here: party.here, profiles, guests: [], from: { ...known, awaited: crew.map(({ seat }) => seat) } }, this.#tongue);
+
+      // Whoever hosted so far may be back, too, and is known by their number then.
+      this.#crew = new Set(members.filter(({ aboard }) => aboard).map(({ peer }) => peer));
+      this.#party = led;
+      this.#needs.carryOn(led);
+    }
+    else {
+      if (this.#playing && heir && this.#handed !== this.#run) {
+        this.#handed = this.#run;
+        this.#door.say({ say: "hand", to: heir.peer, leaving: false });
+      }
+
+      this.#playing = false;
+      this.#end();
+    }
+
+    this.#gather();
+  }
+
+  /**
+   * Hosts no longer: everyone goes to someone else, who takes over the run too.
+   */
+  #standDown(): void {
+    const guests = [...this.#guests.values()];
+
+    this.#members = this.#present;
+    this.#guests.clear();
+    this.#hosting = false;
+    this.#expected = [];
+    this.#led?.cede();
+    guests.forEach(guest => this.#drop(guest));
+  }
+
+  /**
+   * Notes that the run this player was on is over, or goes on without them, should they have been on one.
+   */
+  #end(): void {
+    if (this.#party) {
+      this.#party = null;
+      this.#needs.ended();
+    }
+  }
+
+  /**
+   * Goes looking for a way to the host, from the service.
+   *
+   * @param urgent Whether to ask for one, rather than wait a while for the one that should be on its way
+   * @param why Why to give up, in the end
+   */
+  #seek(urgent: boolean, why: TParting = "lost"): void {
+    const now = performance.now();
+
+    if (this.#hosting || this.#parted) {
+      return;
+    }
+
+    this.#rejoins ||= this.#party !== null;
+    this.#seeking ??= { until: now + (why === "over" ? TOUCH.left : TOUCH.lost), asked: urgent ? -Infinity : now, why };
+    this.#pursue(now);
+  }
+
+  /**
+   * Keeps at finding a way to the host.
+   *
+   * @param now When it is
+   */
+  #pursue(now: number): void {
+    const seeking = this.#seeking;
+    const host = this.#host;
+
+    if (!seeking) {
+      return;
+    }
+
+    if (now > seeking.until) {
+      this.#part(this.#welcomed ? seeking.why : "blocked");
+
+      return;
+    }
+
+    // A try that's under way is given its time.
+    if (now < seeking.asked + TOUCH.ask || (host && now < host.since + TOUCH.attempt)) {
+      return;
+    }
+
+    this.#host = null;
+    this.#drop(host);
+    this.#door.hurry();
+
+    if (this.#door.say({ say: "lost", host: this.#hostPeer })) {
+      seeking.asked = now;
+    }
+  }
+
+  /**
+   * Lets go of the host, and looks for a way back to them or to whoever hosts next.
+   *
+   * @param urgent Whether to ask for one at once
+   * @param why Why to give up, in the end
+   */
+  #lose(urgent: boolean, why: TParting = "lost"): void {
+    const host = this.#host;
+
+    this.#host = null;
+    this.#drop(host);
+    this.#seek(urgent, why);
+    this.#gather();
+  }
+
+  /**
+   * Hangs up on someone, or stops trying to connect to them.
+   *
+   * @param other Who, if anyone
+   */
+  #drop(other: TOther | null | undefined): void {
+    (other?.line ?? other?.link)?.close();
+  }
+
+  /**
+   * Looks after the room, once a second.
+   */
+  #tick(): void {
+    const now = performance.now();
+
+    // What wasn't heard while the page stood still says nothing of the others.
+    if (now - this.#ticked > TOUCH.tick * 3) {
+      this.#woke = now;
+    }
+
+    this.#ticked = now;
+
+    if (this.#parted || this.#you < 0) {
       return;
     }
 
     if (this.#hosting) {
-      const { members, setup, playing } = gathering;
-
-      this.#seated.forEach(({ seat, line }) => this.#say(line, { say: "room", here: seat, members, setup, playing }));
+      this.#tend(now);
+    }
+    else {
+      this.#watch(now);
     }
 
-    this.#needs.changed(gathering);
+    if (this.#startsAt !== null && !this.#parted) {
+      this.#needs.changed(this.gathering);
+    }
+  }
+
+  /**
+   * Looks after everyone as their host.
+   *
+   * @param now When it is
+   */
+  #tend(now: number): void {
+    if (now >= this.#stilled + TOUCH.still) {
+      this.#stilled = now;
+      this.#seated.forEach(({ line }) => this.#say(line, { say: "still" }));
+    }
+
+    if (this.#expected.length > 0 && now > this.#expires) {
+      this.#expected = [];
+      this.#gather();
+    }
+
+    this.#yield(now);
+
+    if (this.#kind) {
+      this.#pace(this.#kind, now);
+    }
+
+    if (!this.#parted && aboardOf(this.#present) !== this.#aboard) {
+      this.#gather();
+    }
+  }
+
+  /**
+   * Moves strangers along, who have no one to press start: the next run starts by itself, hosted by whoever's
+   * device can take on the most.
+   *
+   * @param kind What brought them together
+   * @param now When it is
+   */
+  #pace(kind: TQuickKind, now: number): void {
+    if (this.#playing) {
+      this.#shut ||= now > this.#startedAt + STRANGERS.open && this.#door.say({ say: "shut", shut: true });
+
+      return;
+    }
+
+    const players = this.#present.length;
+    const setup = quickSetup(kind, players, this.#run);
+    const waits = quickWait(players, now < this.#restedAt + STRANGERS.open) * 1000;
+    const startsAt = players < MATCH.players ? null : Math.min(this.#startsAt ?? Infinity, now + waits);
+
+    if (startsAt !== this.#startsAt || setup.mode !== this.#setup.mode || setup.match.pairing !== this.#setup.match.pairing) {
+      this.#startsAt = startsAt;
+      this.#setup = setup;
+      this.#gather();
+    }
+
+    if (startsAt === null || this.#expected.length > 0) {
+      return;
+    }
+
+    const strongest = this.#seated.toSorted((a, b) => b.power - a.power)[0];
+
+    if (startsAt - now < STRANGERS.handOver && strongest && strongest.power > this.#needs.power * STRANGERS.stronger && this.#handed !== this.#run) {
+      this.#handed = this.#run;
+      this.#door.say({ say: "hand", to: strongest.peer, leaving: false });
+    }
+    else if (now >= startsAt) {
+      this.start();
+    }
+  }
+
+  /**
+   * Keeps an eye on the host, as their guest.
+   *
+   * @param now When it is
+   */
+  #watch(now: number): void {
+    const line = this.#host?.line;
+
+    if (this.#seeking) {
+      this.#pursue(now);
+    }
+    else if (line) {
+      const quiet = Math.min(line.silence, now - this.#woke);
+
+      if (quiet > (this.#playing && this.#party?.ready ? TOUCH.quiet.run : TOUCH.quiet.room)) {
+        this.#lose(true);
+      }
+    }
   }
 
   /**
@@ -301,18 +792,26 @@ export class Session {
    * @param how What helps the two connect, and whether they're strangers
    */
   #meet(peer: number, how: Pick<TRtcNeeds, "ice" | "strangers">): void {
-    const other: TGuest = { peer, link: null, line: null, seat: null, who: "", coming: false, profile: null };
+    const hosting = this.#hosting;
+    const before = hosting ? this.#guests.get(peer) : this.#host;
+    const other: TOther = { peer, since: performance.now(), link: null, line: null, seat: null, who: "", coming: false, profile: null, power: 0 };
 
-    if (this.#hosting) {
+    // Word of someone who hosted before may come late.
+    if (this.#parted || (!hosting && peer !== this.#hostPeer)) {
+      return;
+    }
+
+    if (hosting) {
       this.#guests.set(peer, other);
     }
     else {
       this.#host = other;
     }
 
+    this.#drop(before);
     other.link = this.#means.dial({
       ...how,
-      calls: !this.#hosting,
+      calls: !hosting,
       signal: data => this.#door.say({ say: "signal", to: peer, data }),
       opened: () => this.#connected(other),
       failed: () => this.#failed(other),
@@ -320,41 +819,83 @@ export class Session {
   }
 
   /**
+   * Checks whether someone is still who this player is connected to, or about to be, rather than was.
+   *
+   * @param other Who
+   * @returns Whether they are
+   */
+  #knows(other: TOther): boolean {
+    return this.#hosting ? this.#guests.get(other.peer) === other : this.#host === other;
+  }
+
+  /**
    * Starts talking to someone now that there's a connection.
    *
    * @param other Who
    */
-  #connected(other: TGuest): void {
-    if (!other.link) {
+  #connected(other: TOther): void {
+    if (!other.link || !this.#knows(other)) {
       return;
     }
 
     const line = new Line(other.link, this.#hosting ? RULES.fromGuest : RULES.fromHost);
 
     other.line = line;
-    line.on(TALKS.lobby, reader => this.#hear(other, reader));
-    line.whenClosed(() => this.#hosting ? this.#goneFor(other) : this.#part("lost"));
+    line.on(TALKS.lobby, reader => this.#knows(other) && this.#hear(other, reader));
+    line.whenClosed(() => this.#closed(other));
 
     if (this.#hosting) {
       // Someone who never says who they are only takes up room.
       setTimeout(() => other.seat === null && line.close(), RULES.greeting);
     }
     else {
-      this.#say(line, { say: "hello", who: this.#needs.who, profile: sentProfile(this.#profile) });
+      this.#greet(line);
     }
   }
 
   /**
-   * Gives up on someone who can't be connected to.
+   * Tells the host who this player is, and what they bring.
+   *
+   * @param line The connection to them
+   */
+  #greet(line: Line): void {
+    this.#say(line, { say: "hello", who: this.#needs.who, profile: sentProfile(this.#profile), power: this.#needs.power });
+  }
+
+  /**
+   * Gives up on a try at connecting to someone.
    *
    * @param other Who
    */
-  #failed(other: TGuest): void {
+  #failed(other: TOther): void {
     if (this.#hosting) {
       this.#goneFor(other);
     }
-    else {
-      this.#part("blocked");
+    else if (this.#host === other) {
+      this.#host = null;
+
+      if (!this.#welcomed) {
+        this.#part("blocked");
+      }
+    }
+  }
+
+  /**
+   * Notes that the connection to someone ended.
+   *
+   * @param other Who
+   */
+  #closed(other: TOther): void {
+    if (this.#hosting) {
+      this.#goneFor(other);
+    }
+    else if (this.#host === other) {
+      if (this.#welcomed) {
+        this.#lose(true);
+      }
+      else {
+        this.#part("lost");
+      }
     }
   }
 
@@ -364,19 +905,30 @@ export class Session {
    * @param peer Their number in the room
    */
   #gone(peer: number): void {
-    const other = this.#hosting ? this.#guests.get(peer) : this.#host;
+    if (this.#hosting) {
+      const guest = this.#guests.get(peer);
 
-    if (other?.line === null) {
-      other.link?.close();
+      if (this.#expected.some(member => member.peer === peer)) {
+        this.#expected = this.#expected.filter(member => member.peer !== peer);
+        this.#gather();
+      }
+
+      if (guest?.line === null) {
+        guest.link?.close();
+      }
+    }
+    else if (this.#host?.peer === peer && this.#host.line === null) {
+      this.#seeking = null;
+      this.#lose(true);
     }
   }
 
   /**
-   * Notes that a guest is gone for good.
+   * Notes that a guest is gone, for now or for good.
    *
    * @param guest The guest
    */
-  #goneFor(guest: TGuest): void {
+  #goneFor(guest: TOther): void {
     if (this.#guests.get(guest.peer) === guest) {
       this.#guests.delete(guest.peer);
       this.#gather();
@@ -403,26 +955,70 @@ export class Session {
    * @param other Who
    * @param reader What they say
    */
-  #hear(other: TGuest, reader: Reader): void {
+  #hear(other: TOther, reader: Reader): void {
     const said = readValue(reader, this.#tongue) as TSaid;
 
     if (this.#hosting) {
-      if (said.say === "hello") {
-        this.#welcome(other, String(said.who).slice(0, RULES.who), readProfile(said.profile));
-      }
-      else if (said.say === "join") {
-        void this.#letIn(other);
-      }
-
-      return;
+      this.#hearGuest(other, said);
     }
+    else {
+      this.#hearHost(said);
+    }
+  }
 
+  /**
+   * Takes what a guest says.
+   *
+   * @param guest Who
+   * @param said What
+   */
+  #hearGuest(guest: TOther, said: TSaid): void {
+    switch (said.say) {
+      case "hello":
+        guest.power = Number(said.power);
+        this.#welcome(guest, String(said.who).slice(0, RULES.who), readProfile(said.profile));
+        break;
+
+      case "join":
+        void this.#letIn(guest, said.run);
+        break;
+
+      case "bye":
+        if (guest.seat !== null) {
+          this.#led?.dismiss(guest.seat);
+        }
+
+        guest.line?.close();
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Takes what the host says.
+   *
+   * @param said What
+   * @throws {RangeError} For nonsense
+   */
+  #hearHost(said: TSaid): void {
     switch (said.say) {
       case "room":
+        if (!isSeat(said.here) || !isSeat(said.host) || !Number.isInteger(said.run)) {
+          throw new RangeError("The host's room makes no sense");
+        }
+
         this.#here = said.here;
-        this.#members = said.members.filter(({ survivor }) => Object.hasOwn(SURVIVORS, survivor));
+        this.#hostSeat = said.host;
+        this.#members = said.members.filter(({ seat, survivor }) => isSeat(seat) && Object.hasOwn(SURVIVORS, survivor));
         this.#setup = readSetup(said.setup);
-        this.#playing = said.playing;
+        this.#playing = said.playing === true;
+        this.#startsAt = typeof said.startsIn === "number" ? performance.now() + said.startsIn * 1000 : null;
+        this.#seeking = null;
+        this.#welcomed = true;
+        this.#comeBack(said.run);
+        this.#run = said.run;
         this.#gather();
         break;
 
@@ -430,12 +1026,52 @@ export class Session {
         this.#follow(said);
         break;
 
+      // The run they'd have gone back into is as good as over.
+      case "late":
+        if (this.#rejoins) {
+          this.#rejoins = false;
+          this.#end();
+        }
+
+        break;
+
       case "bye":
-        this.#part("over");
+        this.#lose(false, "over");
         break;
 
       default:
         break;
+    }
+  }
+
+  /**
+   * Goes back into the run this player was on as the host was lost, if it's still on. And strangers go into
+   * whichever is on as they come.
+   *
+   * @param run The number of the run that's on, or of the last there was
+   */
+  #comeBack(run: number): void {
+    const party = this.#party;
+    const line = this.#host?.line;
+    const now = performance.now();
+
+    if (!line) {
+      return;
+    }
+
+    if (this.#rejoins) {
+      if (this.#playing && run === this.#run) {
+        // What this device decided for itself since isn't what became of the run.
+        this.#say(line, { say: "join", run: party instanceof GuestParty && party.ready && party.here === this.#here ? run : null });
+      }
+      else {
+        this.#rejoins = false;
+        this.#end();
+      }
+    }
+    else if (this.#kind && this.#playing && !party && now > this.#askedAt + STRANGERS.join) {
+      this.#askedAt = now;
+      this.join();
     }
   }
 
@@ -446,18 +1082,25 @@ export class Session {
    * @param who What tells them from anyone else
    * @param profile What they bring
    */
-  #welcome(guest: TGuest, who: string, profile: TProfile): void {
+  #welcome(guest: TOther, who: string, profile: TProfile): void {
     // One who dropped out may be back before their old connection is found to be gone.
     [...this.#guests.values()].filter(other => other !== guest && other.seat !== null && other.who === who).forEach(({ line }) => line?.close());
     guest.who = who;
     guest.profile = profile;
-    guest.seat ??= this.#seatFor(who);
+    guest.seat ??= this.#seatFor(who, guest.peer);
 
-    if (guest.seat === null) {
+    const { peer, seat } = guest;
+
+    if (seat === null) {
       guest.line?.close();
     }
     else {
-      this.#seats.set(who, guest.seat);
+      this.#seats.set(who, seat);
+      this.#expected = this.#expected.filter(member => member.peer !== peer);
+
+      if (this.#crew.has(peer) && this.#peers.get(peer) === seat) {
+        this.#led?.recognize(seat, who);
+      }
     }
 
     this.#gather();
@@ -467,13 +1110,18 @@ export class Session {
    * Finds a seat for someone who comes in.
    *
    * @param who What tells them from anyone else
+   * @param peer Their number in the room
    * @returns The one they had before if it's free, or else one no one had, or else any that's free
    */
-  #seatFor(who: string): number | null {
-    const taken = new Set([...this.#guests.values()].map(({ seat }) => seat));
-    const free = Array.from({ length: ROOM_SEATS - 1 }, (_, index) => index + 1).filter(seat => !taken.has(seat));
-    const had = this.#seats.get(who);
-    const others = new Set(this.#seats.values());
+  #seatFor(who: string, peer: number): number | null {
+    const taken = new Set([
+      this.#here,
+      ...[...this.#guests.values()].map(({ seat }) => seat),
+      ...this.#expected.filter(member => member.peer !== peer).map(({ seat }) => seat),
+    ]);
+    const free = Array.from({ length: ROOM_SEATS }, (_, seat) => seat).filter(seat => !taken.has(seat));
+    const had = this.#seats.get(who) ?? this.#peers.get(peer);
+    const others = new Set([...this.#seats.values(), ...this.#peers.values()]);
 
     return free.find(seat => seat === had) ?? free.find(seat => !others.has(seat)) ?? free[0] ?? null;
   }
@@ -482,28 +1130,32 @@ export class Session {
    * Lets a guest into the run that's on.
    *
    * @param guest Who
+   * @param run The run that's still there on their device, if any
    * @returns Once they're told how to come in, or that they can't
    */
-  async #letIn(guest: TGuest): Promise<void> {
+  async #letIn(guest: TOther, run: number | null): Promise<void> {
     const { seat, who, profile, line } = guest;
-    const party = this.#party;
+    const party = this.#led;
     const town = this.#town;
 
-    if (!this.#playing || !party || !town || seat === null || !profile || !line?.open || guest.coming) {
+    if (seat === null || !profile || !line?.open || guest.coming) {
       return;
     }
 
     guest.coming = true;
 
-    const profiles = await party.admit({ seat, who, profile: broughtTo(town.setup, profile), line });
+    const admitted = this.#playing && party && town ? await party.admit({ seat, who, profile: broughtTo(town.setup, profile), line }) : null;
 
     guest.coming = false;
 
-    if (profiles && this.#party === party && this.#playing) {
-      this.#say(line, { say: "start", late: true, run: this.#run, here: seat, ...town, profiles: profiles.map(brought => brought && sentProfile(brought)), pool: sentStock(party.pool) });
+    if (admitted && town && party && this.#party === party && this.#playing) {
+      const { back, profiles } = admitted;
+
+      this.#say(line, { say: "start", late: true, again: back && run === this.#run, run: this.#run, here: seat, ...town, profiles: profiles.map(brought => brought && sentProfile(brought)), pool: sentStock(party.pool) });
     }
     else {
       // They hear how the room is by now, and can try again.
+      this.#say(line, { say: "late" });
       this.#gather();
     }
   }
@@ -520,7 +1172,7 @@ export class Session {
       this.#gather();
     }
     else if (this.#host?.line) {
-      this.#say(this.#host.line, { say: "hello", who: this.#needs.who, profile: sentProfile(profile) });
+      this.#greet(this.#host.line);
     }
   }
 
@@ -529,17 +1181,17 @@ export class Session {
    */
   join(): void {
     if (this.#host?.line && this.#playing) {
-      this.#say(this.#host.line, { say: "join" });
+      this.#say(this.#host.line, { say: "join", run: null });
     }
   }
 
   /**
-   * Changes what the next run is, which only the host does.
+   * Changes what the next run is, which only the host does, and among strangers nobody.
    *
    * @param setup What it is
    */
   plan(setup: TSetup): void {
-    if (this.#hosting) {
+    if (this.#hosting && !this.#kind) {
       this.#setup = setup;
       this.#gather();
     }
@@ -566,38 +1218,63 @@ export class Session {
 
     this.#run += 1;
     this.#playing = true;
+    this.#startsAt = null;
+    this.#startedAt = performance.now();
+    this.#crew = new Set();
+    this.#expected = [];
 
-    const party = new HostParty(this.#run, broughtTo(setup, this.#profile), seated.map(comer => ({ ...comer, profile: broughtTo(setup, comer.profile) })), this.#tongue);
+    const own = Array.from({ length: this.#here + 1 }, (_, seat) => (seat === this.#here ? broughtTo(setup, this.#profile) : null));
+    const party = new HostParty({ run: this.#run, here: this.#here, profiles: own, guests: seated.map(comer => ({ ...comer, profile: broughtTo(setup, comer.profile) })) }, this.#tongue);
     const town = { seed: seed.text, setup, players };
     const profiles = party.profiles.map(profile => profile && sentProfile(profile));
 
     this.#party = party;
     this.#town = town;
-    seated.forEach(({ line, seat }) => this.#say(line, { say: "start", late: false, run: this.#run, here: seat, ...town, profiles, pool: sentStock(party.pool) }));
+    seated.forEach(({ line, seat }) => this.#say(line, { say: "start", late: false, again: false, run: this.#run, here: seat, ...town, profiles, pool: sentStock(party.pool) }));
     this.#gather();
     this.#needs.start({ party, seed, mode, threat, match: { ...match, players } });
   }
 
   /**
-   * Goes into a run the host starts.
+   * Goes into a run the host starts, or on with the one that's still here.
    *
    * @param said What the host says of it
    * @throws {RangeError} For nonsense
    */
   #follow(said: Extract<TSaid, { say: "start" }>): void {
-    const { run, here, late, setup, players } = said;
+    const { run, here, late, players } = said;
     const profiles = said.profiles.map(profile => profile && readProfile(profile));
-    const { mode, threat, match } = readSetup(setup);
+    const setup = readSetup(said.setup);
+    const { mode, threat, match } = setup;
     const seed = seedOf(said.seed);
     const line = this.#host?.line;
+    const before = this.#party;
 
-    if (!line || !seed || !Number.isInteger(here) || here < 1 || !profiles[here] || profiles.length > ROOM_SEATS || !Number.isInteger(players) || players < 1 || players > ROOM_SEATS) {
+    if (!line || !seed || !isSeat(here) || !Number.isInteger(run) || !profiles[here] || profiles.length > ROOM_SEATS || !Number.isInteger(players) || players < 1 || players > ROOM_SEATS) {
       throw new RangeError("The host starts no run there can be");
     }
 
+    const again = said.again === true && before instanceof GuestParty && before.here === here && run === this.#run;
+    // Come apart from the host's, the run here is let go of, and they go into it anew.
+    const astray = (): void => this.#say(line, { say: "join", run: null });
+    const party = new GuestParty({ run, here, late, again, astray, profiles, pool: readStock(said.pool) }, line, this.#tongue);
+
+    this.#here = here;
+    this.#run = run;
     this.#playing = true;
+    this.#startsAt = null;
+    this.#startedAt = again ? this.#startedAt : performance.now();
+    this.#rejoins = false;
+    this.#party = party;
+    this.#town = { seed: seed.text, setup, players };
     this.#gather();
-    this.#needs.start({ party: new GuestParty({ run, here, late, profiles, pool: readStock(said.pool) }, line, this.#tongue), seed, mode, threat, match: { ...match, players } });
+
+    if (again) {
+      this.#needs.carryOn(party);
+    }
+    else {
+      this.#needs.start({ party, seed, mode, threat, match: { ...match, players } });
+    }
   }
 
   /**
@@ -606,29 +1283,87 @@ export class Session {
   rest(): void {
     this.#playing = false;
     this.#party = null;
+    this.#rejoins = false;
+    this.#restedAt = performance.now();
+
+    if (this.#hosting && this.#shut) {
+      this.#shut = !this.#door.say({ say: "shut", shut: false });
+    }
+
     this.#gather();
   }
 
   /**
-   * Leaves the room. A host's closes with them.
+   * Hands hosting on when no one's at this device anymore, or the run stands still on it, to one that plays along.
+   * Friends who gather in a room wait for each other.
+   *
+   * @param now The time now
    */
-  leave(): void {
-    if (this.#hosting) {
-      this.#seated.forEach(({ line }) => this.#say(line, { say: "bye" }));
+  #yield(now: number): void {
+    const led = this.#playing ? this.#led : null;
+    const gone = this.#hiddenAt !== null && now > this.#hiddenAt + TOUCH.hidden;
+
+    if (now < this.#yieldedAt + TOUCH.yield || !(led ? gone || led.stood > TOUCH.stood : gone && this.#kind && !this.#playing)) {
+      return;
     }
 
-    this.#parted = true;
-    this.#door.close();
+    const heirs = this.#seated.filter(({ seat }) => !led || (led.aboard(seat) && led.silence(seat) < TOUCH.tick));
+    const heir = heirs.toSorted((a, b) => b.power - a.power)[0];
+
+    if (heir) {
+      this.#yieldedAt = now;
+      this.#door.say({ say: "hand", to: heir.peer, leaving: false });
+    }
+  }
+
+  /**
+   * Has word that the player's page went out of sight, or came back into it. No one plays behind a hidden page, and
+   * a browser may slow it down or stop it at any time, so hosting is handed on after a while of that.
+   *
+   * @param hidden Whether it's out of sight
+   */
+  hide(hidden: boolean): void {
+    this.#hiddenAt = hidden ? performance.now() : null;
+  }
+
+  /**
+   * Leaves the room, which goes on without them: a host hands it to one of the others.
+   */
+  leave(): void {
+    if (this.#parted) {
+      return;
+    }
+
+    if (this.#hosting) {
+      const heirs = this.#seated.toSorted((a, b) => b.power - a.power);
+      const heir = heirs.find(({ seat }) => this.#led?.aboard(seat)) ?? heirs[0];
+
+      this.#door.say({ say: "hand", to: heir?.peer ?? null, leaving: true });
+      heirs.forEach(({ line }) => this.#say(line, { say: "bye" }));
+    }
+    else if (this.#host?.line) {
+      this.#say(this.#host.line, { say: "bye" });
+    }
+
+    this.#close();
     // What was said last goes out before the connection does.
     setTimeout(() => this.#hangUp(), 200);
+  }
+
+  /**
+   * Is done with the room.
+   */
+  #close(): void {
+    this.#parted = true;
+    clearInterval(this.#timer);
+    this.#door.close();
   }
 
   /**
    * Hangs up on everyone.
    */
   #hangUp(): void {
-    this.#guests.forEach(({ link, line }) => (line ?? link)?.close());
-    (this.#host?.line ?? this.#host?.link)?.close();
+    [...this.#guests.values(), this.#host].forEach(other => this.#drop(other));
   }
 
   /**
@@ -638,8 +1373,7 @@ export class Session {
    */
   #part(why: TParting): void {
     if (!this.#parted) {
-      this.#parted = true;
-      this.#door.close();
+      this.#close();
       this.#hangUp();
       this.#needs.parted(why);
     }

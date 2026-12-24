@@ -332,6 +332,8 @@ export class Carrying {
 
       return isDefined(item) || this.#gone.has(Number(key));
     },
+    // One that burst since is told of among the barrels.
+    undoes: key => isDefined(this.#items.find(({ id }) => id === key)?.barrel),
   });
 
   /**

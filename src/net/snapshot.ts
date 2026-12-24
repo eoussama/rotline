@@ -115,6 +115,16 @@ function shareOf(share: number): number {
 }
 
 /**
+ * Turns a byte back into how fast the world goes, which is never next to nothing unless it stands still.
+ *
+ * @param byte The byte
+ * @returns The speed
+ */
+function speedOf(byte: number): number {
+  return byte === 0 ? 0 : Math.max(0.05, byte / SHARE);
+}
+
+/**
  * Finds one of a list both ends share.
  *
  * @param list The list
@@ -458,7 +468,7 @@ export function readSnapshotPiece(bytes: Uint8Array, reader: Reader): TSnapshotP
   const head = index === 0
     ? {
         ack: reader.u32(),
-        speed: Math.max(0.05, reader.u8() / SHARE),
+        speed: speedOf(reader.u8()),
         alive: reader.count(),
         core: readCore(reader),
         spent: readSpent(reader),

@@ -12,6 +12,7 @@ import type { TProgress, TRecord } from "../core/progress";
 import type { TRansom } from "../core/revive";
 import type { TStatRow } from "../core/run-stats";
 import type { TLanguageId } from "../core/words";
+import type { TQuickKind } from "../net/rooms-protocol";
 import type { TMember } from "../net/session";
 import type { TApart } from "../systems/together";
 import type { TDistrict } from "../world/districts";
@@ -50,7 +51,7 @@ import { PortraitUrls } from "../resources";
 import { canRumble } from "../systems/rumble";
 import { armoryPicture } from "./armory-pictures";
 import { button, chip, element, icon, replay, setText } from "./dom";
-import { APART, lobbyBoard, lobbyLine } from "./lobby";
+import { APART, lobbyBoard, lobbyLine, lobbySign } from "./lobby";
 import { scoreTable } from "./scoreboard";
 import { roomLink, share, shareLink, shareText } from "./share";
 import { TITLE_BUTTONS } from "./title";
@@ -90,6 +91,10 @@ export interface TRoomActions {
   readonly open: (choice: TRunChoice, seed: string) => void;
   /** Goes into the room a code belongs to */
   readonly join: (code: string, choice: TRunChoice) => void;
+  /** Finds out whether there's a way to meet strangers, which shows once it's known */
+  readonly look: () => void;
+  /** Goes wherever strangers wait for someone to play with */
+  readonly meet: (kind: TQuickKind, choice: TRunChoice) => void;
   /** The player picked someone else to play as, or the host another run to go on */
   readonly change: (choice: TRunChoice, seed: string) => void;
   /** Starts the run for everyone in the room */
@@ -670,6 +675,10 @@ export class Menu {
    * The seed the player's own room is to play, blank for a town at random.
    */
   #roomSeed = "";
+  /** Whether the player settles what's played in a room of friends */
+  #hosts = false;
+  /** The room the board shows, but for its clock */
+  #boarded = "";
   #seed = "";
   #preferences: TPreferences;
   /** The language preferred as the game started, which it speaks unless it couldn't be loaded */
@@ -781,6 +790,10 @@ export class Menu {
       this.#cancelPlay();
     }
 
+    if (screen === "together") {
+      this.#actions.room?.look();
+    }
+
     this.#stopListening();
     this.#screen = screen;
     this.#root.hidden = !isDefined(screen);
@@ -836,14 +849,14 @@ export class Menu {
    * @param screen The screen
    */
   #sayTagline(screen: TMenuScreen): void {
-    const { here, why } = this.#room;
+    const { gathering, why } = this.#room;
     const line = screen === "setup"
       ? this.#setupLine()
       : screen === "lobby"
         ? lobbyLine(this.#room, this.#loadingText)
         : screen === "together" && why
           ? APART[why]
-          : screen === "paused" && here
+          : screen === "paused" && gathering?.members.some(({ seat, aboard }) => aboard && seat !== gathering.here)
             ? t("The town goes on while this is open.")
             : TAGLINES[screen];
 
@@ -857,6 +870,7 @@ export class Menu {
   gather(): void {
     const screen = this.#screen;
 
+    this.#takeUp();
     this.#ownUp();
 
     // Out of the room, they're back where they'd go into another.
@@ -866,7 +880,8 @@ export class Menu {
       return;
     }
 
-    if (screen !== "lobby" && screen !== "paused" && screen !== "over") {
+    // Nor is a code being typed taken from them.
+    if ((screen !== "lobby" && screen !== "paused" && screen !== "over" && screen !== "together") || (screen === "together" && document.activeElement === this.#field())) {
       return;
     }
 
@@ -876,7 +891,8 @@ export class Menu {
     // Built again only when there's something else to do there, or it would take the seed being typed with it.
     if (this.#items.map(nameOf).join("|") !== this.#itemsOf(screen).map(nameOf).join("|")) {
       this.#fill(screen);
-      this.#highlighted = Math.max(0, this.#items.findIndex(item => nameOf(item) === on));
+      // On the first line they're on whatever comes first, such as when there was only a way out so far.
+      this.#highlighted = this.#highlighted === 0 ? 0 : Math.max(0, this.#items.findIndex(item => nameOf(item) === on));
     }
 
     if (screen !== "over") {
@@ -907,7 +923,11 @@ export class Menu {
     this.#tabs.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind === "tab"));
     this.#list.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind !== "tab"));
     // How many lines there are to pick from before the first button, which a room sets out side by side.
-    this.#list.dataset.picks = String(this.#items.findIndex(({ kind }) => kind === "button"));
+    const picks = this.#items.findIndex(({ kind }) => kind === "button");
+
+    this.#list.dataset.picks = String(picks);
+    // And how many buttons, as strangers have no one to invite.
+    this.#list.dataset.ways = String(this.#items.length - picks);
   }
 
   /**
@@ -1265,6 +1285,12 @@ export class Menu {
 
       case "together":
         return [
+          ...(this.#room.quick
+            ? [
+                { kind: "button" as const, label: t("Find a co-op run"), use: () => this.#meet("coop") },
+                { kind: "button" as const, label: t("Find a match"), use: () => this.#meet("versus") },
+              ]
+            : []),
           { kind: "button", label: t("Open a room"), use: () => this.#openRoom() },
           { kind: "field", label: t("Room code"), placeholder: t("Type a room's code"), length: CODE_LENGTH + 2, code: true, enter: code => this.#join(code) },
           { kind: "button", label: t("Join"), use: () => this.#join(this.#field()?.value ?? "") },
@@ -1392,7 +1418,7 @@ export class Menu {
   }
 
   /**
-   * Lists what there is to do in a room: pick whom to play as and, for the one who opened it, the run to go on.
+   * Lists what there is to do in a room: pick whom to play as and, for whoever hosts friends, the run to go on.
    *
    * @returns The lines
    */
@@ -1404,7 +1430,9 @@ export class Menu {
       return [leave];
     }
 
-    const { code, hosting, playing, setup } = gathering;
+    const { code, strangers, playing, setup } = gathering;
+    // Strangers' rooms run by themselves: nobody settles what's played, and those who come late are let in.
+    const hosting = gathering.hosting && !strangers;
     const joining = isVersus(setup.mode) ? t("Join the match") : t("Join the run");
 
     return [
@@ -1428,7 +1456,7 @@ export class Menu {
             { kind: "button" as const, label: t("Start"), use: () => this.#actions.room?.start(), text: () => this.#loadingText ?? t("Start") },
           ]
         : []),
-      ...(!hosting && playing ? [{ kind: "button" as const, label: joining, use: () => this.#actions.room?.jumpIn(), text: () => this.#loadingText ?? joining }] : []),
+      ...(!hosting && !strangers && playing ? [{ kind: "button" as const, label: joining, use: () => this.#actions.room?.jumpIn(), text: () => this.#loadingText ?? joining }] : []),
       ...(code === null ? [] : [{ kind: "button" as const, label: t("Invite"), use: () => this.#invite(code), text: () => INVITED[this.#invited ?? "dropped"] }]),
       this.#armoryButton(),
       leave,
@@ -1505,7 +1533,8 @@ export class Menu {
   }
 
   /**
-   * Lists the ways on from a run that's over: in a room, only the one who opened it starts another.
+   * Lists the ways on from a run that's over: in a room, only the host starts another, and among strangers the
+   * next one starts by itself.
    *
    * @returns The buttons
    */
@@ -1516,6 +1545,12 @@ export class Menu {
 
     if (!here) {
       return [{ kind: "button", label: t("Try again"), use: () => this.#actions.retry({ ...this.#choice, mode: this.#runMode }), text: text(t("Try again")) }];
+    }
+
+    if (this.#room.meeting) {
+      const again = t("Play again");
+
+      return [{ ...back, label: again, text: () => this.#loadingText ?? (isDefined(gathering?.startsIn) ? t("Next one in {seconds}", { seconds: gathering.startsIn }) : again) }];
     }
 
     return gathering?.hosting ? [{ kind: "button", label: t("Play again"), use: () => this.#actions.room?.start(), text: text(t("Play again")) }, back] : [{ ...back, text: text(back.label) }];
@@ -1535,6 +1570,16 @@ export class Menu {
    */
   #openRoom(): void {
     this.#actions.room?.open(this.#toBring(), this.#roomSeed);
+    this.show("lobby");
+  }
+
+  /**
+   * Goes to wait for strangers to play with.
+   *
+   * @param kind Whether to play together or against each other
+   */
+  #meet(kind: TQuickKind): void {
+    this.#actions.room?.meet(kind, this.#toBring());
     this.show("lobby");
   }
 
@@ -1570,6 +1615,36 @@ export class Menu {
     this.#choice = this.#lockedBy(this.#choice.survivor) ? { ...this.#choice, survivor: "sam" } : this.#choice;
 
     return this.#choice;
+  }
+
+  /**
+   * Has them settle what's played from where the last host left it, once they host the others instead.
+   */
+  #takeUp(): void {
+    const { gathering } = this.#room;
+    const hosts = gathering?.hosting === true && !gathering.strangers;
+
+    if (hosts && !this.#hosts) {
+      const { mode, threat, seed, match } = gathering.setup;
+      const tier = Math.min(threat, topThreat(this.#progress));
+
+      this.#roomSeed = seed;
+      this.#choice = { ...this.#choice, mode, threat: tier, match };
+
+      if (isVersus(mode)) {
+        this.#versusMode = mode;
+      }
+      else {
+        this.#runMode = mode;
+      }
+
+      // A tier they've yet to unlock themselves isn't theirs to call.
+      if (tier !== threat) {
+        this.#actions.room?.change(this.#choice, seed);
+      }
+    }
+
+    this.#hosts = hosts;
   }
 
   /**
@@ -2082,7 +2157,19 @@ export class Menu {
       this.#board.replaceChildren(...dayBoard(this.#progress, dayOf(Date.now())));
     }
     else if (this.#screen === "lobby") {
-      this.#board.replaceChildren(...lobbyBoard(this.#room.gathering));
+      const { gathering } = this.#room;
+      const boarded = JSON.stringify({ ...gathering, startsIn: isDefined(gathering?.startsIn) });
+      const sign = this.#board.querySelector(".lobby__code");
+
+      // Built again only when there's more to it than the clock, for no one in it to come in anew each second.
+      if (sign instanceof HTMLElement && gathering && boarded === this.#boarded) {
+        setText(sign, lobbySign(gathering));
+      }
+      else {
+        this.#board.replaceChildren(...lobbyBoard(gathering));
+      }
+
+      this.#boarded = boarded;
     }
   }
 

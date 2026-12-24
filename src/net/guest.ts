@@ -1,7 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TStock } from "../core/armory";
 import type { TVec } from "../core/vec";
-import type { TGuestParty, TStage } from "../systems/company";
+import type { TGuestParty, THold, TStage } from "../systems/company";
 import type { TCue, TFlight } from "../systems/cues";
 import type { Seat, TOrder, TProfile } from "../systems/seat";
 import type { Reader } from "./bytes";
@@ -10,9 +10,10 @@ import type { Line } from "./line";
 import type { TMirrored } from "./mirror";
 import type { TSentOrder } from "./orders";
 import type { TSnapshotPiece } from "./snapshot";
+import type { TSpare, TSpares } from "./spares";
 import type { TTongue } from "./values";
 
-import { isDefined } from "@eoussama/core";
+import { isDefined, tryCatchSync } from "@eoussama/core";
 import { countsOf, putRight } from "../systems/spent";
 import { Reader as Bytes, Writer } from "./bytes";
 import { LedgerKeeper } from "./ledger";
@@ -22,6 +23,7 @@ import { tidyOrder, writeOrders } from "./orders";
 import { Playout } from "./playout";
 import { Reckoning } from "./reckoning";
 import { readSnapshotPiece } from "./snapshot";
+import { spareAfter } from "./spares";
 import { FarPlayer, FarZombie } from "./tongue";
 import { readValue } from "./values";
 
@@ -31,8 +33,10 @@ import { readValue } from "./values";
  * How often the host is told what this player does, in milliseconds, and how many of their latest orders are
  * told again each time until it's known they came. And how long ago something may have happened to still be
  * shown, in milliseconds, and how many such things wait at most: after a while away, it would all come at once.
+ * And how long there may be no word from the host before the run stands still, in milliseconds: anything done
+ * past that would only be undone.
  */
-const RULES = { orders: 15, again: 40, stale: 1500, cues: 1000 } as const;
+const RULES = { orders: 15, again: 40, stale: 1500, cues: 1000, quiet: 3000 } as const;
 
 /**
  * What a guest is told of a run as they go on it.
@@ -40,7 +44,21 @@ const RULES = { orders: 15, again: 40, stale: 1500, cues: 1000 } as const;
 export type TGuestRun = Pick<TGuestParty, "here" | "late" | "profiles" | "pool"> & {
   /** What number the run is, by the host */
   readonly run: number;
+  /** Whether it's still there on this device, as it was when word of it stopped, for them to go on in place */
+  readonly again: boolean;
+  /** Called should it have come apart from the host's meanwhile, with no going on in place */
+  readonly astray: () => void;
 };
+
+/**
+ * What a guest knows of a run that whoever takes it over needs.
+ */
+export interface TKnownRun {
+  /** What everyone who's there brings, by seat */
+  readonly profiles: readonly TNullable<TProfile>[];
+  readonly pool: TStock;
+  readonly spares: TSpares;
+}
 
 /**
  * What of the town shows up only once those far away are shown doing what brought it, and what goes only
@@ -88,6 +106,17 @@ export class GuestParty implements TGuestParty {
   #caughtUp = false;
   /** Whether this player is in the run, by the host's word */
   #in = false;
+  /** Whether the run is still here as it was when word of it stopped */
+  readonly #again: boolean;
+  /** All that's so by now, for a run that's still here, until it's made so */
+  #whole: TNullable<readonly TLedgerNews[]> = null;
+  readonly #astray: () => void;
+  /** Whether what's here has come apart from what the host has */
+  #lost = false;
+  /** Whether the host has everyone wait, by what's shown by now */
+  #waits = false;
+  /** What each of the others has to themselves, by seat */
+  readonly #spares = new Map<number, TSpare>();
   #seq = 0;
   #orders: TSentOrder[] = [];
   #sentAt = 0;
@@ -105,11 +134,14 @@ export class GuestParty implements TGuestParty {
     this.late = run.late;
     this.profiles = run.profiles;
     this.pool = run.pool;
+    this.#again = run.again;
+    this.#astray = run.astray;
     this.#line = line;
     this.#tongue = tongue;
 
     line.on(TALKS.snapshot, (reader, bytes) => this.#hearSnapshot(reader, bytes));
     line.on(TALKS.talk, reader => this.#hearTalk(reader));
+    line.on(TALKS.spares, reader => this.#hearSpares(reader));
   }
 
   /**
@@ -119,6 +151,24 @@ export class GuestParty implements TGuestParty {
    */
   get ready(): boolean {
     return this.#in;
+  }
+
+  /**
+   * What the run waits for: word from the host, or everyone's way back to whoever is the host now.
+   *
+   * @returns It, or `null` while the run goes on
+   */
+  get held(): TNullable<THold> {
+    return this.#lost || this.silence() > RULES.quiet ? "apart" : this.#waits ? "gathering" : null;
+  }
+
+  /**
+   * What's known here of the run, for this device to take it over with.
+   *
+   * @returns It
+   */
+  get known(): TKnownRun {
+    return { profiles: this.#stage?.seats.map(({ away, profile }) => (away ? null : profile)) ?? [], pool: this.pool, spares: this.#spares };
   }
 
   /**
@@ -182,6 +232,21 @@ export class GuestParty implements TGuestParty {
   }
 
   /**
+   * Takes what the others have to themselves.
+   *
+   * @param reader The message
+   */
+  #hearSpares(reader: Reader): void {
+    if (reader.u8() !== this.#run) {
+      return;
+    }
+
+    for (const [seat, news, counts] of readValue(reader, this.#tongue) as readonly (readonly [number, readonly TLedgerNews[], readonly number[]])[]) {
+      this.#spares.set(seat, spareAfter(this.#spares.get(seat), news, counts));
+    }
+  }
+
+  /**
    * Takes what happened and what changed.
    *
    * @param reader The message
@@ -195,6 +260,14 @@ export class GuestParty implements TGuestParty {
     const [cues, news] = readValue(reader, this.#tongue) as readonly [readonly (readonly [TCue["id"], number, ...unknown[]])[], readonly TLedgerNews[]];
 
     this.#playout.hear(time, performance.now());
+
+    // The first word of a run that's still here tells all of it.
+    if (this.#again && !this.#told && !this.#whole) {
+      this.#whole = news;
+
+      return;
+    }
+
     this.#cues = [...this.#cues, ...cues.map(([id, seat, ...about]) => ({ time, what: { id, seat, about } }))].slice(-RULES.cues);
     this.#news.push(...news.map(what => ({ time, what })));
   }
@@ -210,9 +283,11 @@ export class GuestParty implements TGuestParty {
     const shown = this.#playout.tick(performance.now());
     const mirrored = this.#mirror.at(shown);
 
-    if (!stage || !mirrored) {
+    if (!stage || !mirrored || this.#lost) {
       return null;
     }
+
+    this.#waits = mirrored.speed === 0;
 
     try {
       this.#follow(stage, mirrored, shown, own);
@@ -251,6 +326,11 @@ export class GuestParty implements TGuestParty {
    * @param shown The host's time the others are shown at, in milliseconds
    */
   #change(stage: TStage, shown: number): void {
+    if (this.#whole) {
+      this.#rejoin(this.#whole);
+      this.#whole = null;
+    }
+
     const held = new Set<string>();
     const due: TLedgerNews[] = [];
 
@@ -288,6 +368,24 @@ export class GuestParty implements TGuestParty {
     if (this.#told && !this.#caughtUp && this.#keeper?.early === 0 && stage.settled()) {
       this.#caughtUp = true;
       this.#line.sure(new Uint8Array([TALKS.ready, this.#run, 1]));
+    }
+  }
+
+  /**
+   * Makes a run that's still here just as the host has it by now. Should the two have come apart for good, the
+   * player goes into it anew.
+   *
+   * @param whole All that's so
+   */
+  #rejoin(whole: readonly TLedgerNews[]): void {
+    const [failed, settled] = tryCatchSync(() => this.#keeper?.settle(whole) === true);
+
+    this.#told = true;
+    this.#reckoning.forget();
+
+    if (failed || !settled) {
+      this.#lost = true;
+      this.#astray();
     }
   }
 
@@ -383,8 +481,8 @@ export class GuestParty implements TGuestParty {
 
     stage.show(look, 0);
 
-    // They turn up beside a teammate, wherever that is by now.
-    if (!this.#in && this.late) {
+    // They turn up beside a teammate, wherever that is by now, unless they never left.
+    if (!this.#in && this.late && !this.#again) {
       seat.player.pos.setTo(core.at.x, core.at.y);
       stage.entered();
     }

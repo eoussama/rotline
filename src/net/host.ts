@@ -1,13 +1,14 @@
 import type { TNullable } from "@eoussama/core";
 import type { TStock } from "../core/armory";
 import type { TBox, TVec } from "../core/vec";
-import type { TAsk, THostParty, TStage } from "../systems/company";
+import type { TAsk, THold, THostParty, TStage } from "../systems/company";
 import type { TCue, TFlight } from "../systems/cues";
 import type { TPlayerLook } from "../systems/looks";
 import type { Seat, TProfile } from "../systems/seat";
 import type { Reader } from "./bytes";
 import type { TLedgerNews } from "./ledger";
 import type { Line } from "./line";
+import type { TSpare, TSpares } from "./spares";
 import type { TTongue } from "./values";
 
 import { Player } from "../actors/characters/player";
@@ -16,9 +17,9 @@ import { pooled } from "../core/armory";
 import { closestInBox, distance } from "../core/vec";
 import { CUES, isMomentous, isNews, isSpot, placeOf } from "../systems/cues";
 import { STILL } from "../systems/seat";
-import { countsOf, revise } from "../systems/spent";
+import { countsOf, putRight, revise } from "../systems/spent";
 import { Writer } from "./bytes";
-import { LedgerTeller } from "./ledger";
+import { LedgerKeeper, LedgerTeller } from "./ledger";
 import { TALKS } from "./line";
 import { OrderQueue } from "./order-queue";
 import { readOrders } from "./orders";
@@ -35,10 +36,12 @@ import { writeValue } from "./values";
  * in pixels. How far back their shots may strike, in milliseconds. How large a screen of theirs may be, and
  * how far from its middle they may be, in pixels. And how many bytes may wait to be sent to them before
  * where things are is left out. How long the run waits for everyone's town to stand, in milliseconds: anyone
- * slower joins it under way. And how long there may be no word from a guest before they're taken for gone, in
- * milliseconds, though they may still come back.
+ * slower joins it under way. How long there may be no word from a guest before they're taken for gone, and how
+ * long the place of one whose connection was lost is held, both in milliseconds: they may still come back after.
+ * And how often everyone's told what the others have to themselves, in milliseconds, with how their runs went in as
+ * many tellings.
  */
-const RULES = { snapshots: 50, talks: 15, stats: 60, shares: 3, bodies: 2048, cues: 2600, lag: 350, screen: 4096, stray: 1600, jam: 60_000, patience: 20_000, absence: 10_000 } as const;
+const RULES = { snapshots: 50, talks: 15, stats: 60, shares: 3, bodies: 2048, cues: 2600, lag: 350, screen: 4096, stray: 1600, jam: 60_000, patience: 20_000, absence: 10_000, returning: 8000, spares: 1000, reckoned: 5 } as const;
 
 /**
  * Something that happened, as it was the moment it did.
@@ -63,9 +66,51 @@ export interface TComer {
 }
 
 /**
- * Who had a seat in the run last, there or not.
+ * Who had a seat in the run last, there or not. What tells them apart from anyone else isn't known of someone who had
+ * it as another device ran the game, until they're back.
  */
-type TSitter = Pick<TComer, "who" | "profile">;
+interface TSitter {
+  readonly who: TNullable<string>;
+  readonly profile: TProfile;
+}
+
+/**
+ * A run that was going on already, as it comes to a device that takes it over.
+ */
+export interface TInheritance {
+  /** What the town holds */
+  readonly pool: TStock;
+  /** What each player had to themselves, as last told */
+  readonly spares: TSpares;
+  /** The seats of those who are on their way to this device, now that it's the one */
+  readonly awaited: readonly number[];
+}
+
+/**
+ * What a run is hosted with.
+ */
+export interface THostedRun {
+  /** What number the run is, which tells its messages from those of the last one */
+  readonly run: number;
+  /** The seat of the host's own player */
+  readonly here: number;
+  /** What those who are in it but aren't connected bring, by seat: the host's own player, and whoever is awaited */
+  readonly profiles: readonly TNullable<TProfile>[];
+  /** Everyone else who's in it from the start */
+  readonly guests: readonly TComer[];
+  /** What's taken over, for a run that was on already */
+  readonly from?: TInheritance;
+}
+
+/**
+ * How someone who came into a run finds it.
+ */
+export interface TAdmission {
+  /** What everyone who's there brings, by seat, the one who came among them */
+  readonly profiles: readonly TNullable<TProfile>[];
+  /** Whether they were in it before, and go on as they were */
+  readonly back: boolean;
+}
 
 /**
  * One guest, as the host sees them.
@@ -86,6 +131,8 @@ interface TGuest {
   asked: number;
   /** Tells them what's theirs alone, once they're ready */
   own: LedgerTeller | null;
+  /** Whether they were told what the others have to themselves */
+  spared: boolean;
 }
 
 /**
@@ -135,7 +182,7 @@ function lookOf(seat: Seat): TPlayerLook {
  * them and of everything else.
  */
 export class HostParty implements THostParty {
-  readonly here = 0;
+  readonly here: number;
   readonly follows = false;
   readonly live = true;
   readonly pool: TStock;
@@ -145,6 +192,15 @@ export class HostParty implements THostParty {
   readonly #guests = new Map<number, TGuest>();
   /** Who has each seat, or had it last */
   readonly #sitters = new Map<number, TSitter>();
+  /** Until when the seat of someone who lost their connection is held for them, by their seat */
+  readonly #held = new Map<number, number>();
+  /** The seats of those the run waits for, now that this device took it over */
+  readonly #awaited: Set<number>;
+  readonly #from: TInheritance | null;
+  /** Tell what each player has to themselves, by seat */
+  readonly #spares = new Map<number, LedgerTeller>();
+  /** Whether another device took the run over from this one */
+  #ceded = false;
   #stage: TStage | null = null;
   #shared: LedgerTeller | null = null;
   #cues: TTold[] = [];
@@ -154,21 +210,28 @@ export class HostParty implements THostParty {
   #snapshotAt = 0;
   #talkAt = 0;
   #talks = 0;
+  #spareAt = 0;
+  /** When a frame was last told of */
+  #reportedAt = 0;
+  #spared = 0;
 
   /**
    * Readies one for a run.
    *
-   * @param run What number the run is, which tells its messages from those of the last one
-   * @param own What the host's own player brings
-   * @param guests Everyone else who's in it from the start
+   * @param hosted The run
    * @param tongue What messages are written in
    */
-  constructor(run: number, own: TProfile, guests: readonly TComer[], tongue: TTongue) {
+  constructor(hosted: THostedRun, tongue: TTongue) {
+    const { run, here, profiles, guests, from = null } = hosted;
+
+    this.here = here;
     this.#run = run % 0x100;
     this.#tongue = tongue;
-    this.#sitters.set(this.here, { who: "", profile: own });
+    this.#from = from;
+    this.#awaited = new Set(from?.awaited);
+    profiles.forEach((profile, seat) => profile && this.#sitters.set(seat, { who: null, profile }));
     guests.forEach(guest => this.#seat(guest, false));
-    this.pool = pooled(this.profiles.flatMap(profile => (profile ? [profile.stock] : [])));
+    this.pool = from?.pool ?? pooled(this.profiles.flatMap(profile => (profile ? [profile.stock] : [])));
   }
 
   /**
@@ -188,7 +251,7 @@ export class HostParty implements THostParty {
    */
   #seat(comer: TComer, late: boolean): void {
     const { seat, who, profile, line } = comer;
-    const guest: TGuest = { seat, line, queue: new OrderQueue(), view: null, ready: false, settled: false, late, asked: performance.now(), own: null };
+    const guest: TGuest = { seat, line, queue: new OrderQueue(), view: null, ready: false, settled: false, late, asked: performance.now(), own: null, spared: false };
 
     this.#guests.set(seat, guest);
     this.#sitters.set(seat, { who, profile });
@@ -202,9 +265,77 @@ export class HostParty implements THostParty {
         if (!guest.settled && (caughtUp || !late)) {
           guest.settled = true;
           guest.asked = performance.now();
+          this.#awaited.delete(seat);
         }
       }
     });
+    line.whenClosed(() => {
+      // One who said they're leaving isn't waited for.
+      if (this.#guests.get(seat) === guest) {
+        this.#hold(seat);
+      }
+    });
+  }
+
+  /**
+   * Holds the place of someone who's about to be back, right where they stand.
+   *
+   * @param seat Their seat
+   */
+  #hold(seat: number): void {
+    this.#held.set(seat, performance.now() + RULES.returning);
+  }
+
+  /**
+   * Notes that a guest left for good, so their place isn't held.
+   *
+   * @param seat Their seat
+   */
+  dismiss(seat: number): void {
+    this.#guests.delete(seat);
+    this.#held.delete(seat);
+  }
+
+  /**
+   * Learns who it is that had a seat as another device ran the game, now that they're back.
+   *
+   * @param seat Their seat
+   * @param who What tells them from anyone else
+   */
+  recognize(seat: number, who: string): void {
+    const sitter = this.#sitters.get(seat);
+
+    if (sitter?.who === null) {
+      this.#sitters.set(seat, { ...sitter, who });
+    }
+  }
+
+  /**
+   * Lets go of the run, which another device decides from now on: here, it stands still.
+   */
+  cede(): void {
+    this.#ceded = true;
+  }
+
+  /**
+   * What the run waits for, on a device that took it over or that it was taken over from.
+   *
+   * @returns It, or `null` while the run goes on
+   */
+  get held(): TNullable<THold> {
+    return this.#ceded ? "apart" : this.#awaited.size > 0 ? "gathering" : null;
+  }
+
+  /**
+   * Checks whether a player is in the run, rather than on their way in, or gone.
+   *
+   * @param seat Their seat
+   * @returns Whether they are
+   */
+  aboard(seat: number): boolean {
+    const guest = this.#guests.get(seat);
+
+    return seat === this.here || (guest?.line.open === true && guest.settled);
   }
 
   /**
@@ -212,36 +343,49 @@ export class HostParty implements THostParty {
    * out in it.
    *
    * @param comer Who, with the seat they get
-   * @returns What everyone who's there brings, by seat, the one who comes among them, or `null` if there's no
-   * coming in
+   * @returns How they find it, or `null` if there's no coming in
    */
-  async admit(comer: TComer): Promise<TNullable<readonly TNullable<TProfile>[]>> {
+  async admit(comer: TComer): Promise<TNullable<TAdmission>> {
     const { seat, who, line } = comer;
     const stage = this.#stage;
     const before = this.#sitters.get(seat);
     const back = before?.who === who;
     const profile = back ? before.profile : comer.profile;
+    // One whose place is still held is right where they were.
+    const stayed = back && stage?.seats[seat]?.away === false;
 
-    if (!stage || !(await stage.admit(seat, profile, !back)) || !line.open) {
+    if (!stage || (!stayed && !(await stage.admit(seat, profile, !back))) || !line.open) {
       return null;
+    }
+
+    if (stayed) {
+      this.#hold(seat);
     }
 
     this.#seat({ ...comer, profile }, true);
     stage.turn.lags[seat] = 0;
 
-    return this.profiles.map((brought, index) => (index === seat || stage.seats[index]?.away === false ? brought : null));
+    return { back, profiles: this.profiles.map((brought, index) => (index === seat || stage.seats[index]?.away === false ? brought : null)) };
   }
 
   /**
    * Checks whether a player is there to play on.
    *
    * @param seat Their seat
-   * @returns Whether they are, and not on their way in, gone, or silent for long
+   * @returns Whether they are, or are about to be again, and not on their way in, gone, or silent for long
    */
   there(seat: number): boolean {
-    const guest = this.#guests.get(seat);
+    return (this.aboard(seat) && (this.#opened === 0 || this.silence(seat) < RULES.absence)) || this.#isHeld(seat);
+  }
 
-    return seat === this.here || (guest?.line.open === true && guest.settled && (this.#opened === 0 || this.silence(seat) < RULES.absence));
+  /**
+   * Checks whether a player's place is held for them.
+   *
+   * @param seat Their seat
+   * @returns Whether it is
+   */
+  #isHeld(seat: number): boolean {
+    return performance.now() < (this.#held.get(seat) ?? 0);
   }
 
   /**
@@ -262,7 +406,11 @@ export class HostParty implements THostParty {
   silence(seat: number): number {
     const guest = this.#guests.get(seat);
 
-    return seat === this.here ? 0 : guest?.line.open ? performance.now() - Math.max(guest.asked, this.#opened) : Infinity;
+    if (seat === this.here) {
+      return 0;
+    }
+
+    return guest?.line.open || this.#isHeld(seat) ? performance.now() - Math.max(guest?.asked ?? 0, this.#opened) : Infinity;
   }
 
   /**
@@ -274,7 +422,56 @@ export class HostParty implements THostParty {
     this.#stage = stage;
     this.#begun = performance.now();
     this.#shared = new LedgerTeller(stage.ledger.shared);
-    stage.turn.lags.push(...this.profiles.map(() => 0));
+    stage.turn.lags.push(...stage.seats.map(() => 0));
+    this.#from?.spares.forEach((spare, seat) => this.#endow(stage, seat, spare));
+    this.#awaited.forEach(seat => this.#hold(seat));
+  }
+
+  /**
+   * Gives a player what they had to themselves as another device ran the game, which this one was only told of.
+   *
+   * @param stage The run
+   * @param id Their seat
+   * @param spare What they had
+   */
+  #endow(stage: TStage, id: number, spare: TSpare): void {
+    const seat = stage.seats[id];
+
+    if (!seat || seat.away || id === this.here) {
+      return;
+    }
+
+    stage.turn.as(id, () => {
+      const { player } = seat;
+      const { current, max } = player.health;
+
+      new LedgerKeeper(stage.ledger.own).settle([...spare.news.values()]);
+
+      const counts = countsOf(seat);
+
+      if (counts.length === spare.counts.length) {
+        putRight(seat, spare.counts.map((count, index) => (count === counts[index] ? 0 : count - (counts[index] ?? count))));
+      }
+
+      // What they have may make them tougher, but no less hurt.
+      player.health = { ...player.health, current: player.health.max * (current / max) };
+    });
+  }
+
+  /**
+   * Goes on without those who took too long to come back to a run that was taken over.
+   *
+   * @param now When it is
+   */
+  #goOn(now: number): void {
+    if (this.#awaited.size > 0 && now > this.#begun + RULES.returning) {
+      this.#awaited.clear();
+    }
+
+    // No one has had anything to say while it stood still.
+    if (this.#awaited.size > 0) {
+      this.#opened = now;
+    }
   }
 
   /**
@@ -370,6 +567,24 @@ export class HostParty implements THostParty {
   }
 
   /**
+   * Whether no one else is there, nor held a place or waited for.
+   *
+   * @returns Whether that's so
+   */
+  get alone(): boolean {
+    return this.#awaited.size === 0 && ![...this.#guests.values()].some(({ line, seat }) => line.open || this.#isHeld(seat));
+  }
+
+  /**
+   * How long the run has stood still here once it was going on, as it does on a page that isn't drawn anymore.
+   *
+   * @returns Milliseconds
+   */
+  get stood(): number {
+    return this.#opened === 0 ? 0 : performance.now() - this.#reportedAt;
+  }
+
+  /**
    * Tells the guests how things are after a frame.
    */
   report(): void {
@@ -377,11 +592,14 @@ export class HostParty implements THostParty {
     const stage = this.#stage;
     const over = stage?.over() === true;
 
-    if (!stage) {
+    this.#reportedAt = now;
+
+    if (!stage || this.#ceded) {
       return;
     }
 
     this.#opened ||= now;
+    this.#goOn(now);
 
     if (now >= this.#talkAt || over) {
       this.#talkAt = now + RULES.talks;
@@ -392,6 +610,48 @@ export class HostParty implements THostParty {
       // A frame that came late doesn't have the next ones come early.
       this.#snapshotAt = Math.max(this.#snapshotAt + RULES.snapshots, now + RULES.snapshots / 2);
       this.#show(stage, now);
+    }
+
+    if (now >= this.#spareAt) {
+      this.#spareAt = now + RULES.spares;
+      this.#spare(stage);
+    }
+  }
+
+  /**
+   * Tells every guest what the others have to themselves, for whichever of them it is that takes the run over
+   * should this device be gone.
+   *
+   * @param stage What there is to tell of
+   */
+  #spare(stage: TStage): void {
+    const { ledger: { own }, seats, turn } = stage;
+    const heirs = [...this.#guests.values()].filter(({ ready, line }) => ready && line.open && line.waiting < RULES.jam);
+
+    if (heirs.length === 0) {
+      return;
+    }
+
+    const names = [...own.keys()].filter(name => name !== "stats" || this.#spared % RULES.reckoned === 0);
+    const spares = this.#there(seats).map((seat) => {
+      const teller = this.#spares.get(seat.id) ?? new LedgerTeller(own);
+
+      this.#spares.set(seat.id, teller);
+
+      return turn.as(seat.id, () => ({ id: seat.id, news: teller.news(names), counts: countsOf(seat), whole: () => turn.as(seat.id, () => teller.whole()) }));
+    });
+
+    this.#spared += 1;
+
+    for (const heir of heirs) {
+      const others = spares.filter(({ id }) => id !== heir.seat);
+      const writer = new Writer();
+
+      writer.u8(TALKS.spares);
+      writer.u8(this.#run);
+      writeValue(writer, this.#tongue, others.map(({ id, news, counts, whole }) => [id, heir.spared ? news : whole(), counts]));
+      heir.line.sure(writer.bytes);
+      heir.spared = true;
     }
   }
 
@@ -506,7 +766,8 @@ export class HostParty implements THostParty {
   #show(stage: TStage, now: number): void {
     const { seats, horde, turn } = stage;
     const players = this.#there(seats).map(lookOf);
-    const speed = stage.speed();
+    // Nothing moves until everyone's back.
+    const speed = this.#awaited.size > 0 ? 0 : stage.speed();
 
     for (const guest of this.#guests.values()) {
       const { line, queue } = guest;

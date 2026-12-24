@@ -9,8 +9,9 @@ import { ARENAS } from "../content/arenas";
 import { isVersus, MODES } from "../content/modes";
 import { seatColor } from "../content/seats";
 import { SURVIVORS } from "../content/survivors";
+import { clock } from "../core/format";
 import { lacksRivals, sidesIn } from "../core/room";
-import { t } from "../core/words";
+import { inOrder, t } from "../core/words";
 import { ROOM_SEATS } from "../net/rooms-protocol";
 import { PortraitUrls } from "../resources";
 import { chip, element, icon } from "./dom";
@@ -22,7 +23,7 @@ import "./lobby.css";
 /**
  * What the menu shows of the room the player is in.
  */
-export type TRoomView = Pick<Together, "here" | "gathering" | "why">;
+export type TRoomView = Pick<Together, "here" | "gathering" | "why" | "quick" | "meeting">;
 
 /**
  * What a player is told who's out of a room without having left it.
@@ -32,12 +33,15 @@ export const APART: Readonly<Record<TApart, string>> = {
   full: t("That room is full."),
   version: t("That room runs another version of the game. Refresh the page on both sides, and try again."),
   shut: t("That room takes no more players."),
+  apart: t("There's no way to connect players right now. Try again later."),
   busy: t("Too many tries. Wait a minute, and try again."),
   unreachable: t("The rooms can't be reached. Check your connection, and try again."),
   blocked: t("No way through to the other player. Another network may let you."),
-  over: t("The host closed the room."),
-  lost: t("The connection to the host was lost."),
+  over: t("Everyone else left."),
+  lost: t("The connection to the others was lost."),
   art: t("Couldn't load: try again"),
+  ended: t("The run ended while you were away."),
+  idle: t("You were away for too long."),
 };
 
 /**
@@ -45,11 +49,12 @@ export const APART: Readonly<Record<TApart, string>> = {
  *
  * @param seat The seat
  * @param member Who sits there, if anyone
- * @param here The seat of the player looking
+ * @param room The room, by the seats of the player looking and of whoever hosts
  * @param tone Whose color they go by, which is their side's in a match between two
  * @returns The place
  */
-function placeOf(seat: number, member: TMember | undefined, here: number, tone: number): HTMLElement {
+function placeOf(seat: number, member: TMember | undefined, room: Pick<TGathering, "here" | "host">, tone: number): HTMLElement {
+  const { here, host } = room;
   const place = element("li", `lobby__seat${member ? "" : " lobby__seat--open"}`);
   const picture = icon("lobby__portrait");
 
@@ -61,7 +66,7 @@ function placeOf(seat: number, member: TMember | undefined, here: number, tone: 
     return place;
   }
 
-  const tags = [...(seat === here ? [t("You")] : []), ...(seat === 0 ? [t("Host")] : []), ...(seat !== here && seat !== 0 ? [t("Rank {rank}", { rank: member.rank })] : [])];
+  const tags = [...(seat === here ? [t("You")] : []), ...(seat === host ? [t("Host")] : []), ...(seat !== here && seat !== host ? [t("Rank {rank}", { rank: member.rank })] : [])];
 
   picture.src = PortraitUrls[member.survivor];
   place.append(picture, chip("lobby__name stencil", SURVIVORS[member.survivor].name), chip("lobby__tag", tags.join(" · ")));
@@ -81,18 +86,19 @@ export function lobbyBoard(gathering: TNullable<TGathering>): readonly HTMLEleme
     return [];
   }
 
-  const { code, hosting, here, members, setup: { mode, threat, match } } = gathering;
+  const { hosting, strangers, startsIn, members, setup: { mode, threat, match } } = gathering;
   const sides = mode === "teams" ? sidesIn(members, match.pairing) : null;
   const room = element("section", "menu__board-part lobby");
   const seats = element("ul", "lobby__seats");
   const door = element("div", "lobby__door");
 
-  door.append(chip("menu__heading stencil", t("Room code")), chip("lobby__code stencil", code ?? "-----"));
+  door.append(chip("menu__heading stencil", !strangers ? t("Room code") : startsIn === null ? t("Players") : t("Starts in")), chip("lobby__code stencil", lobbySign(gathering)));
   // On two sides, everyone goes by the color of theirs, as they will in the match.
-  seats.append(...Array.from({ length: ROOM_SEATS }, (_, seat) => placeOf(seat, members.find(member => member.seat === seat), here, sides?.get(seat) ?? seat)));
+  seats.append(...Array.from({ length: ROOM_SEATS }, (_, seat) => placeOf(seat, members.find(member => member.seat === seat), gathering, sides?.get(seat) ?? seat)));
   room.append(door, seats);
 
-  if (!hosting) {
+  // Whoever hosts friends sees what's next in what they pick. Among strangers nobody picks it.
+  if (!hosting || strangers) {
     const next = element("div", "lobby__next");
     const terms = isVersus(mode) ? [match.even ? t("Equal footing") : t("Own progress"), ...(match.place ? [ARENAS[match.place].name] : [])] : threat > 0 ? [t("Threat {tier}", { tier: threat })] : [];
 
@@ -105,6 +111,19 @@ export function lobbyBoard(gathering: TNullable<TGathering>): readonly HTMLEleme
   }
 
   return [room];
+}
+
+/**
+ * What the room's sign says in big letters: the code friends come in with, or among strangers, how long until it
+ * starts, or how many are there while more are needed.
+ *
+ * @param gathering The room
+ * @returns It, in letters
+ */
+export function lobbySign(gathering: TGathering): string {
+  const { code, strangers, startsIn, members } = gathering;
+
+  return !strangers ? code ?? "-----" : startsIn === null ? inOrder(`${members.length}/${ROOM_SEATS}`) : clock(startsIn);
 }
 
 /**
@@ -122,7 +141,17 @@ export function lobbyLine(room: TRoomView, loading: TNullable<string>): string {
   }
 
   if (!gathering) {
-    return t("Finding the room…");
+    return room.meeting ? t("Looking for players…") : t("Finding the room…");
+  }
+
+  if (gathering.seeking) {
+    return t("Connection lost. Finding a way back in…");
+  }
+
+  if (gathering.strangers) {
+    return gathering.playing
+      ? t("They're playing. You'll join them in a moment.")
+      : gathering.startsIn === null ? t("Waiting for someone to play with…") : t("Starting soon. More can still join.");
   }
 
   if (gathering.playing) {

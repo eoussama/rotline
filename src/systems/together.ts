@@ -1,7 +1,9 @@
 import type { TNullable } from "@eoussama/core";
 
+import type { TWayIn } from "../net/rooms";
+import type { TQuickKind } from "../net/rooms-protocol";
 import type { Session, TGathering, TParting, TSetup } from "../net/session";
-import type { TMuster } from "./company";
+import type { TCompany, TMuster } from "./company";
 import type { TProfile } from "./seat";
 
 import { tryCatch } from "@eoussama/core";
@@ -10,14 +12,31 @@ import { version } from "../../package.json";
 import { USUAL_MATCH } from "../content/versus";
 import { DEV } from "../dev";
 import { ROOMS_URL } from "./rooms-url";
-import { whoHere } from "./storage-keys";
+import { keepRoom, keptRoom, whoHere } from "./storage-keys";
 
 
 
 /**
- * Why a player is no longer in a room: what the room or the way there says, or that what a run needs wouldn't load.
+ * How long a player among strangers can do nothing at all, in seconds: before they're told of it, and before they're
+ * out.
  */
-export type TApart = TParting | "art";
+export const IDLE = { told: 45, out: 75 } as const;
+
+/**
+ * Why a player is no longer in a room, or on a run with the others: what the room or the way there says, that what
+ * a run needs wouldn't load, that it ended while they were away from it, or that they didn't play.
+ */
+export type TApart = TParting | "art" | "ended" | "idle";
+
+/**
+ * How much a device can take on by what it says of itself: as many cores as make a difference to the game, which
+ * a phone or tablet gets half as much out of.
+ *
+ * @returns A number to hold against other devices'
+ */
+function powerHere(): number {
+  return Math.min(12, navigator.hardwareConcurrency || 4) * (window.matchMedia("(pointer: coarse)").matches ? 0.5 : 1);
+}
 
 /**
  * What the game does with a room.
@@ -29,6 +48,10 @@ export interface TTogetherNeeds {
   readonly changed: () => void;
   /** A run starts, for everyone in it */
   readonly start: (muster: TMuster) => void;
+  /** The run the player is on goes on in place, decided by another device from now on, or by this one */
+  readonly carryOn: (party: TCompany) => void;
+  /** The run the player was on ended while they were away from it */
+  readonly ended: () => void;
   /** They're out of the room without having asked for it */
   readonly parted: (why: TApart) => void;
 }
@@ -46,6 +69,12 @@ export class Together {
   #session: TNullable<Session> = null;
   #gathering: TNullable<TGathering> = null;
   #why: TNullable<TApart> = null;
+  /** What the player looks for strangers to play, or `null` among friends */
+  #meeting: TNullable<TQuickKind> = null;
+  /** Has a player whose page is out of sight for long leave strangers to themselves */
+  #leaving: ReturnType<typeof setTimeout> | undefined;
+  /** Whether strangers can be brought together, once that's known */
+  #quick: TNullable<boolean> = null;
 
   /**
    * Starts out in no room.
@@ -63,6 +92,39 @@ export class Together {
    */
   get able(): boolean {
     return ROOMS_URL !== null;
+  }
+
+  /**
+   * Whether the service brings strangers together, which it needs a relay for: they never see each other's
+   * addresses.
+   *
+   * @returns Whether it does, as far as is known by now
+   */
+  get quick(): boolean {
+    return this.#quick === true;
+  }
+
+  /**
+   * Finds out what the service can do, the first time the player looks for someone to play with.
+   */
+  look(): void {
+    if (this.#quick === null && ROOMS_URL !== null) {
+      this.#quick = false;
+      void tryCatch(async () => (await fetch(new URL("/v1/about", ROOMS_URL?.replace(/^ws/, "http")))).json()).then(([failed, about]) => {
+        // Asked again the next time they look, should it be out of reach for now.
+        this.#quick = failed ? null : (about as { readonly quick?: unknown } | null)?.quick === true;
+        this.#needs.changed();
+      });
+    }
+  }
+
+  /**
+   * What the player is with strangers for, or looks for some to play.
+   *
+   * @returns It, or `null` among friends or on their own
+   */
+  get meeting(): TNullable<TQuickKind> {
+    return this.#meeting;
   }
 
   /**
@@ -98,7 +160,7 @@ export class Together {
    * @param setup What they're to play, at first
    */
   open(setup: TSetup): void {
-    void this.#enter(null, setup);
+    void this.#enter({ by: "opening" }, setup);
   }
 
   /**
@@ -107,21 +169,50 @@ export class Together {
    * @param code The room's code
    */
   join(code: string): void {
-    void this.#enter(code, { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH });
+    void this.#enter({ by: "code", code }, { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH });
+  }
+
+  /**
+   * Goes wherever strangers wait for someone to play with.
+   *
+   * @param kind Whether to play together or against each other
+   */
+  meet(kind: TQuickKind): void {
+    void this.#enter({ by: "quick", kind }, { mode: kind === "coop" ? "survival" : "deathmatch", threat: 0, seed: "", match: USUAL_MATCH });
+  }
+
+  /**
+   * Goes back to the strangers the player was with as the page was loaded again, if they were with any.
+   *
+   * @returns Whether they were
+   */
+  resume(): boolean {
+    const kind = keptRoom()?.kind ?? null;
+
+    if (this.able && kind) {
+      this.meet(kind);
+    }
+
+    return this.able && kind !== null;
   }
 
   /**
    * Goes into a room, out of any they were in.
    *
-   * @param code The room's code, or `null` to open one
+   * @param way How they get in
    * @param setup What's to be played there, which another player's room says itself
    * @returns Once they're on their way in
    */
-  async #enter(code: TNullable<string>, setup: TSetup): Promise<void> {
+  async #enter(way: TWayIn, setup: TSetup): Promise<void> {
     const asked = {};
+    const kept = keptRoom();
+    const kind = way.by === "quick" ? way.kind : null;
+    // As who they were in it, should it be the one they were in.
+    const key = kept && way.by !== "opening" && kept.kind === kind && (way.by === "quick" || way.code === kept.code) ? kept : null;
 
     this.leave();
     this.#asked = asked;
+    this.#meeting = kind;
     this.#why = null;
     this.#needs.changed();
 
@@ -137,13 +228,15 @@ export class Together {
       return;
     }
 
-    this.#session = new net.Session(code, {
+    this.#session = new net.Session(way, key, {
       base: ROOMS_URL,
       // Dev mode bends the rules, so only others in it too can come along.
       version: `${version}${DEV.on ? "-dev" : ""}`,
       who: whoHere(),
+      power: powerHere(),
       profile: this.#needs.profile(),
       setup,
+      kept: room => this.#asked === asked && keepRoom({ ...room, kind, at: Date.now() }),
       changed: (gathering) => {
         if (this.#asked === asked) {
           this.#gathering = gathering;
@@ -153,6 +246,16 @@ export class Together {
       start: (muster) => {
         if (this.#asked === asked) {
           this.#needs.start(muster);
+        }
+      },
+      carryOn: (party) => {
+        if (this.#asked === asked) {
+          this.#needs.carryOn(party);
+        }
+      },
+      ended: () => {
+        if (this.#asked === asked) {
+          this.#needs.ended();
         }
       },
       parted: (why) => {
@@ -201,11 +304,41 @@ export class Together {
   }
 
   /**
-   * Leaves the room, which closes it when it's the player's own.
+   * Leaves the room, which goes on for whoever else is in it.
    */
   leave(): void {
     this.#session?.leave();
     this.#clear();
+    keepRoom(null);
+  }
+
+  /**
+   * Has word that the player's page went out of sight, or came back into it. One no one comes back to for long isn't
+   * kept among strangers, who'd play a run short.
+   *
+   * @param hidden Whether it's out of sight
+   */
+  hide(hidden: boolean): void {
+    clearTimeout(this.#leaving);
+    this.#session?.hide(hidden);
+
+    if (hidden && this.#meeting) {
+      this.#leaving = setTimeout(() => this.part("idle"), IDLE.out * 1000);
+    }
+  }
+
+  /**
+   * Leaves the room as the page is closed, or is loaded again, with what gets the player back in kept.
+   */
+  slip(): void {
+    const kept = keptRoom();
+
+    this.#session?.leave();
+    this.#clear();
+
+    if (kept) {
+      keepRoom({ ...kept, at: Date.now() });
+    }
   }
 
   /**
@@ -223,7 +356,9 @@ export class Together {
    * Forgets the room.
    */
   #clear(): void {
+    clearTimeout(this.#leaving);
     this.#asked = null;
+    this.#meeting = null;
     this.#session = null;
     this.#gathering = null;
   }

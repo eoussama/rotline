@@ -1225,6 +1225,32 @@ export class Horde {
   }
 
   /**
+   * Has the zombies that were only shown here so far live here from now on, right where they are. No one here was
+   * told how hurt or how quick each one is, so they're as their kind is these days, less what was seen to hit them.
+   *
+   * @param speedFactor How much faster than at first they walk these days
+   * @returns How many more there are, too far off to have been shown
+   */
+  lead(speedFactor: number): number {
+    Zombie.after(this.#zombies.map(({ tag }) => tag));
+
+    for (const zombie of this.#zombies) {
+      const { kind, elite, powers, seen: { shown } } = zombie;
+      const boost = isDefined(elite) ? ELITES[elite] : { health: 1, speed: 1 };
+
+      zombie.speed = this.#pace(kind, speedFactor) * boost.speed;
+      zombie.maxHealth *= boost.health;
+      zombie.health *= boost.health;
+      zombie.powers = powers.phase === "windup" ? powers : createPowers(SETTINGS.powers.firstCooldown);
+      zombie.attackCooldown = SETTINGS.zombie.windUp;
+      zombie.emerging = (1 - shown) * SETTINGS.zombie.emergeSeconds;
+      zombie.hop(0);
+    }
+
+    return Math.max(0, this.#told - this.#zombies.length);
+  }
+
+  /**
    * Shows one zombie as it's told of.
    *
    * @param zombie The zombie

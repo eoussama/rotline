@@ -41,6 +41,8 @@ export class StandIns implements THostParty {
   readonly follows = false;
   readonly live = false;
   readonly ready = true;
+  readonly held = null;
+  readonly alone = false;
   readonly silence = (): number => 0;
   readonly there = (): boolean => true;
   readonly profiles: readonly TProfile[];

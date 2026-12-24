@@ -302,7 +302,12 @@ describe("the playout clock", () => {
 describe("the ledger", () => {
   class Shelf implements TLedgerSection {
     readonly things = new Map<TLedgerKey, unknown>();
+    readonly stuck = new Set<TLedgerKey>();
     ready = true;
+
+    undoes(key: TLedgerKey): boolean {
+      return !this.stuck.has(key);
+    }
 
     list(): Iterable<TLedgerEntry> {
       return [...this.things].map(([key, what]): TLedgerEntry => [key, what, Math.random()]);
@@ -349,6 +354,24 @@ describe("the ledger", () => {
     new LedgerKeeper(new Map([["doors", late]])).take(teller.whole());
 
     expect(late.things).toEqual(ours.things);
+  });
+
+  it("goes back to all there is by another's word, unless something can't be undone", () => {
+    const [ours, theirs] = [new Shelf(), new Shelf()];
+    const teller = new LedgerTeller(new Map([["doors", ours]]));
+    const keeper = new LedgerKeeper(new Map([["doors", theirs]]));
+
+    ours.things.set(1, "open");
+    theirs.things.set(1, "shut");
+    theirs.things.set(2, "open");
+
+    expect(keeper.settle(teller.whole())).toBe(true);
+    expect(theirs.things).toEqual(ours.things);
+
+    theirs.things.set(3, "gone for good");
+    theirs.stuck.add(3);
+
+    expect(keeper.settle(teller.whole())).toBe(false);
   });
 
   it("keeps what can't be so yet for later, unless something newer comes", () => {

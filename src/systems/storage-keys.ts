@@ -1,3 +1,7 @@
+import type { TNullable } from "@eoussama/core";
+import type { TRoomKey } from "../net/rooms";
+import type { TQuickKind } from "../net/rooms-protocol";
+
 import { tryCatchSync } from "@eoussama/core";
 
 
@@ -30,6 +34,48 @@ export function whoHere(): string {
   tryCatchSync(() => window.sessionStorage.setItem(WHO_KEY, who));
 
   return who;
+}
+
+/**
+ * Where what gets the player back into the room they're in is kept, for as long as the page's tab is open.
+ */
+const ROOM_KEY = "rotline.room";
+
+/**
+ * How long after its page was closed a room of strangers is gone back into, in milliseconds. Friends have the
+ * room's code to come back with whenever they like.
+ */
+const STRANGERS_WAIT = 120_000;
+
+/**
+ * What gets the player back into the room they were in, as who they were.
+ */
+export interface TKeptRoom extends TRoomKey {
+  /** What brought strangers together in it, or `null` for a room among friends */
+  readonly kind: TNullable<TQuickKind>;
+  /** When the page was last known to be open, in milliseconds since the epoch */
+  readonly at: number;
+}
+
+/**
+ * Finds the room the player was in as the page was closed or loaded again.
+ *
+ * @returns It, or `null` with none, or none that's still worth going back to
+ */
+export function keptRoom(): TNullable<TKeptRoom> {
+  const [, room] = tryCatchSync(() => JSON.parse(window.sessionStorage.getItem(ROOM_KEY) ?? "null") as Partial<TKeptRoom> | null);
+  const { code, key, kind = null, at = 0 } = room ?? {};
+
+  return typeof code === "string" && typeof key === "string" && (kind === null || Date.now() - at < STRANGERS_WAIT) ? { code, key, kind, at } : null;
+}
+
+/**
+ * Keeps what gets the player back into the room they're in, or lets go of it.
+ *
+ * @param room It, or `null` once they've left
+ */
+export function keepRoom(room: TNullable<TKeptRoom>): void {
+  tryCatchSync(() => (room ? window.sessionStorage.setItem(ROOM_KEY, JSON.stringify(room)) : window.sessionStorage.removeItem(ROOM_KEY)));
 }
 
 /**

@@ -20,10 +20,14 @@ function gatheringOf(survivors: readonly TSurvivorId[], changed: Partial<TGather
 
   return {
     code: "ABCDE",
-    members: survivors.map((survivor, seat) => ({ seat, survivor, rank: 1 })),
+    strangers: null,
+    members: survivors.map((survivor, seat) => ({ seat, survivor, rank: 1, peer: seat, aboard: false })),
     here: 0,
+    host: 0,
     hosting: true,
     playing: false,
+    startsIn: null,
+    seeking: false,
     setup: { mode, threat: 0, seed: "", match: USUAL_MATCH },
     ...others,
   };

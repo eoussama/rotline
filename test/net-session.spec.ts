@@ -39,21 +39,22 @@ function stageOf(count: number, here: number, follows: boolean) {
   const turn = new Turn();
   const doors = new Map<number, string>();
   const drops = new Map<number, string>();
+  const scars = new Map<number, string>();
   const purse = Array.from<number>({ length: count }).fill(0);
   const played: (TCue | TFlight)[] = [];
   const shown: number[] = [];
   const run = { over: false, growing: false };
   const came: string[] = [];
-  const section = (what: Map<number, string>) => ledgerSection<string>({
+  const section = (what: Map<number, string>, mends = true) => ledgerSection<string>({
     list: () => [...what],
     put: (key, value) => {
       what.set(Number(key), value);
 
       return true;
     },
-    drop: key => what.delete(Number(key)),
+    ...(mends && { drop: key => what.delete(Number(key)) }),
   });
-  const shared: TLedger = new Map([["doors", section(doors)], ["pickups", section(drops)]]);
+  const shared: TLedger = new Map([["doors", section(doors)], ["pickups", section(drops)], ["scars", section(scars, false)]]);
   const own: TLedger = new Map([["score", ledgerSection<number>({
     list: () => [[0, purse[turn.seat] ?? 0]],
     put: (_, value) => {
@@ -70,6 +71,7 @@ function stageOf(count: number, here: number, follows: boolean) {
     const player = {
       pos,
       stamina: [1, 0, 0, 0, 0],
+      health: { current: 100, max: 100 },
       get core() {
         return { at: { x: pos.x, y: pos.y }, health: 100, sinceDamage: 1 };
       },
@@ -79,7 +81,7 @@ function stageOf(count: number, here: number, follows: boolean) {
       settle: () => {},
     };
 
-    return { id, away: false, player, companion: { seen: null }, ability: { charge: 0 }, hammer: { grip: 0 }, arsenal: { tank: 0, loadout: createLoadout() }, standing: UP, rev: 0, fittings: null, view: { left: 0, top: 0, right: 960, bottom: 540 } } as unknown as Seat;
+    return { id, away: false, profile: PROFILE, player, companion: { seen: null }, ability: { charge: 0 }, hammer: { grip: 0 }, arsenal: { tank: 0, loadout: createLoadout() }, standing: UP, rev: 0, fittings: null, view: { left: 0, top: 0, right: 960, bottom: 540 } } as unknown as Seat;
   });
   const stage: TStage = {
     turn,
@@ -108,7 +110,7 @@ function stageOf(count: number, here: number, follows: boolean) {
 
   Object.assign(turn, { here, seat: here, follows });
 
-  return { stage, doors, drops, purse, played, shown, run, came };
+  return { stage, doors, drops, scars, purse, played, shown, run, came };
 }
 
 /**
@@ -133,11 +135,11 @@ function sessionOf(guests: number) {
   const links = Array.from({ length: guests }, () => loopback({ delay: 40, jitter: 0, loss: 0 }));
   const profiles = Array.from<TProfile>({ length: guests + 1 }).fill(PROFILE);
   const comers = links.map(([link], index) => ({ seat: index + 1, who: `${index + 1}`, profile: PROFILE, line: new Line(link, 0x10000) }));
-  const host = { party: new HostParty(1, PROFILE, comers, TONGUE), ...stageOf(guests + 1, 0, false) };
+  const host = { party: new HostParty({ run: 1, here: 0, profiles: [PROFILE], guests: comers }, TONGUE), ...stageOf(guests + 1, 0, false) };
   const others = links.map(([, link], index) => {
     const line = new Line(link, 0x100000);
 
-    return { line, party: new GuestParty({ run: 1, here: index + 1, late: false, profiles, pool: FULL_STOCK }, line, TONGUE), ...stageOf(guests + 1, index + 1, true) };
+    return { line, party: new GuestParty({ run: 1, here: index + 1, late: false, again: false, astray: () => {}, profiles, pool: FULL_STOCK }, line, TONGUE), ...stageOf(guests + 1, index + 1, true) };
   });
   const asked = { x: 0 };
   const pass = (frames: number): void => {
@@ -255,7 +257,7 @@ describe("a session", () => {
     expect(host.party.ready).toBe(true);
 
     const [end, silent] = loopback();
-    const late = new HostParty(1, PROFILE, [{ seat: 1, who: "1", profile: PROFILE, line: new Line(end, 1000) }], TONGUE);
+    const late = new HostParty({ run: 1, here: 0, profiles: [PROFILE], guests: [{ seat: 1, who: "1", profile: PROFILE, line: new Line(end, 1000) }] }, TONGUE);
 
     silent.listen({ quick: () => {}, sure: () => {}, closed: () => {} });
     late.begin(host.stage);
@@ -375,7 +377,7 @@ describe("a session", () => {
     expect(seat?.player.pos.x).toBe(x);
   });
 
-  it("knows who's there: those heard from lately, and none who left", () => {
+  it("knows who's there: those heard from lately, and those who dropped out a moment ago, but none who left", () => {
     const { host: { party }, others: [guest, other], pass } = sessionOf(2);
     const there = (): boolean[] => [0, 1, 2, 3].map(seat => party.there(seat));
 
@@ -383,6 +385,8 @@ describe("a session", () => {
     expect(there()).toEqual([true, true, true, false]);
     other?.line.close();
     pass(5);
+    expect(there()).toEqual([true, true, true, false]);
+    pass(8000 / 16);
     expect(there()).toEqual([true, true, false, false]);
 
     // One whose page went out of sight for long is back once it shows again.
@@ -404,12 +408,13 @@ describe("a session", () => {
 
     const lis: TProfile = { ...PROFILE, survivor: "lis" };
     const [end, theirs] = loopback({ delay: 40, jitter: 0, loss: 0 });
-    const profiles = await host.party.admit({ seat: 2, who: "late", profile: lis, line: new Line(end, 0x10000) });
+    const { profiles = [], back } = await host.party.admit({ seat: 2, who: "late", profile: lis, line: new Line(end, 0x10000) }) ?? {};
 
-    expect(profiles?.map(profile => profile?.survivor)).toEqual(["sam", "sam", "lis"]);
+    expect(profiles.map(profile => profile?.survivor)).toEqual(["sam", "sam", "lis"]);
+    expect(back).toBe(false);
     expect(host.came).toEqual(["2 lis anew"]);
 
-    const late = { party: new GuestParty({ run: 1, here: 2, late: true, profiles: profiles ?? [], pool: host.party.pool }, new Line(theirs, 0x100000), TONGUE), ...stageOf(3, 2, true) };
+    const late = { party: new GuestParty({ run: 1, here: 2, late: true, again: false, astray: () => {}, profiles, pool: host.party.pool }, new Line(theirs, 0x100000), TONGUE), ...stageOf(3, 2, true) };
     const seat = { ...host.stage.seats[1], id: 2, away: true, player: { ...stageOf(3, 2, false).stage.seats[2]?.player, dead: false } } as unknown as Seat;
     const both = (frames: number): void => {
       for (let frame = 0; frame < frames; frame++) {
@@ -442,19 +447,119 @@ describe("a session", () => {
   it("has whoever dropped out go on as who they were, and no one else", async () => {
     const { host, others: [guest], pass } = sessionOf(1);
     const again = async (who: string): Promise<string | undefined> => {
-      const profiles = await host.party.admit({ seat: 1, who, profile: { ...PROFILE, survivor: "nia" }, line: new Line(loopback()[0], 1000) });
+      const admitted = await host.party.admit({ seat: 1, who, profile: { ...PROFILE, survivor: "nia" }, line: new Line(loopback()[0], 1000) });
 
-      return profiles?.[1]?.survivor;
+      return admitted?.profiles[1]?.survivor;
     };
 
     pass(20);
     guest?.line.close();
     pass(5);
+    // Their place is held for a moment, so nobody sees them go.
+    expect(await again("1")).toBe("sam");
+    expect(host.came).toEqual([]);
+    Object.assign(host.stage.seats[1] ?? {}, { away: true });
     expect(await again("1")).toBe("sam");
     expect(await again("someone")).toBe("nia");
     expect(host.came).toEqual(["1 sam back", "1 nia anew"]);
     host.run.over = true;
     expect(await again("someone")).toBeUndefined();
+  });
+
+  /**
+   * Has the host of three drop out, and the first guest take the run over with the other on their way back to it.
+   *
+   * @returns All of it, and a way to have the other come back
+   */
+  function takeoverOf() {
+    const { host, others: [heir, other], pass } = sessionOf(2);
+
+    if (!heir || !other) {
+      throw new Error("There's no one to take over");
+    }
+
+    host.doors.set(3, "open");
+    host.scars.set(1, "deep");
+    host.purse[2] = 70;
+    pass(150);
+    host.party.cede();
+    heir.line.close();
+    other.line.close();
+
+    const { profiles, ...from } = heir.party.known;
+    const led = new HostParty({ run: 1, here: 1, profiles, guests: [], from: { ...from, awaited: [2] } }, TONGUE);
+    const astray = vi.fn();
+
+    heir.stage.turn.follows = false;
+    heir.stage.turn.lags.length = 0;
+    led.recognize(2, "2");
+    led.begin(heir.stage);
+
+    const comeBack = async (frames: number): Promise<GuestParty> => {
+      const [end, theirs] = loopback({ delay: 40, jitter: 0, loss: 0 });
+      const admitted = await led.admit({ seat: 2, who: "2", profile: PROFILE, line: new Line(end, 0x10000) });
+      const again = new GuestParty({ run: 1, here: 2, late: true, again: admitted?.back === true, astray, profiles, pool: from.pool }, new Line(theirs, 0x100000), TONGUE);
+
+      again.begin(other.stage);
+
+      for (let frame = 0; frame < frames; frame++) {
+        vi.advanceTimersByTime(16);
+        led.report();
+        again.heed(0.016);
+      }
+
+      return again;
+    };
+
+    return { host, heir, other, led, astray, comeBack };
+  }
+
+  it("goes on in place when the host drops out, with everyone as they were", async () => {
+    const { host, heir, other, led, astray, comeBack } = takeoverOf();
+
+    expect(host.party.held).toBe("apart");
+    expect(led.held).toBe("gathering");
+    expect(heir.purse).toEqual([0, 0, 70]);
+    expect([0, 1, 2].map(seat => led.there(seat))).toEqual([false, true, true]);
+    heir.doors.delete(3);
+    heir.doors.set(5, "open");
+    heir.scars.set(2, "fresh");
+
+    const again = await comeBack(40);
+
+    expect(led.held).toBeNull();
+    expect(again.ready).toBe(true);
+    expect(again.held).toBeNull();
+    expect([...other.doors.keys()]).toEqual([5]);
+    expect([...other.scars.keys()]).toEqual([1, 2]);
+    // They never left, so they don't turn up anywhere anew.
+    expect(other.came).toEqual([]);
+    expect(astray).not.toHaveBeenCalled();
+  });
+
+  it("has a guest whose town can't go back to how it is come into the run anew", async () => {
+    const { other, astray, comeBack } = takeoverOf();
+
+    // Told of by the old host alone, before anyone else heard of it.
+    other.scars.set(9, "elsewhere");
+
+    const again = await comeBack(40);
+
+    expect(astray).toHaveBeenCalledOnce();
+    expect(again.held).toBe("apart");
+  });
+
+  it("goes on without whoever doesn't come back in time", () => {
+    const { heir, led } = takeoverOf();
+
+    led.report();
+    expect(led.held).toBe("gathering");
+    vi.advanceTimersByTime(8100);
+    led.report();
+    expect(led.held).toBeNull();
+    expect(led.there(2)).toBe(false);
+    expect(led.alone).toBe(true);
+    expect(heir.came).toEqual([]);
   });
 
   it("hangs up on whoever sends nonsense", () => {

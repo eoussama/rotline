@@ -24,7 +24,7 @@ import { paintNextGround, showFragment } from "../art/map-art";
 import { Stage } from "../art/stage";
 import { addFragment, createLevel } from "../core/fragment";
 import { CELL_TILES } from "../core/grid";
-import { ledgerSection } from "../core/ledger";
+import { ledgerSection, sameValue } from "../core/ledger";
 import { SeeThrough } from "../fx/see-through";
 import { Art } from "../resources";
 import { SETTINGS } from "../settings";
@@ -155,6 +155,8 @@ export class World {
   readonly #grown: TGrowth[] = [];
   /** The crossings another device built, which this town follows, or `null` for one that grows by itself */
   #led: TNullable<TGrowth[]> = null;
+  /** The crossings another device had built as this town went back to growing by itself, still to be built here */
+  #due: TGrowth[] = [];
 
   /**
    * Starts an empty town, on which the level starts over.
@@ -256,7 +258,16 @@ export class World {
    * @param grown What the other device built so far, added to as it builds more, or `null` for by itself
    */
   follow(grown: TNullable<TGrowth[]>): void {
+    // What it was told of comes first still, as others may have built it already.
+    this.#due = grown ? [] : this.#led?.slice(this.#grown.length) ?? [];
     this.#led = grown;
+
+    if (!grown) {
+      const { data: { doors }, state: { open } } = this.#level;
+
+      // So is whatever lies past a door that was opened by then. What's built already isn't built again.
+      doors.filter(({ id }) => open.has(id)).forEach(door => this.reach(door));
+    }
   }
 
   /**
@@ -284,10 +295,14 @@ export class World {
     list: () => this.#grown.map((growth, index) => [index, growth]),
     put: (index, growth) => {
       const led = this.#led ?? [];
+      const had = led[Number(index)];
 
       // The town only comes out the same built in the same order.
       if (index === led.length) {
         led.push(growth);
+      }
+      else if (had && !sameValue(had, growth)) {
+        throw new RangeError("The town grew another way");
       }
 
       return Number(index) < led.length;
@@ -375,6 +390,12 @@ export class World {
    * @returns The crossing, or `null` with none waiting
    */
   #nextGrowth(): TNullable<TGrowth> {
+    const due = this.#due.shift();
+
+    if (due) {
+      return due;
+    }
+
     const reached = this.#reached.shift();
     const node = reached ?? this.#nodes.shift();
 

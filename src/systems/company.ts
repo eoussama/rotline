@@ -64,6 +64,12 @@ export interface TStage {
 }
 
 /**
+ * What a run waits for, standing still meanwhile: a way back to whoever decides it, or, with someone else
+ * deciding it from now on, everyone's way back to them.
+ */
+export type THold = "apart" | "gathering";
+
+/**
  * Everyone who plays a run together.
  */
 interface TParty {
@@ -79,6 +85,8 @@ interface TParty {
   readonly begin: (stage: TStage) => void;
   /** Whether everyone's there and the run can go on, or for a guest, whether they've been told of it yet */
   readonly ready: boolean;
+  /** What the run waits for, or `null` while it goes on */
+  readonly held: TNullable<THold>;
   /**
    * Tells how long there has been no word of what a player does, or for a guest, from the host who tells of everyone.
    *
@@ -93,6 +101,8 @@ interface TParty {
  * on devices of their own.
  */
 export interface THostParty extends TParty {
+  /** Whether no one else is there, nor on their way, so the run can wait for the player */
+  readonly alone: boolean;
   readonly follows: false;
   /**
    * Checks whether a player is there to play on, and not on their way in, gone, or silent for long.

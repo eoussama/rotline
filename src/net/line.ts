@@ -9,7 +9,7 @@ import { parcel, Unpacker } from "./parcels";
  * What a message's first byte says it's about: the first ones go the quick way and may be lost, the rest
  * the sure way.
  */
-export const TALKS = { orders: 1, snapshot: 2, ping: 3, pong: 4, talk: 16, ready: 17, lobby: 18 } as const;
+export const TALKS = { orders: 1, snapshot: 2, ping: 3, pong: 4, talk: 16, ready: 17, lobby: 18, spares: 19 } as const;
 
 /**
  * A connection to one other player, as the rest of the game uses it: messages of any size that each know

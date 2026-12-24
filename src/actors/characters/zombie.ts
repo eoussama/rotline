@@ -24,6 +24,12 @@ import { Character } from "./character";
 const IDS = 0xFFFF;
 
 /**
+ * How far past the numbers another device gave the next ones start. More of them than are ever about at once may
+ * have been out of sight.
+ */
+const TAGS_APART = 1000;
+
+/**
  * What a zombie glows with.
  */
 export type TZombieGlow = "elite" | "rage" | "chill";
@@ -35,6 +41,16 @@ export type TZombieGlow = "elite" | "rage" | "chill";
 export class Zombie extends Character {
   /** The number the last zombie to appear went by */
   static #last = 0;
+
+  /**
+   * Has the next zombies to appear go by numbers well past those another device gave, so no two go by the same,
+   * not even one that was never heard of here.
+   *
+   * @param tags The numbers it gave to those about
+   */
+  static after(tags: readonly number[]): void {
+    Zombie.#last = Math.max(0, ...tags) + TAGS_APART;
+  }
 
   /** What it's told apart by from every other about, also on the devices of those who play along */
   tag = 0;

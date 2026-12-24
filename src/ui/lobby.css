@@ -38,10 +38,15 @@
   grid-column: 1 / -1;
 }
 
-.menu[data-screen="lobby"] .menu__item:nth-last-child(-n + 3):not(:only-child) {
+.menu[data-screen="lobby"] .menu__item--button:nth-last-child(-n + 3):not(:only-child) {
   grid-column: span 2;
   font-size: min(16px, 3.7vw);
   letter-spacing: 0.04em;
+}
+
+/* Among strangers there's no one to invite, so two of them share it. */
+.menu[data-screen="lobby"] .menu__list[data-ways="2"] .menu__item--button {
+  grid-column: span 3;
 }
 
 /* However long the list, starting stays in view under it, on a ground of its own as its plate's thin edge
@@ -174,8 +179,25 @@
   }
 }
 
-/* A phone on its side: who's there beside what there is to do. */
+/* A phone on its side: the ways to play together in pairs, and who's there beside what there is to do. */
 @media (max-height: 500px) and (orientation: landscape) {
+  .menu[data-screen="together"] .menu__panel {
+    width: min(760px, 100%);
+  }
+
+  .menu[data-screen="together"] .menu__list {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .menu[data-screen="together"] .menu__item:is(:nth-last-child(4), :last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .menu[data-screen="together"] .menu__item--button {
+    font-size: min(17px, 2.1vw);
+  }
+
   .menu[data-screen="lobby"] .menu__panel {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
@@ -265,9 +287,17 @@
 
 /* A small one: the name of the game gives way to what's there. */
 @media (max-height: 400px) and (orientation: landscape) {
+  .menu[data-screen="together"] .menu__version,
   .menu[data-screen="lobby"] .menu__title,
   .menu[data-screen="lobby"] .menu__tape {
     display: none;
+  }
+}
+
+/* The smallest: the name shrinks instead where there are only the ways in. */
+@media (max-height: 360px) and (orientation: landscape) {
+  .menu[data-front][data-screen="together"] .menu__title {
+    font-size: 28px;
   }
 }
 

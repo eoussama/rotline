@@ -20,6 +20,8 @@ export interface TLedgerSection {
   readonly put: (key: TLedgerKey, what: unknown, when: unknown) => boolean;
   /** Takes one thing away */
   readonly drop: (key: TLedgerKey) => void;
+  /** Tells whether one thing that's so here can be undone, should it turn out not to be so anywhere else */
+  readonly undoes: (key: TLedgerKey) => boolean;
 }
 
 /**
@@ -34,6 +36,8 @@ export interface TSectionSpec<TWhat, TWhen> {
   readonly list: () => Iterable<TLedgerEntry<TWhat, TWhen>>;
   readonly put: (key: TLedgerKey, what: TWhat, when: TWhen) => boolean;
   readonly drop?: (key: TLedgerKey) => void;
+  /** Tells whether one thing can be undone, where that isn't simply whether it can be taken away */
+  readonly undoes?: (key: TLedgerKey) => boolean;
 }
 
 /**
@@ -48,6 +52,7 @@ export function ledgerSection<TWhat, TWhen = null>(spec: TSectionSpec<TWhat, TWh
     list: spec.list,
     put: (key, what, when) => spec.put(key, what as TWhat, when as TWhen),
     drop: key => spec.drop?.(key),
+    undoes: key => spec.undoes?.(key) ?? spec.drop !== undefined,
   };
 }
 

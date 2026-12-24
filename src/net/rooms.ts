@@ -1,4 +1,4 @@
-import type { TFromRoom, TIceServer, TRefusal, TToRoom } from "./rooms-protocol";
+import type { TFromRoom, TIceServer, TQuickKind, TRefusal, TToRoom } from "./rooms-protocol";
 
 import { PING, PONG, readFromRoom } from "./rooms-protocol";
 
@@ -6,80 +6,97 @@ import { PING, PONG, readFromRoom } from "./rooms-protocol";
 
 /**
  * How often the service is told that a player's still there, how long it may take to answer the first time,
- * and how long a host waits before trying to get back in, longer every time, all in milliseconds. And how
- * often they try.
+ * and how long a player whose connection to it was lost waits before trying to get back in, longer every time, all
+ * in milliseconds. And how often they try.
  */
 const RULES = { ping: 25_000, answer: 12_000, again: 1000, longest: 30_000, tries: 12 } as const;
 
 /**
- * What the service had to say to whoever's in a room.
+ * How a player gets to a room: by opening one, into someone's by its code, or to wherever strangers wait for
+ * someone to play with.
+ */
+export type TWayIn
+  = | { readonly by: "opening" }
+    | { readonly by: "code"; readonly code: string }
+    | { readonly by: "quick"; readonly kind: TQuickKind };
+
+/**
+ * What gets a player back into a room as who they were in it.
+ */
+export interface TRoomKey {
+  readonly code: string;
+  readonly key: string;
+}
+
+/**
+ * What a session is told by the service.
  */
 export interface TRoomEars {
-  /** They're in: the room's code for a host, or `null` for a guest, and their own number */
-  readonly entered: (code: string | null, you: number, host: number) => void;
-  /** There's someone to connect to */
+  /** The player's in the room, with what gets them back in, their number and the host's, who may be themselves */
+  readonly entered: (key: TRoomKey, you: number, host: number) => void;
+  /** Someone else hosts the room from now on, who may be the player */
+  readonly moved: (host: number) => void;
+  /** Someone's there to connect to */
   readonly meet: (peer: number, ice: readonly TIceServer[], strangers: boolean) => void;
-  /** Someone's connection to the service ended, which doesn't mean that the one to them did */
+  /** Someone left */
   readonly left: (peer: number) => void;
-  /** Someone says how to connect to them */
+  /** What another player says about how to connect */
   readonly signal: (from: number, data: unknown) => void;
-  /** They can't come in, or the service can't be reached */
+  /** The service can't be reached, or let the player into no room */
   readonly refused: (why: TRefusal | "unreachable") => void;
 }
 
 /**
- * A player's place in a room, by the service that introduces them to the others in it. A host who loses it
- * gets it back; a guest only needs it until they're connected.
+ * The way into a room, kept open for as long as the player is in it: others come in by it, and it's how those
+ * in it find each other again once a connection between them is lost.
  */
 export class RoomDoor {
   readonly #base: string;
   readonly #version: string;
   readonly #ears: TRoomEars;
+  readonly #way: TWayIn;
+
   #socket: WebSocket | null = null;
   #pinging = 0;
   #answering = 0;
   #retrying = 0;
   #tries = 0;
-  #own: { readonly code: string; readonly key: string } | null = null;
+  /** What gets them back in, once they've been in or when they come back to a page that had been */
+  #key: TRoomKey | null;
+  #host = -1;
   #entered = false;
   #closed = false;
 
   /**
-   * Goes to a room.
+   * Knocks.
    *
-   * @param base Where the service is, such as `wss://rooms.example.com`
-   * @param version The version of the game, which everyone in a room shares
-   * @param code The code of the room to go into as a guest, or `null` to open one
-   * @param ears What to tell of it
+   * @param base Where the service is
+   * @param version The version of the game, which everyone in a room must run
+   * @param way How the player gets in
+   * @param key What gets them back into the room they had, tried first, if they had one
+   * @param ears Told what the service says
    */
-  constructor(base: string, version: string, code: string | null, ears: TRoomEars) {
+  constructor(base: string, version: string, way: TWayIn, key: TRoomKey | null, ears: TRoomEars) {
     this.#base = base;
     this.#version = version;
     this.#ears = ears;
-    this.#knock(code === null ? "host" : `join/${code}`);
+    this.#way = way;
+    this.#key = key;
+    this.#knock();
   }
 
   /**
-   * Whether there's a way to say something to the others by the service.
-   *
-   * @returns Whether there is
+   * Knocks on the door: back into the room they had, or in as they first asked to.
    */
-  get open(): boolean {
-    return this.#entered && this.#socket?.readyState === WebSocket.OPEN;
-  }
-
-  /**
-   * Connects to the service.
-   *
-   * @param path What to ask of it
-   */
-  #knock(path: string): void {
+  #knock(): void {
+    const way = this.#way;
+    const path = this.#key ? `back/${this.#key.code}` : way.by === "opening" ? "host" : way.by === "code" ? `join/${way.code}` : `quick/${way.kind}`;
     const url = new URL(`/v1/${path}`, this.#base);
 
     url.searchParams.set("version", this.#version);
 
-    if (this.#own) {
-      url.searchParams.set("key", this.#own.key);
+    if (this.#key) {
+      url.searchParams.set("key", this.#key.key);
     }
 
     const socket = new WebSocket(url);
@@ -88,14 +105,14 @@ export class RoomDoor {
     // One that never answers is no better than one that can't be reached.
     this.#answering = window.setTimeout(() => socket.close(), RULES.answer);
     this.#pinging = window.setInterval(() => socket.readyState === WebSocket.OPEN && socket.send(PING), RULES.ping);
-    socket.addEventListener("message", ({ data }) => this.#hear(String(data)));
+    socket.addEventListener("message", ({ data }) => socket === this.#socket && this.#hear(String(data)));
     socket.addEventListener("close", () => this.#lost(socket));
   }
 
   /**
-   * Takes what the service says.
+   * Hears the service.
    *
-   * @param text The message
+   * @param text What it says
    */
   #hear(text: string): void {
     const message = text === PONG ? null : readFromRoom(text);
@@ -106,22 +123,35 @@ export class RoomDoor {
   }
 
   /**
-   * Passes on what the service says.
+   * Acts on what the service says.
    *
-   * @param message What it says
+   * @param message What
    */
   #take(message: TFromRoom): void {
     window.clearTimeout(this.#answering);
 
     switch (message.say) {
-      case "open":
+      case "in":
         this.#tries = 0;
-        this.#own = { code: message.code, key: message.key };
-        this.#enter(message.code, message.you, message.you);
+        this.#key = { code: message.code, key: message.key };
+
+        if (!this.#entered) {
+          this.#entered = true;
+          this.#host = message.host;
+          this.#ears.entered(this.#key, message.you, message.host);
+        }
+        else {
+          this.#move(message.host);
+        }
+
         break;
 
-      case "in":
-        this.#enter(null, message.you, message.host);
+      case "host":
+        this.#move(message.host);
+        break;
+
+      case "there":
+        this.say({ say: "here" });
         break;
 
       case "meet":
@@ -137,29 +167,47 @@ export class RoomDoor {
         break;
 
       case "no":
-        this.close();
-        this.#ears.refused(message.why);
+        this.#refuse(message.why);
         break;
     }
   }
 
   /**
-   * Lets it be known, once, that they're in.
+   * Takes someone else for the host.
    *
-   * @param code The room's code, for its host
-   * @param you Their number
-   * @param host The host's
+   * @param host Their number
    */
-  #enter(code: string | null, you: number, host: number): void {
-    if (!this.#entered) {
-      this.#entered = true;
-      this.#ears.entered(code, you, host);
+  #move(host: number): void {
+    if (host !== this.#host) {
+      this.#host = host;
+      this.#ears.moved(host);
     }
   }
 
   /**
-   * Has a host whose connection to the service ended get back into their room, and a player who never got in
-   * know that they can't.
+   * Takes no for an answer, unless it's only that the room they had no longer knows them.
+   *
+   * @param why Why
+   */
+  #refuse(why: TRefusal): void {
+    if (this.#key && !this.#entered && this.#way.by !== "opening") {
+      const socket = this.#socket;
+
+      this.#rest();
+      this.#key = null;
+      this.#socket = null;
+      socket?.close();
+      this.#knock();
+
+      return;
+    }
+
+    this.close();
+    this.#ears.refused(why);
+  }
+
+  /**
+   * Goes back in once the connection is lost, however long that takes. Those already playing go on without it.
    *
    * @param socket The connection
    */
@@ -168,8 +216,7 @@ export class RoomDoor {
       return;
     }
 
-    window.clearTimeout(this.#answering);
-    window.clearInterval(this.#pinging);
+    this.#rest();
     this.#socket = null;
 
     if (this.#closed) {
@@ -180,33 +227,54 @@ export class RoomDoor {
       this.#closed = true;
       this.#ears.refused("unreachable");
     }
-    else if (this.#own && this.#tries < RULES.tries) {
-      const { code } = this.#own;
-
-      this.#retrying = window.setTimeout(() => this.#knock(`host/${code}`), Math.min(RULES.longest, RULES.again * 2 ** this.#tries));
+    else if (this.#tries < RULES.tries) {
+      this.#retrying = window.setTimeout(() => this.#knock(), Math.min(RULES.longest, RULES.again * 2 ** this.#tries));
       this.#tries += 1;
     }
   }
 
   /**
-   * Says something to the service, or to another player by it.
-   *
-   * @param message What
+   * Stops every clock.
    */
-  say(message: TToRoom): void {
-    if (this.#socket?.readyState === WebSocket.OPEN) {
-      this.#socket.send(JSON.stringify(message));
+  #rest(): void {
+    window.clearTimeout(this.#answering);
+    window.clearTimeout(this.#retrying);
+    window.clearInterval(this.#pinging);
+  }
+
+  /**
+   * Goes back in now rather than later, as the service is needed.
+   */
+  hurry(): void {
+    if (!this.#socket && !this.#closed && this.#entered) {
+      this.#rest();
+      this.#tries = 0;
+      this.#knock();
     }
   }
 
   /**
-   * Leaves for good.
+   * Says something to the service, if there's a way to right now.
+   *
+   * @param message What
+   * @returns Whether there was
+   */
+  say(message: TToRoom): boolean {
+    const open = this.#socket?.readyState === WebSocket.OPEN;
+
+    if (open) {
+      this.#socket?.send(JSON.stringify(message));
+    }
+
+    return open;
+  }
+
+  /**
+   * Closes it for good.
    */
   close(): void {
     this.#closed = true;
-    window.clearTimeout(this.#answering);
-    window.clearTimeout(this.#retrying);
-    window.clearInterval(this.#pinging);
+    this.#rest();
     this.#socket?.close();
   }
 }

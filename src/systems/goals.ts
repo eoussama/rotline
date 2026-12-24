@@ -112,6 +112,15 @@ export class Goals {
   }
 
   /**
+   * Has goals settled here from now on, which another device did so far.
+   *
+   * @param round The round it is, which what they pay goes by
+   */
+  lead(round: number): void {
+    this.#round = round;
+  }
+
+  /**
    * Shows a goal as another device tells it stands, which settles it there and not here.
    *
    * @param contract How it stands, or `null` for none

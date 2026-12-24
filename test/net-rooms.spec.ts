@@ -1,6 +1,8 @@
-import type { TRoomEars } from "../src/net/rooms";
+import type { GuestParty } from "../src/net/guest";
+import type { HostParty } from "../src/net/host";
+import type { TRoomEars, TWayIn } from "../src/net/rooms";
 import type { TGathering, TMeans, TParting, TSessionNeeds } from "../src/net/session";
-import type { TMuster, TStage } from "../src/systems/company";
+import type { TCompany, TMuster, TStage } from "../src/systems/company";
 import type { TProfile } from "../src/systems/seat";
 
 import { describe, expect, it, vi } from "vitest";
@@ -17,74 +19,137 @@ import { Session } from "../src/net/session";
 /**
  * A made-up service with one room, whose players are connected without a network.
  *
- * @returns How a session gets to the others by it
+ * @returns How a session gets to the others by it, and a way to have a player drop out without a word
  */
-function serviceOf(): TMeans {
+function serviceOf(): TMeans & { readonly vanish: (peer: number) => void } {
   const ears = new Map<number, TRoomEars>();
-  const links = new Map<number, ReturnType<typeof loopback>>();
+  const ends: { readonly peers: readonly number[]; readonly hang: () => void }[] = [];
   const opened: (() => void)[] = [];
   let next = 0;
-  let meeting = 0;
+  let host = 0;
+  let pair = loopback();
+  const introduce = (peer: number): void => {
+    const [ours] = pair = loopback();
+
+    ends.push({ peers: [host, peer], hang: () => ours.close() });
+    ears.get(host)?.meet(peer, [], false);
+    ears.get(peer)?.meet(host, [], false);
+    opened.splice(0).forEach(act => act());
+  };
+  const elect = (to: number | null, leaving: boolean): void => {
+    const before = host;
+    const others = [...ears.keys()].filter(peer => peer !== before);
+
+    host = others.find(peer => peer === to) ?? others[0] ?? before;
+
+    if (host !== before) {
+      [...ears.values()].forEach(({ moved }) => moved(host));
+      [...ears.keys()].filter(peer => peer !== host && !(leaving && peer === before)).forEach(introduce);
+    }
+  };
 
   return {
-    knock: (_base, _version, code, theirs) => {
+    knock: (_base, _version, way, key, theirs) => {
       const you = next;
+      const code = way.by === "code" ? way.code : "ABCDE";
 
       next += 1;
-      ears.set(you, theirs);
       queueMicrotask(() => {
-        if (code !== null && code !== "ABCDE") {
+        if (code !== "ABCDE") {
           theirs.refused("unknown");
 
           return;
         }
 
-        theirs.entered(code === null ? "ABCDE" : null, you, 0);
+        ears.set(you, theirs);
+        host = ears.has(host) ? host : you;
+        theirs.entered(key ?? { code, key: `${you}` }, you, host);
 
-        if (you > 0) {
-          links.set(you, loopback());
-          meeting = you;
-          ears.get(0)?.meet(you, [], false);
-          theirs.meet(0, [], false);
-          opened.splice(0).forEach(act => act());
+        if (you !== host) {
+          introduce(you);
         }
       });
 
-      return { say: () => {}, close: () => ears.delete(you) };
+      return {
+        say: (message) => {
+          queueMicrotask(() => {
+            if (message.say === "hand" && you === host) {
+              elect(message.to, message.leaving);
+            }
+            else if (message.say === "lost" && message.host === host) {
+              if (ears.has(host)) {
+                introduce(you);
+              }
+              else {
+                elect(null, true);
+              }
+            }
+          });
+
+          return true;
+        },
+        hurry: () => {},
+        close: () => ears.delete(you),
+      };
     },
     dial: ({ calls, opened: act }) => {
-      const pair = links.get(meeting);
-
       opened.push(act);
 
-      return Object.assign(pair?.[calls ? 1 : 0] ?? loopback()[0], { hear: () => {} });
+      return Object.assign(pair[calls ? 1 : 0], { hear: () => {} });
+    },
+    vanish: (peer) => {
+      ears.delete(peer);
+      ends.filter(({ peers }) => peers.includes(peer)).forEach(({ hang }) => hang());
     },
   };
+}
+
+/**
+ * Has a run begin on a made-up stage.
+ *
+ * @param party Those who play it
+ * @param seated Whom it lets in, added to as it does
+ * @returns The seats on it
+ */
+function begin(party: TCompany | undefined, seated: number[] = []) {
+  const seats = [0, 1, 2, 3].map(id => ({ id, away: false, profile: { survivor: "sam", rank: 1, boons: new Set(), stock: FULL_STOCK } }));
+
+  party?.begin({ turn: { lags: [], as: () => {} }, seats, ledger: { shared: new Map(), own: new Map() }, admit: async (seat: number) => seated.push(seat) > 0 } as unknown as TStage);
+
+  return seats;
 }
 
 /**
  * A player who goes into a room.
  *
  * @param means How they get there
- * @param code The room's code, or `null` to open one
+ * @param to The room's code, or what they look for strangers to play, or `null` to open a room
  * @param survivor Who they play as
  * @param who What tells them from anyone else
  * @returns Their session, and what they're told of it
  */
-function playerIn(means: TMeans, code: string | null, survivor: TProfile["survivor"], who = `${Math.random()}`) {
-  const told: { gathering: TGathering | null; musters: TMuster[]; parted: TParting[] } = { gathering: null, musters: [], parted: [] };
+function playerIn(means: TMeans, to: string | null, survivor: TProfile["survivor"], who = `${Math.random()}`) {
+  const told: { gathering: TGathering | null; musters: TMuster[]; parted: TParting[]; carried: TCompany[]; ended: number } = { gathering: null, musters: [], parted: [], carried: [], ended: 0 };
+  const way: TWayIn = to === null ? { by: "opening" } : to === "coop" || to === "versus" ? { by: "quick", kind: to } : { by: "code", code: to };
   const needs: TSessionNeeds = {
     base: "ws://nowhere",
     version: "1",
     who,
+    power: 1,
     profile: { survivor, rank: 2, boons: new Set(), stock: FULL_STOCK },
     setup: { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH },
+    kept: () => {},
     changed: gathering => (told.gathering = gathering),
     start: muster => told.musters.push(muster),
+    carryOn: (party) => {
+      told.carried.push(party);
+      begin(party);
+    },
+    ended: () => (told.ended += 1),
     parted: why => told.parted.push(why),
   };
 
-  return { session: new Session(code, needs, means), told };
+  return { session: new Session(way, null, needs, means), told };
 }
 
 /**
@@ -136,13 +201,14 @@ describe("a session", () => {
     guest.session.play({ survivor: "matt", rank: 9, boons: new Set(), stock: FULL_STOCK });
     await settle();
 
-    const members = [{ seat: 0, survivor: "sam", rank: 2 }, { seat: 1, survivor: "matt", rank: 5 }, { seat: 2, survivor: "sam", rank: 2 }];
+    const members = [{ seat: 0, survivor: "sam", rank: 2 }, { seat: 1, survivor: "matt", rank: 5 }, { seat: 2, survivor: "sam", rank: 2 }].map(member => ({ ...member, peer: member.seat, aboard: false }));
+    const room = { code: "ABCDE", strangers: null, host: 0, members, setup: { mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH }, playing: false, startsIn: null, seeking: false };
 
     // A busy machine may take longer to pass it all on.
     await vi.waitFor(() => {
-      expect(host.told.gathering).toEqual({ code: "ABCDE", hosting: true, here: 0, members, setup: { mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH }, playing: false });
-      expect(guest.told.gathering).toEqual({ ...host.told.gathering, hosting: false, here: 1 });
-      expect(other.told.gathering).toEqual({ ...host.told.gathering, hosting: false, here: 2 });
+      expect(host.told.gathering).toEqual({ ...room, hosting: true, here: 0 });
+      expect(guest.told.gathering).toEqual({ ...room, hosting: false, here: 1 });
+      expect(other.told.gathering).toEqual({ ...room, hosting: false, here: 2 });
     });
   });
 
@@ -223,7 +289,7 @@ describe("a session", () => {
     const [ours] = host.told.musters;
     const seated: number[] = [];
 
-    ours?.party.begin({ turn: { lags: [] }, seats: [{ away: false }, { away: false }], ledger: { shared: new Map(), own: new Map() }, admit: async (seat: number) => seated.push(seat) > 0 } as unknown as TStage);
+    const seats = begin(ours?.party, seated);
 
     const second = playerIn(means, "ABCDE", "nia");
 
@@ -238,6 +304,7 @@ describe("a session", () => {
     expect(theirs?.party.profiles.map(profile => profile?.survivor)).toEqual(["sam", "lis", "nia"]);
     first.session.leave();
     await vi.waitFor(() => expect(host.told.gathering?.members).toHaveLength(2));
+    Object.assign(seats[1] ?? {}, { away: true });
 
     const back = playerIn(means, "ABCDE", "lis", "lis");
 
@@ -254,15 +321,155 @@ describe("a session", () => {
     await settle();
 
     const lost = playerIn(means, "22222", "lis");
-    const guest = playerIn(means, "ABCDE", "lis");
 
     await settle();
     host.session.leave();
     await settle();
 
     expect(lost.told.parted).toEqual(["unknown"]);
-    expect(guest.told.parted).toEqual(["over"]);
     expect(host.told.parted).toEqual([]);
+  });
+
+  it("has someone else host when the host leaves, with the room as it was", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+
+    const heir = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+
+    const other = playerIn(means, "ABCDE", "nia");
+
+    await settle();
+    host.session.plan({ mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH });
+    await settle();
+    host.session.leave();
+
+    await vi.waitFor(() => {
+      expect(heir.told.gathering).toMatchObject({ hosting: true, host: 1, here: 1, setup: { mode: "clock", threat: 1, seed: "rot" } });
+      expect(other.told.gathering).toMatchObject({ hosting: false, host: 1, here: 2, setup: { mode: "clock", threat: 1, seed: "rot" } });
+      expect(other.told.gathering?.members.map(({ seat, survivor }) => [seat, survivor])).toEqual([[1, "lis"], [2, "nia"]]);
+    });
+
+    expect([...heir.told.parted, ...other.told.parted]).toEqual([]);
+    heir.session.start();
+    await settle();
+    expect(other.told.musters).toHaveLength(1);
+  });
+
+  it("has a run go on in place, decided by a guest, when its host drops out", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+
+    const heir = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+
+    const other = playerIn(means, "ABCDE", "nia");
+
+    await settle();
+    host.session.start();
+    await settle();
+    begin(host.told.musters[0]?.party);
+
+    // Both are in it, and have been for a while.
+    for (const { told } of [heir, other]) {
+      const party = told.musters[0]?.party ?? {};
+
+      vi.spyOn(party as GuestParty, "ready", "get").mockReturnValue(true);
+      begin(party as GuestParty);
+    }
+
+    await settle();
+    vi.spyOn(host.told.musters[0]?.party as HostParty, "aboard").mockReturnValue(true);
+    await vi.waitFor(() => expect(heir.told.gathering?.members.map(({ aboard }) => aboard)).toEqual([true, true, true]), 3000);
+    means.vanish(0);
+    await vi.waitFor(() => expect(heir.told.carried).toHaveLength(1));
+
+    const [led] = heir.told.carried;
+
+    expect(led).toMatchObject({ follows: false, here: 1 });
+    // The other one is back in it as who they were, in the town they have.
+    await vi.waitFor(() => expect(other.told.carried).toHaveLength(1));
+    expect(other.told.carried[0]).toMatchObject({ follows: true, here: 2 });
+    expect([heir, other].map(({ told }) => [told.musters.length, told.ended, told.parted])).toEqual([[1, 0, []], [1, 0, []]]);
+  });
+
+  it("tells whoever hosts next of a run they weren't in that it's over", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+
+    const guest = playerIn(means, "ABCDE", "lis");
+
+    await settle();
+    host.session.start();
+    await settle();
+    // They were still loading as the host dropped out.
+    means.vanish(0);
+    await vi.waitFor(() => expect(guest.told.ended).toBe(1));
+    expect(guest.told.gathering).toMatchObject({ hosting: true, playing: false });
+    expect(guest.told.carried).toEqual([]);
+  });
+
+  it("starts by itself among strangers, a while after there are two of them", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
+
+    const means = serviceOf();
+    const first = playerIn(means, "versus", "sam");
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(first.told.gathering).toMatchObject({ code: null, strangers: "versus", startsIn: null, playing: false });
+
+    const second = playerIn(means, "versus", "lis");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(first.told.gathering?.startsIn).toBeGreaterThan(5);
+    expect(second.told.gathering).toMatchObject({ strangers: "versus", hosting: false });
+    expect(second.told.gathering?.startsIn).toBeGreaterThan(5);
+    // Nobody settles what they play.
+    first.session.plan({ mode: "clock", threat: 3, seed: "mine", match: USUAL_MATCH });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect([first, second].map(({ told }) => told.musters.map(({ mode, match }) => [mode, match.even, match.players]))).toEqual([[["deathmatch", true, 2]], [["deathmatch", true, 2]]]);
+    first.session.leave();
+    second.session.leave();
+    vi.useRealTimers();
+  });
+
+  it("hands hosting on when no one's at the host's device for long", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
+
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    const guest = playerIn(means, "ABCDE", "lis");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    host.session.hide(true);
+    // Friends in a room wait for each other.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(host.told.gathering?.hosting).toBe(true);
+    host.session.start();
+    await vi.advanceTimersByTimeAsync(100);
+
+    const party = host.told.musters[0]?.party as HostParty;
+
+    begin(party);
+    vi.spyOn(party, "aboard").mockReturnValue(true);
+    vi.spyOn(party, "silence").mockReturnValue(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(guest.told.gathering?.hosting).toBe(true);
+    expect(host.told.gathering?.hosting).toBe(false);
+    host.session.leave();
+    guest.session.leave();
+    vi.useRealTimers();
   });
 
   it("never seats someone who plays as no one there is", async () => {

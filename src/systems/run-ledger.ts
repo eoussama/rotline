@@ -107,18 +107,23 @@ function crewSection(seats: readonly Seat[], turn: Turn): TLedgerSection {
     put: (id, { helps, eager, ...made }) => {
       const seat = seats[Number(id)];
 
-      if (seat) {
-        seat.eager = eager;
+      // They start over as they come in, so it waits for that.
+      if (!seat || seat.away) {
+        return false;
       }
 
+      seat.eager = eager;
+
       // A player knows better of themselves.
-      if (seat && seat.id !== turn.here) {
+      if (seat.id !== turn.here) {
         seat.stint.score = { ...seat.stint.score, ...made };
         seat.stint.stats = { ...seat.stint.stats, helps };
       }
 
-      return seat !== undefined;
+      return true;
     },
+    // Whoever isn't there anymore goes from the roster.
+    undoes: () => true,
   });
 }
 

@@ -141,6 +141,7 @@ import { BoatIconUrl, CompanionArt, gunIconUrl, hasRunner, loadLate, loadRun, lo
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
+import { Backstage } from "../systems/backstage";
 import { Building } from "../systems/building";
 import { Bullets } from "../systems/bullets";
 import { Companion } from "../systems/companion";
@@ -164,7 +165,7 @@ import { runLedger } from "../systems/run-ledger";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
 import { loadProgress, onSavedElsewhere, saveProgress } from "../systems/saved-progress";
 import { createStint, Seat, STILL } from "../systems/seat";
-import { Together } from "../systems/together";
+import { IDLE, Together } from "../systems/together";
 import { playTold } from "../systems/told";
 import { Versus } from "../systems/versus";
 import { Vortexes } from "../systems/vortexes";
@@ -210,6 +211,11 @@ const TROUBLE_GUARD = 0.5;
  * turn.
  */
 const TITLE_SECONDS = 2.2;
+
+/**
+ * How long a run is held up before its players are told why, in seconds.
+ */
+const HELD_SECONDS = 0.8;
 
 /**
  * The color the boat out of town is marked in, as CSS.
@@ -424,8 +430,16 @@ export class GameScene extends Scene {
     profile: () => this.#profileFor(this.#choice, stockOf(this.#progress)),
     changed: () => this.#gather(),
     start: muster => void this.muster(this.engine, muster),
+    carryOn: party => this.#carryOn(party),
+    ended: () => this.#missed(),
     parted: why => this.#cutOff(why),
   });
+
+  /** Keeps a run others play in going while this page is hidden */
+  #backstage!: Backstage;
+  /** How long the player has done nothing, and how long the run has been held up, in seconds */
+  #idle = 0;
+  #held = 0;
 
   /** The players that whoever's turn it is can hurt, in a match against each other */
   #rivals: TNullable<Rivals> = null;
@@ -899,6 +913,8 @@ export class GameScene extends Scene {
     this.camera.addStrategy(this.#bounds);
     this.#fitCamera();
 
+    this.#backstage = new Backstage(engine, () => document.hidden && this.#accompanied && this.#running && !this.#turn.follows);
+
     // Pause whenever the game can't be seen or played: another tab or window.
     const interrupt = (): void => {
       this.#interrupted = true;
@@ -911,9 +927,21 @@ export class GameScene extends Scene {
         // The page may be closed without another word.
         this.#leave();
       }
+
+      this.#together.hide(document.hidden);
+      this.#backstage.check();
     });
     // Older iPhones only tell of a page being closed this way.
-    window.addEventListener("pagehide", () => this.#leave());
+    window.addEventListener("pagehide", () => {
+      this.#leave();
+      this.#together.slip();
+    });
+    // Back on a page that was only put away, the others went on without it.
+    window.addEventListener("pageshow", ({ persisted }) => {
+      if (persisted && this.#live) {
+        this.#cutOff("lost");
+      }
+    });
     // Nothing bought or earned in another tab is lost to what this one saves next.
     onSavedElsewhere((progress) => {
       this.#progress = progress;
@@ -1278,7 +1306,7 @@ export class GameScene extends Scene {
     this.#hudPick = null;
     this.#hudPoint = null;
 
-    if (this.#interrupted && this.#phase === "playing" && !this.#live) {
+    if (this.#interrupted && this.#phase === "playing" && !this.#accompanied) {
       this.#setPhase(engine, "paused");
     }
 
@@ -1347,19 +1375,23 @@ export class GameScene extends Scene {
       this.#simulate(engine, { ...STILL.input, device: input.device }, STILL.pressed, seconds);
     }
 
+    this.#held = this.#running && this.#company?.held ? this.#held + real : 0;
+    this.#stirred(pressed.size > 0 || input.fire || length(input.move) > 0 || input.using, real);
+
     const { zombies } = this.#horde;
     const { maxMultiplier } = SETTINGS.scoring;
 
     const getaway = this.#getaway;
     const { player: seen } = this.#watched;
+    const playing = this.#phase === "playing" && this.#going;
 
     this.#feedback.update(real, seconds, {
       paused: this.#phase === "paused" && !this.#running,
-      still: !this.#running && this.#phase !== "title",
+      still: !this.#going && this.#phase !== "title",
       device: input.device,
-      muzzle: this.#phase === "playing" && !this.#player.dead && !this.#player.swinging && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
-      sawing: this.#phase === "playing" && !this.#player.dead && this.#arsenal.sawing,
-      spin: this.#phase === "playing" && !this.#player.dead ? this.#arsenal.spin : 0,
+      muzzle: playing && !this.#player.dead && !this.#player.swinging && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
+      sawing: playing && !this.#player.dead && this.#arsenal.sawing,
+      spin: playing && !this.#player.dead ? this.#arsenal.spin : 0,
       mood: musicMood(this.#fighting),
       weather: this.#weather,
       alive: { zombies: zombies.length, hounds: zombies.filter(zombie => zombie.kind === "hound").length },
@@ -1378,8 +1410,8 @@ export class GameScene extends Scene {
       sight: partsBoost(this.#arsenal.gun, "sight"),
       choking: this.#player.dead ? 0 : this.#effects.choking,
       fire: this.#world.fires.closest(seen.pos),
-      engine: getaway && this.#phase === "playing" ? { power: getaway.power, at: getaway.at } : null,
-      gushing: this.#phase === "playing" ? this.#effects.gushing : [],
+      engine: getaway && playing ? { power: getaway.power, at: getaway.at } : null,
+      gushing: playing ? this.#effects.gushing : [],
     });
     this.#world.seeThrough.update(seen, real);
 
@@ -1412,7 +1444,7 @@ export class GameScene extends Scene {
    */
   #updateTimescale(engine: Engine): void {
     // With others on devices of their own, what slows time slows the world and not the players, so it's in its speed.
-    engine.timescale = (this.#running ? 1 : 0) * (this.#live ? 1 : this.#drama) * this.#worldSpeed * DEV.options.time;
+    engine.timescale = (this.#going ? 1 : 0) * (this.#live ? 1 : this.#drama) * this.#worldSpeed * DEV.options.time;
   }
 
   /**
@@ -1425,13 +1457,50 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Whether anyone on a device of their own is in the run with the player, or on their way. On their own in it for
+   * now, it waits for them as any run does.
+   *
+   * @returns Whether anyone is
+   */
+  get #accompanied(): boolean {
+    return this.#company?.live === true && (this.#company.follows || !this.#company.alone);
+  }
+
+  /**
    * Whether the run goes on: while the player plays it, and behind the menu and the bench's cards when others
    * play on.
    *
    * @returns Whether it does
    */
   get #running(): boolean {
-    return this.#phase === "playing" || (this.#live && (this.#phase === "picking" || this.#phase === "paused"));
+    return this.#phase === "playing" || (this.#accompanied && (this.#phase === "picking" || this.#phase === "paused"));
+  }
+
+  /**
+   * Whether the world moves: as the run goes on, but for when it waits for a way back to whoever decides it.
+   *
+   * @returns Whether it does
+   */
+  get #going(): boolean {
+    return this.#running && !this.#company?.held;
+  }
+
+  /**
+   * Keeps count of how long the player has done nothing at all in a run with strangers, who'd be better off with
+   * someone else.
+   *
+   * @param stirred Whether they did anything this frame
+   * @param seconds How long it took
+   */
+  #stirred(stirred: boolean, seconds: number): void {
+    const counts = this.#live && this.#going && isDefined(this.#together.meeting) && this.#own.standing.state === "up";
+
+    this.#idle = stirred || !counts ? 0 : this.#idle + seconds;
+
+    if (this.#idle > IDLE.out) {
+      this.#idle = 0;
+      this.#together.part("idle");
+    }
   }
 
   /**
@@ -1473,6 +1542,14 @@ export class GameScene extends Scene {
 
     // The run starts for everyone at once.
     if (company?.ready === false) {
+      return;
+    }
+
+    // Nor does it go on before those who are on their way back to it are there. They may be by the time a frame
+    // begins that took none of its time yet.
+    if (company && (company.held || seconds === 0)) {
+      company.report(own);
+
       return;
     }
 
@@ -1522,8 +1599,8 @@ export class GameScene extends Scene {
     const own = Math.min(asked.own, MAX_FRAME_SECONDS);
     const speed = host.heed(own);
 
-    // There's nothing to play before the host has let them in.
-    if (!isDefined(speed) || !host.ready) {
+    // There's nothing to play before the host has let them in, or while there's no way through to one.
+    if (!isDefined(speed) || !host.ready || host.held || own === 0) {
       return;
     }
 
@@ -4522,8 +4599,19 @@ export class GameScene extends Scene {
    * @returns The banner, or `null`
    */
   #banner(): TNullable<TBanner> {
-    if (this.#live && this.#company?.ready === false) {
+    const { live = false, ready = true, held = null } = this.#company ?? {};
+
+    // Most often it's over before there'd be time to read of it.
+    if (this.#held > HELD_SECONDS) {
+      return held === "apart" ? { title: t("Connection lost"), subtitle: t("Finding a way back in") } : { title: t("Hold on"), subtitle: t("Waiting for the others") };
+    }
+
+    if (live && !ready) {
       return { title: t("Get ready"), subtitle: t("Waiting for the others") };
+    }
+
+    if (this.#idle > IDLE.told) {
+      return { title: t("Still there?"), subtitle: t("Move, or the others go on without you") };
     }
 
     if (this.#versus) {
@@ -5034,6 +5122,11 @@ export class GameScene extends Scene {
         this.#restart(engine, "title");
         this.#menu.show("lobby");
       },
+      look: () => this.#together.look(),
+      meet: (kind, choice) => {
+        this.#choice = choice;
+        this.#together.meet(kind);
+      },
       leave: () => {
         this.#stopStarting();
         this.#together.leave();
@@ -5044,7 +5137,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Goes into the room the page's link leads to, if it leads to one.
+   * Goes into the room the page's link leads to, if it leads to one, or back to the strangers the player was with as
+   * the page was loaded again.
    */
   #followLink(): void {
     const code = readRoom(window.location.search);
@@ -5052,11 +5146,13 @@ export class GameScene extends Scene {
     if (this.#together.able && isDefined(code)) {
       this.#menu.enter(code);
     }
+    else if (this.#together.resume()) {
+      this.#menu.show("lobby");
+    }
   }
 
   /**
-   * Shows what changed about the room the player is in. A guest's page keeps the way back in, should it be
-   * refreshed; a host's room would be gone with it.
+   * Shows what changed about the room the player is in. The page keeps the way back in, should it be refreshed.
    */
   #gather(): void {
     const { here, gathering } = this.#together;
@@ -5067,10 +5163,63 @@ export class GameScene extends Scene {
     }
 
     if (!here || gathering) {
-      markRoom(gathering?.hosting === false ? gathering.code : null);
+      markRoom(gathering?.code ?? null);
     }
 
     this.#menu.gather();
+  }
+
+  /**
+   * Goes on with the run in place as another device decides it from now on, or this one does. Whoever decided it so
+   * far is gone, or the way there was lost for a while.
+   *
+   * @param party Those who play it, by what's known of them here
+   */
+  #carryOn(party: TCompany): void {
+    this.#company = party;
+    this.#turn.follows = party.follows;
+    this.#turn.lags.length = 0;
+    this.#card = null;
+    this.#tellAll();
+
+    if (!party.follows) {
+      this.#lead();
+    }
+
+    party.begin(this.#stage);
+    this.#backstage.check();
+  }
+
+  /**
+   * Has what was only shown here as another device decided it live here from now on.
+   */
+  #lead(): void {
+    const { round } = this.#run.rounds;
+    const plan = this.#plan(Math.max(this.#roundNumber, 1));
+    const { speedFactor } = plan;
+
+    this.#told = 1;
+    this.#world.follow(null);
+    this.#seats.forEach(({ goals }) => goals.lead(round));
+
+    // Those too far off to have been shown come at them anew.
+    for (let left = this.#horde.lead(speedFactor); left > 0; left--) {
+      const kind = pickKind(Math.max(round, 1), this.#random, this.#run.cast);
+
+      this.#horde.spawn(kind, this.#healthOf(kind, plan), speedFactor);
+    }
+  }
+
+  /**
+   * The run ended while the player was away from it: there's nothing to go back to.
+   */
+  #missed(): void {
+    this.#stopStarting();
+
+    if (this.#live && this.#running) {
+      this.#cut = "ended";
+      this.#end(this.engine);
+    }
   }
 
   /**
@@ -5115,12 +5264,15 @@ export class GameScene extends Scene {
       return false;
     }
 
+    // Whatever they earned in a run this one takes the place of is theirs.
+    this.#leave();
     this.#company = party;
     this.#loaded = seed;
     this.#daily = null;
     this.#choice = { survivor: profiles[here]?.survivor ?? this.#choice.survivor, mode, threat, match };
     this.#players = match.players;
     this.#restart(engine);
+    this.#backstage.check();
 
     return true;
   }
