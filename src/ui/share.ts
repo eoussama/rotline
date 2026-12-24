@@ -1,10 +1,11 @@
 import type { TNullable } from "@eoussama/core";
 
-import { isDefined, tryCatch } from "@eoussama/core";
+import { isDefined, tryCatch, tryCatchSync } from "@eoussama/core";
 
 import { points } from "../core/format";
 import { t } from "../core/words";
 import { touchScreen } from "../input/touch-screen";
+import { readCode } from "../net/rooms-protocol";
 
 
 
@@ -68,6 +69,52 @@ export function shareLink(run: TShareable, seed: string): string {
  */
 export function readLink(search: string): TNullable<string> {
   return new URLSearchParams(search).get("seed")?.trim() || null;
+}
+
+/**
+ * Links to a room, for others to come in by. One in dev mode only takes others in it.
+ *
+ * @param code The room's code
+ * @returns The link
+ */
+export function roomLink(code: string): string {
+  const { origin, pathname, search } = window.location;
+
+  return `${origin}${pathname}?room=${encodeURIComponent(code)}${new URLSearchParams(search).has("dev") ? "&dev" : ""}`;
+}
+
+/**
+ * Reads the code of the room a link leads to.
+ *
+ * @param search The page address's query string, such as `?room=AB2CD`
+ * @returns The code, or `null` with none
+ */
+export function readRoom(search: string): TNullable<string> {
+  return readCode(new URLSearchParams(search).get("room") ?? "");
+}
+
+/**
+ * Puts the room a player is in on the page's address, so a refresh leads back in, or takes it off.
+ *
+ * @param code The room's code, or `null` when they're in none
+ */
+export function markRoom(code: TNullable<string>): void {
+  const { href } = window.location;
+  const url = new URL(href);
+
+  if (url.searchParams.get("room") === code) {
+    return;
+  }
+
+  if (isDefined(code)) {
+    url.searchParams.set("room", code);
+  }
+  else {
+    url.searchParams.delete("room");
+  }
+
+  // Inside another page, the address may not be the game's to change.
+  tryCatchSync(() => window.history.replaceState(null, "", url));
 }
 
 /**

@@ -2282,6 +2282,21 @@
   margin-top: 6px;
 }
 
+/* Nothing has come from the other players for a while. */
+.hud__trouble {
+  margin-top: 6px;
+  color: var(--blood);
+  font-size: calc(14px * var(--type));
+  letter-spacing: 0.06em;
+  text-align: center;
+  -webkit-text-stroke-width: 3px;
+  animation: hud-pulse 1s ease-in-out infinite alternate;
+}
+
+.hud__trouble[hidden] {
+  display: none;
+}
+
 /* A perk or running power-up: a dark tag edged in its color. */
 .hud__chip {
   padding: 1px 7px 1px 5px;

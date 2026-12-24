@@ -73,8 +73,14 @@
 
 .menu[data-screen="over"] .menu__item:first-child:not(:nth-last-child(4)),
 .menu[data-screen="title"] .menu__item:first-child,
-.menu[data-screen="title"] .menu__item:last-child {
+.menu[data-screen="title"] .menu__item:last-child:nth-child(even) {
   grid-column: 1 / -1;
+}
+
+/* Where settings are a long word, a pair's plates only hold it smaller. */
+:is(:lang(de), :lang(pt)) .menu[data-screen="title"] .menu__item--button {
+  font-size: min(17px, 4.2vw);
+  letter-spacing: 0.04em;
 }
 
 /* However long the tale of a run, or the armory's list, what to do next stays in view under it. */
@@ -1199,7 +1205,7 @@
 }
 
 /* The seed: a recessed slot filling its row, to type into. */
-.menu__seed-input {
+.menu__field {
   flex: 1;
   min-width: 0;
   height: 34px;
@@ -1216,15 +1222,21 @@
   cursor: text;
 }
 
-.menu__seed-input::placeholder {
+.menu__field::placeholder {
   color: var(--ink-dim);
   opacity: 0.7;
   text-transform: none;
 }
 
-.menu__seed-input:focus-visible {
+.menu__field:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
+}
+
+/* A room's code is read letter by letter. */
+.menu__item--code .menu__field:not(:placeholder-shown) {
+  font-size: calc(24px * var(--type));
+  letter-spacing: 0.3em;
 }
 
 /* The run's seed under the pause and game-over screens: plain until pointed at, to copy. */
@@ -1381,6 +1393,11 @@
   .menu[data-screen="title"] .menu__list {
     width: 100%;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* Or three to a row, with one more of them. */
+  .menu[data-screen="title"] .menu__list:has(:nth-child(7)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .menu[data-screen="title"] .menu__item--button {

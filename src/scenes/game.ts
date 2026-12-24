@@ -38,11 +38,12 @@ import type { TBreakables } from "../systems/horde";
 import type { TPlayerLook } from "../systems/looks";
 import type { TRun } from "../systems/run";
 import type { TCardMove, TInReach, TOrder, TProfile, TStint } from "../systems/seat";
+import type { TApart } from "../systems/together";
 import type { TToldStage } from "../systems/told";
 import type { DevPanel } from "../ui/dev-panel";
 
 import type { TBanner, TBossBar, TEarlyStart, TPicker, TPickerChoice, TTwist } from "../ui/hud";
-import type { TRunChoice } from "../ui/menu";
+import type { TRoomActions, TRunChoice } from "../ui/menu";
 import type { TWaymark } from "../ui/waymarks";
 import { invariant, isDefined } from "@eoussama/core";
 
@@ -148,6 +149,7 @@ import { runLedger } from "../systems/run-ledger";
 import { loadPreferences, savePreferences } from "../systems/saved-preferences";
 import { loadProgress, onSavedElsewhere, saveProgress } from "../systems/saved-progress";
 import { createStint, Seat, STILL } from "../systems/seat";
+import { Together } from "../systems/together";
 import { playTold } from "../systems/told";
 import { Vortexes } from "../systems/vortexes";
 import { World } from "../systems/world";
@@ -155,7 +157,7 @@ import { applyComfort } from "../ui/comfort";
 import { Crosshair } from "../ui/crosshair";
 import { Hud } from "../ui/hud";
 import { Menu } from "../ui/menu";
-import { readLink } from "../ui/share";
+import { markRoom, readLink, readRoom } from "../ui/share";
 
 
 
@@ -174,6 +176,11 @@ const PHONE_SCREEN = "(pointer: coarse) and (max-height: 500px), (pointer: coars
  * The longest frame simulated at once, so a stall (such as a background tab) cannot teleport anything.
  */
 const MAX_FRAME_SECONDS = 0.05;
+
+/**
+ * How long the host can go unheard before the player is told the connection is in trouble, in milliseconds.
+ */
+const TROUBLE_MS = 1200;
 
 /**
  * Seconds the title of a round starting or cleared stays up, before what else there is to say takes its
@@ -354,6 +361,16 @@ export class GameScene extends Scene {
 
   /** Who else is in the run, if anyone, as the next one starts and while it goes on */
   #company: TNullable<TCompany> = null;
+  /** The room the player is in with others, if any */
+  readonly #together = new Together({
+    profile: () => this.#profileFor(this.#choice, stockOf(this.#progress)),
+    changed: () => this.#gather(),
+    start: muster => void this.muster(this.engine, muster),
+    parted: why => this.#cutOff(why),
+  });
+
+  /** Why the run ended before its time, when the room it was played in is gone */
+  #cut: TNullable<TApart> = null;
   /** The seat of the teammate shown to someone who's out of the run until the next round */
   #watching = 0;
   readonly #guide = new Guide(learned => this.#keep({ ...this.#progress, learned }));
@@ -750,13 +767,16 @@ export class GameScene extends Scene {
       },
       quit: () => {
         this.#leave();
+        this.#together.leave();
+        markRoom(null);
         this.#restart(engine, "title");
       },
+      room: this.#together.able ? this.#roomActions(engine) : undefined,
       change: preferences => this.#applyPreferences(preferences),
       moved: () => this.#cues.sound("menuMove"),
       used: () => this.#cues.sound("menuConfirm"),
       dev: DEV.on ? () => this.#toggleDev(engine) : undefined,
-    });
+    }, this.#together);
     this.#menu.seed = this.#seed.text;
     this.#menu.progress = this.#progress;
     this.#guide.on = preferences.tips;
@@ -796,6 +816,7 @@ export class GameScene extends Scene {
     });
 
     this.#setPhase(engine, "title");
+    this.#followLink();
     // What only turns up later is loaded and painted while the title shows, so the first run doesn't wait for it.
     void loadLate();
     void warmShaders(this);
@@ -3227,6 +3248,8 @@ export class GameScene extends Scene {
 
     this.#keep(bought);
     this.#menu.unlocked(item);
+    // Those in the room with them hear of it, as their town then holds it.
+    this.#together.play();
     this.#cues.sound("upgrade");
   }
 
@@ -4047,6 +4070,10 @@ export class GameScene extends Scene {
    * @returns The banner, or `null`
    */
   #banner(): TNullable<TBanner> {
+    if (this.#live && this.#company?.ready === false) {
+      return { title: t("Get ready"), subtitle: t("Waiting for the others") };
+    }
+
     if (this.#endless || this.#run.seconds - this.#run.titledAt >= TITLE_SECONDS) {
       return null;
     }
@@ -4252,6 +4279,7 @@ export class GameScene extends Scene {
       call: playing ? this.#feedback.call : null,
       boss: this.#aboard ? null : this.#bossBar(),
       perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perk === "bloodMoney" ? t("{perk} · {left} left", { perk: PERKS[perk].name, left: this.#revivals }) : perkName(perk, this.#world.perks.rank(perk)) })),
+      trouble: this.#live && this.#running && (this.#company?.silence(0) ?? 0) > TROUBLE_MS,
       buffs: (["doublePoints", "instakill"] as const)
         .filter(id => this.#powerUps.buffs[id] > 0)
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
@@ -4301,12 +4329,16 @@ export class GameScene extends Scene {
       this.#menu.offerRevival({ ...paid, left: this.#revivals });
     }
     else if (phase === "over") {
+      // Those in the room are about to pick what's next.
+      this.#together.rest();
       const { earned, kills, bestCombo } = this.#stint.score;
       const recorded = !DEV.on;
       const round = this.#roundNumber;
       const banked = this.#bank();
       const place = this.#record();
 
+      // It may have brought them a rank higher.
+      this.#together.play();
       this.#menu.showSummary({
         round: this.#endless ? null : round,
         score: earned,
@@ -4322,6 +4354,7 @@ export class GameScene extends Scene {
         recorded,
         banked: banked && { points: banked.points, doubled: this.#daily !== null && banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
         lacked: this.#lacked,
+        cut: this.#cut,
         day: this.#daily,
         threat: this.#threat,
         streak: this.#stint.streak,
@@ -4496,6 +4529,90 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Builds what the menu asks of the rooms players gather in.
+   *
+   * @param engine The engine object
+   * @returns It
+   */
+  #roomActions(engine: Engine): TRoomActions {
+    return {
+      open: (choice, seed) => {
+        this.#choice = choice;
+        this.#together.open({ mode: choice.mode, threat: choice.threat, seed });
+      },
+      join: (code, choice) => {
+        this.#choice = choice;
+        this.#together.join(code);
+      },
+      change: (choice, seed) => {
+        this.#choice = choice;
+        this.#together.play();
+        this.#together.plan({ mode: choice.mode, threat: choice.threat, seed });
+      },
+      start: () => {
+        // Pressed again while it loads, the first press goes on.
+        if (!this.#starting) {
+          this.#together.start();
+        }
+      },
+      gather: () => {
+        this.#leave();
+        this.#restart(engine, "title");
+        this.#menu.show("lobby");
+      },
+      leave: () => {
+        this.#stopStarting();
+        this.#together.leave();
+        markRoom(null);
+        this.#menu.show("title");
+      },
+    };
+  }
+
+  /**
+   * Goes into the room the page's link leads to, if it leads to one.
+   */
+  #followLink(): void {
+    const code = readRoom(window.location.search);
+
+    if (this.#together.able && isDefined(code)) {
+      this.#menu.enter(code);
+    }
+  }
+
+  /**
+   * Shows what changed about the room the player is in. A guest's page keeps the way back in, should it be
+   * refreshed; a host's room would be gone with it.
+   */
+  #gather(): void {
+    const { here, gathering } = this.#together;
+
+    if (!here || gathering) {
+      markRoom(gathering?.hosting === false ? gathering.code : null);
+    }
+
+    this.#menu.gather();
+  }
+
+  /**
+   * The room is gone from around the player: a run going on ends there, with all they earned in it.
+   *
+   * @param why Why
+   */
+  #cutOff(why: TApart): void {
+    this.#stopStarting();
+    markRoom(null);
+
+    if (this.#live && this.#running) {
+      this.#cut = why;
+      this.#end(this.engine);
+    }
+    else {
+      this.#menu.gather();
+    }
+  }
+
+  /**
    * Starts a run with others, once all the art it needs is there.
    *
    * @param engine The engine object
@@ -4511,6 +4628,11 @@ export class GameScene extends Scene {
     const loaded = await this.#fetch(profiles);
 
     if (!loaded) {
+      // Without what it needs, there's no being in a run the others start.
+      if (this.#menu.loading === "failed") {
+        this.#together.part("art");
+      }
+
       return false;
     }
 
@@ -4557,6 +4679,7 @@ export class GameScene extends Scene {
     this.#seatAll(company?.live ? company.profiles : [this.#brought, ...company?.profiles.slice(1) ?? []]);
     this.#tellAll();
     this.#run = createRun();
+    this.#cut = null;
     this.#card = null;
     this.#told = 1;
 

@@ -11,6 +11,8 @@ import type { TProgress, TRecord } from "../core/progress";
 import type { TRansom } from "../core/revive";
 import type { TStatRow } from "../core/run-stats";
 import type { TLanguageId } from "../core/words";
+import type { TApart } from "../systems/together";
+import type { TRoomView } from "./lobby";
 import type { TShareable, TShared } from "./share";
 
 import { isDefined } from "@eoussama/core";
@@ -34,11 +36,13 @@ import { threatOf } from "../core/threat";
 import { streakOn, streakPay, taskViews } from "../core/today";
 import { inOrder, LANGUAGES, locale, readsRightToLeft, spokenLanguage, t } from "../core/words";
 import { pressFor } from "../input/controls";
+import { CODE_LENGTH, readCode } from "../net/rooms-protocol";
 import { PortraitUrls } from "../resources";
 import { canRumble } from "../systems/rumble";
 import { armoryPicture } from "./armory-pictures";
 import { button, chip, element, icon, replay, setText } from "./dom";
-import { share, shareLink, shareText } from "./share";
+import { APART, lobbyBoard, lobbyLine } from "./lobby";
+import { roomLink, share, shareLink, shareText } from "./share";
 import { TITLE_BUTTONS } from "./title";
 
 import "./theme.css";
@@ -49,7 +53,7 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "daily" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "fallen" | "over" | "records" | "armory";
+export type TMenuScreen = "title" | "daily" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "fallen" | "over" | "records" | "armory" | "together" | "lobby";
 
 /**
  * What the player picks before a run: who they play, and how.
@@ -65,6 +69,23 @@ export interface TRunChoice {
  * How far a run about to start has loaded, from 0 to 1, or that it couldn't.
  */
 export type TRunLoading = number | "failed";
+
+/**
+ * What the menu asks of the rooms players gather in.
+ */
+export interface TRoomActions {
+  /** Opens a room of the player's own */
+  readonly open: (choice: TRunChoice, seed: string) => void;
+  /** Goes into the room a code belongs to */
+  readonly join: (code: string, choice: TRunChoice) => void;
+  /** The player picked someone else to play as, or the host another run to go on */
+  readonly change: (choice: TRunChoice, seed: string) => void;
+  /** Starts the run for everyone in the room */
+  readonly start: () => void;
+  /** Goes back from a run that's over to the room it was played from */
+  readonly gather: () => void;
+  readonly leave: () => void;
+}
 
 /**
  * What the menu asks the game to do.
@@ -93,6 +114,8 @@ export interface TMenuActions {
   /** The highlight moved, or an item was used, for a sound */
   readonly moved: () => void;
   readonly used: () => void;
+  /** The rooms players gather in, only there when the game can bring them together */
+  readonly room?: TRoomActions;
   /** Opens dev mode's panel, only there in dev mode */
   readonly dev?: () => void;
 }
@@ -141,6 +164,8 @@ export interface TRunSummary extends TShareable {
   readonly banked: TNullable<TBankedLine>;
   /** The points it fell short of getting the player back up, or `null` when that isn't why it ended */
   readonly lacked: TNullable<number>;
+  /** Why it was cut off, for one with others whose room was gone before it was over, or `null` */
+  readonly cut: TNullable<TApart>;
   /** The days in a row it made, each paid for, or `null` when it wasn't the day's first run */
   readonly streak: TNullable<number>;
   /** The day's tasks it finished */
@@ -167,10 +192,30 @@ type TItem
     | { readonly kind: "level"; readonly label: string; readonly key: TLevelPreference }
     | { readonly kind: "toggle"; readonly label: string; readonly key: TTogglePreference }
     | { readonly kind: "binding"; readonly label: string; readonly action: TBindable }
-    | { readonly kind: "seed" }
+    | TFieldItem
     | { readonly kind: "tab"; readonly shelf: TShelf }
     | { readonly kind: "unlock"; readonly unlock: TArmoryItem }
     | TChoiceItem;
+
+/**
+ * A line to type in, such as a town's seed.
+ */
+interface TFieldItem {
+  readonly kind: "field";
+  /** What it's for, which screen readers say */
+  readonly label: string;
+  /** What it says while it's empty */
+  readonly placeholder: string;
+  readonly length: number;
+  /** What's in it at first */
+  readonly text?: () => string;
+  /** Told of what's typed, as it is */
+  readonly typed?: (text: string) => void;
+  /** What Enter does in it */
+  readonly enter: (text: string) => void;
+  /** Whether it's for a code, all in capitals */
+  readonly code?: boolean;
+}
 
 /**
  * A button that does something, with what it says and the badge on its corner found afresh each time
@@ -268,12 +313,17 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
 const SHARED: Readonly<Record<TShared, string>> = { shared: t("Shared"), copied: t("Copied: paste it"), dropped: t("Share result"), failed: t("Couldn't share") };
 
 /**
+ * What the button that asks friends into a room says after each way that went.
+ */
+const INVITED: Readonly<Record<TShared, string>> = { ...SHARED, dropped: t("Invite") };
+
+/**
  * Keys whose native action inside the menu would repeat what the game's own menu controls do,
  * such as Enter clicking a focused button the game also confirms.
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: t("Paused"), settings: t("Settings"), comfort: t("Settings"), controls: t("Settings"), fallen: t("You died"), over: t("You died"), records: "Rotline", armory: t("Armory") };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: t("Paused"), settings: t("Settings"), comfort: t("Settings"), controls: t("Settings"), fallen: t("You died"), over: t("You died"), records: "Rotline", armory: t("Armory"), together: "Rotline", lobby: "Rotline" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
@@ -288,6 +338,8 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   over: t("The line broke."),
   records: "",
   armory: t("Everything you earn in a run is banked. What you unlock here is yours for good, and turns up in your next run."),
+  together: "",
+  lobby: "",
 };
 
 /**
@@ -574,6 +626,21 @@ export class Menu {
   readonly #list: HTMLElement;
   /** The run's seed, under the pause and game-over screens, which copies it when pressed */
   readonly #seedLine: HTMLButtonElement;
+
+  /**
+   * The room the player is in with others, if any.
+   */
+  readonly #room: TRoomView;
+
+  /**
+   * How asking friends into the room went.
+   */
+  #invited: TNullable<TShared> = null;
+
+  /**
+   * The seed the player's own room is to play, blank for a town at random.
+   */
+  #roomSeed = "";
   #seed = "";
   #preferences: TPreferences;
   /** The language preferred as the game started, which it speaks unless it couldn't be loaded */
@@ -618,9 +685,11 @@ export class Menu {
    * @param container The element the menu covers
    * @param preferences The player's preferences
    * @param actions What the menu asks the game to do
+   * @param room The room the player is in with others, if any
    */
-  constructor(container: HTMLElement, preferences: TPreferences, actions: TMenuActions) {
+  constructor(container: HTMLElement, preferences: TPreferences, actions: TMenuActions, room: TRoomView) {
     this.#actions = actions;
+    this.#room = room;
     this.#preferences = preferences;
     this.#asked = preferences.language;
     this.#root = element("div", "overlay menu");
@@ -664,6 +733,13 @@ export class Menu {
    * @param screen The screen, or `null`
    */
   show(screen: TNullable<TMenuScreen>): void {
+    // The room may be gone by the time they're back from somewhere else.
+    if (screen === "lobby" && !this.#room.here) {
+      this.show("together");
+
+      return;
+    }
+
     // Going anywhere else calls off a run still on its way.
     if (screen !== this.#screen) {
       this.#cancelPlay();
@@ -685,21 +761,19 @@ export class Menu {
 
     // The screens before a run keep the title's look, its logo over the dark veil, so moving
     // between them only changes what's listed.
-    const front = screen !== "paused" && screen !== "fallen" && screen !== "over" && (!SETTINGS_SCREENS.has(screen) || this.#returnTo === "title");
+    const front = screen !== "paused" && screen !== "fallen" && screen !== "over" && (!SETTINGS_SCREENS.has(screen) || this.#returnTo === "title" || this.#returnTo === "lobby");
 
     this.#root.toggleAttribute("data-front", front);
-    const tagline = screen === "setup" ? this.#setupLine() : TAGLINES[screen];
 
     setText(this.#title, TITLES[front && SETTINGS_SCREENS.has(screen) ? "title" : screen]);
-    setText(this.#tagline, tagline);
-    this.#tagline.hidden = tagline === "";
+    this.#sayTagline(screen);
     this.#banked.hidden = screen !== "over" || this.#banked.childElementCount === 0;
     this.#counter.hidden = screen !== "armory";
     this.#summary.hidden = screen !== "over";
     this.#details.hidden = screen !== "over";
     this.#place.hidden = screen !== "over" || this.#place.textContent === "";
     this.#unlocked.hidden = screen !== "over" || this.#unlocked.childElementCount === 0;
-    this.#board.hidden = screen !== "records" && screen !== "daily";
+    this.#board.hidden = screen !== "records" && screen !== "daily" && screen !== "lobby";
     this.#showBoard();
 
     if (screen === "armory") {
@@ -714,7 +788,73 @@ export class Menu {
     this.#refresh();
 
     // The seed screen is for typing: its field takes the keys straight away.
-    this.#seedInput()?.focus();
+    if (screen === "seed") {
+      this.#field()?.focus();
+    }
+  }
+
+  /**
+   * Says what there is to say under a screen's title.
+   *
+   * @param screen The screen
+   */
+  #sayTagline(screen: TMenuScreen): void {
+    const { here, why } = this.#room;
+    const line = screen === "setup"
+      ? this.#setupLine()
+      : screen === "lobby"
+        ? lobbyLine(this.#room, this.#loadingText)
+        : screen === "together" && why
+          ? APART[why]
+          : screen === "paused" && here
+            ? t("The town goes on while this is open.")
+            : TAGLINES[screen];
+
+    setText(this.#tagline, line);
+    this.#tagline.hidden = line === "";
+  }
+
+  /**
+   * Shows the room as it is now, wherever the player is in the menu.
+   */
+  gather(): void {
+    const screen = this.#screen;
+
+    // Out of the room, they're back where they'd go into another.
+    if (screen === "lobby" && !this.#room.here) {
+      this.show("together");
+
+      return;
+    }
+
+    if (screen !== "lobby" && screen !== "paused" && screen !== "over") {
+      return;
+    }
+
+    const before = this.#items.map(item => (item.kind === "tab" || item.kind === "unlock" ? "" : item.label)).join("|");
+    const items = this.#itemsOf(screen);
+
+    // Built again only when there's something else to do there, or it would take the seed being typed with it.
+    if (before !== items.map(item => (item.kind === "tab" || item.kind === "unlock" ? "" : item.label)).join("|")) {
+      this.#fill(screen);
+      this.#highlighted = 0;
+    }
+
+    if (screen !== "over") {
+      this.#sayTagline(screen);
+    }
+
+    this.#showBoard();
+    this.#refresh();
+  }
+
+  /**
+   * Goes into the room a link leads to.
+   *
+   * @param code The room's code
+   */
+  enter(code: string): void {
+    this.#join(code);
   }
 
   /**
@@ -813,8 +953,8 @@ export class Menu {
       ...(banked && isDefined(banked.rank) ? [chip("menu__unlock", t("{survivor} reached rank {rank}: a stronger ability", { survivor: banked.survivor, rank: banked.rank }))] : []),
     );
     this.show("over");
-    setText(this.#title, ending.title);
-    setText(this.#tagline, isDefined(summary.lacked) ? t("You were {points} short of getting back up.", { points: points(summary.lacked) }) : ending.tagline);
+    setText(this.#title, summary.cut ? t("Cut off") : ending.title);
+    setText(this.#tagline, summary.cut ? APART[summary.cut] : isDefined(summary.lacked) ? t("You were {points} short of getting back up.", { points: points(summary.lacked) }) : ending.tagline);
   }
 
   /**
@@ -862,8 +1002,7 @@ export class Menu {
       }
 
       this.#refresh();
-      setText(this.#tagline, this.#screen === "setup" ? this.#setupLine() : TAGLINES.armory);
-      this.#tagline.hidden = this.#tagline.textContent === "";
+      this.#sayTagline(this.#screen);
     }
   }
 
@@ -884,8 +1023,12 @@ export class Menu {
   set loading(loading: TNullable<TRunLoading>) {
     this.#loading = loading;
 
-    if (this.#screen === "setup" || this.#screen === "over") {
+    if (this.#screen === "setup" || this.#screen === "over" || this.#screen === "lobby") {
       this.#refresh();
+    }
+
+    if (this.#screen === "lobby") {
+      this.#sayTagline("lobby");
     }
   }
 
@@ -983,9 +1126,9 @@ export class Menu {
   #move(step: number): void {
     this.#highlight(this.#toward(0, step));
 
-    const field = this.#seedInput();
+    const field = this.#field();
 
-    if (this.#items[this.#highlighted]?.kind === "seed") {
+    if (this.#items[this.#highlighted]?.kind === "field") {
       field?.focus();
     }
     else {
@@ -1005,6 +1148,7 @@ export class Menu {
     switch (screen) {
       case "title": {
         const buttons: Readonly<Record<(typeof TITLE_BUTTONS)[number], TButtonItem>> = {
+          together: { kind: "button", label: t("Multiplayer"), use: () => this.show("together") },
           play: { kind: "button", label: t("Play"), use: () => this.#setUp(null) },
           daily: this.#dailyButton(t("Daily run"), () => this.show("daily")),
           armory: this.#armoryButton(),
@@ -1036,18 +1180,8 @@ export class Menu {
 
       case "setup":
         return [
-          {
-            kind: "choice",
-            label: t("Survivor"),
-            count: SURVIVOR_IDS.length,
-            picked: () => SURVIVOR_IDS.indexOf(this.#choice.survivor),
-            pick: index => (this.#choice = { ...this.#choice, survivor: SURVIVOR_IDS[index] ?? "sam" }),
-            name: index => SURVIVORS[SURVIVOR_IDS[index] ?? "sam"].name,
-            describe: index => SURVIVORS[SURVIVOR_IDS[index] ?? "sam"].benefit,
-            more: index => this.#survivorMore(SURVIVOR_IDS[index] ?? "sam"),
-            picture: index => PortraitUrls[SURVIVOR_IDS[index] ?? "sam"],
-          },
-          modeChoice(() => this.#choice.mode, mode => (this.#choice = { ...this.#choice, mode })),
+          this.#survivorChoice(SURVIVOR_IDS),
+          modeChoice(() => this.#choice.mode, mode => this.#pick({ mode })),
           ...this.#threatChoice(),
           {
             kind: "button",
@@ -1069,16 +1203,27 @@ export class Menu {
 
       case "seed":
         return [
-          { kind: "seed" },
-          { kind: "button", label: t("Play"), use: () => this.#setUp(this.#seedInput()?.value ?? "") },
+          { kind: "field", label: t("Seed"), placeholder: t("Type a seed"), length: TYPED_SEED_LENGTH, enter: seed => this.#setUp(seed) },
+          { kind: "button", label: t("Play"), use: () => this.#setUp(this.#field()?.value ?? "") },
           { kind: "button", label: t("Return"), use: () => this.#back() },
         ];
+
+      case "together":
+        return [
+          { kind: "button", label: t("Open a room"), use: () => this.#openRoom() },
+          { kind: "field", label: t("Room code"), placeholder: t("Type a room's code"), length: CODE_LENGTH + 2, code: true, enter: code => this.#join(code) },
+          { kind: "button", label: t("Join"), use: () => this.#join(this.#field()?.value ?? "") },
+          { kind: "button", label: t("Return"), use: () => this.#back() },
+        ];
+
+      case "lobby":
+        return this.#roomItems();
 
       case "paused":
         return [
           { kind: "button", label: t("Resume"), use: this.#actions.resume },
           settings,
-          { kind: "button", label: t("Quit to title"), use: this.#actions.quit },
+          { kind: "button", label: this.#leaving, use: this.#actions.quit },
         ];
 
       case "fallen":
@@ -1089,10 +1234,10 @@ export class Menu {
 
       case "over":
         return [
-          { kind: "button", label: t("Try again"), use: () => this.#actions.retry(this.#choice), text: () => this.#loadingText ?? t("Try again") },
+          ...this.#nextRun(),
           this.#armoryButton(),
           ...(this.#ended?.recorded ? [{ kind: "button" as const, label: t("Share result"), use: () => this.#share(), text: () => SHARED[this.#shared ?? "dropped"] }] : []),
-          { kind: "button", label: t("Quit to title"), use: this.#actions.quit },
+          { kind: "button", label: this.#leaving, use: this.#actions.quit },
         ];
 
       case "settings":
@@ -1128,6 +1273,166 @@ export class Menu {
           { kind: "button", label: t("Back"), use: () => this.#back() },
         ];
     }
+  }
+
+  /**
+   * Builds the line that picks whom to play as.
+   *
+   * @param ids The survivors to pick from
+   * @returns The line
+   */
+  #survivorChoice(ids: readonly TSurvivorId[]): TChoiceItem {
+    const at = (index: number): TSurvivorId => ids[index] ?? "sam";
+
+    return {
+      kind: "choice",
+      label: t("Survivor"),
+      count: ids.length,
+      picked: () => Math.max(0, ids.indexOf(this.#choice.survivor)),
+      pick: index => this.#pick({ survivor: at(index) }),
+      name: index => SURVIVORS[at(index)].name,
+      describe: index => SURVIVORS[at(index)].benefit,
+      more: index => this.#survivorMore(at(index)),
+      picture: index => PortraitUrls[at(index)],
+    };
+  }
+
+  /**
+   * Changes what the player picked, which those in a room with them hear of.
+   *
+   * @param picked What changed
+   */
+  #pick(picked: Partial<TRunChoice>): void {
+    this.#choice = { ...this.#choice, ...picked };
+
+    if (this.#screen === "lobby") {
+      this.#actions.room?.change(this.#choice, this.#roomSeed);
+    }
+  }
+
+  /**
+   * Lists what there is to do in a room: pick whom to play as and, for the one who opened it, the run to go on.
+   *
+   * @returns The lines
+   */
+  #roomItems(): readonly TItem[] {
+    const { gathering } = this.#room;
+    const leave: TButtonItem = { kind: "button", label: t("Leave"), use: () => this.#actions.room?.leave() };
+
+    if (!gathering) {
+      return [leave];
+    }
+
+    const { code, hosting } = gathering;
+
+    return [
+      this.#survivorChoice(SURVIVOR_IDS.filter(id => !this.#lockedBy(id))),
+      ...(hosting
+        ? [
+            modeChoice(() => this.#choice.mode, mode => this.#pick({ mode })),
+            ...this.#threatChoice(),
+            {
+              kind: "field" as const,
+              label: t("Seed"),
+              placeholder: t("Any town, or a seed"),
+              length: TYPED_SEED_LENGTH,
+              text: () => this.#roomSeed,
+              typed: (seed: string) => {
+                this.#roomSeed = seed;
+                this.#pick({});
+              },
+              enter: () => this.#move(1),
+            },
+            { kind: "button" as const, label: t("Start"), use: () => this.#actions.room?.start(), text: () => this.#loadingText ?? t("Start") },
+          ]
+        : []),
+      ...(code === null ? [] : [{ kind: "button" as const, label: t("Invite"), use: () => this.#invite(code), text: () => INVITED[this.#invited ?? "dropped"] }]),
+      this.#armoryButton(),
+      leave,
+    ];
+  }
+
+  /**
+   * Lists the ways on from a run that's over: in a room, only the one who opened it starts another.
+   *
+   * @returns The buttons
+   */
+  #nextRun(): readonly TButtonItem[] {
+    const { here, gathering } = this.#room;
+    const text = (label: string) => (): string => this.#loadingText ?? label;
+    const back: TButtonItem = { kind: "button", label: t("Back to the room"), use: () => this.#actions.room?.gather() };
+
+    if (!here) {
+      return [{ kind: "button", label: t("Try again"), use: () => this.#actions.retry(this.#choice), text: text(t("Try again")) }];
+    }
+
+    return gathering?.hosting ? [{ kind: "button", label: t("Play again"), use: () => this.#actions.room?.start(), text: text(t("Play again")) }, back] : [{ ...back, text: text(back.label) }];
+  }
+
+  /**
+   * What the button that takes the player out of a run says: with others in it, that it leaves them too.
+   *
+   * @returns It, in words
+   */
+  get #leaving(): string {
+    return this.#room.here ? t("Leave the room") : t("Quit to title");
+  }
+
+  /**
+   * Opens a room of the player's own.
+   */
+  #openRoom(): void {
+    this.#actions.room?.open(this.#toBring(), this.#roomSeed);
+    this.show("lobby");
+  }
+
+  /**
+   * Goes into the room a code belongs to.
+   *
+   * @param typed The code, as typed
+   */
+  #join(typed: string): void {
+    const code = readCode(typed);
+    const choice = this.#toBring();
+
+    if (!isDefined(code)) {
+      setText(this.#tagline, t("A room's code is {count} letters and numbers.", { count: CODE_LENGTH }));
+      this.#tagline.hidden = false;
+
+      return;
+    }
+
+    this.#actions.used();
+    this.#actions.room?.join(code, choice);
+    this.show("lobby");
+  }
+
+  /**
+   * What the player goes into a room with: as they last played, or as Sam when they haven't unlocked who they picked.
+   *
+   * @returns What they pick
+   */
+  #toBring(): TRunChoice {
+    this.#daily = false;
+    this.#invited = null;
+    this.#choice = this.#lockedBy(this.#choice.survivor) ? { ...this.#choice, survivor: "sam" } : this.#choice;
+
+    return this.#choice;
+  }
+
+  /**
+   * Asks friends into the room.
+   *
+   * @param code The room's code
+   */
+  #invite(code: string): void {
+    void share(t("Play Rotline with me. The room's code is {code}.", { code }), roomLink(code)).then((invited) => {
+      this.#invited = invited;
+
+      if (this.#screen === "lobby") {
+        this.#refresh();
+      }
+    });
   }
 
   /**
@@ -1245,7 +1550,7 @@ export class Menu {
       label: t("Threat"),
       count: top + 1,
       picked: () => this.#choice.threat,
-      pick: tier => (this.#choice = { ...this.#choice, threat: tier }),
+      pick: tier => this.#pick({ threat: tier }),
       name: tier => (tier === 0 ? t("None") : String(tier)),
       describe: tier => (tier === 0 ? t("The usual horde for the usual pay") : ARMORY.find(({ key }) => key === `threat:${tier}`)?.description ?? ""),
     }];
@@ -1292,8 +1597,8 @@ export class Menu {
   #row(item: TItem, index: number): HTMLElement {
     const row = item.kind === "level"
       ? this.#slider(item.label, item.key)
-      : item.kind === "seed"
-        ? this.#seedField()
+      : item.kind === "field"
+        ? this.#fieldRow(item)
         : button(`menu__item menu__item--${item.kind} plate--steel`, item.kind === "unlock" ? item.unlock.name : item.kind === "tab" ? item.shelf.name : item.label, () => this.#use(item));
 
     row.style.setProperty("--index", String(index));
@@ -1339,28 +1644,31 @@ export class Menu {
   }
 
   /**
-   * Builds the seed's row: an empty field for the seed a town grows from. The field keeps its key
-   * presses from the game, so keys such as Backspace, P or S type rather than go back or move;
-   * Enter plays the seed, Escape goes back, and the arrows move the highlight. Releases still reach
-   * the game, so a key held as the field takes the keys isn't left held.
+   * Builds the line of something to type in. Its keys stay in it, so typing a P or S types rather than go
+   * back or move; Escape goes back, and the arrows move the highlight. Releases still reach the game, so a
+   * key held as the field takes the keys isn't left held.
    *
+   * @param item What's typed there
    * @returns The row
    */
-  #seedField(): HTMLElement {
-    const row = element("label", "menu__item menu__item--seed plate--steel");
-    const field = element("input", "menu__seed-input");
+  #fieldRow(item: TFieldItem): HTMLElement {
+    const row = element("label", `menu__item menu__item--field${item.code ? " menu__item--code" : ""} plate--steel`);
+    const field = element("input", "menu__field");
 
     field.type = "text";
-    field.placeholder = t("Type a seed");
-    field.ariaLabel = t("Seed");
-    field.maxLength = TYPED_SEED_LENGTH;
+    field.placeholder = item.placeholder;
+    field.ariaLabel = item.label;
+    field.maxLength = item.length;
     field.spellcheck = false;
     field.autocomplete = "off";
+    field.autocapitalize = item.code ? "characters" : "off";
+    field.value = item.text?.() ?? "";
+    field.addEventListener("input", () => item.typed?.(field.value));
     field.addEventListener("keydown", (event) => {
       event.stopPropagation();
 
       if (event.key === "Enter") {
-        this.#setUp(field.value);
+        item.enter(field.value);
       }
       else if (event.key === "Escape") {
         this.#back();
@@ -1610,6 +1918,9 @@ export class Menu {
     else if (this.#screen === "daily") {
       this.#board.replaceChildren(...dayBoard(this.#progress, dayOf(Date.now())));
     }
+    else if (this.#screen === "lobby") {
+      this.#board.replaceChildren(...lobbyBoard(this.#room.gathering));
+    }
   }
 
   /**
@@ -1636,12 +1947,12 @@ export class Menu {
   }
 
   /**
-   * Gets the seed screen's field, while it's shown.
+   * Gets the field to type in, on a screen with one.
    *
    * @returns The field, or `null`
    */
-  #seedInput(): HTMLInputElement | null {
-    return this.#list.querySelector<HTMLInputElement>(".menu__seed-input");
+  #field(): HTMLInputElement | null {
+    return this.#list.querySelector<HTMLInputElement>(".menu__field");
   }
 
   /**
@@ -1678,10 +1989,10 @@ export class Menu {
   }
 
   /**
-   * Calls off the run being started, if it's still loading or couldn't.
+   * Calls off the run being started, if it's still loading or couldn't. One others start too goes on.
    */
   #cancelPlay(): void {
-    if (isDefined(this.#loading)) {
+    if (isDefined(this.#loading) && !this.#room.here) {
       this.#actions.cancelPlay();
     }
   }
@@ -1793,9 +2104,9 @@ export class Menu {
     else if (item.kind === "toggle") {
       this.#setPreferences(toggle(this.#preferences, item.key));
     }
-    else if (item.kind === "seed") {
-      // A keyboard or gamepad lands in the field, to type a seed.
-      this.#seedInput()?.focus();
+    else if (item.kind === "field") {
+      // A keyboard or gamepad lands in the field, to type.
+      this.#field()?.focus();
     }
     else if (item.kind === "choice") {
       this.#step(item, 1);
@@ -1814,9 +2125,14 @@ export class Menu {
    * title, and the pause screen resumes.
    */
   #back(): void {
-    if (this.#screen === "seed" || this.#screen === "records" || this.#screen === "daily") {
+    if (this.#screen === "seed" || this.#screen === "records" || this.#screen === "daily" || this.#screen === "together") {
       this.#actions.used();
       this.show("title");
+    }
+    else if (this.#screen === "lobby") {
+      // Others are there with them, so leaving takes a press of its own.
+      this.#field()?.blur();
+      this.#highlight(this.#items.length - 1);
     }
     else if (this.#screen === "armory") {
       this.#actions.used();

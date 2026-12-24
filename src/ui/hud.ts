@@ -593,6 +593,8 @@ export interface THudState {
   readonly perks: readonly { readonly name: string; readonly color: string }[];
   /** The timed power-ups running, and the seconds each has left */
   readonly buffs: readonly { readonly name: string; readonly color: string; readonly seconds: number }[];
+  /** Whether nothing has come from the others for a while, in a run with them */
+  readonly trouble: boolean;
   readonly alive: number;
   /** Zombies killed this run */
   readonly kills: number;
@@ -725,6 +727,8 @@ export class Hud {
   readonly #perks: HTMLButtonElement;
   #perksTimer = 0;
   readonly #buffs: HTMLElement;
+  /** Says the connection to the others is in trouble */
+  readonly #trouble = chip("hud__trouble stencil", t("Weak connection"));
   readonly #bossName: HTMLElement;
   readonly #bossFill: HTMLElement;
   readonly #gunIcon: HTMLImageElement;
@@ -877,7 +881,8 @@ export class Hud {
     bossBar.append(this.#bossFill);
     this.#boss.append(this.#bossName, bossBar);
     this.#buffs = element("div", "hud__buffs");
-    center.append(scorePlate, this.#boss, this.#buffs);
+    this.#trouble.hidden = true;
+    center.append(scorePlate, this.#boss, this.#buffs, this.#trouble);
 
     // The gun in hand on a plate: its picture on a glow in its tier's color, the ammo with each
     // round under it, its name and level, and why it won't fire; the explosives, the other gun and
@@ -1123,6 +1128,7 @@ export class Hud {
     showChips(this.#perks, state.perks.map(perk => ({ text: perk.name, color: perk.color })));
     showChips(this.#buffs, state.buffs.map(buff => ({ text: `${buff.name} ${Math.ceil(buff.seconds)}`, color: buff.color })));
 
+    this.#trouble.hidden = !state.trouble;
     this.#boss.hidden = !isDefined(state.boss);
     setText(this.#bossName, state.boss?.name ?? "");
     this.#bossFill.style.width = `${(state.boss?.health ?? 0) * 100}%`;

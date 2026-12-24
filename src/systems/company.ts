@@ -58,6 +58,15 @@ interface TParty {
   readonly profiles: readonly TProfile[];
   /** Called as each run begins, with everyone seated in it */
   readonly begin: (stage: TStage) => void;
+  /** Whether everyone's there and the run can go on, or for a guest, whether they've been told of it yet */
+  readonly ready: boolean;
+  /**
+   * Tells how long nothing has been heard from a player, or for a guest, from the host who tells of everyone.
+   *
+   * @param seat Their seat
+   * @returns How long, in milliseconds, or `Infinity` once they're gone for good
+   */
+  readonly silence: (seat: number) => number;
 }
 
 /**
@@ -66,8 +75,6 @@ interface TParty {
  */
 export interface THostParty extends TParty {
   readonly follows: false;
-  /** Whether everyone's there and the run can go on */
-  readonly ready: boolean;
   /**
    * Finds what one of the others does this frame.
    *

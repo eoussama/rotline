@@ -258,7 +258,12 @@ export class Session {
       meet: (peer, ice, strangers) => this.#meet(peer, { ice, strangers }),
       left: peer => this.#gone(peer),
       signal: (from, data) => (this.#hosting ? this.#guests.get(from) : this.#host)?.link?.hear(data),
-      refused: why => this.#part(why),
+      refused: (why) => {
+        // A host whose room opened goes on with whoever's in it: only no one new gets in.
+        if (!this.#hosting || this.#code === null) {
+          this.#part(why);
+        }
+      },
     });
   }
 

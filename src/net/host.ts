@@ -150,6 +150,18 @@ export class HostParty implements THostParty {
   }
 
   /**
+   * Tells how long nothing has been heard from a player.
+   *
+   * @param seat Their seat
+   * @returns How long, in milliseconds, or `Infinity` once they're gone
+   */
+  silence(seat: number): number {
+    const line = this.#guests[seat - 1]?.line;
+
+    return seat === this.here ? 0 : line?.open ? line.silence : Infinity;
+  }
+
+  /**
    * Takes over once the run is set up.
    *
    * @param stage What of the run guests are told of

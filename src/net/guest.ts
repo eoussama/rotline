@@ -94,6 +94,24 @@ export class GuestParty implements TGuestParty {
   }
 
   /**
+   * Whether the host has told anything of the run yet.
+   *
+   * @returns Whether they have
+   */
+  get ready(): boolean {
+    return this.#mirror.newest > 0;
+  }
+
+  /**
+   * Tells how long nothing has been heard from the host, who speaks for everyone.
+   *
+   * @returns How long, in milliseconds, or `Infinity` once they're gone
+   */
+  silence(): number {
+    return this.#line.open ? this.#line.silence : Infinity;
+  }
+
+  /**
    * How far behind the host's this player's view of the others is.
    *
    * @returns How far, in milliseconds

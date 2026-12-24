@@ -1,0 +1,292 @@
+/* A room, where players gather for a run: its code and who's in it over what there is to do. */
+.menu[data-screen="lobby"] .menu__panel {
+  width: min(760px, 100%);
+  padding-top: 16px;
+  overflow: hidden auto;
+}
+
+.menu[data-screen="lobby"] .menu__title {
+  font-size: clamp(40px, 8vw, 64px);
+}
+
+.menu[data-front][data-screen="lobby"] .menu__tape {
+  margin-bottom: 22px;
+}
+
+.menu[data-screen="lobby"] .menu__list {
+  width: 100%;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+/* The survivor stands beside the run to go on; the ways out share the last line. */
+.menu[data-screen="lobby"] .menu__item {
+  grid-column: span 3;
+}
+
+.menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(7) {
+  grid-row: span 2;
+}
+
+.menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(8) {
+  grid-row: span 3;
+}
+
+.menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(4),
+.menu[data-screen="lobby"] .menu__item:nth-last-child(4),
+.menu[data-screen="lobby"] .menu__item:only-child {
+  grid-column: 1 / -1;
+}
+
+.menu[data-screen="lobby"] .menu__item:nth-last-child(-n + 3):not(:only-child) {
+  grid-column: span 2;
+  font-size: min(16px, 3.7vw);
+  letter-spacing: 0.04em;
+}
+
+/* However long the list, starting stays in view under it, on a ground of its own as its plate's thin edge
+   is clear. */
+.menu[data-screen="lobby"] .menu__item--button:nth-last-child(4) {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  border-radius: 5px;
+  background-color: #14100c;
+}
+
+.lobby {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 18px;
+  align-items: center;
+}
+
+.lobby__door {
+  display: grid;
+  gap: 2px;
+}
+
+/* The code is what friends are told, so it reads from across a room. */
+.lobby__code {
+  color: var(--gold);
+  font-size: 34px;
+  letter-spacing: 0.14em;
+  -webkit-text-stroke-width: 4px;
+  user-select: text;
+}
+
+.lobby__seats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A player, on a plate edged in the color of their seat. */
+.lobby__seat {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 4px;
+  border-radius: 4px;
+  background: linear-gradient(color-mix(in srgb, var(--seat) 30%, transparent), rgb(0 0 0 / 35%));
+  box-shadow: inset 0 3px 0 var(--seat);
+  animation: menu-slam 0.35s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.lobby__seat--open {
+  background: rgb(0 0 0 / 25%);
+  box-shadow: inset 0 0 0 1px rgb(243 239 226 / 12%);
+  animation: none;
+  opacity: 0.6;
+}
+
+.lobby__portrait {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.lobby__name {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--seat);
+  font-size: calc(14px * var(--type));
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-text-stroke-width: 2px;
+}
+
+.lobby__seat--open .lobby__name {
+  color: var(--ink-dim);
+}
+
+.lobby__tag {
+  color: var(--ink);
+  font-size: calc(11px * var(--type));
+  font-weight: 600;
+  text-align: center;
+}
+
+.lobby__next {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 0 10px;
+  align-items: baseline;
+}
+
+.lobby__mode {
+  font-size: calc(17px * var(--type));
+  -webkit-text-stroke-width: 2px;
+}
+
+.lobby__about {
+  flex-basis: 100%;
+  color: var(--ink-dim);
+  font-size: calc(13px * var(--type));
+}
+
+/* A phone on its side: who's there beside what there is to do. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .menu[data-screen="lobby"] .menu__panel {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+    gap: 0 14px;
+    align-items: start;
+    width: 100%;
+  }
+
+  .menu[data-screen="lobby"] .menu__panel > * {
+    grid-column: 1 / -1;
+  }
+
+  .menu[data-screen="lobby"] .menu__panel > .menu__board {
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+  }
+
+  .menu[data-screen="lobby"] .menu__panel > .menu__board:not(:empty) + .menu__list {
+    grid-column: 2;
+  }
+
+  .menu[data-front][data-screen="lobby"] .menu__title {
+    font-size: 30px;
+  }
+
+  .menu[data-front][data-screen="lobby"] .menu__tape {
+    height: 8px;
+    margin-bottom: 10px;
+  }
+
+  .menu[data-screen="lobby"] .menu__tagline {
+    margin-bottom: 8px;
+  }
+
+  .menu[data-screen="lobby"] .menu__version,
+  .menu[data-screen="lobby"] .menu__more {
+    display: none;
+  }
+
+  .menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(n) {
+    grid-row: auto;
+    grid-column: 1 / -1;
+  }
+
+  .menu[data-screen="lobby"] .menu__item {
+    min-height: 38px;
+  }
+
+  .menu[data-screen="lobby"] .menu__value {
+    min-width: 0;
+  }
+
+  .menu[data-screen="lobby"] .menu__field {
+    font-size: calc(13px * var(--type));
+    letter-spacing: 0.04em;
+  }
+
+  .lobby {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .lobby__door {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .lobby__code {
+    font-size: 24px;
+  }
+
+  .lobby__portrait {
+    width: 34px;
+    height: 34px;
+  }
+
+  .lobby__name {
+    font-size: calc(12px * var(--type));
+  }
+}
+
+/* A small one: the name of the game gives way to what's there. */
+@media (max-height: 400px) and (orientation: landscape) {
+  .menu[data-screen="lobby"] .menu__title,
+  .menu[data-screen="lobby"] .menu__tape {
+    display: none;
+  }
+}
+
+/* An upright phone: one under the other. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .menu[data-screen="lobby"] .menu__title {
+    font-size: clamp(28px, 11vw, 64px);
+  }
+
+  .menu[data-front][data-screen="lobby"] .menu__tape {
+    margin-bottom: 12px;
+  }
+
+  .menu[data-screen="lobby"] .menu__tagline {
+    margin-bottom: 10px;
+  }
+
+  .menu[data-screen="lobby"] .menu__item {
+    grid-column: 1 / -1;
+  }
+
+  .menu[data-screen="lobby"] .menu__item:first-child:nth-last-child(n) {
+    grid-row: auto;
+  }
+
+  .menu[data-screen="lobby"] .menu__version {
+    display: none;
+  }
+
+  .lobby {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .lobby__door {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .lobby__code {
+    font-size: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lobby__seat {
+    animation: none;
+  }
+}
