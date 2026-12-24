@@ -14,7 +14,7 @@ import { tileCenter } from "../../core/grid";
 import { createHealth, damage, heal, isDead, isFatal, spare, tick } from "../../core/health";
 import { addPush, stepPush } from "../../core/knockback";
 import { add, scale, ZERO } from "../../core/vec";
-import { DEBUG } from "../../debug";
+import { DEV } from "../../dev";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
 
@@ -233,6 +233,15 @@ export class Player extends Character {
   }
 
   /**
+   * Sets the player's health outright, as dev mode does. None left, and they die.
+   *
+   * @param health The health
+   */
+  set health(health: THealth) {
+    this.#health = health;
+  }
+
+  /**
    * Whether the player has died.
    *
    * @returns Whether health is gone
@@ -293,9 +302,10 @@ export class Player extends Character {
     // A dash carries the player its own way, faster than walking, whatever the stick says.
     const dashing = this.#dash.left > 0;
     const going = dashing ? scale(this.#dash.direction, SETTINGS.dash.speed) : move;
-    const walked = add(this.pos, scale(going, SETTINGS.player.speed * this.#speedFactor * this.haste * this.burden * this.grip * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
+    const { noclip, speed } = DEV.options;
+    const walked = add(this.pos, scale(going, SETTINGS.player.speed * speed * this.#speedFactor * this.haste * this.burden * this.grip * (this.#carrying ? SETTINGS.carry.slow : 1) * seconds));
     const next = add(walked, stepPush(this.#push, seconds, SETTINGS.knockback.fade));
-    const resolved = slideCircle(grid, this.pos, next, SETTINGS.player.radius, blockers);
+    const resolved = noclip ? next : slideCircle(grid, this.pos, next, SETTINGS.player.radius, blockers);
 
     this.pos.setTo(resolved.x, resolved.y);
     this.#stand(going, aim.x === 0 && aim.y === 0 ? move : aim, seconds);
@@ -429,15 +439,14 @@ export class Player extends Character {
   }
 
   /**
-   * Hurts the player, unless the `?invincible` testing switch is on.
+   * Hurts the player, unless they're invincible in dev mode.
    *
    * @param amount The damage
    * @param fire Whether it's fire that hurts them, which some shrug off
    */
   hurt(amount: number, fire = false): void {
-    // Under the testing switch, or early in a dash, nothing touches the player: no wound, flinch,
-    // flash or shake.
-    if (DEBUG.invincible || this.#riding || this.untouchable || (fire && this.#fireproof)) {
+    // In dev mode, or early in a dash, nothing may touch the player: no wound, flinch, flash or shake.
+    if (DEV.options.invincible || this.#riding || this.untouchable || (fire && this.#fireproof)) {
       return;
     }
 

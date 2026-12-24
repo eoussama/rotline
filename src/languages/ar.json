@@ -781,7 +781,6 @@
   "Blood Money takes {hand} from the points you carry and {bank} from the {banked} in your bank.": "ثمن الدم يأخذ {hand} من النقاط التي تحملها و{bank} من رصيدك البالغ {banked}.",
   "{left} more after this one.": "المتبقي بعد هذه المرة: {left}.",
   "It's the last one this run.": "إنها المرة الأخيرة في هذه المحاولة.",
-  "Testing switches on: not recorded": "وضع الاختبار مفعّل: لم تُسجَّل المحاولة",
   "{survivor} reached rank {rank}: a stronger ability": "رتبة {survivor} الآن {rank}: قدرة أقوى",
   "You were {points} short of getting back up.": "نقصك {points} لتنهض من جديد.",
   "Couldn't load: try again": "تعذّر التحميل: حاول مجددًا",

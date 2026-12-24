@@ -556,7 +556,7 @@ export interface THudState {
   readonly comboLeft: number;
   /** How hot the fight runs, from 0 to 1, which the multiplier burns with */
   readonly heat: number;
-  /** The round number, or `null` in the endless testing mode */
+  /** The round number, or `null` in dev mode's endless one */
   readonly round: TNullable<number>;
   /** What the run's mode asks beside the round, such as the time left, or `null` */
   readonly goal: TNullable<string>;

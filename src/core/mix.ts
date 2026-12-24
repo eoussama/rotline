@@ -16,7 +16,7 @@ export const SILENT: TMusicLevels = { calm: 0, tense: 0 };
 /**
  * Picks the music's mood.
  *
- * @param fighting Whether a round is being fought, rather than a break, a menu or the endless testing mode
+ * @param fighting Whether a round is being fought, rather than a break or a menu
  * @returns The mood
  */
 export function musicMood(fighting: boolean): TMood {

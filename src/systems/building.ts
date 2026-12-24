@@ -199,6 +199,24 @@ export class Building {
   }
 
   /**
+   * What walls can be made of.
+   *
+   * @returns The makes
+   */
+  get open(): ReadonlySet<TWallTier> {
+    return this.#open;
+  }
+
+  /**
+   * Changes what walls can be made of from now on, as dev mode does.
+   *
+   * @param open The makes
+   */
+  set open(open: ReadonlySet<TWallTier>) {
+    this.#open = open;
+  }
+
+  /**
    * Whether the player is building.
    *
    * @returns Whether they are

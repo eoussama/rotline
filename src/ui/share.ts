@@ -12,7 +12,7 @@ import { touchScreen } from "../input/touch-screen";
  * What there is to share of a run.
  */
 export interface TShareable {
-  /** The round reached, or `null` in endless mode */
+  /** The round reached, or `null` with no rounds to reach */
   readonly round: TNullable<number>;
   readonly score: number;
   readonly kills: number;

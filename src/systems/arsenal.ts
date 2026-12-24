@@ -23,6 +23,7 @@ import { activeGun, bursts, collectAmmo, createLoadout, evolveActiveGun, hitDama
 import { inSwing, stepMotor } from "../core/melee";
 import { aimFrom, kickRecoil, settleRecoil, shellFlight, spinInterval, spreadShot, stepSpin, stepTrigger } from "../core/shot";
 import { add, scale } from "../core/vec";
+import { DEV } from "../dev";
 import { SETTINGS } from "../settings";
 
 
@@ -366,7 +367,7 @@ export class Arsenal {
       this.#on.shot(gun.id, muzzle, Math.atan2(toward.y, toward.x), hitDamage(stats) * this.power, stats.pellets);
     };
     const pull = (): boolean => {
-      const shot = this.bottomless && ammo.magazine > 0 && ammo.reloading === 0 ? { ammo, fired: true } : fire(ammo);
+      const shot = (this.bottomless || DEV.options.ammo) && ammo.magazine > 0 && ammo.reloading === 0 ? { ammo, fired: true } : fire(ammo);
 
       ammo = shot.ammo;
 

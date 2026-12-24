@@ -103,14 +103,14 @@ export const SETTINGS = {
     /** Seconds between rounds */
     breakSeconds: 8,
   },
-  /** The endless testing mode, from `?zombies=N` in the page address */
+  /** Dev mode's zombies without end */
   endless: {
     max: 400,
     spawnInterval: 0.25,
     /** Zombie health in pistol hits */
     zombieHealth: 2,
   },
-  /** What a run starts with under the `?rich` testing switch */
+  /** What being rich in dev mode keeps in hand */
   rich: {
     score: 1_000_000,
   },

@@ -781,7 +781,6 @@
   "Blood Money takes {hand} from the points you carry and {bank} from the {banked} in your bank.": "목숨값은 소지 포인트에서 {hand}, 은행에 있는 {banked}포인트에서 {bank}만큼 나갑니다.",
   "{left} more after this one.": "이번에 쓰면 {left}번 남습니다.",
   "It's the last one this run.": "이번 판의 마지막 기회입니다.",
-  "Testing switches on: not recorded": "테스트 모드: 기록되지 않음",
   "{survivor} reached rank {rank}: a stronger ability": "{survivor} 랭크 {rank} 달성: 능력 강화",
   "You were {points} short of getting back up.": "부활에 {points}포인트가 모자랐습니다.",
   "Couldn't load: try again": "로딩 실패: 다시 시도",

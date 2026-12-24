@@ -50,19 +50,12 @@ export interface TFrameInput {
   readonly navigate: number;
   /** Moves left (-1) or right (1) in a menu or the upgrade picker, or 0 */
   readonly adjust: number;
-  /** A debug change to the zombie target, from the + and - keys */
-  readonly zombieStep: number;
   /** How far the wheel was scrolled with Ctrl held since the last frame, in pixels, toward zooming in */
   readonly zoom: number;
   /** A gamepad's button pressed this frame that something could be bound to, by number, or `null` */
   readonly button: TNullable<number>;
   readonly device: TDevice;
 }
-
-/**
- * How much the + and - debug keys change the zombie target.
- */
-const ZOMBIE_STEP = 25;
 
 /**
  * How far a trigger is pulled to count as held, from 0 to 1. Any other button is all or nothing.
@@ -280,8 +273,6 @@ export class PlayerInput {
       pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
       navigate: (keyPressed(Keys.Down, ...turned("down")) || padDown ? 1 : 0) - (keyPressed(Keys.Up, ...turned("up")) || padUp ? 1 : 0),
       adjust: (keyPressed(Keys.Right, ...turned("right")) || padRight ? 1 : 0) - (keyPressed(Keys.Left, ...turned("left")) || padLeft ? 1 : 0),
-      zombieStep: (keyboard.wasPressed(Keys.Equal) || keyboard.wasPressed(Keys.NumpadAdd) ? ZOMBIE_STEP : 0)
-        - (keyboard.wasPressed(Keys.Minus) || keyboard.wasPressed(Keys.NumpadSubtract) ? ZOMBIE_STEP : 0),
       button: firstPassing(Array.from({ length: PAD_BUTTONS }, (_, button) => canBindButton(button) && padPressed(button))),
       device: this.#device,
       zoom,

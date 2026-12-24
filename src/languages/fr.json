@@ -781,7 +781,6 @@
   "Blood Money takes {hand} from the points you carry and {bank} from the {banked} in your bank.": "Le Prix du sang prend {hand} sur les points que tu portes et {bank} sur les {banked} de ta banque.",
   "{left} more after this one.": "Encore {left} après celle-ci.",
   "It's the last one this run.": "C'est la dernière de cette partie.",
-  "Testing switches on: not recorded": "Mode test\u00A0: non enregistré",
   "{survivor} reached rank {rank}: a stronger ability": "{survivor} atteint le rang {rank}\u00A0: une capacité plus forte",
   "You were {points} short of getting back up.": "Il te manquait {points} pour te relever.",
   "Couldn't load: try again": "Échec du chargement\u00A0: réessaie",

@@ -781,7 +781,6 @@
   "Blood Money takes {hand} from the points you carry and {bank} from the {banked} in your bank.": "Blutgeld nimmt {hand} von den Punkten, die du trägst, und {bank} von den {banked} auf deiner Bank.",
   "{left} more after this one.": "Danach noch {left}.",
   "It's the last one this run.": "Es ist das letzte Mal in diesem Lauf.",
-  "Testing switches on: not recorded": "Testschalter an: nicht gewertet",
   "{survivor} reached rank {rank}: a stronger ability": "{survivor} hat Rang {rank} erreicht: eine stärkere Fähigkeit",
   "You were {points} short of getting back up.": "Dir fehlten {points}, um wieder aufzustehen.",
   "Couldn't load: try again": "Laden ging nicht: versuch es noch mal",

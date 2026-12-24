@@ -27,5 +27,6 @@ describe("a link to a shared run", () => {
   it("names none without a seed, or with an empty one", () => {
     expect(readLink("")).toBeNull();
     expect(readLink("?seed=%20")).toBeNull();
+    expect(readLink("?dev")).toBeNull();
   });
 });

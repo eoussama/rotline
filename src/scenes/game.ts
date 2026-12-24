@@ -3,6 +3,7 @@ import type { Engine } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TArmoryItem } from "../content/armory";
 import type { TBarrelId } from "../content/barrels";
+import type { TWallTier } from "../content/building";
 import type { TDefenseId } from "../content/defenses";
 import type { TMilestoneId } from "../content/milestones";
 import type { TModifierId, TModifierSpec } from "../content/modifiers";
@@ -34,6 +35,7 @@ import type { TBarricadeInReach } from "../systems/barricades";
 import type { TBuildDone, TMendInReach } from "../systems/building";
 import type { TCarryInReach } from "../systems/carrying";
 import type { TDefenseInReach } from "../systems/defenses";
+import type { DevMode } from "../systems/dev-mode";
 import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
@@ -41,6 +43,7 @@ import type { TBoxInReach } from "../systems/mystery-box";
 import type { TPerkInReach } from "../systems/perk-machines";
 import type { TStationInReach } from "../systems/stations";
 import type { TTrapInReach } from "../systems/traps";
+import type { DevPanel } from "../ui/dev-panel";
 
 import type { TBanner, TBossBar, TEarlyStart, TPicker, TPickerChoice, TTwist } from "../ui/hud";
 import type { TRunChoice } from "../ui/menu";
@@ -86,10 +89,10 @@ import { smoothDamp, zoomBy } from "../core/feel";
 import { clock, percent } from "../core/format";
 import { createLevel } from "../core/fragment";
 import { getawayGoal } from "../core/getaway";
-import { tileCenter } from "../core/grid";
+import { isSolid, nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { inWindow } from "../core/level";
-import { canBlowUp, canEvolve, canReroll, gunName, levelOf, modActiveGun, otherGun, partsBoost, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
+import { canBlowUp, canEvolve, canReroll, gunName, levelOf, otherGun, partsBoost, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
 import { masteryOf } from "../core/mastery";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
@@ -109,11 +112,11 @@ import { shellFlight } from "../core/shot";
 import { rerollPrice, useStation } from "../core/stations";
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
-import { distance, length, normalize, offset, sub, ZERO } from "../core/vec";
+import { closestInBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
 import { inOrder, inSentence, t } from "../core/words";
-import { DEBUG } from "../debug";
+import { DEV } from "../dev";
 import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
 import { Highlight } from "../fx/highlight";
@@ -250,17 +253,12 @@ const HINT_SECONDS = 12;
 const LEARNING_SECONDS = 14;
 
 /**
- * How much the + and - testing keys change the endless zombie count.
- */
-const ENDLESS_STEP = 25;
-
-/**
- * In endless mode, each spawn tick adds one zombie, plus one for every this many missing.
+ * With zombies without end, each spawn tick adds one, plus one for every this many missing.
  */
 const ENDLESS_BATCH_DIVISOR = 20;
 
 /**
- * The round whose mix of zombies the endless testing mode sends: every regular kind.
+ * The round whose mix of zombies comes when there's no end to them: every regular kind.
  */
 const ENDLESS_ROUND = 9;
 
@@ -320,6 +318,8 @@ interface TRun {
   aim: TVec;
   seconds: number;
   rounds: TRoundState;
+  /** The round it started at */
+  first: number;
   roundStartedAt: number;
   /** When the title in the middle of the screen, such as a round's, came up */
   titledAt: number;
@@ -345,8 +345,7 @@ interface TRun {
   goal: TNullable<TArmoryItem>;
   /** Seconds spent nailing the next board onto a window */
   rebuilding: number;
-  /** The endless testing mode's zombie count, or `null` to play rounds */
-  endlessTarget: TNullable<number>;
+  /** Seconds to the next spawn, with zombies without end */
   endlessTimer: number;
   /** Seconds the player's death has left to play before the run ends */
   dying: number;
@@ -379,21 +378,23 @@ interface TRun {
 }
 
 /**
- * Creates a fresh run: no score (unless testing `?rich`), and the break before round 1.
+ * Creates a fresh run: no score, and the break before its first round.
  * The loadout lives in the arsenal, which resets alongside.
  *
  * @returns The run
  */
 function createRun(): TRun {
   const stats = createStats();
+  const { round: first } = DEV.options;
 
   return {
     aim: { x: 0, y: 1 },
     seconds: 0,
-    rounds: createRounds(SETTINGS.rounds.firstBreak, DEBUG.round - 1),
+    rounds: createRounds(SETTINGS.rounds.firstBreak, first - 1),
+    first,
     roundStartedAt: -Infinity,
     titledAt: 0,
-    score: DEBUG.rich ? scorePickup(createScore(), SETTINGS.rich.score) : createScore(),
+    score: createScore(),
     choices: [],
     highlighted: 0,
     pickPrice: null,
@@ -404,7 +405,6 @@ function createRun(): TRun {
     banked: null,
     goal: null,
     rebuilding: 0,
-    endlessTarget: DEBUG.zombies,
     endlessTimer: 0,
     dying: SETTINGS.player.deathSeconds,
     fallen: false,
@@ -487,11 +487,7 @@ export class GameScene extends Scene {
   });
 
   /** Shows a new player around */
-  readonly #guide = new Guide((learned) => {
-    if (!DEBUG.testing) {
-      this.#keep({ ...this.#progress, learned });
-    }
-  });
+  readonly #guide = new Guide(learned => this.#keep({ ...this.#progress, learned }));
 
   #effects!: Effects;
   #feedback!: Feedback;
@@ -528,23 +524,25 @@ export class GameScene extends Scene {
   /** The upgrade the mouse last moved onto in the picker, until the next frame */
   #hudPoint: TNullable<number> = null;
   #interrupted = false;
+  /** Dev mode, once it has loaded, and whether closing its panel goes on with the run; `null` when playing for real */
+  #dev: TNullable<{ readonly mode: DevMode; readonly panel: DevPanel; resumes: boolean }> = null;
 
   /**
-   * Whether this run is the endless testing mode instead of rounds.
+   * Whether zombies come without end instead of in rounds, as dev mode can have it.
    *
-   * @returns Whether it is endless
+   * @returns Whether they do
    */
   get #endless(): boolean {
-    return isDefined(this.#run.endlessTarget);
+    return DEV.options.endless;
   }
 
   /**
-   * The current round's number; during the break before round 1, that's 1.
+   * The current round's number; during the break before the run's first round, that one's.
    *
    * @returns The round number
    */
   get #roundNumber(): number {
-    return Math.max(this.#run.rounds.round, 1);
+    return Math.max(this.#run.rounds.round, this.#run.first);
   }
 
   /**
@@ -770,6 +768,7 @@ export class GameScene extends Scene {
       change: preferences => this.#applyPreferences(preferences),
       moved: () => this.#feedback.sound("menuMove"),
       used: () => this.#feedback.sound("menuConfirm"),
+      dev: DEV.on ? () => this.#toggleDev(engine) : undefined,
     });
     this.#menu.seed = this.#seed.text;
     this.#menu.progress = this.#progress;
@@ -814,6 +813,167 @@ export class GameScene extends Scene {
     void loadLate();
     void warmShaders(this);
     void paintDefenses().then(paintWalls);
+
+    if (DEV.on) {
+      void this.#startDev(engine, container);
+    }
+  }
+
+  /**
+   * Loads dev mode and puts up the button that opens its panel.
+   *
+   * @param engine The engine object
+   * @param container The element the panel covers
+   * @returns When it's ready
+   */
+  async #startDev(engine: Engine, container: HTMLElement): Promise<void> {
+    const [{ DevMode }, { DevPanel }] = await Promise.all([import("../systems/dev-mode"), import("../ui/dev-panel")]);
+    // Its panel only ever opens over a run that's stopped.
+    const live = (): boolean => this.#phase === "paused" && !this.#player.dead;
+    const mode = new DevMode({
+      player: this.#player,
+      arsenal: this.#arsenal,
+      ability: this.#ability,
+      defenses: this.#defenses,
+      perks: this.#perks,
+      world: () => this.#world,
+      live,
+      run: () => this.#run,
+      round: () => this.#roundNumber,
+      progress: () => this.#progress,
+      keep: progress => this.#keep(progress),
+      jump: round => this.#jump(round),
+      recast: () => {
+        const { phase, round } = this.#run.rounds;
+
+        this.#castRound(phase === "break" ? round + 1 : round);
+        this.#run.bounty = phase === "fighting" && this.#modifier?.bounty === true;
+      },
+      clear: (over) => {
+        this.#horde.reset();
+        this.#run.rounds = over ? { ...this.#run.rounds, toSpawn: 0 } : this.#run.rounds;
+      },
+      send: (kind, elite) => {
+        const plan = this.#plan(this.#roundNumber);
+
+        this.#horde.spawn(kind, kindHealth(kind, plan.zombieHealth), plan.speedFactor, elite);
+      },
+      powerUp: id => this.#onPowerUp(id),
+      deploy: (id, turn) => {
+        this.#run.aim = { x: Math.cos((turn * Math.PI) / 2), y: Math.sin((turn * Math.PI) / 2) };
+        this.#deploy(id);
+      },
+      weather: () => {
+        this.#turnSky();
+        this.#world.fires.wet = this.#effects.wet;
+      },
+      walls: () => (this.#building.open = this.#makes),
+      tips: () => this.#recall(),
+      unstick: () => this.#unstick(),
+      openDoors: () => {
+        const { data, state } = this.#level;
+
+        for (const door of data.doors.filter(({ id }) => !state.open.has(id))) {
+          this.#level.open(door);
+          this.#world.reach(door);
+        }
+      },
+      fitBoat: () => {
+        const getaway = this.#getaway;
+
+        for (const part of getaway ? PART_IDS : []) {
+          getaway?.pickUp(part);
+          getaway?.put(getaway.at);
+        }
+      },
+      restart: (seed) => {
+        const phase = live() ? "playing" : "title";
+
+        if (isDefined(seed)) {
+          this.#loaded = seedOf(seed);
+          this.#linked = phase === "title" ? this.#loaded : null;
+          this.#daily = null;
+        }
+
+        if (this.#dev) {
+          this.#dev.panel.open = false;
+          this.#dev.resumes = false;
+        }
+
+        this.#restart(engine, phase);
+      },
+    });
+    const panel = new DevPanel(container, {
+      tabs: mode.tabs,
+      live,
+      toggle: () => this.#toggleDev(engine),
+      moved: () => this.#feedback.sound("menuMove"),
+      used: () => this.#feedback.sound("menuConfirm"),
+    });
+
+    this.#dev = { mode, panel, resumes: false };
+  }
+
+  /**
+   * Opens dev mode's panel, stopping the run under way, or closes it, going on with that run.
+   *
+   * @param engine The engine object
+   */
+  #toggleDev(engine: Engine): void {
+    const dev = this.#dev;
+
+    if (!dev) {
+      return;
+    }
+
+    if (dev.panel.open) {
+      dev.panel.open = false;
+
+      if (dev.resumes) {
+        dev.resumes = false;
+        this.#setPhase(engine, "playing");
+      }
+
+      return;
+    }
+
+    if (this.#phase === "playing") {
+      dev.resumes = true;
+      this.#setPhase(engine, "paused");
+      // Only the panel is up, not the pause screen under it.
+      this.#menu.show(null);
+    }
+
+    dev.panel.open = true;
+  }
+
+  /**
+   * Goes to the break before a round, with nothing left of the one being fought, as dev mode can.
+   *
+   * @param round The round
+   */
+  #jump(round: number): void {
+    this.#horde.reset();
+    this.#goals.reset();
+    this.#run.first = round;
+    this.#run.rounds = createRounds(SETTINGS.rounds.firstBreak, round - 1);
+    this.#run.titledAt = this.#run.seconds;
+    this.#castRound(round);
+  }
+
+  /**
+   * Puts the player on the nearest ground they can stand on, now that walls stop them again.
+   */
+  #unstick(): void {
+    const grid = this.#level.grid("player");
+    const at = tileAt(grid, this.#player.pos);
+
+    if (!DEV.options.noclip && isSolid(grid, at.x, at.y)) {
+      const open = grid.solid.flatMap((solid, index) => (solid ? [] : [{ x: index % grid.width, y: Math.floor(index / grid.width) }]));
+      const { x, y } = tileCenter(grid, nearestTiles(open, at, 1)[0] ?? at);
+
+      this.#player.pos.setTo(x, y);
+    }
   }
 
   /**
@@ -839,11 +999,11 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Tells the guide what the player has learned: everything, under a testing switch, unless it's tips
-   * being tested.
+   * Tells the guide what the player has learned: everything, in dev mode, or nothing when it asks for every
+   * tip.
    */
   #recall(): void {
-    this.#guide.recall(DEBUG.tips ? [] : DEBUG.testing ? TIPS.map(tip => tip.id) : this.#progress.learned);
+    this.#guide.recall(!DEV.on ? this.#progress.learned : DEV.options.tips ? [] : TIPS.map(tip => tip.id));
   }
 
   /**
@@ -892,12 +1052,11 @@ export class GameScene extends Scene {
 
     this.#interrupted = false;
 
-    if (isDefined(this.#run.endlessTarget)) {
-      this.#run.endlessTarget = Math.min(Math.max(this.#run.endlessTarget + Math.sign(input.zombieStep) * ENDLESS_STEP, 0), SETTINGS.endless.max);
-    }
+    // Dev mode's panel, open over any of the phases, takes the presses from them.
+    const over = this.#dev?.panel.open ? "dev" : this.#phase;
 
     // One phase handles this frame's presses, so a press that changes phase can't act twice.
-    switch (this.#phase) {
+    switch (over) {
       case "playing":
         if (pressed.has("pause")) {
           this.#setPhase(engine, "paused");
@@ -931,14 +1090,24 @@ export class GameScene extends Scene {
       case "fallen":
 
       case "over":
-        this.#menu.control({
+
+      case "dev": {
+        const controls = {
           navigate: input.navigate,
           adjust: input.adjust,
           button: input.button,
           confirm: pressed.has("confirm"),
           back: pressed.has("pause") || pressed.has("back"),
-        });
+        };
+
+        if (over === "dev") {
+          this.#dev?.panel.control(controls);
+        }
+        else {
+          this.#menu.control(controls);
+        }
         break;
+      }
     }
 
     const { zombies } = this.#horde;
@@ -1003,11 +1172,11 @@ export class GameScene extends Scene {
     const playing = this.#phase === "playing" ? 1 : 0;
     const slow = this.#player.dead ? SETTINGS.player.deathSlow : 1;
 
-    engine.timescale = playing * slow * this.#feedback.timeScale * this.#ability.worldSpeed;
+    engine.timescale = playing * slow * this.#feedback.timeScale * this.#ability.worldSpeed * DEV.options.time;
   }
 
   /**
-   * Whether a fight is on, for the music: a round being fought, or the endless testing mode.
+   * Whether a fight is on, for the music: a round being fought, or zombies without end.
    *
    * @returns Whether fighting
    */
@@ -1030,6 +1199,7 @@ export class GameScene extends Scene {
     const own = seconds / this.#ability.worldSpeed;
 
     this.#run.seconds += own;
+    this.#dev?.mode.update();
     this.#checkMilestones();
     this.#checkTasks();
     this.#checkGoal();
@@ -1087,6 +1257,12 @@ export class GameScene extends Scene {
     }
     else {
       this.#player.step(this.#level.grid("player"), input.move, input.aim, own, [...this.#level.playerBlockersNear(this.#player.pos, PLAYER_REACH), ...this.#world.fixtures]);
+
+      if (DEV.options.noclip) {
+        const { x, y } = closestInBox(this.#player.pos, this.#bounds.target);
+
+        this.#player.pos.setTo(x, y);
+      }
     }
 
     if (this.#perks.owns("afterburner") && this.#player.dashing.left > 0) {
@@ -1251,12 +1427,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * What the bank has for the run to draw on. Runs that bank nothing leave it alone too.
+   * What the bank has for the run to draw on.
    *
    * @returns The points
    */
   get #savings(): number {
-    return DEBUG.testing ? 0 : this.#progress.bank;
+    return this.#progress.bank;
   }
 
   /**
@@ -2140,9 +2316,8 @@ export class GameScene extends Scene {
 
   /**
    * Arms the player for a fresh run: as the survivor picked, with their benefits and what they
-   * start with; then the testing switches can put a gun in their hand, mods on it, perks on them
-   * and defenses around them. The dice start over too, so a seed's rounds go the same way however
-   * the run was started.
+   * start with, and in dev mode whatever it adds. The dice start over too, so a seed's rounds go the same
+   * way however the run was started.
    */
   #arm(): void {
     this.#dice = seededRandom(mixSeed(this.#seed.value, DICE_SALT));
@@ -2160,7 +2335,7 @@ export class GameScene extends Scene {
     this.#arsenal.meleeBoost = base.melee;
     this.#arsenal.crit = base.crit;
     this.#defenses.tune({ lasting: survivor.building ?? 1 });
-    this.#building.reset(new Set(WALL_TIERS.filter(tier => DEBUG.build || inStock(this.#stock, "wall", tier))), survivor.building ?? 1);
+    this.#building.reset(this.#makes, survivor.building ?? 1);
     this.#perks.reset();
     this.#guide.reset();
     this.#goals.reset();
@@ -2204,36 +2379,16 @@ export class GameScene extends Scene {
       this.#deploy(defense);
     }
 
-    if (DEBUG.gun) {
-      this.#arsenal.loadout = takeGun(this.#arsenal.loadout, DEBUG.gun);
-    }
+    this.#dev?.mode.begin();
+  }
 
-    if (DEBUG.melee) {
-      this.#arsenal.loadout = { ...this.#arsenal.loadout, melee: DEBUG.melee };
-    }
-
-    if (DEBUG.ability) {
-      this.#ability.fill();
-    }
-
-    for (const mod of DEBUG.mods) {
-      this.#arsenal.loadout = modActiveGun(this.#arsenal.loadout, mod);
-    }
-
-    for (const perk of DEBUG.perks) {
-      this.#world.perks.buy(perk);
-      this.#perks.apply(perk);
-    }
-
-    // Each defense goes down a quarter turn further round the player.
-    DEBUG.defenses.forEach((id, index) => {
-      this.#run.aim = { x: Math.cos((index * Math.PI) / 2), y: Math.sin((index * Math.PI) / 2) };
-      this.#deploy(id);
-    });
-
-    if (isDefined(DEBUG.hold)) {
-      this.#defenses.hold(DEBUG.hold);
-    }
+  /**
+   * What the player can build walls of: what they unlocked, or in dev mode everything if it asks.
+   *
+   * @returns The makes
+   */
+  get #makes(): ReadonlySet<TWallTier> {
+    return new Set(WALL_TIERS.filter(tier => DEV.options.build || inStock(this.#stock, "wall", tier)));
   }
 
   /**
@@ -2376,15 +2531,15 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Rolls the modifier a round comes with, from those the player has unlocked; under the testing
-   * switch, every regular round comes with the one asked for.
+   * Rolls the modifier a round comes with, from those the player has unlocked; in dev mode, every regular
+   * round can come with the one asked for.
    *
    * @param round The round, after the one the run's modifier is for
    * @returns The modifier, or `null`
    */
   #rollModifier(round: number): TNullable<TModifierId> {
-    if (isDefined(DEBUG.modifier)) {
-      return specialRound(round) === null ? DEBUG.modifier : null;
+    if (isDefined(DEV.options.modifier)) {
+      return specialRound(round) === null ? DEV.options.modifier : null;
     }
 
     const open = availableModifiers(unlockedModifiers(this.#progress));
@@ -2414,14 +2569,9 @@ export class GameScene extends Scene {
 
   /**
    * Checks whether the run has reached milestones the player hadn't before: each is kept at once,
-   * so it's never lost, and called out with what it unlocks. Runs under testing switches reach
-   * none.
+   * so it's never lost, and called out with what it unlocks.
    */
   #checkMilestones(): void {
-    if (DEBUG.testing) {
-      return;
-    }
-
     const reached = newMilestones(this.#progress, this.#run.stats);
 
     if (reached.length === 0) {
@@ -2441,13 +2591,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Checks whether the run has done one of the day's tasks: it's paid at once, and called out. Runs under
-   * testing switches do none.
+   * Checks whether the run has done one of the day's tasks: it's paid at once, and called out.
    */
   #checkTasks(): void {
     const { stats } = this.#run;
 
-    if (DEBUG.testing || stats === this.#run.checked) {
+    if (stats === this.#run.checked) {
       return;
     }
 
@@ -2473,12 +2622,12 @@ export class GameScene extends Scene {
 
   /**
    * Calls out, once a run, the next thing in the armory as soon as the run has earned what the bank
-   * lacked for it. Runs that bank nothing call nothing.
+   * lacked for it.
    */
   #checkGoal(): void {
     const { goal, banked } = this.#run;
 
-    if (!goal || DEBUG.testing) {
+    if (!goal) {
       return;
     }
 
@@ -2527,16 +2676,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Banks what the run earned and hasn't banked yet, and counts what it did, unless a testing switch
-   * shaped it. What it earned and did before midnight goes to the day before.
+   * Banks what the run earned and hasn't banked yet, and counts what it did. What it earned and did before
+   * midnight goes to the day before.
    *
    * @returns All it banked, or `null` with nothing
    */
   #bank(): TNullable<TTally> {
-    if (DEBUG.testing) {
-      return null;
-    }
-
     const day = dayOf(Date.now());
 
     this.#settle(this.#run.day);
@@ -2683,16 +2828,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Keeps the run among the mode's best, if it makes the board, unless a testing switch shaped it. It's
-   * ranked by everything earned, not what was left unspent.
+   * Keeps the run among the mode's best, if it makes the board. It's ranked by everything earned, not what
+   * was left unspent.
    *
    * @returns Where it placed, from 1, or `null` if it didn't
    */
   #record(): TNullable<number> {
-    if (DEBUG.testing) {
-      return null;
-    }
-
     const { survivor, mode } = this.#choice;
     const { score: { earned, kills }, seconds } = this.#run;
     const at = this.#run.recordedAt ?? Date.now();
@@ -2886,8 +3027,7 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Sets a defense down in the nearest clear spot in front of the player at once, for the testing
-   * switch.
+   * Sets a defense down in the nearest clear spot in front of the player at once.
    *
    * @param id The defense
    */
@@ -2979,23 +3119,25 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Spawns zombies: by the round plan, or in endless mode to keep the testing count alive.
+   * Spawns zombies: by the round plan, or without end, to keep as many up as dev mode asks.
    *
    * @param seconds The frame time
    */
   #spawn(seconds: number): void {
     const alive = this.#horde.count;
 
-    if (isDefined(this.#run.endlessTarget)) {
+    const { zombies: wanted, kinds: only } = DEV.options;
+
+    if (this.#endless) {
       this.#run.endlessTimer -= seconds;
 
-      if (this.#run.endlessTimer <= 0 && alive < this.#run.endlessTarget) {
-        const missing = this.#run.endlessTarget - alive;
+      if (this.#run.endlessTimer <= 0 && alive < wanted) {
+        const missing = wanted - alive;
 
         this.#run.endlessTimer = SETTINGS.endless.spawnInterval;
 
         for (let count = 0; count < Math.min(missing, 1 + Math.floor(missing / ENDLESS_BATCH_DIVISOR)); count++) {
-          const kind = pickOne(DEBUG.kinds, this.#random) ?? pickKind(ENDLESS_ROUND, this.#random);
+          const kind = pickOne(only, this.#random) ?? pickKind(ENDLESS_ROUND, this.#random);
 
           this.#horde.spawn(kind, kindHealth(kind, SETTINGS.endless.zombieHealth), 1);
         }
@@ -3011,6 +3153,7 @@ export class GameScene extends Scene {
     const step = stepRounds(lastStand && rounds.phase === "break" ? { ...rounds, timer: Math.min(rounds.timer, GETAWAY.breakSeconds) } : rounds, seconds, alive, lastStand ? GETAWAY.breakSeconds : SETTINGS.rounds.breakSeconds, round => this.#plan(round));
     const plan = this.#plan(Math.max(step.state.round, 1));
     const modifier = this.#modifier;
+    const sent = only.length > 0 ? only : modifier?.kinds;
 
     this.#run.rounds = step.state;
 
@@ -3020,7 +3163,7 @@ export class GameScene extends Scene {
     }
 
     for (let count = 0; count < step.spawn; count++) {
-      const kind = modifier?.kinds ? (pickOne(modifier.kinds, this.#random) ?? "walker") : pickOne(DEBUG.kinds, this.#random) ?? pickKind(step.state.round, this.#random, this.#run.cast);
+      const kind = sent ? pickOne(sent, this.#random) ?? "walker" : pickKind(step.state.round, this.#random, this.#run.cast);
       // Hounds run as a pack of equals; anything else can come as an elite, the bounty first of all.
       const elite = plan.special === "hounds" ? null : this.#run.bounty ? "bounty" : rollElite(step.state.round, this.#random, modifier?.elites);
 
@@ -3031,7 +3174,7 @@ export class GameScene extends Scene {
     if (isDefined(step.started)) {
       this.#run.roundStartedAt = this.#run.seconds;
       this.#run.titledAt = this.#run.seconds;
-      this.#feedback.roundStarted(step.started === Math.max(DEBUG.round, 1), modifier);
+      this.#feedback.roundStarted(step.started === this.#run.first, modifier);
       this.#count({ kind: "round", round: step.started });
       // Every round opens a fresh allowance of power-ups, and a fresh second wind.
       this.#powerUps.newRound();
@@ -3332,7 +3475,7 @@ export class GameScene extends Scene {
 
     if (phase === "break") {
       // Clearing a hound round refilled every gun.
-      return round < DEBUG.round ? { title: t("Get ready"), subtitle: this.#getaway ? t("Find the boat's three parts") : undefined } : { title: t("Round {round} cleared", { round }), subtitle: specialRound(round) === "hounds" ? t("Ammo refilled") : undefined };
+      return round < this.#run.first ? { title: t("Get ready"), subtitle: this.#getaway ? t("Find the boat's three parts") : undefined } : { title: t("Round {round} cleared", { round }), subtitle: specialRound(round) === "hounds" ? t("Ammo refilled") : undefined };
     }
 
     const special = specialRound(round);
@@ -3579,7 +3722,7 @@ export class GameScene extends Scene {
     }
     else if (phase === "over") {
       const { earned, kills, bestCombo } = this.#run.score;
-      const recorded = !DEBUG.testing;
+      const recorded = !DEV.on;
       const round = this.#roundNumber;
       const banked = this.#bank();
       const place = this.#record();
@@ -3620,8 +3763,7 @@ export class GameScene extends Scene {
   #buildWorld(): World {
     this.#seed = this.#loaded ?? randomSeed();
     this.#dice = seededRandom(mixSeed(this.#seed.value, DICE_SALT));
-    this.#weather = WEATHERS[DEBUG.weather ?? weatherOf(this.#seed.value)];
-    this.#effects.wet = this.#weather.rain > 0;
+    this.#turnSky();
 
     // The menu doesn't exist yet for the very first town.
     if (isDefined(this.#menu)) {
@@ -3668,6 +3810,14 @@ export class GameScene extends Scene {
     this.#fitCamera();
 
     return world;
+  }
+
+  /**
+   * Gives the town its seed's weather, or the one dev mode asks for.
+   */
+  #turnSky(): void {
+    this.#weather = WEATHERS[DEV.options.weather ?? weatherOf(this.#seed.value)];
+    this.#effects.wet = this.#weather.rain > 0;
   }
 
   /**

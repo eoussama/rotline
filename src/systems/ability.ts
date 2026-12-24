@@ -184,7 +184,7 @@ export class Ability {
   }
 
   /**
-   * Fills it up at once, such as for testing.
+   * Fills it up at once, such as in dev mode.
    */
   fill(): void {
     this.#charge = 1;

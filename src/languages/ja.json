@@ -781,7 +781,6 @@
   "Blood Money takes {hand} from the points you carry and {bank} from the {banked} in your bank.": "命の代金は、所持ポイントから{hand}、貯金{banked}から{bank}を支払う。",
   "{left} more after this one.": "この後は残り{left}回。",
   "It's the last one this run.": "このプレイではこれが最後。",
-  "Testing switches on: not recorded": "テスト機能オン：記録なし",
   "{survivor} reached rank {rank}: a stronger ability": "{survivor}がランク{rank}に到達：アビリティ強化",
   "You were {points} short of getting back up.": "復活まであと{points}ポイント足りなかった。",
   "Couldn't load: try again": "読み込み失敗：再試行",

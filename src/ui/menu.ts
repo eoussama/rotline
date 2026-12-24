@@ -93,6 +93,8 @@ export interface TMenuActions {
   /** The highlight moved, or an item was used, for a sound */
   readonly moved: () => void;
   readonly used: () => void;
+  /** Opens dev mode's panel, only there in dev mode */
+  readonly dev?: () => void;
 }
 
 /**
@@ -133,7 +135,7 @@ export interface TRunSummary extends TShareable {
   readonly short: number;
   /** What the run unlocked, by name */
   readonly unlocked: readonly string[];
-  /** Whether the run counted toward records and unlocks, which runs under testing switches don't */
+  /** Whether the run counted toward records and unlocks, which runs in dev mode don't */
   readonly recorded: boolean;
   /** What the run banked, or `null` when it banked nothing */
   readonly banked: TNullable<TBankedLine>;
@@ -803,8 +805,8 @@ export class Menu {
     this.#showBanked(summary);
     fillPairs(this.#summary, summaryRows(summary), t("Score"));
     fillPairs(this.#details, summary.details);
-    setText(this.#place, isDefined(summary.place) ? placeLine(summary.place, summary) : summary.recorded ? "" : t("Testing switches on: not recorded"));
-    this.#place.classList.toggle("menu__place--best", summary.place === 1);
+    setText(this.#place, !summary.recorded ? "Dev mode: nothing is saved" : isDefined(summary.place) ? placeLine(summary.place, summary) : "");
+    this.#place.classList.toggle("menu__place--best", summary.recorded && summary.place === 1);
     this.#place.classList.toggle("menu__place--quiet", !summary.recorded);
     this.#unlocked.replaceChildren(
       ...summary.unlocked.map(name => chip("menu__unlock", t("Unlocked: {name}", { name }))),
@@ -1105,6 +1107,7 @@ export class Menu {
           { kind: "toggle", label: t("Show FPS"), key: "showFps" },
           { kind: "button", label: t("Comfort and language"), use: () => this.show("comfort") },
           ...(hasButtons() ? [{ kind: "button" as const, label: t("Controls"), use: () => this.show("controls") }] : []),
+          ...(this.#actions.dev ? [{ kind: "button" as const, label: "Dev mode", use: this.#actions.dev }] : []),
           { kind: "button", label: t("Back"), use: () => this.#back() },
         ];
 

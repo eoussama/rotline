@@ -1,0 +1,254 @@
+/* Dev mode's dialog and the button that opens it. Builds on the menu's plates and lines. */
+.dev-open {
+  position: fixed;
+  z-index: 5;
+  top: 44%;
+  right: max(6px, env(safe-area-inset-right));
+  min-height: 34px;
+  padding: 0 4px;
+  color: var(--hazard);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: var(--cursor-hand);
+  opacity: 0.85;
+  pointer-events: auto;
+}
+
+.dev-open:hover {
+  opacity: 1;
+}
+
+/* Out of a menu's way, in the corner, where there's no pause button then. */
+.menu:not([hidden]) ~ .dev-open {
+  top: max(22px, env(safe-area-inset-top));
+}
+
+.dev {
+  z-index: 6;
+}
+
+/* Its lines scroll between the tabs and the way out, which stay put. */
+.dev__panel {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: 8px;
+  width: min(860px, 100%);
+  min-height: 0;
+  max-height: 100%;
+  padding: 2px 8px 4px;
+}
+
+.dev__title {
+  color: var(--hazard);
+  font-size: 26px;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.dev__note {
+  color: var(--ink-dim);
+  font-size: calc(13px * var(--type));
+}
+
+.dev__tabs {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 4px;
+}
+
+.dev__list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* However many lines, none gives up its height for the rest: they scroll. */
+  grid-auto-rows: max-content;
+  gap: 6px;
+  /* As tall for one tab as for another, so they don't jump about. */
+  height: 420px;
+  max-height: 100%;
+  overflow: hidden auto;
+  scrollbar-color: rgb(255 122 61 / 60%) transparent;
+  scrollbar-width: thin;
+}
+
+.dev__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 0 6px;
+  text-align: start;
+}
+
+.dev__line--chips,
+.dev__line--buttons {
+  flex-direction: column;
+  align-items: stretch;
+  grid-column: 1 / -1;
+  gap: 5px;
+  padding: 2px 6px 4px;
+}
+
+/* One button by itself stands at the end of its line, half as wide as the others. */
+.dev__line--buttons:has(.dev__chip:only-child) {
+  flex-direction: row;
+  align-items: center;
+  grid-column: auto;
+}
+
+.dev__line[data-idle] {
+  opacity: 0.45;
+}
+
+.dev__line[data-idle],
+.dev__line[data-idle] * {
+  cursor: var(--cursor);
+}
+
+.dev__label {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.dev__hint {
+  color: var(--ink-dim);
+  font-size: calc(12px * var(--type));
+}
+
+.dev__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dev__chip,
+.dev__step,
+.dev__field {
+  box-sizing: border-box;
+  min-height: 34px;
+  border: 1.5px solid #14100c;
+  border-radius: 4px;
+  background: linear-gradient(#4a443e, #2a2521);
+  color: var(--ink);
+  font: 600 calc(14px * var(--type))/1.2 var(--body);
+}
+
+.dev__chip,
+.dev__step {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  text-shadow: inherit;
+  cursor: var(--cursor-hand);
+}
+
+.dev__chip {
+  padding: 4px 10px;
+}
+
+.dev__chip:active,
+.dev__step:active {
+  filter: brightness(1.3);
+}
+
+.dev__chip[aria-pressed="true"] {
+  border-color: #081406;
+  background: linear-gradient(var(--good-high), var(--good-mid) 55%, var(--good-low));
+}
+
+.dev__aside {
+  font-size: calc(12px * var(--type));
+  opacity: 0.8;
+}
+
+.dev__aside:empty {
+  display: none;
+}
+
+.dev__step {
+  flex: none;
+  width: 38px;
+  font-size: 20px;
+}
+
+.dev__field {
+  width: 46%;
+  min-width: 0;
+  padding: 0 8px;
+  background: #14100c;
+  /* Any smaller, and an iPhone zooms in on it. */
+  font-size: max(16px, 14px * var(--type));
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.dev__field--number {
+  width: 6.2em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+
+.dev__field--number::-webkit-inner-spin-button {
+  display: none;
+}
+
+.dev :is(button, input, select):focus {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
+@media (max-width: 700px) {
+  .dev__list {
+    grid-template-columns: minmax(0, 1fr);
+    height: 62dvh;
+  }
+
+  .dev__tabs {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* The Armory's tabs span more of theirs. */
+  .dev__tabs .menu__item--tab {
+    grid-column: auto;
+    font-size: min(15px, 3.3vw);
+  }
+}
+
+/* Too narrow for a name and a number side by side: the number goes below. */
+@media (max-width: 360px) {
+  .dev__line--number {
+    flex-wrap: wrap;
+    padding-block: 6px;
+  }
+
+  .dev__line--number .dev__label {
+    flex-basis: 100%;
+  }
+
+  .dev__field--number {
+    flex: 1;
+  }
+}
+
+/* A phone on its side has room for the lines and little else. */
+@media (max-height: 500px) {
+  .dev__panel {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+
+  .dev__note {
+    display: none;
+  }
+
+  .dev__title {
+    font-size: 18px;
+  }
+}

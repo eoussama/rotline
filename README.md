@@ -111,7 +111,7 @@ Survive rounds of zombies in a walled-off town. Each round brings more of them, 
 - **Every day:** the title's Daily run shows how many days in a row you've played and three small tasks, the same for everyone. The day's first run banks 500 for each day in a row, up to 3,500; each task banks 1,000, and all three 1,500 more. Any run counts toward them.
 - **Daily run:** a town of the day, with the same streets for everyone, that you play with only what you've unlocked, as in any other run. Your first run in it each day banks double; any more that day bank as usual.
 - **Weather:** each town has its own, by its seed: clear, rain, a storm with lightning and thunder, fog, night or falling ash, each with its own light and sounds. It changes the mood, hardly the fight: only rain and storms do anything, putting out the fires around town.
-- **Records:** the title screen's Records lists each mode's five best runs, by score earned, with the round, survivor and day, and every milestone. A run that comes near your best says how few points it lacked. The browser keeps them, ten a mode, on this device only; runs with a testing switch on count toward neither.
+- **Records:** the title screen's Records lists each mode's five best runs, by score earned, with the round, survivor and day, and every milestone. A run that comes near your best says how few points it lacked. The browser keeps them, ten a mode, on this device only; runs in [dev mode](#dev-mode) are never saved.
 
 ### Settings
 
@@ -127,32 +127,22 @@ The title screen and the pause menu open the settings, which the browser remembe
 - **Comfort and language:** three sizes for the small text; colors shifted for red-, green- and blue-blind players, in the world as well as the menus; the language (English, Spanish, French, German, Brazilian Portuguese, Arabic, Japanese, Simplified Chinese or Korean, starting as your device's, changed from the title screen); and tips on or off, where turning them back on shows them all again.
 - **Controls:** every key and gamepad button, each changed by picking it and pressing another. One already in use swaps places with it.
 
-### Testing switches
+### Dev mode
 
-Add these to the page address to test the game, such as `?zombies=200&invincible&rich` or `?round=10`:
+Add `?dev` to the page address to test the game: <https://rotline.ouss.es/?dev>. Nothing you earn, reach or buy is saved while it's there, and the milestones, tasks and records of the time before stay as they were.
 
-| Switch       | Effect                                                                     |
-| ------------ | -------------------------------------------------------------------------- |
-| `zombies=N`  | Endless mode: no rounds, `N` zombies of every regular kind kept alive      |
-| `invincible` | The player takes no damage                                                 |
-| `rich`       | Start with 1,000,000 points: enough to open every station and buy everything |
-| `round=N`    | Start at round `N`, such as 5 for the first hound round or 10 for the boss |
-| `gun=ID`     | Start every run with a gun in hand, such as `gun=railGun` or `gun=launcher` |
-| `melee=ID`   | Start every run with a melee weapon, such as `melee=chainsaw`               |
-| `ability`    | Start every run with the survivor's ability full                            |
-| `kinds=IDS`  | Regular rounds send only these zombies, such as `kinds=leaper,riot`         |
-| `weather=ID` | Give the town a weather: `clear`, `rain`, `storm`, `fog`, `night` or `ash`  |
-| `mods=IDS`   | Fit mods to that gun, such as `mods=explosive,chain`                        |
-| `perks=IDS`  | Start every run with perks, such as `perks=kickback,secondWind`             |
-| `defenses=IDS` | Set defenses down around the start, such as `defenses=turret,spikes`      |
-| `build`      | Every wall and gate unlocked                                               |
-| `hold=ID`    | Start every run with a defense in hand, such as `hold=spikes`               |
-| `modifier=ID` | Every regular round comes with a modifier, such as `modifier=lightsOut` or `modifier=bounty` |
-| `tips`       | Show every tip again, as to a new player                                   |
-| `seed=TEXT`  | Build the first run's town from a seed, such as `seed=K3F9QZ`              |
-| `testing`    | Change nothing, but keep the run off the records                           |
+The **Dev** button on the right of the screen, the key left of `1`, and **Dev mode** in the settings all open its panel, which stops the run while it's up. What you change there is on at once and in every run after, until you change it back or close the tab:
 
-In endless mode, the `+` and `-` keys add or remove 25 zombies. A run with any switch but `seed` on reaches no milestones and isn't kept among the records.
+| Tab     | What it changes                                                                                                                             |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| You     | Invincible, noclip, walking speed, game speed, health and the most of it, the ability always charged, and power-ups                         |
+| Money   | Points that never run out, the points in hand, the bank, and everything or nothing unlocked                                                 |
+| Weapons | The gun, its mods, upgrades and evolution, the melee weapon, ammo that never runs out, grenades and sensor bombs                            |
+| Perks   | Every perk, at any rank                                                                                                                     |
+| Zombies | The round now and the one runs start at, zombies without end, the only kinds to come, elites, the round's modifier, and any number sent now |
+| Town    | The weather, the seed, the defenses around you and in your hands, every wall and gate, every tip shown again, every door, and the boat      |
+
+A shared run's link has a `?seed=` of its own, which builds the same town for a friend. That's played for real, and works with `?dev` too: `?dev&seed=K3F9QZ`.
 
 ### Art
 
