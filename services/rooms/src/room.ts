@@ -331,7 +331,10 @@ export class Room extends DurableObject<Env> {
       await this.#elect(record, null, false);
     }
 
-    this.#asking = null;
+    // Whoever hosts by now may have been asked meanwhile.
+    if (this.#asking?.host === host) {
+      this.#asking = null;
+    }
 
     return there;
   }
