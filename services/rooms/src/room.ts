@@ -55,6 +55,8 @@ interface TCaller {
   readonly said: number;
   /** When they came */
   readonly since: number;
+  /** Whether they ever met a host in the room, for only they may know what's going on in it */
+  readonly met: boolean;
 }
 
 /**
@@ -143,7 +145,7 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.put("record", record);
     await this.ctx.storage.setAlarm(Date.now() + RULES.oldest);
 
-    const answer = this.#accept(record, 0);
+    const answer = this.#accept(record, 0, true);
 
     await this.#list(record);
 
@@ -176,11 +178,28 @@ export class Room extends DurableObject<Env> {
 
     this.ctx.getWebSockets(peer).forEach(socket => socket.close(1000, "again"));
 
-    const answer = this.#accept(record, Number(peer));
+    // Whoever hosted it may have left for good meanwhile, with no one there to take over.
+    const next = { ...record, host: this.#hostFor(record, Number(peer)) };
 
-    await this.#list(record);
+    await this.ctx.storage.put("record", next);
+
+    const answer = this.#accept(next, Number(peer), true);
+
+    await this.#list(next);
 
     return answer;
+  }
+
+  /**
+   * Finds out who hosts the room as someone comes in: whoever does, even if they aren't there right now, unless they left
+   * for good and there's no one else.
+   *
+   * @param record What the room remembers
+   * @param peer The number of whoever comes in
+   * @returns The host's number
+   */
+  #hostFor(record: TRecord, peer: number): number {
+    return record.keys[record.host] === undefined && this.#there.every(other => other === peer) ? peer : record.host;
   }
 
   /**
@@ -255,13 +274,12 @@ export class Room extends DurableObject<Env> {
     }
 
     const { next: peer, keys } = now;
-    const there = this.#there;
-    const host = there.length === 0 && keys[now.host] === undefined ? peer : now.host;
-    const next = { ...now, next: peer + 1, host, keys: withKey(keys, peer, crypto.randomUUID(), [...there, host]) };
+    const host = this.#hostFor(now, peer);
+    const next = { ...now, next: peer + 1, host, keys: withKey(keys, peer, crypto.randomUUID(), [...this.#there, host]) };
 
     await this.ctx.storage.put("record", next);
 
-    const answer = this.#accept(next, peer);
+    const answer = this.#accept(next, peer, host === peer);
 
     if (host !== peer && this.#socketOf(host)) {
       this.#introduce(next, peer, ice);
@@ -286,19 +304,40 @@ export class Room extends DurableObject<Env> {
 
     this.#say(peer, { say: "meet", peer: host, ice, strangers });
     this.#say(host, { say: "meet", peer, ice, strangers });
+    this.#note(this.#socketOf(peer), { met: true });
+  }
+
+  /**
+   * Notes something about a player's connection.
+   *
+   * @param socket Their connection, if they have one
+   * @param what What
+   */
+  #note(socket: WebSocket | undefined, what: Partial<TCaller>): void {
+    socket?.serializeAttachment({ ...socket.deserializeAttachment() as TCaller, ...what } satisfies TCaller);
+  }
+
+  /**
+   * Finds someone there who may know what's going on in the room, whoever has been there the longest first.
+   *
+   * @param besides Who won't do
+   * @returns Their number, or `null` with no one there who met a host yet
+   */
+  #knowing(besides: number): number | null {
+    return this.#there.find(peer => peer !== besides && (this.#socketOf(peer)?.deserializeAttachment() as TCaller | undefined)?.met) ?? null;
   }
 
   /**
    * Has someone else host the room, and everyone else there connect to them.
    *
    * @param was What the room remembers right now
-   * @param to Who's to host it, or `null` for whoever comes next
+   * @param to Who's to host it, or `null` for whoever comes next: someone who knows what's going on in it, if there is
    * @param leaving Whether the one who hosted it won't be there
    * @returns When they're about to, or at once with no one else there
    */
   async #elect(was: TRecord, to: number | null, leaving: boolean): Promise<void> {
     const others = this.#there.filter(peer => peer !== was.host);
-    const host = others.find(peer => peer === to) ?? others[0];
+    const host = others.find(peer => peer === to) ?? this.#knowing(was.host) ?? others[0];
 
     if (host === undefined) {
       return;
@@ -306,6 +345,7 @@ export class Room extends DurableObject<Env> {
 
     const guests = this.#there.filter(peer => peer !== host && !(leaving && peer === was.host));
 
+    this.#note(this.#socketOf(host), { met: true });
     await this.ctx.storage.put("record", { ...was, host });
     this.#there.forEach(peer => this.#say(peer, { say: "host", host }));
 
@@ -462,14 +502,15 @@ export class Room extends DurableObject<Env> {
    *
    * @param record What the room remembers
    * @param peer The player's number
+   * @param met Whether they met a host in it before, or are one
    * @returns The connection
    */
-  #accept(record: TRecord, peer: number): Response {
+  #accept(record: TRecord, peer: number, met: boolean): Response {
     const { code, host, keys } = record;
     const { 0: theirs, 1: ours } = new WebSocketPair();
 
     this.ctx.acceptWebSocket(ours, [String(peer)]);
-    ours.serializeAttachment({ peer, said: 0, since: Date.now() } satisfies TCaller);
+    ours.serializeAttachment({ peer, said: 0, since: Date.now(), met } satisfies TCaller);
     ours.send(JSON.stringify({ say: "in", code, key: keys[peer] ?? "", you: peer, host } satisfies TFromRoom));
 
     return new Response(null, { status: 101, webSocket: theirs });
@@ -516,7 +557,7 @@ export class Room extends DurableObject<Env> {
 
     const hosts = peer === record.host;
 
-    socket.serializeAttachment({ ...caller, said: said + 1 } satisfies TCaller);
+    this.#note(socket, { said: said + 1 });
 
     switch (message.say) {
       case "signal":
@@ -542,7 +583,8 @@ export class Room extends DurableObject<Env> {
         break;
 
       case "hand":
-        if (hosts) {
+        // Someone who only waits for the host has nothing to go on with.
+        if (hosts && (message.to ?? this.#knowing(peer)) !== null) {
           await this.#elect(record, message.to, false);
         }
 
