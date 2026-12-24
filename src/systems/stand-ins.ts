@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TSurvivorId } from "../content/survivors";
+import type { TStock } from "../core/armory";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
@@ -41,7 +42,9 @@ export class StandIns implements THostParty {
   readonly live = false;
   readonly ready = true;
   readonly silence = (): number => 0;
+  readonly there = (): boolean => true;
   readonly profiles: readonly TProfile[];
+  readonly pool: TStock;
   readonly #needs: TStandInNeeds;
   #seconds = 0;
 
@@ -56,6 +59,7 @@ export class StandIns implements THostParty {
     const others = (Object.keys(SURVIVORS) as TSurvivorId[]).filter(id => id !== like.survivor);
 
     this.#needs = needs;
+    this.pool = like.stock;
     this.profiles = [like, ...others.slice(0, count).map(survivor => ({ ...like, survivor }))];
   }
 

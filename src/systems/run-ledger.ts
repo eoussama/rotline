@@ -5,13 +5,15 @@ import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { Turn } from "../core/turn";
 import type { PerkMachines } from "./perk-machines";
+import type { TSentProfile } from "./profiles";
 import type { TRun } from "./run";
-import type { Seat, TStint } from "./seat";
+import type { Seat, TProfile, TStint } from "./seat";
 import type { TFittings, TRounds } from "./spent";
 
 import { invariant } from "@eoussama/core";
 
 import { ledgerSection } from "../core/ledger";
+import { readProfile, sentProfile } from "./profiles";
 import { apart, revise, together } from "./spent";
 
 
@@ -36,6 +38,10 @@ export interface TRunLedgerNeeds {
   readonly perks: () => PerkMachines;
   /** Called as the cards dealt to the player whose turn it is come, change or go */
   readonly dealt: () => void;
+  /** Takes someone into the run, told by the host that they're in it, and says whether they are here too by now */
+  readonly enroll: (seat: number, profile: TProfile) => boolean;
+  /** Has someone be gone who the host tells is */
+  readonly dismiss: (seat: number) => void;
 }
 
 /**
@@ -97,7 +103,7 @@ function runSection(run: TRunLedgerNeeds["run"]): TLedgerSection {
  */
 function crewSection(seats: readonly Seat[], turn: Turn): TLedgerSection {
   return ledgerSection<Pick<TScore, "earned" | "kills"> & Pick<TRunStats, "helps">>({
-    list: () => seats.map(({ id, stint: { score: { earned, kills }, stats: { helps } } }) => [id, { earned: Math.floor(earned), kills, helps }]),
+    list: () => seats.flatMap(({ id, away, stint: { score: { earned, kills }, stats: { helps } } }) => (away ? [] : [[id, { earned: Math.floor(earned), kills, helps }] as const])),
     put: (id, { helps, ...made }) => {
       const seat = seats[Number(id)];
 
@@ -107,7 +113,7 @@ function crewSection(seats: readonly Seat[], turn: Turn): TLedgerSection {
         seat.stint.stats = { ...seat.stint.stats, helps };
       }
 
-      return true;
+      return seat !== undefined;
     },
   });
 }
@@ -179,7 +185,7 @@ function perkSection(seat: () => Seat, perks: TRunLedgerNeeds["perks"]): TLedger
  * @returns What's told to everyone, and what to each player alone
  */
 export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
-  const { turn, run, seats, perks, dealt } = needs;
+  const { turn, run, seats, perks, dealt, enroll, dismiss } = needs;
   const seat = (): Seat => {
     const { [turn.seat]: own } = seats;
 
@@ -191,6 +197,11 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
   return {
     shared: new Map([
       ["run", runSection(run)],
+      ["roster", ledgerSection<TSentProfile>({
+        list: () => seats.flatMap(({ id, away, profile }) => (away ? [] : [[id, sentProfile(profile)] as const])),
+        put: (id, profile) => enroll(Number(id), readProfile(profile)),
+        drop: id => dismiss(Number(id)),
+      })],
       ["crew", crewSection(seats, turn)],
     ]),
     own: new Map([

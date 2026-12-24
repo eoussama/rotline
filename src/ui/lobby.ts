@@ -120,7 +120,7 @@ export function lobbyLine(room: TRoomView, loading: TNullable<string>): string {
   }
 
   if (gathering.playing) {
-    return t("They're out on a run. You join the next one.");
+    return t("They're out on a run. Join them, or wait for the next one.");
   }
 
   return gathering.hosting ? t("Send your friends the code, and start when everyone's in.") : t("The host starts when everyone's in.");

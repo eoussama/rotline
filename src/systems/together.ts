@@ -9,6 +9,7 @@ import { tryCatch } from "@eoussama/core";
 import { version } from "../../package.json";
 import { DEV } from "../dev";
 import { ROOMS_URL } from "./rooms-url";
+import { whoHere } from "./storage-keys";
 
 
 
@@ -139,6 +140,7 @@ export class Together {
       base: ROOMS_URL,
       // Dev mode bends the rules, so only others in it too can come along.
       version: `${version}${DEV.on ? "-dev" : ""}`,
+      who: whoHere(),
       profile: this.#needs.profile(),
       setup,
       changed: (gathering) => {
@@ -181,6 +183,13 @@ export class Together {
    */
   start(): void {
     this.#session?.start();
+  }
+
+  /**
+   * Asks to go into the run the others are on, which only its guests do.
+   */
+  jumpIn(): void {
+    this.#session?.join();
   }
 
   /**

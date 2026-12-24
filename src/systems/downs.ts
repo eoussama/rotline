@@ -37,6 +37,8 @@ export interface TDownListeners {
   readonly out: () => void;
   /** They got a teammate back up */
   readonly helped: () => void;
+  /** They turn up beside a teammate */
+  readonly beside: (mate: TVec) => void;
 }
 
 /**
@@ -113,7 +115,7 @@ export class Downs {
     }
 
     for (const seat of seats.filter(({ standing }) => standing.state === "out")) {
-      seat.player.pos.setTo(mate.player.pos.x, mate.player.pos.y);
+      this.#turn.as(seat.id, () => this.#on.beside(mate.player.pos));
       this.#raise(seat, 1);
     }
   }

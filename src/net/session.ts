@@ -1,20 +1,20 @@
-import type { TArmoryKey } from "../content/armory";
-import type { TBoonId } from "../content/milestones";
+import type { TNullable } from "@eoussama/core";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TMuster } from "../systems/company";
+import type { TSentProfile, TSentStock } from "../systems/profiles";
 import type { TProfile } from "../systems/seat";
 import type { Reader } from "./bytes";
+import type { TComer } from "./host";
 import type { TLink } from "./link";
 import type { TRoomEars } from "./rooms";
 import type { TRefusal, TToRoom } from "./rooms-protocol";
 import type { TRtcNeeds } from "./rtc";
 
-import { BOONS } from "../content/milestones";
 import { MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
-import { MASTERY } from "../core/mastery";
 import { randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
+import { readProfile, readStock, sentProfile, sentStock } from "../systems/profiles";
 import { Writer } from "./bytes";
 import { GuestParty } from "./guest";
 import { HostParty } from "./host";
@@ -29,9 +29,10 @@ import { readValue, writeValue } from "./values";
 
 /**
  * The most one message may come to, in bytes: a guest's, and the host's, who tells of the whole town. And how
- * long someone who connected may take to say who they are, in milliseconds.
+ * long someone who connected may take to say who they are, in milliseconds, and how long what tells them from
+ * anyone else may be.
  */
-const RULES = { fromGuest: 0x40000, fromHost: 0x400000, greeting: 10_000 } as const;
+const RULES = { fromGuest: 0x40000, fromHost: 0x400000, greeting: 10_000, who: 64 } as const;
 
 /**
  * What the next run is to be, as its host has it.
@@ -83,7 +84,8 @@ export interface TSessionNeeds {
   readonly base: string;
   /** The version of the game */
   readonly version: string;
-  /** What the player brings */
+  /** What tells this player from anyone else, so they get their seat back should they drop out: only the host hears it */
+  readonly who: string;
   readonly profile: TProfile;
   readonly setup: TSetup;
   /** Something about the room changed */
@@ -111,77 +113,30 @@ const REAL: TMeans = {
 };
 
 /**
- * A profile as it crosses.
- */
-interface TSentProfile {
-  readonly survivor: string;
-  readonly rank: number;
-  readonly boons: readonly string[];
-  readonly locked: readonly string[];
-  readonly fresh: readonly string[];
-}
-
-/**
  * What the host and the guests say to each other outside of a run.
  */
 type TSaid
-  /** Who a guest plays as, and what they bring */
-  = | { readonly say: "hello"; readonly profile: TSentProfile }
+  /** Who a guest plays as and what they bring, and what tells them from anyone else, should they drop out and come back */
+  = | { readonly say: "hello"; readonly who: string; readonly profile: TSentProfile }
+    /** A guest wants in on the run that's on */
+    | { readonly say: "join" }
     /** What the room is like, and which seat is the guest's */
     | { readonly say: "room"; readonly here: number; readonly members: readonly TMember[]; readonly setup: TSetup; readonly playing: boolean }
-    /** A run starts */
-    | { readonly say: "start"; readonly run: number; readonly here: number; readonly seed: string; readonly setup: TSetup; readonly profiles: readonly TSentProfile[] }
+    /** A run starts, or is on already and the guest may come in */
+    | {
+      readonly say: "start";
+      readonly late: boolean;
+      readonly run: number;
+      readonly here: number;
+      readonly seed: string;
+      readonly setup: TSetup;
+      /** What everyone who's in it brings, by seat */
+      readonly profiles: readonly TNullable<TSentProfile>[];
+      /** What the town holds */
+      readonly pool: TSentStock;
+    }
     /** The host closes the room */
     | { readonly say: "bye" };
-
-/**
- * Readies a profile to cross.
- *
- * @param profile The profile
- * @returns It, in plain lists
- */
-function sentProfile(profile: TProfile): TSentProfile {
-  const { survivor, rank, boons, stock: { locked, fresh } } = profile;
-
-  return { survivor, rank, boons: [...boons], locked: [...locked], fresh };
-}
-
-/**
- * Reads the names in a list that came from another player.
- *
- * @param list The list
- * @returns The names
- * @throws {RangeError} For anything else
- */
-function namesIn(list: unknown): readonly string[] {
-  if (!Array.isArray(list) || list.length > 0x400 || !list.every(name => typeof name === "string")) {
-    throw new RangeError("Someone brings what makes no sense");
-  }
-
-  return list;
-}
-
-/**
- * Reads what another player says they bring.
- *
- * @param sent What they say
- * @returns The profile, with nothing in it that the game doesn't know
- * @throws {RangeError} For nonsense
- */
-function readProfile(sent: TSentProfile): TProfile {
-  const { survivor, rank, boons, locked, fresh } = sent;
-
-  if (!Object.hasOwn(SURVIVORS, survivor) || !Number.isInteger(rank)) {
-    throw new RangeError("Someone plays as no one there is");
-  }
-
-  return {
-    survivor: survivor as TSurvivorId,
-    rank: Math.min(MASTERY.length, Math.max(1, rank)),
-    boons: new Set(namesIn(boons).filter((boon): boon is TBoonId => Object.hasOwn(BOONS, boon))),
-    stock: { locked: new Set(namesIn(locked)), fresh: namesIn(fresh) as readonly TArmoryKey[] },
-  };
-}
 
 /**
  * Reads what the host has the next run be.
@@ -211,6 +166,10 @@ interface TGuest {
   line: Line | null;
   /** Their seat, once they said who they are */
   seat: number | null;
+  /** What tells them from anyone else */
+  who: string;
+  /** Whether they're being let into the run that's on */
+  coming: boolean;
   profile: TProfile | null;
 }
 
@@ -231,6 +190,12 @@ export class Session {
   #code: string | null;
   #here = 0;
   #members: readonly TMember[] = [];
+  /** The run everyone's on, by its host */
+  #party: HostParty | null = null;
+  /** The town it's played in, and how */
+  #town: Pick<Extract<TSaid, { readonly say: "start" }>, "seed" | "setup"> | null = null;
+  /** The seat everyone who ever came in had, by what tells them from anyone else */
+  readonly #seats = new Map<string, number>();
   #playing = false;
   #run = 0;
   #parted = false;
@@ -286,9 +251,9 @@ export class Session {
    *
    * @returns Them
    */
-  get #seated(): readonly { readonly seat: number; readonly profile: TProfile; readonly line: Line }[] {
+  get #seated(): readonly TComer[] {
     return [...this.#guests.values()]
-      .flatMap(({ seat, profile, line }) => (seat !== null && profile && line?.open ? [{ seat, profile, line }] : []))
+      .flatMap(({ seat, who, profile, line }) => (seat !== null && profile && line?.open ? [{ seat, who, profile, line }] : []))
       .toSorted((a, b) => a.seat - b.seat);
   }
 
@@ -318,7 +283,7 @@ export class Session {
    * @param how What helps the two connect, and whether they're strangers
    */
   #meet(peer: number, how: Pick<TRtcNeeds, "ice" | "strangers">): void {
-    const other: TGuest = { peer, link: null, line: null, seat: null, profile: null };
+    const other: TGuest = { peer, link: null, line: null, seat: null, who: "", coming: false, profile: null };
 
     if (this.#hosting) {
       this.#guests.set(peer, other);
@@ -357,7 +322,7 @@ export class Session {
       setTimeout(() => other.seat === null && line.close(), RULES.greeting);
     }
     else {
-      this.#say(line, { say: "hello", profile: sentProfile(this.#profile) });
+      this.#say(line, { say: "hello", who: this.#needs.who, profile: sentProfile(this.#profile) });
     }
   }
 
@@ -425,7 +390,10 @@ export class Session {
 
     if (this.#hosting) {
       if (said.say === "hello") {
-        this.#welcome(other, readProfile(said.profile));
+        this.#welcome(other, String(said.who).slice(0, RULES.who), readProfile(said.profile));
+      }
+      else if (said.say === "join") {
+        void this.#letIn(other);
       }
 
       return;
@@ -457,19 +425,69 @@ export class Session {
    * Seats a guest who said who they are, or notes that they play as someone else now.
    *
    * @param guest The guest
+   * @param who What tells them from anyone else
    * @param profile What they bring
    */
-  #welcome(guest: TGuest, profile: TProfile): void {
-    const taken = new Set([0, ...[...this.#guests.values()].map(({ seat }) => seat)]);
-
+  #welcome(guest: TGuest, who: string, profile: TProfile): void {
+    // One who dropped out may be back before their old connection is found to be gone.
+    [...this.#guests.values()].filter(other => other !== guest && other.seat !== null && other.who === who).forEach(({ line }) => line?.close());
+    guest.who = who;
     guest.profile = profile;
-    guest.seat ??= Array.from({ length: ROOM_SEATS }, (_, seat) => seat).find(seat => !taken.has(seat)) ?? null;
+    guest.seat ??= this.#seatFor(who);
 
     if (guest.seat === null) {
       guest.line?.close();
     }
+    else {
+      this.#seats.set(who, guest.seat);
+    }
 
     this.#gather();
+  }
+
+  /**
+   * Finds a seat for someone who comes in.
+   *
+   * @param who What tells them from anyone else
+   * @returns The one they had before if it's free, or else one no one had, or else any that's free
+   */
+  #seatFor(who: string): number | null {
+    const taken = new Set([...this.#guests.values()].map(({ seat }) => seat));
+    const free = Array.from({ length: ROOM_SEATS - 1 }, (_, index) => index + 1).filter(seat => !taken.has(seat));
+    const had = this.#seats.get(who);
+    const others = new Set(this.#seats.values());
+
+    return free.find(seat => seat === had) ?? free.find(seat => !others.has(seat)) ?? free[0] ?? null;
+  }
+
+  /**
+   * Lets a guest into the run that's on.
+   *
+   * @param guest Who
+   * @returns Once they're told how to come in, or that they can't
+   */
+  async #letIn(guest: TGuest): Promise<void> {
+    const { seat, who, profile, line } = guest;
+    const party = this.#party;
+    const town = this.#town;
+
+    if (!this.#playing || !party || !town || seat === null || !profile || !line?.open || guest.coming) {
+      return;
+    }
+
+    guest.coming = true;
+
+    const profiles = await party.admit({ seat, who, profile, line });
+
+    guest.coming = false;
+
+    if (profiles && this.#party === party && this.#playing) {
+      this.#say(line, { say: "start", late: true, run: this.#run, here: seat, ...town, profiles: profiles.map(brought => brought && sentProfile(brought)), pool: sentStock(party.pool) });
+    }
+    else {
+      // They hear how the room is by now, and can try again.
+      this.#gather();
+    }
   }
 
   /**
@@ -484,7 +502,16 @@ export class Session {
       this.#gather();
     }
     else if (this.#host?.line) {
-      this.#say(this.#host.line, { say: "hello", profile: sentProfile(profile) });
+      this.#say(this.#host.line, { say: "hello", who: this.#needs.who, profile: sentProfile(profile) });
+    }
+  }
+
+  /**
+   * Asks the host to be let into the run that's on.
+   */
+  join(): void {
+    if (this.#host?.line && this.#playing) {
+      this.#say(this.#host.line, { say: "join" });
     }
   }
 
@@ -512,15 +539,17 @@ export class Session {
     const setup = this.#setup;
     const { mode, threat } = setup;
     const seed = seedOf(setup.seed) ?? randomSeed();
-    const profiles = [this.#profile, ...seated.map(({ profile }) => profile)];
 
     this.#run += 1;
     this.#playing = true;
-    // Seats left empty in the room aren't in the run.
-    seated.forEach(({ line }, index) => this.#say(line, { say: "start", run: this.#run, here: index + 1, seed: seed.text, setup, profiles: profiles.map(sentProfile) }));
 
-    const party = new HostParty(this.#run, profiles, seated.map(({ line }) => line), this.#tongue);
+    const party = new HostParty(this.#run, this.#profile, seated, this.#tongue);
+    const town = { seed: seed.text, setup };
+    const profiles = party.profiles.map(profile => profile && sentProfile(profile));
 
+    this.#party = party;
+    this.#town = town;
+    seated.forEach(({ line, seat }) => this.#say(line, { say: "start", late: false, run: this.#run, here: seat, ...town, profiles, pool: sentStock(party.pool) }));
     this.#gather();
     this.#needs.start({ party, seed, mode, threat });
   }
@@ -532,19 +561,19 @@ export class Session {
    * @throws {RangeError} For nonsense
    */
   #follow(said: Extract<TSaid, { say: "start" }>): void {
-    const { run, here, setup } = said;
-    const profiles = said.profiles.map(readProfile);
+    const { run, here, late, setup } = said;
+    const profiles = said.profiles.map(profile => profile && readProfile(profile));
     const { mode, threat } = readSetup(setup);
     const seed = seedOf(said.seed);
     const line = this.#host?.line;
 
-    if (!line || !seed || !Number.isInteger(here) || here < 1 || here >= profiles.length || profiles.length > ROOM_SEATS) {
+    if (!line || !seed || !Number.isInteger(here) || here < 1 || !profiles[here] || profiles.length > ROOM_SEATS) {
       throw new RangeError("The host starts no run there can be");
     }
 
     this.#playing = true;
     this.#gather();
-    this.#needs.start({ party: new GuestParty(run, here, profiles, line, this.#tongue), seed, mode, threat });
+    this.#needs.start({ party: new GuestParty({ run, here, late, profiles, pool: readStock(said.pool) }, line, this.#tongue), seed, mode, threat });
   }
 
   /**
@@ -552,6 +581,7 @@ export class Session {
    */
   rest(): void {
     this.#playing = false;
+    this.#party = null;
     this.#gather();
   }
 

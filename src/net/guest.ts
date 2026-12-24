@@ -1,3 +1,5 @@
+import type { TNullable } from "@eoussama/core";
+import type { TStock } from "../core/armory";
 import type { TVec } from "../core/vec";
 import type { TGuestParty, TStage } from "../systems/company";
 import type { TCue, TFlight } from "../systems/cues";
@@ -27,9 +29,18 @@ import { readValue } from "./values";
 
 /**
  * How often the host is told what this player does, in milliseconds, and how many of their latest orders are
- * told again each time until it's known they came.
+ * told again each time until it's known they came. And how long ago something may have happened to still be
+ * shown, in milliseconds, and how many such things wait at most: after a while away, it would all come at once.
  */
-const RULES = { orders: 15, again: 40 } as const;
+const RULES = { orders: 15, again: 40, stale: 1500, cues: 1000 } as const;
+
+/**
+ * What a guest is told of a run as they go on it.
+ */
+export type TGuestRun = Pick<TGuestParty, "here" | "late" | "profiles" | "pool"> & {
+  /** What number the run is, by the host */
+  readonly run: number;
+};
 
 /**
  * What of the town shows up only once those far away are shown doing what brought it, and what goes only
@@ -56,7 +67,9 @@ export class GuestParty implements TGuestParty {
   readonly here: number;
   readonly follows = true;
   readonly live = true;
-  readonly profiles: readonly TProfile[];
+  readonly late: boolean;
+  readonly profiles: readonly TNullable<TProfile>[];
+  readonly pool: TStock;
   readonly #run: number;
   readonly #line: Line;
   readonly #tongue: TTongue;
@@ -69,6 +82,12 @@ export class GuestParty implements TGuestParty {
   #cues: TDue<TCue | TFlight>[] = [];
   #news: TDue<TLedgerNews>[] = [];
   #head: TSnapshotPiece["head"] = null;
+  /** Whether the host told of how the town is */
+  #told = false;
+  /** Whether the host was told that this player's town caught up with theirs */
+  #caughtUp = false;
+  /** Whether this player is in the run, by the host's word */
+  #in = false;
   #seq = 0;
   #orders: TSentOrder[] = [];
   #sentAt = 0;
@@ -76,16 +95,16 @@ export class GuestParty implements TGuestParty {
   /**
    * Readies one for a run.
    *
-   * @param run What number the run is, by the host
-   * @param here The seat this player sits in
-   * @param profiles What everyone brings, by seat
+   * @param run What's known of it
    * @param line The connection to the host
    * @param tongue What messages are written in
    */
-  constructor(run: number, here: number, profiles: readonly TProfile[], line: Line, tongue: TTongue) {
-    this.#run = run % 0x100;
-    this.here = here;
-    this.profiles = profiles;
+  constructor(run: TGuestRun, line: Line, tongue: TTongue) {
+    this.#run = run.run % 0x100;
+    this.here = run.here;
+    this.late = run.late;
+    this.profiles = run.profiles;
+    this.pool = run.pool;
     this.#line = line;
     this.#tongue = tongue;
 
@@ -94,12 +113,12 @@ export class GuestParty implements TGuestParty {
   }
 
   /**
-   * Whether the host has told anything of the run yet.
+   * Whether this player is in the run, and can be played.
    *
-   * @returns Whether they have
+   * @returns Whether they are, by the host's word
    */
   get ready(): boolean {
-    return this.#mirror.newest > 0;
+    return this.#in;
   }
 
   /**
@@ -137,7 +156,7 @@ export class GuestParty implements TGuestParty {
   begin(stage: TStage): void {
     this.#stage = stage;
     this.#keeper = new LedgerKeeper(new Map([...stage.ledger.shared, ...stage.ledger.own]));
-    this.#line.sure(new Uint8Array([TALKS.ready, this.#run]));
+    this.#line.sure(new Uint8Array([TALKS.ready, this.#run, 0]));
   }
 
   /**
@@ -176,7 +195,7 @@ export class GuestParty implements TGuestParty {
     const [cues, news] = readValue(reader, this.#tongue) as readonly [readonly (readonly [TCue["id"], number, ...unknown[]])[], readonly TLedgerNews[]];
 
     this.#playout.hear(time, performance.now());
-    this.#cues.push(...cues.map(([id, seat, ...about]) => ({ time, what: { id, seat, about } })));
+    this.#cues = [...this.#cues, ...cues.map(([id, seat, ...about]) => ({ time, what: { id, seat, about } }))].slice(-RULES.cues);
     this.#news.push(...news.map(what => ({ time, what })));
   }
 
@@ -217,7 +236,7 @@ export class GuestParty implements TGuestParty {
   #follow(stage: TStage, mirrored: TMirrored, shown: number, own: number): void {
     const { speed, players, alive, bodies } = mirrored;
 
-    this.#change(shown);
+    this.#change(stage, shown);
     this.#play(stage, shown);
     stage.horde.follow(bodies, alive, stage.healthOf, own * speed);
     players.filter(({ seat }) => seat !== this.here).forEach(look => stage.show(look, own));
@@ -225,11 +244,13 @@ export class GuestParty implements TGuestParty {
   }
 
   /**
-   * Makes the changes the host told of that are due.
+   * Makes the changes the host told of that are due. With all that came before them made too, the host is told,
+   * who has waited for that to let in a player who came late.
    *
+   * @param stage What to make them in
    * @param shown The host's time the others are shown at, in milliseconds
    */
-  #change(shown: number): void {
+  #change(stage: TStage, shown: number): void {
     const held = new Set<string>();
     const due: TLedgerNews[] = [];
 
@@ -261,6 +282,13 @@ export class GuestParty implements TGuestParty {
     if (due.some(([name]) => name === "loadout")) {
       this.#reckoning.forget();
     }
+
+    this.#told ||= due.length > 0;
+
+    if (this.#told && !this.#caughtUp && this.#keeper?.early === 0 && stage.settled()) {
+      this.#caughtUp = true;
+      this.#line.sure(new Uint8Array([TALKS.ready, this.#run, 1]));
+    }
   }
 
   /**
@@ -278,7 +306,7 @@ export class GuestParty implements TGuestParty {
 
     this.#cues = this.#cues.filter(({ time, what }) => time > shown && what.seat !== this.here);
 
-    for (const { what } of due) {
+    for (const { time, what } of due) {
       const { id, about } = what;
       const [first] = about;
       const found = about.map(value => (value instanceof FarZombie ? stage.horde.byId(value.tag) : value));
@@ -287,8 +315,9 @@ export class GuestParty implements TGuestParty {
         this.#mirror.fell(first.tag);
       }
 
-      // One about a zombie that isn't here is too far off, or too late.
-      if (!about.some((value, index) => value instanceof FarZombie && !isDefined(found[index]))) {
+      // Nothing that happened before they came in, or long ago by now, is news. And one about a zombie that isn't
+      // here is too far off, or too late.
+      if ((this.#in || !this.late) && shown - time < RULES.stale && !about.some((value, index) => value instanceof FarZombie && !isDefined(found[index]))) {
         stage.play({ ...what, about: found });
       }
     }
@@ -323,6 +352,7 @@ export class GuestParty implements TGuestParty {
 
     if (leaps) {
       seat.player.pos.setTo(to.x, to.y);
+      stage.leapt();
     }
 
     this.#reckoning.moved({ x, y }, leaps ? to : stage.nudge(to));
@@ -347,9 +377,19 @@ export class GuestParty implements TGuestParty {
       putRight(seat, off);
     }
 
-    if (look) {
-      stage.show(look, 0);
+    if (!look) {
+      return;
     }
+
+    stage.show(look, 0);
+
+    // They turn up beside a teammate, wherever that is by now.
+    if (!this.#in && this.late) {
+      seat.player.pos.setTo(core.at.x, core.at.y);
+      stage.entered();
+    }
+
+    this.#in = true;
   }
 
   /**

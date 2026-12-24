@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TModeId } from "../content/modes";
 import type { TZombieKind } from "../content/zombies";
+import type { TStock } from "../core/armory";
 import type { TSeed } from "../core/seed";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
@@ -44,6 +45,21 @@ export interface TStage {
   readonly show: (look: TPlayerLook, seconds: number) => void;
   /** Moves the player whose turn it is somewhere near, around whatever is in the way, and tells where they came to stand */
   readonly nudge: (to: TVec) => TVec;
+  /** Has the screen be where this device's player is at once, as they were moved far */
+  readonly leapt: () => void;
+  /** Starts this device's player off in a run that was on already, once all of it was told */
+  readonly entered: () => void;
+  /** Whether the town is as far as it was told to grow */
+  readonly settled: () => boolean;
+  /**
+   * Readies a seat in a run that's on for someone who comes into it. Until they're there, no one sees them.
+   *
+   * @param seat Which
+   * @param profile What they bring
+   * @param anew Whether they start out in the run, and don't go on as they were
+   * @returns Whether they can come in: not into a run that's as good as over, or when what they look like won't load
+   */
+  readonly admit: (seat: number, profile: TProfile, anew: boolean) => Promise<boolean>;
 }
 
 /**
@@ -54,14 +70,16 @@ interface TParty {
   readonly here: number;
   /** Whether others play on devices of their own, so the world goes on whatever this one's player is at */
   readonly live: boolean;
-  /** What each player brings to the run, by seat */
-  readonly profiles: readonly TProfile[];
+  /** What each player brings to the run, by seat, with nothing where no one sits */
+  readonly profiles: readonly TNullable<TProfile>[];
+  /** What the town holds: whatever any of those who began the run has unlocked */
+  readonly pool: TStock;
   /** Called as each run begins, with everyone seated in it */
   readonly begin: (stage: TStage) => void;
   /** Whether everyone's there and the run can go on, or for a guest, whether they've been told of it yet */
   readonly ready: boolean;
   /**
-   * Tells how long nothing has been heard from a player, or for a guest, from the host who tells of everyone.
+   * Tells how long there has been no word of what a player does, or for a guest, from the host who tells of everyone.
    *
    * @param seat Their seat
    * @returns How long, in milliseconds, or `Infinity` once they're gone for good
@@ -75,6 +93,13 @@ interface TParty {
  */
 export interface THostParty extends TParty {
   readonly follows: false;
+  /**
+   * Checks whether a player is there to play on, and not on their way in, gone, or silent for long.
+   *
+   * @param seat Their seat
+   * @returns Whether they are
+   */
+  readonly there: (seat: number) => boolean;
   /**
    * Finds what one of the others does this frame.
    *
@@ -102,6 +127,8 @@ export interface THostParty extends TParty {
  */
 export interface TGuestParty extends TParty {
   readonly follows: true;
+  /** Whether they come into a run that's on */
+  readonly late: boolean;
   /**
    * Shows the game as it was told of for this moment.
    *

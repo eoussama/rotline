@@ -17,6 +17,7 @@ const RULES = {
   fastest: 2200,
   /** How long a zombie that fell stays gone, whatever the snapshots from before still say */
   mourned: 1500,
+  most: 64,
 } as const;
 
 /**
@@ -95,7 +96,8 @@ export class Mirror {
 
     if (!into) {
       into = { time, pieces: new Set(), count, head: null, bodies: new Map() };
-      this.#gathered = [...this.#gathered, into].sort((a, b) => a.time - b.time);
+      // With the page out of sight nothing is shown, and none of it is needed once it's back.
+      this.#gathered = [...this.#gathered, into].sort((a, b) => a.time - b.time).slice(-RULES.most);
     }
 
     into.pieces.add(index);

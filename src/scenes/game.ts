@@ -7,6 +7,7 @@ import type { TWallTier } from "../content/building";
 import type { TDefenseId } from "../content/defenses";
 import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TPowerUpId } from "../content/power-ups";
+import type { TSurvivorId } from "../content/survivors";
 import type { TDeed, TNearby } from "../content/tips";
 import type { TBlast, TCrit, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
@@ -30,7 +31,7 @@ import type { TExplosion } from "../fx/fx";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TRunner } from "../resources";
 import type { TBuildDone } from "../systems/building";
-import type { TCompany, TGuestParty, TMuster, TStage } from "../systems/company";
+import type { TCompany, TGuestParty, THostParty, TMuster, TStage } from "../systems/company";
 import type { TCues, TCueStage, TFlight } from "../systems/cues";
 import type { DevMode } from "../systems/dev-mode";
 import type { TChargeKind } from "../systems/explosives";
@@ -78,7 +79,7 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
-import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, pooled, stockOf } from "../core/armory";
+import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, stockOf } from "../core/armory";
 import { takePrize } from "../core/box";
 import { rollSupplies } from "../core/chest";
 import { slideCircle } from "../core/collision";
@@ -115,7 +116,7 @@ import { rerollPrice, useStation } from "../core/stations";
 import { callFor, canCall, fadeCall, GRATEFUL, startCall } from "../core/team-call";
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
-import { Turn } from "../core/turn";
+import { MOST_SEATS, Turn } from "../core/turn";
 import { circleTouchesBox, closestInBox, distance, length, normalize, offset, sub, ZERO } from "../core/vec";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
@@ -130,7 +131,7 @@ import { readLayout, useBindings } from "../input/controls";
 import { PlayerInput } from "../input/player-input";
 import { touchScreen } from "../input/touch-screen";
 import { TouchSticks } from "../input/touch-sticks";
-import { BoatIconUrl, CompanionArt, gunIconUrl, loadLate, loadRun, PortraitUrls } from "../resources";
+import { BoatIconUrl, CompanionArt, gunIconUrl, hasRunner, loadLate, loadRun, loadRunner, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
@@ -290,9 +291,24 @@ const NEARBY = 80;
 const BARREL_REACH = 10;
 
 /**
+ * How far from a teammate whoever comes back, or comes in late, turns up, in world units.
+ */
+const BESIDE = 30;
+
+/**
  * How close a hydrant is for the guide to tell about it, in world units.
  */
 const HYDRANT_NEAR = 110;
+
+/**
+ * Works out what has to be loaded for someone in a run.
+ *
+ * @param profile What they bring
+ * @returns It: their survivor's looks, and their companion's
+ */
+function runnerOf(profile: TProfile): TRunner {
+  return { survivor: profile.survivor, companion: companionOf(profile.stock) };
+}
 
 /**
  * Names a round for the countdown before it.
@@ -342,8 +358,12 @@ export class GameScene extends Scene {
   #world!: World;
   /** Whose doing whatever happens now is */
   readonly #turn = new Turn();
-  /** Every player of the run, by seat */
+  /** Everyone who has a seat in the run, there or not, by seat */
   readonly #seats: Seat[] = [];
+  /** The seats of those who came into the run while it was on, until they're there for the first time */
+  readonly #newcomers = new Set<number>();
+  /** Whose looks are loading for them to come into a run another device decides, by seat */
+  readonly #enrolling = new Map<number, TSurvivorId>();
   #horde!: Horde;
   #bullets!: Bullets;
   #explosives!: Explosives;
@@ -359,12 +379,13 @@ export class GameScene extends Scene {
     close: (at, blast) => this.#explode(at, blast),
   });
 
-  /** Shows a new player around */
+  /** Keeps track of who's down, and who's out */
   readonly #downs = new Downs(this.#turn, {
     down: () => this.#cues.downed(this.#name),
     up: () => this.#cues.gotUp(this.#player.pos, this.#name),
     out: () => this.#cues.bledOut(this.#name),
     helped: () => this.#count({ kind: "help" }),
+    beside: mate => this.#standBy(mate),
   });
 
   /** Who else is in the run, if anyone, as the next one starts and while it goes on */
@@ -483,12 +504,21 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Everyone who's in the run right now, whoever plays on this device among them.
+   *
+   * @returns Their seats, by seat
+   */
+  get #crew(): readonly Seat[] {
+    return this.#seats.some(({ away }) => away) ? this.#seats.filter(({ away }) => !away) : this.#seats;
+  }
+
+  /**
    * Everyone else in the run, besides whoever's turn it is.
    *
    * @returns Their seats
    */
   get #others(): readonly Seat[] {
-    return this.#seats.filter(({ id }) => id !== this.#turn.seat);
+    return this.#crew.filter(({ id }) => id !== this.#turn.seat);
   }
 
   /**
@@ -510,7 +540,7 @@ export class GameScene extends Scene {
    * @param act What's done, for each seat
    */
   #each(act: (seat: Seat) => void): void {
-    for (const seat of this.#seats) {
+    for (const seat of this.#crew) {
       this.#turn.as(seat.id, () => act(seat));
     }
   }
@@ -522,7 +552,7 @@ export class GameScene extends Scene {
    * @returns The speed, 1 when nothing slows it
    */
   get #worldSpeed(): number {
-    return this.#turn.follows ? this.#told : Math.min(...this.#seats.map(({ ability }) => ability.worldSpeed)) * (this.#live ? this.#drama : 1);
+    return this.#turn.follows ? this.#told : Math.min(...this.#crew.map(({ ability }) => ability.worldSpeed)) * (this.#live ? this.#drama : 1);
   }
 
   /**
@@ -531,9 +561,9 @@ export class GameScene extends Scene {
    * @returns Their seats
    */
   get #standing(): readonly Seat[] {
-    const standing = this.#seats.filter(({ player }) => !player.dead);
+    const standing = this.#crew.filter(({ player }) => !player.dead);
 
-    return standing.length > 0 ? standing : this.#seats;
+    return standing.length > 0 ? standing : this.#crew;
   }
 
   /**
@@ -551,7 +581,7 @@ export class GameScene extends Scene {
    * @returns The views
    */
   get #views(): readonly TBox[] {
-    return this.#seats.map(({ view }) => view);
+    return this.#crew.map(({ view }) => view);
   }
 
   /**
@@ -567,7 +597,7 @@ export class GameScene extends Scene {
       return own;
     }
 
-    const standing = this.#seats.filter(({ player }) => !player.dead);
+    const standing = this.#crew.filter(({ player }) => !player.dead);
 
     return standing.find(({ id }) => id === this.#watching) ?? standing[0] ?? own;
   }
@@ -576,7 +606,7 @@ export class GameScene extends Scene {
    * Turns to the next teammate still standing, for someone who's out.
    */
   #watchNext(): void {
-    const standing = this.#seats.filter(({ player }) => !player.dead);
+    const standing = this.#crew.filter(({ player }) => !player.dead);
 
     this.#watching = standing[(standing.indexOf(this.#watched) + 1) % Math.max(1, standing.length)]?.id ?? this.#watching;
     this.#rig.snap();
@@ -590,7 +620,7 @@ export class GameScene extends Scene {
    * @returns Its health, in pistol hits
    */
   #healthOf(kind: TZombieKind, plan: TRoundPlan): number {
-    return kindHealth(kind, plan.zombieHealth) * (isBoss(kind) ? bossGrit(this.#seats.length) : 1);
+    return kindHealth(kind, plan.zombieHealth) * (isBoss(kind) ? bossGrit(this.#crew.length) : 1);
   }
 
   /**
@@ -664,7 +694,7 @@ export class GameScene extends Scene {
       landed: zombie => (isBoss(zombie.kind) ? this.#onSlam(zombie.pos) : this.#cues.landed(zombie)),
       summon: (zombie, count) => this.#summon(zombie, count),
       erupt: (at, blast) => {
-        this.#explode(at, blast, "barrel", this.#seats);
+        this.#explode(at, blast, "barrel", this.#crew);
         this.#batter(at, blast.radius, blast.playerDamage);
       },
     });
@@ -1286,13 +1316,14 @@ export class GameScene extends Scene {
     // camera's reach with it.
     this.#own.view = this.camera.viewport;
 
-    if (this.#world.update(this.camera.viewport, this.#views)) {
+    // Nor does it wait on that when it has a whole run's growth to catch up with.
+    if (this.#world.update(this.camera.viewport, this.#views, this.#company?.follows === true && !this.#company.ready)) {
       this.#fitCamera();
     }
 
     this.#chroma.show(this.#player, this.#player.dashing.left, this.#player.dashing.direction);
     this.#updateTimescale(engine);
-    this.#crewTags.tags = this.#crowded && this.#phase !== "title" ? this.#seats.map(seat => this.#tagOf(seat)) : [];
+    this.#crewTags.tags = this.#crowded && this.#phase !== "title" ? this.#crew.map(seat => this.#tagOf(seat)) : [];
     this.#updateHud(input.device);
     this.#updateCrosshair(input, real);
 
@@ -1338,7 +1369,7 @@ export class GameScene extends Scene {
    * @returns The speed, from 0 for stopped to 1 for full speed
    */
   get #drama(): number {
-    return this.#feedback.timeScale * (this.#seats.every(({ player }) => player.dead) ? SETTINGS.player.deathSlow : 1);
+    return this.#feedback.timeScale * (this.#crew.every(({ player }) => player.dead) ? SETTINGS.player.deathSlow : 1);
   }
 
   /**
@@ -1382,6 +1413,10 @@ export class GameScene extends Scene {
     this.#own.orders = [{ input, pressed, own, seconds }];
     this.#own.view = this.camera.viewport;
 
+    if (company) {
+      this.#callRoll(company);
+    }
+
     for (const seat of company ? this.#others : []) {
       Object.assign(seat, company?.ask(seat, own, seconds));
     }
@@ -1413,7 +1448,8 @@ export class GameScene extends Scene {
     const own = Math.min(asked.own, MAX_FRAME_SECONDS);
     const speed = host.heed(own);
 
-    if (!isDefined(speed)) {
+    // There's nothing to play before the host has let them in.
+    if (!isDefined(speed) || !host.ready) {
       return;
     }
 
@@ -1667,13 +1703,13 @@ export class GameScene extends Scene {
     const aboard = this.#aboard;
     const walkerHealth = this.#walkerHealth;
 
-    for (const seat of this.#seats) {
+    for (const seat of this.#crew) {
       seat.calling = fadeCall(seat.calling, own);
       seat.grateful = Math.max(0, seat.grateful - own);
     }
 
     this.#world.carrying.update(seconds, this.#world.fixtures);
-    this.#getaway?.update(this.#seats.map(({ player }) => player.pos), seconds);
+    this.#getaway?.update(this.#crew.map(({ player }) => player.pos), seconds);
 
     // No more of them come once there's no one left to come for. And another device's horde is only shown here.
     if (!aboard && !this.#turn.follows) {
@@ -1687,11 +1723,11 @@ export class GameScene extends Scene {
     }
 
     this.#world.fires.update(this.camera.viewport, seconds, this.#views);
-    this.#effects.update({ horde: this.#horde, seats: this.#seats, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
-    this.#world.traps.update(this.#horde, this.#seats.map(({ player }) => player), seconds, walkerHealth);
+    this.#effects.update({ horde: this.#horde, seats: this.#crew, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
+    this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
     this.#world.box.update(seconds);
-    this.#powerUps.update(this.#seats.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
+    this.#powerUps.update(this.#crew.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
     this.#horde.instakill = this.#powerUps.buffs.instakill > 0;
     this.#horde.round = this.#roundNumber;
     const { blowFactor } = this.#threatened(this.#roundNumber);
@@ -1718,7 +1754,7 @@ export class GameScene extends Scene {
       }
     });
 
-    this.#pickups.update(this.#seats.map(({ id, player }) => ({ seat: id, at: player.pos, hurt: player.hurting })), seconds);
+    this.#pickups.update(this.#crew.map(({ id, player }) => ({ seat: id, at: player.pos, hurt: player.hurting })), seconds);
   }
 
   /**
@@ -1760,9 +1796,9 @@ export class GameScene extends Scene {
    * @returns Whether no one's left standing
    */
   #fall(engine: Engine, own: number): boolean {
-    if (this.#seats.some(({ player }) => !player.dead)) {
+    if (this.#crew.some(({ player }) => !player.dead)) {
       if (this.#crowded) {
-        this.#downs.update(this.#seats, own);
+        this.#downs.update(this.#crew, own);
       }
 
       return false;
@@ -2236,7 +2272,7 @@ export class GameScene extends Scene {
     }
 
     // Nothing comes before a teammate who's down.
-    const mate = this.#crowded && !this.#player.dead ? this.#downs.nearest(this.#seats, feet) : null;
+    const mate = this.#crowded && !this.#player.dead ? this.#downs.nearest(this.#crew, feet) : null;
 
     if (mate) {
       this.#seat.inReach = { kind: "mate", ...mate };
@@ -2686,7 +2722,7 @@ export class GameScene extends Scene {
       return;
     }
 
-    this.#hurtAround(at, blast.radius, blast.playerDamage, this.#seats);
+    this.#hurtAround(at, blast.radius, blast.playerDamage, this.#crew);
     this.#batter(at, blast.radius, blast.playerDamage);
 
     if (kind === "acid") {
@@ -2863,12 +2899,10 @@ export class GameScene extends Scene {
 
     this.#castRound(this.#run.rounds.round + 1);
 
-    this.#each(({ profile, companion, player }) => {
-      const along = companionOf(profile.stock);
+    this.#each(({ profile }) => {
       const { defense } = SURVIVORS[profile.survivor].start;
 
-      // One whose art didn't load stays home.
-      companion.join(along && CompanionArt[along].image.isLoaded ? along : null, player.pos);
+      this.#joined();
 
       // What they brought along stands a step away as the run starts, for them to move.
       if (isDefined(defense) && !this.#turn.follows) {
@@ -3030,7 +3064,7 @@ export class GameScene extends Scene {
    * @returns The plan
    */
   #threatened(round: number): TRoundPlan {
-    return crewPlan(threatenedPlan(roundPlan(round), this.#threat), this.#seats.length);
+    return crewPlan(threatenedPlan(roundPlan(round), this.#threat), this.#crew.length);
   }
 
   /**
@@ -3796,7 +3830,7 @@ export class GameScene extends Scene {
 
       // Every round opens a fresh allowance of power-ups, and a fresh second wind, and brings back who's out.
       this.#powerUps.newRound();
-      this.#downs.bringBack(this.#seats);
+      this.#downs.bringBack(this.#crew);
       this.#each(({ player, perks, goals, arsenal }) => {
         this.#count({ kind: "round", round: started });
         player.secondWind ||= perks.owns("secondWind");
@@ -3925,7 +3959,7 @@ export class GameScene extends Scene {
 
       this.#cues.explode("bloater", position, blastRadius);
       this.#effects.spill(position);
-      this.#blastAround(position, blastRadius, damage, this.#seats);
+      this.#blastAround(position, blastRadius, damage, this.#crew);
       this.#batter(position, blastRadius, damage);
       this.#setOffBarrels(position, blastRadius);
     }
@@ -3973,7 +4007,7 @@ export class GameScene extends Scene {
     const { slamRadius, slamDamage } = SETTINGS.powers;
 
     this.#cues.explode("slam", position, slamRadius);
-    this.#blastAround(position, slamRadius, slamDamage, this.#seats);
+    this.#blastAround(position, slamRadius, slamDamage, this.#crew);
     this.#batter(position, slamRadius, slamDamage);
   }
 
@@ -4140,7 +4174,7 @@ export class GameScene extends Scene {
       ? null
       : {
           heads: [t("Score"), t("Kills"), t("Helped up")],
-          lines: this.#seats.toSorted((one, other) => other.stint.score.earned - one.stint.score.earned).map(({ id, profile: { survivor }, stint: { score, stats } }) => ({
+          lines: this.#crew.toSorted((one, other) => other.stint.score.earned - one.stint.score.earned).map(({ id, profile: { survivor }, stint: { score, stats } }) => ({
             seat: id,
             name: SURVIVORS[survivor].name,
             picture: PortraitUrls[survivor],
@@ -4529,7 +4563,7 @@ export class GameScene extends Scene {
     this.#stock = stockOf(this.#progress);
     this.#stocked = this.#live ? "" : this.#stockKey;
 
-    const stock = this.#live ? pooled(this.#company?.profiles.map(profile => profile.stock) ?? []) : this.#stock;
+    const stock = this.#company?.live ? this.#company.pool : this.#stock;
     const world = new World({
       scene: this,
       seed: this.#seed.value,
@@ -4625,7 +4659,7 @@ export class GameScene extends Scene {
     const own = this.#profileFor(choice, stockOf(this.#progress));
     const company = this.#dev?.mode.company(own) ?? null;
 
-    void this.#fetch([own, ...company?.profiles ?? []]).then((loaded) => {
+    void this.#fetch([own, ...company?.profiles.filter(isDefined) ?? []]).then((loaded) => {
       if (loaded) {
         // A body that won't load leaves the run to Sam, who loads with the game.
         this.#company = company;
@@ -4644,7 +4678,7 @@ export class GameScene extends Scene {
   async #fetch(profiles: readonly TProfile[]): Promise<TNullable<readonly boolean[]>> {
     const starting = new AbortController();
     const { signal } = starting;
-    const runners = profiles.map(({ survivor, stock }): TRunner => ({ survivor, companion: companionOf(stock) }));
+    const runners = profiles.map(runnerOf);
     const showProgress = (share: number): void => {
       this.#menu.loading = share;
     };
@@ -4696,6 +4730,11 @@ export class GameScene extends Scene {
           this.#together.start();
         }
       },
+      jumpIn: () => {
+        if (!this.#starting) {
+          this.#together.jumpIn();
+        }
+      },
       gather: () => {
         this.#leave();
         this.#restart(engine, "title");
@@ -4727,6 +4766,11 @@ export class GameScene extends Scene {
    */
   #gather(): void {
     const { here, gathering } = this.#together;
+
+    // Whoever is in the room is about to be in a run, so what they look like loads behind the menu, or the run.
+    for (const { survivor } of gathering?.members ?? []) {
+      void loadRunner({ survivor, companion: null });
+    }
 
     if (!here || gathering) {
       markRoom(gathering?.hosting === false ? gathering.code : null);
@@ -4766,7 +4810,7 @@ export class GameScene extends Scene {
 
     this.#stopStarting();
 
-    const loaded = await this.#fetch(profiles);
+    const loaded = await this.#fetch(profiles.filter(isDefined));
 
     if (!loaded) {
       // Without what it needs, there's no being in a run the others start.
@@ -4813,11 +4857,12 @@ export class GameScene extends Scene {
    * them.
    */
   #begin(): void {
-    const { grid } = this.#level.data;
     const company = this.#company;
 
     this.#takePart();
     this.#seatAll(company?.live ? company.profiles : [this.#brought, ...company?.profiles.slice(1) ?? []]);
+    this.#newcomers.clear();
+    this.#enrolling.clear();
     this.#tellAll();
     this.#run = createRun();
     this.#cut = null;
@@ -4826,19 +4871,27 @@ export class GameScene extends Scene {
 
     const starts = this.#level.startsFor(this.#seats.length);
 
-    this.#each((seat) => {
-      seat.arsenal.reset(seat.profile.stock);
-      seat.player.reset(grid, starts[seat.id] ?? this.#level.data.playerSpawn);
-      seat.stint = createStint();
-      seat.inReach = null;
-      seat.standing = UP;
-      seat.helping = null;
-      seat.calling = null;
-      seat.grateful = 0;
-    });
+    this.#each(seat => this.#startOver(seat, starts[seat.id]));
     this.#rig.track(this.#player.pos, ZERO);
     this.#arm();
     company?.begin(this.#stage);
+  }
+
+  /**
+   * Starts one player over: what they carry, how they are and what the run comes to for them.
+   *
+   * @param seat Their seat
+   * @param tile Where they stand, or nothing for where the town starts
+   */
+  #startOver(seat: Seat, tile: TTile = this.#level.data.playerSpawn): void {
+    seat.arsenal.reset(seat.profile.stock);
+    seat.player.reset(this.#level.data.grid, tile);
+    seat.stint = createStint();
+    seat.inReach = null;
+    seat.standing = UP;
+    seat.helping = null;
+    seat.calling = null;
+    seat.grateful = 0;
   }
 
   /**
@@ -4866,6 +4919,8 @@ export class GameScene extends Scene {
       seats: this.#seats,
       perks: () => this.#world.perks,
       dealt: () => this.#deal(),
+      enroll: (seat, profile) => this.#enroll(seat, profile),
+      dismiss: seat => this.#dismiss(seat),
     });
     const told: TToldStage = {
       cues: this.#cueStage,
@@ -4905,6 +4960,10 @@ export class GameScene extends Scene {
       play: cue => playTold(told, cue),
       show: (look, seconds) => this.#showSeat(look, seconds),
       nudge: to => this.#nudge(to),
+      leapt: () => this.#findOwn(),
+      entered: () => this.#enter(),
+      settled: () => !this.#world.growing,
+      admit: async (seat, profile, anew) => this.#admit(seat, profile, anew),
     };
   }
 
@@ -5013,28 +5072,289 @@ export class GameScene extends Scene {
   /**
    * Seats everyone who plays, with what each brings, and has those no longer there leave.
    *
-   * @param profiles What each brings, by seat
+   * @param profiles What each brings, by seat, with nothing where no one sits
    */
-  #seatAll(profiles: readonly TProfile[]): void {
+  #seatAll(profiles: readonly TNullable<TProfile>[]): void {
     for (const { id, player, companion } of this.#seats.splice(profiles.length)) {
       this.#turn.as(id, () => companion.join(null, player.pos));
       this.remove(player);
     }
 
-    while (this.#seats.length < profiles.length) {
-      const id = this.#seats.length;
-
-      this.#seats.push(this.#sit(id, this.#embody(id)));
-    }
-
     for (const [id, profile] of profiles.entries()) {
-      const { [id]: seat } = this.#seats;
+      const seat = this.#seatAt(id);
 
-      if (seat) {
+      if (profile) {
         seat.profile = profile;
         seat.view = this.camera.viewport;
+        this.#appear(seat);
+      }
+      else {
+        this.#vanish(seat);
       }
     }
+  }
+
+  /**
+   * Finds a seat, and sets up those up to it that aren't there yet, with no one in them.
+   *
+   * @param id Which
+   * @returns The seat
+   */
+  #seatAt(id: number): Seat {
+    while (this.#seats.length <= id) {
+      const next = this.#seats.length;
+      const added = this.#sit(next, this.#embody(next));
+
+      this.#seats.push(added);
+      this.#vanish(added);
+    }
+
+    const { [id]: seat } = this.#seats;
+
+    invariant(seat, `There's no seat ${id}`);
+
+    return seat;
+  }
+
+  /**
+   * Has someone be there: everyone sees them, and the run counts on them.
+   *
+   * @param seat Their seat
+   */
+  #appear(seat: Seat): void {
+    seat.away = false;
+    seat.player.graphics.isVisible = true;
+  }
+
+  /**
+   * Has someone be gone, as if they never were, but for their seat, which stays as it is for them to come back to.
+   *
+   * @param seat Their seat
+   */
+  #vanish(seat: Seat): void {
+    const { player, companion } = seat;
+
+    seat.away = true;
+    seat.helping = null;
+    seat.calling = null;
+    seat.orders = [];
+    seat.asked = STILL;
+    player.graphics.isVisible = false;
+    companion.join(null, player.pos);
+  }
+
+  /**
+   * Has whoever a player brought along by their side.
+   */
+  #joined(): void {
+    const { profile, companion, player } = this.#seat;
+    const along = companionOf(profile.stock);
+
+    // One whose art didn't load stays home.
+    companion.join(along && CompanionArt[along].image.isLoaded ? along : null, player.pos);
+  }
+
+  /**
+   * Checks who's still there of those who play on devices of their own: whoever is gone vanishes from the run,
+   * and whoever turns up comes into it.
+   *
+   * @param company Who tells
+   */
+  #callRoll(company: THostParty): void {
+    for (const seat of this.#seats) {
+      const there = company.there(seat.id);
+
+      if (there && seat.away && !this.#closing) {
+        this.#comeIn(seat);
+      }
+      else if (!there && !seat.away) {
+        this.#goOut(seat);
+      }
+    }
+  }
+
+  /**
+   * Whether the run is as good as over, with no more sense in coming into it.
+   *
+   * @returns Whether it is
+   */
+  get #closing(): boolean {
+    return this.#run.over || this.#run.lost || isDefined(this.#aboard);
+  }
+
+  /**
+   * Has someone come into the run while it's on, beside a teammate who's up. Someone who was down when they went
+   * is where they fell.
+   *
+   * @param seat Their seat
+   */
+  #comeIn(seat: Seat): void {
+    const { id, player, profile } = seat;
+    const mate = this.#crew.find(({ player: { dead } }) => !dead);
+    const { defense } = SURVIVORS[profile.survivor].start;
+
+    this.#appear(seat);
+    this.#turn.as(id, () => {
+      if (mate && !player.dead) {
+        this.#standBy(mate.player.pos);
+        player.shield(SETTINGS.crew.downs.guard);
+      }
+
+      this.#joined();
+      this.#cues.came(player.pos, this.#name);
+
+      if (this.#newcomers.delete(id) && isDefined(defense)) {
+        this.#deploy(defense);
+      }
+    });
+  }
+
+  /**
+   * Has the player turn up beside a teammate, each on a side of their own so no one stands in anyone else.
+   *
+   * @param mate Where the teammate stands
+   */
+  #standBy(mate: TVec): void {
+    const side = (this.#turn.seat / MOST_SEATS) * Math.PI * 2;
+
+    this.#player.pos.setTo(mate.x, mate.y);
+    this.#nudge({ x: mate.x + Math.cos(side) * BESIDE, y: mate.y + Math.sin(side) * BESIDE });
+  }
+
+  /**
+   * Has someone go from the run while it's on, leaving behind what was in their hands.
+   *
+   * @param seat Their seat
+   */
+  #goOut(seat: Seat): void {
+    this.#turn.as(seat.id, () => {
+      const { pos } = this.#player;
+
+      this.#world.carrying.drop(pos);
+      this.#defenses.drop(pos, this.#defenseStrength);
+      this.#getaway?.drop(pos);
+
+      if (this.#building.active) {
+        this.#building.leave();
+      }
+
+      this.#cues.went(this.#name);
+    });
+    this.#vanish(seat);
+  }
+
+  /**
+   * Readies a seat for someone who comes into the run while it's on. They aren't there until their own device has
+   * caught up with it.
+   *
+   * @param id Which seat
+   * @param profile What they bring
+   * @param anew Whether they start out in the run, and don't go on as they were
+   * @returns Whether they can come in: not into a run that's as good as over, or when what they look like won't load
+   */
+  async #admit(id: number, profile: TProfile, anew: boolean): Promise<boolean> {
+    const run = this.#run;
+    const loaded = await loadRunner(runnerOf(profile));
+
+    if (!loaded || this.#run !== run || this.#closing) {
+      return false;
+    }
+
+    const seat = this.#seatAt(id);
+
+    if (!seat.away) {
+      this.#goOut(seat);
+    }
+
+    if (anew) {
+      const { share, most } = SETTINGS.crew.late;
+      const crew = this.#crew;
+      const earned = crew.reduce((all, { stint: { score, given } }) => all + score.earned - given, 0);
+
+      seat.profile = profile;
+      this.#newcomers.add(id);
+      this.#turn.as(id, () => {
+        this.#startOver(seat);
+        this.#outfit();
+        // Everyone else had the rounds so far to get what the ones ahead take.
+        this.#stint.score = scorePickup(this.#stint.score, Math.min(most, Math.floor((share * earned) / Math.max(1, crew.length) / 10) * 10));
+        this.#stint.given = this.#stint.score.earned;
+      });
+    }
+
+    return true;
+  }
+
+  /**
+   * Takes in someone the host tells is in the run, once what they look like has loaded.
+   *
+   * @param id Their seat
+   * @param profile What they bring
+   * @returns Whether they're in it here too
+   */
+  #enroll(id: number, profile: TProfile): boolean {
+    if (id === this.#turn.here) {
+      return true;
+    }
+
+    const runner = runnerOf(profile);
+
+    if (!hasRunner(runner)) {
+      if (this.#enrolling.get(id) !== profile.survivor) {
+        this.#enrolling.set(id, profile.survivor);
+        void loadRunner(runner).then(() => this.#enrolling.delete(id));
+      }
+
+      return false;
+    }
+
+    const seat = this.#seatAt(id);
+
+    if (seat.away) {
+      seat.profile = profile;
+      this.#appear(seat);
+      this.#turn.as(id, () => {
+        this.#startOver(seat);
+        this.#outfit();
+        this.#joined();
+      });
+    }
+
+    return true;
+  }
+
+  /**
+   * Has someone the host tells is gone from the run be gone here too.
+   *
+   * @param id Their seat
+   */
+  #dismiss(id: number): void {
+    const { [id]: seat } = this.#seats;
+
+    if (seat && id !== this.#turn.here) {
+      this.#vanish(seat);
+    }
+  }
+
+  /**
+   * Has the screen be where this device's player is at once, rather than travel there.
+   */
+  #findOwn(): void {
+    this.#rig.track(this.#own.player.pos, ZERO);
+    this.#rig.snap();
+  }
+
+  /**
+   * Starts this device's player off in a run that was on already: only what they make of it from here on counts
+   * for them, as whatever they had made before was counted then.
+   */
+  #enter(): void {
+    const { stint } = this.#own;
+
+    stint.given = stint.score.earned;
+    stint.counted = stint.stats;
+    stint.checked = stint.stats;
+    this.#findOwn();
   }
 
   /**

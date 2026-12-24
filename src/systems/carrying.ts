@@ -417,6 +417,7 @@ export class Carrying {
       const aloft = this.#aloft(item);
 
       this.#letGo(item);
+      this.#touched.add(item);
 
       if (aloft || state.placed !== item.placed || distance(at, boxMiddle(item.blocks)) > 1) {
         this.#settle(item, at, state.placed ? tilesBox(grid, [tileAt(grid, at)]) : undefined);

@@ -32,6 +32,7 @@ export const CUES = {
   burning: "all",
   burst: "each",
   called: "all",
+  came: "each",
   castOff: "all",
   charging: "each",
   chilled: "all",
@@ -108,6 +109,7 @@ export const CUES = {
   turn: "own",
   vent: "all",
   volley: "each",
+  went: "each",
   worn: "all",
 } as const satisfies Partial<Record<keyof Feedback, TAudience>>;
 
@@ -250,6 +252,21 @@ export function isMomentous(cue: TCue): boolean {
   const { id, about: [first] } = cue;
 
   return (id === "kill" && first instanceof Zombie && isBoss(first.kind)) || (id === "explode" && first === "nuke") || id === "engineStarted" || id === "fitted";
+}
+
+/**
+ * How a teammate is, which everyone hears of wherever they are.
+ */
+const OF_TEAMMATES: ReadonlySet<TCueId> = new Set(["bledOut", "came", "downed", "gotUp", "went"]);
+
+/**
+ * Checks whether everyone is told of a cue wherever they are, though it's only felt by whoever it's about.
+ *
+ * @param id The cue
+ * @returns Whether they are
+ */
+export function isNews(id: TCueId): boolean {
+  return OF_TEAMMATES.has(id);
 }
 
 /**

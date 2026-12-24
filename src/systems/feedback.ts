@@ -2155,6 +2155,34 @@ export class Feedback {
   }
 
   /**
+   * Someone came into the run while it was on.
+   *
+   * @param at Where they stand
+   * @param name Who
+   */
+  came(at: TVec, name: string): void {
+    this.#fx.pulse(at, UP_AGAIN.radius, UP_AGAIN.color);
+    this.#mixer.synth?.cheer(CHEERS.secondWind);
+
+    if (this.#elsewhere) {
+      this.#callOut("reply", t("{name} joined", { name }), 0, null);
+    }
+  }
+
+  /**
+   * Someone left the run, or hasn't been heard from in long.
+   *
+   * @param name Who
+   */
+  went(name: string): void {
+    this.#mixer.synth?.boom(0.4);
+
+    if (this.#elsewhere) {
+      this.#callOut("reply", t("{name} left", { name }), 0, null);
+    }
+  }
+
+  /**
    * The player was hurt.
    *
    * @param amount The damage

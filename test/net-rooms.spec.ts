@@ -1,6 +1,6 @@
 import type { TRoomEars } from "../src/net/rooms";
 import type { TGathering, TMeans, TParting, TSessionNeeds } from "../src/net/session";
-import type { TMuster } from "../src/systems/company";
+import type { TMuster, TStage } from "../src/systems/company";
 import type { TProfile } from "../src/systems/seat";
 
 import { describe, expect, it, vi } from "vitest";
@@ -67,13 +67,15 @@ function serviceOf(): TMeans {
  * @param means How they get there
  * @param code The room's code, or `null` to open one
  * @param survivor Who they play as
+ * @param who What tells them from anyone else
  * @returns Their session, and what they're told of it
  */
-function playerIn(means: TMeans, code: string | null, survivor: TProfile["survivor"]) {
+function playerIn(means: TMeans, code: string | null, survivor: TProfile["survivor"], who = `${Math.random()}`) {
   const told: { gathering: TGathering | null; musters: TMuster[]; parted: TParting[] } = { gathering: null, musters: [], parted: [] };
   const needs: TSessionNeeds = {
     base: "ws://nowhere",
     version: "1",
+    who,
     profile: { survivor, rank: 2, boons: new Set(), stock: FULL_STOCK },
     setup: { mode: "survival", threat: 0, seed: "" },
     changed: gathering => (told.gathering = gathering),
@@ -143,7 +145,7 @@ describe("a session", () => {
     });
   });
 
-  it("starts the same run for everyone, seated without gaps", async () => {
+  it("starts the same run for everyone, in the seats they have in the room", async () => {
     const means = serviceOf();
     const host = playerIn(means, null, "sam");
 
@@ -167,14 +169,53 @@ describe("a session", () => {
     expect(host.told.gathering?.members.map(({ seat }) => seat)).toEqual([0, 2]);
     expect(first.told.musters).toEqual([]);
     expect(theirs?.seed).toEqual(ours?.seed);
-    expect(theirs?.party.here).toBe(1);
+    expect(theirs?.party.here).toBe(2);
     expect(theirs?.party.profiles).toEqual(ours?.party.profiles);
-    expect(theirs?.party.profiles.map(({ survivor }) => survivor)).toEqual(["sam", "nia"]);
+    expect(theirs?.party.profiles.map(profile => profile?.survivor)).toEqual(["sam", undefined, "nia"]);
     expect(second.told.gathering?.playing).toBe(true);
 
     host.session.rest();
     await settle();
     expect(second.told.gathering?.playing).toBe(false);
+  });
+
+  it("lets a guest into the run that's on, and gives back their seat to one who comes back", async () => {
+    const means = serviceOf();
+    const host = playerIn(means, null, "sam");
+
+    await settle();
+
+    const first = playerIn(means, "ABCDE", "lis", "lis");
+
+    await vi.waitFor(() => expect(host.told.gathering?.members).toHaveLength(2));
+    host.session.start();
+    await settle();
+
+    const [ours] = host.told.musters;
+    const seated: number[] = [];
+
+    ours?.party.begin({ turn: { lags: [] }, seats: [{ away: false }, { away: false }], ledger: { shared: new Map(), own: new Map() }, admit: async (seat: number) => seated.push(seat) > 0 } as unknown as TStage);
+
+    const second = playerIn(means, "ABCDE", "nia");
+
+    await vi.waitFor(() => expect(second.told.gathering).toMatchObject({ here: 2, playing: true }));
+    expect(second.told.musters).toEqual([]);
+    second.session.join();
+    await vi.waitFor(() => expect(second.told.musters).toHaveLength(1));
+
+    const [theirs] = second.told.musters;
+
+    expect(theirs?.party).toMatchObject({ here: 2, late: true });
+    expect(theirs?.party.profiles.map(profile => profile?.survivor)).toEqual(["sam", "lis", "nia"]);
+    first.session.leave();
+    await vi.waitFor(() => expect(host.told.gathering?.members).toHaveLength(2));
+
+    const back = playerIn(means, "ABCDE", "lis", "lis");
+
+    await vi.waitFor(() => expect(back.told.gathering).toMatchObject({ here: 1, playing: true }));
+    back.session.join();
+    await vi.waitFor(() => expect(back.told.musters[0]?.party.here).toBe(1));
+    expect(seated).toEqual([2, 1]);
   });
 
   it("tells a player why they're not in the room", async () => {

@@ -122,12 +122,13 @@ export class LedgerKeeper {
   take(news: readonly TLedgerNews[]): void {
     const all = [...this.#early, ...news];
 
+    const latest = new Map(all.map(([name, key], index) => [`${name} ${key}`, index]));
+
     // Something newer about the same thing makes what waited stale.
     this.#early = all.filter((change, index) => {
       const [name, key, ...what] = change;
-      const newer = all.slice(index + 1).some(([other, about]) => other === name && about === key);
 
-      return !newer && !this.#make(this.#ledger.get(name) ?? null, key, what);
+      return latest.get(`${name} ${key}`) === index && !this.#make(this.#ledger.get(name) ?? null, key, what);
     });
   }
 

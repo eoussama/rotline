@@ -28,6 +28,8 @@ export const SETTINGS = {
     reach: 44,
     /** Seconds someone down holds use to pay their own way back up, with Blood Money */
     pay: 0.8,
+    /** What someone who comes into a run that's on starts out with: a share of what the others made so far on average, up to so many points */
+    late: { share: 0.4, most: 10_000 },
   },
   zombie: {
     /** How many of the active spawns nearest the player zombies come from, as the town sprawls */

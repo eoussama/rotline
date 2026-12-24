@@ -86,6 +86,11 @@ const BUILD_MARGIN = 1;
 const GROW_BUDGET_MS = 4;
 
 /**
+ * And how long when it catches up with a run that's on, before the player is in it.
+ */
+const RUSH_BUDGET_MS = 40;
+
+/**
  * A crossing built: with every one around it, as a door opened onto it, or just by itself, as someone
  * came near.
  */
@@ -257,6 +262,15 @@ export class World {
   });
 
   /**
+   * Whether there's more of the town to come, of what it was told to grow.
+   *
+   * @returns Whether there is
+   */
+  get growing(): boolean {
+    return this.#queue.length > 0 || this.#grown.length < (this.#led?.length ?? 0);
+  }
+
+  /**
    * Grows the town out past what the players see, a few pieces a frame, fading each in: the
    * crossings a door opened onto first, then those nearest them. A piece's ground is painted cell
    * by cell before the next piece, since painting it all at once would take a few frames' time. Only
@@ -264,13 +278,14 @@ export class World {
    *
    * @param view What the camera shows, in world units
    * @param views What every player sees
+   * @param rushed Whether to grow all that can be at once, with no one there to notice the frames it takes
    * @returns Whether the town grew this frame
    */
-  update(view: TBox, views: readonly TBox[] = [view]): boolean {
+  update(view: TBox, views: readonly TBox[] = [view], rushed = false): boolean {
     this.#stage.update(view);
     this.#extend(views);
 
-    const deadline = performance.now() + GROW_BUDGET_MS;
+    const deadline = performance.now() + (rushed ? RUSH_BUDGET_MS : GROW_BUDGET_MS);
     let grew = false;
 
     this.#stage.fadeIn = FADE_IN_MS;

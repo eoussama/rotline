@@ -84,6 +84,8 @@ export interface TRoomActions {
   readonly change: (choice: TRunChoice, seed: string) => void;
   /** Starts the run for everyone in the room */
   readonly start: () => void;
+  /** Goes into the run the others are on */
+  readonly jumpIn: () => void;
   /** Goes back from a run that's over to the room it was played from */
   readonly gather: () => void;
   readonly leave: () => void;
@@ -1343,7 +1345,7 @@ export class Menu {
       return [leave];
     }
 
-    const { code, hosting } = gathering;
+    const { code, hosting, playing } = gathering;
 
     return [
       this.#survivorChoice(SURVIVOR_IDS.filter(id => !this.#lockedBy(id))),
@@ -1366,6 +1368,7 @@ export class Menu {
             { kind: "button" as const, label: t("Start"), use: () => this.#actions.room?.start(), text: () => this.#loadingText ?? t("Start") },
           ]
         : []),
+      ...(!hosting && playing ? [{ kind: "button" as const, label: t("Join the run"), use: () => this.#actions.room?.jumpIn(), text: () => this.#loadingText ?? t("Join the run") }] : []),
       ...(code === null ? [] : [{ kind: "button" as const, label: t("Invite"), use: () => this.#invite(code), text: () => INVITED[this.#invited ?? "dropped"] }]),
       this.#armoryButton(),
       leave,

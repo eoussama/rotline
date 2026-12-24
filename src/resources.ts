@@ -333,7 +333,7 @@ export interface TRunArt {
  * @returns What of it loaded, once all of it has or was given up on
  */
 export async function loadRun(runners: readonly TRunner[], progress: (share: number) => void, canceled: AbortSignal): Promise<TRunArt> {
-  const own = [...new Set(runners.flatMap(({ survivor, companion }) => [SurvivorBodies[survivor], ...(companion ? [CompanionArt[companion].image] : [])]))];
+  const own = [...new Set(runners.flatMap(artOf))];
   const weapons = runners.flatMap(({ survivor }) => {
     const { gun = "pistol", melee = "knife" } = SURVIVORS[survivor].start;
 
@@ -364,6 +364,43 @@ export async function loadRun(runners: readonly TRunner[], progress: (share: num
   }
 
   return { survivors: runners.map(({ survivor }) => SurvivorBodies[survivor].isLoaded), horde: CREATURE_SHEETS.every(name => Resources.creatures[name].isLoaded) };
+}
+
+/**
+ * Lists what only someone in a run needs: their body, and their companion's.
+ *
+ * @param runner Who
+ * @returns Their art
+ */
+function artOf(runner: TRunner): readonly ImageSource[] {
+  const { survivor, companion } = runner;
+
+  return [SurvivorBodies[survivor], ...(companion ? [CompanionArt[companion].image] : [])];
+}
+
+/**
+ * Checks whether someone can be shown.
+ *
+ * @param runner Who
+ * @returns Whether what they look like has loaded: a companion that won't load stays home
+ */
+export function hasRunner(runner: TRunner): boolean {
+  return SurvivorBodies[runner.survivor].isLoaded;
+}
+
+/**
+ * Loads what someone looks like who may come into a run, behind whatever goes on meanwhile.
+ *
+ * @param runner Who
+ * @returns Whether they can be shown now
+ */
+export async function loadRunner(runner: TRunner): Promise<boolean> {
+  await Promise.all(artOf(runner).map(async (image) => {
+    await insist(image);
+    await shelf.put(image);
+  }));
+
+  return hasRunner(runner);
 }
 
 /**

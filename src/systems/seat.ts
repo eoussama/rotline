@@ -211,6 +211,8 @@ export class Seat {
   stint: TStint = createStint();
   /** What they could use where they stand */
   inReach: TNullable<TInReach> = null;
+  /** Whether no one is there: they left the run, haven't come into it yet, or haven't been heard from in long */
+  away = false;
   /** Whether they're up, down or out, which only teammates can tell apart: alone, a fall ends the run */
   standing: TStanding = UP;
   /** The seat of the teammate they're helping up, if any */
