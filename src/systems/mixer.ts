@@ -72,6 +72,8 @@ function cut(voice: TVoice, now: number): void {
 interface TVoices {
   readonly playing: TVoice[];
   lastStarted: number;
+  /** The file it played last, which isn't heard twice in a row while there are others */
+  lastFile: TNullable<string>;
 }
 
 /**
@@ -364,9 +366,10 @@ export class Mixer {
     }
 
     const now = graph.context.currentTime;
-    const voices = this.#voices.get(id) ?? { playing: [], lastStarted: -Infinity };
+    const voices = this.#voices.get(id) ?? { playing: [], lastStarted: -Infinity, lastFile: null };
     const start = voiceStart(voices.playing.length, voices.lastStarted, now, sound);
-    const file = start === "skip" ? null : pickOne(sound.files, this.#random);
+    const others = sound.files.filter(file => file !== voices.lastFile);
+    const file = start === "skip" ? null : pickOne(others.length > 0 ? others : sound.files, this.#random);
     const buffer = isDefined(file) ? this.#buffers.get(file) : undefined;
 
     if (!isDefined(buffer)) {
@@ -416,6 +419,7 @@ export class Mixer {
     });
     voices.playing.push(voice);
     voices.lastStarted = now;
+    voices.lastFile = file;
     this.#voices.set(id, voices);
     source.start();
   }

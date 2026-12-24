@@ -1934,11 +1934,12 @@ export class Feedback {
    * The player was hurt.
    *
    * @param amount The damage
+   * @param voice How high they grunt, as a share of the recording's pitch
    */
-  hurt(amount: number): void {
+  hurt(amount: number, voice: number): void {
     this.#post.hurt(amount);
     this.#mixer.play("playerHurt");
-    this.#mixer.play("playerVoice");
+    this.#mixer.play("playerVoice", 1, voice);
     this.#shake(amount * SETTINGS.feel.hurtTrauma);
     // A blow is felt in the hand, however light.
     this.#rumble.feel(Math.max(SETTINGS.feel.rumble.hurt, amount * SETTINGS.feel.hurtTrauma));

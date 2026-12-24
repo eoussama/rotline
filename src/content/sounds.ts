@@ -209,9 +209,10 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   bodySlam: sound({ volume: 0.6, maxVoices: 3, minGap: 0.06, pitchSpread: 0.12, rate: 0.6, thump: 0.55 }, numbered("zombies/hit", 5)),
   zombieDeath: sound({ volume: 0.55, maxVoices: 4, minGap: 0.08, pitchSpread: 0.1 }, numbered("zombies/death", 4)),
   zombieGroan: sound({ volume: 0.3, maxVoices: 3, minGap: 0.6, pitchSpread: 0.15 }, numbered("zombies/groan", 6)),
-  playerHurt: sound({ volume: 0.7, maxVoices: 1, minGap: 0.25, pitchSpread: 0.05 }, numbered("player/hurt", 3)),
+  // The blow itself, under the voice of whoever took it.
+  playerHurt: sound({ volume: 0.5, maxVoices: 1, minGap: 0.25, pitchSpread: 0.05 }, numbered("player/hurt", 3)),
   // A grunt as the blow lands, but not for every hit in a swarm.
-  playerVoice: sound({ volume: 0.6, maxVoices: 1, minGap: 0.45, pitchSpread: 0.04 }, numbered("player/voice", 6)),
+  playerVoice: sound({ volume: 0.7, maxVoices: 1, minGap: 0.6, pitchSpread: 0.03 }, numbered("player/voice", 6)),
   explosion: sound({ volume: 0.9, maxVoices: 3, minGap: 0.05, pitchSpread: 0.05, echo: 0.6, thump: 0.9 }, numbered("world/explosion", 3)),
   coin: sound({ volume: 0.4, maxVoices: 3, minGap: 0.04, pitchSpread: 0.1 }, numbered("pickups/coin", 2)),
   ammo: sound({ volume: 0.5, maxVoices: 2, minGap: 0.05, pitchSpread: 0 }, numbered("pickups/ammo", 2)),

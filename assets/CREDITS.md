@@ -69,7 +69,7 @@ Every sound and track is public domain (CC0 1.0), as stated on its download page
 | `../public/audio/ambience/siren-1.wav` | [Sirens and Alarm Noise](https://opengameart.org/content/sirens-and-alarm-noise): its first wail | aquinn | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/ambience/siren-2.wav` | [Storm & Siren](https://opengameart.org/content/storm-siren): a stretch of the siren | TinyWorlds | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `../public/audio/ambience/blast-1.wav` | [Muffled Distant Explosion](https://opengameart.org/content/muffled-distant-explosion) | NenadSimic | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `../public/audio/player/voice-*` | [Hurt Sound Effects](https://opengameart.org/content/hurt-sound-effects): `hurt_01` to `hurt_06` (your grunts when hurt) | EZduzziteh | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `../public/audio/player/voice-*` | [Male Grunt/Yelling sounds](https://opengameart.org/content/male-gruntyelling-sounds): `3grunt1`, `3grunt3`, `3grunt4`, `3grunt5`, `3yell3` and `3yell4` (your grunts when hurt) | HaelDB | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 ## Rebaking
 

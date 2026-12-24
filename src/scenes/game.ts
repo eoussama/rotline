@@ -576,7 +576,7 @@ export class GameScene extends Scene {
     });
     this.#player = new Player(createSurvivorSkin(), {
       hurt: (amount, lost) => {
-        this.#feedback.hurt(amount);
+        this.#feedback.hurt(amount, SURVIVORS[this.#choice.survivor].voice);
         this.#count({ kind: "hurt", amount: lost });
       },
       spared: () => this.#onSpared(),
