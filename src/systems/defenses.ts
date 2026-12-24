@@ -4,6 +4,7 @@ import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TDefenseId } from "../content/defenses";
 import type { TBlast } from "../content/weapons";
+import type { TLedgerSection } from "../core/ledger";
 import type { TBlockReason, TOffer } from "../core/stations";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
@@ -19,7 +20,8 @@ import { DEFENSE_RULES, DEFENSES } from "../content/defenses";
 import { setDownSpots, SHAKE, shakeSway } from "../core/carry";
 import { footprint, pickTarget, spikesReach, thickest, wornStage } from "../core/defenses";
 import { blastDamage } from "../core/hazards";
-import { PerSeat } from "../core/turn";
+import { ledgerSection } from "../core/ledger";
+import { MOST_SEATS, PerSeat } from "../core/turn";
 import { boxesOverlap, distance, normalize, offset, sub } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -65,6 +67,8 @@ export interface TDefenseInReach {
  * A defense set down in the town.
  */
 export interface TDevice {
+  /** What tells it from every other one set down this run */
+  readonly key: number;
   readonly id: TDefenseId;
   readonly at: TVec;
   /** The seat of whoever set it down, whose perks help it and whose kills are its kills */
@@ -80,6 +84,8 @@ export interface TDevice {
   cooldown: number;
   /** Seconds it still looks lit: a vent burning, a coil arcing, a boombox on the beat */
   lit: number;
+  /** How many times it lit up */
+  flashes: number;
   /** Seconds it still shakes from a blow */
   shaking: number;
   /** Which way its top points, or how far its blades have spun, by frame */
@@ -87,6 +93,11 @@ export interface TDevice {
   /** Whether it was set down turned a quarter turn */
   readonly turned: boolean;
 }
+
+/**
+ * What's true of a defense set down, which everyone who plays along must agree on. Blades spin by themselves.
+ */
+type TDeviceState = Pick<TDevice, "id" | "at" | "owner" | "strength" | "turned" | "stage" | "flashes" | "aim">;
 
 /**
  * A defense in the player's hands: bought, or picked up to move, and shown faintly where it would
@@ -213,6 +224,11 @@ export class Defenses {
   readonly #turn: Turn;
   readonly #on: TDefenseListeners;
   #devices: TDevice[] = [];
+
+  /**
+   * How many defenses were set down so far.
+   */
+  #count = 0;
   /** What each player has in their hands, and what their perks make of theirs */
   readonly #hands: PerSeat<TNullable<THeld>>;
   readonly #tunings: PerSeat<TDefenseTuning>;
@@ -250,6 +266,73 @@ export class Defenses {
    */
   get #tuning(): TDefenseTuning {
     return this.#tunings.now;
+  }
+
+  /**
+   * Every defense set down.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<TDeviceState, number>({
+    list: () => this.#devices.map(({ key, id, at, owner, strength, turned, stage, flashes, aim, wear }) => [key, { id, at, owner, strength, turned, stage, flashes, aim: id === "blades" ? 0 : Math.floor(aim) }, wear]),
+    put: (key, state, wear) => {
+      this.#make(Number(key), state, wear);
+
+      return true;
+    },
+    drop: (key) => {
+      const device = this.#devices.find(other => other.key === key);
+
+      this.#devices = this.#devices.filter(other => other !== device);
+      device?.view.remove();
+    },
+  });
+
+  /**
+   * What each player has in their hands to set down.
+   */
+  readonly inHands: TLedgerSection = ledgerSection<Pick<THeld, "id" | "turned">, number>({
+    list: () => Array.from({ length: MOST_SEATS }, (_, seat) => this.#hands.of(seat)).flatMap((held, seat) => (held ? [[seat, { id: held.id, turned: held.turned }, held.wear] as const] : [])),
+    put: (seat, { id, turned }, wear) => {
+      this.#turn.as(Number(seat), () => this.hold(id, wear, turned));
+
+      return true;
+    },
+    drop: seat => this.#turn.as(Number(seat), () => this.#letGo()),
+  });
+
+  /**
+   * Has a defense stand as it does on another device.
+   *
+   * @param key What tells it from the others
+   * @param state What's true of it there
+   * @param wear How much use it has left
+   */
+  #make(key: number, state: TDeviceState, wear: number): void {
+    const { id, at, owner, strength, turned, stage, flashes, aim } = state;
+    let device = this.#devices.find(other => other.key === key);
+
+    if (!device) {
+      const next = Math.max(this.#count, key + 1);
+
+      this.#count = key;
+      this.#turn.as(owner, () => this.deploy(id, at, strength, wear, turned));
+      this.#count = next;
+      device = this.#devices.at(-1);
+    }
+
+    if (!device) {
+      return;
+    }
+
+    if (flashes > device.flashes && id in LIT_SECONDS) {
+      device.lit = LIT_SECONDS[id as keyof typeof LIT_SECONDS];
+    }
+
+    if (stage > device.stage) {
+      device.shaking = SHAKE.seconds;
+    }
+
+    Object.assign(device, { wear, stage, flashes, aim: id === "blades" ? device.aim : aim });
+    this.#dress(device);
   }
 
   /**
@@ -445,7 +528,7 @@ export class Defenses {
     const view = new DefenseView(this.#scene, id, turned, stage);
 
     view.stand(at, standingDepth(id, at));
-    this.#devices.push({ id, at: { x: at.x, y: at.y }, owner: this.#turn.seat, view, strength, wear, stage, cooldown: 0, lit: 0, shaking: 0, aim: view.aimFor(Math.PI / 2), turned });
+    this.#devices.push({ key: this.#count++, id, at: { x: at.x, y: at.y }, owner: this.#turn.seat, view, strength, wear, stage, cooldown: 0, lit: 0, flashes: 0, shaking: 0, aim: view.aimFor(Math.PI / 2), turned });
   }
 
   /**
@@ -476,6 +559,11 @@ export class Defenses {
    * @param blows How hard, in a walker's blows
    */
   strike(device: TDevice, blows: number): void {
+    // How much it takes is for whoever runs the game to say.
+    if (this.#turn.follows) {
+      return;
+    }
+
     const { wear, toughness } = DEFENSES[device.id];
 
     this.#use(device, wear * blows / toughness);
@@ -527,7 +615,28 @@ export class Defenses {
    * @param seconds The frame time
    */
   update(horde: Horde, seconds: number): void {
+    if (this.#turn.follows) {
+      this.#devices.forEach(device => this.#idle(device, seconds));
+
+      return;
+    }
+
     this.#devices = this.#devices.filter(device => this.#turn.as(device.owner, () => this.#run(device, horde, seconds)));
+  }
+
+  /**
+   * Shows a defense for a frame, without having it do anything: what it does is for whoever runs the game to say.
+   *
+   * @param device The defense
+   * @param seconds The frame time
+   */
+  #idle(device: TDevice, seconds: number): void {
+    this.#sway(device, seconds);
+    this.#dim(device, seconds);
+
+    if (device.id === "blades") {
+      this.#spin(device, seconds);
+    }
   }
 
   /**
@@ -540,12 +649,7 @@ export class Defenses {
    */
   #run(device: TDevice, horde: Horde, seconds: number): boolean {
     device.cooldown = Math.max(0, device.cooldown - seconds);
-
-    if (device.shaking > 0) {
-      device.shaking = Math.max(0, device.shaking - seconds);
-      device.view.stand({ x: device.at.x + shakeSway(device.shaking), y: device.at.y }, standingDepth(device.id, device.at));
-    }
-
+    this.#sway(device, seconds);
     this.#dim(device, seconds);
     this.#work(device, horde, seconds);
 
@@ -613,6 +717,30 @@ export class Defenses {
   }
 
   /**
+   * Shakes a defense that took a blow for a frame.
+   *
+   * @param device The defense
+   * @param seconds The frame time
+   */
+  #sway(device: TDevice, seconds: number): void {
+    if (device.shaking > 0) {
+      device.shaking = Math.max(0, device.shaking - seconds);
+      device.view.stand({ x: device.at.x + shakeSway(device.shaking), y: device.at.y }, standingDepth(device.id, device.at));
+    }
+  }
+
+  /**
+   * Spins a blade trap's blades for a frame.
+   *
+   * @param device The trap
+   * @param seconds The frame time
+   */
+  #spin(device: TDevice, seconds: number): void {
+    device.aim += BLADE_SPIN * seconds;
+    this.#dress(device);
+  }
+
+  /**
    * Runs one defense for a frame.
    *
    * @param device The defense
@@ -640,8 +768,7 @@ export class Defenses {
         break;
 
       case "blades":
-        device.aim += BLADE_SPIN * seconds;
-        this.#dress(device);
+        this.#spin(device, seconds);
         this.#shred(device, horde, zombie => distance(zombie.pos, device.at) <= blades.radius * buzzsaw.reach, (zombie) => {
           horde.hit(zombie, blades.damage * buzzsaw.damage * this.#strength(device) * tick, normalize(sub(zombie.pos, device.at)), blades.push);
         });
@@ -865,6 +992,7 @@ export class Defenses {
    */
   #light(device: TDevice, seconds: number): void {
     device.lit = seconds;
+    device.flashes++;
     this.#dress(device);
   }
 

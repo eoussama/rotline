@@ -1,5 +1,5 @@
 import type { TBox } from "../core/vec";
-import type { TCue } from "./cues";
+import type { TCue, TFlight } from "./cues";
 import type { Seat, TOrder, TProfile } from "./seat";
 
 
@@ -35,5 +35,5 @@ export interface TCompany {
    *
    * @param cue What
    */
-  readonly tell: (cue: TCue) => void;
+  readonly tell: (cue: TCue | TFlight) => void;
 }

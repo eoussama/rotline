@@ -1,5 +1,6 @@
 import type { Scene } from "excalibur";
 import type { TBlast } from "../content/weapons";
+import type { TLedgerKey, TLedgerSection } from "../core/ledger";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Horde } from "./horde";
@@ -10,6 +11,7 @@ import { Actor, vec } from "excalibur";
 import { depthAt } from "../art/depth";
 import { explosiveShadow, explosiveSprite, paintExplosives } from "../art/explosives";
 import { GRENADE_THROW, MINE_SENSOR } from "../content/explosives";
+import { ledgerSection } from "../core/ledger";
 import { shellHeight, traceShot } from "../core/shot";
 import { distance } from "../core/vec";
 
@@ -34,6 +36,10 @@ interface TCharge {
   readonly kind: TChargeKind;
   /** The seat of whoever threw, fired or planted it, whose blast it is */
   readonly owner: number;
+  /** What tells a sensor bomb from the others planted this run */
+  readonly key: number;
+  /** Whether whoever threw it sees it on their own device without being told */
+  readonly foretold: boolean;
   readonly body: Actor;
   readonly shadow: Actor;
   readonly blast: TBlast;
@@ -54,9 +60,16 @@ interface TCharge {
 }
 
 /**
+ * What's true of a sensor bomb, which everyone who plays along must agree on.
+ */
+type TMineState = Pick<TCharge, "armed" | "chained" | "owner" | "blast"> & { readonly at: TVec };
+
+/**
  * What explosives tell the scene, for blasts and sound.
  */
 export interface TExplosivesListeners {
+  /** Something was lobbed: what, from where, to where, how many seconds it flies, how high, and where whoever threw it stands */
+  readonly lobbed: (kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, feet: TVec) => void;
   /** Something blew up or splashed down: where, its burst, and what it was */
   readonly burst: (at: TVec, blast: TBlast, kind: TChargeKind) => void;
   /** A grenade or sensor bomb came to rest on the ground */
@@ -96,6 +109,11 @@ export class Explosives {
   readonly #turn: Turn;
   readonly #on: TExplosivesListeners;
   #charges: TCharge[] = [];
+
+  /**
+   * How many sensor bombs were planted so far.
+   */
+  #count = 0;
   #clock = 0;
 
   /**
@@ -131,6 +149,46 @@ export class Explosives {
     const raised = this.#level.solidToShots(from) ? Math.max(0, feet.y - from.y) : 0;
 
     this.#add({ kind, blast, from: { x: from.x, y: from.y + raised }, to, raised, flight: seconds, peak, elapsed: 0, fuse: kind === "grenade" ? GRENADE_THROW.fuse : 0, armed: false, chained: false });
+    this.#on.lobbed(kind, from, to, seconds, peak, feet);
+  }
+
+  /**
+   * Every sensor bomb planted.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<TMineState, number>({
+    list: () => this.#charges.filter(({ kind }) => kind === "mine").map(({ key, armed, chained, owner, blast, to, fuse }) => [key, { armed, chained, owner, blast, at: { x: to.x, y: to.y } }, fuse]),
+    put: (key, { at, blast, owner, armed, chained }, fuse) => {
+      const known = this.#mine(key);
+
+      if (!known) {
+        const next = Math.max(this.#count, Number(key) + 1);
+
+        this.#count = Number(key);
+        this.#turn.as(owner, () => this.plant(at, blast));
+        this.#count = next;
+      }
+
+      Object.assign(known ?? this.#mine(key) ?? {}, { armed, chained, fuse });
+
+      return true;
+    },
+    drop: (key) => {
+      const mine = this.#mine(key);
+
+      this.#charges = this.#charges.filter(charge => charge !== mine);
+      mine?.body.kill();
+      mine?.shadow.kill();
+    },
+  });
+
+  /**
+   * Finds a sensor bomb.
+   *
+   * @param key What tells it from the others
+   * @returns The bomb, if it's still there
+   */
+  #mine(key: TLedgerKey): TCharge | undefined {
+    return this.#charges.find(charge => charge.kind === "mine" && charge.key === key);
   }
 
   /**
@@ -169,7 +227,7 @@ export class Explosives {
    */
   update(horde: Horde, seconds: number): void {
     this.#clock += seconds;
-    this.#charges = this.#charges.filter(charge => this.#turn.as(charge.owner, () => this.#step(charge, horde, seconds)));
+    this.#charges = this.#charges.filter(charge => this.#turn.as(charge.owner, () => this.#turn.foretell(() => this.#step(charge, horde, seconds), charge.foretold)));
   }
 
   /**
@@ -189,7 +247,7 @@ export class Explosives {
    *
    * @param charge The charge
    */
-  #add(charge: Omit<TCharge, "owner" | "body" | "shadow">): void {
+  #add(charge: Omit<TCharge, "owner" | "key" | "foretold" | "body" | "shadow">): void {
     const body = new Actor({ pos: vec(charge.from.x, charge.from.y) });
     const shadow = new Actor({ pos: vec(charge.from.x, charge.from.y), z: -0.4 });
 
@@ -198,7 +256,7 @@ export class Explosives {
     this.#scene.add(shadow);
     this.#scene.add(body);
 
-    const added = { ...charge, owner: this.#turn.seat, body, shadow };
+    const added = { ...charge, owner: this.#turn.seat, key: charge.kind === "mine" ? this.#count++ : 0, foretold: this.#turn.foretold, body, shadow };
 
     this.#charges.push(added);
     this.#show(added);
@@ -221,7 +279,10 @@ export class Explosives {
 
     charge.fuse -= seconds;
 
-    if (charge.chained) {
+    // When a sensor bomb goes off is for whoever runs the game to say.
+    const senses = charge.kind !== "mine" || !this.#turn.follows;
+
+    if (charge.chained && senses) {
       return charge.fuse > 0 || this.#burst(charge);
     }
 
@@ -235,7 +296,7 @@ export class Explosives {
 
       charge.body.graphics.use(explosiveSprite(lit ? "mineLit" : "mine"));
 
-      if (charge.armed && horde.bodiesWithin(charge.to, MINE_SENSOR.trigger).length > 0) {
+      if (senses && charge.armed && horde.bodiesWithin(charge.to, MINE_SENSOR.trigger).length > 0) {
         return this.#burst(charge);
       }
 
@@ -314,7 +375,11 @@ export class Explosives {
   #burst(charge: TCharge): false {
     charge.body.kill();
     charge.shadow.kill();
-    this.#on.burst(this.#ground(charge), charge.blast, charge.kind);
+
+    // What someone else threw does its harm on the device that runs the game, which tells everyone.
+    if (!this.#turn.follows || charge.foretold) {
+      this.#on.burst(this.#ground(charge), charge.blast, charge.kind);
+    }
 
     return false;
   }

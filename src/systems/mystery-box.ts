@@ -7,6 +7,7 @@ import type { TExplosive } from "../content/explosives";
 import type { TStock } from "../core/armory";
 import type { TBoxPrize } from "../core/box";
 import type { TTile } from "../core/grid";
+import type { TLedgerSection } from "../core/ledger";
 import type { TLevel } from "../core/level";
 import type { TLoadout } from "../core/loadout";
 import type { TRandom } from "../core/random";
@@ -28,6 +29,7 @@ import { inStock } from "../core/armory";
 import { boxOffer, boxPrice, boxWeapons, nextSpot, prizeName, reelStep, rollPrize, usesBeforeMoving } from "../core/box";
 import { points } from "../core/format";
 import { reachPoint } from "../core/grid";
+import { ledgerSection } from "../core/ledger";
 import { PerSeat } from "../core/turn";
 import { distance } from "../core/vec";
 import { t } from "../core/words";
@@ -97,6 +99,17 @@ const ICON_GAP = 8;
  * Where the box is in a roll: waiting, spinning, offering its prize, or gone while it moves.
  */
 type TBoxPhase = "idle" | "spinning" | "offering" | "away";
+
+/**
+ * All there is to know about the box, which everyone who plays along must agree on.
+ */
+interface TBoxState {
+  readonly spot: number;
+  readonly phase: TBoxPhase;
+  readonly payer: number;
+  readonly prize: TNullable<TBoxPrize>;
+  readonly usesLeft: number;
+}
 
 /**
  * The box offer the player stands at.
@@ -303,6 +316,27 @@ export class MysteryBox {
   }
 
   /**
+   * Where the box is, what it's doing, for whom, and what comes out of it.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<TBoxState, number>({
+    list: () => [[0, { spot: this.#spot, phase: this.#phase, payer: this.#payer, prize: this.#prize, usesLeft: this.#usesLeft }, this.#timer]],
+    put: (_, { spot, phase, payer, prize, usesLeft }, timer) => {
+      if (phase === "offering" && this.#phase !== "offering") {
+        this.#pop = POP.seconds * 2;
+      }
+
+      this.#spot = spot;
+      this.#phase = phase;
+      this.#payer = payer;
+      this.#prize = prize;
+      this.#usesLeft = usesLeft;
+      this.#timer = timer;
+
+      return true;
+    },
+  });
+
+  /**
    * Takes the prize on offer.
    *
    * @returns The prize, or `null` when none is on offer
@@ -326,6 +360,14 @@ export class MysteryBox {
     this.#timer -= seconds;
 
     this.#pop = Math.max(0, this.#pop - seconds);
+
+    // What comes next is for whoever runs the game to say.
+    if (this.#turn.follows) {
+      this.#timer = Math.max(0, this.#timer);
+      this.#show();
+
+      return;
+    }
 
     if (this.#phase === "spinning" && this.#timer <= 0) {
       this.#phase = "offering";

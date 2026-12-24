@@ -5,6 +5,7 @@ import type { Stage } from "../art/stage";
 import type { TBarrelId } from "../content/barrels";
 import type { TDebris } from "../core/debris";
 import type { TTile } from "../core/grid";
+import type { TLedgerEntry, TLedgerSection } from "../core/ledger";
 import type { TBlocker } from "../core/level";
 import type { TOffer } from "../core/stations";
 import type { Turn } from "../core/turn";
@@ -25,9 +26,10 @@ import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearSt
 import { flyStep, launch, restingPoint } from "../core/debris";
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
+import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
-import { PerSeat } from "../core/turn";
+import { MOST_SEATS, PerSeat } from "../core/turn";
 import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -89,6 +91,8 @@ interface TCarriedThing {
  * too, bolted down: it wears down and shakes as they do, but no one picks it up.
  */
 interface TCarryable extends TBreakable {
+  /** What tells it from the rest, the same on every device that plays along: things come with the town, in order */
+  readonly id: number;
   readonly thing: TCarriedThing;
   readonly body: Actor;
   readonly shadow: TNullable<Actor>;
@@ -138,6 +142,22 @@ interface TFlying {
 }
 
 /**
+ * How something players had a hand in is now: down on the ground, over someone's head, flying, or broken for good.
+ */
+interface TCarryState {
+  readonly as: "down" | "held" | "air" | "gone";
+  /** Where its base's middle is, if it's down */
+  readonly at?: TVec;
+  /** Whether it was set down as part of a wall */
+  readonly placed?: boolean;
+  /** The seat of whoever holds it or threw it */
+  readonly by?: number;
+  /** For a small prop, which way it's turned */
+  readonly prop?: string;
+  readonly health?: number;
+}
+
+/**
  * What carrying tells the scene, for blasts and sound.
  */
 export interface TCarryListeners {
@@ -184,6 +204,17 @@ export class Carrying {
   readonly #hands: PerSeat<TNullable<TLifted>>;
   /** What's in the air */
   #flying: readonly TFlying[] = [];
+
+  /**
+   * What players had a hand in, which no longer is as the town came with it, and which of those are gone for good.
+   */
+  readonly #touched = new Set<TCarryable>();
+  readonly #gone = new Set<number>();
+
+  /**
+   * How many things the town came with so far.
+   */
+  #count = 0;
   /** The things shaking from a blow, and the seconds each has left */
   readonly #shaking = new Map<TCarryable, number>();
   /** A faint copy of the carried thing where it would be set down, the tile it takes, and where a throw would land */
@@ -242,7 +273,7 @@ export class Carrying {
       const thing = (carry.things as Readonly<Record<string, TCarriedThing>>)[prop.prop];
 
       if (shown && isDefined(thing)) {
-        const item: TCarryable = carryable(thing, shown.body, shown.shadow, prop, null, prop.box, prop.body, amount => this.hit(item, amount));
+        const item: TCarryable = carryable(this.#count++, thing, shown.body, shown.shadow, prop, null, prop.box, prop.body, amount => this.hit(item, amount));
 
         added.push(item);
       }
@@ -253,7 +284,7 @@ export class Carrying {
 
       if (base) {
         const { name, chips, fixed } = BARRELS[this.#level.barrelKind(index)];
-        const item: TCarryable = carryable({ ...(fixed ? SETTINGS.hydrants.wear : carry.barrel), name, chips, fixed }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
+        const item: TCarryable = carryable(this.#count++, { ...(fixed ? SETTINGS.hydrants.wear : carry.barrel), name, chips, fixed }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
 
         added.push(item);
       }
@@ -279,6 +310,136 @@ export class Carrying {
    */
   get #held(): TNullable<TCarryable> {
     return this.#hands.now?.item ?? null;
+  }
+
+  /**
+   * Everything players had a hand in: where it is, who has it, and how worn it is.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<TCarryState, TNullable<TDebris>>({
+    list: () => this.#states(),
+    put: (key, state, debris) => {
+      const item = this.#items.find(({ id }) => id === key);
+
+      if (item) {
+        this.#make(item, state, debris);
+      }
+
+      return isDefined(item) || this.#gone.has(Number(key));
+    },
+  });
+
+  /**
+   * Lists everything players had a hand in.
+   *
+   * @yields Each thing, how it is, and for one in the air how it flies
+   */
+  * #states(): Generator<TLedgerEntry<TCarryState, TNullable<TDebris>>> {
+    for (const id of this.#gone) {
+      yield [id, { as: "gone" }];
+    }
+
+    for (const { item, owner, debris } of this.#flying) {
+      yield [item.id, { as: "air", by: owner, prop: item.prop?.prop, health: item.health }, { ...debris }];
+    }
+
+    for (let seat = 0; seat < MOST_SEATS; seat++) {
+      const item = this.#hands.of(seat)?.item;
+
+      if (item) {
+        yield [item.id, { as: "held", by: seat, prop: item.prop?.prop, health: item.health }];
+      }
+    }
+
+    for (const item of this.#touched) {
+      // A barrel that burst where it stood is the barrels' own business.
+      if (!this.#aloft(item) && (!isDefined(item.barrel) || this.#level.state.barrels.has(item.barrel))) {
+        yield [item.id, { as: "down", at: boxMiddle(item.blocks), placed: item.placed, prop: item.prop?.prop, health: item.health }];
+      }
+    }
+  }
+
+  /**
+   * Makes a thing as it is on another device.
+   *
+   * @param item The thing
+   * @param state How it is there
+   * @param debris How it flies, if it's in the air
+   */
+  #make(item: TCarryable, state: TCarryState, debris: TNullable<TDebris>): void {
+    const { as, at, by = 0, prop, health = item.health } = state;
+    const inHands = this.#hands.of(by)?.item === item;
+
+    if (as === "gone") {
+      this.#letGo(item);
+
+      if (item.prop) {
+        this.#level.liftProp(item.prop.id);
+      }
+      else if (isDefined(item.barrel)) {
+        this.#level.dropBarrel(item.barrel);
+      }
+
+      this.#discard(item);
+
+      return;
+    }
+
+    if (isDefined(prop) && prop !== item.prop?.prop) {
+      this.#face(item, prop);
+    }
+
+    if (health !== item.health) {
+      if (health < item.health && !this.#shaking.has(item)) {
+        this.#shaking.set(item, SHAKE.seconds);
+      }
+
+      item.health = health;
+      this.#batter(item);
+    }
+
+    if (as === "held" && !inHands) {
+      this.#letGo(item);
+      this.#turn.as(by, () => this.pickUp(item));
+    }
+    else if (as === "air" && debris) {
+      const lift = inHands ? this.#hands.of(by)?.lift ?? 0 : 0;
+
+      // Not seen in anyone's hands, it still has to leave the ground.
+      if (!this.#aloft(item)) {
+        this.#turn.as(by, () => this.pickUp(item));
+      }
+
+      this.#letGo(item);
+      this.#flying = [...this.#flying, { item, owner: by, debris: { ...debris, height: debris.height || lift }, hit: new Set(), wear: 0 }];
+    }
+    else if (as === "down" && at) {
+      const { grid } = this.#level.data;
+      const aloft = this.#aloft(item);
+
+      this.#letGo(item);
+
+      if (aloft || state.placed !== item.placed || distance(at, boxMiddle(item.blocks)) > 1) {
+        this.#settle(item, at, state.placed ? tilesBox(grid, [tileAt(grid, at)]) : undefined);
+      }
+    }
+  }
+
+  /**
+   * Takes a thing out of whoever's hands it's in, or out of the air.
+   *
+   * @param item The thing
+   */
+  #letGo(item: TCarryable): void {
+    for (let seat = 0; seat < MOST_SEATS; seat++) {
+      if (this.#hands.of(seat)?.item === item) {
+        this.#turn.as(seat, () => {
+          this.#hands.now = null;
+        });
+      }
+    }
+
+    this.#flying = this.#flying.filter(flying => flying.item !== item);
+    item.body.graphics.opacity = 1;
   }
 
   /**
@@ -381,6 +542,15 @@ export class Carrying {
       return;
     }
 
+    // How much it takes is for whoever runs the game to say; whoever struck it sees it shake at once.
+    if (this.#turn.follows) {
+      this.#rattle(item);
+
+      return;
+    }
+
+    this.#touched.add(item);
+
     const worn = wearOf(item.health, amount);
 
     item.health = worn.health;
@@ -392,6 +562,15 @@ export class Carrying {
     }
 
     this.#batter(item);
+    this.#rattle(item);
+  }
+
+  /**
+   * Shakes a thing that was struck.
+   *
+   * @param item The thing
+   */
+  #rattle(item: TCarryable): void {
     this.#shaking.set(item, SHAKE.seconds);
     this.#on.struck(boxMiddle(item.base), item.thing.fixed === true);
   }
@@ -489,6 +668,7 @@ export class Carrying {
    */
   pickUp(item: TCarryable): void {
     this.#shaking.delete(item);
+    this.#touched.add(item);
 
     if (item.prop) {
       this.#level.liftProp(item.prop.id);
@@ -651,7 +831,18 @@ export class Carrying {
     const item = this.#held;
     const name = item?.prop ? turnedProp(item.prop.prop, other => other in SETTINGS.carry.things) : null;
 
-    if (!item?.prop || !isDefined(name)) {
+    return isDefined(item) && isDefined(name) && this.#face(item, name);
+  }
+
+  /**
+   * Turns a small prop to lie as another one does.
+   *
+   * @param item The prop
+   * @param name The one that lies the way it should
+   * @returns Whether it could be
+   */
+  #face(item: TCarryable, name: string): boolean {
+    if (!item.prop) {
       return false;
     }
 
@@ -786,7 +977,13 @@ export class Carrying {
       flying.hit.add(struck);
 
       if (isDefined(item.barrel)) {
-        this.#blast(flying);
+        if (this.#turn.follows) {
+          Object.assign(debris, { vx: 0, vy: 0, vz: 0, resting: true });
+        }
+        else {
+          this.#blast(flying);
+        }
+
 
         return;
       }
@@ -798,7 +995,8 @@ export class Carrying {
       debris.vy *= -0.2;
     }
 
-    if (debris.resting) {
+    // Where it comes down, and what that does, is for whoever runs the game to say.
+    if (debris.resting && !this.#turn.follows) {
       if (isDefined(item.barrel)) {
         this.#blast(flying);
 
@@ -869,6 +1067,8 @@ export class Carrying {
    * @param item The thing
    */
   #discard(item: TCarryable): void {
+    this.#touched.delete(item);
+    this.#gone.add(item.id);
     this.#items.splice(this.#items.indexOf(item), 1);
     this.#moved = true;
     this.#stage.remove(item.body);
@@ -953,6 +1153,8 @@ export class Carrying {
    * @param blocks The ground it blocks there, if more than its base
    */
   #settle(item: TCarryable, middle: TVec, blocks?: TBox): void {
+    this.#touched.add(item);
+
     const by = sub(middle, boxMiddle(item.base));
 
     item.base = moveBox(item.base, by);
@@ -1000,6 +1202,7 @@ export class Carrying {
 /**
  * Builds a carryable thing, remembering where its actor and shadow sit from its base.
  *
+ * @param id What tells it from the rest
  * @param thing What kind of thing it is: what the prompt calls it, and how hard it hits
  * @param body Its actor
  * @param shadow Its shadow, if it casts one
@@ -1010,10 +1213,11 @@ export class Carrying {
  * @param struck Lands a blow on it
  * @returns The thing
  */
-function carryable(thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, prop: TNullable<TBlocker>, barrel: TNullable<number>, base: TBox, top: TBox, struck: (amount: number) => void): TCarryable {
+function carryable(id: number, thing: TCarriedThing, body: Actor, shadow: TNullable<Actor>, prop: TNullable<TBlocker>, barrel: TNullable<number>, base: TBox, top: TBox, struck: (amount: number) => void): TCarryable {
   const middle = boxMiddle(base);
 
   return {
+    id,
     thing,
     body,
     shadow,

@@ -1,32 +1,9 @@
 import type { TNullable } from "@eoussama/core";
+import type { TLedgerKey, TLedgerSection } from "../core/ledger";
 
 import { sameValue } from "./values";
 
 
-
-/**
- * What tells one thing in a section of the ledger from the others.
- */
-export type TLedgerKey = number | string;
-
-/**
- * One thing in a section: which it is, what's true of it, and what changes by itself all the time, such as how
- * long it has left, which goes along whenever the rest changes but never has it sent by itself.
- */
-export type TLedgerEntry = readonly [key: TLedgerKey, what: unknown, when?: unknown];
-
-/**
- * A part of what's true in a run, such as which doors are open, that everyone must agree on: whoever runs the
- * game lists it, and everyone else makes it so on their end.
- */
-export interface TLedgerSection {
-  /** Lists all there is */
-  readonly list: () => Iterable<TLedgerEntry>;
-  /** Makes one thing so, whether it's new or changed, and tells whether it could: what it's about may not be there yet */
-  readonly put: (key: TLedgerKey, what: unknown, when: unknown) => boolean;
-  /** Takes one thing away */
-  readonly drop: (key: TLedgerKey) => void;
-}
 
 /**
  * The sections of a ledger, by name. They're made so in this order, so what others lean on comes first.

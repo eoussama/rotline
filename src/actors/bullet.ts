@@ -117,6 +117,8 @@ export class Bullet extends Actor {
   shot: TShot = PLAIN_SHOT;
   /** The seat of whoever fired it, whose hits are its hits */
   owner = 0;
+  /** Whether whoever fired it sees it on their own device without being told */
+  foretold = false;
 
   /**
    * Creates a bullet.

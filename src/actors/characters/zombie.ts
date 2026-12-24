@@ -8,6 +8,7 @@ import type { TPush } from "../../core/knockback";
 import type { TPowerState } from "../../core/powers";
 import type { TVec } from "../../core/vec";
 import type { TDevice } from "../../systems/defenses";
+import type { TBodyLook } from "../../systems/looks";
 
 import { UNBURNT } from "../../core/burn";
 import { createPowers } from "../../core/powers";
@@ -16,6 +17,11 @@ import { SETTINGS } from "../../settings";
 import { Character } from "./character";
 
 
+
+/**
+ * How many zombies are told apart before their numbers start over: as many as two bytes hold.
+ */
+const IDS = 0xFFFF;
 
 /**
  * What a zombie glows with.
@@ -27,6 +33,11 @@ export type TZombieGlow = "elite" | "rage" | "chill";
  * and draws it.
  */
 export class Zombie extends Character {
+  /** The number the last zombie to appear went by */
+  static #last = 0;
+
+  /** What it's told apart by from every other about, also on the devices of those who play along */
+  tag = 0;
   readonly kind: TZombieKind;
   health = 0;
   /** Its health when it appeared, for health bars */
@@ -116,6 +127,8 @@ export class Zombie extends Character {
    * @param health Its health, in pistol hits
    */
   revive(position: TVec, speed: number, health: number): void {
+    Zombie.#last = (Zombie.#last % IDS) + 1;
+    this.tag = Zombie.#last;
     this.pos.setTo(position.x, position.y);
     this.health = health;
     this.maxHealth = health;
@@ -226,6 +239,43 @@ export class Zombie extends Character {
    */
   protected override face(facing: TVec): void {
     super.face(this.swivel === Infinity ? facing : bendToward(this.facing, facing, this.swivel));
+  }
+
+  /**
+   * Shows it as whoever runs the game last told of it, instead of living by itself.
+   *
+   * @param look What it looks like
+   */
+  mimic(look: TBodyLook): void {
+    const { at, facing, pose, hop, shown } = look;
+
+    this.pos.setTo(at.x, at.y);
+    this.facing = { x: Math.cos(facing), y: Math.sin(facing) };
+    this.pose = pose;
+    this.hop(hop);
+
+    if (shown !== this.#emerged) {
+      this.#emerged = shown;
+      this.#showOpacity();
+    }
+  }
+
+  /**
+   * What it looks like to those it's told of, but for what only the horde knows.
+   *
+   * @returns Its place, the way it faces, its pose, how high it is and how much of it shows
+   */
+  get seen(): Pick<TBodyLook, "id" | "kind" | "at" | "facing" | "pose" | "elite" | "hop" | "shown"> {
+    return {
+      id: this.tag,
+      kind: this.kind,
+      at: { x: this.pos.x, y: this.pos.y },
+      facing: Math.atan2(this.facing.y, this.facing.x),
+      pose: this.pose,
+      elite: this.elite,
+      hop: -this.graphics.offset.y * this.scale.y,
+      shown: this.#emerged,
+    };
   }
 
   /**

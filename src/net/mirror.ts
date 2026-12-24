@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
-import type { TBodyLook, TPetLook, TPlayerLook, TSnapshot, TSnapshotPiece } from "./snapshot";
+import type { TBodyLook, TPetLook, TPlayerLook } from "../systems/looks";
+import type { TSnapshot, TSnapshotPiece } from "./snapshot";
 
 import { distance } from "../core/vec";
 
@@ -208,7 +209,10 @@ export class Mirror {
       const then = next?.bodies.get(body.id);
 
       if (then) {
-        return { ...body, ...this.#moved(body, then, share, span), hop: body.hop + (then.hop - body.hop) * share };
+        const { winds, hop } = body;
+        const left = winds && then.winds ? winds.left + (then.winds.left - winds.left) * share : winds?.left ?? 0;
+
+        return { ...body, ...this.#moved(body, then, share, span), hop: hop + (then.hop - hop) * share, winds: winds && { ...winds, left } };
       }
 
       const whole = !next || next.pieces.size >= next.count;

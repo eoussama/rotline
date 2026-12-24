@@ -1,6 +1,7 @@
 import type { Graphic } from "excalibur";
 import type { TPlacedPiece } from "../art/map-art";
 import type { Stage } from "../art/stage";
+import type { TLedgerSection } from "../core/ledger";
 import type { TVec } from "../core/vec";
 import type { Level } from "./level";
 
@@ -9,6 +10,7 @@ import { Actor, vec } from "excalibur";
 import { brokenPipe } from "../art/broken-pipe";
 import { artScale, placePiece, propPiece, showPiece } from "../art/map-art";
 import { BARRELS } from "../content/barrels";
+import { ledgerSection } from "../core/ledger";
 import { boxMiddle } from "../core/vec";
 
 
@@ -95,6 +97,23 @@ export class Barrels {
       showPiece(view, standing || this.#level.lifted(index), standing);
     });
   }
+
+  /**
+   * The barrels that burst.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<true>({
+    list: () => this.#views.flatMap((_, index) => (this.#level.state.barrels.has(index) || this.#level.lifted(index) ? [] : [[index, true] as const])),
+    put: (index) => {
+      const there = typeof index === "number" && index < this.#views.length;
+
+      if (there && (this.#level.state.barrels.has(index) || this.#level.lifted(index))) {
+        this.#level.dropBarrel(index);
+        this.burst(index);
+      }
+
+      return there;
+    },
+  });
 
   /**
    * Bursts a barrel where it stands. One bolted down leaves its pipe in the ground.

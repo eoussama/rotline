@@ -1,15 +1,18 @@
 import type { TNullable } from "@eoussama/core";
 import type { Animation, Material, Scene } from "excalibur";
 import type { TPowerUpId } from "../content/power-ups";
+import type { TLedgerKey, TLedgerSection } from "../core/ledger";
 import type { TBuffs } from "../core/power-ups";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 
+import { isDefined } from "@eoussama/core";
 import { Actor, Color, vec } from "excalibur";
 
 import { artScale, spinAnimation } from "../art/map-art";
 import { POWER_UP_IDS, POWER_UPS } from "../content/power-ups";
 import { magnetStep } from "../core/drops";
+import { ledgerSection } from "../core/ledger";
 import { createBuffs, grant, tickBuffs } from "../core/power-ups";
 import { recordOf } from "../core/record";
 import { closest, distance } from "../core/vec";
@@ -34,6 +37,24 @@ const PICKUP_DEPTH = 7.5;
  * How close the player must come to pick one up.
  */
 const REACH = 18;
+
+/**
+ * How long one waits, out of sight, for word that it was taken, in seconds. Without any, it's still there.
+ */
+const WAIT = 1;
+
+/**
+ * What the timed ones granted go by in the ledger, where those on the ground go by their number.
+ */
+const BUFFS = "buffs";
+
+/**
+ * How long a power-up on the ground has left, and where it is.
+ */
+interface TDropped {
+  readonly life: number;
+  readonly at: TVec;
+}
 
 /**
  * How many power-ups are made before play, rather than as one drops.
@@ -63,6 +84,10 @@ const GLOW_SIZE = 46;
 class PowerUpPickup extends Actor {
   power: TPowerUpId = "maxAmmo";
   life = 0;
+  /** What tells it from every other one dropped this run */
+  tag = 0;
+  /** Seconds since it reached a player, on a device that waits to be told so, or `null` */
+  reached: TNullable<number> = null;
   readonly #looks: Readonly<Record<TPowerUpId, Animation>>;
   readonly #glow: TNullable<Material>;
 
@@ -96,6 +121,7 @@ class PowerUpPickup extends Actor {
   drop(id: TPowerUpId, position: TVec): void {
     this.power = id;
     this.life = LIFE;
+    this.reached = null;
     this.pos.setTo(position.x, position.y);
     this.graphics.use(this.#looks[id]);
     this.graphics.opacity = 1;
@@ -134,6 +160,12 @@ export class PowerUps {
   readonly #onCollect: (id: TPowerUpId) => void;
   #buffs: TBuffs = createBuffs();
   #dropped = 0;
+
+  /**
+   * How many were dropped, and how many granted, so far.
+   */
+  #count = 0;
+  #grants = 0;
 
   /**
    * Creates the power-up system.
@@ -189,8 +221,64 @@ export class PowerUps {
    * @param position Where
    */
   drop(id: TPowerUpId, position: TVec): void {
-    this.#pickups.acquire().drop(id, position);
+    this.#lay(this.#count++, id, position);
     this.#dropped++;
+  }
+
+  /**
+   * Lays a power-up on the ground.
+   *
+   * @param key What tells it from the others
+   * @param id Which one
+   * @param position Where
+   * @returns It
+   */
+  #lay(key: number, id: TPowerUpId, position: TVec): PowerUpPickup {
+    const pickup = this.#pickups.acquire();
+
+    pickup.tag = key;
+    pickup.drop(id, position);
+
+    return pickup;
+  }
+
+  /**
+   * Every power-up on the ground, and how long those granted have left.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<TPowerUpId | number, TBuffs | TDropped>({
+    list: () => [[BUFFS, this.#grants, this.#buffs], ...this.#pickups.active.map(({ tag, power, life, pos }) => [tag, power, { life, at: { x: pos.x, y: pos.y } }] as const)],
+    put: (key, power, when) => {
+      if (typeof power === "number") {
+        this.#grants = power;
+        this.#buffs = when as TBuffs;
+      }
+      else {
+        const { life, at } = when as TDropped;
+        const pickup = this.#byId(key) ?? this.#lay(Number(key), power, at);
+
+        this.#count = Math.max(this.#count, pickup.tag + 1);
+        pickup.life = life;
+      }
+
+      return true;
+    },
+    drop: (key) => {
+      const pickup = this.#byId(key);
+
+      if (pickup) {
+        this.#pickups.release(pickup);
+      }
+    },
+  });
+
+  /**
+   * Finds a power-up on the ground.
+   *
+   * @param key What tells it from the others
+   * @returns It, if it's still there
+   */
+  #byId(key: TLedgerKey): PowerUpPickup | undefined {
+    return this.#pickups.active.find(({ tag }) => tag === key);
   }
 
   /**
@@ -200,6 +288,7 @@ export class PowerUps {
    */
   grant(id: TPowerUpId): void {
     this.#buffs = grant(this.#buffs, id);
+    this.#grants++;
   }
 
   /**
@@ -217,6 +306,13 @@ export class PowerUps {
       pickup.life -= seconds;
       pickup.bob(LIFE - pickup.life);
 
+      // Whether a player got it is for whoever runs the game to say; with no word, it's there again.
+      if (isDefined(pickup.reached)) {
+        pickup.reached = pickup.reached + seconds < WAIT ? pickup.reached + seconds : null;
+
+        return pickup.life > 0;
+      }
+
       const taker = closest(takers, ({ at }) => distance(at, pickup.pos), Infinity)?.item;
 
       if (taker) {
@@ -225,6 +321,13 @@ export class PowerUps {
         pickup.pos.setTo(position.x, position.y);
 
         if (distance(position, taker.at) <= REACH) {
+          if (this.#turn.follows) {
+            pickup.reached = 0;
+            pickup.graphics.opacity = 0;
+
+            return pickup.life > 0;
+          }
+
           this.#turn.as(taker.seat, () => this.#onCollect(pickup.power));
 
           return false;

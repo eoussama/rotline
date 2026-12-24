@@ -6,12 +6,25 @@ export const MOST_SEATS = 4;
 /**
  * Whose doing whatever happens now is. A run has a seat for each player, and what they share, such as the
  * horde and the props lying about, asks here who's using it. With one player it's always their turn.
+ *
+ * It also knows who has the say. When friends play over a network, one of their devices runs the game and the
+ * others follow it: they show what it tells them, and only play their own player's orders ahead of its word, so
+ * nobody waits to see themselves move.
  */
 export class Turn {
   /** The seat whose turn it is, from 0 */
   seat = 0;
   /** The seat of whoever plays on this device, whose screen it is */
   here = 0;
+  /** Whether another device runs the game, and this one shows what it's told */
+  follows = false;
+  /**
+   * How long ago each seat's player saw what they're acting on, in milliseconds, for the hits of those far
+   * away to land where they aimed. None of them is behind when everyone plays on this device.
+   */
+  readonly lags: number[] = [];
+  /** Whether what happens now is a player's own order, which their own device plays by itself */
+  #foretold = false;
 
   /**
    * Whether it's the turn of whoever plays on this device, who alone is shown what only concerns them, such
@@ -24,6 +37,25 @@ export class Turn {
   }
 
   /**
+   * Whether what happens now follows from a player's own order alone, so their own device shows it at once
+   * without being told.
+   *
+   * @returns Whether it does
+   */
+  get foretold(): boolean {
+    return this.#foretold;
+  }
+
+  /**
+   * How long ago whoever's turn it is saw what they're acting on.
+   *
+   * @returns How long, in milliseconds
+   */
+  get lag(): number {
+    return this.lags[this.seat] ?? 0;
+  }
+
+  /**
    * Does something as another seat's doing, then hands the turn back to whoever had it.
    *
    * @param seat Whose doing it is
@@ -33,13 +65,61 @@ export class Turn {
   as<T>(seat: number, act: () => T): T {
     const was = this.seat;
 
+    if (seat === was) {
+      return act();
+    }
+
     this.seat = seat;
+
+    try {
+      // What one player's order does to another is news to that one.
+      return this.#told(false, act);
+    }
+    finally {
+      this.seat = was;
+    }
+  }
+
+  /**
+   * Does what follows from a player's own order alone, which their device plays ahead of whoever runs the game.
+   *
+   * @param act What's done
+   * @param foretold Whether it does, for something that carries on from an order given earlier
+   * @returns What it came to
+   */
+  foretell<T>(act: () => T, foretold = true): T {
+    return this.#told(foretold, act);
+  }
+
+  /**
+   * Does what only whoever runs the game has a say in, such as who dies and what's picked up. A device that
+   * follows another's game leaves it be: it's told what came of it.
+   *
+   * @param act What's done
+   */
+  decide(act: () => void): void {
+    if (!this.follows) {
+      this.#told(false, act);
+    }
+  }
+
+  /**
+   * Does something with what happens counted as foretold or not, then puts that back as it was.
+   *
+   * @param foretold Whether it is
+   * @param act What's done
+   * @returns What it came to
+   */
+  #told<T>(foretold: boolean, act: () => T): T {
+    const was = this.#foretold;
+
+    this.#foretold = foretold;
 
     try {
       return act();
     }
     finally {
-      this.seat = was;
+      this.#foretold = was;
     }
   }
 }

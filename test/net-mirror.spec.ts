@@ -1,4 +1,5 @@
-import type { TBodyLook, TPlayerLook, TSnapshot, TSnapshotPiece } from "../src/net/snapshot";
+import type { TSnapshot, TSnapshotPiece } from "../src/net/snapshot";
+import type { TBodyLook, TPlayerLook } from "../src/systems/looks";
 
 import { describe, expect, it } from "vitest";
 
@@ -10,7 +11,7 @@ import { PIECE_SIZE, readSnapshotPiece, writeSnapshot } from "../src/net/snapsho
 
 
 function body(id: number, x: number, more: Partial<TBodyLook> = {}): TBodyLook {
-  return { id, kind: "walker", at: { x, y: 2000 }, facing: 0, pose: "move", elite: null, glow: null, hop: 0, shown: 1, winds: null, health: null, ...more };
+  return { id, kind: "walker", at: { x, y: 2000 }, facing: 0, pose: "move", elite: null, glow: null, burning: false, hop: 0, shown: 1, winds: null, health: null, ...more };
 }
 
 function player(seat: number, x: number, more: Partial<TPlayerLook> = {}): TPlayerLook {
@@ -42,7 +43,7 @@ function through(sent: TSnapshot): TSnapshotPiece[] {
 
 describe("snapshots", () => {
   it("come through as they were, near enough not to see", () => {
-    const special = body(65_535, 5400.3, { kind: "butcher", pose: "attack", elite: "bounty", hop: 40, shown: 0.4, winds: { move: "slam", angle: 2, left: 0.5 }, health: 0.75 });
+    const special = body(65_535, 5400.3, { kind: "butcher", pose: "attack", elite: "bounty", hop: 40, shown: 0.4, winds: { move: "slam", angle: 2, left: 0.5, pace: 48 }, burning: true, health: 0.75 });
     const sent = snapshot(90_000, [body(1, 4000.13), special], [player(0, 5000), player(3, 9000, { standing: "down", bleed: 21.5, helped: 0.5, pet: { at: { x: 8990, y: 3010 }, facing: 1, pose: "rush" } })]);
     const [piece] = through(sent);
 
@@ -51,14 +52,14 @@ describe("snapshots", () => {
     expect(piece?.head?.spent).toEqual(sent.spent);
     expect(piece?.head?.alive).toBe(42);
     expect(piece?.bodies[0]?.at.x).toBeCloseTo(4000.13, 0);
-    expect(piece?.bodies[1]).toMatchObject({ id: 65_535, kind: "butcher", pose: "attack", elite: "bounty", hop: 40, winds: { move: "slam", left: 0.5 } });
+    expect(piece?.bodies[1]).toMatchObject({ id: 65_535, kind: "butcher", pose: "attack", elite: "bounty", hop: 40, burning: true, winds: { move: "slam", left: 0.5, pace: 48 } });
     expect(piece?.bodies[1]?.health).toBeCloseTo(0.75, 2);
     expect(piece?.head?.players[1]).toMatchObject({ seat: 3, standing: "down", bleed: 21.5, gun: "smg", level: 7, carrying: true });
     expect(piece?.head?.players[1]?.pet?.at.x).toBeCloseTo(8990, 0);
   });
 
   it("split so each piece fits in one packet, whatever's in them", () => {
-    const crowd = Array.from({ length: 160 }, (_, id) => body(id, 5000 + id, { elite: "armored", hop: 3, shown: 0.5, winds: { move: "leap", angle: 1, left: 1 }, health: 1 }));
+    const crowd = Array.from({ length: 160 }, (_, id) => body(id, 5000 + id, { elite: "armored", hop: 3, shown: 0.5, winds: { move: "leap", angle: 1, left: 1, pace: 50 }, health: 1 }));
     const pieces = writeSnapshot(1, snapshot(1, crowd, [0, 1, 2, 3].map(seat => player(seat, 5000, { standing: "down", bleed: 1, pet: { at: { x: 1, y: 1 }, facing: 0, pose: "idle" } }))));
 
     expect(Math.max(...pieces.map(({ length }) => length))).toBeLessThanOrEqual(PIECE_SIZE);

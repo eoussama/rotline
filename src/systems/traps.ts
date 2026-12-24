@@ -5,6 +5,7 @@ import type { TLabel } from "../actors/sign";
 import type { Stage } from "../art/stage";
 import type { TTrapKind } from "../content/traps";
 import type { TGrid } from "../core/grid";
+import type { TLedgerSection } from "../core/ledger";
 import type { TLevel } from "../core/level";
 import type { TScore } from "../core/scoring";
 import type { TOffer } from "../core/stations";
@@ -21,6 +22,7 @@ import { againstWall, artScale, pieceTop, placePiece, propPiece } from "../art/m
 import { TRAPS } from "../content/traps";
 import { points } from "../core/format";
 import { reachPoint, tileAt, tilesBox } from "../core/grid";
+import { ledgerSection } from "../core/ledger";
 import { pickOne } from "../core/random";
 import { createTrap, stepTrap, switchOn, trapOffer } from "../core/traps";
 import { PerSeat } from "../core/turn";
@@ -536,6 +538,27 @@ export class Traps {
 
     return { trap, offer: trapOffer(trap, this.#states[index] ?? createTrap(), score), distance: found.distance, view: terminal };
   }
+
+  /**
+   * The traps running or cooling down, and whose they are.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<Pick<TTrapState, "phase"> & { readonly owner: number }, number>({
+    list: () => this.#states.flatMap(({ phase, timer }, index) => (phase === "off" ? [] : [[index, { phase, owner: this.#owners[index] ?? 0 }, timer] as const])),
+    put: (key, { phase, owner }, timer) => {
+      const index = Number(key);
+      const there = index < this.#traps.length;
+
+      if (there) {
+        this.#states[index] = { phase, timer };
+        this.#owners[index] = owner;
+      }
+
+      return there;
+    },
+    drop: (key) => {
+      this.#states[Number(key)] = createTrap();
+    },
+  });
 
   /**
    * Switches a trap on; it's already paid for.

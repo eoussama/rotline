@@ -27,6 +27,8 @@ export interface TPool {
   readonly age?: number;
   /** The seat of whoever's doing it was, whose kills are its kills, for one that was spilled */
   readonly owner?: number;
+  /** What tells it from the others that were spilled */
+  readonly id?: number;
 }
 
 /**

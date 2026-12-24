@@ -3,6 +3,7 @@ import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TPool, TPoolKind, TSmoke } from "../core/hazards";
+import type { TLedgerSection } from "../core/ledger";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Horde } from "./horde";
@@ -12,6 +13,7 @@ import { Actor, Circle, Color, Rectangle, vec } from "excalibur";
 
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { agePools, blastDamage, breathe, poolAt, pressure } from "../core/hazards";
+import { ledgerSection } from "../core/ledger";
 import { PerSeat } from "../core/turn";
 import { distance } from "../core/vec";
 import { ownWidth, POOL_ROOM } from "../fx/ground-shaders";
@@ -259,6 +261,11 @@ export class Effects {
   /** Whether it's raining, which keeps the ground from burning */
   wet = false;
   #pools: TPool[] = [];
+
+  /**
+   * How many pools were spilled so far.
+   */
+  #count = 0;
   /** Those of the frame, with what burns around town */
   #lying: readonly TPool[] = [];
   /** The zombies glue or water holds back this frame */
@@ -313,12 +320,35 @@ export class Effects {
   }
 
   /**
+   * Every pool that was spilled.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<Omit<TPool, "id" | "life" | "age">, { readonly life: number; readonly age: number }>({
+    list: () => this.#pools.map(({ id = 0, kind, position, radius, wild, owner, life, age = 0 }) => [id, { kind, position, radius, wild, owner }, { life, age }]),
+    put: (key, pool, left) => {
+      const id = Number(key);
+
+      this.#count = Math.max(this.#count, id + 1);
+      this.#pools = [...this.#pools.filter(other => other.id !== id), { ...pool, ...left, id }];
+
+      return true;
+    },
+    drop: (key) => {
+      this.#pools = this.#pools.filter(({ id }) => id !== key);
+    },
+  });
+
+  /**
    * Lays a pool on the ground. Water puts out whatever burns under it.
    *
    * @param pool The pool
    * @returns Whether it took, as fire doesn't in the rain or in water
    */
   #lay(pool: TPool): boolean {
+    // What spills where is for whoever runs the game to say.
+    if (this.#turn.follows) {
+      return false;
+    }
+
     if (pool.kind === "fire" && (this.wet || isDefined(poolAt(this.#pools.filter(({ kind }) => kind === "water"), pool.position)))) {
       return false;
     }
@@ -327,7 +357,7 @@ export class Effects {
       this.#pools = this.#pools.filter(({ kind, position }) => kind !== "fire" || distance(position, pool.position) > pool.radius);
     }
 
-    this.#pools.push({ ...pool, position: { x: pool.position.x, y: pool.position.y }, owner: this.#turn.seat });
+    this.#pools.push({ ...pool, position: { x: pool.position.x, y: pool.position.y }, owner: this.#turn.seat, id: this.#count++ });
 
     return true;
   }
@@ -416,7 +446,9 @@ export class Effects {
       player.grip = this.grip(player.pos);
     }
 
-    this.#getZombies(on, seconds);
+    if (!this.#turn.follows) {
+      this.#getZombies(on, seconds);
+    }
 
     for (const { id, player } of seats) {
       this.#choke(id, player, on.smoke, seconds);

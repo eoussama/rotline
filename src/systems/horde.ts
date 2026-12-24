@@ -14,6 +14,7 @@ import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Defenses, TDevice } from "./defenses";
 import type { Level } from "./level";
+import type { TBodyLook } from "./looks";
 
 import { isDefined } from "@eoussama/core";
 import { Color } from "excalibur";
@@ -24,7 +25,7 @@ import { DEFENSES } from "../content/defenses";
 import { ELITE_BLAST, ELITE_SPLIT, ELITES } from "../content/elites";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { breakDown } from "../core/breakdown";
-import { ignite, stepBurn } from "../core/burn";
+import { ignite, stepBurn, UNBURNT } from "../core/burn";
 import { blockingAhead } from "../core/carry";
 import { keepAway, resolveCircle, slideCircle } from "../core/collision";
 import { findDetour } from "../core/detour";
@@ -282,6 +283,24 @@ const BOSS_DRAG = 0.12;
 const SPLIT_GAP = 10;
 
 /**
+ * How long where the zombies stood is remembered, in milliseconds, for the shots of those who see them later.
+ */
+const REMEMBERED = 450;
+
+/**
+ * Where every zombie stood at one moment.
+ */
+interface TPast {
+  readonly time: number;
+  readonly spots: ReadonlyMap<Zombie, { readonly tag: number; readonly x: number; readonly y: number }>;
+}
+
+/**
+ * A fire that only shows, on a zombie someone else's device burns.
+ */
+const ALIGHT: TBurn = { ...UNBURNT, seconds: 1 };
+
+/**
  * Spawns zombies of every kind at the level's active spawns, walks each to the nearest player along a
  * flow field shared by all who chase them, keeps them from stacking up and lets them attack. Big ones
  * also charge and slam, after a warning.
@@ -319,6 +338,10 @@ export class Horde {
   #sought = false;
   /** How many zombies turned on each machine this frame */
   readonly #attackers = new Map<TDevice, number>();
+  /** Where the zombies stood over the last moments, newest last, while anyone sees them late */
+  #past: TPast[] = [];
+  /** How many zombies there are in all, told by whoever runs the game, as only those near are shown */
+  #told = 0;
   /** The outlines elites and the frenzied glow in, made once each, by color and the sprite's tint */
   readonly #looks = new Map<string, TNullable<Material>>();
 
@@ -353,7 +376,7 @@ export class Horde {
    * @returns The count
    */
   get count(): number {
-    return this.#zombies.length + this.#waiting.length + this.#arrivals.length;
+    return this.#turn.follows ? this.#told : this.#zombies.length + this.#waiting.length + this.#arrivals.length;
   }
 
   /**
@@ -391,6 +414,8 @@ export class Horde {
     this.#gather();
     this.#waiting = [];
     this.#arrivals = [];
+    this.#past = [];
+    this.#told = 0;
     this.#hash.clear();
 
     for (const chase of this.#chases) {
@@ -477,7 +502,7 @@ export class Horde {
    * @param burn How long and how hard the new flames burn
    */
   ignite(zombie: Zombie, burn: TBurn): void {
-    if (ZOMBIES[zombie.kind].fiery) {
+    if (ZOMBIES[zombie.kind].fiery || this.#turn.follows) {
       return;
     }
 
@@ -506,6 +531,10 @@ export class Horde {
    * @param chill How long and how much it slows, and how brittle it freezes
    */
   chill(zombie: Zombie, chill: TChill): void {
+    if (this.#turn.follows) {
+      return;
+    }
+
     const going = zombie.chill > 0;
     const { slow, brittle = 1 } = chill;
 
@@ -531,6 +560,10 @@ export class Horde {
    * @param seconds How long
    */
   stun(zombie: Zombie, seconds: number): void {
+    if (this.#turn.follows) {
+      return;
+    }
+
     if (isBoss(zombie.kind)) {
       this.chill(zombie, { seconds, slow: BOSS_SHOCK });
 
@@ -554,6 +587,10 @@ export class Horde {
    * @param seconds How long they head for it
    */
   lure(device: TDevice, reach: number, seconds: number): void {
+    if (this.#turn.follows) {
+      return;
+    }
+
     for (const zombie of this.bodiesWithin(device.at, reach)) {
       const { lure, kind, pos } = zombie;
       const taken = lure !== null && lure.device !== device && distance(lure.device.at, pos) < distance(device.at, pos);
@@ -610,6 +647,10 @@ export class Horde {
    * @param seconds The frame time
    */
   drag(center: TVec, radius: number, speed: number, seconds: number): void {
+    if (this.#turn.follows) {
+      return;
+    }
+
     this.near(center, radius, (zombie) => {
       const gap = sub(center, zombie.pos);
       const span = length(gap);
@@ -716,6 +757,18 @@ export class Horde {
     const before = zombie.health;
     // An armored elite takes less from every hit.
     const landed = felling ? Math.max(before, dealt) : through * (isDefined(zombie.elite) ? ELITES[zombie.elite].armor : 1);
+
+    // Whoever runs the game says what becomes of it: all a player sees at once is their own shot landing.
+    if (this.#turn.follows) {
+      if (this.#turn.foretold && this.#turn.mine) {
+        const hit: THit = { dealt: landed, killed: false, travel, force: Math.min(1, landed / before), critical: manner.critical === true, armored: !felling && through < dealt };
+
+        this.#on.hit(zombie, hit);
+        this.dent(zombie, hit);
+      }
+
+      return false;
+    }
 
     zombie.health = afterHit(zombie.health, landed);
 
@@ -1128,6 +1181,217 @@ export class Horde {
   }
 
   /**
+   * Shows the zombies whoever runs the game tells of, for one frame, in place of having them live here.
+   *
+   * @param bodies What each of those near looks like now
+   * @param count How many there are in all
+   * @param healthOf How much health a zombie of a kind has these days, to guess how hard a hit is on it
+   * @param seconds The frame time
+   */
+  follow(bodies: readonly TBodyLook[], count: number, healthOf: (kind: TZombieKind) => number, seconds: number): void {
+    const known = new Map(this.#zombies.map(zombie => [zombie.tag, zombie]));
+    let changed = false;
+
+    this.#told = count;
+
+    for (const body of bodies) {
+      const had = known.get(body.id);
+      const same = had?.kind === body.kind;
+      const zombie = same ? had : this.#pool(body.kind).acquire();
+
+      if (!same) {
+        zombie.revive(body.at, 0, healthOf(body.kind));
+        zombie.tag = body.id;
+        changed = true;
+      }
+      else {
+        known.delete(body.id);
+      }
+
+      this.#mimic(zombie, body, seconds);
+    }
+
+    // Whatever isn't told of anymore fell, or is far off.
+    for (const zombie of known.values()) {
+      this.#pool(zombie.kind).release(zombie);
+      changed = true;
+    }
+
+    if (changed) {
+      this.#gather();
+    }
+
+    this.#rebuildHash();
+  }
+
+  /**
+   * Shows one zombie as it's told of.
+   *
+   * @param zombie The zombie
+   * @param body What it looks like now
+   * @param seconds The frame time
+   */
+  #mimic(zombie: Zombie, body: TBodyLook, seconds: number): void {
+    const { elite, glow, burning, winds, health } = body;
+    const from = { x: zombie.pos.x, y: zombie.pos.y };
+
+    zombie.mimic(body);
+    zombie.elite = elite;
+    zombie.rage = glow === "rage" ? 1 : 0;
+    zombie.chill = glow === "chill" ? 1 : 0;
+    zombie.burn = burning ? ALIGHT : UNBURNT;
+    zombie.speed = winds?.pace ?? zombie.speed;
+    zombie.powers = winds ? { phase: "windup", move: winds.move, timer: winds.left, cooldown: 0, direction: { x: Math.cos(winds.angle), y: Math.sin(winds.angle) } } : createPowers(0);
+    zombie.health = isDefined(health) ? zombie.maxHealth * health : zombie.health;
+
+    this.#light(zombie);
+    this.#dress(zombie);
+    this.#fadeFlash(zombie, seconds);
+    this.#smolder(zombie, seconds, burning);
+
+    const walked = strides(zombie.stride, body.pose === "move" ? distance(from, zombie.pos) : 0, SETTINGS.audio.zombieStride);
+
+    zombie.stride = walked.carry;
+
+    if (walked.steps > 0) {
+      this.#on.step(zombie);
+    }
+  }
+
+  /**
+   * Shows that a zombie was hit, by whoever runs the game's word or ahead of it: it flashes, and is that much
+   * nearer its end, as far as anyone here can tell.
+   *
+   * @param zombie The zombie
+   * @param hit What the hit did
+   */
+  dent(zombie: Zombie, hit: THit): void {
+    zombie.health = Math.max(1, zombie.health - hit.dealt);
+    zombie.blink = SETTINGS.zombie.hitFlash;
+    zombie.graphics.material = this.#flash;
+  }
+
+  /**
+   * Takes one zombie away, as word came that it fell.
+   *
+   * @param zombie The zombie
+   */
+  bury(zombie: Zombie): void {
+    if (this.#zombies.includes(zombie)) {
+      zombie.health = 0;
+      this.#pool(zombie.kind).release(zombie);
+      this.#gather();
+    }
+  }
+
+  /**
+   * Finds a zombie by the number everyone knows it by.
+   *
+   * @param id The number
+   * @returns It, or `null` if it isn't about
+   */
+  byId(id: number): TNullable<Zombie> {
+    return this.#zombies.find(zombie => zombie.tag === id) ?? null;
+  }
+
+  /**
+   * Lists what the zombies near someone look like, to tell those who follow this game.
+   *
+   * @param near Where they are
+   * @param reach How far off a zombie still counts
+   * @returns Each, the nearest first
+   */
+  looks(near: TVec, reach: number): TBodyLook[] {
+    return this.#zombies
+      .map(zombie => ({ zombie, gap: distance(zombie.pos, near) }))
+      .filter(({ zombie, gap }) => gap <= reach || isBoss(zombie.kind))
+      .sort((a, b) => a.gap - b.gap)
+      .map(({ zombie }) => {
+        const { phase, move, direction, timer } = zombie.powers;
+
+        return {
+          ...zombie.seen,
+          glow: zombie.glow === "elite" ? null : zombie.glow,
+          burning: zombie.burn.seconds > 0,
+          winds: phase === "windup" ? { move, angle: Math.atan2(direction.y, direction.x), left: timer, pace: zombie.speed } : null,
+          health: ZOMBIES[zombie.kind].boss === true ? zombie.health / zombie.maxHealth : null,
+        };
+      });
+  }
+
+  /**
+   * Remembers where every zombie stands now, for the shots of those who see it a moment later.
+   *
+   * @param time The time, in milliseconds
+   */
+  #remember(time: number): void {
+    if (this.#turn.lags.length === 0) {
+      return;
+    }
+
+    this.#past = [...this.#past.filter(past => time - past.time < REMEMBERED), { time, spots: new Map(this.#zombies.map(zombie => [zombie, { tag: zombie.tag, x: zombie.pos.x, y: zombie.pos.y }])) }];
+  }
+
+  /**
+   * Does something with every zombie back where whoever's turn it is saw it: over a network they see a moment
+   * late, and what they hit on their screen has to count.
+   *
+   * @param act What's done
+   */
+  rewound(act: () => void): void {
+    const { lag } = this.#turn;
+    const seen = lag > 0 ? performance.now() - lag : Infinity;
+    const past = this.#past.findLast(({ time }) => time <= seen) ?? this.#past[0];
+
+    if (lag <= 0 || !past) {
+      act();
+
+      return;
+    }
+
+    const moved = this.#zombies.flatMap((zombie) => {
+      const then = past.spots.get(zombie);
+
+      if (then?.tag !== zombie.tag) {
+        return [];
+      }
+
+      const now = { x: zombie.pos.x, y: zombie.pos.y };
+
+      zombie.pos.setTo(then.x, then.y);
+
+      return [{ zombie, tag: zombie.tag, now, then }];
+    });
+
+    this.#rebuildHash();
+
+    try {
+      act();
+    }
+    finally {
+      for (const { zombie, tag, now, then } of moved) {
+        // Whatever moved it meanwhile moves it from where it really is.
+        if (zombie.tag === tag) {
+          zombie.pos.setTo(now.x + zombie.pos.x - then.x, now.y + zombie.pos.y - then.y);
+        }
+      }
+
+      this.#rebuildHash();
+    }
+  }
+
+  /**
+   * Lights a zombie as far as this device's player sees it, in the dark.
+   *
+   * @param zombie The zombie
+   */
+  #light(zombie: Zombie): void {
+    const { sight } = this;
+
+    zombie.lit = sight ? litShare(distance(sight.eyes, zombie.bodyCenter), sight.from, sight.to) : 1;
+  }
+
+  /**
    * Moves and attacks for one frame, after bringing in the zombies waiting and regrouping those
    * left far behind out of sight.
    *
@@ -1149,11 +1413,9 @@ export class Horde {
     this.#sought = false;
     this.#attackers.clear();
 
-    const { sight } = this;
-
     for (const zombie of this.#zombies) {
       zombie.stepEmerging(seconds, SETTINGS.zombie.emergeSeconds);
-      zombie.lit = sight ? litShare(distance(sight.eyes, zombie.bodyCenter), sight.from, sight.to) : 1;
+      this.#light(zombie);
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
       zombie.chill = Math.max(0, zombie.chill - seconds);
       zombie.rage = Math.max(0, zombie.rage - seconds);
@@ -1183,6 +1445,8 @@ export class Horde {
         this.#turn.as(chase.id, () => this.#act(zombie, chase, seconds, breakables, machines));
       }
     }
+
+    this.#remember(performance.now());
   }
 
   /**
@@ -1280,9 +1544,10 @@ export class Horde {
    *
    * @param zombie The zombie
    * @param seconds The frame time
+   * @param alight Whether it burns, if it isn't one that always does
    */
-  #smolder(zombie: Zombie, seconds: number): void {
-    if (!ZOMBIES[zombie.kind].fiery) {
+  #smolder(zombie: Zombie, seconds: number, alight = false): void {
+    if (!ZOMBIES[zombie.kind].fiery && !alight) {
       return;
     }
 

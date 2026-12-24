@@ -3,9 +3,9 @@ import type { TPose } from "../art/skin";
 import type { TEliteKind } from "../content/elites";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
-import type { TDash } from "../core/dash";
 import type { TPowerMove } from "../core/powers";
 import type { TVec } from "../core/vec";
+import type { TBodyLook, TPlayerCore, TPlayerLook, TPlayerSpent } from "../systems/looks";
 import type { Reader } from "./bytes";
 
 import { isDefined } from "@eoussama/core";
@@ -16,93 +16,6 @@ import { ZOMBIES } from "../content/zombies";
 import { Writer } from "./bytes";
 
 
-
-/**
- * What a zombie looks like at one moment.
- */
-export interface TBodyLook {
-  readonly id: number;
-  readonly kind: TZombieKind;
-  readonly at: TVec;
-  /** The way it faces, as an angle */
-  readonly facing: number;
-  readonly pose: TPose;
-  readonly elite: TNullable<TEliteKind>;
-  /** What it glows with, if it's no elite */
-  readonly glow: TNullable<"rage" | "chill">;
-  /** How high it's leaping */
-  readonly hop: number;
-  /** How much of it shows as it comes out of the ground, from 0 to 1 */
-  readonly shown: number;
-  /** The move it's winding up for, which the ground warns of: which way, and how long is left */
-  readonly winds: TNullable<{ readonly move: TPowerMove; readonly angle: number; readonly left: number }>;
-  /** A boss's health, as a share of all it had, or `null` for others, whose health nobody is shown */
-  readonly health: TNullable<number>;
-}
-
-/**
- * What a player's animal looks like at one moment.
- */
-export interface TPetLook {
-  readonly at: TVec;
-  readonly facing: number;
-  readonly pose: TPose;
-}
-
-/**
- * What a player looks like at one moment.
- */
-export interface TPlayerLook {
-  readonly seat: number;
-  readonly at: TVec;
-  readonly facing: number;
-  readonly pose: TPose;
-  /** Their health, as a share of the most they can have */
-  readonly health: number;
-  readonly gun: TGunId;
-  readonly level: number;
-  readonly evolved: boolean;
-  readonly melee: TMeleeId;
-  readonly sawing: boolean;
-  readonly carrying: boolean;
-  /** Whether nothing can touch them right now, which shows */
-  readonly guarded: boolean;
-  /** Whether they're up, down with so many seconds left, or out until the next round */
-  readonly standing: "up" | "down" | "out";
-  readonly bleed: number;
-  /** How far along a teammate is helping them up, from 0 to 1 */
-  readonly helped: number;
-  readonly pet: TNullable<TPetLook>;
-}
-
-/**
- * What a player's next step depends on, exactly, so their own device can take it at once and have it come out
- * the same as the host's.
- */
-export interface TPlayerCore {
-  readonly at: TVec;
-  readonly push: TVec;
-  readonly dash: TDash;
-  readonly guard: number;
-  readonly reel: number;
-  readonly grip: number;
-  readonly health: number;
-  readonly sinceDamage: number;
-}
-
-/**
- * How much a player has left of what their own orders use up.
- */
-export interface TPlayerSpent {
-  /** Which of their guns is out */
-  readonly active: number;
-  /** Each gun's rounds, in it and to spare, and the seconds left of a reload */
-  readonly guns: readonly { readonly magazine: number; readonly reserve: number; readonly reloading: number }[];
-  readonly grenades: number;
-  readonly mines: number;
-  /** How charged their ability is, from 0 to 1 */
-  readonly charge: number;
-}
 
 /**
  * All a guest is shown of one moment of the host's game.
@@ -148,7 +61,7 @@ const STANDINGS = ["up", "down", "out"] as const;
 /**
  * What else a zombie's bytes tell of.
  */
-const TELLS = { elite: 1, rage: 2, chill: 4, hop: 8, rising: 16, winds: 32, health: 64 } as const;
+const TELLS = { elite: 1, rage: 2, chill: 4, hop: 8, rising: 16, winds: 32, health: 64, burning: 128 } as const;
 
 /**
  * What a player's bytes tell of.
@@ -247,7 +160,7 @@ function readSpot(reader: Reader, from: TVec): TVec {
  * @param from The spot places are told from
  */
 function writeBody(writer: Writer, body: TBodyLook, from: TVec): void {
-  const { id, kind, at, facing, pose, elite, glow, hop, shown, winds, health } = body;
+  const { id, kind, at, facing, pose, elite, glow, burning, hop, shown, winds, health } = body;
 
   writer.u16(id % 0x10000);
   writer.u8(KINDS.indexOf(kind) * POSE_ROOM + POSES.indexOf(pose));
@@ -258,7 +171,8 @@ function writeBody(writer: Writer, body: TBodyLook, from: TVec): void {
     + (hop > 0 ? TELLS.hop : 0)
     + (shown < 1 ? TELLS.rising : 0)
     + (winds ? TELLS.winds : 0)
-    + (isDefined(health) ? TELLS.health : 0),
+    + (isDefined(health) ? TELLS.health : 0)
+    + (burning ? TELLS.burning : 0),
   );
   writeSpot(writer, at, from);
   writer.u8(turnOf(facing));
@@ -279,6 +193,7 @@ function writeBody(writer: Writer, body: TBodyLook, from: TVec): void {
     writer.u8(MOVES.indexOf(winds.move));
     writer.u8(turnOf(winds.angle));
     writer.u8(Math.min(SHARE, Math.round(winds.left * CENTI)));
+    writer.u8(Math.min(SHARE, Math.round(winds.pace)));
   }
 
   if (isDefined(health)) {
@@ -304,12 +219,13 @@ function readBody(reader: Reader, from: TVec): TBodyLook {
     kind: listed(KINDS, Math.floor(look / POSE_ROOM)),
     pose: listed(POSES, look % POSE_ROOM),
     glow: has(TELLS.rage) ? "rage" : has(TELLS.chill) ? "chill" : null,
+    burning: has(TELLS.burning),
     at: readSpot(reader, from),
     facing: readAngle(reader),
     elite: has(TELLS.elite) ? listed(ELITE_LIST, reader.u8()) : null,
     hop: has(TELLS.hop) ? reader.u8() : 0,
     shown: has(TELLS.rising) ? reader.u8() / SHARE : 1,
-    winds: has(TELLS.winds) ? { move: listed(MOVES, reader.u8()), angle: readAngle(reader), left: reader.u8() / CENTI } : null,
+    winds: has(TELLS.winds) ? { move: listed(MOVES, reader.u8()), angle: readAngle(reader), left: reader.u8() / CENTI, pace: reader.u8() } : null,
     health: has(TELLS.health) ? reader.u8() / SHARE : null,
   };
 }
@@ -497,8 +413,8 @@ export function writeSnapshot(first: number, snapshot: TSnapshot): Uint8Array<Ar
   let piece = start();
 
   for (const body of bodies) {
-    // The longest a zombie gets is 16 bytes, and two more end the piece.
-    if (piece.writer.length > PIECE_SIZE - 18) {
+    // The longest a zombie gets is 17 bytes, and two more end the piece.
+    if (piece.writer.length > PIECE_SIZE - 19) {
       piece = start();
     }
 

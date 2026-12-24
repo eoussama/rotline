@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { TPartId } from "../content/getaway";
 import type { TGetawayState } from "../core/getaway";
+import type { TLedgerSection } from "../core/ledger";
 import type { TOffer } from "../core/stations";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
@@ -16,6 +17,7 @@ import { artScale, propLook } from "../art/map-art";
 import { Afloat } from "../art/water";
 import { GETAWAY, PARTS } from "../content/getaway";
 import { castOff, fitPart, lastStand, MOORED, sailedBy, startEngine, stepGetaway } from "../core/getaway";
+import { ledgerSection } from "../core/ledger";
 import { propFrame } from "../core/props";
 import { add, closestInBox, distance, nearestTo, scale } from "../core/vec";
 import { t } from "../core/words";
@@ -68,6 +70,12 @@ interface TPart {
   holder: number;
   readonly view: Actor;
 }
+
+/**
+ * What's true of a part and of the boat, which everyone who plays along must agree on.
+ */
+type TPartState = Pick<TPart, "where" | "holder" | "at">;
+type TBoatState = Pick<TGetawayState, "phase" | "fitted" | "minded"> & { readonly ashore: TVec };
 
 /**
  * What the player can do about getting away where they stand.
@@ -164,6 +172,39 @@ export class Getaway {
     this.#parts.forEach(part => this.#lay(part));
     this.#float(0);
   }
+
+  /**
+   * The boat's state, and where each of its parts is and who has it.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<TPartState | TBoatState, TNullable<Pick<TGetawayState, "warmth" | "sailed">>>({
+    list: () => [
+      [BOAT, { phase: this.#state.phase, fitted: this.#state.fitted, minded: this.#state.minded, ashore: this.#ashore }, { warmth: this.#state.warmth, sailed: this.#state.sailed }],
+      ...this.#parts.map(({ part, where, holder, at }) => [part, { where, holder, at }] as const),
+    ],
+    put: (key, state, when) => {
+      const part = this.#parts.find(other => other.part === key);
+
+      if ("phase" in state) {
+        const { ashore, ...rest } = state;
+
+        this.#ashore = ashore;
+        this.#state = { ...this.#state, ...rest, ...when };
+      }
+      else if (part) {
+        Object.assign(part, state);
+        part.view.graphics.isVisible = part.where !== "fitted";
+
+        if (part.where === "held") {
+          drawPart(part.view, part.part, true);
+        }
+        else {
+          this.#lay(part);
+        }
+      }
+
+      return true;
+    },
+  });
 
   /**
    * How getting away stands.
@@ -417,13 +458,16 @@ export class Getaway {
 
     this.#state = state;
 
-    if (events.includes("boss")) {
-      this.#on.boss();
-    }
+    // What comes of it is for whoever runs the game to say.
+    this.#turn.decide(() => {
+      if (events.includes("boss")) {
+        this.#on.boss();
+      }
 
-    if (events.includes("warm")) {
-      this.#on.warm();
-    }
+      if (events.includes("warm")) {
+        this.#on.warm();
+      }
+    });
 
     if (this.#state.phase === "sailing") {
       this.#float(sailedBy(this.#state.sailed));

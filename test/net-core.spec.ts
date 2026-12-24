@@ -1,4 +1,4 @@
-import type { TLedgerEntry, TLedgerKey, TLedgerSection } from "../src/net/ledger";
+import type { TLedgerEntry, TLedgerKey, TLedgerSection } from "../src/core/ledger";
 import type { TSentOrder } from "../src/net/orders";
 import type { TOrder } from "../src/systems/seat";
 

@@ -6,6 +6,7 @@ import type { TGrid, TTile } from "../../core/grid";
 import type { THealth, TRegen } from "../../core/health";
 import type { TPush } from "../../core/knockback";
 import type { TBox, TVec } from "../../core/vec";
+import type { TPlayerCore, TPlayerLook } from "../../systems/looks";
 
 import { perkEffect } from "../../content/perks";
 import { slideCircle } from "../../core/collision";
@@ -80,6 +81,8 @@ export class Player extends Character {
   spare: { readonly keep: number; readonly guard: number } = perkEffect("secondWind", 1);
   /** Seconds left that nothing can touch the player, after a second wind */
   #guard = 0;
+  /** Whether another device runs the game, and only its word hurts them, heals them or throws them about */
+  told = false;
 
   /**
    * Creates the player.
@@ -442,9 +445,91 @@ export class Player extends Character {
    * @param speed How hard, in world units per second
    */
   shove(direction: TVec, speed: number): void {
-    if (!this.untouchable) {
+    if (!this.untouchable && !this.told) {
       addPush(this.#push, direction, speed, speed);
     }
+  }
+
+  /**
+   * What their next step depends on, exactly, for the device they play on to put its own right by.
+   *
+   * @returns It
+   */
+  get core(): TPlayerCore {
+    const { current: health, sinceDamage } = this.#health;
+
+    return { at: { x: this.pos.x, y: this.pos.y }, push: { ...this.#push }, dash: this.#dash, guard: this.#guard, reel: this.#reel, grip: this.grip, health, sinceDamage };
+  }
+
+  /**
+   * Puts them right by the word of whoever runs the game, but for where they are.
+   *
+   * @param core How they are there
+   * @param dash The dashes they have ready
+   */
+  settle(core: TPlayerCore, dash: TDash): void {
+    const { guard, reel, health, sinceDamage } = core;
+
+    this.#guard = guard;
+    this.#reel = reel;
+    this.#dash = dash;
+    this.#health = { ...this.#health, current: Math.min(this.#health.max, health), sinceDamage };
+  }
+
+  /**
+   * Shows them as whoever runs the game last told of them: someone who plays on another device.
+   *
+   * @param look What they look like
+   * @param seconds The frame time
+   */
+  mimic(look: TPlayerLook, seconds: number): void {
+    const { at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded } = look;
+
+    this.pos.setTo(at.x, at.y);
+    this.pose = pose;
+    this.#health = { ...this.#health, current: this.#health.max * health };
+    this.#flash = Math.max(0, this.#flash - seconds);
+    this.#swing = Math.max(0, this.#swing - seconds);
+    this.#gear = { gun, level, evolved, melee, sawing };
+    this.#carrying = carrying;
+
+    if (!this.swinging) {
+      this.face({ x: Math.cos(facing), y: Math.sin(facing) });
+    }
+
+    this.#skin.settle(seconds);
+    this.#showGear();
+    this.graphics.opacity = this.dead ? 1 : this.#flash > 0 ? 0.4 : guarded ? 0.55 : 1;
+  }
+
+  /**
+   * What they look like to those they're told of, but for what only the run knows.
+   *
+   * @returns It
+   */
+  get seen(): Pick<TPlayerLook, "at" | "facing" | "pose" | "health" | "gun" | "level" | "evolved" | "melee" | "sawing" | "carrying" | "guarded"> {
+    const { gun, level, evolved, melee, sawing } = this.#gear;
+
+    return {
+      at: { x: this.pos.x, y: this.pos.y },
+      facing: Math.atan2(this.facing.y, this.facing.x),
+      pose: this.pose,
+      health: this.#health.current / this.#health.max,
+      gun,
+      level,
+      evolved,
+      melee,
+      sawing,
+      carrying: this.#carrying,
+      guarded: this.untouchable,
+    };
+  }
+
+  /**
+   * Shows that something hurt them, as word came that it did.
+   */
+  wince(): void {
+    this.#flash = HURT_FLASH;
   }
 
   /**
@@ -455,7 +540,7 @@ export class Player extends Character {
    */
   hurt(amount: number, fire = false): void {
     // In dev mode, or early in a dash, nothing may touch the player: no wound, flinch, flash or shake.
-    if (DEV.options.invincible || this.#riding || this.untouchable || (fire && this.#fireproof)) {
+    if (this.told || DEV.options.invincible || this.#riding || this.untouchable || (fire && this.#fireproof)) {
       return;
     }
 
@@ -508,6 +593,10 @@ export class Player extends Character {
    */
   heal(amount: number): number {
     const before = this.#health.current;
+
+    if (this.told) {
+      return 0;
+    }
 
     this.#health = heal(this.#health, amount);
 

@@ -49,3 +49,40 @@ describe("what each seat has its own of", () => {
     expect(ranks.now.size).toBe(0);
   });
 });
+
+describe("who has the say", () => {
+  it("counts what follows from a player's own order as foretold, and what it does to others as news", () => {
+    const turn = new Turn();
+    const seen = turn.foretell(() => [turn.foretold, turn.as(0, () => turn.foretold), turn.as(1, () => turn.foretold), turn.foretold]);
+
+    expect(seen).toEqual([true, true, false, true]);
+    expect(turn.foretold).toBe(false);
+  });
+
+  it("carries on from an order as it was given", () => {
+    const turn = new Turn();
+
+    expect(turn.foretell(() => turn.foretold, false)).toBe(false);
+    expect(turn.foretell(() => turn.foretell(() => turn.foretold, false))).toBe(false);
+  });
+
+  it("leaves what has to be decided to whoever runs the game", () => {
+    const turn = new Turn();
+    const done: boolean[] = [];
+
+    turn.foretell(() => turn.decide(() => done.push(turn.foretold)));
+    turn.follows = true;
+    turn.foretell(() => turn.decide(() => done.push(turn.foretold)));
+
+    expect(done).toEqual([false]);
+  });
+
+  it("knows how far behind each player sees", () => {
+    const turn = new Turn();
+
+    turn.lags[2] = 120;
+
+    expect(turn.lag).toBe(0);
+    expect(turn.as(2, () => turn.lag)).toBe(120);
+  });
+});

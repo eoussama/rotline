@@ -58,6 +58,8 @@ export type TShootables = Pick<Carrying, "bodyAt" | "hit" | "near">;
  * What the bullet system reports as bullets fly.
  */
 export interface TBulletListeners {
+  /** A shot set off: from where, which way, what it carries, and where whoever fired it stands */
+  readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec) => void;
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
   /** A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and the zombie */
@@ -121,7 +123,9 @@ export class Bullets {
     const bullet = this.#bullets.acquire();
 
     bullet.owner = this.#turn.seat;
+    bullet.foretold = this.#turn.foretold;
     bullet.launch(position, direction, shot, this.#path(position, feet), over, skip);
+    this.#on.fired(position, direction, shot, feet);
   }
 
   /**
@@ -193,15 +197,34 @@ export class Bullets {
    * @param seconds The frame time
    */
   update(horde: Horde, seconds: number): void {
-    this.#bullets.sweep(bullet => this.#turn.as(bullet.owner, () => {
-      const flying = this.#fly(bullet, horde, seconds);
+    if (this.#turn.lags.length === 0) {
+      this.#bullets.sweep(bullet => this.#turn.as(bullet.owner, () => this.#step(bullet, horde, seconds)));
 
-      if (!flying && bullet.kind !== "rocket") {
-        this.#on.ended(bullet.path, bullet.pos);
-      }
+      return;
+    }
 
-      return flying;
-    }));
+    // The shots of someone far away strike what they saw them strike.
+    for (const owner of new Set(this.#bullets.active.map(bullet => bullet.owner))) {
+      this.#turn.as(owner, () => horde.rewound(() => this.#bullets.sweep(bullet => bullet.owner !== owner || this.#step(bullet, horde, seconds))));
+    }
+  }
+
+  /**
+   * Moves a bullet on for a frame, and shows its trail once it's done.
+   *
+   * @param bullet The bullet
+   * @param horde The zombies it can hit
+   * @param seconds The frame time
+   * @returns Whether it's still flying
+   */
+  #step(bullet: Bullet, horde: Horde, seconds: number): boolean {
+    const flying = this.#turn.foretell(() => this.#fly(bullet, horde, seconds), bullet.foretold);
+
+    if (!flying && bullet.kind !== "rocket") {
+      this.#on.ended(bullet.path, bullet.pos);
+    }
+
+    return flying;
   }
 
   /**

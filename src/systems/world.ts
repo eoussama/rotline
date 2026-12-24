@@ -3,6 +3,7 @@ import type { Scene } from "excalibur";
 import type { TLabel } from "../actors/sign";
 import type { TStock } from "../core/armory";
 import type { TFragment, TGrowingLevel } from "../core/fragment";
+import type { TLedgerSection } from "../core/ledger";
 import type { TDoor } from "../core/level";
 import type { TRandom } from "../core/random";
 import type { Turn } from "../core/turn";
@@ -20,6 +21,7 @@ import { paintNextGround, showFragment } from "../art/map-art";
 import { Stage } from "../art/stage";
 import { addFragment, createLevel } from "../core/fragment";
 import { CELL_TILES } from "../core/grid";
+import { ledgerSection } from "../core/ledger";
 import { SeeThrough } from "../fx/see-through";
 import { Art } from "../resources";
 import { SETTINGS } from "../settings";
@@ -134,7 +136,7 @@ export class World {
   /** Every crossing built so far, in order */
   readonly #grown: TGrowth[] = [];
   /** The crossings another device built, which this town follows, or `null` for one that grows by itself */
-  #led: TNullable<readonly TGrowth[]> = null;
+  #led: TNullable<TGrowth[]> = null;
 
   /**
    * Starts an empty town, on which the level starts over.
@@ -210,13 +212,49 @@ export class World {
   }
 
   /**
-   * Has the town grow as another device's does from now on, instead of by what's seen and opened here.
+   * Has the town grow as another device's does from now on, instead of by what's seen and opened here, or by
+   * itself again.
    *
-   * @param grown What the other device built so far, added to as it builds more
+   * @param grown What the other device built so far, added to as it builds more, or `null` for by itself
    */
-  follow(grown: readonly TGrowth[]): void {
+  follow(grown: TNullable<TGrowth[]>): void {
     this.#led = grown;
   }
+
+  /**
+   * What everyone who plays along must agree on about the town.
+   *
+   * @returns Its sections, by name, each only leaning on those before it
+   */
+  get ledger(): readonly (readonly [string, TLedgerSection])[] {
+    return [
+      ["growth", this.#growth],
+      ["doors", this.#level.doors],
+      ["boards", this.#level.boards],
+      ["props", this.carrying.ledger],
+      ["barrels", this.barrels.ledger],
+      ["chests", this.stations.ledger],
+      ["box", this.box.ledger],
+      ["traps", this.traps.ledger],
+    ];
+  }
+
+  /**
+   * The crossings built, in order.
+   */
+  readonly #growth = ledgerSection<TGrowth>({
+    list: () => this.#grown.map((growth, index) => [index, growth]),
+    put: (index, growth) => {
+      const led = this.#led ?? [];
+
+      // The town only comes out the same built in the same order.
+      if (index === led.length) {
+        led.push(growth);
+      }
+
+      return Number(index) < led.length;
+    },
+  });
 
   /**
    * Grows the town out past what the players see, a few pieces a frame, fading each in: the

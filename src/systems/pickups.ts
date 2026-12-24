@@ -1,6 +1,8 @@
 import type { TNullable } from "@eoussama/core";
 import type { Scene, Sprite } from "excalibur";
+import type { TDebris } from "../core/debris";
 import type { TDrop, TDropKind } from "../core/drops";
+import type { TLedgerKey, TLedgerSection } from "../core/ledger";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 
@@ -12,6 +14,7 @@ import { artScale, propSprite, spinAnimation } from "../art/map-art";
 import { tierTint } from "../art/tiers";
 import { launch, stepDebris } from "../core/debris";
 import { coinTierOf, isHeal, magnetStep } from "../core/drops";
+import { ledgerSection } from "../core/ledger";
 import { PerSeat } from "../core/turn";
 import { closest, distance, offset } from "../core/vec";
 import { SETTINGS } from "../settings";
@@ -79,6 +82,24 @@ function wanted(kind: TDropKind, hurt: boolean): boolean {
 const SCATTER = 10;
 
 /**
+ * How long something waits, out of sight, for word that it was taken, in seconds. Without any, it's still there.
+ */
+const WAIT = 1;
+
+/**
+ * What's true of a pickup, which everyone who plays along must agree on.
+ */
+type TPickupState = Pick<Pickup, "kind" | "amount" | "fetched">;
+
+/**
+ * How long a pickup has left, and where it is or how it hops there.
+ */
+interface TPickupPlace {
+  readonly life: number;
+  readonly hop: TDebris;
+}
+
+/**
  * How a Butcher's cache looks: the ammo crate, gilded, and bigger.
  */
 const CACHE_LOOK = { tint: Color.fromHex("#ffd84a"), size: 1.7 } as const;
@@ -101,6 +122,11 @@ export class Pickups {
   readonly #reaches: PerSeat<number>;
   /** Whether everything lying about is flying to the players, after a round is cleared */
   #gathering = false;
+
+  /**
+   * How many pickups were dropped so far.
+   */
+  #count = 0;
 
   /**
    * Creates the pickup system.
@@ -158,26 +184,76 @@ export class Pickups {
       // Each pops out of the kill, arcs, bounces and settles before the magnet can take it.
       const hop = launch(from.x, from.y, angle, 30 + Math.random() * 50, 140 + Math.random() * 80, 0, 10);
 
-      const pickup = this.#pickups.acquire();
-
-      pickup.drop(item.kind, item.amount, from, item.kind === "cache" ? SETTINGS.drops.cacheLife : SETTINGS.drops.life, hop);
-
-      // Coins come in tiers, tinted like the gun tiers: bronze, silver, gold, then rot.
-      if (item.kind === "coin") {
-        const tier = coinTierOf(item.amount, SETTINGS.drops.coins);
-
-        pickup.dress(tierTint(tier + 1), COIN_SIZES[tier] ?? 1);
-      }
-
-      // A cache is a crate gilded and bigger than an ammo drop, so it reads as a prize.
-      if (item.kind === "cache") {
-        pickup.dress(CACHE_LOOK.tint, CACHE_LOOK.size);
-      }
-
-      if (isHeal(item.kind)) {
-        pickup.dress(null, HEAL_LOOK.size);
-      }
+      this.#lay(this.#count++, item, from, item.kind === "cache" ? SETTINGS.drops.cacheLife : SETTINGS.drops.life, hop);
     });
+  }
+
+  /**
+   * Every pickup dropped.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<TPickupState, TPickupPlace>({
+    list: () => this.#pickups.active.map(({ tag, kind, amount, fetched, life, hop, pos }) => [tag, { kind, amount, fetched }, { life, hop: { ...hop, x: pos.x, y: pos.y } }]),
+    put: (key, { kind, amount, fetched }, { life, hop }) => {
+      const id = Number(key);
+      const pickup = this.#byId(key) ?? this.#lay(id, { kind, amount }, hop, life, { ...hop });
+
+      this.#count = Math.max(this.#count, id + 1);
+      pickup.fetched = fetched;
+
+      return true;
+    },
+    drop: (key) => {
+      const pickup = this.#byId(key);
+
+      if (pickup) {
+        this.#pickups.release(pickup);
+      }
+    },
+  });
+
+  /**
+   * Finds a pickup.
+   *
+   * @param id What tells it from the others
+   * @returns The pickup, if it's still there
+   */
+  #byId(id: TLedgerKey): Pickup | undefined {
+    return this.#pickups.active.find(pickup => pickup.tag === id);
+  }
+
+  /**
+   * Lays a pickup on the ground, dressed as what it is.
+   *
+   * @param id What tells it from the others
+   * @param item What it is
+   * @param from Where it starts
+   * @param life Seconds before it disappears
+   * @param hop How it pops up from there
+   * @returns The pickup
+   */
+  #lay(id: number, item: TDrop, from: TVec, life: number, hop: TDebris): Pickup {
+    const pickup = this.#pickups.acquire();
+
+    pickup.tag = id;
+    pickup.drop(item.kind, item.amount, from, life, hop);
+
+    // Coins come in tiers, tinted like the gun tiers: bronze, silver, gold, then rot.
+    if (item.kind === "coin") {
+      const tier = coinTierOf(item.amount, SETTINGS.drops.coins);
+
+      pickup.dress(tierTint(tier + 1), COIN_SIZES[tier] ?? 1);
+    }
+
+    // A cache is a crate gilded and bigger than an ammo drop, so it reads as a prize.
+    if (item.kind === "cache") {
+      pickup.dress(CACHE_LOOK.tint, CACHE_LOOK.size);
+    }
+
+    if (isHeal(item.kind)) {
+      pickup.dress(null, HEAL_LOOK.size);
+    }
+
+    return pickup;
   }
 
   /**
@@ -249,12 +325,24 @@ export class Pickups {
 
       pickup.graphics.offset.y = 0;
 
+      if (this.#waits(pickup, seconds)) {
+        return pickup.life > 0;
+      }
+
       const taker = this.#takerOf(pickup, takers);
       const position = taker ? magnetStep(pickup.pos, taker.at, this.#pull(pickup, taker), magnetSpeed, seconds) : pickup.pos;
 
       pickup.pos.setTo(position.x, position.y);
 
       if (taker && distance(taker.at, position) <= collectRadius) {
+        // Whether they got it is for whoever runs the game to say.
+        if (this.#turn.follows) {
+          pickup.reached = 0;
+          pickup.graphics.opacity = 0;
+
+          return pickup.life > 0;
+        }
+
         this.#turn.as(taker.seat, () => this.#onCollect(pickup.kind, pickup.amount, position, pickup.tint));
 
         return false;
@@ -279,6 +367,28 @@ export class Pickups {
     if (!this.#pickups.active.some(pickup => isDefined(this.#takerOf(pickup, takers)))) {
       this.#gathering = false;
     }
+  }
+
+  /**
+   * Has a pickup that reached whoever takes it wait, out of sight, for word that they got it. With none, it
+   * wasn't taken, and it's there again.
+   *
+   * @param pickup The pickup
+   * @param seconds The frame time
+   * @returns Whether it waits
+   */
+  #waits(pickup: Pickup, seconds: number): boolean {
+    if (!isDefined(pickup.reached)) {
+      return false;
+    }
+
+    pickup.reached += seconds;
+
+    if (pickup.reached >= WAIT) {
+      pickup.reached = null;
+    }
+
+    return true;
   }
 
   /**

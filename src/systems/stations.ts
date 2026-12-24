@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
 import type { TLabel } from "../actors/sign";
 import type { Stage } from "../art/stage";
+import type { TLedgerSection } from "../core/ledger";
 import type { TLoadout } from "../core/loadout";
 import type { TScore } from "../core/scoring";
 import type { TOffer, TPlacedStation, TStation } from "../core/stations";
@@ -13,6 +14,7 @@ import { vec } from "excalibur";
 import { StationView } from "../actors/station-view";
 import { groundGlow } from "../art/lit-piece";
 import { artScale, frontAgainst, pieceTop, placePiece, propPiece, standPiece } from "../art/map-art";
+import { ledgerSection } from "../core/ledger";
 import { stationOffer } from "../core/stations";
 import { nearestTo } from "../core/vec";
 import { SETTINGS } from "../settings";
@@ -104,6 +106,22 @@ export class Stations {
     this.#stage = stage;
     this.#tileSize = tileSize;
   }
+
+  /**
+   * The chests emptied, by where they come among the stations built.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<true>({
+    list: () => [...this.#views.keys()].flatMap((placed, index) => (this.#emptied.has(placed) ? [[index, true] as const] : [])),
+    put: (index) => {
+      const placed = [...this.#views.keys()][Number(index)];
+
+      if (placed && !this.#emptied.has(placed)) {
+        this.empty(placed);
+      }
+
+      return isDefined(placed);
+    },
+  });
 
   /**
    * Stands a booth for each new station, with its plaque.

@@ -127,6 +127,70 @@ export interface TCue {
   /** The seat of whoever's doing it was */
   readonly seat: number;
   readonly about: readonly unknown[];
+  /** Whether their own device played it already, ahead of being told */
+  readonly foretold?: boolean;
+}
+
+/**
+ * Something that flies across the world, which others have to be told of to see: a shot fired, or something
+ * lobbed.
+ */
+export interface TFlight {
+  readonly id: "fired" | "lobbed";
+  readonly seat: number;
+  readonly about: readonly unknown[];
+  readonly foretold?: boolean;
+}
+
+/**
+ * Cues every device works out by itself, such as what trails a shot it shows in flight. They're never passed on.
+ */
+export const LOCAL_CUES: ReadonlySet<TCueId> = new Set<TCueId>(["burning", "deployed", "jet", "reelTick", "ricochet", "rocket", "trail"]);
+
+/**
+ * Cues that can follow from a player's own order alone, which their own device then plays at once.
+ */
+const FORETOLD_CUES: ReadonlySet<TCueId> = new Set<TCueId>([
+  "ability",
+  "abilityOver",
+  "arc",
+  "beam",
+  "charging",
+  "chilled",
+  "clink",
+  "confirm",
+  "dash",
+  "explode",
+  "hit",
+  "kickback",
+  "knock",
+  "quake",
+  "reload",
+  "reloadEnd",
+  "sawed",
+  "scorch",
+  "shattered",
+  "shot",
+  "sound",
+  "strike",
+  "swing",
+  "swung",
+  "toss",
+  "turn",
+  "volley",
+]);
+
+/**
+ * Whether whoever's doing a cue is plays it on their own device without being told. That a shot killed is news to
+ * them, as only whoever runs the game says who dies.
+ *
+ * @param turn Whose turn it is
+ * @param id The cue
+ * @param about What about it
+ * @returns Whether it does
+ */
+function isForetold(turn: Turn, id: TCueId, about: readonly unknown[]): boolean {
+  return turn.foretold && FORETOLD_CUES.has(id) && !(id === "confirm" && about[0] === true);
 }
 
 /**
@@ -216,7 +280,9 @@ export function playCue(stage: TCueStage, cue: TCue): void {
 }
 
 /**
- * Makes what takes the cues while others play along: it plays each here, and passes it on.
+ * Makes what takes the cues while others play along: it plays each here, and passes it on. A device that follows
+ * another's game plays only what it works out by itself and what follows from its own player's orders, as it's
+ * told the rest.
  *
  * @param stage What playing them here takes
  * @param pass Passes a cue on
@@ -224,10 +290,17 @@ export function playCue(stage: TCueStage, cue: TCue): void {
  */
 export function relayCues(stage: TCueStage, pass: (cue: TCue) => void): TCues {
   const relay = (id: TCueId) => (...about: readonly unknown[]): void => {
-    const cue: TCue = { id, seat: stage.turn.seat, about };
+    const { turn } = stage;
+    const foretold = isForetold(turn, id, about);
+    const cue: TCue = { id, seat: turn.seat, about, foretold };
 
-    playCue(stage, cue);
-    pass(cue);
+    if (!turn.follows || LOCAL_CUES.has(id) || (foretold && turn.mine)) {
+      playCue(stage, cue);
+    }
+
+    if (!turn.follows && !LOCAL_CUES.has(id)) {
+      pass(cue);
+    }
   };
 
   return Object.fromEntries((Object.keys(CUES) as TCueId[]).map(id => [id, relay(id)])) as unknown as TCues;

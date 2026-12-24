@@ -1,7 +1,9 @@
+import type { TCue } from "../src/systems/cues";
 import type { Feedback } from "../src/systems/feedback";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { PLAIN_SHOT } from "../src/actors/bullet";
 import { Turn } from "../src/core/turn";
 import { CUES, placeOf, playCue, relayCues } from "../src/systems/cues";
 
@@ -81,6 +83,55 @@ describe("cues", () => {
     turn.as(2, () => cues.combo(3, 4));
 
     expect(told).toEqual(["combo"]);
-    expect(pass.mock.calls.map(([cue]) => cue as unknown)).toEqual([{ id: "combo", seat: 0, about: [1, 2] }, { id: "combo", seat: 2, about: [3, 4] }]);
+    expect(pass.mock.calls.map(([cue]) => cue as unknown)).toEqual([{ id: "combo", seat: 0, about: [1, 2], foretold: false }, { id: "combo", seat: 2, about: [3, 4], foretold: false }]);
+  });
+
+  it("doesn't pass on what every device works out by itself", () => {
+    const { feedback, told } = listener();
+    const pass = vi.fn();
+    const cues = relayCues({ feedback, turn: new Turn(), at: () => ({ x: 7, y: 0 }), sees: () => true }, pass);
+
+    cues.ricochet({ x: 1, y: 1 }, { x: 1, y: 0 });
+
+    expect(told).toEqual(["ricochet"]);
+    expect(pass).not.toHaveBeenCalled();
+  });
+
+  it("marks what follows from a player's own order, but never that it killed", () => {
+    const { feedback } = listener();
+    const turn = new Turn();
+    const pass = vi.fn();
+    const cues = relayCues({ feedback, turn, at: () => ({ x: 7, y: 0 }), sees: () => true }, pass);
+
+    turn.as(1, () => turn.foretell(() => {
+      cues.reload("pistol");
+      cues.confirm(false, PLAIN_SHOT);
+      cues.confirm(true, PLAIN_SHOT);
+      cues.combo(1, 2);
+      turn.decide(() => cues.reload("smg"));
+    }));
+
+    expect(pass.mock.calls.map(([cue]) => (cue as TCue).foretold)).toEqual([true, true, false, false, false]);
+  });
+
+  it("shows on a device that follows only what it knows by itself, and passes nothing on", () => {
+    const { feedback, told } = listener();
+    const turn = new Turn();
+    const pass = vi.fn();
+    const cues = relayCues({ feedback, turn, at: () => ({ x: 7, y: 0 }), sees: () => true }, pass);
+
+    turn.follows = true;
+    turn.here = 1;
+    turn.seat = 1;
+    cues.reload("pistol");
+    cues.ricochet({ x: 1, y: 1 }, { x: 1, y: 0 });
+    turn.foretell(() => {
+      cues.reload("pistol");
+      cues.combo(1, 2);
+      turn.as(0, () => cues.reload("pistol"));
+    });
+
+    expect(told).toEqual(["ricochet", "reload"]);
+    expect(pass).not.toHaveBeenCalled();
   });
 });

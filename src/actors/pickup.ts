@@ -25,6 +25,10 @@ export class Pickup extends Actor {
   kind: TDropKind = "coin";
   amount = 0;
   life = 0;
+  /** What tells it from everything else dropped this run */
+  tag = 0;
+  /** Seconds since it reached whoever takes it, on a device that waits to be told so, or `null` */
+  reached: TNullable<number> = null;
   /** Its hop out of the kill, until it settles on the ground */
   hop: TDebris = launch(0, 0, 0, 0, 0, 0);
   /** The seat of whoever's companion got to it, which sends it flying to them from wherever it lay, or `null` */
@@ -60,6 +64,7 @@ export class Pickup extends Actor {
     this.life = life;
     this.hop = hop;
     this.fetched = null;
+    this.reached = null;
     this.pos.setTo(position.x, position.y);
     this.graphics.use(this.#looks[kind]);
     this.graphics.opacity = 1;

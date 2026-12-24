@@ -4,6 +4,7 @@ import type { TPieceLook } from "../art/building";
 import type { TWallTier } from "../content/building";
 import type { TPieceKind } from "../core/building";
 import type { TTile } from "../core/grid";
+import type { TLedgerSection } from "../core/ledger";
 import type { TOffer } from "../core/stations";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
@@ -22,7 +23,8 @@ import { armsOf, BESIDE, EDGES, edgesOf, mendStep, nextTier, pieceGrounds, piece
 import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
-import { PerSeat } from "../core/turn";
+import { ledgerSection } from "../core/ledger";
+import { MOST_SEATS, PerSeat } from "../core/turn";
 import { circleTouchesBox, closest, closestInBox, distance, dot, sub } from "../core/vec";
 import { inSentence, t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -74,6 +76,17 @@ export interface TPiece {
   /** The strips of ground it stands on, each for zombies to break it at */
   parts: readonly TBreakable[];
 }
+
+/**
+ * What's true of a piece, which everyone who plays along must agree on. How worn it is comes in steps, so not
+ * every blow is news.
+ */
+type TPieceState = Pick<TPiece, "tile" | "gate" | "owner" | "lasting" | "tier" | "turned" | "edges" | "open" | "paid"> & { readonly worn: number };
+
+/**
+ * How many steps a piece wears down in, as told to others.
+ */
+const WORN_STEPS = 16;
 
 /**
  * Something the player can do about their base where they are or point.
@@ -328,6 +341,76 @@ export class Building {
    */
   equip(open: ReadonlySet<TWallTier>, lasting: number): void {
     Object.assign(this.#hammer, { open, lasting });
+  }
+
+  /**
+   * Every piece that stands.
+   */
+  readonly ledger: TLedgerSection = ledgerSection<TPieceState, number>({
+    list: () => [...this.#pieces].map(([key, piece]) => {
+      const { tile, gate, owner, lasting, tier, turned, edges, open, paid, health } = piece;
+
+      return [key, { tile, gate, owner, lasting, tier, turned, edges, open, paid, worn: Math.ceil(WORN_STEPS * health / this.#most(piece)) }, health];
+    }),
+    put: (key, { worn: _, ...state }, health) => {
+      this.#make(String(key), state, health);
+
+      return true;
+    },
+    drop: (key) => {
+      const piece = this.#pieces.get(String(key));
+
+      if (piece) {
+        this.#forget(piece);
+      }
+    },
+  });
+
+  /**
+   * What each player holds of a hammer: whether it's out, and what it builds.
+   */
+  readonly hammers: TLedgerSection = ledgerSection<Pick<THammer, "active" | "gate">>({
+    list: () => Array.from({ length: MOST_SEATS }, (_, seat) => [seat, { active: this.#hammers.of(seat).active, gate: this.#hammers.of(seat).gate }]),
+    put: (seat, { active, gate }) => {
+      this.#turn.as(Number(seat), () => {
+        if (this.#hammer.active && !active) {
+          this.leave();
+        }
+
+        Object.assign(this.#hammer, { active, gate });
+      });
+
+      return true;
+    },
+  });
+
+  /**
+   * Has a piece stand as it does on another device.
+   *
+   * @param key Its tile's key
+   * @param state What's true of it there
+   * @param health The health it has left
+   */
+  #make(key: string, state: Omit<TPieceState, "worn">, health: number): void {
+    const was = this.#pieces.get(key);
+    const same = was?.gate === state.gate && was.turned === state.turned && was.owner === state.owner;
+
+    if (was && !same) {
+      this.#forget(was);
+    }
+
+    const piece = was && same ? was : { ...state, health, view: new Actor(), stage: 0, shaking: 0, parts: [] };
+
+    if (piece !== was) {
+      this.#pieces.set(key, piece);
+      this.#scene.add(piece.view);
+    }
+    else if (health < piece.health) {
+      piece.shaking = SHAKE.seconds;
+    }
+
+    Object.assign(piece, state, { health, stage: wearStage(health, this.#most(piece), WEAR_STAGES) });
+    this.#stand(piece);
   }
 
   /**
@@ -955,10 +1038,19 @@ export class Building {
    * @param piece The piece
    */
   #clear(piece: TPiece): void {
+    this.#forget(piece);
+    this.#refresh(piece.tile);
+  }
+
+  /**
+   * Takes a piece away.
+   *
+   * @param piece The piece
+   */
+  #forget(piece: TPiece): void {
     this.#pieces.delete(keyOf(piece.tile));
     this.#scene.remove(piece.view);
     this.#level.unbuild(piece.tile);
-    this.#refresh(piece.tile);
   }
 
   /**
@@ -990,10 +1082,19 @@ export class Building {
 
       if (piece) {
         piece.edges = this.#sidesOf(piece, built && (built.edges & edge) !== 0 ? opposite(edge) : 0);
-        piece.parts = this.#groundsOf(piece.tile, piece).map(ground => ({ base: ground, blocks: ground, placed: true, struck: (amount: number) => this.#strike(piece, amount * this.might) }));
-        this.#draw(piece);
+        this.#stand(piece);
       }
     }
+  }
+
+  /**
+   * Has a piece stand on the ground its sides take up.
+   *
+   * @param piece The piece
+   */
+  #stand(piece: TPiece): void {
+    piece.parts = this.#groundsOf(piece.tile, piece).map(ground => ({ base: ground, blocks: ground, placed: true, struck: (amount: number) => this.#strike(piece, amount * this.might) }));
+    this.#draw(piece);
   }
 
   /**
@@ -1033,7 +1134,8 @@ export class Building {
    * @param amount How much the blow takes
    */
   #strike(piece: TPiece, amount: number): void {
-    if (piece.health <= 0) {
+    // How much it takes is for whoever runs the game to say.
+    if (piece.health <= 0 || this.#turn.follows) {
       return;
     }
 

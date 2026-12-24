@@ -3,6 +3,7 @@ import type { TBarrelId } from "../content/barrels";
 import type { TTolls } from "../core/flow-field";
 import type { TAdded } from "../core/fragment";
 import type { TGrid, TTile } from "../core/grid";
+import type { TLedgerKey, TLedgerSection } from "../core/ledger";
 import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
 import type { TShade } from "../core/shade";
 import type { TBox, TVec } from "../core/vec";
@@ -10,6 +11,7 @@ import type { TBox, TVec } from "../core/vec";
 import { BoxIndex } from "../core/box-index";
 import { hitsWall } from "../core/collision";
 import { isSolid, tileAt, tileCenter, tilesBox } from "../core/grid";
+import { ledgerSection } from "../core/ledger";
 import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
 import { ShotPath, traceShot } from "../core/shot";
@@ -709,6 +711,48 @@ export class Level {
     if ((before === 0) !== ((this.#state.boards.get(window.id) ?? 0) === 0)) {
       this.#stale = true;
     }
+  }
+
+  /**
+   * The doors open, as everyone who plays along must agree on.
+   */
+  readonly doors: TLedgerSection = ledgerSection<true>({
+    list: () => [...this.#state.open].map(id => [id, true]),
+    put: (id) => {
+      const door = this.#data.doors.find(found => found.id === id);
+
+      if (door && !this.#state.open.has(door.id)) {
+        this.open(door);
+      }
+
+      return door !== undefined;
+    },
+  });
+
+  /**
+   * How many boards are left on each window that isn't whole.
+   */
+  readonly boards: TLedgerSection = ledgerSection<number>({
+    list: () => this.#data.windows.flatMap(({ id, boards }) => (this.#state.boards.get(id) === boards ? [] : [[id, this.#state.boards.get(id) ?? 0] as const])),
+    put: (id, left) => this.#board(id, left),
+    drop: id => this.#board(id, Infinity),
+  });
+
+  /**
+   * Has a window hold just so many boards.
+   *
+   * @param id The window
+   * @param left How many, or more than it holds for a whole one
+   * @returns Whether there's such a window yet
+   */
+  #board(id: TLedgerKey, left: number): boolean {
+    const window = this.#data.windows.find(found => found.id === id);
+
+    if (window) {
+      this.changeBoards(window, Math.min(left, window.boards) - (this.#state.boards.get(window.id) ?? 0));
+    }
+
+    return window !== undefined;
   }
 
   /**

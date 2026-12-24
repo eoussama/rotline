@@ -32,7 +32,7 @@ import type { TAction, TFrameInput } from "../input/player-input";
 import type { TRunner } from "../resources";
 import type { TBuildDone } from "../systems/building";
 import type { TCompany } from "../systems/company";
-import type { TCues } from "../systems/cues";
+import type { TCues, TFlight } from "../systems/cues";
 import type { DevMode } from "../systems/dev-mode";
 import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
@@ -700,6 +700,7 @@ export class GameScene extends Scene {
     });
     this.#effects = new Effects(this, this.#turn);
     this.#bullets = new Bullets(this, this.#level, this.#turn, {
+      fired: (...about) => this.#pass("fired", about),
       wall: (position, direction) => this.#onBulletWall(position, direction),
       // Only the player's own shots mark the crosshair and tick; a turret's hits are its own.
       struck: (killed, shot, critical, zombie) => {
@@ -735,6 +736,7 @@ export class GameScene extends Scene {
       refund: gun => this.#arsenal.refund(gun),
     }, () => this.#world.carrying);
     this.#explosives = new Explosives(this, this.#level, this.#turn, {
+      lobbed: (...about) => this.#pass("lobbed", about),
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
       landed: at => this.#cues.clink(at),
       armed: at => this.#cues.armed(at),
@@ -4380,6 +4382,18 @@ export class GameScene extends Scene {
     });
     this.#rig.track(this.#player.pos, ZERO);
     this.#arm();
+  }
+
+  /**
+   * Tells whoever else is in the run of something that flies across the world.
+   *
+   * @param id What
+   * @param about What about it
+   */
+  #pass(id: TFlight["id"], about: readonly unknown[]): void {
+    if (!this.#turn.follows) {
+      this.#company?.tell({ id, seat: this.#turn.seat, about, foretold: this.#turn.foretold });
+    }
   }
 
   /**
