@@ -801,8 +801,9 @@ export class HostParty implements THostParty {
    */
   #eyesOf(guest: TGuest, stage: TStage): TVec | null {
     const own = stage.seats[guest.seat];
+    const there = this.#there(stage.seats);
     // Until they're in, they're shown what goes on around whoever they'll turn up beside.
-    const seat = own?.away ? this.#there(stage.seats).find(({ player }) => !player.dead) : own;
+    const seat = own?.away ? there.find(({ player }) => !player.dead) ?? there[0] : own;
 
     if (!seat) {
       return null;
