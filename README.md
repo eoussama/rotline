@@ -124,7 +124,7 @@ The title screen and the pause menu open the settings, which the browser remembe
 - **High effects:** the full load of particles, debris, blood and corpses, and bloom on bright light; off by default on phones and tablets, for a lighter load.
 - **Vibration:** what shakes the screen is felt in the hands too, on phones that let web pages vibrate (iPhones don't) and gamepads with motors. A gamepad also kicks with every shot.
 - **Show FPS:** the frame rate in the top corner, over the count of kills and zombies still up; off by default.
-- **Comfort and language:** three sizes for the small text; colors shifted for red-, green- and blue-blind players, in the world as well as the menus; the language (English, Spanish, French, German or Brazilian Portuguese, starting as your device's, changed from the title screen); and tips on or off, where turning them back on shows them all again.
+- **Comfort and language:** three sizes for the small text; colors shifted for red-, green- and blue-blind players, in the world as well as the menus; the language (English, Spanish, French, German, Brazilian Portuguese, Arabic, Japanese, Simplified Chinese or Korean, starting as your device's, changed from the title screen); and tips on or off, where turning them back on shows them all again.
 - **Controls:** every key and gamepad button, each changed by picking it and pressing another. One already in use swaps places with it.
 
 ### Testing switches
@@ -200,7 +200,7 @@ Two development pages run alongside the game while `pnpm dev` is up:
 
 ### Languages
 
-The game says everything through `t("English text with a {gap}", { gap })`, and the English text is the key. The other languages are in `src/languages/*.json`, each loaded only for those who read it, before anything else; a text one lacks shows in English. The tests fail when a text is missing from a language, no longer used, or lost a gap. A new language takes a file there and an entry in `LANGUAGES` in `src/core/words.ts`.
+The game says everything through `t("English text with a {gap}", { gap })`, and the English text is the key. The other languages are in `src/languages/*.json`, each loaded only for those who read it, before anything else; a text one lacks shows in English. The tests fail when a text is missing from a language, no longer used, or lost a gap. A new language takes a file there and an entry in `LANGUAGES` in `src/core/words.ts`, which also says whether it's read from right to left; the menus follow, while the HUD keeps its places. The display font only has Latin letters, so Arabic, Japanese, Chinese and Korean each have their own beside it, cut down to the characters their texts use; the tests fail when a new text needs one that isn't there, and [assets/CREDITS.md](assets/CREDITS.md) says how to cut them again.
 
 For contributing guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md).
 

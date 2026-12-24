@@ -113,7 +113,7 @@ import { countToday, playDay } from "../core/today";
 import { distance, length, normalize, offset, sub, ZERO } from "../core/vec";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
-import { inSentence, t } from "../core/words";
+import { inOrder, inSentence, t } from "../core/words";
 import { DEBUG } from "../debug";
 import { CameraRig } from "../fx/camera-rig";
 import { ChromaSplit } from "../fx/chroma-split";
@@ -2738,7 +2738,7 @@ export class GameScene extends Scene {
 
     // A chest costs nothing, so no till rings: it throws out what it holds, before it.
     if (placed.station.kind === "chest") {
-      const gained = EXPLOSIVE_KINDS.filter(kind => used.loadout.explosives[kind] > had[kind]).map(kind => `+1 ${inSentence(EXPLOSIVES[kind].name)}`);
+      const gained = EXPLOSIVE_KINDS.filter(kind => used.loadout.explosives[kind] > had[kind]).map(kind => `${inOrder("+1")} ${inSentence(EXPLOSIVES[kind].name)}`);
       const before = { x: placed.stand.x, y: placed.stand.y + SETTINGS.tileSize * 0.8 };
 
       this.#world.stations.empty(placed);

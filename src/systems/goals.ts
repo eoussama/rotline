@@ -6,6 +6,7 @@ import type { TRunEvent } from "../core/run-stats";
 
 import { CONTRACTS } from "../content/contracts";
 import { ageContract, contractPay, countContract, endContract, rollContract } from "../core/contracts";
+import { inOrder } from "../core/words";
 
 
 
@@ -116,7 +117,7 @@ export class Goals {
     const spec = CONTRACTS[contract.id];
     const done = Math.min(contract.target, Math.floor(contract.done));
 
-    return { text: spec.goal(contract.target), count: contract.state === "open" && !spec.lasting ? `${done} / ${contract.target}` : null, state: contract.state };
+    return { text: spec.goal(contract.target), count: contract.state === "open" && !spec.lasting ? inOrder(`${done} / ${contract.target}`) : null, state: contract.state };
   }
 
   /**

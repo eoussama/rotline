@@ -27,6 +27,10 @@ The Zombie Apocalypse Kit's `License.txt` is headed "Ultimate Platformer Pack", 
 | Files | Source | Author | License |
 | ----- | ------ | ------ | ------- |
 | `fonts/BlackOpsOne-Regular.ttf` | [Black Ops One](https://fonts.google.com/specimen/Black+Ops+One), the display face for titles, numbers and signs | The Black-Ops Project Authors | [SIL Open Font License 1.1](fonts/BlackOpsOne-OFL.txt) |
+| `fonts/Changa-ar.woff2` | [Changa](https://fonts.google.com/specimen/Changa), the display face's Arabic letters, at its heaviest and cut down to those the game says | The Changa Project Authors | [SIL Open Font License 1.1](fonts/Changa-OFL.txt) |
+| `fonts/NotoSansJP-ja.woff2` | [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP), the display face's Japanese letters, at its heaviest and cut down the same way | Adobe | [SIL Open Font License 1.1](fonts/NotoSansJP-OFL.txt) |
+| `fonts/NotoSansSC-zh.woff2` | [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC), the display face's Chinese letters, at its heaviest and cut down the same way | Adobe | [SIL Open Font License 1.1](fonts/NotoSansSC-OFL.txt) |
+| `fonts/NotoSansKR-ko.woff2` | [Noto Sans KR](https://fonts.google.com/noto/specimen/Noto+Sans+KR), the display face's Korean letters, at its heaviest and cut down the same way | Adobe | [SIL Open Font License 1.1](fonts/NotoSansKR-OFL.txt) |
 | `ui/*.svg` | The steel, rust, green and blue plates, hazard tape, coin, touch-button icons, mod, street trap and threat emblems, and mouse cursors, drawn for this game | Rotline | MIT, with the rest of the project |
 
 ## Sound and music
@@ -91,6 +95,12 @@ The source packs aren't committed. To rebake:
    ```
 3. Run `pnpm dev` and open `/tools/sprite-baker/`.
 4. Press **Bake all** for the character sheets, weapon layers and icons, **Bake map art** for the street pieces, props and the tilesets that list them, or **Bake portraits** for the app icon's source image and the HUD's survivor portrait. Files are written to `assets/baked/` and `public/maps/`; reload the game afterwards. Add `?only=` and a pattern to the page address, such as `?only=^tree-`, to bake just the sheets, street pieces or props whose names match: everything else is kept as it is, and new props join the end of the tileset.
+
+The display fonts for Arabic, Japanese, Chinese and Korean are cut down to the characters the game says. When one of those languages says something new, put the four full fonts (`Changa[wght].ttf`, `NotoSansJP[wght].ttf`, `NotoSansSC[wght].ttf` and `NotoSansKR[wght].ttf`, from [Google Fonts](https://github.com/google/fonts/tree/main/ofl)) in `art-sources/fonts/` and run:
+
+```sh
+node tools/font-cutter/cut.mjs
+```
 
 Gore is cut first, in Blender too (any recent version), from the command line:
 

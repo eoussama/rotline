@@ -1,14 +1,16 @@
 /**
  * The languages the game can be played in.
  */
-export type TLanguageId = "en" | "es" | "fr" | "de" | "pt";
+export type TLanguageId = "en" | "es" | "fr" | "de" | "pt" | "ar" | "ja" | "zh" | "ko";
 
 /**
- * A language: what it calls itself, and how it writes numbers and dates.
+ * A language: what it calls itself, how it writes numbers and dates, and whether it's read from right to
+ * left.
  */
 export interface TLanguageSpec {
   readonly name: string;
   readonly locale: string;
+  readonly rightToLeft?: boolean;
 }
 
 /**
@@ -30,6 +32,11 @@ export const LANGUAGES: Readonly<Record<TLanguageId, TLanguageSpec>> = {
   fr: { name: "Français", locale: "fr-FR" },
   de: { name: "Deutsch", locale: "de-DE" },
   pt: { name: "Português", locale: "pt-BR" },
+  // With the digits the display font has.
+  ar: { name: "العربية", locale: "ar-u-nu-latn", rightToLeft: true },
+  ja: { name: "日本語", locale: "ja-JP" },
+  zh: { name: "简体中文", locale: "zh-CN" },
+  ko: { name: "한국어", locale: "ko-KR" },
 };
 
 /**
@@ -77,6 +84,25 @@ export function spokenLanguage(): TLanguageId {
  */
 export function locale(): string {
   return LANGUAGES[spoken.language].locale;
+}
+
+/**
+ * Gets whether the language spoken is read from right to left, so what lies further on is to the left.
+ *
+ * @returns Whether it is
+ */
+export function readsRightToLeft(): boolean {
+  return LANGUAGES[spoken.language].rightToLeft ?? false;
+}
+
+/**
+ * Keeps a sign before its number, and a unit after: text read from right to left would swap them.
+ *
+ * @param amount The number with its sign or unit, such as `+20%`, `×3` or `1.80 s`
+ * @returns It, in that order either way
+ */
+export function inOrder(amount: string): string {
+  return readsRightToLeft() ? `\u200E${amount}\u200E` : amount;
 }
 
 /**

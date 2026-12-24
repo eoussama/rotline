@@ -45,6 +45,7 @@
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "@typescript/native": "npm:typescript@^7.1.2",
+    "subset-font": "^2.10.0",
     "three": "^0.187.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.4.4",

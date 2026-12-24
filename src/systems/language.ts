@@ -2,7 +2,7 @@ import type { TDictionary, TLanguageId } from "../core/words";
 
 import { isObject, tryCatch, tryCatchSync } from "@eoussama/core";
 
-import { closestLanguage, LANGUAGES, speak } from "../core/words";
+import { closestLanguage, LANGUAGES, locale, readsRightToLeft, speak } from "../core/words";
 import { PREFERENCES_KEY } from "./storage-keys";
 
 
@@ -42,6 +42,8 @@ export async function learnLanguage(): Promise<void> {
 
   if (dictionary) {
     speak(language, dictionary);
-    document.documentElement.lang = language;
+    // The stylesheets pick fonts by it, and browsers how to write what Chinese and Japanese share.
+    document.documentElement.lang = locale();
+    document.documentElement.dir = readsRightToLeft() ? "rtl" : "ltr";
   }
 }

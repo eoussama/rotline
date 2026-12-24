@@ -7,7 +7,35 @@
   src: url("../../assets/fonts/BlackOpsOne-Regular.ttf") format("truetype");
 }
 
+/* The letters it lacks, each cut down to those the game says and only loaded for those who read them. */
+@font-face {
+  font-family: "Changa";
+  font-display: swap;
+  src: url("../../assets/fonts/Changa-ar.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Noto Sans JP Black";
+  font-display: swap;
+  src: url("../../assets/fonts/NotoSansJP-ja.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Noto Sans SC Black";
+  font-display: swap;
+  src: url("../../assets/fonts/NotoSansSC-zh.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Noto Sans KR Black";
+  font-display: swap;
+  src: url("../../assets/fonts/NotoSansKR-ko.woff2") format("woff2");
+}
+
 :root {
+  /* The side reading starts from, and which way it goes from there, for bars that fill. */
+  --start: left;
+  --onward: 90deg;
   --display: "Black Ops One", "Impact", system-ui, sans-serif;
   --body: system-ui, sans-serif;
   --ink: #f3efe2;
@@ -33,6 +61,41 @@
   --coin: url("../../assets/ui/coin.svg");
   --cursor: url("../../assets/ui/cursor.svg") 3 2, auto;
   --cursor-hand: url("../../assets/ui/cursor-hand.svg") 3 2, pointer;
+}
+
+:root:lang(ar) {
+  --display: "Black Ops One", "Changa", system-ui, sans-serif;
+}
+
+:root:lang(ja) {
+  --display: "Black Ops One", "Noto Sans JP Black", system-ui, sans-serif;
+}
+
+:root:lang(zh) {
+  --display: "Black Ops One", "Noto Sans SC Black", system-ui, sans-serif;
+}
+
+:root:lang(ko) {
+  --display: "Black Ops One", "Noto Sans KR Black", system-ui, sans-serif;
+}
+
+:root[dir="rtl"] {
+  --start: right;
+  --onward: 270deg;
+}
+
+/* Korean breaks its lines between words, and Japanese between phrases, where the browser can tell them. */
+:root:lang(ko) {
+  word-break: keep-all;
+}
+
+:root:lang(ja) {
+  word-break: auto-phrase;
+}
+
+/* Arabic joins its letters, so spacing them apart would tear its words. */
+:lang(ar) * {
+  letter-spacing: 0 !important;
 }
 
 /* For players who take green for red, what's good is blue. */

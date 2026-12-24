@@ -234,8 +234,8 @@
   margin: 0 0 12px;
   padding: 8px 12px 10px;
   border-radius: 4px;
-  background: linear-gradient(90deg, rgb(255 210 74 / 16%), rgb(0 0 0 / 30%));
-  text-align: left;
+  background: linear-gradient(var(--onward), rgb(255 210 74 / 16%), rgb(0 0 0 / 30%));
+  text-align: start;
 }
 
 .menu__banked-line {
@@ -282,7 +282,7 @@
   background: rgb(0 0 0 / 25%);
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   text-shadow: inherit;
   cursor: var(--cursor-hand);
   display: grid;
@@ -336,8 +336,8 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, #ff9a3d, var(--gold));
-  transform-origin: left;
+  background: linear-gradient(var(--onward), #ff9a3d, var(--gold));
+  transform-origin: var(--start);
   scale: var(--share) 1;
   animation: menu-fill 0.8s ease-out;
 }
@@ -396,7 +396,7 @@
   padding: 6px 12px;
   border-radius: 4px;
   background: rgb(0 0 0 / 25%);
-  text-align: left;
+  text-align: start;
 }
 
 /* A figure too long for the name's line goes under it. */
@@ -414,9 +414,9 @@
 }
 
 .menu__details .menu__summary-value {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-size: calc(15px * var(--type));
-  text-align: right;
+  text-align: end;
   -webkit-text-stroke-width: 2px;
 }
 
@@ -443,7 +443,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 14px;
   margin: 0 0 14px;
-  text-align: left;
+  text-align: start;
 }
 
 .menu__board-part {
@@ -504,7 +504,7 @@
   overflow: hidden;
   color: var(--ink-dim);
   font-size: calc(12px * var(--type));
-  text-align: right;
+  text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -539,7 +539,7 @@
   grid-area: unlock;
   color: var(--ink-dim);
   font-size: calc(14px * var(--type));
-  text-align: right;
+  text-align: end;
   text-transform: uppercase;
 }
 
@@ -548,7 +548,7 @@
 }
 
 .menu__milestone--reached .menu__milestone-unlock::before {
-  margin-right: 6px;
+  margin-inline-end: 6px;
   content: "\2713";
 }
 
@@ -624,7 +624,7 @@
   grid-area: pay;
   color: var(--gold);
   font-size: calc(15px * var(--type));
-  text-align: right;
+  text-align: end;
 }
 
 .menu__task .menu__bar {
@@ -635,7 +635,7 @@
   grid-area: count;
   color: var(--ink-dim);
   font-size: calc(11px * var(--type));
-  text-align: right;
+  text-align: end;
 }
 
 .menu__task--done .menu__task-count,
@@ -708,7 +708,7 @@
   padding: 0 6px;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   text-shadow: var(--shadow);
   cursor: var(--cursor-hand);
 }
@@ -744,6 +744,11 @@
   margin-block: -3px;
   line-height: 1.2;
   white-space: nowrap;
+}
+
+/* Capitals leave the room under the line empty that the letters of these scripts reach into. */
+:is(:lang(ar), :lang(ja), :lang(zh), :lang(ko)) .menu__item--tab {
+  gap: 5px;
 }
 
 .menu__count {
@@ -791,7 +796,7 @@
   position: absolute;
   z-index: 1;
   top: -21px;
-  right: -17px;
+  inset-inline-end: -17px;
   display: flex;
   gap: 3px;
   align-items: center;
@@ -873,7 +878,7 @@
   font-size: calc(15px * var(--type));
   font-variant-numeric: tabular-nums;
   font-weight: 400;
-  text-align: right;
+  text-align: end;
 }
 
 /* A choice: its picture, if any, then its name and the one picked on a line, and what that means
@@ -1037,7 +1042,7 @@
   left: 0;
   height: 3px;
   background: var(--gold);
-  transform-origin: left;
+  transform-origin: var(--start);
   scale: var(--share, 0) 1;
   opacity: 0.8;
 }
@@ -1165,14 +1170,14 @@
   height: 10px;
   border: 2px solid #1a0d06;
   border-radius: 3px;
-  background: linear-gradient(90deg, var(--hazard) var(--level), #241d19 var(--level));
+  background: linear-gradient(var(--onward), var(--hazard) var(--level), #241d19 var(--level));
 }
 
 .menu__slider::-moz-range-track {
   height: 6px;
   border: 2px solid #1a0d06;
   border-radius: 3px;
-  background: linear-gradient(90deg, var(--hazard) var(--level), #241d19 var(--level));
+  background: linear-gradient(var(--onward), var(--hazard) var(--level), #241d19 var(--level));
 }
 
 .menu__slider::-webkit-slider-thumb {

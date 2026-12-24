@@ -19,7 +19,7 @@ import { TIP_KEYS, tipText } from "../content/tips";
 import { DEFAULT_BINDINGS } from "../core/bindings";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
-import { fixed, t } from "../core/words";
+import { fixed, inOrder, t } from "../core/words";
 import { moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
 import { button, chip, element, icon, playButton, replay, setText } from "./dom";
@@ -1567,7 +1567,7 @@ export class Hud {
     // What was paid floats up from over the price and fades. It stands beside the prompt rather
     // than in it, as the prompt is rebuilt once what it offers changes.
     if (reaction === "success" && this.#promptPrice > 0) {
-      const spent = chip("hud__spent", `-${points(this.#promptPrice)}`);
+      const spent = chip("hud__spent", inOrder(`-${points(this.#promptPrice)}`));
       const price = (this.#prompt.querySelector(".hud__cost") ?? this.#prompt).getBoundingClientRect();
       const top = this.#prompt.getBoundingClientRect().top;
       const box = this.#prompts.getBoundingClientRect();
@@ -1602,7 +1602,7 @@ export class Hud {
 
       this.#gained = { amount: (merged ? this.#gained.amount : 0) + score - this.#lastScore, at: now };
       this.#gain.hidden = false;
-      setText(this.#gain, `+${points(this.#gained.amount)}`);
+      setText(this.#gain, inOrder(`+${points(this.#gained.amount)}`));
       replay(this.#gain, "hud__gain--in");
       replay(this.#score, "hud__score--bump");
     }
@@ -1649,7 +1649,7 @@ export class Hud {
     }
 
     this.#multiplier.hidden = shown <= 1;
-    setText(this.#multiplierText, `×${fixed(shown, 1)}`);
+    setText(this.#multiplierText, inOrder(`×${fixed(shown, 1)}`));
 
     if (shown > this.#shownMultiplier) {
       replay(this.#multiplier, "hud__multiplier--bump");
@@ -1699,7 +1699,7 @@ export class Hud {
       fillPrompt(this.#early, device === "touch" ? null : key, t("Start now"), [this.#earlyRound, this.#earlyBonus]);
     }
 
-    const bonus = `+${points(early.bonus)}`;
+    const bonus = inOrder(`+${points(early.bonus)}`);
 
     if (bonus !== this.#earlyBonus.textContent) {
       this.#early.setAttribute("aria-label", t("{key}: start the next round now, for {points} points", { key, points: points(early.bonus) }));

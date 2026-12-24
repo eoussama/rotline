@@ -2,8 +2,9 @@ import type { TDictionary, TLanguageId } from "../src/core/words";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import LETTERS from "../assets/fonts/letters.json";
 import { percent, points } from "../src/core/format";
-import { closestLanguage, decimal, fixed, GAP, inSentence, LANGUAGES, speak, t } from "../src/core/words";
+import { closestLanguage, decimal, fixed, GAP, inOrder, inSentence, LANGUAGES, speak, t } from "../src/core/words";
 
 
 
@@ -68,6 +69,20 @@ describe("words", () => {
     expect([points(1000750), percent(0.35)]).toEqual(["1\u00A0000\u00A0750", "35\u00A0%"]);
   });
 
+  it("writes Arabic numbers with the digits the display font has", () => {
+    speak("ar");
+
+    expect([points(12480.7), decimal(4.5)]).toEqual(["12,480", "4.5"]);
+  });
+
+  it("keeps a sign before its number in text read from right to left", () => {
+    expect(inOrder("+20%")).toBe("+20%");
+
+    speak("ar");
+
+    expect(inOrder("+20%")).toBe("\u200E+20%\u200E");
+  });
+
   it("keeps German nouns large in the middle of a sentence", () => {
     expect(inSentence("Grenades")).toBe("grenades");
 
@@ -78,7 +93,8 @@ describe("words", () => {
 
   it("picks the first language asked for that it speaks", () => {
     expect(closestLanguage(["it-IT", "fr-CA", "de"])).toBe("fr");
-    expect(closestLanguage(["ja"])).toBe("en");
+    expect(closestLanguage(["zh-Hans-SG", "en"])).toBe("zh");
+    expect(closestLanguage(["sv"])).toBe("en");
     expect(closestLanguage([])).toBe("en");
   });
 
@@ -92,5 +108,11 @@ describe("words", () => {
     expect([...texts].filter(text => !(text in dictionary))).toEqual([]);
     expect(Object.keys(dictionary).filter(text => !texts.has(text))).toEqual([]);
     expect(Object.entries(dictionary).filter(([text, said]) => said.trim() === "" || gapsIn(text).join() !== gapsIn(said).join())).toEqual([]);
+  });
+
+  it.each(Object.entries(LETTERS))("has every character of %s cut into its display font, by `node tools/font-cutter/cut.mjs`", (id, letters) => {
+    const said = Object.values(DICTIONARIES[`../src/languages/${id}.json`] ?? {}).join("");
+
+    expect([...new Set(said)].filter(character => character > "\u024F" && !letters.includes(character))).toEqual([]);
   });
 });

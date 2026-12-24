@@ -33,7 +33,7 @@ import { NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { threatOf } from "../core/threat";
 import { streakOn, streakPay, taskViews } from "../core/today";
-import { LANGUAGES, locale, spokenLanguage, t } from "../core/words";
+import { inOrder, LANGUAGES, locale, readsRightToLeft, spokenLanguage, t } from "../core/words";
 import { pressFor } from "../input/controls";
 import { PortraitUrls } from "../resources";
 import { canRumble } from "../systems/rumble";
@@ -460,7 +460,7 @@ function milestoneLine(milestone: TMilestoneSpec, reached: boolean): HTMLElement
 function extraLine(paid: number, text: string): HTMLElement {
   const line = element("p", "menu__banked-line menu__banked-line--extra");
 
-  line.append(chip("menu__banked-points stencil", `+${points(paid)}`), chip("menu__banked-text", text));
+  line.append(chip("menu__banked-points stencil", inOrder(`+${points(paid)}`)), chip("menu__banked-text", text));
 
   return line;
 }
@@ -493,7 +493,7 @@ function dayBoard(progress: TProgress, day: string): readonly HTMLElement[] {
     const bar = element("span", "menu__bar");
 
     bar.style.setProperty("--share", (done / task.target).toFixed(3));
-    line.append(chip("menu__task-goal", task.goal), chip("menu__task-pay stencil", `+${points(TASK_PAY.each)}`), bar, chip("menu__task-count", paid ? t("Done") : t("{done} of {target}", { done: points(done), target: points(task.target) })));
+    line.append(chip("menu__task-goal", task.goal), chip("menu__task-pay stencil", inOrder(`+${points(TASK_PAY.each)}`)), bar, chip("menu__task-count", paid ? t("Done") : t("{done} of {target}", { done: points(done), target: points(task.target) })));
 
     return line;
   }));
@@ -526,7 +526,7 @@ function summaryRows(summary: TRunSummary): readonly (readonly [string, string])
     ...(isDefined(summary.round) ? [[t("Round"), String(summary.round)] as const] : []),
     [t("Score"), points(summary.score)],
     [t("Kills"), points(summary.kills)],
-    [t("Best combo"), `×${summary.bestCombo}`],
+    [t("Best combo"), inOrder(`×${summary.bestCombo}`)],
     [t("Survived"), clock(summary.seconds)],
   ];
 }
@@ -935,14 +935,16 @@ export class Menu {
     }
 
     const item = this.#items[this.#highlighted];
+    // Bars fill and options follow each other the way the language is read.
+    const onward = readsRightToLeft() ? -controls.adjust : controls.adjust;
 
-    if (item?.kind === "level" && controls.adjust !== 0) {
-      this.#setPreferences(adjustLevel(this.#preferences, item.key, controls.adjust));
+    if (item?.kind === "level" && onward !== 0) {
+      this.#setPreferences(adjustLevel(this.#preferences, item.key, onward));
       this.#actions.moved();
     }
 
-    if (item?.kind === "choice" && controls.adjust !== 0) {
-      this.#step(item, controls.adjust);
+    if (item?.kind === "choice" && onward !== 0) {
+      this.#step(item, onward);
       this.#actions.moved();
     }
 
@@ -1197,7 +1199,7 @@ export class Menu {
   #dailyButton(label: string, use: () => void): TButtonItem {
     const doubled = (): boolean => this.#progress.daily !== dayOf(Date.now());
 
-    return { kind: "button", label, use, badge: () => (doubled() ? `×${DAILY_BONUS}` : ""), aside: () => (doubled() ? t("your first run today banks double") : "") };
+    return { kind: "button", label, use, badge: () => (doubled() ? inOrder(`×${DAILY_BONUS}`) : ""), aside: () => (doubled() ? t("your first run today banks double") : "") };
   }
 
   /**
@@ -1488,7 +1490,7 @@ export class Menu {
       const line = element("p", "menu__banked-line");
 
       line.append(
-        chip("menu__banked-points stencil", `+${points(banked.points)}`),
+        chip("menu__banked-points stencil", inOrder(`+${points(banked.points)}`)),
         chip("menu__banked-text", banked.doubled ? t("banked, doubled for today's first daily run") : threat > 0 ? t("banked, {share} more for threat {threat}", { share: percent(threatOf(threat).pay - 1), threat }) : t("banked")),
         chip("menu__bank stencil", points(this.#progress.bank)),
       );

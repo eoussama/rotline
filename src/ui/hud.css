@@ -24,6 +24,18 @@
   text-shadow: var(--shadow);
   user-select: none;
   -webkit-user-select: none;
+  /* Its parts keep their places whichever way the language is read, as hands and eyes know them. */
+  direction: ltr;
+}
+
+/* What they say goes the way the language is read. */
+:root[dir="rtl"] .hud :is(.hud__round, .hud__twist, .hud__contract, .hud__chip, .hud__multiplier, .hud__gain, .hud__boss-name, .hud__gun, .hud__ammo-status, .hud__tally, .hud__stats, .hud__hint, .hud__tip, .hud__prompt, .hud__call, .hud__banner, .waymark, .picker) {
+  direction: rtl;
+}
+
+/* Arrows that mean "becomes" point on. */
+:root[dir="rtl"] :is(.picker__arrow, .picker__lv-arrow) {
+  scale: -1 1;
 }
 
 /* Top left: the survivor's portrait, and beside it, from its top edge down, health, the round and perks. */
@@ -1230,10 +1242,11 @@
   box-sizing: border-box;
   width: max-content;
   max-width: min(100%, 460px);
-  padding: 7px 14px 8px 20px;
+  padding-block: 7px 8px;
+  padding-inline: 20px 14px;
   color: var(--ink);
   font: 600 calc(14px * var(--type))/1.45 var(--body);
-  text-align: left;
+  text-align: start;
   text-wrap: pretty;
 }
 
@@ -1244,9 +1257,11 @@
 .hud__tip::before {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  inset-block: 0;
+  inset-inline: 0 auto;
   width: 7px;
-  border-radius: 3px 0 0 3px;
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
   background: var(--tape) 0 0 / auto 10px;
 }
 
@@ -1269,7 +1284,7 @@
 
 .hud__tip--done::after {
   content: "✓";
-  margin-left: 8px;
+  margin-inline-start: 8px;
   font-weight: 800;
 }
 
@@ -1289,10 +1304,11 @@
   align-items: center;
   max-width: 100%;
   min-height: 50px;
-  padding: 4px 14px 4px 10px;
+  padding-block: 4px;
+  padding-inline: 10px 14px;
   color: var(--ink);
   font: 600 calc(15px * var(--type))/1.2 var(--body);
-  text-align: left;
+  text-align: start;
   pointer-events: auto;
   cursor: var(--cursor-hand);
   filter: drop-shadow(0 4px 10px rgb(0 0 0 / 75%));
@@ -1454,8 +1470,8 @@
 }
 
 .hud__cost {
-  padding-left: 18px;
-  background: var(--coin) left center / 14px no-repeat;
+  padding-inline-start: 18px;
+  background: var(--coin) var(--start) center / 14px no-repeat;
   color: var(--gold);
   font: calc(15px * var(--type))/1.2 var(--display);
 }
@@ -1533,7 +1549,7 @@
   align-items: center;
   gap: 16px;
   margin-bottom: 12px;
-  text-align: left;
+  text-align: start;
 }
 
 /* The picture is square with the gun across its middle, so it reaches past its row rather than shrink. */
@@ -1658,7 +1674,7 @@
 }
 
 .picker__need::before {
-  margin-right: 4px;
+  margin-inline-end: 4px;
   content: "\25CB";
 }
 
@@ -1689,7 +1705,7 @@
   padding: 12px;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: var(--cursor-hand);
   transition: filter 0.12s ease-out, box-shadow 0.12s ease-out;
   animation: picker-deal 0.4s cubic-bezier(0.2, 1.3, 0.4, 1) both;
@@ -1799,7 +1815,7 @@
 }
 
 .picker__gain {
-  margin-left: auto;
+  margin-inline-start: auto;
   padding: 1px 6px;
   border-radius: 3px;
   background: rgb(110 230 120 / 15%);

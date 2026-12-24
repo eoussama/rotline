@@ -4,7 +4,7 @@ import type { Atlas } from "../art/atlas";
 import { DefaultLoader } from "excalibur";
 
 import { version } from "../../package.json";
-import { DISPLAY_FAMILY } from "../art/plaque";
+import { loadDisplayFont } from "../art/display-font";
 import { percent } from "../core/format";
 import { t } from "../core/words";
 import { element } from "./dom";
@@ -67,8 +67,7 @@ export class LoadingScreen {
     this.progress(0);
 
     // The logo waits for its font, so it never lands in a fallback face.
-    void Promise.race([document.fonts.load(`16px "${DISPLAY_FAMILY}"`), new Promise(resolve => setTimeout(resolve, TIMING.font))])
-      .catch(() => undefined)
+    void Promise.race([loadDisplayFont(), new Promise(resolve => setTimeout(resolve, TIMING.font))])
       .finally(() => this.#root.classList.remove("loading--waiting"));
   }
 

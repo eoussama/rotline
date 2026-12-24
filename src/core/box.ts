@@ -12,7 +12,7 @@ import { GUNS, MELEE, UPGRADES } from "../content/weapons";
 import { FULL_STOCK, inStock, isFresh } from "./armory";
 import { owns, stockExplosive, takeGun, upgradeActiveGun } from "./loadout";
 import { pickOne } from "./random";
-import { inSentence, t } from "./words";
+import { inOrder, inSentence, t } from "./words";
 
 
 
@@ -244,7 +244,7 @@ export function prizeName(prize: TBoxPrize): string {
       return inSentence(EXPLOSIVES[prize.explosive].plural);
 
     case "gun":
-      return `${GUNS[prize.gun].name} +${prize.upgrades.length}`;
+      return `${GUNS[prize.gun].name} ${inOrder(`+${prize.upgrades.length}`)}`;
   }
 }
 

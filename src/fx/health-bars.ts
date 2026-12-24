@@ -6,6 +6,7 @@ import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
 
 import { paintCanvas } from "../art/canvas";
+import { displayFont } from "../art/display-font";
 import { ELITES } from "../content/elites";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { t } from "../core/words";
@@ -17,7 +18,7 @@ import { SETTINGS } from "../settings";
  * How a name is painted, in the HUD's display face, outlined so it reads over anything: its size
  * painted, in pixels, and drawn, in world units, and its colors, a boss's own.
  */
-const LABEL = { size: 36, drawn: 10, outline: 6, ink: "#f3efe2", boss: "#ff6a4d", shadow: "#140d0a", font: "\"Black Ops One\", Impact, system-ui, sans-serif" } as const;
+const LABEL = { size: 36, drawn: 10, outline: 6, ink: "#f3efe2", boss: "#ff6a4d", shadow: "#140d0a" } as const;
 
 /**
  * How a tag is laid out over a zombie, in world units: the bar's height, its width against the
@@ -269,7 +270,7 @@ function colorOf(zombie: Zombie): string {
  */
 function paintLabel(name: string, color: string): HTMLCanvasElement {
   const text = name.toUpperCase();
-  const font = `${LABEL.size}px ${LABEL.font}`;
+  const font = displayFont(LABEL.size);
   const measure = paintCanvas(1, 1, () => undefined).getContext("2d");
 
   if (measure) {

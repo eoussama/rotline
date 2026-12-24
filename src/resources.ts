@@ -26,7 +26,7 @@ import partsUrl from "../assets/baked/parts.webp";
 import survivorBodySheet from "../assets/baked/survivor-body.json";
 import survivorBodyUrl from "../assets/baked/survivor-body.webp";
 import { Atlas } from "./art/atlas";
-import { DISPLAY_FAMILY } from "./art/plaque";
+import { loadDisplayFont } from "./art/display-font";
 import { gunLook } from "./content/gun-looks";
 import { SURVIVORS } from "./content/survivors";
 import { GUNS, MELEE } from "./content/weapons";
@@ -426,7 +426,7 @@ export const Art = new Atlas(`${import.meta.env.BASE_URL}maps/`);
 
 /**
  * Waits for the display font the stylesheet declares, so signs painted once on canvases never
- * keep a fallback face. Missing the font only means falling back, so it never fails the load.
+ * keep a fallback face.
  */
 class FontReady implements Loadable<boolean> {
   data = false;
@@ -436,7 +436,7 @@ class FontReady implements Loadable<boolean> {
   }
 
   async load(): Promise<boolean> {
-    await document.fonts.load(`16px "${DISPLAY_FAMILY}"`).catch(() => []);
+    await loadDisplayFont();
     this.data = true;
 
     return true;

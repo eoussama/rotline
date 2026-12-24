@@ -1,18 +1,13 @@
 import type { TVec } from "../core/vec";
 
+import { displayFont } from "./display-font";
+
 
 
 /**
  * Small steel plaques painted on canvases in the world, such as prices over stations, in the same
  * look as the HTML interface.
  */
-
-/**
- * The stencil face the interface uses, declared in the theme's stylesheet.
- */
-export const DISPLAY_FAMILY = "Black Ops One";
-
-const DISPLAY_FONT = `"${DISPLAY_FAMILY}", Impact, system-ui, sans-serif`;
 
 /**
  * The text colors plaques use, matching the interface's palette.
@@ -68,7 +63,7 @@ export function paintPlaque(context: CanvasRenderingContext2D, width: number, he
  * @param maxWidth The widest it may be
  */
 export function plaqueText(context: CanvasRenderingContext2D, text: string, position: TVec, size: number, color: string, maxWidth: number): void {
-  context.font = `${size}px ${DISPLAY_FONT}`;
+  context.font = displayFont(size);
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.lineJoin = "round";
