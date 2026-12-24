@@ -48,6 +48,8 @@ export class Downs {
   readonly #turn: Turn;
   readonly #on: TDownListeners;
   readonly #nameOf: (seat: Seat) => string;
+  /** Who a round that began brings back, as soon as anyone stands for them to turn up beside */
+  readonly #due = new Set<number>();
 
   /**
    * Has no one down.
@@ -70,6 +72,8 @@ export class Downs {
    */
   update(seats: readonly Seat[], seconds: number): void {
     const { downs } = SETTINGS.crew;
+
+    this.#return(seats);
 
     for (const seat of seats) {
       if (!seat.player.dead) {
@@ -107,21 +111,35 @@ export class Downs {
   }
 
   /**
-   * Brings back everyone who bled out, beside a teammate who's standing, with all their health.
+   * Brings back everyone who bled out, beside a teammate who's standing, with all their health. With everyone down,
+   * that waits until one of them got up.
    *
    * @param seats Everyone in the run
    */
   bringBack(seats: readonly Seat[]): void {
-    const mate = seats.find(({ player }) => !player.dead);
+    this.#due.clear();
+    seats.filter(({ standing }) => standing.state === "out").forEach(({ id }) => this.#due.add(id));
+    this.#return(seats);
+  }
+
+  /**
+   * Brings back whoever is due, once there's someone to turn up beside.
+   *
+   * @param seats Everyone in the run
+   */
+  #return(seats: readonly Seat[]): void {
+    const mate = this.#due.size > 0 ? seats.find(({ player }) => !player.dead) : null;
 
     if (!mate) {
       return;
     }
 
-    for (const seat of seats.filter(({ standing }) => standing.state === "out")) {
+    for (const seat of seats.filter(({ id, standing }) => standing.state === "out" && this.#due.has(id))) {
       this.#turn.as(seat.id, () => this.#on.beside(mate));
       this.#raise(seat, 1);
     }
+
+    this.#due.clear();
   }
 
   /**
