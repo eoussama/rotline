@@ -211,6 +211,9 @@ export class Room extends DurableObject<Env> {
     const ice = await this.#ice(open.strangers !== null);
 
     if (!ice) {
+      // Whoever sent them here counted them in already.
+      await this.#list(open);
+
       return refuse("apart");
     }
 
