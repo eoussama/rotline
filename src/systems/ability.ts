@@ -37,8 +37,8 @@ export interface TAbilityNeeds {
 export interface TAbilityListeners {
   /** It filled up, ready to use */
   readonly ready: () => void;
-  /** It went off: what it does, where, and its color */
-  readonly used: (effect: TAbilityEffect, at: TVec, color: string) => void;
+  /** It went off: what it does, and where */
+  readonly used: (effect: TAbilityEffect, at: TVec) => void;
   /** It ran out */
   readonly over: () => void;
   /** It throws back and hurts everything around: where, how far, its damage at the middle in pistol hits, and how hard it shoves */
@@ -184,6 +184,25 @@ export class Ability {
   }
 
   /**
+   * How much of it is charged.
+   *
+   * @returns Its charge, from 0 to 1
+   */
+  get charge(): number {
+    return this.#charge;
+  }
+
+  /**
+   *
+   */
+  /**
+   * Charges it so far, whatever it had.
+   */
+  set charge(charge: number) {
+    this.#charge = Math.min(1, Math.max(0, charge));
+  }
+
+  /**
    * Fills it up at once, such as in dev mode.
    */
   fill(): void {
@@ -205,7 +224,7 @@ export class Ability {
     const at = { x: player.pos.x, y: player.pos.y };
 
     this.#charge = 0;
-    this.#on.used(effect, at, ABILITIES[this.#survivor].color);
+    this.#on.used(effect, at);
 
     switch (effect.kind) {
       case "supply":

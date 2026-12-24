@@ -63,9 +63,11 @@ export const CUES = {
   knock: "all",
   landed: "all",
   leapt: "all",
+  leveled: "each",
   nailBoard: "each",
   newcomer: "all",
   openDoor: "each",
+  perked: "each",
   quake: "each",
   raised: "all",
   reelTick: "all",
@@ -103,7 +105,6 @@ export const CUES = {
   toss: "each",
   trail: "all",
   turn: "own",
-  upgrade: "each",
   vent: "all",
   volley: "each",
   worn: "all",
@@ -132,11 +133,11 @@ export interface TCue {
 }
 
 /**
- * Something that flies across the world, which others have to be told of to see: a shot fired, or something
- * lobbed.
+ * Something others are told of that isn't a cue of its own: a shot fired or something lobbed, which they show
+ * flying, or how what a player used took to it, which shows on that player's screen alone.
  */
 export interface TFlight {
-  readonly id: "fired" | "lobbed";
+  readonly id: "fired" | "lobbed" | "reacted";
   readonly seat: number;
   readonly about: readonly unknown[];
   readonly foretold?: boolean;

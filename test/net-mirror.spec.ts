@@ -24,8 +24,8 @@ function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly 
     ack: 70_000,
     speed: 1,
     alive: 42,
-    core: { at: { x: 5000.25, y: 3000.5 }, push: { x: 0, y: -12.5 }, dash: { left: 0.125, charges: 1, refill: 0.5, direction: { x: 1, y: 0 } }, guard: 0, reel: 0.25, grip: 1, health: 87.5, sinceDamage: 3 },
-    spent: { active: 1, guns: [{ magazine: 12, reserve: 90, reloading: 0 }, { magazine: 0, reserve: 300, reloading: 1.25 }], grenades: 2, mines: 0, charge: 1 },
+    core: { at: { x: 5000.25, y: 3000.5 }, health: 87.5, sinceDamage: Infinity },
+    spent: { rev: 200, counts: [1.5, 0, 0.25, 1, Infinity, 2, 0, 12, 90, 0, 300] },
     players,
     bodies,
   };

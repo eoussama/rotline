@@ -308,35 +308,55 @@ function readPlayer(reader: Reader, from: TVec): TPlayerLook {
 }
 
 /**
- * Writes what a player's next step depends on.
+ * The most things a player's counts are of: the guns' come last, two each.
+ */
+const MOST_COUNTS = 32;
+
+/**
+ * Writes an amount that's never below nothing, but may never run out.
+ *
+ * @param writer What to write with
+ * @param amount The amount
+ */
+function writeAmount(writer: Writer, amount: number): void {
+  writer.f32(Number.isFinite(amount) ? Math.max(0, amount) : -1);
+}
+
+/**
+ * Reads an amount.
+ *
+ * @param reader What to read from
+ * @returns The amount
+ */
+function readAmount(reader: Reader): number {
+  const amount = reader.f32();
+
+  return amount < 0 ? Infinity : amount;
+}
+
+/**
+ * Writes how a player is after their last order.
  *
  * @param writer What to write with
  * @param core It
  */
 function writeCore(writer: Writer, core: TPlayerCore): void {
-  const { at, push, dash, guard, reel, grip, health, sinceDamage } = core;
+  const { at, health, sinceDamage } = core;
 
-  for (const value of [at.x, at.y, push.x, push.y, dash.left, dash.refill, dash.direction.x, dash.direction.y, guard, reel, grip, health, sinceDamage]) {
-    writer.f32(value);
-  }
-
-  writer.u8(dash.charges);
+  writer.f32(at.x);
+  writer.f32(at.y);
+  writeAmount(writer, health);
+  writeAmount(writer, sinceDamage);
 }
 
 /**
- * Reads what a player's next step depends on.
+ * Reads how a player is after their last order.
  *
  * @param reader What to read from
  * @returns It
  */
 function readCore(reader: Reader): TPlayerCore {
-  const at = { x: reader.f32(), y: reader.f32() };
-  const push = { x: reader.f32(), y: reader.f32() };
-  const [left, refill] = [reader.f32(), reader.f32()];
-  const direction = { x: reader.f32(), y: reader.f32() };
-  const [guard, reel, grip, health, sinceDamage] = [reader.f32(), reader.f32(), reader.f32(), reader.f32(), reader.f32()];
-
-  return { at, push, dash: { left, refill, direction, charges: reader.u8() }, guard, reel, grip, health, sinceDamage };
+  return { at: { x: reader.f32(), y: reader.f32() }, health: readAmount(reader), sinceDamage: readAmount(reader) };
 }
 
 /**
@@ -346,18 +366,9 @@ function readCore(reader: Reader): TPlayerCore {
  * @param spent It
  */
 function writeSpent(writer: Writer, spent: TPlayerSpent): void {
-  writer.u8(spent.active);
-  writer.u8(spent.guns.length);
-
-  for (const { magazine, reserve, reloading } of spent.guns) {
-    writer.count(magazine);
-    writer.count(Math.round(reserve));
-    writer.count(Math.round(reloading * 1000));
-  }
-
-  writer.u8(spent.grenades);
-  writer.u8(spent.mines);
-  writer.u16(Math.round(spent.charge * 0xFFFF));
+  writer.count(spent.rev);
+  writer.u8(spent.counts.length);
+  spent.counts.forEach(count => writeAmount(writer, count));
 }
 
 /**
@@ -367,10 +378,7 @@ function writeSpent(writer: Writer, spent: TPlayerSpent): void {
  * @returns It
  */
 function readSpent(reader: Reader): TPlayerSpent {
-  const active = reader.u8();
-  const guns = Array.from({ length: Math.min(8, reader.u8()) }, () => ({ magazine: reader.count(), reserve: reader.count(), reloading: reader.count() / 1000 }));
-
-  return { active, guns, grenades: reader.u8(), mines: reader.u8(), charge: reader.u16() / 0xFFFF };
+  return { rev: reader.count(), counts: Array.from({ length: Math.min(MOST_COUNTS, reader.u8()) }, () => readAmount(reader)) };
 }
 
 /**

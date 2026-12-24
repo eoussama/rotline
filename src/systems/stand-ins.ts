@@ -4,7 +4,7 @@ import type { TSurvivorId } from "../content/survivors";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
-import type { TAsk, TCompany } from "./company";
+import type { TAsk, THostParty } from "./company";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
 import type { Seat, TProfile } from "./seat";
@@ -35,7 +35,10 @@ export interface TStandInNeeds {
  * Others who play along by themselves, for trying a run with more than one player out on one machine. They
  * follow the player, shoot what comes near, and help up whoever's down.
  */
-export class StandIns implements TCompany {
+export class StandIns implements THostParty {
+  readonly here = 0;
+  readonly follows = false;
+  readonly live = false;
   readonly profiles: readonly TProfile[];
   readonly #needs: TStandInNeeds;
   #seconds = 0;
@@ -51,7 +54,7 @@ export class StandIns implements TCompany {
     const others = (Object.keys(SURVIVORS) as TSurvivorId[]).filter(id => id !== like.survivor);
 
     this.#needs = needs;
-    this.profiles = others.slice(0, count).map(survivor => ({ ...like, survivor }));
+    this.profiles = [like, ...others.slice(0, count).map(survivor => ({ ...like, survivor }))];
   }
 
   /**
@@ -66,7 +69,7 @@ export class StandIns implements TCompany {
     const [leader] = this.#needs.seats();
     const { player } = seat;
 
-    this.#seconds += own / Math.max(1, this.profiles.length);
+    this.#seconds += own / Math.max(1, this.profiles.length - 1);
 
     if (!leader) {
       return { orders: [], view: seat.view };
@@ -97,9 +100,19 @@ export class StandIns implements TCompany {
   }
 
   /**
+   * They need no telling as the run begins.
+   */
+  begin(): void {}
+
+  /**
    * They go by what they see for themselves.
    */
   tell(): void {}
+
+  /**
+   * They see it all as it happens.
+   */
+  report(): void {}
 
   /**
    * Finds the nearest zombie one of them can shoot at.

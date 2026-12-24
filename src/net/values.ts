@@ -293,28 +293,3 @@ export function readValue(reader: Reader, tongue: TTongue, deep = 0): unknown {
       throw new RangeError("The message holds something nobody knows");
   }
 }
-
-/**
- * Checks whether two plain values are the same, however deep.
- *
- * @param a One
- * @param b The other
- * @returns Whether they are
- */
-export function sameValue(a: unknown, b: unknown): boolean {
-  if (a === b) {
-    return true;
-  }
-
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
-    return Number.isNaN(a) && Number.isNaN(b);
-  }
-
-  if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((item, index) => sameValue(item, b[index]));
-  }
-
-  const [ours, theirs] = [Object.entries(a), b as Readonly<Record<string, unknown>>];
-
-  return ours.length === Object.keys(b).length && ours.every(([name, field]) => sameValue(field, theirs[name]));
-}

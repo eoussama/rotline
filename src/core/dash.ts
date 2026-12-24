@@ -115,6 +115,34 @@ export function dashLeft(dash: TDash, rules: TDashRules): number {
 }
 
 /**
+ * Finds how much dashing there's left, for two devices to compare.
+ *
+ * @param dash The dash
+ * @param rules The dash's rules
+ * @param most The most dashes ready at once
+ * @returns The dashes ready, and how far along the next one is
+ */
+export function dashWorth(dash: TDash, rules: TDashRules, most: number): number {
+  return dash.charges >= most ? most : dash.charges + 1 - Math.min(1, (dash.refill > 0 ? dash.refill : refillTime(rules)) / refillTime(rules));
+}
+
+/**
+ * Leaves so much dashing, whatever there was, and the dash under way as it is.
+ *
+ * @param dash The dash
+ * @param worth The dashes to have ready, and how far along the next one is
+ * @param rules The dash's rules
+ * @param most The most dashes ready at once
+ * @returns The dash
+ */
+export function withDashes(dash: TDash, worth: number, rules: TDashRules, most: number): TDash {
+  const held = Math.min(most, Math.max(0, worth));
+  const charges = Math.floor(held);
+
+  return { ...dash, charges, refill: charges >= most ? 0 : (1 - (held - charges)) * refillTime(rules) };
+}
+
+/**
  * How ready each dash is, for the HUD: the ready ones full, the one coming back filling up, and
  * the rest empty.
  *

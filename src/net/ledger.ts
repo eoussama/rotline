@@ -1,14 +1,9 @@
 import type { TNullable } from "@eoussama/core";
-import type { TLedgerKey, TLedgerSection } from "../core/ledger";
+import type { TLedger, TLedgerKey, TLedgerSection } from "../core/ledger";
 
-import { sameValue } from "./values";
+import { sameValue } from "../core/ledger";
 
 
-
-/**
- * The sections of a ledger, by name. They're made so in this order, so what others lean on comes first.
- */
-export type TLedger = ReadonlyMap<string, TLedgerSection>;
 
 /**
  * Something that changed: in which section, and which thing, then what's true of it now, or nothing once it's gone.

@@ -1,0 +1,250 @@
+import type { TPerkId } from "../content/perks";
+import type { TContract } from "../core/contracts";
+import type { TLedger, TLedgerSection } from "../core/ledger";
+import type { TRunStats } from "../core/run-stats";
+import type { TScore } from "../core/scoring";
+import type { Turn } from "../core/turn";
+import type { PerkMachines } from "./perk-machines";
+import type { TRun } from "./run";
+import type { Seat, TStint } from "./seat";
+import type { TFittings, TRounds } from "./spent";
+
+import { invariant } from "@eoussama/core";
+
+import { ledgerSection } from "../core/ledger";
+import { apart, revise, together } from "./spent";
+
+
+
+/**
+ * How often what the run's clocks say is told again, in seconds, so none drifts from the host's.
+ */
+const BEAT = 4;
+
+/**
+ * How far a clock may drift before it's put right, in seconds: less isn't worth a jump on the screen.
+ */
+const DRIFT = 0.25;
+
+/**
+ * What a ledger of the run works with.
+ */
+export interface TRunLedgerNeeds {
+  readonly turn: Turn;
+  readonly run: () => TRun;
+  readonly seats: readonly Seat[];
+  readonly perks: () => PerkMachines;
+  /** Called as the cards dealt to the player whose turn it is come, change or go */
+  readonly dealt: () => void;
+}
+
+/**
+ * What's told of the run: to everyone, and to each player alone.
+ */
+export interface TRunLedger {
+  readonly shared: TLedger;
+  /** What the player whose turn it is has, which only they are told */
+  readonly own: TLedger;
+}
+
+/**
+ * What a run comes to, but for its clocks.
+ */
+type TRunWhat = Pick<TRun, "first" | "cast" | "cleared" | "outcome" | "modifier" | "bounty" | "lost" | "over"> & Pick<TRun["rounds"], "round" | "phase"> & { readonly beat: number };
+
+/**
+ * What a run's clocks say: how long it has lasted, and how long ago or how soon what else is timed was or is.
+ */
+interface TRunWhen {
+  readonly seconds: number;
+  readonly timer: number;
+  readonly toSpawn: number;
+  readonly fought: number;
+  readonly titled: number;
+  readonly endless: number;
+}
+
+/**
+ * Tells of the run itself: its round, its modifier and how it ends.
+ *
+ * @param run Gets the run under way
+ * @returns The section
+ */
+function runSection(run: TRunLedgerNeeds["run"]): TLedgerSection {
+  return ledgerSection<TRunWhat, TRunWhen>({
+    list: () => {
+      const { seconds, rounds: { round, phase, timer, toSpawn }, roundStartedAt, titledAt, endlessTimer, first, cast, cleared, outcome, modifier, bounty, lost, over } = run();
+
+      return [[0, { round, phase, first, cast, cleared, outcome, modifier, bounty, lost, over, beat: Math.floor(seconds / BEAT) }, { seconds, timer, toSpawn, fought: seconds - roundStartedAt, titled: seconds - titledAt, endless: endlessTimer }]];
+    },
+    put: (_, { round, phase, first, cast, cleared, outcome, modifier, bounty, lost, over }, { seconds, timer, toSpawn, fought, titled, endless }) => {
+      const own = run();
+      const now = Math.abs(seconds - own.seconds) > DRIFT ? seconds : own.seconds;
+
+      Object.assign(own, { first, cast, cleared, outcome, modifier, bounty, lost, over, seconds: now, rounds: { round, phase, timer, toSpawn }, roundStartedAt: now - fought, titledAt: now - titled, endlessTimer: endless });
+
+      return true;
+    },
+  });
+}
+
+/**
+ * Tells what everyone has made of the run so far, for the others to see.
+ *
+ * @param seats Everyone's seats
+ * @param turn Whose turn it is
+ * @returns The section
+ */
+function crewSection(seats: readonly Seat[], turn: Turn): TLedgerSection {
+  return ledgerSection<Pick<TScore, "earned" | "kills">>({
+    list: () => seats.map(({ id, stint: { score: { earned, kills } } }) => [id, { earned: Math.floor(earned), kills }]),
+    put: (id, made) => {
+      const seat = seats[Number(id)];
+
+      // A player knows better of themselves.
+      if (seat && seat.id !== turn.here) {
+        seat.stint.score = { ...seat.stint.score, ...made };
+      }
+
+      return true;
+    },
+  });
+}
+
+/**
+ * Tells a player what they carry.
+ *
+ * @param seat Gets their seat
+ * @returns The section
+ */
+function loadoutSection(seat: () => Seat): TLedgerSection {
+  return ledgerSection<{ readonly rev: number; readonly fittings: TFittings }, TRounds>({
+    list: () => {
+      const own = seat();
+      const { fittings, rounds } = apart(own.arsenal.loadout);
+
+      return [[0, { rev: revise(own), fittings }, rounds]];
+    },
+    put: (_, { rev, fittings }, rounds) => {
+      const own = seat();
+      const loadout = together(fittings, rounds);
+
+      if (loadout) {
+        own.arsenal.loadout = loadout;
+        own.fittings = fittings;
+        own.rev = rev;
+      }
+
+      return true;
+    },
+  });
+}
+
+/**
+ * Tells a player which perks they have, and how high each is ranked.
+ *
+ * @param seat Gets their seat
+ * @param perks Gets the machines that sold them
+ * @returns The section
+ */
+function perkSection(seat: () => Seat, perks: TRunLedgerNeeds["perks"]): TLedgerSection {
+  return ledgerSection<number>({
+    list: () => [...perks().owned].map(perk => [perk, perks().rank(perk)]),
+    put: (key, rank) => {
+      const perk = key as TPerkId;
+      const { arsenal, perks: kit } = seat();
+      const { loadout } = arsenal;
+
+      while (perks().rank(perk) < rank) {
+        const before = perks().rank(perk);
+
+        perks().buy(perk);
+        invariant(perks().rank(perk) > before, "A perk is told of at a rank there isn't");
+      }
+
+      kit.apply(perk);
+      // What it does to what they carry is told of on its own.
+      arsenal.loadout = loadout;
+
+      return true;
+    },
+  });
+}
+
+/**
+ * Tells of what each player has made of the run and what they carry, and of the run itself.
+ *
+ * @param needs What it works with
+ * @returns What's told to everyone, and what to each player alone
+ */
+export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
+  const { turn, run, seats, perks, dealt } = needs;
+  const seat = (): Seat => {
+    const { [turn.seat]: own } = seats;
+
+    invariant(own, `Nobody sits in seat ${turn.seat}`);
+
+    return own;
+  };
+
+  return {
+    shared: new Map([
+      ["run", runSection(run)],
+      ["crew", crewSection(seats, turn)],
+    ]),
+    own: new Map([
+      ["perks", perkSection(seat, perks)],
+      ["loadout", loadoutSection(seat)],
+      ["score", ledgerSection<Omit<TScore, "comboTimer">, number>({
+        list: () => {
+          const { comboTimer, ...score } = seat().stint.score;
+
+          return [[0, score, comboTimer]];
+        },
+        put: (_, score, comboTimer) => {
+          seat().stint.score = { ...score, comboTimer };
+
+          return true;
+        },
+      })],
+      ["goal", ledgerSection<TContract>({
+        list: () => {
+          const { contract } = seat().goals;
+
+          return contract ? [[0, contract]] : [];
+        },
+        put: (_, contract) => {
+          seat().goals.follow(contract);
+
+          return true;
+        },
+        drop: () => seat().goals.follow(null),
+      })],
+      ["bench", ledgerSection<Pick<TStint, "choices" | "pickPrice" | "rerolls">>({
+        list: () => {
+          const { choices, pickPrice, rerolls } = seat().stint;
+
+          return choices.length > 0 ? [[0, { choices, pickPrice, rerolls }]] : [];
+        },
+        put: (_, cards) => {
+          Object.assign(seat().stint, cards, { highlighted: 0 });
+          dealt();
+
+          return true;
+        },
+        drop: () => {
+          seat().stint.choices = [];
+          dealt();
+        },
+      })],
+      ["stats", ledgerSection<TRunStats>({
+        list: () => [[0, seat().stint.stats]],
+        put: (_, stats) => {
+          seat().stint.stats = stats;
+
+          return true;
+        },
+      })],
+    ]),
+  };
+}

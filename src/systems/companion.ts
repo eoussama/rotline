@@ -7,6 +7,7 @@ import type { TErrand } from "../core/companion";
 import type { TBox, TVec } from "../core/vec";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
+import type { TPetLook } from "./looks";
 import type { Pickups } from "./pickups";
 
 import { Follower } from "../actors/characters/follower";
@@ -199,6 +200,25 @@ export class Companion {
     }
 
     this.#walk(along, owner.pos, seconds);
+  }
+
+  /**
+   * What it looks like, for another device to show.
+   *
+   * @returns It, or `null` with none along
+   */
+  get seen(): TNullable<TPetLook> {
+    return this.#along?.body.seen ?? null;
+  }
+
+  /**
+   * Shows it as whoever runs the game last told of it.
+   *
+   * @param look What it looks like
+   * @param seconds The frame time
+   */
+  mimic(look: TPetLook, seconds: number): void {
+    this.#along?.body.mimic(look, seconds);
   }
 
   /**

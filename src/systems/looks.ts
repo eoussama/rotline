@@ -3,7 +3,6 @@ import type { TPose } from "../art/skin";
 import type { TEliteKind } from "../content/elites";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
-import type { TDash } from "../core/dash";
 import type { TPowerMove } from "../core/powers";
 import type { TVec } from "../core/vec";
 
@@ -69,16 +68,10 @@ export interface TPlayerLook {
 }
 
 /**
- * What a player's next step depends on, exactly, so their own device can take it at once and have it come out
- * the same as the host's.
+ * How a player is after an order of theirs, exactly, for their own device to be put right by.
  */
 export interface TPlayerCore {
   readonly at: TVec;
-  readonly push: TVec;
-  readonly dash: TDash;
-  readonly guard: number;
-  readonly reel: number;
-  readonly grip: number;
   readonly health: number;
   readonly sinceDamage: number;
 }
@@ -87,12 +80,8 @@ export interface TPlayerCore {
  * How much a player has left of what their own orders use up.
  */
 export interface TPlayerSpent {
-  /** Which of their guns is out */
-  readonly active: number;
-  /** Each gun's rounds, in it and to spare, and the seconds left of a reload */
-  readonly guns: readonly { readonly magazine: number; readonly reserve: number; readonly reloading: number }[];
-  readonly grenades: number;
-  readonly mines: number;
-  /** How charged their ability is, from 0 to 1 */
-  readonly charge: number;
+  /** Which of the loadouts they've had it counts for, as one with other guns counts other things */
+  readonly rev: number;
+  /** How much of each thing, in the order `countsOf` lists them */
+  readonly counts: readonly number[];
 }

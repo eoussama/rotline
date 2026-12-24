@@ -23,6 +23,11 @@ export interface TLedgerSection {
 }
 
 /**
+ * The sections of a ledger, by name. They're made so in this order, so what others lean on comes first.
+ */
+export type TLedger = ReadonlyMap<string, TLedgerSection>;
+
+/**
  * How a section whose things all look alike lists them, makes one so and takes one away.
  */
 export interface TSectionSpec<TWhat, TWhen> {
@@ -44,4 +49,29 @@ export function ledgerSection<TWhat, TWhen = null>(spec: TSectionSpec<TWhat, TWh
     put: (key, what, when) => spec.put(key, what as TWhat, when as TWhen),
     drop: key => spec.drop?.(key),
   };
+}
+
+/**
+ * Checks whether two plain values are the same, however deep.
+ *
+ * @param a One
+ * @param b The other
+ * @returns Whether they are
+ */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return Number.isNaN(a) && Number.isNaN(b);
+  }
+
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((item, index) => sameValue(item, b[index]));
+  }
+
+  const [ours, theirs] = [Object.entries(a), b as Readonly<Record<string, unknown>>];
+
+  return ours.length === Object.keys(b).length && ours.every(([name, field]) => sameValue(field, theirs[name]));
 }

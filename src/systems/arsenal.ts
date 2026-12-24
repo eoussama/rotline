@@ -444,6 +444,25 @@ export class Arsenal {
   }
 
   /**
+   * How long the melee weapon carried runs on what's in its tank.
+   *
+   * @returns Seconds, without end for one not run yet
+   */
+  get tank(): number {
+    return this.#motor.fuel;
+  }
+
+  /**
+   *
+   */
+  /**
+   * Fills the tank so far, whatever was in it.
+   */
+  set tank(fuel: number) {
+    this.#motor.fuel = Math.max(0, fuel);
+  }
+
+  /**
    * How full the tank of the melee weapon carried is.
    *
    * @returns Its share, from 0 to 1, or `null` for one without a motor

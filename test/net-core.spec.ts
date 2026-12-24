@@ -4,6 +4,7 @@ import type { TOrder } from "../src/systems/seat";
 
 import { describe, expect, it } from "vitest";
 
+import { sameValue } from "../src/core/ledger";
 import { seededRandom } from "../src/core/random";
 import { Reader, Writer } from "../src/net/bytes";
 import { LedgerKeeper, LedgerTeller } from "../src/net/ledger";
@@ -11,7 +12,7 @@ import { loopback } from "../src/net/link";
 import { OrderQueue } from "../src/net/order-queue";
 import { readOrders, tidyOrder, unwrap, writeOrders } from "../src/net/orders";
 import { Playout } from "../src/net/playout";
-import { readValue, sameValue, tongueOf, writeValue } from "../src/net/values";
+import { readValue, tongueOf, writeValue } from "../src/net/values";
 
 
 

@@ -1,0 +1,140 @@
+import type { TBlast } from "../content/weapons";
+import type { TVec } from "../core/vec";
+import type { Bullets } from "./bullets";
+import type { TCue, TCueStage, TFlight } from "./cues";
+import type { Explosives } from "./explosives";
+import type { Horde, THit } from "./horde";
+import type { Pickups } from "./pickups";
+import type { Seat } from "./seat";
+
+import { Zombie } from "../actors/characters/zombie";
+import { SETTINGS } from "../settings";
+import { playCue } from "./cues";
+
+
+
+/**
+ * What a thing thrown on another device bursts with here: nothing, as its harm is done there.
+ */
+const HARMLESS: TBlast = { radius: 0, damage: 0, playerDamage: 0 };
+
+/**
+ * What a device that's told of things happening shows them with.
+ */
+export interface TToldStage {
+  readonly cues: TCueStage;
+  readonly seats: readonly Seat[];
+  readonly horde: Horde;
+  readonly bullets: Bullets;
+  readonly explosives: Explosives;
+  readonly pickups: Pickups;
+  /** Shows on the player's own screen how what they used took to it */
+  readonly react: (reaction: "success" | "fail") => void;
+  /** Marks a kill where the player aims */
+  readonly mark: () => void;
+}
+
+/**
+ * What a cue of a player's shows on them, or on what they hit, besides what's seen and heard of it.
+ *
+ * @param stage What it's shown with
+ * @param cue The cue
+ */
+function reflect(stage: TToldStage, cue: TCue): void {
+  const { cues: { turn }, seats, horde, pickups, mark } = stage;
+  const { id, seat: of, about } = cue;
+  const { [of]: seat } = seats;
+  const mine = of === turn.here;
+  const [first, second] = about;
+
+  switch (id) {
+    case "hit":
+      if (first instanceof Zombie) {
+        horde.dent(first, second as THit);
+      }
+      break;
+
+    case "kill":
+      if (mine) {
+        seat?.perks.killed();
+      }
+      break;
+
+    case "confirm":
+      if (mine && first === true) {
+        mark();
+      }
+      break;
+
+    case "hurt":
+      seat?.player.wince();
+      break;
+
+    case "swing":
+      if (!mine) {
+        seat?.player.swing(first as Parameters<typeof seat.player.swing>[0]);
+      }
+      break;
+
+    case "shot":
+      if (!mine) {
+        const gun = first as keyof typeof SETTINGS.feel.guns;
+
+        seat?.player.recoil(about[2] as number, SETTINGS.feel.guns[gun].back, 0);
+      }
+      break;
+
+    case "roundCleared":
+      pickups.gather();
+      break;
+
+    default:
+      break;
+  }
+}
+
+/**
+ * Shows something that happened in a run another device decides, as it tells it.
+ *
+ * @param stage What it's shown with
+ * @param told What happened
+ */
+export function playTold(stage: TToldStage, told: TCue | TFlight): void {
+  const { cues, horde, bullets, explosives, react } = stage;
+  const { turn } = cues;
+  const { id, seat, about } = told;
+
+  switch (id) {
+    case "fired":
+      turn.as(seat, () => bullets.fire(...about as Parameters<Bullets["fire"]>));
+
+      return;
+
+    case "lobbed": {
+      const [kind, from, to, seconds, peak, feet] = about as readonly [Parameters<Explosives["lob"]>[0], TVec, TVec, number, number, TVec];
+
+      turn.as(seat, () => explosives.lob(kind, from, to, seconds, peak, HARMLESS, feet));
+
+      return;
+    }
+
+    case "reacted":
+      if (seat === turn.here) {
+        react(about[0] === "success" ? "success" : "fail");
+      }
+
+      return;
+
+    default:
+      break;
+  }
+
+  const cue = { ...told, id };
+
+  reflect(stage, cue);
+  playCue(cues, cue);
+
+  if (id === "kill" && about[0] instanceof Zombie) {
+    horde.bury(about[0]);
+  }
+}

@@ -14,10 +14,10 @@ import { inOrder } from "../core/words";
  * What the rounds' goals tell the rest of the game.
  */
 export interface TGoalsListeners {
-  /** A goal was met: what it asked, what it pays, and how many were met in a row with it */
-  readonly met: (goal: string, points: number, inRow: number) => void;
+  /** A goal was met: which, what it pays, and how many were met in a row with it */
+  readonly met: (contract: TContract, points: number, inRow: number) => void;
   /** A goal was missed */
-  readonly missed: (goal: string) => void;
+  readonly missed: () => void;
 }
 
 /**
@@ -103,6 +103,24 @@ export class Goals {
   }
 
   /**
+   * How the goal stands, for another device to show.
+   *
+   * @returns It, or `null` before the first round
+   */
+  get contract(): TNullable<TContract> {
+    return this.#contract;
+  }
+
+  /**
+   * Shows a goal as another device tells it stands, which settles it there and not here.
+   *
+   * @param contract How it stands, or `null` for none
+   */
+  follow(contract: TNullable<TContract>): void {
+    this.#contract = contract;
+  }
+
+  /**
    * The goal under way.
    *
    * @returns What the HUD shows of it, or `null` before the first round
@@ -134,18 +152,16 @@ export class Goals {
       return;
     }
 
-    const goal = CONTRACTS[contract.id].goal(contract.target);
-
     if (contract.state === "met") {
       const pay = contractPay(contract, this.#round, this.#inRow);
 
       this.#inRow += 1;
-      this.#on.met(goal, pay, this.#inRow);
+      this.#on.met(contract, pay, this.#inRow);
 
       return;
     }
 
     this.#inRow = 0;
-    this.#on.missed(goal);
+    this.#on.missed();
   }
 }

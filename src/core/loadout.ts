@@ -15,7 +15,7 @@ import { EVOLUTIONS } from "../content/evolutions";
 import { EXPLOSIVE_KINDS, EXPLOSIVES } from "../content/explosives";
 import { GUN_PARTS, gunParts } from "../content/gun-looks";
 import { MODS, modsFor } from "../content/mods";
-import { tierPower, TIERS } from "../content/tiers";
+import { TIER_POWER, tierAt, tierPower, TIERS } from "../content/tiers";
 import { BURSTING, GUNS, UPGRADES } from "../content/weapons";
 import { addAmmo, createAmmo } from "./ammo";
 import { FULL_STOCK, inStock, isFresh } from "./armory";
@@ -439,6 +439,23 @@ export function refundRound(loadout: TLoadout, id: TGunId): TLoadout {
  */
 export function levelOf(gun: TOwnedGun): number {
   return gun.upgrades.length + gun.mods.length + (gun.evolved ? 1 : 0);
+}
+
+/**
+ * Says what a gun gains as it levels up: at a new tier every hit lands that much harder, and whatever
+ * is fitted to it as it changes its look.
+ *
+ * @param was The gun before
+ * @param level Its level after
+ * @param evolved Whether it has evolved after
+ * @returns The line, or `null` with nothing to say
+ */
+export function levelBrings(was: TOwnedGun, level: number, evolved: boolean): TNullable<string> {
+  const had = gunParts(was.id, levelOf(was), was.evolved);
+  const fitted = gunParts(was.id, level, evolved).filter(part => !had.includes(part)).map(part => t("{part}: {does}", { part: GUN_PARTS[part].name, does: GUN_PARTS[part].description }));
+  const lines = [...(tierAt(level) > tierAt(levelOf(was)) ? [t("Every hit lands {share} harder", { share: percent(TIER_POWER - 1) })] : []), ...fitted];
+
+  return lines.length > 0 ? lines.join(". ") : null;
 }
 
 /**

@@ -1,39 +1,113 @@
-import type { TBox } from "../core/vec";
+import type { TNullable } from "@eoussama/core";
+import type { TZombieKind } from "../content/zombies";
+import type { Turn } from "../core/turn";
+import type { TBox, TVec } from "../core/vec";
 import type { TCue, TFlight } from "./cues";
+import type { Horde } from "./horde";
+import type { TPlayerLook } from "./looks";
+import type { TRunLedger } from "./run-ledger";
 import type { Seat, TOrder, TProfile } from "./seat";
 
 
 
 /**
- * What someone else asks for over a frame, and what their screen shows meanwhile.
+ * What a player other than the one at this device asks for over a frame, and what their screen shows.
  */
 export interface TAsk {
+  /** What they ask for, a stretch at a time and in order: none when there's no word from them */
   readonly orders: readonly TOrder[];
+  /** What their screen shows, in world units */
   readonly view: TBox;
 }
 
 /**
- * Who else is in a run, and what each of them does: others over the network, or stand-ins that dev mode
- * tries a run out with.
+ * The game a company plays in, as far as it has to do with it.
  */
-export interface TCompany {
-  /** What each brings, by seat from the one after the player's */
-  readonly profiles: readonly TProfile[];
+export interface TStage {
+  readonly turn: Turn;
+  /** Everyone's seats, the one of this device's player among them */
+  readonly seats: readonly Seat[];
+  readonly horde: Horde;
+  /** All that's told of the town and the run: to everyone, and to each player alone */
+  readonly ledger: TRunLedger;
+  /** Finds how fast the world goes by a player's clock, from 0 to 1, which bullet time and slow motion bring down */
+  readonly speed: () => number;
+  /** Finds how much health a kind of zombie has when it's whole */
+  readonly healthOf: (kind: TZombieKind) => number;
+  /** Shows something that happened, as another device tells it */
+  readonly play: (cue: TCue | TFlight) => void;
+  /** Shows a player who plays on another device as they were told of */
+  readonly show: (look: TPlayerLook, seconds: number) => void;
+  /** Moves the player whose turn it is somewhere near, around whatever is in the way, and tells where they came to stand */
+  readonly nudge: (to: TVec) => TVec;
+}
 
+/**
+ * Everyone who plays a run together.
+ */
+interface TParty {
+  /** Which seat this device's player has */
+  readonly here: number;
+  /** Whether others play on devices of their own, so the world goes on whatever this one's player is at */
+  readonly live: boolean;
+  /** What each player brings to the run, by seat */
+  readonly profiles: readonly TProfile[];
+  /** Called as each run begins, with everyone seated in it */
+  readonly begin: (stage: TStage) => void;
+}
+
+/**
+ * Others in the run whose orders come to this device, which decides what comes of them: stand-ins, or players
+ * on devices of their own.
+ */
+export interface THostParty extends TParty {
+  readonly follows: false;
   /**
-   * Asks what one of them does over a frame.
+   * Finds what one of the others does this frame.
    *
    * @param seat Their seat
    * @param own The frame time by the players' own clocks
    * @param seconds The frame time by the world's
-   * @returns What they do
+   * @returns What they ask for, and what their screen shows
    */
   readonly ask: (seat: Seat, own: number, seconds: number) => TAsk;
-
   /**
-   * Tells them of something that happened.
-   *
-   * @param cue What
+   * Tells the others of something that happened, for their screens and speakers: a cue, or a shot or something
+   * thrown on its way.
    */
   readonly tell: (cue: TCue | TFlight) => void;
+  /**
+   * Called at each frame's end, with all that came of it decided.
+   *
+   * @param own The frame time by the players' own clocks
+   */
+  readonly report: (own: number) => void;
 }
+
+/**
+ * A run another device decides, which this one's player is in too.
+ */
+export interface TGuestParty extends TParty {
+  readonly follows: true;
+  /**
+   * Shows the game as it was told of for this moment.
+   *
+   * @param own The frame time by the player's own clock
+   * @returns How fast the world goes, from 0 to 1, or `null` with nothing told yet
+   */
+  readonly heed: (own: number) => TNullable<number>;
+  /**
+   * Numbers what this device's player asks for, and rounds it off to just what the host will make of it.
+   *
+   * @param order What they ask for
+   * @returns It, as both ends take it
+   */
+  readonly order: (order: TOrder) => TOrder;
+  /** Called once it was carried out here too, to send it on its way */
+  readonly sent: () => void;
+}
+
+/**
+ * The company a run is played in.
+ */
+export type TCompany = THostParty | TGuestParty;

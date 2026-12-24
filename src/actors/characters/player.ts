@@ -10,7 +10,7 @@ import type { TPlayerCore, TPlayerLook } from "../../systems/looks";
 
 import { perkEffect } from "../../content/perks";
 import { slideCircle } from "../../core/collision";
-import { dashLeft, dashReadiness, READY, startDash, stepDash, untouchable } from "../../core/dash";
+import { dashLeft, dashReadiness, dashWorth, READY, startDash, stepDash, untouchable, withDashes } from "../../core/dash";
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, heal, isDead, isFatal, spare, tick } from "../../core/health";
 import { addPush, stepPush } from "../../core/knockback";
@@ -458,22 +458,40 @@ export class Player extends Character {
   get core(): TPlayerCore {
     const { current: health, sinceDamage } = this.#health;
 
-    return { at: { x: this.pos.x, y: this.pos.y }, push: { ...this.#push }, dash: this.#dash, guard: this.#guard, reel: this.#reel, grip: this.grip, health, sinceDamage };
+    return { at: { x: this.pos.x, y: this.pos.y }, health, sinceDamage };
   }
 
   /**
    * Puts them right by the word of whoever runs the game, but for where they are.
    *
    * @param core How they are there
-   * @param dash The dashes they have ready
    */
-  settle(core: TPlayerCore, dash: TDash): void {
-    const { guard, reel, health, sinceDamage } = core;
+  settle(core: TPlayerCore): void {
+    const { health, sinceDamage } = core;
 
-    this.#guard = guard;
-    this.#reel = reel;
-    this.#dash = dash;
     this.#health = { ...this.#health, current: Math.min(this.#health.max, health), sinceDamage };
+  }
+
+  /**
+   * What wears off or comes back by itself: the dashes they have ready, and the seconds left of what
+   * guards them and of their reeling.
+   *
+   * @returns All three
+   */
+  get stamina(): readonly [dashes: number, guard: number, reel: number] {
+    return [dashWorth(this.#dash, SETTINGS.dash, this.#dashes), this.#guard, this.#reel];
+  }
+
+  /**
+   *
+   */
+  /**
+   * Changes what wears off or comes back by itself.
+   */
+  set stamina([dashes, guard, reel]: readonly [dashes: number, guard: number, reel: number]) {
+    this.#dash = withDashes(this.#dash, dashes, SETTINGS.dash, this.#dashes);
+    this.#guard = Math.max(0, guard);
+    this.#reel = Math.max(0, reel);
   }
 
   /**

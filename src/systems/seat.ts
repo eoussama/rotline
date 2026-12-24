@@ -25,6 +25,7 @@ import type { Goals } from "./goals";
 import type { TBoxInReach } from "./mystery-box";
 import type { PerkKit } from "./perk-kit";
 import type { TPerkInReach } from "./perk-machines";
+import type { TFittings } from "./spent";
 import type { TStationInReach } from "./stations";
 import type { TTrapInReach } from "./traps";
 
@@ -67,6 +68,8 @@ export interface TOrder {
   readonly seconds: number;
   /** What they do about the cards the bench dealt them, if anything */
   readonly card?: TCardMove;
+  /** Which of the player's orders it is, when another device takes it too: what it rolls comes out the same on both */
+  readonly seq?: number;
 }
 
 /**
@@ -78,7 +81,7 @@ export type TCardMove = number | "again" | "back";
 /**
  * Nothing asked for at all.
  */
-const NOTHING: TOrder = {
+export const STILL: TOrder = {
   input: { move: ZERO, aim: ZERO, target: null, fire: false, meleeHeld: false, using: false, pressed: new Set(), pick: null, navigate: 0, adjust: 0, zoom: 0, button: null, device: "keyboard" },
   pressed: new Set(),
   own: 0,
@@ -199,7 +202,7 @@ export class Seat {
   /** What they ask for this frame, a stretch at a time */
   orders: readonly TOrder[] = [];
   /** All they asked for in the last frame they did, as one */
-  asked: TOrder = NOTHING;
+  asked: TOrder = STILL;
   /** What their screen shows, in world units, which the town grows past and zombies come from out of */
   view: TBox = { left: 0, top: 0, right: 0, bottom: 0 };
   /** What the run under way comes to for them */
@@ -214,6 +217,9 @@ export class Seat {
   triggerSpent = false;
   /** Whether the trigger was down last frame, so building tells a fresh pull from one held */
   triggerDown = false;
+  /** Which of the loadouts they've had they carry, counted up as it changes, and what it was made of then */
+  rev = 0;
+  fittings: TNullable<TFittings> = null;
 
   /**
    * Seats a player.
@@ -239,6 +245,6 @@ export class Seat {
 
     this.asked = first
       ? rest.reduce((all, order) => ({ input: order.input, pressed: new Set([...all.pressed, ...order.pressed]), own: all.own + order.own, seconds: all.seconds + order.seconds }), first)
-      : { ...NOTHING, input: this.asked.input };
+      : { ...STILL, input: this.asked.input };
   }
 }

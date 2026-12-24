@@ -4,8 +4,13 @@ import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TAbilityEffect } from "../content/abilities";
 import type { TBarrelId } from "../content/barrels";
+import type { TContractId } from "../content/contracts";
+import type { TExplosive } from "../content/explosives";
+import type { TPartId } from "../content/getaway";
 import type { TModifierSpec } from "../content/modifiers";
+import type { TPerkId } from "../content/perks";
 import type { TAnnouncerLine, TSoundId } from "../content/sounds";
+import type { TSurvivorId } from "../content/survivors";
 import type { TTrapKind } from "../content/traps";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
@@ -13,6 +18,7 @@ import type { TProjectile, TZombieKind } from "../content/zombies";
 import type { TCall, TCallKind } from "../core/callouts";
 import type { TDropKind, THealKind } from "../core/drops";
 import type { TBurst, TCallout } from "../core/feel";
+import type { TBenchPick, TOwnedGun } from "../core/loadout";
 import type { TMood } from "../core/mix";
 import type { TPreferences } from "../core/preferences";
 import type { TRandom } from "../core/random";
@@ -28,23 +34,31 @@ import type { THit } from "./horde";
 import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
 
+import { tierGlow } from "../art/tiers";
+import { ABILITIES } from "../content/abilities";
 import { COMBO_CALLS, MULTI_KILLS } from "../content/combos";
+import { CONTRACTS } from "../content/contracts";
 import { BOUNTY_REWARD } from "../content/elites";
-import { GETAWAY } from "../content/getaway";
+import { EXPLOSIVES } from "../content/explosives";
+import { GETAWAY, PARTS } from "../content/getaway";
+import { MODS } from "../content/mods";
 import { PERKS } from "../content/perks";
 import { ANNOUNCER, DISTANT } from "../content/sounds";
+import { tierAt, tierFor } from "../content/tiers";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { addCall, callSeconds, hypeDue, NO_CALLS, stepCalls } from "../core/callouts";
 import { isHeal } from "../core/drops";
 import { addTrauma, beatsBetween, comboCall, countBurst, decayTrauma, kickTrauma, QUIET, shakeOffset, shotTrauma, smoothDamp, smoothDampVec, woundedness } from "../core/feel";
 import { points } from "../core/format";
 import { easeHeat, fadeKills, heatOf } from "../core/heat";
+import { gunName, levelBrings, levelOf } from "../core/loadout";
 import { falloff, strides } from "../core/mix";
+import { perkName, perkRank } from "../core/perks";
 import { pickWeighted } from "../core/random";
 import { stepWarps, warp, warpDepth, warpedSpeed } from "../core/time-warp";
 import { add, distance, ZERO } from "../core/vec";
 import { boltGlow, NO_LIGHTNING, stepLightning } from "../core/weather";
-import { t } from "../core/words";
+import { inOrder, inSentence, t } from "../core/words";
 import { Fx } from "../fx/fx";
 import { PostFx } from "../fx/post";
 import { passWorldTime } from "../fx/world-time";
@@ -938,14 +952,14 @@ export class Feedback {
    * A part went onto the boat: it's bolted down in a few sparks, and what's next is called.
    *
    * @param at Where
-   * @param name What it's called
+   * @param part Which
    * @param left How many parts are still missing
    */
-  fitted(at: TVec, name: string, left: number): void {
+  fitted(at: TVec, part: TPartId, left: number): void {
     this.#fx.ricochet(at, { x: 0, y: -1 });
     this.#playAt("meleeHit", at, 0.75);
     this.#playAt("board", at, 0.85);
-    this.#announce("word", t("{name} fitted", { name }), left === 0 ? 2 : 1, left === 0 ? t("Start the engine") : t("{count} to go", { count: left }), { shown: () => this.#mixer.synth?.cheer(left === 0 ? CHEERS.cleared : CHEERS.goal) });
+    this.#announce("word", t("{name} fitted", { name: PARTS[part].title }), left === 0 ? 2 : 1, left === 0 ? t("Start the engine") : t("{count} to go", { count: left }), { shown: () => this.#mixer.synth?.cheer(left === 0 ? CHEERS.cleared : CHEERS.goal) });
   }
 
   /**
@@ -994,12 +1008,12 @@ export class Feedback {
    * The survivor let their ability go: its name is called over a boom, a ring in its color rolls
    * out, and what it does shows.
    *
-   * @param name What it's called
+   * @param survivor Whose it is
    * @param effect What it does
    * @param at Where
-   * @param color Its color
    */
-  ability(name: string, effect: TAbilityEffect, at: TVec, color: string): void {
+  ability(survivor: TSurvivorId, effect: TAbilityEffect, at: TVec): void {
+    const { name, color } = ABILITIES[survivor];
     const tint = Color.fromHex(color);
     const reach = effect.kind === "heal" || effect.kind === "fire" || effect.kind === "stun" ? effect.radius : 110;
 
@@ -1056,11 +1070,14 @@ export class Feedback {
   /**
    * A round's goal was met: it's called with what it pays.
    *
-   * @param goal What it asked
+   * @param contract Which it was
+   * @param target How much of it was asked
    * @param pay The points it pays
    * @param inRow How many were met in a row with it
    */
-  goalMet(goal: string, pay: number, inRow: number): void {
+  goalMet(contract: TContractId, target: number, pay: number, inRow: number): void {
+    const goal = CONTRACTS[contract].goal(target);
+
     this.#announce("word", t("Goal met: +{points}", { points: points(pay) }), Math.min(4, 1 + inRow), inRow > 1 ? t("{goal} · {count} in a row", { goal, count: inRow }) : goal, { shown: () => this.#mixer.synth?.cheer(CHEERS.goal) });
   }
 
@@ -1882,11 +1899,13 @@ export class Feedback {
    * @param at Where the chest stands
    * @param gained What went into their hands, if anything
    */
-  supplies(at: TVec, gained: TNullable<string>): void {
+  supplies(at: TVec, gained: readonly TExplosive[]): void {
+    const hands = gained.map(kind => `${inOrder("+1")} ${inSentence(EXPLOSIVES[kind].name)}`);
+
     this.#playAt("board", at, 0.8);
     this.#fx.reveal(at, SUPPLY_GREEN);
     this.#mixer.synth?.cheer(CHEERS.reveal);
-    this.#announce("reply", t("Supplies"), 0, gained);
+    this.#announce("reply", t("Supplies"), 0, hands.length > 0 ? hands.join(", ") : null);
   }
 
   /**
@@ -1968,19 +1987,50 @@ export class Feedback {
   }
 
   /**
-   * A gun leveled up: a chime, a ring of its tier's color around the player, and a call.
+   * A gun got something at the bench: a level, a mod, or a new form.
    *
    * @param position The player's middle
-   * @param tone The tier's color
+   * @param was The gun before
+   * @param gun The gun after
+   * @param pick What it got
+   */
+  leveled(position: TVec, was: TOwnedGun, gun: TOwnedGun, pick: TBenchPick): void {
+    const level = levelOf(gun);
+    const tierUp = tierAt(level) > tierAt(levelOf(was));
+    const calls: Readonly<Record<TBenchPick["kind"], string>> = {
+      upgrade: tierUp ? t("{tier} {gun}", { tier: tierFor(level).name, gun: gunName(gun) }) : t("Lv {level}", { level }),
+      mod: pick.kind === "mod" ? MODS[pick.id].name : "",
+      evolution: gunName(gun),
+    };
+
+    this.#improved(position, tierGlow(level, gun.evolved), calls[pick.kind], tierUp || pick.kind !== "upgrade", levelBrings(was, level, gun.evolved));
+  }
+
+  /**
+   * A perk was bought. It lands like a gun leveling up, every rank past the first bigger.
+   *
+   * @param position The player's middle
+   * @param perk Which
+   * @param rank The rank it's at now
+   */
+  perked(position: TVec, perk: TPerkId, rank: number): void {
+    this.#improved(position, Color.fromHex(PERKS[perk].color), perkName(perk, rank), rank >= 2, perkRank(perk, rank).description);
+  }
+
+  /**
+   * Something the player has got better: a chime, a ring of its color around the player, and a call.
+   *
+   * @param position The player's middle
+   * @param tone Its color
    * @param call What to call out, such as the new level or tier
-   * @param tierUp Whether it reached a new tier, which rings out bigger
+   * @param big Whether it's a big step, such as a new tier, which rings out bigger
    * @param detail A line under the call, such as what the new tier brings
    */
-  upgrade(position: TVec, tone: Color, call: string, tierUp: boolean, detail: TNullable<string> = null): void {
+  #improved(position: TVec, tone: Color, call: string, big: boolean, detail: TNullable<string>): void {
     this.sound("upgrade");
-    this.#mixer.synth?.cheer(tierUp ? CHEERS.tierUp : CHEERS.level);
+    this.#mixer.synth?.cheer(big ? CHEERS.tierUp : CHEERS.level);
     this.#fx.upgrade(position, tone);
-    this.#announce("reply", call, tierUp ? 1 : 0, detail);
+    this.#announce("reply", call, big ? 1 : 0, detail);
   }
 
   /**
