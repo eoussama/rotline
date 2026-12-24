@@ -13,7 +13,7 @@ import { isObject } from "@eoussama/core";
 
 import { ARMORY } from "../content/armory";
 import { MILESTONES } from "../content/milestones";
-import { MODES } from "../content/modes";
+import { RUN_MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { TASKS } from "../content/tasks";
 import { TIPS } from "../content/tips";
@@ -323,7 +323,7 @@ function readRecord(saved: unknown): TNullable<TRecord> {
     return null;
   }
 
-  if (typeof survivor !== "string" || !(survivor in SURVIVORS) || typeof mode !== "string" || !(mode in MODES)) {
+  if (typeof survivor !== "string" || !(survivor in SURVIVORS) || !(RUN_MODES as readonly unknown[]).includes(mode)) {
     return null;
   }
 

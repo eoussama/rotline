@@ -6,7 +6,18 @@ import { t } from "../core/words";
  * How a run is played: on and on until the player falls, against the clock, to a target round, or out of
  * town by boat.
  */
-export type TModeId = "survival" | "clock" | "target" | "escape";
+export type TRunModeId = "survival" | "clock" | "target" | "escape";
+
+/**
+ * How a match against other players is played: for the most kills, for the most with zombies about, for the
+ * most kills two against two, or round after round to the last one standing.
+ */
+export type TVersusId = "deathmatch" | "infested" | "teams" | "lastStanding";
+
+/**
+ * Everything there is to play.
+ */
+export type TModeId = TRunModeId | TVersusId;
 
 /**
  * A mode: its name, and what it asks of the player.
@@ -25,7 +36,31 @@ export const MODES: Readonly<Record<TModeId, TModeSpec>> = {
   clock: { id: "clock", name: t("Against the clock"), description: t("Score all you can in 12 minutes") },
   target: { id: "target", name: t("Target round"), description: t("Clear round 15 to win") },
   escape: { id: "escape", name: t("Escape by boat"), description: t("Find three parts, start the engine and sail away") },
+  deathmatch: { id: "deathmatch", name: t("Deathmatch"), description: t("Most kills in 8 minutes wins") },
+  infested: { id: "infested", name: t("Infested deathmatch"), description: t("Most kills in 8 minutes, with zombies about") },
+  teams: { id: "teams", name: t("Team deathmatch"), description: t("Two against two, most kills in 8 minutes") },
+  lastStanding: { id: "lastStanding", name: t("Last one standing"), description: t("One life a round, first to win 3 rounds") },
 };
+
+/**
+ * The modes played alone or together against the zombies, in the order they're shown.
+ */
+export const RUN_MODES: readonly TRunModeId[] = ["survival", "clock", "target", "escape"];
+
+/**
+ * The modes players play against each other, in the order they're shown.
+ */
+export const VERSUS_MODES: readonly TVersusId[] = ["deathmatch", "infested", "teams", "lastStanding"];
+
+/**
+ * Checks whether a mode is played against other players.
+ *
+ * @param mode The mode
+ * @returns Whether it is
+ */
+export function isVersus(mode: TModeId): mode is TVersusId {
+  return (VERSUS_MODES as readonly TModeId[]).includes(mode);
+}
 
 /**
  * How long a run against the clock lasts, in seconds, and the round a target run must clear.

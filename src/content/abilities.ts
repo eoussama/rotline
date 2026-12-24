@@ -106,7 +106,7 @@ export const ABILITIES: Readonly<Record<TSurvivorId, TAbilitySpec>> = {
     description: t("Calls a rain of mortar shells down on the crowd"),
     color: "#a8c25a",
     kills: 32,
-    ranks: fiveRanks(between => ({ kind: "shells", count: Math.round(between(9, 20)), gap: between(0.24, 0.16), reach: 280, blast: { radius: between(52, 74), damage: between(2, 3.6), playerDamage: 0 } })),
+    ranks: fiveRanks(between => ({ kind: "shells", count: Math.round(between(9, 20)), gap: between(0.24, 0.16), reach: 280, blast: { radius: between(52, 74), damage: between(2, 3.6), playerDamage: 0, rivalDamage: 24 } })),
   },
   vex: {
     name: t("Power chord"),

@@ -51,6 +51,8 @@ export interface TBlast {
   readonly radius: number;
   readonly damage: number;
   readonly playerDamage: number;
+  /** Its damage to other players at its middle in a match against them, or left out to go by what it does to whoever set it off */
+  readonly rivalDamage?: number;
   /** How many bomblets it scatters as it bursts, each a smaller burst of its own */
   readonly cluster?: number;
   /** How it sets the zombies it catches burning, if at all */
@@ -705,7 +707,7 @@ export const GUNS: Readonly<Record<TGunId, TGunSpec>> = {
     ammoPrice: 1100,
     scoreGate: 0,
     upgrades: ["damage", "magazine", "reload", "blast"],
-    fire: { kind: "shell", blast: { radius: 80, damage: 15, playerDamage: 10, pull: { radius: 165, seconds: 1.3, speed: 210 } } },
+    fire: { kind: "shell", blast: { radius: 80, damage: 15, playerDamage: 10, rivalDamage: 55, pull: { radius: 165, seconds: 1.3, speed: 210 } } },
   },
   // One rocket at a time and only a few to carry, each enough to clear half a street. It flies straight,
   // so it wants a clear line, and room between its burst and whoever fired it.

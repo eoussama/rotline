@@ -22,7 +22,7 @@ import { version } from "../../package.json";
 import { ABILITIES } from "../content/abilities";
 import { ARMORY } from "../content/armory";
 import { MILESTONES, unlockDescription, unlockName } from "../content/milestones";
-import { MODES } from "../content/modes";
+import { MODES, RUN_MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { STREAK_PAY, TASK_PAY } from "../content/tasks";
 import { canBuy, neededFor, nextItem, onShow, topThreat, unlockedOf } from "../core/armory";
@@ -264,7 +264,7 @@ interface TChoiceItem {
  * Every survivor and mode, in the order they're stepped through.
  */
 const SURVIVOR_IDS = Object.keys(SURVIVORS) as readonly TSurvivorId[];
-const MODE_IDS = Object.keys(MODES) as readonly TModeId[];
+const MODE_IDS: readonly TModeId[] = RUN_MODES;
 
 /**
  * Every way each preference that's one of several can be, in the order they're stepped through.

@@ -66,7 +66,7 @@ export const MODS: Readonly<Record<TModId, TModSpec>> = {
     name: t("Explosive tips"),
     description: t("Hits burst in a small blast"),
     kinds: ["bullet", "beam"],
-    apply: stats => firing(stats, { blast: { radius: 34, damage: stats.damage * 0.6, playerDamage: 0 } }),
+    apply: stats => firing(stats, { blast: { radius: 34, damage: stats.damage * 0.6, playerDamage: 0, rivalDamage: 2.5 } }),
   },
   splinter: {
     name: t("Splinter shot"),
