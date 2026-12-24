@@ -39,6 +39,8 @@ export interface TRun {
   lost: boolean;
   /** Whether it has ended, and its summary is up */
   over: boolean;
+  /** How many have been in it at once, at most, as this device saw it */
+  crew: number;
 }
 
 /**
@@ -63,5 +65,6 @@ export function createRun(): TRun {
     bounty: false,
     lost: false,
     over: false,
+    crew: 1,
   };
 }

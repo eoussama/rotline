@@ -211,14 +211,14 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
     own: new Map([
       ["perks", perkSection(seat, perks)],
       ["loadout", loadoutSection(seat)],
-      ["score", ledgerSection<Omit<TScore, "comboTimer">, number>({
+      ["score", ledgerSection<Omit<TScore, "comboTimer"> & Pick<TStint, "lent">, number>({
         list: () => {
-          const { comboTimer, ...score } = seat().stint.score;
+          const { score: { comboTimer, ...score }, lent } = seat().stint;
 
-          return [[0, score, comboTimer]];
+          return [[0, { ...score, lent }, comboTimer]];
         },
-        put: (_, score, comboTimer) => {
-          seat().stint.score = { ...score, comboTimer };
+        put: (_, { lent, ...score }, comboTimer) => {
+          Object.assign(seat().stint, { lent, score: { ...score, comboTimer } });
 
           return true;
         },

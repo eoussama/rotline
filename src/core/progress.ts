@@ -38,6 +38,8 @@ export interface TRecord {
   readonly seed: string;
   /** The tier of threat it was played at, 0 for none */
   readonly threat: number;
+  /** How many played it, at most at once: 1 for a run alone */
+  readonly crew: number;
   /** When it was played, as milliseconds since 1970 */
   readonly at: number;
 }
@@ -315,7 +317,7 @@ function readRecord(saved: unknown): TNullable<TRecord> {
     return null;
   }
 
-  const { score, round, kills, seconds, survivor, mode, seed, threat, at } = saved;
+  const { score, round, kills, seconds, survivor, mode, seed, threat, crew, at } = saved;
 
   if (!isAmount(score) || !isAmount(round) || !isAmount(kills) || !isAmount(seconds) || !isAmount(at) || typeof seed !== "string") {
     return null;
@@ -325,8 +327,8 @@ function readRecord(saved: unknown): TNullable<TRecord> {
     return null;
   }
 
-  // Runs from before there was any threat had none.
-  return { score, round, kills, seconds, survivor: survivor as TSurvivorId, mode: mode as TModeId, seed, threat: isAmount(threat) ? threat : 0, at };
+  // Runs from before there was any threat had none, and those from before anyone else could come along were alone.
+  return { score, round, kills, seconds, survivor: survivor as TSurvivorId, mode: mode as TModeId, seed, threat: isAmount(threat) ? threat : 0, crew: isAmount(crew) ? Math.max(1, Math.floor(crew)) : 1, at };
 }
 
 /**
@@ -372,32 +374,44 @@ export function unlockedBoons(progress: TProgress): ReadonlySet<TBoonId> {
 }
 
 /**
+ * Whether a run was played with others, whose runs have boards of their own.
+ *
+ * @param record The run
+ * @returns Whether it was
+ */
+export function isShared(record: TRecord): boolean {
+  return record.crew > 1;
+}
+
+/**
  * Gets a mode's best runs, best first: by score, then by round, then the earlier run.
  *
  * @param progress The progress
  * @param mode The mode
+ * @param shared Whether those played with others, rather than those alone
  * @returns Its records
  */
-export function recordsFor(progress: TProgress, mode: TModeId): TRecord[] {
+export function recordsFor(progress: TProgress, mode: TModeId, shared = false): TRecord[] {
   return progress.records
-    .filter(record => record.mode === mode)
+    .filter(record => record.mode === mode && isShared(record) === shared)
     .toSorted((a, b) => b.score - a.score || b.round - a.round || a.at - b.at);
 }
 
 /**
- * Adds a run to the player's leaderboard, keeping only each mode's best. One that was on it already, as
+ * Adds a run to the player's leaderboard, keeping only each mode's best, alone and with others. One that was on it already, as
  * the player fell and got back up, takes its own place.
  *
  * @param progress The progress
  * @param record The run
- * @returns The new progress, and where the run placed in its mode, from 1, or `null` if it didn't
- * make the board
+ * @returns The new progress, and where the run placed on its board, from 1, or `null` if it didn't
+ * make it
  */
 export function addRecord(progress: TProgress, record: TRecord): { readonly progress: TProgress; readonly place: TNullable<number> } {
   const before = progress.records.filter(({ at, seed }) => at !== record.at || seed !== record.seed);
-  const board = recordsFor({ ...progress, records: [...before, record] }, record.mode).slice(0, RECORDS_KEPT);
+  const shared = isShared(record);
+  const board = recordsFor({ ...progress, records: [...before, record] }, record.mode, shared).slice(0, RECORDS_KEPT);
   const place = board.indexOf(record);
-  const others = before.filter(kept => kept.mode !== record.mode);
+  const others = before.filter(kept => kept.mode !== record.mode || isShared(kept) !== shared);
 
   return { progress: { ...progress, records: [...others, ...board] }, place: place === -1 ? null : place + 1 };
 }

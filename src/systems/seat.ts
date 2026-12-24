@@ -120,6 +120,9 @@ export interface TStint {
   readonly dealt: Map<string, Pick<TStint, "choices" | "rerolls">>;
   /** The points it started with, which were given rather than earned */
   given: number;
+  /** The points they were lent for coming in while the run was on, which no record counts, and the rounds played before they did, which no milestone counts */
+  lent: number;
+  skipped: number;
   /** What the run banked so far: all of it at its end, and before that whenever the player may be leaving */
   banked: TNullable<TTally>;
   /** The next thing in the armory the bank doesn't cover yet, until the run has earned the rest */
@@ -164,6 +167,8 @@ export function createStint(): TStint {
     rerolls: 0,
     dealt: new Map(),
     given: 0,
+    lent: 0,
+    skipped: 0,
     banked: null,
     goal: null,
     rebuilding: 0,

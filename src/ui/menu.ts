@@ -31,7 +31,7 @@ import { DAILY_BONUS, dayOf } from "../core/daily";
 import { clock, percent, points } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
-import { bankRate, NO_PROGRESS, recordsFor } from "../core/progress";
+import { bankRate, isShared, NO_PROGRESS, recordsFor } from "../core/progress";
 import { TYPED_SEED_LENGTH } from "../core/seed";
 import { threatOf } from "../core/threat";
 import { streakOn, streakPay, taskViews } from "../core/today";
@@ -486,7 +486,7 @@ function recordLine(record: TRecord, place: number): HTMLElement {
   line.append(
     chip("menu__record-place stencil", String(place)),
     chip("menu__record-score stencil", points(record.score)),
-    chip("menu__record-detail", [t("Round {round}", { round: record.round }), ...(record.threat > 0 ? [t("Threat {tier}", { tier: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
+    chip("menu__record-detail", [t("Round {round}", { round: record.round }), ...(isShared(record) ? [t("{count} players", { count: record.crew })] : []), ...(record.threat > 0 ? [t("Threat {tier}", { tier: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
   );
 
   return line;
@@ -689,6 +689,8 @@ export class Menu {
   #shelf: TShelf = SHELVES[0] ?? { name: "", kinds: [] };
   /** The mode whose best runs the records screen lists */
   #recordsMode: TModeId = "survival";
+  /** Whether it lists those played with others, rather than alone */
+  #recordsShared = false;
 
   /**
    * Builds the menu inside a container, hidden.
@@ -1194,6 +1196,7 @@ export class Menu {
             this.#recordsMode = mode;
             this.#showBoard();
           }),
+          ...this.#companyChoice(),
           { kind: "button", label: t("Return"), use: () => this.#back() },
         ];
 
@@ -1951,7 +1954,7 @@ export class Menu {
    * Shows the records screen's board: the mode's best runs, and every milestone, lit once reached.
    */
   #showRecords(): void {
-    const records = recordsFor(this.#progress, this.#recordsMode).slice(0, RECORDS_SHOWN);
+    const records = recordsFor(this.#progress, this.#recordsMode, this.#recordsShared).slice(0, RECORDS_SHOWN);
     const best = element("section", "menu__board-part");
     const runs = element("ol", "menu__records");
     const milestones = element("section", "menu__board-part");
@@ -1968,6 +1971,30 @@ export class Menu {
     best.append(chip("menu__heading stencil", t("Best runs · {mode}", { mode: MODES[this.#recordsMode].name })), runs);
     milestones.append(chip("menu__heading stencil", t("Milestones · {count} of {all}", { count: reached, all: MILESTONES.length })), goals);
     this.#board.replaceChildren(best, milestones);
+  }
+
+  /**
+   * Picks between the records screen's best runs alone and with others, once there are any of those.
+   *
+   * @returns The line, or none
+   */
+  #companyChoice(): readonly TChoiceItem[] {
+    if (!this.#progress.records.some(isShared)) {
+      return [];
+    }
+
+    return [{
+      kind: "choice",
+      label: t("Runs"),
+      count: 2,
+      picked: () => (this.#recordsShared ? 1 : 0),
+      pick: (index) => {
+        this.#recordsShared = index === 1;
+        this.#showBoard();
+      },
+      name: index => (index === 1 ? t("Co-op") : t("Alone")),
+      describe: index => (index === 1 ? t("Your best runs with friends") : t("Your best runs on your own")),
+    }];
   }
 
   /**

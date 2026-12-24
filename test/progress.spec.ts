@@ -17,7 +17,7 @@ import { accuracy, countEvent, createStats, favoriteGun, statRows } from "../src
  * @returns The record
  */
 function run(score: number, at = score): TRecord {
-  return { score, round: 5, kills: 40, seconds: 300, survivor: "sam", mode: "survival", seed: "ROT", threat: 0, at };
+  return { score, round: 5, kills: 40, seconds: 300, survivor: "sam", mode: "survival", seed: "ROT", threat: 0, crew: 1, at };
 }
 
 describe("run stats", () => {
@@ -126,6 +126,20 @@ describe("records", () => {
     expect(recordsFor(progress, "clock")).toHaveLength(1);
     expect(recordsFor(progress, "survival")).toHaveLength(1);
   });
+
+  it("keep runs with others apart from those alone, each board with places of its own", () => {
+    let progress = NO_PROGRESS;
+
+    for (let score = 1; score <= RECORDS_KEPT; score++) {
+      progress = addRecord(progress, run(score * 100)).progress;
+    }
+
+    const added = addRecord(progress, { ...run(50), crew: 3 });
+
+    expect(added.place).toBe(1);
+    expect(recordsFor(added.progress, "survival")).toHaveLength(RECORDS_KEPT);
+    expect(recordsFor(added.progress, "survival", true).map(({ score, crew }) => [score, crew])).toEqual([[50, 3]]);
+  });
 });
 
 describe("saved progress", () => {
@@ -133,6 +147,12 @@ describe("saved progress", () => {
     const progress = addRecord(reach(NO_PROGRESS, ["round5"]), run(400)).progress;
 
     expect(readProgress(JSON.parse(JSON.stringify(progress)))).toEqual(progress);
+  });
+
+  it("takes runs from before anyone could come along for runs alone", () => {
+    const { crew: _, ...old } = run(400);
+
+    expect(readProgress({ records: [old, { ...run(5), crew: "many" }, { ...run(6), crew: 4 }] }).records.map(({ crew }) => crew)).toEqual([1, 1, 4]);
   });
 
   it("leaves out whatever is unreadable or unknown", () => {

@@ -103,7 +103,7 @@ import { modeOutcome, timeLeft } from "../core/modes";
 import { availableModifiers, fairModifiers, modifiedPlan, rollModifier } from "../core/modifiers";
 import { perkName } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
-import { addRecord, bankRun, newMilestones, owed, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
+import { addRecord, bankRun, isShared, newMilestones, owed, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
 import { pickOne, seededRandom } from "../core/random";
 import { ransom, revivePrice } from "../core/revive";
 import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound } from "../core/roster";
@@ -1737,6 +1737,7 @@ export class GameScene extends Scene {
     }
 
     this.#world.carrying.update(seconds, this.#world.fixtures);
+    this.#run.crew = Math.max(this.#run.crew, this.#crew.length);
     // Only the device that runs the game knows for sure who can't make it to the boat anymore.
     this.#getaway?.update(this.#crew.map(({ player }) => player.pos), this.#turn.follows ? 1 : this.#ashore.filter(({ standing }) => standing.state !== "out").length, seconds);
 
@@ -3537,13 +3538,13 @@ export class GameScene extends Scene {
    */
   #record(): TNullable<number> {
     const { survivor, mode } = this.#choice;
-    const { score: { earned, kills } } = this.#stint;
-    const { seconds } = this.#run;
+    const { score: { earned, kills }, lent } = this.#stint;
+    const { seconds, crew } = this.#run;
     const at = this.#stint.recordedAt ?? Date.now();
 
     this.#stint.recordedAt = at;
 
-    const added = addRecord(this.#progress, { score: earned, round: this.#roundNumber, kills, seconds, survivor, mode, seed: this.#seed.text, threat: this.#threat, at });
+    const added = addRecord(this.#progress, { score: earned - lent, round: this.#roundNumber, kills, seconds, survivor, mode, seed: this.#seed.text, threat: this.#threat, crew, at });
 
     this.#keep(added.progress);
 
@@ -3912,8 +3913,8 @@ export class GameScene extends Scene {
       // Every round opens a fresh allowance of power-ups, and a fresh second wind, and brings back who's out.
       this.#powerUps.newRound();
       this.#downs.bringBack(this.#crew);
-      this.#each(({ player, perks, goals, arsenal }) => {
-        this.#count({ kind: "round", round: started });
+      this.#each(({ player, perks, goals, arsenal, stint }) => {
+        this.#count({ kind: "round", round: started - stint.skipped });
         player.secondWind ||= perks.owns("secondWind");
         goals.start(started, plan.special === "hounds" ? ["hound"] : modifier?.kinds ?? null, canBlowUp(arsenal.loadout));
       });
@@ -4633,6 +4634,7 @@ export class GameScene extends Scene {
       const round = this.#roundNumber;
       const banked = this.#bank();
       const place = this.#record();
+      const shared = this.#run.crew > 1;
 
       // It may have brought them a rank higher.
       this.#together.play();
@@ -4643,10 +4645,10 @@ export class GameScene extends Scene {
         bestCombo,
         seconds: this.#run.seconds,
         outcome: this.#run.outcome === "escaped" && !this.#aboard ? "left" : this.#run.outcome,
-        mode: MODES[this.#choice.mode].name,
+        mode: shared ? t("{mode} · Co-op", { mode: MODES[this.#choice.mode].name }) : MODES[this.#choice.mode].name,
         details: statRows(this.#stint.stats),
         place,
-        short: place === null ? 0 : (recordsFor(this.#progress, this.#choice.mode)[0]?.score ?? 0) - earned,
+        short: place === null ? 0 : (recordsFor(this.#progress, this.#choice.mode, shared)[0]?.score ?? 0) - (earned - this.#stint.lent),
         unlocked: this.#stint.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
         recorded,
         banked: banked && { points: banked.points, doubled: this.#daily !== null && banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
@@ -5395,6 +5397,7 @@ export class GameScene extends Scene {
 
     if (anew) {
       const { share, most } = SETTINGS.crew.late;
+      const { rounds: { phase, round } } = this.#run;
       const crew = this.#crew;
       const earned = crew.reduce((all, { stint: { score, given } }) => all + score.earned - given, 0);
 
@@ -5404,8 +5407,10 @@ export class GameScene extends Scene {
         this.#startOver(seat);
         this.#outfit();
         // Everyone else had the rounds so far to get what the ones ahead take.
-        this.#stint.score = scorePickup(this.#stint.score, Math.min(most, Math.floor((share * earned) / Math.max(1, crew.length) / 10) * 10));
+        this.#stint.lent = Math.min(most, Math.floor((share * earned) / Math.max(1, crew.length) / 10) * 10);
+        this.#stint.score = scorePickup(this.#stint.score, this.#stint.lent);
         this.#stint.given = this.#stint.score.earned;
+        this.#stint.skipped = phase === "break" ? round : Math.max(0, round - 1);
       });
     }
 
@@ -5477,10 +5482,13 @@ export class GameScene extends Scene {
    */
   #enter(): void {
     const { stint } = this.#own;
+    const startedAt = Date.now() - this.#run.seconds * 1000;
 
     stint.given = stint.score.earned;
     stint.counted = stint.stats;
     stint.checked = stint.stats;
+    // Back in a run they were cut off from, it stays the one run on the leaderboard.
+    stint.recordedAt = this.#progress.records.find(record => isShared(record) && record.seed === this.#seed.text && record.at >= startedAt)?.at ?? null;
     this.#findOwn();
   }
 
