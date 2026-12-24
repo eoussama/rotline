@@ -495,6 +495,30 @@ export class GameScene extends Scene {
   }
 
   /**
+   * The seat of whoever plays on this device, whose screen it is.
+   *
+   * @returns Their seat
+   */
+  get #own(): Seat {
+    const { [this.#turn.here]: seat } = this.#seats;
+
+    invariant(seat, `Nobody sits in seat ${this.#turn.here}`);
+
+    return seat;
+  }
+
+  /**
+   * Everyone still standing, whom the horde comes for, or everyone once no one is.
+   *
+   * @returns Their seats
+   */
+  get #standing(): readonly Seat[] {
+    const standing = this.#seats.filter(({ player }) => !player.dead);
+
+    return standing.length > 0 ? standing : this.#seats;
+  }
+
+  /**
    * Whether zombies come without end instead of in rounds, as dev mode can have it.
    *
    * @returns Whether they do
@@ -1337,7 +1361,8 @@ export class GameScene extends Scene {
     }
 
     this.#horde.sight = this.#sight;
-    this.#horde.update(this.#player, seconds, this.camera.viewport, this.#breakables, this.#defenses);
+    this.#own.view = this.camera.viewport;
+    this.#horde.update(this.#standing, seconds, this.#seats.map(({ view }) => view), this.#breakables, this.#defenses);
     this.#world.fires.update(this.camera.viewport, seconds);
     this.#effects.update({ horde: this.#horde, seats: this.#seats, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#world.traps.update(this.#horde, this.#seats.map(({ player }) => player), seconds, walkerHealth);
@@ -2476,20 +2501,21 @@ export class GameScene extends Scene {
   }
 
   /**
-   * In a dark round, how far from the player zombies start fading from sight and are gone by, in
-   * world units: the screen's darkness, measured from the player.
+   * In a dark round, whose light zombies are seen by on this screen, and how far from it they start fading
+   * from sight and are gone by, in world units: the screen's darkness, measured from the player.
    *
-   * @returns The distances, or `null` when the town is lit
+   * @returns Where from and the distances, or `null` when the town is lit
    */
-  get #sight(): TNullable<{ readonly from: number; readonly to: number }> {
+  get #sight(): Horde["sight"] {
     const dark = this.#fighting && !this.#endless && (this.#modifier?.dark ?? 0) > 0;
-    const reach = shortSide(this.camera.viewport) * partsBoost(this.#arsenal.gun, "sight");
+    const { player, arsenal } = this.#own;
+    const reach = shortSide(this.camera.viewport) * partsBoost(arsenal.gun, "sight");
     const { sight, dark: deepest } = SETTINGS.post.light;
 
     // A shot's flash shows for a moment what the dark hides.
     const flash = 1 + GLARE_SIGHT * this.#feedback.glare;
 
-    return dark ? { from: sight * reach * flash, to: deepest * reach * flash } : null;
+    return dark ? { eyes: player.bodyCenter, from: sight * reach * flash, to: deepest * reach * flash } : null;
   }
 
   /**

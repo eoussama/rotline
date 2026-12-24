@@ -7,7 +7,7 @@ import type { TBenchPick } from "../core/loadout";
 import type { TTally } from "../core/progress";
 import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
 import type { Ability } from "./ability";
 import type { Arsenal } from "./arsenal";
 import type { TBarricadeInReach } from "./barricades";
@@ -144,6 +144,8 @@ export class Seat {
   readonly perks: PerkKit;
   readonly companion: Companion;
   readonly goals: Goals;
+  /** What their screen shows, in world units, which the town grows past and zombies come from out of */
+  view: TBox = { left: 0, top: 0, right: 0, bottom: 0 };
   /** What the run under way comes to for them */
   stint: TStint = createStint();
   /** What they could use where they stand */
