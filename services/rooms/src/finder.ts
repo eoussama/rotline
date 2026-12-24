@@ -31,6 +31,11 @@ const CONTINENTS: Readonly<Record<string, TZone>> = { NA: "america", SA: "americ
 const FORGOTTEN = 30 * 60_000;
 
 /**
+ * How many rooms can be struck off at a time.
+ */
+const BATCH = 128;
+
+/**
  * What the finder knows of a room of strangers.
  */
 export interface TListed {
@@ -98,8 +103,8 @@ export class Finder extends DurableObject<Env> {
 
     gone.forEach(old => this.#rooms.delete(old));
 
-    if (gone.length > 0) {
-      await this.ctx.storage.delete(gone);
+    for (let from = 0; from < gone.length; from += BATCH) {
+      await this.ctx.storage.delete(gone.slice(from, from + BATCH));
     }
 
     const free = [...this.#rooms].filter(([code, room]) => !not.includes(code) && room.version === version && room.kind === kind && room.seats < ROOM_SEATS);
