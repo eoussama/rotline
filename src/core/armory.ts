@@ -45,6 +45,11 @@ function unlocks(key: TArmoryKey): readonly TArmoryKey[] {
 }
 
 /**
+ * A stock with nothing in it but what's open to everyone from the start.
+ */
+export const BARE_STOCK: TStock = { locked: new Set(ARMORY.flatMap(item => unlocks(item.key))), fresh: [] };
+
+/**
  * Lists everything a player has unlocked: what they bought, and what came along with it.
  *
  * @param progress The player's progress
@@ -63,7 +68,7 @@ export function unlockedOf(progress: TProgress): ReadonlySet<TArmoryKey> {
 export function stockOf(progress: TProgress): TStock {
   const unlocked = unlockedOf(progress);
 
-  return { locked: new Set(ARMORY.flatMap(item => unlocks(item.key)).filter(key => !unlocked.has(key))), fresh: progress.fresh };
+  return { locked: new Set([...BARE_STOCK.locked].filter(key => !unlocked.has(key as TArmoryKey))), fresh: progress.fresh };
 }
 
 /**

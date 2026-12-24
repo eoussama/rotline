@@ -269,6 +269,10 @@ export interface TSite {
   readonly growthOn: (cell: TTile) => number;
   /** Tiles something else lies on, where nothing is put down */
   readonly reserved: readonly TTile[];
+  /** How far out from the start it counts as, for what its walls hold */
+  readonly ring: number;
+  /** Whether no barricade here has windows, so nothing comes through any */
+  readonly sealed: boolean;
 }
 
 /**
@@ -284,7 +288,7 @@ export interface TSite {
  * @returns The fragment
  */
 export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TStock): TFragment {
-  const { seed, node, streets, district, landmarks, lotAt } = site;
+  const { seed, node, streets, district, landmarks, lotAt, ring, sealed } = site;
   const random = diceFor(seed, CROSSING_SALT, node.x, node.y);
   const builder = new FragmentBuilder(catalog);
   const ground = groundOf(node, streets, lotAt);
@@ -307,10 +311,10 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
 
   // Windows in the barricades it holds, and in those zombies here break through toward the start.
   const ahead: TTileSpan[] = [];
-  const behind = windowsFrom(seed, node, streets);
+  const behind = sealed ? [] : windowsFrom(seed, node, streets);
 
   for (const barricade of barricadesOf(node, streets)) {
-    const windows = windowsIn(seed, node, barricade);
+    const windows = sealed ? [] : windowsIn(seed, node, barricade);
 
     builder.door(ROAD_NAMES[barricade.way], barricadeCost(barricade.leadsTo), barricade.span, [node, barricade.leadsTo], windows);
     ahead.push(...windows);
@@ -330,8 +334,6 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
 
     return slot;
   };
-
-  const ring = ringOf(node);
 
   // Few streets have room for a trap, so it's laid first, where the landmarks still fit beside it.
   const traps = trapsOf(stock);
@@ -377,7 +379,7 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
   const empty = (x: number, y: number): boolean => clear(x, y) && !standing.has(keyOf({ x, y }));
 
   lineQuays(builder, roads, site.isSea, empty, keep);
-  furnish(builder, roads, random, empty, keep, FURNITURE[district], ring >= 2 ? streets : () => "gated");
+  furnish(builder, roads, random, empty, keep, FURNITURE[district], ringOf(node) >= 2 ? streets : () => "gated");
   parkCars(builder, roads, random, clear, keep, theme, district);
   scatter(builder, roads, random, clear, keep, theme, district);
   plantTrees(builder, roads, random, empty, keep, district, site.isSea);

@@ -75,7 +75,7 @@ describe.each(["rot", "K3F9QZ", "12345"])("the supply chests of seed %s", (text)
 
   it("still have a place with everything else out there too, at a crossing or inside a lot", () => {
     const plan = new TownPlan(seed, catalog, FULL_STOCK);
-    const lots = Array.from({ length: 64 }, (_, index) => ({ x: (index % 8) - 4, y: Math.floor(index / 8) - 4 })).filter(block => plan.findIn(block)?.kind === "chest");
+    const lots = Array.from({ length: 64 }, (_, index) => ({ x: (index % 8) - 4, y: Math.floor(index / 8) - 4 })).filter(block => plan.findsIn(block).some(({ kind }) => kind === "chest"));
 
     expect(chests(plan).length + lots.length).toBeGreaterThan(0);
   });

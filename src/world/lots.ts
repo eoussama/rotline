@@ -1,4 +1,3 @@
-import type { TNullable } from "@eoussama/core";
 import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
@@ -15,7 +14,7 @@ import { isDefined } from "@eoussama/core";
 
 import { hasBox } from "../core/box";
 import { CELL_TILES } from "../core/grid";
-import { pickOne } from "../core/random";
+import { pickOne, shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
 import { t } from "../core/words";
 import { FragmentBuilder } from "./builder";
@@ -135,6 +134,11 @@ const LOT_COST = { first: 1000, perRing: 250 } as const;
  * the box may stand on.
  */
 const FINDS = { stand: 0.4, box: 0.08, boxRing: 3 } as const;
+
+/**
+ * How many tiles apart things against a lot's top wall stand at least.
+ */
+const SPOT_GAP = 3;
 
 /**
  * Tells dice for lots apart from dice for anything else at the same coordinates.
@@ -543,19 +547,38 @@ export function findSpots(lot: TLotLayout): TTile[] {
 }
 
 /**
+ * Picks spots inside a lot far enough apart for each to hold something.
+ *
+ * @param spots The spots, as {@link findSpots} lists them
+ * @returns The spots kept
+ */
+export function spacedSpots(spots: readonly TTile[]): TTile[] {
+  const kept: TTile[] = [];
+
+  for (const spot of [...spots].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    if (kept.every(other => other.y !== spot.y || Math.abs(other.x - spot.x) > SPOT_GAP)) {
+      kept.push(spot);
+    }
+  }
+
+  return kept;
+}
+
+/**
  * Builds a generated lot: its walls, openings and spawns, against the inside of its top wall the
- * find the seed gave it, or else now and then a weapon stand or a box spot, and its ground and what
+ * finds the seed gave it, or else now and then a weapon stand or a box spot, and its ground and what
  * stands on it by what it's used for, kept clear of the spawns and the ground in front of every
  * opening.
  *
  * @param lot The lot
  * @param catalog Every baked prop, by name
  * @param random The lot's dice
- * @param find What the seed puts in it, if anything
+ * @param finds What the seed puts in it, no more than it has room for
  * @param stock What the player's runs can bring
+ * @param ring How far out from the start it counts as, for what its walls hold
  * @returns The fragment
  */
-export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRandom, find: TNullable<TLandmark>, stock: TStock): TFragment {
+export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRandom, finds: readonly TLandmark[], stock: TStock, ring: number): TFragment {
   const builder = new FragmentBuilder(catalog);
   const inside = pickOne(DISTRICTS[lot.district].insides, random) ?? "bare";
 
@@ -570,12 +593,15 @@ export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRan
   const kept = keptInside(lot);
   // A machine centers on the wall behind it, up to half a tile along.
   const keepAround = (spot: TTile): void => [-2, -1, 0, 1, 2].forEach(dx => [0, 1].forEach(dy => kept.add(keyOf({ x: spot.x + dx, y: spot.y + dy }))));
-  const ring = blockRing(lot.block);
-  const spot = pickOne(findSpots(lot), random);
+  const spots = findSpots(lot);
+  const held = finds.length > 1 ? shuffled(spacedSpots(spots), random).slice(0, finds.length) : [pickOne(spots, random)].filter(isDefined);
+  const [spot] = held;
 
-  if (spot && find) {
-    placeLandmark(builder, find, spot, ring, random, stock);
-    keepAround(spot);
+  if (spot && finds.length > 0) {
+    for (const [index, place] of held.entries()) {
+      placeLandmark(builder, finds[index]!, place, ring, random, stock);
+      keepAround(place);
+    }
   }
   else if (spot && random() < FINDS.stand) {
     hangStand(builder, { x: spot.x, y: spot.y - 1 }, ring, random, stock);
@@ -591,7 +617,7 @@ export function lotFragment(lot: TLotLayout, catalog: TPropCatalog, random: TRan
   const doorsteps = openingsOf(lot).flatMap(opening => columnsOf(opening).flatMap(x => [-1, 1].map(dy => ({ x, y: opening.row + dy })))).filter(tile => ground.has(keyOf(tile)));
 
   // The openings' own tiles are walls' as far as anything standing inside goes.
-  dressLot(builder, inside, { lot, tiles, kept, ways: [...lot.spawns, ...doorsteps, ...(spot ? [spot] : [])] }, random);
+  dressLot(builder, inside, { lot, tiles, kept, ways: [...lot.spawns, ...doorsteps, ...held] }, random);
 
   return builder.build();
 }

@@ -13,7 +13,7 @@ import { FragmentBuilder } from "./builder";
 import { burnHeap } from "./burning";
 import { byWeight, DISTRICTS, treeFor } from "./districts";
 import { keyOf } from "./lattice";
-import { beforeOpenings, blockRing, cellsBox, coveredBy, tilesOf } from "./lots";
+import { beforeOpenings, cellsBox, coveredBy, tilesOf } from "./lots";
 import { PIECES } from "./pieces";
 import { hangStand } from "./stands";
 
@@ -170,9 +170,10 @@ const CHANCES = { car: 0.75, stand: 0.35, tower: 0.6, lamps: 0.8 } as const;
  * @param random The square's dice
  * @param lotAt Gets the lot on a cell, if any
  * @param stock What the player's runs can bring
+ * @param ring How far out from the start it counts as, for what a stand on it holds
  * @returns The fragment
  */
-export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random: TRandom, lotAt: (cell: TTile) => TLotLayout | null, stock: TStock): TFragment {
+export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random: TRandom, lotAt: (cell: TTile) => TLotLayout | null, stock: TStock, ring: number): TFragment {
   const builder = new FragmentBuilder(catalog);
   const kind = pickOne(DISTRICTS[plaza.district].plazas, random) ?? "square";
   const dressing = DRESSING[kind];
@@ -225,7 +226,7 @@ export function plazaFragment(plaza: TPlazaLayout, catalog: TPropCatalog, random
 
         // A stand against its middle, facing the way in.
         if (random() < CHANCES.stand) {
-          hangStand(builder, { x: corner.x + 3, y: corner.y + 2 }, blockRing(plaza.block), random, stock);
+          hangStand(builder, { x: corner.x + 3, y: corner.y + 2 }, ring, random, stock);
           [2, 3, 4].forEach(x => keep(corner.x + x, corner.y + 4));
         }
       }

@@ -1,13 +1,16 @@
+import type { TNullable } from "@eoussama/core";
 import type { TTile } from "../core/grid";
+import type { TArena } from "./arena";
 import type { TDistrict } from "./districts";
 import type { TBlock, TNode, TStreet, TWay } from "./lattice";
 
 import { isDefined } from "@eoussama/core";
 
 import { diceFor } from "../core/seed";
+import { blockIn, inArena } from "./arena";
 import { districtOf, DISTRICTS } from "./districts";
 import { Land, middleOf } from "./land";
-import { ACROSS, beside, blockCells, DOWN, holdsBarricade, keyOf, ringOf, START_CELL, WAY_LIST } from "./lattice";
+import { ACROSS, beside, blockCells, DOWN, holdsBarricade, isLaid, keyOf, ringOf, START_CELL, WAY_LIST } from "./lattice";
 
 
 
@@ -151,12 +154,14 @@ function placeOf(cell: TTile): { readonly node: TNode; readonly column: number; 
  * the lots beside them. Every crossing keeps one street toward the start that never closes, so the
  * whole town stays connected; quarters in open districts run free and may open a square in their
  * middle, and closed districts take most streets into their lots, leaving alleys with one way
- * through. Streets end at the sea. Everything here is worked out from the seed and the coordinates
+ * through. Streets end at the sea. In a town with an arena, its streets all run free, and those out of
+ * it are gated. Everything here is worked out from the seed and the coordinates
  * alone, so it's the same whatever has been built.
  */
 export class Streets {
   readonly land: Land;
   readonly #seed: number;
+  readonly #arena: TNullable<TArena>;
   /** Each block's district, worked out once */
   readonly #districts = new Map<string, TDistrict>();
   readonly #streets = new Map<string, TStreet>();
@@ -169,9 +174,11 @@ export class Streets {
    * Lays out a seed's streets.
    *
    * @param seed The run's seed
+   * @param arena The part of town a match is played in, if any
    */
-  constructor(seed: number) {
+  constructor(seed: number, arena: TNullable<TArena> = null) {
     this.#seed = seed;
+    this.#arena = arena;
     this.land = new Land(seed);
   }
 
@@ -235,6 +242,13 @@ export class Streets {
 
     if (!street) {
       street = !this.land.holds(edge.from) || !this.land.holds(endOf(edge)) ? "sea" : this.#closed(edge) ? "closed" : this.#free(edge) ? "free" : "gated";
+
+      if (this.#arena && isLaid(street)) {
+        const ends = [edge.from, endOf(edge)].filter(node => inArena(this.#arena as TArena, node)).length;
+
+        street = ends === 2 ? "free" : ends === 1 ? "gated" : street;
+      }
+
       this.#streets.set(key, street);
     }
 
@@ -257,7 +271,7 @@ export class Streets {
 
   /**
    * Checks whether a block is left open as a square: the middle block of a quarter whose four
-   * crossings are one area, so walking across it goes round no barricade.
+   * crossings are one area, so walking across it goes round no barricade. At an arena's edge there are none.
    *
    * @param block The block
    * @returns Whether it's a square
@@ -265,7 +279,7 @@ export class Streets {
   plaza(block: TBlock): boolean {
     const middle = block.x % 2 === 0 && block.y % 2 === 0;
 
-    if (!middle || isStartBlock(block) || !this.#joined(quarterOf(block))) {
+    if (!middle || isStartBlock(block) || !this.#joined(quarterOf(block)) || (this.#arena && blockIn(this.#arena, block) === "edge")) {
       return false;
     }
 

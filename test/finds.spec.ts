@@ -112,21 +112,21 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
 });
 
 describe("sectorFinds", () => {
-  const room = (crossing: number, lot: boolean) => ({ crossing: () => crossing, lot: () => lot });
+  const room = (crossing: number, lot: number) => ({ crossing: () => crossing, lot: () => lot });
   const kinds = (finds: readonly TSectorFind[]): string[] => finds.map(({ place }) => place.kind);
 
   it("finds nothing in the start's sector, which the start's own landmarks fill", () => {
-    expect(sectorFinds(1, sectorOf({ x: 0, y: 0 }), room(2, true))).toEqual([]);
+    expect(sectorFinds(1, sectorOf({ x: 0, y: 0 }), room(2, 1))).toEqual([]);
   });
 
   it("stands two finds at crossings where there's room, else in lots, else nowhere", () => {
-    expect(kinds(sectorFinds(1, { x: 3, y: 2 }, room(1, true)))).toEqual(["crossing", "crossing"]);
-    expect(kinds(sectorFinds(1, { x: 3, y: 2 }, room(0, true)))).toEqual(["lot", "lot"]);
-    expect(sectorFinds(1, { x: 3, y: 2 }, room(0, false))).toEqual([]);
+    expect(kinds(sectorFinds(1, { x: 3, y: 2 }, room(1, 1)))).toEqual(["crossing", "crossing"]);
+    expect(kinds(sectorFinds(1, { x: 3, y: 2 }, room(0, 1)))).toEqual(["lot", "lot"]);
+    expect(sectorFinds(1, { x: 3, y: 2 }, room(0, 0))).toEqual([]);
   });
 
   it("never puts two finds in one lot", () => {
-    const [first, second] = sectorFinds(1, { x: 3, y: 2 }, room(0, true));
+    const [first, second] = sectorFinds(1, { x: 3, y: 2 }, room(0, 1));
 
     expect(first?.place.kind === "lot" && second?.place.kind === "lot" && keyOf(first.place.block) !== keyOf(second.place.block)).toBe(true);
   });

@@ -3,11 +3,14 @@ import type { Scene } from "excalibur";
 import type { TLabel } from "../actors/sign";
 import type { TStock } from "../core/armory";
 import type { TFragment, TGrowingLevel } from "../core/fragment";
+import type { TTile } from "../core/grid";
 import type { TLedgerSection } from "../core/ledger";
 import type { TDoor } from "../core/level";
 import type { TRandom } from "../core/random";
 import type { Turn } from "../core/turn";
 import type { TBox } from "../core/vec";
+import type { TArena } from "../world/arena";
+import type { TDistrict } from "../world/districts";
 import type { THarbor } from "../world/harbor";
 import type { TNode } from "../world/lattice";
 import type { TCarryListeners } from "./carrying";
@@ -26,7 +29,7 @@ import { SeeThrough } from "../fx/see-through";
 import { Art } from "../resources";
 import { SETTINGS } from "../settings";
 import { nodesNear, WORLD_CELLS } from "../world/lattice";
-import { TownPlan } from "../world/plan";
+import { matchPlan, TownPlan } from "../world/plan";
 import { Barrels } from "./barrels";
 import { Barricades } from "./barricades";
 import { Carrying } from "./carrying";
@@ -37,6 +40,14 @@ import { Stations } from "./stations";
 import { Traps } from "./traps";
 
 
+
+/**
+ * The arena a match asks for: how many play in it, and in what kind of place, or `null` for anywhere.
+ */
+export interface TArenaWish {
+  readonly players: number;
+  readonly place: TNullable<TDistrict>;
+}
 
 /**
  * What a run's town needs from the rest of the game.
@@ -67,6 +78,8 @@ export interface TWorldNeeds {
   readonly stocks: (seat: number) => TStock;
   /** Whether there's a boat to get away on */
   readonly harbor: boolean;
+  /** The arena a match is played in, or `null` for a run through the town */
+  readonly arena: TNullable<TArenaWish>;
 }
 
 /**
@@ -165,7 +178,9 @@ export class World {
     this.fires = new Fires(this.#stage, needs.wet, needs.fires);
     this.carrying = new Carrying(this.#stage, level, horde, turn, carry);
     this.seeThrough = new SeeThrough();
-    this.#plan = new TownPlan(seed, Art.catalog, needs.stock, needs.harbor);
+    this.#plan = needs.arena
+      ? matchPlan(seed, Art.catalog, needs.stock, needs.arena.players, needs.arena.place)
+      : new TownPlan(seed, Art.catalog, needs.stock, needs.harbor);
 
     for (const fragment of this.#plan.start()) {
       this.#add(fragment);
@@ -192,6 +207,24 @@ export class World {
    */
   get harbor(): TNullable<THarbor> {
     return this.#plan.harbor;
+  }
+
+  /**
+   * The part of town a match is played in.
+   *
+   * @returns The arena, or `null` in a run's town
+   */
+  get arena(): TNullable<TArena> {
+    return this.#plan.arena;
+  }
+
+  /**
+   * Where players come into a match.
+   *
+   * @returns The tiles, with nothing in the way on any
+   */
+  get spots(): TTile[] {
+    return this.#level.clearOf(this.#plan.spots);
   }
 
   /**

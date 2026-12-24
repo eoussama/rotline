@@ -6,24 +6,29 @@ import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
+import type { TArena } from "./arena";
+import type { TDistrict } from "./districts";
 import type { THarbor } from "./harbor";
 import type { TLandmark } from "./landmarks";
 import type { TBlock, TNode, TStreets } from "./lattice";
-import type { TBlockLayout, TLotLayout } from "./lots";
+import type { TBlockLayout, TLotLayout, TOpening } from "./lots";
 
 import { DEFENSES } from "../content/defenses";
 import { PERKS, TRAP_PERKS } from "../content/perks";
-import { fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
+import { BARE_STOCK, fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
+import { CELL_TILES } from "../core/grid";
 import { pickOne, shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
 import { distanceSquared } from "../core/vec";
+import { arenaFinds, arenaMiddle, arenaNodes, arenasOf, AROUND, blockIn, findsDice, fitLot, inArena, standRing } from "./arena";
+import { FragmentBuilder } from "./builder";
 import { buildingsFragment } from "./buildings";
 import { byWeight, DISTRICTS } from "./districts";
 import { meanGrowth, overgrowthOf } from "./greenery";
 import { harborOf, inWake, pierFragment } from "./harbor";
 import { isOpen } from "./landmarks";
-import { blocksAround, insideWorld, keyOf, nodeCell, nodesAround, ringOf } from "./lattice";
-import { blockRing, findSpots, generatedLot, lotFragment } from "./lots";
+import { areaCells, blocksAround, insideWorld, keyOf, nodeCell, nodesAround, ringOf } from "./lattice";
+import { blockRing, findSpots, generatedLot, lotFragment, spacedSpots } from "./lots";
 import { PIECES, SOFT_PIECES } from "./pieces";
 import { plazaFragment } from "./plazas";
 import { crossingFragment, roomFor } from "./roads";
@@ -130,6 +135,92 @@ function ringNodes(ring: number): TNode[] {
 }
 
 /**
+ * Puts landmarks down where there's room for them.
+ */
+interface TPlacer {
+  /** Everything put down so far */
+  readonly placed: TLandmarks;
+  /**
+   * Puts one down at the first of some crossings with a lot's wall to stand against, or inside a lot beside one of them, and says where, or `null` with no room or when it's locked
+   */
+  readonly place: (landmark: TLandmark, ...choices: readonly TNode[][]) => TNullable<TTile>;
+}
+
+/**
+ * Starts putting landmarks down.
+ *
+ * @param room What crossings and lots have room for
+ * @param stock What the players' runs can bring
+ * @param takes Whether a lot may hold one
+ * @param most How many a crossing holds at most
+ * @param mostInside How many a lot does
+ * @returns What puts them down
+ */
+function placerOf(room: TFindRoom, stock: TStock, takes: (block: TBlock) => boolean, most = 2, mostInside = 1): TPlacer {
+  const left = new Map<string, number>();
+  const byNode = new Map<string, TLandmark[]>();
+  const byBlock = new Map<string, TLandmark[]>();
+  const roomAt = (node: TNode): number => left.get(keyOf(node)) ?? Math.min(most, room.crossing(node));
+  const heldIn = (block: TBlock): TLandmark[] => byBlock.get(keyOf(block)) ?? [];
+
+  return {
+    placed: { crossings: byNode, lots: byBlock },
+    place: (landmark, ...choices) => {
+      if (!isOpen(landmark, stock)) {
+        return null;
+      }
+
+      for (const nodes of choices) {
+        const node = nodes.find(found => roomAt(found) > 0);
+
+        if (node) {
+          left.set(keyOf(node), roomAt(node) - 1);
+          byNode.set(keyOf(node), [...byNode.get(keyOf(node)) ?? [], landmark]);
+
+          return node;
+        }
+
+        // The box keeps to the streets: it starts on the first spot built, and a crossing's lots are built
+        // before its streets.
+        const block = landmark.kind === "box" ? undefined : nodes.flatMap(blocksAround).find(found => takes(found) && heldIn(found).length < Math.min(mostInside, room.lot(found)));
+
+        if (block) {
+          byBlock.set(keyOf(block), [...heldIn(block), landmark]);
+
+          return block;
+        }
+      }
+
+      return null;
+    },
+  };
+}
+
+/**
+ * Places what an arena holds, spread over its crossings and the lots that open onto it.
+ *
+ * @param seed The town's seed
+ * @param arena The arena
+ * @param room What crossings and lots have room for
+ * @param stock What a match can hold
+ * @returns What each crossing holds, and each lot, by their keys
+ */
+function arenaLandmarks(seed: number, arena: TArena, room: TFindRoom, stock: TStock): TLandmarks {
+  const random = findsDice(seed);
+  const nodes = shuffled(arenaNodes(arena), random);
+  const { placed, place } = placerOf(room, stock, () => true, 2, 2);
+
+  // Each starts looking a crossing on from the one before, so they lie spread out.
+  arenaFinds(arena, stock, random).forEach((landmark, index) => {
+    const from = index % nodes.length;
+
+    place(landmark, [...nodes.slice(from), ...nodes.slice(0, from)]);
+  });
+
+  return placed;
+}
+
+/**
  * Places a seed's landmarks, each at a crossing with a lot's wall to stand against, two at most
  * to a crossing: the box's first spot and two perk machines one barricade from the start, a perk
  * machine and a supply crate of spike strips at the corners of the first ring, and the last perk
@@ -149,9 +240,6 @@ function ringNodes(ring: number): TNode[] {
  */
 function landmarksOf(seed: number, room: TFindRoom, stock: TStock): TLandmarks {
   const random = diceFor(seed, LANDMARK_SALT);
-  const left = new Map<string, number>();
-  const byNode = new Map<string, TLandmark[]>();
-  const byBlock = new Map<string, TLandmark>();
   // The four crossings straight out from the start are one barricade away.
   const near = shuffled(ringNodes(1).filter(node => node.x === 0 || node.y === 0), random);
   const corners = shuffled(ringNodes(1).filter(node => node.x !== 0 && node.y !== 0), random);
@@ -161,36 +249,8 @@ function landmarksOf(seed: number, room: TFindRoom, stock: TStock): TLandmarks {
   const others = freshFirst(stock, "perk", shuffled(openPerks(stock).filter(perk => !CRATE_PERKS.has(perk)), random));
   const [quickHands, toughSkin, fleetFoot, packMule, lifeline] = fillIn(stock, "perk", OUTER_PERKS, others);
   const farPerks = others.filter(perk => ![quickHands, toughSkin, fleetFoot, packMule, lifeline].includes(perk));
-  const place = (landmark: TLandmark, ...choices: readonly TNode[][]): TNullable<TTile> => {
-    const roomAt = (node: TNode): number => left.get(keyOf(node)) ?? Math.min(2, room.crossing(node));
-
-    if (!isOpen(landmark, stock)) {
-      return null;
-    }
-
-    for (const nodes of choices) {
-      const node = nodes.find(found => roomAt(found) > 0);
-
-      if (node) {
-        left.set(keyOf(node), roomAt(node) - 1);
-        byNode.set(keyOf(node), [...byNode.get(keyOf(node)) ?? [], landmark]);
-
-        return node;
-      }
-
-      // Lots farther out are the sectors' to fill. The box keeps to the streets: it starts on the first
-      // spot built, and a crossing's lots are built before its streets.
-      const block = landmark.kind === "box" ? undefined : nodes.flatMap(blocksAround).find(found => !isStartBlock(found) && blockRing(found) <= NEAR_RINGS && !byBlock.has(keyOf(found)) && room.lot(found));
-
-      if (block) {
-        byBlock.set(keyOf(block), landmark);
-
-        return block;
-      }
-    }
-
-    return null;
-  };
+  // Lots farther out are the sectors' to fill.
+  const { placed, place } = placerOf(room, stock, block => !isStartBlock(block) && blockRing(block) <= NEAR_RINGS);
   const machine = (perk: TNullable<TPerkId> | undefined, ...choices: readonly TNode[][]): void => {
     if (perk) {
       place({ kind: "perk", perk }, ...choices);
@@ -239,7 +299,19 @@ function landmarksOf(seed: number, room: TFindRoom, stock: TStock): TLandmarks {
   machine(farPerks[3], farther, far);
   machine(farPerks[4], farther, far);
 
-  return { crossings: byNode, lots: byBlock };
+  return placed;
+}
+
+/**
+ * Finds the tile in a crossing's middle.
+ *
+ * @param node The crossing
+ * @returns The tile
+ */
+function middleTile(node: TNode): TTile {
+  const { x, y } = nodeCell(node);
+
+  return { x: x * CELL_TILES + 2, y: y * CELL_TILES + 2 };
 }
 
 /**
@@ -247,7 +319,7 @@ function landmarksOf(seed: number, room: TFindRoom, stock: TStock): TLandmarks {
  */
 interface TLandmarks {
   readonly crossings: ReadonlyMap<string, readonly TLandmark[]>;
-  readonly lots: ReadonlyMap<string, TLandmark>;
+  readonly lots: ReadonlyMap<string, readonly TLandmark[]>;
 }
 
 /**
@@ -281,8 +353,8 @@ export interface TSectorFind {
 export interface TFindRoom {
   /** How many things a crossing has room for against walls */
   readonly crossing: (node: TNode) => number;
-  /** Whether a block is a lot with a spot for a find inside */
-  readonly lot: (block: TBlock) => boolean;
+  /** How many finds a block has room for inside, none if it isn't a lot */
+  readonly lot: (block: TBlock) => number;
 }
 
 /**
@@ -349,7 +421,7 @@ export function sectorFinds(seed: number, sector: TTile, room: TFindRoom, stock:
   for (const { end, landmark } of rolled.filter(({ end }) => room.crossing(end) === 0)) {
     // A lot beside the crossing or beside the middle. A lot belongs to the sector its top left
     // crossing lies in, so no two sectors share one.
-    const block = [...beside(end), ...beside(middle)].find(found => keyOf(sectorOf(found)) === keyOf(sector) && free(found) && room.lot(found));
+    const block = [...beside(end), ...beside(middle)].find(found => keyOf(sectorOf(found)) === keyOf(sector) && free(found) && room.lot(found) > 0);
 
     if (block) {
       finds.push({ landmark, place: { kind: "lot", block } });
@@ -362,13 +434,16 @@ export function sectorFinds(seed: number, sector: TTile, room: TFindRoom, stock:
 /**
  * A seeded town that grows: which crossings and blocks are built, which crossings the player has
  * reached, and the fragments each step adds. The same seed always builds the same town, in whatever
- * order its doors are opened or the camera shows it.
+ * order its doors are opened or the camera shows it. With an arena it's a match's: the arena and the town around
+ * it, where nothing past the arena is of any use.
  */
 export class TownPlan {
   readonly seed: number;
   readonly streets: Streets;
   /** Where the boat out of town lies, or `null` in a town without one */
   readonly harbor: TNullable<THarbor>;
+  /** The part of town a match is played in, or `null` for a run's town */
+  readonly arena: TNullable<TArena>;
   readonly #catalog: TPropCatalog;
   readonly #stock: TStock;
   readonly #landmarks: TLandmarks;
@@ -380,8 +455,8 @@ export class TownPlan {
   readonly #layouts = new Map<string, TBlockLayout>();
   /** What each crossing and lot has room for, worked out once: placing finds asks over and over */
   readonly #crossingRoom = new Map<string, number>();
-  readonly #lotRoom = new Map<string, boolean>();
-  readonly #room: TFindRoom = { crossing: node => this.#roomAt(node), lot: block => this.#hasRoom(block) };
+  readonly #lotRoom = new Map<string, number>();
+  readonly #room: TFindRoom = { crossing: node => this.#roomAt(node), lot: block => this.#roomIn(block) };
 
   /**
    * Plans a town.
@@ -390,22 +465,30 @@ export class TownPlan {
    * @param catalog Every baked prop, by name
    * @param stock What the player's runs can bring, everything when left out
    * @param withHarbor Whether there's a boat to get away on
+   * @param arena The part of town a match is played in, or `null` for a run
    */
-  constructor(seed: number, catalog: TPropCatalog, stock: TStock = FULL_STOCK, withHarbor = false) {
+  constructor(seed: number, catalog: TPropCatalog, stock: TStock = FULL_STOCK, withHarbor = false, arena: TNullable<TArena> = null) {
     this.seed = seed;
-    this.streets = new Streets(seed);
+    this.arena = arena;
+    this.streets = new Streets(seed, arena);
     this.harbor = withHarbor ? harborOf(seed, this.streets) : null;
     this.#catalog = catalog;
     this.#stock = stock;
-    this.#landmarks = landmarksOf(seed, this.#room, stock);
+    this.#landmarks = arena ? arenaLandmarks(seed, arena, this.#room, stock) : landmarksOf(seed, this.#room, stock);
   }
 
   /**
-   * Starts the town: the start, then everything around it.
+   * Starts the town: the start, then everything around it, or a match's whole arena and what's around that.
    *
    * @returns The fragments, in order
    */
   start(): TFragment[] {
+    if (this.arena) {
+      const player = new FragmentBuilder(this.#catalog).player(middleTile(arenaMiddle(this.arena))).build();
+
+      return [player, ...[...arenaNodes(this.arena), ...arenaNodes(this.arena, 1)].flatMap(node => this.build(node))];
+    }
+
     this.#built.add(keyOf(START_NODE));
 
     for (const lot of START_LOTS) {
@@ -413,6 +496,25 @@ export class TownPlan {
     }
 
     return [startFragment(this.seed, this.#catalog, this.#stock), ...this.reach(START_NODE)];
+  }
+
+  /**
+   * How many things the seed puts at crossings and inside lots near the start, or in a match's arena.
+   *
+   * @returns How many
+   */
+  get landmarks(): number {
+    return [...this.#landmarks.crossings.values(), ...this.#landmarks.lots.values()].flat().length;
+  }
+
+  /**
+   * Lists where players may come into a match: two tiles on every street cell of its arena, whether or not
+   * anything stands there.
+   *
+   * @returns The tiles, none outside a match
+   */
+  get spots(): TTile[] {
+    return (this.arena ? arenaNodes(this.arena) : []).flatMap(node => areaCells(node, this.#streetsOf(node))).flatMap(({ cell }) => [2, 3].map(offset => ({ x: cell.x * CELL_TILES + offset, y: cell.y * CELL_TILES + offset })));
   }
 
   /**
@@ -434,13 +536,14 @@ export class TownPlan {
 
   /**
    * Builds a crossing's area and the blocks around it not built yet: their lots and squares, then
-   * the crossing, and any sea by it. Out at sea there's only water.
+   * the crossing, and any sea by it. Out at sea there's only water, and past an arena only as much town as
+   * can be seen from it.
    *
    * @param node The crossing
    * @returns The fragments to add, in order; none if it's built already or past the world's edge
    */
   build(node: TNode): TFragment[] {
-    if (!insideWorld(node) || this.#built.has(keyOf(node))) {
+    if (!insideWorld(node) || this.#built.has(keyOf(node)) || (this.arena && !inArena(this.arena, node, AROUND))) {
       return [];
     }
 
@@ -462,6 +565,7 @@ export class TownPlan {
       return this.#fragmentOf(layout, random);
     });
 
+    const { ring, stock } = this.#wallsAt(node, ringOf(node), !this.arena || inArena(this.arena, node));
     const crossing = crossingFragment({
       seed: this.seed,
       node,
@@ -471,11 +575,30 @@ export class TownPlan {
       lotAt: cell => this.lotAt(cell),
       isSea: cell => this.#isSea(cell),
       growthOn: cell => meanGrowth(overgrowthOf(land, cell)),
-      reserved: this.harbor?.parts.filter(part => keyOf(part.node) === keyOf(node)).map(({ tile }) => tile) ?? [],
-    }, this.#catalog, this.#stock);
+      reserved: this.#reservedAt(node),
+      ring,
+      sealed: this.arena !== null,
+    }, this.#catalog, stock);
     const pier = this.harbor && keyOf(this.harbor.node) === keyOf(node) ? [pierFragment(this.harbor, this.#catalog)] : [];
 
     return [...[...blocks, crossing].map(fragment => this.#overgrown(fragment)), ...waters, ...pier];
+  }
+
+  /**
+   * Lists the tiles by a crossing where nothing is put down: where a match's players come from, and under the
+   * boat's parts.
+   *
+   * @param node The crossing
+   * @returns The tiles
+   */
+  #reservedAt(node: TNode): TTile[] {
+    if (this.arena && keyOf(arenaMiddle(this.arena)) === keyOf(node)) {
+      const start = middleTile(node);
+
+      return [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => ({ x: start.x + dx, y: start.y + dy })));
+    }
+
+    return this.harbor?.parts.filter(part => keyOf(part.node) === keyOf(node)).map(({ tile }) => tile) ?? [];
   }
 
   /**
@@ -542,7 +665,7 @@ export class TownPlan {
   landmarksAt(node: TNode): readonly TLandmark[] {
     const near = this.#landmarks.crossings.get(keyOf(node));
 
-    if (near || ringOf(node) <= NEAR_RINGS) {
+    if (near || this.arena || ringOf(node) <= NEAR_RINGS) {
       return near ?? [];
     }
 
@@ -550,13 +673,19 @@ export class TownPlan {
   }
 
   /**
-   * Gets the find the seed puts inside a lot, if it gave the lot one.
+   * Gets what the seed puts inside a lot.
    *
    * @param block The lot's block
-   * @returns The find, or `null`
+   * @returns The finds, none in most
    */
-  findIn(block: TBlock): TNullable<TLandmark> {
-    return this.#landmarks.lots.get(keyOf(block)) ?? this.finds(sectorOf(block)).find(({ place }) => place.kind === "lot" && keyOf(place.block) === keyOf(block))?.landmark ?? null;
+  findsIn(block: TBlock): readonly TLandmark[] {
+    const near = this.#landmarks.lots.get(keyOf(block));
+
+    if (near || this.arena) {
+      return near ?? [];
+    }
+
+    return this.finds(sectorOf(block)).filter(({ place }) => place.kind === "lot" && keyOf(place.block) === keyOf(block)).map(({ landmark }) => landmark);
   }
 
   /**
@@ -594,18 +723,18 @@ export class TownPlan {
   }
 
   /**
-   * Checks whether a block is a lot with room for a find inside.
+   * Counts how many finds a block has room for inside.
    *
    * @param block The block
-   * @returns Whether it is
+   * @returns How many, none for anything but a lot
    */
-  #hasRoom(block: TBlock): boolean {
+  #roomIn(block: TBlock): number {
     let room = this.#lotRoom.get(keyOf(block));
 
     if (room === undefined) {
       const layout = this.streets.land.holdsBlock(block) ? this.layoutOf(block) : null;
 
-      room = layout?.kind === "lot" && findSpots(layout).length > 0;
+      room = layout?.kind === "lot" && this.#opensUp(layout) ? spacedSpots(findSpots(layout)).length : 0;
       this.#lotRoom.set(keyOf(block), room);
     }
 
@@ -630,7 +759,7 @@ export class TownPlan {
         ?? (this.streets.plaza(block) ? { kind: "plaza", block, district, cells } : null)
         ?? (this.#wooded(block) ? { kind: "wood", block, district, cells } : null)
         ?? (this.#builtUp(block, cells) ? { kind: "buildings", block, district, cells } : null)
-        ?? generatedLot(this.seed, block, cells, district, cell => this.streets.groundAt(cell));
+        ?? this.#fitted(generatedLot(this.seed, block, cells, district, cell => this.streets.groundAt(cell)));
       this.#layouts.set(keyOf(block), layout);
     }
 
@@ -658,12 +787,14 @@ export class TownPlan {
    * @returns The fragment
    */
   #fragmentOf(layout: TBlockLayout, random: TRandom): TFragment {
+    const { ring, stock } = this.#wallsAt(layout.block, blockRing(layout.block), this.#opensUp(layout));
+
     switch (layout.kind) {
       case "lot":
-        return lotFragment(layout, this.#catalog, random, this.findIn(layout.block), this.#stock);
+        return lotFragment(layout, this.#catalog, random, this.findsIn(layout.block), stock, ring);
 
       case "plaza":
-        return plazaFragment(layout, this.#catalog, random, cell => this.lotAt(cell), this.#stock);
+        return plazaFragment(layout, this.#catalog, random, cell => this.lotAt(cell), stock, ring);
 
       case "buildings":
         return buildingsFragment(layout, this.#catalog, random);
@@ -674,13 +805,87 @@ export class TownPlan {
   }
 
   /**
+   * Says what the walls somewhere can hold: in a match, all kinds of things all over the arena, and nothing past
+   * it.
+   *
+   * @param at The crossing or block
+   * @param ring How far out from the start it lies
+   * @param played Whether players can get to it in a match
+   * @returns How far out it counts as, and what it can hold
+   */
+  #wallsAt(at: TTile, ring: number, played: boolean): { readonly ring: number; readonly stock: TStock } {
+    if (!this.arena) {
+      return { ring, stock: this.#stock };
+    }
+
+    return played ? { ring: standRing(this.seed, at), stock: this.#stock } : { ring: 0, stock: BARE_STOCK };
+  }
+
+  /**
+   * Checks whether an opening of a lot faces the arena's own ground.
+   *
+   * @param cells The lot's cells
+   * @param opening The opening
+   * @returns Whether it does
+   */
+  #facesArena(cells: readonly TTile[], opening: TOpening): boolean {
+    const covered = new Set(cells.map(keyOf));
+    const area = this.arena && this.streets.groundAt(nodeCell(arenaMiddle(this.arena)))?.area;
+
+    return [-1, 1].map(dy => ({ x: Math.floor(opening.from / CELL_TILES), y: Math.floor((opening.row + dy) / CELL_TILES) })).some(cell => !covered.has(keyOf(cell)) && this.streets.groundAt(cell)?.area === area);
+  }
+
+  /**
+   * Checks whether players can walk into a block in a match.
+   *
+   * @param layout What it holds
+   * @returns Whether they can, always outside a match
+   */
+  #opensUp(layout: TBlockLayout): boolean {
+    if (!this.arena) {
+      return true;
+    }
+
+    return layout.kind === "lot" ? layout.gaps.some(gap => this.#facesArena(layout.cells, gap)) : blockIn(this.arena, layout.block) === "in";
+  }
+
+  /**
+   * Fits a lot to the arena it's in or beside, if any.
+   *
+   * @param lot The lot, as the town has it
+   * @returns The lot
+   */
+  #fitted(lot: TLotLayout): TLotLayout {
+    const where = this.arena ? blockIn(this.arena, lot.block) : "out";
+
+    return where === "out" ? lot : fitLot(lot, where, opening => this.#facesArena(lot.cells, opening));
+  }
+
+  /**
+   * Checks whether a block has to keep its lot: every other one in an arena and all those along its top, which
+   * would be bare without rooms to fight in and walls to hang things on.
+   *
+   * @param block The block
+   * @returns Whether it does
+   */
+  #keepsLot(block: TBlock): boolean {
+    if (!this.arena) {
+      return false;
+    }
+
+    const { from, to } = this.arena;
+
+    return blockIn(this.arena, block) === "in" ? (block.x + block.y) % 2 !== 0 : block.y === from.y - 1 && block.x >= from.x - 1 && block.x <= to.x;
+  }
+
+  /**
    * Checks whether a block is left to trees, by its district's odds.
    *
    * @param block The block
    * @returns Whether it is
    */
   #wooded(block: TBlock): boolean {
-    return blockRing(block) >= WOOD_RING && diceFor(this.seed, WOOD_SALT, block.x, block.y)() < DISTRICTS[this.streets.district(block)].wooded;
+    return !this.#keepsLot(block) && blockRing(block) >= WOOD_RING && diceFor(this.seed, WOOD_SALT, block.x, block.y)() < DISTRICTS[this.streets.district(block)].wooded;
   }
 
   /**
@@ -692,7 +897,7 @@ export class TownPlan {
    * @returns Whether it is
    */
   #builtUp(block: TBlock, cells: readonly TTile[]): boolean {
-    return cells.every(cell => cell.y === cells[0]?.y) && diceFor(this.seed, BUILT_SALT, block.x, block.y)() < DISTRICTS[this.streets.district(block)].built;
+    return !this.#keepsLot(block) && cells.every(cell => cell.y === cells[0]?.y) && diceFor(this.seed, BUILT_SALT, block.x, block.y)() < DISTRICTS[this.streets.district(block)].built;
   }
 
   /**
@@ -704,4 +909,22 @@ export class TownPlan {
   #streetsOf(node: TNode): TStreets {
     return way => this.streets.street(node, way);
   }
+}
+
+/**
+ * Plans the town a match is played in, around the part of it with the most to find, or all of it in a town with no
+ * room for an arena.
+ *
+ * @param seed The town's seed
+ * @param catalog Every baked prop, by name
+ * @param stock What a match can hold
+ * @param players How many play
+ * @param place The kind of place to look for, or `null` for any
+ * @returns The plan
+ */
+export function matchPlan(seed: number, catalog: TPropCatalog, stock: TStock, players: number, place: TNullable<TDistrict>): TownPlan {
+  const plans = arenasOf(seed, new Streets(seed), players, place).map(arena => new TownPlan(seed, catalog, stock, false, arena));
+  const [best] = plans.sort((one, other) => other.landmarks - one.landmarks);
+
+  return best ?? new TownPlan(seed, catalog, stock);
 }

@@ -4743,6 +4743,7 @@ export class GameScene extends Scene {
       stock,
       stocks: seat => this.#stockFor(seat),
       harbor: this.#choice.mode === "escape",
+      arena: null,
     });
 
     // Told how the town grows, it only grows as it's told.

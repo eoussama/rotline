@@ -807,10 +807,20 @@ export class Level {
    */
   startsFor(count: number): TTile[] {
     const { playerSpawn } = this.data;
-    const grid = this.grid("player");
-    const clear = STARTS.map(({ x, y }) => ({ x: playerSpawn.x + x, y: playerSpawn.y + y })).filter(tile => !isSolid(grid, tile.x, tile.y) && this.playerBlockersNear(tileCenter(grid, tile), START_ROOM).length === 0);
 
-    return [playerSpawn, ...clear].slice(0, count);
+    return [playerSpawn, ...this.clearOf(STARTS.map(({ x, y }) => ({ x: playerSpawn.x + x, y: playerSpawn.y + y })))].slice(0, count);
+  }
+
+  /**
+   * Keeps the tiles a player can be put down on, with nothing solid on them or close by.
+   *
+   * @param tiles The tiles
+   * @returns Those that are clear
+   */
+  clearOf(tiles: readonly TTile[]): TTile[] {
+    const grid = this.grid("player");
+
+    return tiles.filter(tile => !isSolid(grid, tile.x, tile.y) && this.playerBlockersNear(tileCenter(grid, tile), START_ROOM).length === 0);
   }
 
   /**
