@@ -64,7 +64,7 @@ export class CrewPanel {
    * @param device What the player plays with, for the key that calls
    */
   show(mates: readonly TMateView[], device: TNullable<TDevice>): void {
-    const who = mates.map(({ seat, name, picture }) => `${seat}|${name}|${picture}`).join();
+    const who = mates.map(({ seat, name, picture, color }) => `${seat}|${name}|${picture}|${color}`).join();
 
     this.root.hidden = mates.length === 0;
 

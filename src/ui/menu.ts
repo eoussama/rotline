@@ -917,10 +917,11 @@ export class Menu {
     }
 
     const nameOf = (item: TItem | undefined): string => (!item || item.kind === "tab" || item.kind === "unlock" ? "" : item.label);
+    const lines = (items: readonly TItem[]): string => items.map(item => `${nameOf(item)} ${item.kind === "choice" ? item.count : ""}`).join("|");
     const on = nameOf(this.#items[this.#highlighted]);
 
     // Built again only when there's something else to do there, or it would take the seed being typed with it.
-    if (this.#items.map(nameOf).join("|") !== this.#itemsOf(screen).map(nameOf).join("|")) {
+    if (lines(this.#items) !== lines(this.#itemsOf(screen))) {
       this.#fill(screen);
       // On the first line they're on whatever comes first, such as when there was only a way out so far.
       this.#highlighted = this.#highlighted === 0 ? 0 : Math.max(0, this.#items.findIndex(item => nameOf(item) === on));
@@ -1492,7 +1493,7 @@ export class Menu {
       ...(hosting
         ? [
             this.#gameChoice(),
-            ...(isVersus(this.#choice.mode) ? this.#matchChoices(gathering.members) : [modeChoice(RUN_MODES, () => this.#runMode, mode => this.#pick({ mode })), ...this.#threatChoice()]),
+            ...(isVersus(this.#choice.mode) ? this.#matchChoices() : [modeChoice(RUN_MODES, () => this.#runMode, mode => this.#pick({ mode })), ...this.#threatChoice()]),
             {
               kind: "field" as const,
               label: t("Seed"),
@@ -1533,10 +1534,11 @@ export class Menu {
   /**
    * Builds the lines that settle a match: how it's played, on what footing, who's with whom, and where.
    *
-   * @param members Who's in the room
    * @returns The lines
    */
-  #matchChoices(members: readonly TMember[]): readonly TChoiceItem[] {
+  #matchChoices(): readonly TChoiceItem[] {
+    // They come, go and change who they play as while the lines are up.
+    const members = (): readonly TMember[] => this.#room.gathering?.members ?? [];
     const change = (changed: Partial<TMatchSetup>): void => this.#pick({ match: { ...this.#choice.match, ...changed } });
     const placeAt = (index: number): TNullable<TDistrict> => ARENA_IDS[index - 1] ?? null;
     const arenaAt = (index: number): TNullable<typeof ARENAS[TDistrict]> => {
@@ -1544,7 +1546,7 @@ export class Menu {
 
       return place && ARENAS[place];
     };
-    const pairings = pairingsOf(members.length);
+    const pairings = pairingsOf(members().length);
     const footings = [
       { name: t("Equal footing"), means: t("Everyone starts the same and can buy anything") },
       { name: t("Own progress"), means: t("Everyone brings what they've unlocked and earned") },
@@ -1560,8 +1562,8 @@ export class Menu {
             count: pairings,
             picked: () => this.#choice.match.pairing % pairings,
             pick: (index: number) => change({ pairing: index }),
-            name: (index: number) => sidesText(members, index)[0],
-            describe: (index: number) => t("against {names}", { names: sidesText(members, index)[1] }),
+            name: (index: number) => sidesText(members(), index)[0],
+            describe: (index: number) => t("against {names}", { names: sidesText(members(), index)[1] }),
           }]
         : []),
       {
@@ -1588,7 +1590,13 @@ export class Menu {
     const back: TButtonItem = { kind: "button", label: t("Back to the room"), use: () => this.#actions.room?.gather() };
 
     if (!here) {
-      return [{ kind: "button", label: t("Try again"), use: () => this.#actions.retry({ ...this.#choice, mode: this.#runMode }), text: this.#unlessLoading(t("Try again")) }];
+      const retry = (): void => {
+        // Whoever a match lent them isn't theirs to play as alone.
+        this.#ownUp();
+        this.#actions.retry({ ...this.#choice, mode: this.#runMode });
+      };
+
+      return [{ kind: "button", label: t("Try again"), use: retry, text: this.#unlessLoading(t("Try again")) }];
     }
 
     if (this.#room.meeting) {
