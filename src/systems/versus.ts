@@ -250,6 +250,15 @@ export class Versus {
   }
 
   /**
+   * The sides with anyone left on them.
+   *
+   * @returns Them
+   */
+  get sides(): ReadonlySet<number> {
+    return new Set(this.#needs.seats().map(({ id }) => this.tally(id).side));
+  }
+
+  /**
    * The side that would win were it over now.
    *
    * @returns The side, or `null` with nobody ahead
@@ -266,7 +275,7 @@ export class Versus {
    * @returns Their tallies
    */
   get #present(): TDuelist[] {
-    const sides = new Set(this.#needs.seats().map(({ id }) => this.tally(id).side));
+    const { sides } = this;
 
     return [...this.#duelists.values()].filter(({ side }) => sides.has(side));
   }

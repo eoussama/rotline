@@ -55,7 +55,7 @@ export interface TMatchEnd {
  * What the title over a match says: how long until it's on, that it is, or who won.
  *
  * @param versus The match
- * @param players Who's in it
+ * @param players Who's in it, or was, as whoever won may be gone by now
  * @param since Seconds since it last changed
  * @returns The title, or `null` for none
  */
@@ -135,7 +135,7 @@ export function matchTable(versus: Versus, players: readonly TPlayerView[]): TSc
  * Tells how a match went for the player.
  *
  * @param versus The match
- * @param players Who's in it
+ * @param players Who's in it, or was
  * @returns It
  */
 export function matchEnd(versus: Versus, players: readonly TPlayerView[]): TMatchEnd {
@@ -144,7 +144,7 @@ export function matchEnd(versus: Versus, players: readonly TPlayerView[]): TMatc
   const { kills, deaths, assists, dealt, wins } = versus.tally(here);
   const place = versus.place(here);
   const won = winner !== null && winsIt(versus, players);
-  const sides = new Set(players.map(({ seat }) => versus.tally(seat).side)).size;
+  const sides = versus.sides.size;
 
   return {
     // One that was cut short has no winner, whoever was ahead.

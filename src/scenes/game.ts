@@ -4506,6 +4506,15 @@ export class GameScene extends Scene {
   }
 
   /**
+   * How everyone in the run, or who was, is told of on the screen.
+   *
+   * @returns Them, by seat
+   */
+  get #everyone(): readonly TPlayerView[] {
+    return this.#seats.map(seat => this.#viewOf(seat));
+  }
+
+  /**
    * Tells who a player is, the same wherever they're shown. In a match of two sides they go by their side's
    * color.
    *
@@ -4690,7 +4699,7 @@ export class GameScene extends Scene {
     }
 
     if (this.#versus) {
-      return matchBanner(this.#versus, this.#lineup, this.#run.seconds - this.#run.titledAt);
+      return matchBanner(this.#versus, this.#everyone, this.#run.seconds - this.#run.titledAt);
     }
 
     if (this.#endless || this.#run.seconds - this.#run.titledAt >= TITLE_SECONDS) {
@@ -4902,13 +4911,13 @@ export class GameScene extends Scene {
       call: playing ? this.#feedback.call : null,
       boss: this.#sailing ? null : this.#bossBar(),
       perks: [...this.#world.perks.owned].map(perk => ({ ...PERKS[perk], name: perk === "bloodMoney" ? t("{perk} · {left} left", { perk: PERKS[perk].name, left: this.#revivals }) : perkName(perk, this.#world.perks.rank(perk)) })),
-      trouble: this.#running && this.#unheard(0),
+      trouble: this.#running && this.#unheard(this.#turn.here),
       buffs: (["doublePoints", "instakill"] as const)
         .filter(id => this.#powerUps.buffs[id] > 0)
         .map(id => ({ ...POWER_UPS[id], seconds: this.#powerUps.buffs[id] })),
       alive: this.#horde.count,
       kills: this.#stint.score.kills,
-      match: this.#versus && matchHud(this.#versus, this.#seats.map(seat => this.#viewOf(seat)), this.#feedback.feed),
+      match: this.#versus && matchHud(this.#versus, this.#everyone, this.#feedback.feed),
       cooldowns: this.#player.dashReadiness,
       fps: this.#showFps ? this.#fps : null,
       device,
@@ -4981,7 +4990,7 @@ export class GameScene extends Scene {
         lacked: this.#lacked,
         cut: this.#cut,
         crew: this.#standings(),
-        match: this.#versus && matchEnd(this.#versus, this.#lineup),
+        match: this.#versus && matchEnd(this.#versus, this.#everyone),
         day: this.#daily,
         threat: this.#threat,
         streak: this.#stint.streak,

@@ -275,7 +275,9 @@ describe("a match", () => {
     const { versus, seats, pass } = meet(VERSUS_RULES.deathmatch, 3);
 
     pass(MATCH.ready + 1);
+    expect(versus.sides.size).toBe(3);
     seats.splice(1);
+    expect([...versus.sides]).toEqual([0]);
     pass(MATCH.alone + 1);
     expect(versus.state).toMatchObject({ winner: 0, final: true });
     expect(versus.place(0)).toBe(1);
