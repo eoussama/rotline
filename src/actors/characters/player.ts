@@ -38,6 +38,8 @@ export interface TPlayerListeners {
   readonly hurt: (amount: number, lost: number) => void;
   /** A killing blow was spared by a second wind */
   readonly spared: () => void;
+  /** Whether another device runs the game, and only its word hurts them, heals them or throws them about */
+  readonly told: () => boolean;
 }
 
 /**
@@ -85,8 +87,6 @@ export class Player extends Character {
   spare: { readonly keep: number; readonly guard: number } = perkEffect("secondWind", 1);
   /** Seconds left that nothing can touch the player, after a second wind */
   #guard = 0;
-  /** Whether another device runs the game, and only its word hurts them, heals them or throws them about */
-  told = false;
   /** Whose body it is, which tells it apart from the others' over a network */
   seat = 0;
   /** Whether a rival set them on fire, for flames */
@@ -478,7 +478,7 @@ export class Player extends Character {
    * @param speed How hard, in world units per second
    */
   shove(direction: TVec, speed: number): void {
-    if (!this.untouchable && !this.told) {
+    if (!this.untouchable && !this.#on.told()) {
       addPush(this.#push, direction, speed, speed);
     }
   }
@@ -520,7 +520,7 @@ export class Player extends Character {
    * @param seconds How long
    */
   chill(seconds: number): void {
-    if (!this.untouchable && !this.told) {
+    if (!this.untouchable && !this.#on.told()) {
       this.#chilled = Math.max(this.#chilled, seconds);
     }
   }
@@ -531,7 +531,7 @@ export class Player extends Character {
    * @param seconds How long
    */
   stun(seconds: number): void {
-    if (!this.untouchable && !this.told) {
+    if (!this.untouchable && !this.#on.told()) {
       this.#stunned = Math.max(this.#stunned, seconds);
       this.#reel = Math.max(this.#reel, seconds);
     }
@@ -626,7 +626,7 @@ export class Player extends Character {
    */
   hurt(amount: number, fire = false): void {
     // In dev mode, or early in a dash, nothing may touch the player: no wound, flinch, flash or shake.
-    if (this.told || DEV.options.invincible || this.#riding || this.untouchable || (fire && this.#fireproof)) {
+    if (this.#on.told() || DEV.options.invincible || this.#riding || this.untouchable || (fire && this.#fireproof)) {
       return;
     }
 
@@ -683,7 +683,7 @@ export class Player extends Character {
   heal(amount: number): number {
     const before = this.#health.current;
 
-    if (this.told) {
+    if (this.#on.told()) {
       return 0;
     }
 

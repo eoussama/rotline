@@ -114,6 +114,16 @@ describe("cues", () => {
     expect(pass.mock.calls.map(([cue]) => (cue as TCue).foretold)).toEqual([true, true, false, false, false]);
   });
 
+  it("tells whether a killing hit was a critical one, so whoever fired sees it marked as one", () => {
+    const { feedback } = listener();
+    const pass = vi.fn();
+    const cues = relayCues({ feedback, turn: new Turn(), at: () => ({ x: 7, y: 0 }), sees: () => true }, pass);
+
+    cues.confirm(true, PLAIN_SHOT, true);
+
+    expect(pass.mock.calls.map(([cue]) => (cue as TCue).about)).toEqual([[true, PLAIN_SHOT, true]]);
+  });
+
   it("shows on a device that follows only what it knows by itself, and passes nothing on", () => {
     const { feedback, told } = listener();
     const turn = new Turn();

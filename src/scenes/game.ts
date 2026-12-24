@@ -791,7 +791,7 @@ export class GameScene extends Scene {
         }
 
         this.#count({ kind: "hit" });
-        this.#cues.confirm(killed, shot);
+        this.#cues.confirm(killed, shot, critical);
 
         if (critical) {
           this.#count({ kind: "critical", count: 1 });
@@ -893,8 +893,8 @@ export class GameScene extends Scene {
       room: this.#together.able ? this.#roomActions(engine) : undefined,
       standings: () => this.#standings(),
       change: preferences => this.#applyPreferences(preferences),
-      moved: () => this.#cues.sound("menuMove"),
-      used: () => this.#cues.sound("menuConfirm"),
+      moved: () => this.#feedback.sound("menuMove"),
+      used: () => this.#feedback.sound("menuConfirm"),
       dev: DEV.on ? () => this.#toggleDev(engine) : undefined,
     }, this.#together);
     this.#menu.seed = this.#seed.text;
@@ -975,6 +975,7 @@ export class GameScene extends Scene {
         this.#count({ kind: "hurt", amount: lost });
       }),
       spared: () => this.#turn.as(id, () => this.#onSpared()),
+      told: () => this.#turn.follows,
     });
 
     player.seat = id;
@@ -1167,8 +1168,8 @@ export class GameScene extends Scene {
       tabs: mode.tabs,
       live,
       toggle: () => this.#toggleDev(engine),
-      moved: () => this.#cues.sound("menuMove"),
-      used: () => this.#cues.sound("menuConfirm"),
+      moved: () => this.#feedback.sound("menuMove"),
+      used: () => this.#feedback.sound("menuConfirm"),
     });
 
     this.#dev = { mode, panel, resumes: false };
@@ -1335,7 +1336,7 @@ export class GameScene extends Scene {
 
         // Cards just dealt are never taken before they're seen.
         if (pressed.has("reroll") && !isDefined(picked) && navigate === 0 && !cancel) {
-          this.#reroll();
+          this.#turn.foretell(() => this.#reroll());
         }
         else {
           this.#pickUpgrade(engine, picked, navigate, cancel);
@@ -2087,7 +2088,7 @@ export class GameScene extends Scene {
 
     // Another tab may have spent what the bank had.
     if (this.#phase !== "fallen" || !paid) {
-      this.#cues.sound("denied");
+      this.#feedback.sound("denied");
 
       return;
     }
@@ -3569,7 +3570,7 @@ export class GameScene extends Scene {
     const bought = buyItem(this.#progress, item);
 
     if (!bought) {
-      this.#cues.sound("denied");
+      this.#feedback.sound("denied");
 
       return;
     }
@@ -3578,7 +3579,7 @@ export class GameScene extends Scene {
     this.#menu.unlocked(item);
     // Those in the room with them hear of it, as their town then holds it.
     this.#together.play();
-    this.#cues.sound("upgrade");
+    this.#feedback.sound("upgrade");
   }
 
   /**
@@ -3950,7 +3951,7 @@ export class GameScene extends Scene {
   #pointAt(index: TNullable<number>): void {
     if (isDefined(index) && index !== this.#stint.highlighted && index < this.#stint.choices.length) {
       this.#stint.highlighted = index;
-      this.#cues.sound("menuMove");
+      this.#feedback.sound("menuMove");
     }
   }
 
@@ -3969,7 +3970,7 @@ export class GameScene extends Scene {
 
     if (navigate !== 0) {
       this.#stint.highlighted = (this.#stint.highlighted + navigate + choices.length) % choices.length;
-      this.#cues.sound("menuMove");
+      this.#feedback.sound("menuMove");
     }
 
     const done = isDefined(pick) || (cancel && isDefined(pickPrice));
@@ -5619,7 +5620,7 @@ export class GameScene extends Scene {
       explosives: this.#explosives,
       pickups: this.#pickups,
       react: reaction => this.#hud.react(reaction),
-      mark: () => this.#crosshair.hit(true, false),
+      mark: critical => this.#crosshair.hit(true, critical),
     };
 
     return {
@@ -5690,6 +5691,8 @@ export class GameScene extends Scene {
       seat.grateful = GRATEFUL;
     }
 
+    // A trigger held through getting back up doesn't fire, here as on the device that runs the game.
+    seat.triggerSpent ||= seat.standing.state !== "up" && look.standing === "up";
     seat.player.burning = look.burning;
     seat.loud = look.loud ? 1 : 0;
     seat.standing = look.standing === "down" ? { state: "down", bleed: look.bleed, helped: look.helped } : { state: look.standing };

@@ -686,8 +686,9 @@ export class Feedback {
    *
    * @param killed Whether it killed
    * @param shot What the shot carried
+   * @param _critical Whether it was a critical hit, which only the mark where the player aims shows
    */
-  confirm(killed: boolean, shot: TShot): void {
+  confirm(killed: boolean, shot: TShot, _critical = false): void {
     const synth = this.#mixer.synth;
     const pitch = 1 + Math.min(this.#combo * KILL_CLIMB.perKill, KILL_CLIMB.most);
     const { weight, stop } = SETTINGS.feel.guns[shot.gun];

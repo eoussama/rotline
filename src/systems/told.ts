@@ -33,7 +33,7 @@ export interface TToldStage {
   /** Shows on the player's own screen how what they used took to it */
   readonly react: (reaction: "success" | "fail") => void;
   /** Marks a kill where the player aims */
-  readonly mark: () => void;
+  readonly mark: (critical: boolean) => void;
 }
 
 /**
@@ -47,7 +47,7 @@ function reflect(stage: TToldStage, cue: TCue): void {
   const { id, seat: of, about } = cue;
   const { [of]: seat } = seats;
   const mine = of === turn.here;
-  const [first, second] = about;
+  const [first, second, third] = about;
 
   switch (id) {
     case "hit":
@@ -64,7 +64,7 @@ function reflect(stage: TToldStage, cue: TCue): void {
 
     case "confirm":
       if (mine && first === true) {
-        mark();
+        mark(third === true);
       }
       break;
 
