@@ -258,6 +258,8 @@ interface TWave {
  * What the screen shows each frame, beyond what fades on its own.
  */
 export interface TPostState {
+  /** Whether the world stands still, and the weather, the heart and every wave with it */
+  readonly still: boolean;
   /** The share of health the player has left, from 0 to 1 */
   readonly health: number;
   /** How hot the fight runs, from 0 to 1 */
@@ -509,11 +511,14 @@ export class PostFx {
     this.#flash = decayTrauma(this.#flash, seconds, flash.fade);
     this.#aberration = decayTrauma(this.#aberration, seconds, aberration.fade);
     this.#bars = Math.min(1, Math.max(0, this.#bars + (state.bars ? 1 : -1) * bars.speed * seconds));
+
+    const moving = state.still ? 0 : seconds;
+
     // Kept small, so the shader's float stays precise.
-    this.#clock = (this.#clock + seconds) % 1000;
+    this.#clock = (this.#clock + moving) % 1000;
 
     for (const each of this.#waves) {
-      each.age += seconds / wave.seconds;
+      each.age += moving / wave.seconds;
     }
 
     this.#waves = this.#waves.filter(each => each.age < 1);

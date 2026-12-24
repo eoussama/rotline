@@ -47,6 +47,7 @@ import { boltGlow, NO_LIGHTNING, stepLightning } from "../core/weather";
 import { t } from "../core/words";
 import { Fx } from "../fx/fx";
 import { PostFx } from "../fx/post";
+import { passWorldTime } from "../fx/world-time";
 import { SETTINGS } from "../settings";
 import { Mixer } from "./mixer";
 import { Rumble } from "./rumble";
@@ -244,6 +245,10 @@ export interface TFeedbackWorld {
  * What the scene tells the feedback each frame.
  */
 export interface TFeedbackScene {
+  /** Whether the game is paused, which silences all but the menu */
+  readonly paused: boolean;
+  /** Whether the world stands still behind the pause menu, the cards or the results, and its weather with it */
+  readonly still: boolean;
   /** What the player plays with, which may vibrate */
   readonly device: TDevice;
   /** Where the gun in hand's barrel ends, while one is out */
@@ -2041,18 +2046,24 @@ export class Feedback {
 
   /**
    * Advances everything on real time, so hit-stop ends and music fades even while the world is
-   * slowed or paused, and ages blood and numbers on game time. Heats the fight up or cools it,
-   * and beats the heart when the player is badly hurt.
+   * slowed, and ages blood and numbers on game time. Heats the fight up or cools it, and beats the
+   * heart when the player is badly hurt. While the game is paused, all of it waits but the screen's
+   * flashes, which fade out rather than glare behind the menu.
    *
-   * @param real The real time passed
+   * @param passed The real time passed
    * @param game The game time passed
    * @param scene What the scene tells the feedback
    */
-  update(real: number, game: number, scene: TFeedbackScene): void {
+  update(passed: number, game: number, scene: TFeedbackScene): void {
+    const real = scene.paused ? 0 : passed;
+    const moving = scene.still ? 0 : passed;
     const { heat: rules } = SETTINGS.feel;
     const { wounded } = SETTINGS.post;
     const hurt = woundedness(scene.health, wounded.from, wounded.to);
 
+    passWorldTime(moving);
+    this.#mixer.hold(scene.paused);
+    this.#mixer.hush(scene.still);
     this.#rumble.device = scene.device;
     this.#listener = { x: scene.listener.x, y: scene.listener.y };
     this.#clock += real;
@@ -2076,10 +2087,10 @@ export class Feedback {
     const beat = this.#post.clock;
     const glare = this.#preferences.screenShake ? 1 : STILL_GLARE;
 
-    this.#stormOn(real, scene.weather);
+    this.#stormOn(moving, scene.weather);
     this.#mixer.hearth(HEARTH.level * Math.max(0, 1 - scene.fire / HEARTH.reach));
 
-    this.#post.update(real, { health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark, scene.choking * CHOKED), light: scene.light, sight: scene.sight, lamps: this.#fx.lamps, glare });
+    this.#post.update(passed, { still: scene.still, health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: scene.still ? 0 : boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark, scene.choking * CHOKED), light: scene.light, sight: scene.sight, lamps: this.#fx.lamps, glare });
     // The dead's heart is still.
     this.#heartbeat(beat, this.#post.clock, this.#falling ? 0 : hurt);
 
@@ -2111,7 +2122,7 @@ export class Feedback {
       }
     }
 
-    this.#hearTown(real, scene.mood);
+    this.#hearTown(moving, scene.mood);
   }
 
   /**
@@ -2157,14 +2168,14 @@ export class Feedback {
   }
 
   /**
-   * Now and then, a far-off sound of the town around, picked to suit the mood. Runs on real time,
-   * so the town goes on even while the game is paused.
+   * Now and then, a far-off sound of the town around, picked to suit the mood. Slow motion leaves it be,
+   * and it waits while the world stands still.
    *
-   * @param real The real time passed
+   * @param moving The real time passed with the world moving
    * @param mood The music's mood
    */
-  #hearTown(real: number, mood: TMood): void {
-    this.#distant -= real;
+  #hearTown(moving: number, mood: TMood): void {
+    this.#distant -= moving;
 
     if (this.#distant > 0) {
       return;
@@ -2183,12 +2194,12 @@ export class Feedback {
 
   /**
    * Moves the weather on: its sounds, and lightning, with the thunder after it, sooner and louder the
-   * nearer it struck.
+   * nearer it struck. A storm waits while the world stands still.
    *
-   * @param real The real time passed
+   * @param moving The real time passed with the world moving
    * @param weather The weather
    */
-  #stormOn(real: number, weather: TWeatherSpec): void {
+  #stormOn(moving: number, weather: TWeatherSpec): void {
     this.#mixer.setWeather(weather);
 
     if (weather.lightning === null) {
@@ -2198,7 +2209,11 @@ export class Feedback {
       return;
     }
 
-    this.#lightning = stepLightning(this.#lightning, weather.lightning, real, this.#random);
+    if (moving === 0) {
+      return;
+    }
+
+    this.#lightning = stepLightning(this.#lightning, weather.lightning, moving, this.#random);
 
     const { late, far, near } = SETTINGS.audio.weather.thunder;
 
@@ -2209,7 +2224,7 @@ export class Feedback {
     }
 
     if (isDefined(this.#thunder)) {
-      this.#thunder.seconds -= real;
+      this.#thunder.seconds -= moving;
 
       if (this.#thunder.seconds <= 0) {
         this.#mixer.play("farThunder", this.#thunder.loud);

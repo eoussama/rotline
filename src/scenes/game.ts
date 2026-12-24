@@ -943,6 +943,8 @@ export class GameScene extends Scene {
     const getaway = this.#getaway;
 
     this.#feedback.update(real, seconds, {
+      paused: this.#phase === "paused",
+      still: this.#phase !== "playing" && this.#phase !== "title",
       device: input.device,
       muzzle: this.#phase === "playing" && !this.#player.dead && !this.#player.swinging && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
       sawing: this.#phase === "playing" && !this.#player.dead && this.#arsenal.sawing,
@@ -3500,6 +3502,7 @@ export class GameScene extends Scene {
     }
 
     this.#hud.show(phase !== "title");
+    this.#hud.hold(phase === "paused");
 
     if (phase === "fallen") {
       // What the run earned so far is there to pay with, and it's on the leaderboard should the page be closed now.

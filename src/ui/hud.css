@@ -84,6 +84,14 @@
   display: none;
 }
 
+/* Behind the pause menu, whatever pulses or slides stands still with the world. */
+.hud--held,
+.hud--held *,
+.hud--held *::before,
+.hud--held *::after {
+  animation-play-state: paused !important;
+}
+
 /* Charged, it glows until it's used; in use, it burns bright. */
 .hud__ability--ready::after {
   content: "";

@@ -1049,6 +1049,15 @@ export class Hud {
   }
 
   /**
+   * Has whatever moves on the HUD stand still, such as behind the pause menu, or go on.
+   *
+   * @param held Whether it stands still
+   */
+  hold(held: boolean): void {
+    this.root.classList.toggle("hud--held", held);
+  }
+
+  /**
    * Whether the on-screen prompt is being held down, for prompts used by holding.
    *
    * @returns Whether it is held

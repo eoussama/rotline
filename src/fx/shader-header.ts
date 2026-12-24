@@ -1,6 +1,6 @@
 /**
  * The start every shader shares: its version, precision, the quad's coordinates from 0 to 1, the
- * engine's clock and opacity, the quad's size in world units, a sheet of noise for those that take one,
+ * world's clock, the engine's opacity, the quad's size in world units, a sheet of noise for those that take one,
  * and a small hash. Precision is high, since phones' medium can't count the milliseconds of a run. The
  * hash counts in whole numbers, since a sine's last digits differ from one draw to the next on some
  * graphics cards, and pools would jump to other shapes for a frame.

@@ -32,6 +32,11 @@ const AUDIO_FOLDER = `${import.meta.env.BASE_URL}audio/`;
 const CUT_FADE = 0.03;
 
 /**
+ * How long everything takes to fall silent as the game is paused, in seconds, so it stops without a click.
+ */
+const HOLD_FADE = 0.06;
+
+/**
  * How many steps of loudness a fire close by crackles in, so walking by one doesn't set it anew every frame.
  */
 const HEARTH_STEPS = 12;
@@ -82,6 +87,12 @@ interface TTrack {
  */
 interface TGraph {
   readonly context: AudioContext;
+  /** Everything heard, faded out before it's all held */
+  readonly whole: GainNode;
+  /** What's heard from the town itself: its weather, the wind and what's far off, on the ambiance volume */
+  readonly outdoors: GainNode;
+  /** What the menu's own sounds play on while the rest is held, and how loud */
+  readonly menu: GainNode;
   readonly effects: GainNode;
   readonly music: GainNode;
   /** Dulls everything the player hears, for a blast close by, a bad wound or slow motion */
@@ -125,6 +136,11 @@ export const STILL: TMixDrive = { heat: 0, wounded: 0, slowed: 0 };
 const GLIDE = 0.04;
 
 /**
+ * How fast the town falls quiet and comes back as the world stops and goes on, in seconds.
+ */
+const HUSH_GLIDE = 0.15;
+
+/**
  * Plays sound effects and the ambiance: the music, the wind under it and far-off sounds of the
  * town. Effects and ambiance each have a volume; the music crossfades between a calm and a tense
  * track, the tense one opening up as the fight heats, and the wind gusts. A blast close by, a bad
@@ -151,6 +167,9 @@ export class Mixer {
   #duck = 0;
   /** How deep slow motion holds the world, which deepens new sounds */
   #slowed = 0;
+  /** Whether everything but the menu is held silent, and whether the town is hushed */
+  #held = false;
+  #hushed = false;
 
   /**
    * Waits for the player's first gesture to start sound.
@@ -187,6 +206,7 @@ export class Mixer {
       this.#graph.music.gain.value = loudness(music);
       this.#graph.effects.gain.value = loudness(effects);
       this.#graph.clear.gain.value = loudness(effects);
+      this.#graph.menu.gain.value = loudness(effects);
     }
   }
 
@@ -196,7 +216,72 @@ export class Mixer {
    * @returns The synth, or `null`
    */
   get synth(): TNullable<Synth> {
-    return this.#effectsVolume > 0 ? (this.#graph?.synth ?? null) : null;
+    return this.#effectsVolume > 0 && !this.#held ? (this.#graph?.synth ?? null) : null;
+  }
+
+  /**
+   * Holds everything where it is, music and all, such as while the game is paused, or has it go on from
+   * there. Only what's played meanwhile is heard: the menu's own sounds.
+   *
+   * @param held Whether everything is held
+   */
+  hold(held: boolean): void {
+    if (held !== this.#held) {
+      this.#held = held;
+      this.#breathe();
+    }
+  }
+
+  /**
+   * Hushes the town around, its weather, the wind and what's far off, while the world stands still, or
+   * brings it back.
+   *
+   * @param hushed Whether it's hushed
+   */
+  hush(hushed: boolean): void {
+    if (hushed !== this.#hushed) {
+      this.#hushed = hushed;
+      this.#graph?.outdoors.gain.setTargetAtTime(hushed ? 0 : 1, this.#graph.context.currentTime, HUSH_GLIDE);
+    }
+  }
+
+  /**
+   * Stops every sound where it is while they're held or the page can't be seen, once they've faded, and
+   * starts them again from there otherwise.
+   */
+  #breathe(): void {
+    const graph = this.#graph;
+
+    if (!isDefined(graph)) {
+      return;
+    }
+
+    const { context, whole } = graph;
+
+    if (this.#silent) {
+      whole.gain.setTargetAtTime(0, context.currentTime, HOLD_FADE / 4);
+      window.setTimeout(() => {
+        // The music streams on its own clock, so it's stopped by itself.
+        if (this.#silent) {
+          Object.values(graph.tracks).forEach(track => track.stream?.pause());
+          void context.suspend();
+        }
+      }, HOLD_FADE * 1000);
+    }
+    else {
+      void context.resume();
+      whole.gain.setTargetAtTime(1, context.currentTime, HOLD_FADE / 4);
+      this.#stream();
+    }
+  }
+
+  /**
+   * Whether nothing but the menu may be heard now.
+   *
+   * @returns Whether it's so
+   */
+  get #silent(): boolean {
+    return this.#held || document.hidden;
   }
 
   /**
@@ -272,6 +357,12 @@ export class Mixer {
       return;
     }
 
+    if (this.#held) {
+      this.#click(graph.menu, id, volume);
+
+      return;
+    }
+
     const now = graph.context.currentTime;
     const voices = this.#voices.get(id) ?? { playing: [], lastStarted: -Infinity };
     const start = voiceStart(voices.playing.length, voices.lastStarted, now, sound);
@@ -330,6 +421,26 @@ export class Mixer {
   }
 
   /**
+   * Plays one of the menu's sounds while everything else is held.
+   *
+   * @param menu What it plays on
+   * @param id The sound
+   * @param volume Scales its loudness
+   */
+  #click(menu: GainNode, id: TSoundId, volume: number): void {
+    const { files, volume: loud, rate = 1 } = SOUNDS[id];
+    const file = pickOne(files, this.#random);
+    const buffer = isDefined(file) ? this.#buffers.get(file) : undefined;
+
+    if (isDefined(buffer)) {
+      const source = new AudioBufferSourceNode(menu.context, { buffer, playbackRate: rate });
+
+      source.connect(new GainNode(menu.context, { gain: loud * volume })).connect(menu);
+      source.start();
+    }
+  }
+
+  /**
    * Stops every copy of a sound playing, fading each out quickly so it doesn't click.
    *
    * @param id The sound
@@ -349,13 +460,17 @@ export class Mixer {
   /**
    * Crossfades the music toward a mood, streaming only the tracks that can be heard, opens the
    * fight's track up as it heats, dulls and dips the mix as it's driven, and gusts the wind. Runs
-   * on real time, so it keeps going while paused.
+   * on real time, and waits while everything is held.
    *
    * @param mood The mood to play
    * @param seconds The real time passed
    * @param drive What drives the mix now
    */
   update(mood: TMood, seconds: number, drive: TMixDrive = STILL): void {
+    if (this.#held) {
+      return;
+    }
+
     const graph = this.#graph;
     const levels = crossfade(this.#levels, mood, seconds, SETTINGS.audio.fadeSeconds);
     const { muffle, duck, heat } = SETTINGS.audio.mix;
@@ -384,10 +499,16 @@ export class Mixer {
     }
 
     this.#levels = levels;
+    this.#stream();
+  }
 
-    for (const [name, track] of Object.entries(graph.tracks) as [TMood, TTrack][]) {
+  /**
+   * Streams the tracks that can be heard now, and stops the others.
+   */
+  #stream(): void {
+    for (const [name, track] of Object.entries(this.#graph?.tracks ?? {}) as [TMood, TTrack][]) {
       // A silent track stops streaming until its mood comes back.
-      if (levels[name] === 0) {
+      if (this.#levels[name] === 0) {
         track.stream?.pause();
       }
       else if (track.stream?.paused) {
@@ -413,12 +534,17 @@ export class Mixer {
 
       return node;
     };
+    const whole = gain(context.destination, 1);
     const compressor = new DynamicsCompressorNode(context, COMPRESSOR);
     const effects = gain(compressor, 1);
     const muffle = new BiquadFilterNode(context, { type: "lowpass", frequency: SETTINGS.audio.mix.muffle.open, Q: 0.7 });
     const duck = gain(muffle, 1);
     const music = gain(duck, 1);
-    const clear = gain(context.destination, 1);
+    const clear = gain(whole, 1);
+    const outdoors = gain(music, this.#hushed ? 0 : 1);
+    // On a context of its own, since the other is stopped whole.
+    const front = new AudioContext();
+    const menu = new GainNode(front);
     const drive = new BiquadFilterNode(context, { type: "lowpass", frequency: SETTINGS.audio.mix.heat.cold, Q: 0.9 });
     // The street's echo comes back into the effects, so their volume governs it too.
     const echo = new ConvolverNode(context, { buffer: this.#echo(context) });
@@ -437,9 +563,10 @@ export class Mixer {
     };
 
     compressor.connect(muffle);
-    muffle.connect(context.destination);
+    muffle.connect(whole);
     drive.connect(music);
-    far.connect(music);
+    far.connect(outdoors);
+    menu.connect(front.destination);
     echo.connect(gain(effects, SETTINGS.audio.echoReturn));
     const track = (mood: TMood): TTrack => {
       const file = MUSIC[mood];
@@ -461,6 +588,9 @@ export class Mixer {
 
     this.#graph = {
       context,
+      whole,
+      outdoors,
+      menu,
       effects,
       music,
       muffle,
@@ -468,8 +598,8 @@ export class Mixer {
       clear,
       drive,
       synth: new Synth(context, effects, clear, echo, this.#random),
-      bed: gain(music, 0),
-      weather: new WeatherBed(context, music, this.#random),
+      bed: gain(outdoors, 0),
+      weather: new WeatherBed(context, outdoors, this.#random),
       sounds: new Map((Object.keys(SOUNDS) as TSoundId[]).map(id => [id, sound(id)])),
       tracks: { calm: track("calm"), tense: track("tense") },
     };
@@ -479,9 +609,10 @@ export class Mixer {
       this.#graph.weather.play(this.#heard(this.#weather));
     }
 
-    void context.resume();
+    void front.resume();
+    this.#breathe();
     // Fall silent while the game can't be seen, such as in another tab.
-    document.addEventListener("visibilitychange", () => void (document.hidden ? context.suspend() : context.resume()));
+    document.addEventListener("visibilitychange", () => this.#breathe());
 
     for (const file of new Set(Object.values(SOUNDS).flatMap(sound => sound.files))) {
       void this.#load(context, file);

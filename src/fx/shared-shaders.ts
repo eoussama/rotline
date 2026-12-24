@@ -2,6 +2,8 @@ import type { ExcaliburGraphicsContextWebGL } from "excalibur";
 
 import { Shader } from "excalibur";
 
+import { worldTime } from "./world-time";
+
 
 
 /**
@@ -53,6 +55,18 @@ class SharedShader extends Shader {
     }
 
     super.use();
+  }
+
+  /**
+   * Sets one of the shader's numbers, with the world's own clock in place of the engine's, which runs on
+   * while the game is paused.
+   *
+   * @param name The number's name
+   * @param value The number
+   * @returns Whether the shader takes it
+   */
+  override trySetUniformFloat(name: string, value: number): boolean {
+    return super.trySetUniformFloat(name, name === "u_time_ms" ? worldTime() : value);
   }
 }
 
