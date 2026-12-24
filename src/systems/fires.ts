@@ -57,6 +57,8 @@ interface TBurning {
   readonly flames: TVec;
   readonly pool: TPool;
   readonly smoke: TSmoke;
+  /** What shows its flames and smoke, once it has burned */
+  readonly views: Actor[];
 }
 
 /**
@@ -67,9 +69,9 @@ export class Fires {
   readonly #stage: Stage;
   readonly #on: TFireListeners;
   /** Whether it's raining, which puts them all out */
-  readonly #wet: boolean;
-  readonly #flame: TNullable<Material>;
-  readonly #smog: TNullable<Material>;
+  #wet: boolean;
+  /** What draws flames and smoke, readied with the town's first fire to burn and shared by them all */
+  #looks: TNullable<{ readonly flame: TNullable<Material>; readonly smog: TNullable<Material> }> = null;
   readonly #burning: TBurning[] = [];
   /** Those near what the camera shows */
   #near: readonly TBurning[] = [];
@@ -86,8 +88,25 @@ export class Fires {
     this.#stage = stage;
     this.#wet = wet;
     this.#on = on;
-    this.#flame = wet ? null : shaderMaterial(stage.scene, "flame");
-    this.#smog = wet ? null : shaderMaterial(stage.scene, "smog");
+  }
+
+  /**
+   * Whether it's raining, which puts every fire out.
+   *
+   * @returns Whether it is
+   */
+  get wet(): boolean {
+    return this.#wet;
+  }
+
+  /**
+   * Lets the rain put every fire out, or lights them again once it's dry, as the weather turns.
+   *
+   * @param wet Whether it's raining
+   */
+  set wet(wet: boolean) {
+    this.#wet = wet;
+    this.#burning.forEach((fire, own) => this.#show(fire, own));
   }
 
   /**
@@ -106,12 +125,29 @@ export class Fires {
       // Told from the last by its size, which has its flames flicker and its smoke billow their own way.
       const own = this.#burning.length;
 
-      this.#burning.push({ at, flames, pool: { kind: "fire", position: at, radius: reach, life: Infinity, wild: true }, smoke: cloud });
+      const fire: TBurning = { at, flames, pool: { kind: "fire", position: at, radius: reach, life: Infinity, wild: true }, smoke: cloud, views: [] };
 
-      if (!this.#wet) {
-        this.#stand(flames, depthAt(at.y + reach), own);
-        this.#hang(cloud, flames, own);
-      }
+      this.#burning.push(fire);
+      this.#show(fire, own);
+    }
+  }
+
+  /**
+   * Shows a fire's flames and smoke while it's dry, and none in the rain.
+   *
+   * @param fire The fire
+   * @param own Which it is
+   */
+  #show(fire: TBurning, own: number): void {
+    const { at, flames, pool, smoke, views } = fire;
+
+    if (!this.#wet && views.length === 0) {
+      this.#looks ??= { flame: shaderMaterial(this.#stage.scene, "flame"), smog: shaderMaterial(this.#stage.scene, "smog") };
+      views.push(...this.#stand(flames, depthAt(at.y + pool.radius), own), this.#hang(smoke, flames, own));
+    }
+
+    for (const view of views) {
+      view.graphics.isVisible = !this.#wet;
     }
   }
 
@@ -175,16 +211,20 @@ export class Fires {
    * @param at Where they start
    * @param depth Their draw order
    * @param own Which fire it is
+   * @returns What shows them, or nothing where shaders don't run
    */
-  #stand(at: TVec, depth: number, own: number): void {
-    if (!this.#flame) {
-      return;
+  #stand(at: TVec, depth: number, own: number): readonly Actor[] {
+    const flame = this.#looks?.flame;
+
+    if (!flame) {
+      return [];
     }
 
     const flames = new Actor({ pos: vec(at.x, at.y + FLAME_FOOT), anchor: vec(0.5, 1), z: depth });
 
-    useShader(flames, this.#flame, FLAMES.width + (own % FLAMES.sizes), FLAMES.height);
-    this.#stage.add(flames);
+    useShader(flames, flame, FLAMES.width + (own % FLAMES.sizes), FLAMES.height);
+
+    return [this.#stage.add(flames)];
   }
 
   /**
@@ -193,15 +233,17 @@ export class Fires {
    * @param cloud Where it chokes
    * @param flames Where the flames start
    * @param own Which fire it is
+   * @returns What shows it
    */
-  #hang(cloud: TSmoke, flames: TVec, own: number): void {
+  #hang(cloud: TSmoke, flames: TVec, own: number): Actor {
     const plume = new Actor({ pos: vec(cloud.position.x, cloud.position.y), z: SMOKE.depth });
+    const smog = this.#looks?.smog;
 
-    if (this.#smog) {
+    if (smog) {
       const width = SMOKE.width + (own % SMOKE.sizes);
       const left = cloud.position.x < flames.x;
 
-      useShader(plume, this.#smog, width, SMOKE.height);
+      useShader(plume, smog, width, SMOKE.height);
       // It leaves the flames near its quad's lower corner.
       plume.pos.setTo(flames.x + (left ? SMOKE_START.left : -SMOKE_START.left), flames.y - SMOKE.up + SMOKE_START.bottom);
       plume.anchor.setTo(left ? 1 : 0, 1);
@@ -212,6 +254,6 @@ export class Fires {
       plume.graphics.opacity = 0.4;
     }
 
-    this.#stage.add(plume);
+    return this.#stage.add(plume);
   }
 }
