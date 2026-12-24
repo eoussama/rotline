@@ -116,6 +116,24 @@ describe("values", () => {
     expect(() => readValue(new Reader(new Uint8Array(100).map((_, index) => (index % 2 === 0 ? 8 : 1))), tongue)).toThrow(RangeError);
   });
 
+  it("has numbers come out just as they went in, in few bytes where that's enough", () => {
+    const across = (value: number): [unknown, number] => {
+      const writer = new Writer();
+
+      writeValue(writer, tongue, value);
+
+      return [readValue(new Reader(writer.bytes), tongue), writer.length];
+    };
+
+    // What a wall holds that lasts 1.6 times as long, which would come out a hair more in four bytes.
+    expect(across(22 * 1.6)).toEqual([22 * 1.6, 9]);
+    expect(across(0.375)).toEqual([0.375, 5]);
+    expect(across(7)).toEqual([7, 1]);
+    expect([-3, 2 ** 45, 2 ** 45 + 0.5, Infinity, -Infinity].map(value => across(value)[0])).toEqual([-3, 2 ** 45, 2 ** 45 + 0.5, Infinity, -Infinity]);
+    // There's no such number in anything that's told.
+    expect(() => across(Number.NaN)).toThrow(RangeError);
+  });
+
   it("tells values apart", () => {
     expect(sameValue([1, { a: [2] }], [1, { a: [2] }])).toBe(true);
     expect(sameValue([1, { a: [2] }], [1, { a: [3] }])).toBe(false);

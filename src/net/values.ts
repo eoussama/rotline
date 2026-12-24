@@ -28,7 +28,7 @@ const TURN = 0x10000;
 const UNIT = 1e-6;
 
 /**
- * The largest number kept to a fraction; anything past it, such as endless, is written exactly.
+ * The least that's too large to be written as a whole number.
  */
 const LARGEST = 2 ** 40;
 
@@ -95,19 +95,18 @@ function writeText(writer: Writer, tongue: TTongue, text: string): void {
 }
 
 /**
- * Writes a number, in as few bytes as it takes.
+ * Writes a number, in as few bytes as it takes to read just the same: whether something is still whole, say, has to
+ * come out alike on both ends.
  *
  * @param writer What to write with
  * @param value The number
  */
 function writeNumber(writer: Writer, value: number): void {
-  if (!(Math.abs(value) < LARGEST)) {
-    writer.u8(TAGS.exact);
-    writer.f64(value);
-  }
-  else if (!Number.isInteger(value)) {
-    writer.u8(TAGS.part);
-    writer.f32(value);
+  if (!Number.isInteger(value) || Math.abs(value) >= LARGEST) {
+    const short = Number.isFinite(value) && Math.fround(value) === value;
+
+    writer.u8(short ? TAGS.part : TAGS.exact);
+    writer[short ? "f32" : "f64"](value);
   }
   else if (value >= 0 && value < 0x100 - SMALL) {
     writer.u8(SMALL + value);
@@ -130,7 +129,7 @@ function isSpot(value: object): value is { readonly x: number; readonly y: numbe
 
 /**
  * Writes any plain value: nothing, yes or no, a number, text, a spot, a list, or fields by name, however deep, and
- * the game's own things its tongue knows. Numbers keep a fraction to a 256th.
+ * the game's own things its tongue knows. Spots keep a fraction to a 256th, and other numbers are kept as they are.
  *
  * @param writer What to write with
  * @param tongue What both ends agree on
