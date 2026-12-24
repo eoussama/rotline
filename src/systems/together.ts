@@ -70,6 +70,7 @@ export class Together {
   #asked: TNullable<object> = null;
   #session: TNullable<Session> = null;
   #gathering: TNullable<TGathering> = null;
+  #waits = false;
   #why: TNullable<TApart> = null;
   /** What the player looks for strangers to play, or `null` among friends */
   #meeting: TNullable<TQuickKind> = null;
@@ -127,6 +128,15 @@ export class Together {
    */
   get meeting(): TNullable<TQuickKind> {
     return this.#meeting;
+  }
+
+  /**
+   * Whether the player's way into the room waits for its host, who isn't there right now.
+   *
+   * @returns Whether it does
+   */
+  get waits(): boolean {
+    return this.#waits;
   }
 
   /**
@@ -242,6 +252,12 @@ export class Together {
       changed: (gathering) => {
         if (this.#asked === asked) {
           this.#gathering = gathering;
+          this.#needs.changed();
+        }
+      },
+      waits: () => {
+        if (this.#asked === asked) {
+          this.#waits = true;
           this.#needs.changed();
         }
       },
@@ -363,5 +379,6 @@ export class Together {
     this.#meeting = null;
     this.#session = null;
     this.#gathering = null;
+    this.#waits = false;
   }
 }

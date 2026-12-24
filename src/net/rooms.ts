@@ -34,17 +34,17 @@ export interface TRoomKey {
 export interface TRoomEars {
   /** The player's in the room, with what gets them back in, their number and the host's, who may be themselves, and whether they're back in the one they had */
   readonly entered: (key: TRoomKey, you: number, host: number, back: boolean) => void;
-  /** Someone else hosts the room from now on, who may be the player, or only for as long as the player wasn't there, with it lent */
-  readonly moved: (host: number, lent: boolean) => void;
-  /** Whoever hosted the room before the player came into it, with no one there, is back */
-  readonly claimed: (peer: number) => void;
+  /** Who hosts the room from now on, who may be the player, or by now, as the player's back in it after losing the line */
+  readonly moved: (host: number, back: boolean) => void;
+  /** The host the player waits for isn't there right now */
+  readonly away: () => void;
   /** Someone's there to connect to */
   readonly meet: (peer: number, ice: readonly TIceServer[], strangers: boolean) => void;
   /** Someone left */
   readonly left: (peer: number) => void;
   /** What another player says about how to connect */
   readonly signal: (from: number, data: unknown) => void;
-  /** The service can't be reached, or let the player into no room, or not back into theirs */
+  /** The service can't be reached, or let the player into no room, or not back into theirs, which may only be for now */
   readonly refused: (why: TRefusal | "unreachable") => void;
 }
 
@@ -65,7 +65,6 @@ export class RoomDoor {
   #tries = 0;
   /** What gets them back in, once they've been in or when they come back to a page that had been */
   #key: TRoomKey | null;
-  #host = -1;
   #entered = false;
   /** Whether trying again any sooner would only be one try more */
   #waits = false;
@@ -166,22 +165,21 @@ export class RoomDoor {
 
         if (!this.#entered) {
           this.#entered = true;
-          this.#host = message.host;
           this.#ears.entered(this.#key, message.you, message.host, back);
         }
         else {
-          this.#move(message.host, message.lent);
+          this.#ears.moved(message.host, true);
         }
 
         break;
       }
 
       case "host":
-        this.#move(message.host);
+        this.#ears.moved(message.host, false);
         break;
 
-      case "claim":
-        this.#ears.claimed(message.peer);
+      case "away":
+        this.#ears.away();
         break;
 
       case "there":
@@ -207,21 +205,8 @@ export class RoomDoor {
   }
 
   /**
-   * Takes someone else for the host.
-   *
-   * @param host Their number
-   * @param lent Whether they only are for as long as the player wasn't there
-   */
-  #move(host: number, lent = false): void {
-    if (host !== this.#host) {
-      this.#host = host;
-      this.#ears.moved(host, lent);
-    }
-  }
-
-  /**
    * Takes no for an answer, unless it's only that the room they had no longer knows them, or that they're to try
-   * again later to get back into it: after too many tries, or as someone else came in the moment they lost the line.
+   * again later to get back into it: after too many tries, or as others took every place in it meanwhile.
    *
    * @param why Why
    */
@@ -229,6 +214,10 @@ export class RoomDoor {
     const socket = this.#socket;
 
     if (socket && this.#key && (why === "busy" || (why === "full" && this.#entered))) {
+      if (why === "full") {
+        this.#ears.refused(why);
+      }
+
       this.#lost(socket, true);
 
       return;

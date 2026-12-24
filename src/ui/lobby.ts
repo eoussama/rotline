@@ -23,7 +23,7 @@ import "./lobby.css";
 /**
  * What the menu shows of the room the player is in.
  */
-export type TRoomView = Pick<Together, "here" | "gathering" | "why" | "quick" | "meeting">;
+export type TRoomView = Pick<Together, "here" | "gathering" | "waits" | "why" | "quick" | "meeting">;
 
 /**
  * What a player is told who's out of a room without having left it.
@@ -142,7 +142,7 @@ export function lobbyLine(room: TRoomView, loading: TNullable<string>): string {
   }
 
   if (!gathering) {
-    return room.meeting ? t("Looking for players…") : t("Finding the room…");
+    return room.waits ? t("The host's away right now. Waiting for them…") : room.meeting ? t("Looking for players…") : t("Finding the room…");
   }
 
   if (gathering.seeking) {

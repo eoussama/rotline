@@ -43,11 +43,12 @@ const RULES = { fromGuest: 0x40000, fromHost: 0x400000, greeting: 10_000, who: 6
  * How everyone keeps in touch, in milliseconds. How often a session looks after itself, and a host says
  * they're still there. How long there may be no word from them before a guest takes them for lost, on a run
  * and outside of one. Then how often a guest asks for a way to whoever hosts, how long a try at connecting may
- * take, and how long they keep at it, which is shorter for one whose host left and handed the room to nobody.
+ * take, and how long they keep at it, which is longer for a friend who comes in while the host isn't there, and
+ * shorter for one whose host left and handed the room to nobody.
  * And how long a new host outside of a run waits for the others to come over. Last, how long a host's page may be
  * hidden, or their run stand still, before hosting is handed on, and how often that's tried.
  */
-const TOUCH = { tick: 1000, quiet: { run: 7000, room: 15_000 }, ask: 4000, attempt: 12_000, lost: 30_000, left: 12_000, over: RETURNING, hidden: 20_000, stood: 4000, yield: 5000 } as const;
+const TOUCH = { tick: 1000, quiet: { run: 7000, room: 15_000 }, ask: 4000, attempt: 12_000, lost: 30_000, awaited: 60_000, left: 12_000, over: RETURNING, hidden: 20_000, stood: 4000, yield: 5000 } as const;
 
 /**
  * How strangers' rooms run by themselves, in milliseconds: how long after a run began others may still come into
@@ -139,6 +140,8 @@ export interface TSessionNeeds {
   readonly carryOn: (party: TCompany) => void;
   /** The run the player was on is over, and they weren't there for it */
   readonly ended: () => void;
+  /** The host isn't there right now, and they wait for them before they're let in */
+  readonly waits: () => void;
   /** They're not in the room anymore */
   readonly parted: (why: TParting) => void;
 }
@@ -324,10 +327,10 @@ export class Session {
   /** The way to the host, for a guest */
   #host: TOther | null = null;
   #seeking: TSeeking | null = null;
-  /** Whether a host ever let this player in */
+  /** Whether a host ever let this player in, or they hosted it themselves */
   #welcomed = false;
-  /** Who hosts the room for as long as this player, whose it was, is still on the run they began in it by themselves */
-  #lentTo: number | null = null;
+  /** When this player came into the room */
+  #enteredAt = 0;
   /** Why the service doesn't take this player back into the room, which goes on without it for as long as it can */
   #barred: TNullable<TParting> = null;
 
@@ -398,10 +401,17 @@ export class Session {
     // Two builds of the same version may still not know the same words.
     this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, way, key, {
       entered: (opened, you, host, back) => this.#enter(opened, you, host, back),
-      moved: (host, lent) => this.#move(host, lent),
-      claimed: (peer) => {
-        if (this.#hosting && !this.#playing) {
-          this.#door.say({ say: "hand", to: peer, leaving: false });
+      moved: (host, back) => {
+        if (back) {
+          this.#barred = null;
+        }
+
+        this.#move(host, back);
+      },
+      away: () => {
+        if (this.#seeking && !this.#welcomed) {
+          this.#seeking.until = performance.now() + TOUCH.lost;
+          this.#needs.waits();
         }
       },
       meet: (peer, ice, strangers) => this.#meet(peer, { ice, strangers }),
@@ -520,6 +530,7 @@ export class Session {
     this.#you = you;
     this.#hostPeer = host;
     this.#hosting = host === you;
+    this.#enteredAt = performance.now();
     this.#needs.kept(key);
 
     if (!this.#hosting) {
@@ -528,7 +539,7 @@ export class Session {
     }
     else if (back) {
       // Whoever else is there knows more of the room than a page that was just loaded again.
-      this.#door.say({ say: "hand", to: null, leaving: false });
+      this.#door.say({ say: "hand", to: null });
     }
 
     this.#gather();
@@ -538,15 +549,20 @@ export class Session {
    * Has someone else host the room from now on, or this player.
    *
    * @param host The number of whoever does
-   * @param lent Whether they only do as this player wasn't there
+   * @param back Whether they have been for a while, and this player only hears of it as they're back
    */
-  #move(host: number, lent = false): void {
+  #move(host: number, back: boolean): void {
     const before = this.#hostPeer;
 
-    // Whoever it is knows nothing of a run that's on here. It goes on until they give the room back, or it's over.
-    this.#lentTo = this.#playing && host !== before && (lent || this.#lentTo !== null) ? host : null;
+    if (host === before || this.#parted) {
+      return;
+    }
 
-    if (host === before || this.#parted || this.#lentTo !== null) {
+    // No one else knows of a run they were on by themselves all along. It goes on, and the room without them.
+    if (this.#hosting && this.#playing && [...this.#crew.keys()].every(peer => peer === this.#you)) {
+      this.#barred = "closed";
+      this.#door.close();
+
       return;
     }
 
@@ -562,7 +578,7 @@ export class Session {
 
       this.#hostSeat = this.#members.find(({ peer }) => peer === host)?.seat ?? this.#hostSeat;
       this.#seeking = null;
-      this.#lose(false);
+      this.#lose(back);
     }
   }
 
@@ -600,7 +616,7 @@ export class Session {
     else {
       if (this.#playing && heir && this.#handed !== this.#run) {
         this.#handed = this.#run;
-        this.#door.say({ say: "hand", to: heir.peer, leaving: false });
+        this.#door.say({ say: "hand", to: heir.peer });
       }
 
       this.#playing = null;
@@ -618,6 +634,7 @@ export class Session {
 
     this.#guests.clear();
     this.#hosting = false;
+    this.#welcomed = true;
     this.#expected = [];
     this.#led?.cede();
     guests.forEach(guest => this.#drop(guest));
@@ -686,7 +703,10 @@ export class Session {
     this.#drop(host);
     this.#door.hurry();
 
-    if (this.#door.say({ say: "lost", host: this.#hostPeer })) {
+    // Among friends, whoever just came in waits a while for whoever opened the room: they're likely only in their messages.
+    const waits = this.#kind === null && !this.#welcomed && now < this.#enteredAt + TOUCH.awaited;
+
+    if (this.#door.say({ say: "lost", host: this.#hostPeer, waits })) {
       seeking.asked = now;
     }
   }
@@ -820,7 +840,7 @@ export class Session {
 
     if (startsAt - now < STRANGERS.handOver && strongest && strongest.power > this.#needs.power * STRANGERS.stronger && this.#handed !== this.#run) {
       this.#handed = this.#run;
-      this.#door.say({ say: "hand", to: strongest.peer, leaving: false });
+      this.#door.say({ say: "hand", to: strongest.peer });
     }
     else if (now >= startsAt) {
       this.start();
@@ -1369,18 +1389,12 @@ export class Session {
    * Notes that the run is over, and the room is free for the next.
    */
   rest(): void {
-    const lentTo = this.#lentTo;
-
     this.#led?.end();
     this.#playing = null;
     this.#party = null;
     this.#rejoins = false;
     this.#restedAt = performance.now();
     this.#gather();
-
-    if (lentTo !== null) {
-      this.#move(lentTo);
-    }
   }
 
   /**
@@ -1401,7 +1415,7 @@ export class Session {
 
     if (heir) {
       this.#yieldedAt = now;
-      this.#door.say({ say: "hand", to: heir.peer, leaving: false });
+      this.#door.say({ say: "hand", to: heir.peer });
     }
   }
 
@@ -1429,14 +1443,17 @@ export class Session {
       const heirs = this.#strongest;
       const heir = heirs.find(({ seat }) => this.#led?.aboard(seat)) ?? heirs[0];
 
-      if (heir || !slips) {
-        this.#door.say({ say: "hand", to: heir?.peer ?? null, leaving: true });
-      }
-
+      this.#door.say({ say: "leave", to: heir?.peer ?? null, slips });
       heirs.forEach(({ line }) => this.#say(line, { say: "bye" }));
     }
-    else if (this.#host?.line) {
-      this.#say(this.#host.line, { say: "bye" });
+    else {
+      if (!slips) {
+        this.#door.say({ say: "leave", to: null, slips });
+      }
+
+      if (this.#host?.line) {
+        this.#say(this.#host.line, { say: "bye" });
+      }
     }
 
     this.#close();

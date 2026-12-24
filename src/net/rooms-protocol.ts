@@ -62,13 +62,13 @@ export interface TIceServer {
 export type TFromRoom
   /**
    * They're in a room, whose host may be themselves, and which they get back into with the key should they lose the
-   * connection. It's lent when it was theirs, and someone only hosts it as they weren't there
+   * connection
    */
-  = | { readonly say: "in"; readonly code: string; readonly key: string; readonly you: number; readonly host: number; readonly lent: boolean }
+  = | { readonly say: "in"; readonly code: string; readonly key: string; readonly you: number; readonly host: number }
     /** Someone else hosts the room from now on, and everyone's about to meet them */
     | { readonly say: "host"; readonly host: number }
-    /** Whoever the room they host was lent by is back */
-    | { readonly say: "claim"; readonly peer: number }
+    /** The host they wait for isn't there right now */
+    | { readonly say: "away" }
     /** Someone can't get through to them anymore, so are they there? */
     | { readonly say: "there" }
     /** Someone's there to connect to, or for the host, came in: with what helps the two connect, and whether they're strangers, who only ever do through a relay */
@@ -88,10 +88,12 @@ export type TToRoom
   = | { readonly say: "signal"; readonly to: number; readonly data: unknown }
     /** The host's room takes no more players, or does again */
     | { readonly say: "shut"; readonly shut: boolean }
-    /** There's no getting through to whoever hosts anymore */
-    | { readonly say: "lost"; readonly host: number }
-    /** The host has someone else host, whoever comes next if it's no one in particular, and may be leaving */
-    | { readonly say: "hand"; readonly to: number | null; readonly leaving: boolean }
+    /** There's no getting through to whoever hosts, whom they either wait for or need someone else to host for */
+    | { readonly say: "lost"; readonly host: number; readonly waits: boolean }
+    /** The host has someone else host, whoever comes next if it's no one in particular */
+    | { readonly say: "hand"; readonly to: number | null }
+    /** They leave, for good unless only their page closed, and have someone else host if they did */
+    | { readonly say: "leave"; readonly to: number | null; readonly slips: boolean }
     /** They're there, as asked */
     | { readonly say: "here" };
 
@@ -134,10 +136,13 @@ export function readToRoom(text: string): TToRoom | null {
       return { say: "shut", shut: said.shut === true };
 
     case "lost":
-      return Number.isInteger(said.host) ? { say: "lost", host: Number(said.host) } : null;
+      return Number.isInteger(said.host) ? { say: "lost", host: Number(said.host), waits: said.waits === true } : null;
 
     case "hand":
-      return { say: "hand", to: Number.isInteger(said.to) ? Number(said.to) : null, leaving: said.leaving === true };
+      return { say: "hand", to: Number.isInteger(said.to) ? Number(said.to) : null };
+
+    case "leave":
+      return { say: "leave", to: Number.isInteger(said.to) ? Number(said.to) : null, slips: said.slips === true };
 
     case "here":
       return { say: "here" };
@@ -167,7 +172,7 @@ export function readFromRoom(text: string): TFromRoom | null {
   const said = parse(text);
 
   // The service is the game's own, so it's taken at its word past the kind of message.
-  return said && ["in", "host", "claim", "there", "meet", "left", "signal", "no"].includes(String(said.say)) ? said as unknown as TFromRoom : null;
+  return said && ["in", "host", "away", "there", "meet", "left", "signal", "no"].includes(String(said.say)) ? said as unknown as TFromRoom : null;
 }
 
 /**
