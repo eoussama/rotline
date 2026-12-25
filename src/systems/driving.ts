@@ -395,19 +395,29 @@ export class Driving {
       return { offer: freeOffer("ride", length(motion.velocity) > SETTINGS.cars.jump.safe ? t("Jump out") : t("Get out")), distance: 0, view: null, car: id };
     }
 
-    const { cars, turn: { seat }, may } = this.#needs;
-    const car = cars.nearest(feet, SETTINGS.cars.reach);
+    const { cars } = this.#needs;
+    const { reach } = SETTINGS.cars;
+    // One that won't go never hides another right by it that does.
+    const car = cars.nearest(feet, reach, sight => this.#offerOf(sight)?.blocked === null) ?? cars.nearest(feet, reach, sight => this.#offerOf(sight) !== null);
+    const offer = car && this.#offerOf(car);
 
-    if (!car) {
-      return null;
-    }
+    return offer && this.#inReach(car, feet, offer);
+  }
 
+  /**
+   * Tells what getting into a car comes to for the player.
+   *
+   * @param car The car
+   * @returns It, or `null` with no place left in it
+   */
+  #offerOf(car: TCarSight): TNullable<TOffer> {
+    const { turn: { seat }, may } = this.#needs;
     const ride = this.#rideOf(car);
     const { drive, ride: along } = vehicleOf(ride);
     const wheel = !isDefined(ride.places[0]);
 
     if (wheel && !may(ride.make)) {
-      return this.#inReach(car, feet, freeOffer("ride", drive, "armory"));
+      return freeOffer("ride", drive, "armory");
     }
 
     if (!takePlace(ride.places, seat, true)) {
@@ -416,7 +426,7 @@ export class Driving {
 
     const needs = wheel ? lackText(worksOf(ride)) : null;
 
-    return this.#inReach(car, feet, { ...freeOffer("ride", wheel ? drive : along), ...(needs !== null && { blocked: "parts", needs }) });
+    return { ...freeOffer("ride", wheel ? drive : along), ...(needs !== null && { blocked: "parts", needs }) };
   }
 
   /**
@@ -513,18 +523,21 @@ export class Driving {
   }
 
   /**
-   * Sets off a car's shock hull, if it has one that's charged.
+   * Sets off a car's shock hull, if it has one that's charged and there's someone for it to reach.
    *
    * @param id The car's map object
-   * @returns How that hits, or `null` when there's none, or it isn't ready
+   * @param reaches Whether anyone's that close to it
+   * @returns How that hits, or `null` when it doesn't go off
    */
-  discharge(id: number): ReturnType<typeof shockOf> {
+  discharge(id: number, reaches: (radius: number) => boolean): ReturnType<typeof shockOf> {
     const kept = this.#kept.get(id);
     const shock = kept && kept.charging <= 0 ? shockOf(kept.ride.kit) : null;
 
-    if (kept && shock) {
-      kept.charging = shock.every;
+    if (!kept || !shock || !reaches(shock.radius)) {
+      return null;
     }
+
+    kept.charging = shock.every;
 
     return shock;
   }

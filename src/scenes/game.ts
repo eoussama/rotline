@@ -2056,7 +2056,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Zombies beat on a car, which sets off its shock hull if it has one, as whoever's at the wheel would have it.
+   * Something beat on a car, which sets off its shock hull if it has one and there are zombies about it, as whoever's
+   * at the wheel would have it.
    *
    * @param car The car's map object
    */
@@ -2069,7 +2070,7 @@ export class GameScene extends Scene {
       return;
     }
 
-    const shock = driving.discharge(car);
+    const shock = driving.discharge(car, radius => this.#horde.bodiesWithin(at, radius).length > 0);
 
     if (!shock) {
       return;

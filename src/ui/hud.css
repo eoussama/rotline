@@ -1874,6 +1874,11 @@
   animation-delay: calc(var(--index) * 60ms + 80ms);
 }
 
+/* What a card shows may change under a finger or the mouse, which a press begun on it would be lost with. */
+.picker__choice > * {
+  pointer-events: none;
+}
+
 .picker__choices:has(.picker__choice--highlighted) .picker__choice:not(.picker__choice--highlighted) {
   filter: brightness(0.75) saturate(0.85);
 }

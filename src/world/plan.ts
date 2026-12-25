@@ -194,7 +194,8 @@ function placerOf(room: TFindRoom, stock: TStock, takes: (block: TBlock) => bool
       const bay = landmark.kind === "garage";
 
       for (const nodes of choices) {
-        const node = nodes.find(found => roomAt(found) > 0 && (!bay || room.bay(found)));
+        // A bay takes up half the street, so no crossing has room for two.
+        const node = nodes.find(found => roomAt(found) > 0 && (!bay || (room.bay(found) && !byNode.get(keyOf(found))?.some(({ kind }) => kind === landmark.kind))));
 
         if (node) {
           left.set(keyOf(node), roomAt(node) - 1);

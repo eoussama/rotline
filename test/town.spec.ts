@@ -254,6 +254,16 @@ describe("a seed's landmarks", () => {
     expect(level.boxes.length).toBeGreaterThanOrEqual(3);
   });
 
+  it.each(SEEDS)("never gives a crossing two repair stations, which it has no room for, for seed %s", (text) => {
+    const { value } = seedOf(text)!;
+    const plan = new TownPlan(value, catalog);
+    const planned = crossingsWithin(3).map(node => ({ node, count: plan.landmarksAt(node).filter(({ kind }) => kind === "garage").length }));
+
+    expect(planned.filter(({ count }) => count > 1)).toEqual([]);
+    // Each gets built, too.
+    expect(planned.filter(({ node, count }) => count > new TownPlan(value, catalog).build(node).flatMap(({ stations }) => stations).filter(({ station }) => station.kind === "garage").length)).toEqual([]);
+  });
+
   it.each(SEEDS)("starts the box one barricade from the start, for seed %s", (text) => {
     const level = grow(text, []);
     const [first] = level.boxes;

@@ -267,6 +267,20 @@ describe("driving", () => {
     expect(locked.driving.nearest(BESIDE)?.offer.blocked).toBe("armory");
   });
 
+  it("offers a car that goes before a nearer one that won't, or that no one new fits on", () => {
+    const { driving, turn, stood } = garage([], () => true, { flats: 0, engine: true, fuel: 0 });
+    const beside = { pose: { at: { x: 400, y: 358 }, heading: 0 }, rests: true };
+
+    expect(driving.nearest(BESIDE)).toMatchObject({ car: 7, offer: { blocked: "parts" } });
+    stood.set(8, beside);
+    expect(driving.nearest(BESIDE)).toMatchObject({ car: 8, offer: { blocked: null } });
+
+    // With someone at its wheel and no place left beside them, what the other one lacks is said after all.
+    driving.board(8);
+    turn.as(1, () => driving.board(8));
+    turn.as(2, () => expect(driving.nearest(BESIDE)).toMatchObject({ car: 7, offer: { blocked: "parts" } }));
+  });
+
   it("rolls to a stop once it's out of gas, and takes no one new to its wheel", () => {
     const { driving } = garage([], () => true, { flats: 0, engine: true, fuel: 0.02 });
 
@@ -455,23 +469,26 @@ describe("driving", () => {
     expect(rideOf(driving, 1).kit).toMatchObject({ fixes: 1, fills: 1 });
   });
 
-  it("sets its shock hull off only once it's charged again", () => {
+  it("sets its shock hull off only once it's charged again, and with someone for it to reach", () => {
     const { driving } = garage();
+    const near = (): boolean => true;
 
     driving.board(7);
-    expect(driving.discharge(7)).toBeNull();
+    expect(driving.discharge(7, near)).toBeNull();
 
     driving.service(7, { kind: "tune", id: "shock", price: 0 });
 
-    const shock = driving.discharge(7)!;
+    expect(driving.discharge(7, () => false)).toBeNull();
+
+    const shock = driving.discharge(7, near)!;
 
     expect(shock.damage).toBeGreaterThan(0);
-    expect(driving.discharge(7)).toBeNull();
+    expect(driving.discharge(7, near)).toBeNull();
 
     hold(driving, { ...RIGHT, move: { x: 0, y: 0 } }, shock.every * 0.9);
-    expect(driving.discharge(7)).toBeNull();
+    expect(driving.discharge(7, near)).toBeNull();
     hold(driving, { ...RIGHT, move: { x: 0, y: 0 } }, shock.every * 0.2);
-    expect(driving.discharge(7)).toEqual(shock);
+    expect(driving.discharge(7, near)).toEqual(shock);
   });
 
   it("tells whoever joins what was built into it, as far as that can be so", () => {
