@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Engine, ExcaliburGraphicsContext, Scene } from "excalibur";
 import type { Character } from "../actors/characters/character";
+import type { Follower } from "../actors/characters/follower";
 import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TGore } from "../art/gore";
@@ -1448,6 +1449,15 @@ export class Fx {
    */
   hover(zombie: TNullable<Zombie>): void {
     this.#tags.hover(zombie);
+  }
+
+  /**
+   * Shows how much an animal that came along has left, as something hurts it.
+   *
+   * @param pet It
+   */
+  petHurt(pet: Follower): void {
+    this.#tags.hurt(pet);
   }
 
   /**

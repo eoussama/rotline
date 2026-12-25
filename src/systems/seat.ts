@@ -19,13 +19,13 @@ import type { Arsenal } from "./arsenal";
 import type { TBarricadeInReach } from "./barricades";
 import type { TGrip, TMendInReach } from "./building";
 import type { TCarryInReach } from "./carrying";
-import type { Companion } from "./companion";
 import type { TDefenseInReach } from "./defenses";
 import type { TMateInReach } from "./downs";
 import type { TRideInReach } from "./driving";
 import type { TGetawayInReach } from "./getaway";
 import type { Goals } from "./goals";
 import type { TBoxInReach } from "./mystery-box";
+import type { Pack } from "./pack";
 import type { PerkKit } from "./perk-kit";
 import type { TPerkInReach } from "./perk-machines";
 import type { TFittings } from "./spent";
@@ -213,7 +213,7 @@ export function createStint(): TStint {
 /**
  * What a player brings to a run: them, their weapons and what works on both.
  */
-export type TSeatParts = Pick<Seat, "id" | "player" | "arsenal" | "ability" | "perks" | "companion" | "goals" | "hammer">;
+export type TSeatParts = Pick<Seat, "id" | "player" | "arsenal" | "ability" | "perks" | "pack" | "goals" | "hammer">;
 
 /**
  * One player's place in a run, and everything there that's theirs alone. What they share, such as the town,
@@ -226,7 +226,7 @@ export class Seat {
   readonly arsenal: Arsenal;
   readonly ability: Ability;
   readonly perks: PerkKit;
-  readonly companion: Companion;
+  readonly pack: Pack;
   readonly goals: Goals;
   readonly hammer: TGrip;
   /** What they bring from their own progress */
@@ -278,7 +278,7 @@ export class Seat {
     this.arsenal = parts.arsenal;
     this.ability = parts.ability;
     this.perks = parts.perks;
-    this.companion = parts.companion;
+    this.pack = parts.pack;
     this.goals = parts.goals;
     this.hammer = parts.hammer;
   }

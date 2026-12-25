@@ -323,8 +323,8 @@ export class GuestParty implements TGuestParty {
       if (look.seat !== this.here) {
         stage.show(look, own);
       }
-      else if (look.pet) {
-        stage.heel(look.pet, own);
+      else {
+        stage.heel(look.pets, own);
       }
     }
 

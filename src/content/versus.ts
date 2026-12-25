@@ -170,7 +170,7 @@ export const RIVAL_HARM = {
 /**
  * Perks a match has no machines for: those for what isn't built in one, and the ones it settles for everyone.
  */
-export const IDLE_PERKS: readonly TPerkId[] = ["lifeline", "tinkerer", "bloodMoney", "luckyCharm", "afterburner"];
+export const IDLE_PERKS: readonly TPerkId[] = ["lifeline", "tinkerer", "bloodMoney", "luckyCharm", "afterburner", "packLeader"];
 
 /**
  * What felled someone, for word of it: a weapon, or something else.

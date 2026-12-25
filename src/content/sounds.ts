@@ -82,6 +82,8 @@ export type TSoundId
     | "houndDeath"
     | "pugBark"
     | "pugBite"
+    | "pugDeath"
+    | "pugHit"
     | "spit"
     | "splat"
     | "scream"
@@ -234,9 +236,11 @@ export const SOUNDS: Readonly<Record<TSoundId, TSound>> = {
   houndHit: sound({ volume: 0.4, maxVoices: 3, minGap: 0.08, pitchSpread: 0.1 }, numbered("hounds/hit", 3)),
   houndBite: sound({ volume: 0.55, maxVoices: 2, minGap: 0.3, pitchSpread: 0.08 }, numbered("hounds/bite", 1)),
   houndDeath: sound({ volume: 0.55, maxVoices: 3, minGap: 0.1, pitchSpread: 0.1 }, numbered("hounds/death", 2)),
-  // The pug has the hounds' voice, much higher and lighter: a yap as it brings something, a nip as it bites.
+  // The pug has the hounds' voice, much higher and lighter: a yap as it brings something, a nip as it bites, and a yelp as it's hurt.
   pugBark: sound({ volume: 0.2, maxVoices: 1, minGap: 5, pitchSpread: 0.08, rate: 1.75 }, numbered("hounds/bark", 4)),
   pugBite: sound({ volume: 0.3, maxVoices: 1, minGap: 0.5, pitchSpread: 0.08, rate: 1.6 }, numbered("hounds/bite", 1)),
+  pugHit: sound({ volume: 0.3, maxVoices: 1, minGap: 0.4, pitchSpread: 0.08, rate: 1.7 }, numbered("hounds/hit", 3)),
+  pugDeath: sound({ volume: 0.4, maxVoices: 2, minGap: 0.1, pitchSpread: 0.08, rate: 1.6 }, numbered("hounds/death", 2)),
   // A spitter's hawk, the wet slap of acid landing, a screamer's shriek, and a boss's roar.
   spit: sound({ volume: 0.55, maxVoices: 3, minGap: 0.1, pitchSpread: 0.1 }, numbered("zombies/spit", 2)),
   splat: sound({ volume: 0.5, maxVoices: 3, minGap: 0.05, pitchSpread: 0.12 }, numbered("zombies/splat", 2)),

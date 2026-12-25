@@ -1,7 +1,7 @@
 import type { TCompanion } from "../content/companions";
 import type { TVec } from "./vec";
 
-import { distance } from "./vec";
+import { add, distance, length, normalize, offset, scale, sub, wayOf, ZERO } from "./vec";
 
 
 
@@ -16,12 +16,13 @@ interface TPlaced {
  * What a companion sees when it makes up its mind.
  */
 export interface TCompanionView<Z extends TPlaced, D extends TPlaced> {
-  /** Where it is, and where its owner is */
+  /** Where it is, where its owner is, and where by them its own place is */
   readonly at: TVec;
   readonly owner: TVec;
+  readonly post: TVec;
   /** Whether it's settled by its owner already */
   readonly settled: boolean;
-  /** The zombies it could bite: none while it has only just bitten one */
+  /** The zombies it could bite: none while it has only just bitten one, or stays out of trouble */
   readonly zombies: readonly Z[];
   /** What lies about for it to bring */
   readonly drops: readonly D[];
@@ -65,9 +66,7 @@ function nearestClear<T extends TPlaced>(things: readonly T[], view: Pick<TCompa
  * @returns Its errand
  */
 export function errandOf<Z extends TPlaced, D extends TPlaced>(companion: TCompanion, view: TCompanionView<Z, D>): TErrand<Z, D> {
-  const away = distance(view.at, view.owner);
-
-  if (away > companion.lost) {
+  if (distance(view.at, view.owner) > companion.lost) {
     return { kind: "lost" };
   }
 
@@ -83,16 +82,66 @@ export function errandOf<Z extends TPlaced, D extends TPlaced>(companion: TCompa
     return { kind: "fetch", target: drop };
   }
 
-  return { kind: away > (view.settled ? companion.heel.far : companion.heel.near) ? "heel" : "settle" };
+  return { kind: distance(view.at, view.post) > (view.settled ? companion.heel.far : companion.heel.near) ? "heel" : "settle" };
+}
+
+/**
+ * How far from its owner each one of a pack past the first has its place, in world units, and how far round from the
+ * last one's.
+ */
+const POST = { gap: 34, turn: Math.PI * 0.62, from: Math.PI * 0.8 } as const;
+
+/**
+ * Finds where one of a pack has its place by its owner: the first one right by them, the rest around them.
+ *
+ * @param slot Which it is, from 0
+ * @param owner Where its owner is
+ * @returns The spot
+ */
+export function postOf(slot: number, owner: TVec): TVec {
+  return slot === 0 ? owner : offset(owner, POST.from + slot * POST.turn, POST.gap);
+}
+
+/**
+ * Checks whether a companion stays out of trouble: from when it has little left, till it's had time to get over that.
+ *
+ * @param companion The companion
+ * @param share How much it has left, from 0 to 1
+ * @param wary Whether it did till now
+ * @returns Whether it does
+ */
+export function isWary(companion: Pick<TCompanion, "wary">, share: number, wary: boolean): boolean {
+  const { from, to } = companion.wary;
+
+  return share < (wary ? to : from);
+}
+
+/**
+ * Finds which way one of a pack shifts off the others it stands in, so each has ground of its own.
+ *
+ * @param slot Which it is, from 0
+ * @param at Where it is
+ * @param others Where the others of its pack are
+ * @param gap How far apart they keep
+ * @returns How far it shifts, half the way each
+ */
+export function makeRoom(slot: number, at: TVec, others: readonly TVec[], gap: number): TVec {
+  return others.reduce((sum, other) => {
+    const away = sub(at, other);
+    const near = length(away);
+
+    // Right on top of each other, each goes its own way.
+    return near >= gap ? sum : add(sum, scale(near > 0 ? normalize(away) : wayOf(slot * POST.turn), (gap - near) / 2));
+  }, ZERO);
 }
 
 /**
  * Works out how fast a companion goes: flat out on an errand, and easing off as it comes up to its
- * owner, so it settles by them rather than running into them.
+ * place, so it settles by its owner rather than running into them.
  *
  * @param companion The companion
  * @param errand What it's doing
- * @param away How far it is from its owner
+ * @param away How far it is from its place by its owner
  * @returns Its pace, in pixels a second
  */
 export function paceOf(companion: TCompanion, errand: TErrand<TPlaced, TPlaced>["kind"], away: number): number {

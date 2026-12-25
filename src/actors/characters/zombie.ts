@@ -108,6 +108,8 @@ export class Zombie extends Character {
   rage = 0;
   /** The boombox it heard and has a clear way to, and the seconds it still heads for it */
   lure: TNullable<{ readonly device: TDevice; left: number }> = null;
+  /** What bit it, how far off that may get before it lets it be, and the seconds it's still after it */
+  grudge: TNullable<{ readonly pet: object; readonly reach: number; left: number }> = null;
   /** What makes it an elite, if it is one */
   elite: TNullable<TEliteKind> = null;
   /** Its own material, such as an elite's glowing outline, which a hit's flash gives way to and back */
@@ -176,6 +178,7 @@ export class Zombie extends Character {
     this.hop(0);
     this.rage = 0;
     this.lure = null;
+    this.grudge = null;
     this.elite = null;
     this.look = null;
     this.blink = 0;

@@ -1729,7 +1729,7 @@ export function syringePiece(): TPieceBuilder {
  * The emblems perk machines show on their screens.
  */
 export type TPerkEmblem = "stopwatch" | "heart" | "chevrons" | "pack" | "burst" | "drop" | "flame" | "rings" | "rise" | "streaks" | "turret" | "spikes" | "vent" | "blades" | "pulse"
-  | "crosshair" | "claws" | "magnet" | "wrench" | "axe" | "clover" | "eye" | "wire" | "match" | "teeth" | "bolt" | "speaker" | "shell" | "ransom" | "coil" | "boombox" | "mortar";
+  | "crosshair" | "claws" | "magnet" | "wrench" | "axe" | "clover" | "eye" | "wire" | "match" | "teeth" | "bolt" | "speaker" | "shell" | "ransom" | "paw" | "coil" | "boombox" | "mortar";
 
 /**
  * Paints a perk machine's screen: dark glass with a soft wash of the perk's color, scan lines,
@@ -1801,6 +1801,24 @@ function perkScreen(color: string, emblem: TPerkEmblem): CanvasTexture {
         context.fill();
         break;
       }
+
+      case "paw":
+        // A paw's print: a broad pad under four toes, the middle two higher.
+        context.beginPath();
+        context.moveTo(64, 58);
+        context.bezierCurveTo(82, 58, 102, 82, 97, 98);
+        context.bezierCurveTo(92, 113, 76, 103, 64, 103);
+        context.bezierCurveTo(52, 103, 36, 113, 31, 98);
+        context.bezierCurveTo(26, 82, 46, 58, 64, 58);
+        context.fill();
+
+        for (const [x, y, tilt] of [[25, 58, -0.45], [48, 33, -0.15], [80, 33, 0.15], [103, 58, 0.45]] as const) {
+          context.beginPath();
+          context.ellipse(x, y, 11.5, 17, tilt, 0, Math.PI * 2);
+          context.fill();
+        }
+
+        break;
 
       case "chevrons":
         context.lineWidth = 15;

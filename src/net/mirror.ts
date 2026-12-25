@@ -1,6 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
-import type { TBodyLook, TPetLook, TPlayerLook, TRideLook } from "../systems/looks";
+import type { TBodyLook, TPlayerLook, TRideLook } from "../systems/looks";
 import type { TSnapshotPiece } from "./snapshot";
 
 import { between, distance } from "../core/vec";
@@ -162,9 +162,13 @@ export class Mirror {
         return player;
       }
 
-      const pet: TNullable<TPetLook> = player.pet && then.pet ? { ...player.pet, ...this.#moved(player.pet, then.pet, share, span) } : player.pet;
+      const pets = player.pets.map((pet) => {
+        const later = then.pets.find(({ slot }) => slot === pet.slot);
 
-      return { ...player, ...this.#moved(player, then, share, span), pet };
+        return later ? { ...pet, ...this.#moved(pet, later, share, span) } : pet;
+      });
+
+      return { ...player, ...this.#moved(player, then, share, span), pets };
     });
   }
 

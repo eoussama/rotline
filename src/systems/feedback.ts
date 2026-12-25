@@ -2,11 +2,13 @@ import type { TNullable } from "@eoussama/core";
 import type { BoundingBox, CameraStrategy, Engine, Scene } from "excalibur";
 import type { TShot } from "../actors/bullet";
 import type { Character } from "../actors/characters/character";
+import type { Follower } from "../actors/characters/follower";
 import type { Player } from "../actors/characters/player";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TAbilityEffect } from "../content/abilities";
 import type { TBarrelId } from "../content/barrels";
 import type { TCallId } from "../content/calls";
+import type { TCompanionId } from "../content/companions";
 import type { TContractId } from "../content/contracts";
 import type { TExplosive } from "../content/explosives";
 import type { TPartId } from "../content/getaway";
@@ -46,6 +48,7 @@ import { Color, vec } from "excalibur";
 import { tierGlow } from "../art/tiers";
 import { ABILITIES } from "../content/abilities";
 import { COMBO_CALLS, MULTI_KILLS } from "../content/combos";
+import { COMPANIONS } from "../content/companions";
 import { CONTRACTS } from "../content/contracts";
 import { BOUNTY_REWARD } from "../content/elites";
 import { EXPLOSIVES } from "../content/explosives";
@@ -170,6 +173,16 @@ const WORN_STEEL = Color.fromHex("#4a4f55");
  * seconds between two coins on the same climb.
  */
 const COIN_LADDER = { step: 1, most: 12, gap: 0.45 } as const;
+
+/**
+ * What an animal that came along can be heard doing, and with which sound.
+ */
+const COMPANION_SOUNDS = { bit: "pugBite", came: "pugBark", fell: "pugDeath", fetched: "pugBark", hurt: "pugHit" } as const satisfies Record<string, TSoundId>;
+
+/**
+ * What an animal that came along can be heard doing.
+ */
+type TCompanionNews = keyof typeof COMPANION_SOUNDS;
 
 /**
  * How kill sounds climb with the combo: a share of pitch per kill, and the most.
@@ -1855,14 +1868,33 @@ export class Feedback {
   }
 
   /**
-   * The player's companion brought something, or bit a zombie: a yap or a nip, quieter than the
+   * Something about an animal that came along with a player, such as a yap as it brings something: quieter than the
    * fight.
    *
-   * @param did Which
+   * @param did What
    * @param at Where it is
    */
-  companion(did: "fetched" | "bit", at: TVec): void {
-    this.#playAt(did === "bit" ? "pugBite" : "pugBark", at);
+  companion(did: TCompanionNews, at: TVec): void {
+    this.#playAt(COMPANION_SOUNDS[did], at);
+  }
+
+  /**
+   * Shows how much an animal that came along has left, as something hurts it.
+   *
+   * @param pet It
+   */
+  petHurt(pet: Follower): void {
+    this.#fx.petHurt(pet);
+  }
+
+  /**
+   * The last one standing of those that came along with the player fell.
+   *
+   * @param id Which companion they are
+   * @param count How many of them there are
+   */
+  packDown(id: TCompanionId, count: number): void {
+    this.#announce("reply", count > 1 ? t("All your pugs are down") : t("{name} is down", { name: COMPANIONS[id].name }), 0, t("Back when the next round starts"));
   }
 
   /**

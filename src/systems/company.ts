@@ -47,8 +47,8 @@ export interface TStage {
   readonly play: (cue: TCue | TFlight) => void;
   /** Shows a player who plays on another device as they were told of */
   readonly show: (look: TPlayerLook, seconds: number) => void;
-  /** Shows what whoever came along with this device's player is up to, as they were told of */
-  readonly heel: (look: TPetLook, seconds: number) => void;
+  /** Shows what those who came along with this device's player are up to, as they were told of */
+  readonly heel: (looks: readonly TPetLook[], seconds: number) => void;
   /** Moves the player whose turn it is somewhere near, around whatever is in the way, and tells where they came to stand */
   readonly nudge: (to: TVec) => TVec;
   /** Has the screen be where this device's player is at once, as they were moved far */

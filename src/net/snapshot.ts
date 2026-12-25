@@ -5,12 +5,13 @@ import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TPowerMove } from "../core/powers";
 import type { TVec } from "../core/vec";
-import type { TBodyLook, TCarCore, TPlayerCore, TPlayerLook, TPlayerSpent, TRideLook } from "../systems/looks";
+import type { TBodyLook, TCarCore, TPetLook, TPlayerCore, TPlayerLook, TPlayerSpent, TRideLook } from "../systems/looks";
 import type { Reader } from "./bytes";
 
 import { isDefined } from "@eoussama/core";
 
 import { ELITES } from "../content/elites";
+import { LARGEST_PACK } from "../content/perks";
 import { GUNS, MELEE } from "../content/weapons";
 import { ZOMBIES } from "../content/zombies";
 import { Writer } from "./bytes";
@@ -72,12 +73,13 @@ const TELLS = { elite: 1, rage: 2, chill: 4, hop: 8, rising: 16, winds: 32, heal
 /**
  * What a player's bytes tell of.
  */
-const SHOWS = { evolved: 1, sawing: 2, carrying: 4, guarded: 8, pet: 16, burning: 32, loud: 64, due: 128 } as const;
+const SHOWS = { evolved: 1, sawing: 2, carrying: 4, guarded: 8, pets: 16, burning: 32, loud: 64, due: 128 } as const;
 
 /**
  * How many poses fit in a byte beside the kind, and how fine places, angles, shares and seconds are kept.
  */
 const POSE_ROOM = 8;
+const SLOT_ROOM = 16;
 const FINE = 8;
 const TURN = 256;
 const SHARE = 255;
@@ -272,6 +274,43 @@ function writeFar(writer: Writer, at: TVec, from: TVec): void {
 }
 
 /**
+ * Writes one of a player's animals.
+ *
+ * @param writer What to write with
+ * @param pet The animal
+ * @param from The spot places are told from
+ */
+function writePet(writer: Writer, pet: TPetLook, from: TVec): void {
+  const { slot, inside, pose, at, facing, health } = pet;
+
+  writer.u8(slot * SLOT_ROOM + (inside ? POSE_ROOM : 0) + POSES.indexOf(pose));
+  writeFar(writer, at, from);
+  writer.u8(turnOf(facing));
+  // Never none while there's a little left.
+  writer.u8(Math.ceil(health * SHARE));
+}
+
+/**
+ * Reads one of a player's animals.
+ *
+ * @param reader What to read from
+ * @param from The spot it was told from
+ * @returns The animal
+ */
+function readPet(reader: Reader, from: TVec): TPetLook {
+  const tells = reader.u8();
+
+  return {
+    slot: Math.min(Math.floor(tells / SLOT_ROOM), LARGEST_PACK - 1),
+    inside: (tells & POSE_ROOM) !== 0,
+    pose: listed(POSES, tells % POSE_ROOM),
+    at: readFar(reader, from),
+    facing: readAngle(reader),
+    health: reader.u8() / SHARE,
+  };
+}
+
+/**
  * Writes a player's look.
  *
  * @param writer What to write with
@@ -279,10 +318,10 @@ function writeFar(writer: Writer, at: TVec, from: TVec): void {
  * @param from The spot places are told from
  */
 function writePlayer(writer: Writer, player: TPlayerLook, from: TVec): void {
-  const { seat, at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded, burning, loud, standing, due, bleed, helped, pet } = player;
+  const { seat, at, facing, pose, health, gun, level, evolved, melee, sawing, carrying, guarded, burning, loud, standing, due, bleed, helped, pets } = player;
 
   writer.u8(seat * POSE_ROOM + POSES.indexOf(pose));
-  writer.u8((evolved ? SHOWS.evolved : 0) + (sawing ? SHOWS.sawing : 0) + (carrying ? SHOWS.carrying : 0) + (guarded ? SHOWS.guarded : 0) + (pet ? SHOWS.pet : 0) + (burning ? SHOWS.burning : 0) + (loud ? SHOWS.loud : 0) + (due ? SHOWS.due : 0));
+  writer.u8((evolved ? SHOWS.evolved : 0) + (sawing ? SHOWS.sawing : 0) + (carrying ? SHOWS.carrying : 0) + (guarded ? SHOWS.guarded : 0) + (pets.length > 0 ? SHOWS.pets : 0) + (burning ? SHOWS.burning : 0) + (loud ? SHOWS.loud : 0) + (due ? SHOWS.due : 0));
   writeFar(writer, at, from);
   writer.u8(turnOf(facing));
   writer.u8(shareOf(health));
@@ -296,10 +335,9 @@ function writePlayer(writer: Writer, player: TPlayerLook, from: TVec): void {
     writer.u8(shareOf(helped));
   }
 
-  if (pet) {
-    writeFar(writer, pet.at, from);
-    writer.u8(turnOf(pet.facing));
-    writer.u8(POSES.indexOf(pet.pose));
+  if (pets.length > 0) {
+    writer.u8(pets.length);
+    pets.forEach(pet => writePet(writer, pet, from));
   }
 }
 
@@ -345,7 +383,7 @@ function readPlayer(reader: Reader, from: TVec): TPlayerLook {
   };
   const down = look.standing === "down" ? { bleed: reader.u16() / CENTI, helped: reader.u8() / SHARE } : { bleed: 0, helped: 0 };
 
-  return { ...look, ...down, pet: has(SHOWS.pet) ? { at: readFar(reader, from), facing: readAngle(reader), pose: listed(POSES, reader.u8()) } : null };
+  return { ...look, ...down, pets: Array.from({ length: has(SHOWS.pets) ? Math.min(reader.u8(), LARGEST_PACK) : 0 }, () => readPet(reader, from)) };
 }
 
 /**

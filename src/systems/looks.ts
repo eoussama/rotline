@@ -34,12 +34,24 @@ export interface TBodyLook {
 }
 
 /**
- * What a player's animal looks like at one moment.
+ * What someone looks like at one moment, whoever they are.
  */
-export interface TPetLook {
+export interface TSeen {
   readonly at: TVec;
   readonly facing: number;
   readonly pose: TPose;
+}
+
+/**
+ * What one of a player's animals looks like at one moment.
+ */
+export interface TPetLook extends TSeen {
+  /** Which of their pack it is, from 0 */
+  readonly slot: number;
+  /** Whether it's out of sight in what carries it, such as the boat */
+  readonly inside: boolean;
+  /** How much it has left, from 0 to 1 */
+  readonly health: number;
 }
 
 /**
@@ -71,7 +83,8 @@ export interface TPlayerLook {
   readonly bleed: number;
   /** How far along a teammate is helping them up, from 0 to 1 */
   readonly helped: number;
-  readonly pet: TNullable<TPetLook>;
+  /** The animals that came along with them, but for those that fell */
+  readonly pets: readonly TPetLook[];
 }
 
 /**

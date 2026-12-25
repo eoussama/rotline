@@ -13,7 +13,7 @@ import type { TOffer } from "../core/stations";
 import type { TTrap, TTrapState } from "../core/traps";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
-import type { Horde } from "./horde";
+import type { Horde, TPet } from "./horde";
 import type { Rivals } from "./rivals";
 
 import { isDefined } from "@eoussama/core";
@@ -583,15 +583,28 @@ export class Traps {
   }
 
   /**
+   * Checks whether a running trap would hurt whoever steps somewhere.
+   *
+   * @param at Where
+   * @returns Whether one would
+   */
+  hurts(at: TVec): boolean {
+    const { x, y } = tileAt(this.#level.grid, at);
+
+    return this.#traps.some(({ index, trap: { kind, tiles } }) => this.#states[index]?.phase === "on" && TRAPS[kind].playerDamage > 0 && tiles.some(tile => tile.x === x && tile.y === y));
+  }
+
+  /**
    * Runs the traps for one frame: shocks zombies on running ones every so often, and burns any
-   * player on them.
+   * player on them, and any animal.
    *
    * @param horde The horde
    * @param players The players
+   * @param pets The animals about, where the game is run
    * @param seconds The frame time
    * @param walkerHealth A walker's health this round, which the shocks are measured against
    */
-  update(horde: Horde, players: readonly Player[], seconds: number, walkerHealth: number): void {
+  update(horde: Horde, players: readonly Player[], pets: readonly TPet[], seconds: number, walkerHealth: number): void {
     const { shock } = SETTINGS.traps;
     const { grid } = this.#level;
     const stock = this.#stocks(this.#turn.here);
@@ -669,6 +682,12 @@ export class Traps {
 
         if (chill) {
           this.rivals?.chill(player);
+        }
+      }
+
+      for (const pet of playerDamage > 0 ? pets : []) {
+        if (covers(pet.pos)) {
+          pet.hurt(playerDamage * seconds);
         }
       }
     }

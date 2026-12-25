@@ -89,7 +89,7 @@ function stageOf(count: number, here: number, follows: boolean) {
       settle: () => {},
     };
 
-    return { id, away: false, profile: PROFILE, player, companion: { seen: null }, ability: { charge: 0 }, hammer: { grip: 0 }, arsenal: { tank: 0, loadout: createLoadout() }, standing: UP, rev: 0, fittings: null, view: { left: 0, top: 0, right: 960, bottom: 540 } } as unknown as Seat;
+    return { id, away: false, profile: PROFILE, player, pack: { seen: [] }, ability: { charge: 0 }, hammer: { grip: 0 }, arsenal: { tank: 0, loadout: createLoadout() }, standing: UP, rev: 0, fittings: null, view: { left: 0, top: 0, right: 960, bottom: 540 } } as unknown as Seat;
   });
   const stage: TStage = {
     turn,

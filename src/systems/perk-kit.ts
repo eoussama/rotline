@@ -158,7 +158,7 @@ export class PerkKit {
         defenses.tune({ [perk]: perkEffect(perk, rank) });
         break;
 
-      // The rest work as they happen: on kills, dashes and reloads.
+      // The rest work as they happen: on kills, dashes, reloads, and whoever comes along.
       case "bloodthirst":
 
       case "afterburner":
@@ -166,6 +166,8 @@ export class PerkKit {
       case "kickback":
 
       case "frenzy":
+
+      case "packLeader":
         break;
     }
   }
@@ -187,6 +189,15 @@ export class PerkKit {
    */
   get ammo(): number {
     return this.owns("magnetism") ? perkEffect("magnetism", this.rank("magnetism")).ammo : 1;
+  }
+
+  /**
+   * What the player's pack is like: how many come along, how much more each takes, and how much harder it bites.
+   *
+   * @returns It, one and as it is without the perk
+   */
+  get pack(): { readonly pugs: number; readonly health: number; readonly bite: number } {
+    return this.owns("packLeader") ? perkEffect("packLeader", this.rank("packLeader")) : { pugs: 1, health: 1, bite: 1 };
   }
 
   /**

@@ -255,6 +255,7 @@ const PERK_EMBLEMS: Readonly<Record<TPerkId, TPerkEmblem>> = {
   heavyBass: "speaker",
   bombardier: "shell",
   bloodMoney: "ransom",
+  packLeader: "paw",
 };
 
 /**
@@ -266,6 +267,7 @@ const LAST_RACKS = new Set(["rocketLauncher", "minigun"]);
 const UNSOLD = new Set(["arcCaster", "vortex", "katana", "baton"]);
 const LATER_PERKS: readonly TPerkId[] = ["deadeye", "frenzy", "magnetism", "tinkerer", "berserker", "luckyCharm", "overwatch", "razorWire", "pyromaniac", "buzzsaw", "highVoltage", "heavyBass", "bombardier"];
 const LAST_PERKS: readonly TPerkId[] = ["bloodMoney"];
+const PACK_PERKS: readonly TPerkId[] = ["packLeader"];
 const LATER_SUPPLIES: readonly TDefenseId[] = ["tesla", "boombox", "mortar"];
 
 /**
@@ -455,7 +457,7 @@ export const PROP_JOBS: readonly TPropJob[] = [
   setPiece("barrier-slant-1", turnedPiece(`${ENVIRONMENT}/TrafficBarrier_1.gltf`, -Math.PI / 4)),
   setPiece("terminal", terminalPiece()),
   // A perk machine for each perk, and a supply crate for each defense.
-  ...Object.values(PERKS).filter(({ id }) => id !== "lifeline" && !LATER_PERKS.includes(id) && !LAST_PERKS.includes(id)).map(({ id }) => perkMachine(id)),
+  ...Object.values(PERKS).filter(({ id }) => id !== "lifeline" && ![...LATER_PERKS, ...LAST_PERKS, ...PACK_PERKS].includes(id)).map(({ id }) => perkMachine(id)),
   ...Object.values(DEFENSES).filter(({ id }) => !LATER_SUPPLIES.includes(id)).map(({ id }) => supplyCrate(id)),
   // Street furniture and landmarks: lamp posts and traffic lights solid only at their posts.
   ...prop("street-light", `${ENVIRONMENT}/StreetLights.gltf`, "solid", [0, 1, 2, 3], POST_FOOT),
@@ -562,4 +564,6 @@ export const PROP_JOBS: readonly TPropJob[] = [
   // The repair station, and the bay on the street before it.
   setPiece("garage", garagePiece()),
   setPiece("garage-bay", garageBayPiece(), true),
+  // Pack Leader's machine.
+  ...PACK_PERKS.map(perkMachine),
 ];

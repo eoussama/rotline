@@ -18,7 +18,7 @@ import { COMPANIONS } from "./companions";
 import { DEFENSES } from "./defenses";
 import { EXPLOSIVES } from "./explosives";
 import { MODS } from "./mods";
-import { PERKS, TRAP_PERKS } from "./perks";
+import { PACK_PERK, PERKS, TRAP_PERKS } from "./perks";
 import { SURVIVORS } from "./survivors";
 import { THREAT_EFFECTS, THREAT_IDS, THREAT_PRICES } from "./threat";
 import { TRAPS } from "./traps";
@@ -271,7 +271,7 @@ export const ARMORY: readonly TArmoryItem[] = [
   survivor("boone", 90_000),
   survivor("rook", 155_000),
   survivor("vex", 220_000),
-  item("companion", "pug", 25_000, { name: COMPANIONS.pug.name, description: COMPANIONS.pug.description, color: "#e3bd8b", note: t("Along on every run, and never hurt") }),
+  item("companion", "pug", 25_000, { name: COMPANIONS.pug.name, description: COMPANIONS.pug.description, color: "#e3bd8b", note: t("Also unlocks: {names}", { names: PERKS[PACK_PERK].name }), brings: [`perk:${PACK_PERK}`] }),
   gun("smg", 4000, t("Light and fast, for a crowd up close")),
   gun("shotgun", 7000, t("A wide blast that stops a rush")),
   gun("revolver", 13_000, t("Six heavy rounds, each through two zombies")),

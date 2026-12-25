@@ -16,7 +16,7 @@ import type { TBlockLayout, TLotLayout, TOpening } from "./lots";
 
 import { isDefined } from "@eoussama/core";
 import { DEFENSES } from "../content/defenses";
-import { PERKS, TRAP_PERKS } from "../content/perks";
+import { PACK_PERK, PERKS, TRAP_PERKS } from "../content/perks";
 import { BARE_STOCK, drivesAny, fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
 import { CELL_TILES } from "../core/grid";
 import { pickOne, shuffled } from "../core/random";
@@ -105,9 +105,10 @@ const OUTER_PERKS: readonly TPerkId[] = ["quickHands", "toughSkin", "fleetFoot",
 
 /**
  * The perks that change how the player fights, sold farther out than the start's: a few in the
- * rings around it, and every perk machine in the sectors beyond.
+ * rings around it, and every perk machine in the sectors beyond. The one that makes more of whoever comes along has just
+ * the one machine, a couple of rings out.
  */
-const FAR_PERKS: readonly TPerkId[] = (Object.keys(PERKS) as TPerkId[]).filter(perk => perk !== START_PERK && !OUTER_PERKS.includes(perk));
+const FAR_PERKS: readonly TPerkId[] = (Object.keys(PERKS) as TPerkId[]).filter(perk => perk !== START_PERK && perk !== PACK_PERK && !OUTER_PERKS.includes(perk));
 
 /**
  * The perks that each make one kind of defense better, whose machines stand near that defense's
@@ -305,6 +306,9 @@ function landmarksOf(seed: number, room: TFindRoom, stock: TStock): TLandmarks {
   // Few streets have room for a car to pull up by a wall, and no lot does, so these come before all that fits in one.
   place(GARAGE, far, farther);
   place(GARAGE, farther);
+  // Only those with someone who comes along have a use for this one, so it isn't among the rest to be drawn from, and
+  // it has just the one place.
+  machine(PACK_PERK, far, farther, corners, near);
   // A cheap defense near the start, and a turret a ring farther out.
   crate("spikes", corners, far);
   crate("turret", far, farther);

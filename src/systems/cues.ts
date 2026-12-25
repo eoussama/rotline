@@ -77,6 +77,7 @@ export const CUES = {
   nailBoard: "each",
   newcomer: "all",
   openDoor: "each",
+  packDown: "own",
   perked: "each",
   quake: "each",
   ranOver: "each",

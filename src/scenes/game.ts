@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Color, Engine } from "excalibur";
 import type { TShot } from "../actors/bullet";
+import type { Follower } from "../actors/characters/follower";
 import type { TArmoryItem } from "../content/armory";
 import type { TBarrelId } from "../content/barrels";
 import type { TWallTier } from "../content/building";
@@ -66,7 +67,7 @@ import { Zombie } from "../actors/characters/zombie";
 import { partPicture } from "../art/boat-parts";
 import { paintWalls } from "../art/building";
 import { paintDefenses } from "../art/defenses";
-import { createSurvivorSkin, survivorBody } from "../art/wardrobe";
+import { companionSkin, createSurvivorSkin, survivorBody } from "../art/wardrobe";
 import { BARRELS } from "../content/barrels";
 import { WALL_TIERS } from "../content/building";
 import { TEAM_CALLS } from "../content/calls";
@@ -157,7 +158,6 @@ import { Arsenal } from "../systems/arsenal";
 import { Backstage } from "../systems/backstage";
 import { Building } from "../systems/building";
 import { Bullets } from "../systems/bullets";
-import { Companion } from "../systems/companion";
 import { relayCues } from "../systems/cues";
 import { Defenses, PLAIN_TUNING } from "../systems/defenses";
 import { Downs, rise } from "../systems/downs";
@@ -169,6 +169,7 @@ import { Goals } from "../systems/goals";
 import { Guide } from "../systems/guide";
 import { Horde } from "../systems/horde";
 import { Level } from "../systems/level";
+import { Pack } from "../systems/pack";
 import { PerkKit } from "../systems/perk-kit";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
@@ -684,6 +685,15 @@ export class GameScene extends Scene {
   }
 
   /**
+   * The animals that came along with anyone and are up and about, which the device that runs the game sees to.
+   *
+   * @returns Them
+   */
+  get #pets(): readonly Follower[] {
+    return this.#turn.follows ? [] : this.#crew.flatMap(({ pack }) => pack.afoot);
+  }
+
+  /**
    * Everyone who isn't on the boat out of town.
    *
    * @returns Their seats
@@ -1103,10 +1113,6 @@ export class GameScene extends Scene {
       beam: (from, to, color) => this.#cues.beam(from, to, color),
       charging: (muzzle, share) => this.#cues.charging(muzzle, share),
     });
-    const companion = new Companion(this, { level: this.#level, horde: this.#horde, pickups: this.#pickups, grip: at => this.#effects.grip(at), fixtures: () => this.#world.fixtures }, {
-      fetched: at => this.#cues.companion("fetched", at),
-      bit: zombie => this.#cues.companion("bit", zombie.pos),
-    });
     const perks = new PerkKit({
       player,
       arsenal,
@@ -1115,6 +1121,25 @@ export class GameScene extends Scene {
       world: () => this.#world,
       temper: factor => this.#temper(factor),
       base: () => this.#base,
+    });
+    const pack = new Pack(this, {
+      level: this.#level,
+      horde: this.#horde,
+      pickups: this.#pickups,
+      grip: at => this.#effects.grip(at),
+      perilous: at => this.#effects.hurts(at) || this.#world.traps.hurts(at),
+      fixtures: () => this.#world.fixtures,
+      skin: companionSkin,
+      makeup: () => perks.pack,
+    }, {
+      fetched: at => this.#cues.companion("fetched", at),
+      bit: zombie => this.#cues.companion("bit", zombie.pos),
+      came: at => this.#cues.companion("came", at),
+      hurt: at => this.#cues.companion("hurt", at),
+      winced: pet => this.#feedback.petHurt(pet),
+      fell: at => this.#cues.companion("fell", at),
+      // Whatever hurt it was nobody's doing, and whoever it's with is the one to know.
+      down: (companion, count) => this.#turn.as(id, () => this.#cues.packDown(companion, count)),
     });
     const ability = new Ability({ player, arsenal, bullets: this.#bullets, horde: this.#horde, random: this.#random }, {
       ready: () => this.#cues.abilityReady(),
@@ -1136,7 +1161,7 @@ export class GameScene extends Scene {
       missed: () => this.#cues.goalMissed(),
     });
 
-    return new Seat({ id, player, arsenal, ability, perks, companion, goals, hammer: this.#building.gripOf(id) });
+    return new Seat({ id, player, arsenal, ability, perks, pack, goals, hammer: this.#building.gripOf(id) });
   }
 
   /**
@@ -2013,14 +2038,14 @@ export class GameScene extends Scene {
     this.#horde.sight = this.#sight;
 
     if (!this.#turn.follows) {
-      this.#horde.update(this.#hunted, seconds, this.#views, this.#breakables, this.#defenses);
+      this.#horde.update(this.#hunted, seconds, this.#views, this.#breakables, this.#defenses, this.#pets);
     }
 
     this.#world.fires.update(this.camera.viewport, seconds, this.#views);
     this.#world.cars.update(this.camera.viewport, seconds);
-    this.#effects.update({ horde: this.#horde, seats: this.#crew, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
+    this.#effects.update({ horde: this.#horde, seats: this.#crew, pets: this.#pets, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#feedback.menace(this.#horde.zombies, seconds);
-    this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), seconds, walkerHealth);
+    this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), this.#pets, seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
     this.#world.box.update(seconds);
     this.#powerUps.update(this.#present.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
@@ -2039,12 +2064,12 @@ export class GameScene extends Scene {
     this.#rivals?.update(seconds);
 
     if (!this.#turn.follows) {
-      this.#each(({ companion, player }) => {
+      this.#each(({ pack, player }) => {
         if (this.#aboard) {
-          companion.ride(this.#aboard.beside(), null, seconds);
+          pack.ride(this.#aboard.beside(), null, seconds);
         }
         else if (!isDefined(this.#world.driving.riding())) {
-          companion.update({ pos: player.pos, hurt: player.hurting, dead: player.dead }, walkerHealth, seconds);
+          pack.update({ pos: player.pos, hurt: player.hurting, dead: player.dead }, walkerHealth, seconds);
         }
       });
     }
@@ -2092,7 +2117,7 @@ export class GameScene extends Scene {
   #seatRiders(seconds: number): void {
     const { driving, cars } = this.#world;
 
-    this.#each(({ id, player, companion }) => {
+    this.#each(({ id, player, pack }) => {
       const aboard = driving.aboard(id);
 
       if (aboard) {
@@ -2107,7 +2132,7 @@ export class GameScene extends Scene {
           takes: driving.riders(car)[0] === id ? harm => cars.shield(car, harm / SETTINGS.zombie.damage) : null,
           edge,
         });
-        companion.ride(pet.at, pet.depth, seconds);
+        pack.ride(pet.at, pet.depth, seconds);
       }
       else if (player.rides !== null) {
         player.dismount();
@@ -3040,7 +3065,7 @@ export class GameScene extends Scene {
 
     if (from) {
       this.#player.pos.setTo(from.x, from.y);
-      this.#seat.companion.settle(from);
+      this.#seat.pack.settle(from);
     }
 
     return isDefined(from);
@@ -3182,6 +3207,7 @@ export class GameScene extends Scene {
       this.#turn.as(seat, () => {
         this.#alight(way);
         this.#player.hurt(this.#player.health.max * 2);
+        this.#seat.pack.perish();
       });
     }
 
@@ -4708,7 +4734,8 @@ export class GameScene extends Scene {
       // Every round opens a fresh allowance of power-ups, and a fresh second wind, and brings back who's out.
       this.#powerUps.newRound();
       this.#downs.bringBack(this.#crew);
-      this.#each(({ player, perks, goals, arsenal, stint }) => {
+      this.#each(({ player, perks, goals, arsenal, stint, pack }) => {
+        pack.muster(player.pos);
         this.#count({ kind: "round", round: started - stint.skipped });
         player.secondWind ||= perks.owns("secondWind");
         goals.start(started, plan.special === "hounds" ? ["hound"] : modifier?.kinds ?? null, canBlowUp(arsenal.loadout));
@@ -4949,7 +4976,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Hurts the players in reach of something, and may throw them back, more the closer they stand.
+   * Hurts the players in reach of something, and those who came along with them, and may throw them back, more the
+   * closer they stand.
    *
    * @param position Its middle
    * @param radius How far it reaches
@@ -4958,19 +4986,25 @@ export class GameScene extends Scene {
    * @param throws Whether it throws them back too
    */
   #hurtAround(position: TVec, radius: number, damage: number, hurts: readonly Seat[], throws: boolean): void {
-    // Whoever left by the time it went off isn't there for it to hurt.
-    for (const { player } of hurts.filter(seat => !seat.away)) {
-      const away = sub(player.nearest(position), position);
+    const land = (at: TVec, body: Pick<Follower | Player, "facingTo" | "hurt" | "shove">): void => {
+      const away = sub(at, position);
       const gap = length(away);
       const hurt = blastDamage(gap, radius, damage);
 
       if (hurt > 0) {
-        player.hurt(hurt);
+        body.hurt(hurt);
 
         if (throws) {
-          player.shove(gap > RIGHT_ON ? normalize(away) : scale(player.facingTo, -1), (radius - gap) * SETTINGS.knockback.player);
+          body.shove(gap > RIGHT_ON ? normalize(away) : scale(body.facingTo, -1), (radius - gap) * SETTINGS.knockback.player);
         }
       }
+    };
+
+    // Whoever left by the time it went off isn't there for it to hurt.
+    for (const { player, pack } of hurts.filter(seat => !seat.away)) {
+      land(player.nearest(position), player);
+      // How the animals fare is for the device that runs the game to say.
+      (this.#turn.follows ? [] : pack.afoot).forEach(pet => land(pet.pos, pet));
     }
   }
 
@@ -6423,7 +6457,7 @@ export class GameScene extends Scene {
       healthOf: kind => this.#healthOf(kind, this.#plan(Math.max(this.#roundNumber, 1))),
       play: cue => playTold(told, cue),
       show: (look, seconds) => this.#showSeat(look, seconds),
-      heel: (look, seconds) => this.#showPet(this.#own, look, seconds),
+      heel: (looks, seconds) => this.#showPets(this.#own, looks, seconds),
       nudge: to => this.#nudge(to),
       leapt: () => this.#findOwn(),
       entered: () => this.#enter(),
@@ -6482,9 +6516,7 @@ export class GameScene extends Scene {
       player.mimic(look, seconds);
       stint.aim = wayOf(look.facing);
 
-      if (look.pet) {
-        this.#showPet(seat, look.pet, seconds);
-      }
+      this.#showPets(seat, look.pets, seconds);
 
       if (!player.dead && !this.#carried) {
         this.#walked(before);
@@ -6495,17 +6527,15 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Shows whoever came along with a player as the device that runs the game tells of them, but on a car, which has
+   * Shows those who came along with a player as the device that runs the game tells of them, but on a car, which has
    * them wherever it's shown.
    *
    * @param seat The player's seat
-   * @param look What they look like
+   * @param looks What they look like
    * @param seconds The frame time
    */
-  #showPet(seat: Seat, look: TPetLook, seconds: number): void {
-    if (!isDefined(this.#world.driving.riding(seat.id))) {
-      seat.companion.mimic(look, seconds);
-    }
+  #showPets(seat: Seat, looks: readonly TPetLook[], seconds: number): void {
+    seat.pack.mimic(looks, isDefined(this.#world.driving.riding(seat.id)), seconds);
   }
 
   /**
@@ -6559,8 +6589,8 @@ export class GameScene extends Scene {
    * @param profiles What each brings, by seat, with nothing where no one sits
    */
   #seatAll(profiles: readonly TNullable<TProfile>[]): void {
-    for (const { player, companion } of this.#seats.splice(profiles.length)) {
-      companion.leave();
+    for (const { player, pack } of this.#seats.splice(profiles.length)) {
+      pack.leave();
       this.remove(player);
     }
 
@@ -6620,7 +6650,7 @@ export class GameScene extends Scene {
    * @param seat Their seat
    */
   #vanish(seat: Seat): void {
-    const { player, companion } = seat;
+    const { player, pack } = seat;
 
     seat.away = true;
     seat.helping = null;
@@ -6630,18 +6660,18 @@ export class GameScene extends Scene {
     seat.asked = STILL;
     player.graphics.isVisible = false;
     player.dismount();
-    companion.join(null, player.pos);
+    pack.join(null, player.pos);
   }
 
   /**
    * Has whoever a player brought along by their side.
    */
   #joined(): void {
-    const { profile, companion, player } = this.#seat;
+    const { profile, pack, player } = this.#seat;
     const along = companionOf(profile.stock);
 
     // One whose art didn't load stays home.
-    companion.join(along && CompanionArt[along].image.isLoaded ? along : null, player.pos);
+    pack.join(along && CompanionArt[along].image.isLoaded ? along : null, player.pos);
   }
 
   /**

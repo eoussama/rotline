@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Engine, Vector } from "excalibur";
 import type { TCharacterSkin, TPose } from "../../art/skin";
 import type { TVec } from "../../core/vec";
-import type { TPetLook } from "../../systems/looks";
+import type { TSeen } from "../../systems/looks";
 
 import { Actor, vec } from "excalibur";
 
@@ -61,7 +61,7 @@ export class Character extends Actor {
    *
    * @returns Where it is, the way it faces and its pose
    */
-  get seen(): TPetLook {
+  get seen(): TSeen {
     return { at: { x: this.pos.x, y: this.pos.y }, facing: Math.atan2(this.facing.y, this.facing.x), pose: this.pose };
   }
 

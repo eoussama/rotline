@@ -6,7 +6,7 @@ import type { TPool, TPoolKind, TSmoke } from "../core/hazards";
 import type { TLedgerSection } from "../core/ledger";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
-import type { Horde } from "./horde";
+import type { Horde, TPet } from "./horde";
 
 import { isDefined } from "@eoussama/core";
 import { Actor, Circle, Color, Rectangle, vec } from "excalibur";
@@ -239,6 +239,8 @@ export interface TGrounded {
   readonly horde: Horde;
   /** The players, each with their seat */
   readonly seats: readonly { readonly id: number; readonly player: Player }[];
+  /** The animals about, where the game is run */
+  readonly pets: readonly TPet[];
   /** A walker's health this round, which what zombies take is measured against */
   readonly walkerHealth: number;
   /** The ground burning around the town, which never goes out */
@@ -377,6 +379,16 @@ export class Effects {
   }
 
   /**
+   * Checks whether what lies on the ground hurts whoever steps there.
+   *
+   * @param at Where
+   * @returns Whether it does
+   */
+  hurts(at: TVec): boolean {
+    return this.#lying.some(({ kind, position, radius }) => SETTINGS.pools[kind].damage > 0 && distance(position, at) <= radius);
+  }
+
+  /**
    * The water shooting out of burst hydrants now, for how it sounds.
    *
    * @returns Where each is, and how hard it shoots, from 0 to 1
@@ -436,6 +448,12 @@ export class Effects {
         // Acid eats at them in the middle of a fire too, and at the car they're in.
         if (player.footing && poolAt(pools, player.footing)) {
           player.hurt(damage * seconds, kind === "fire");
+        }
+      }
+
+      for (const pet of damage > 0 ? on.pets : []) {
+        if (poolAt(pools, pet.pos)) {
+          pet.hurt(damage * seconds);
         }
       }
     }

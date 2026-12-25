@@ -15,7 +15,7 @@ export type TTrapPerkId = "overwatch" | "razorWire" | "pyromaniac" | "buzzsaw" |
  * Every perk a machine sells. Each lasts the rest of the run.
  */
 export type TPerkId = "quickHands" | "toughSkin" | "fleetFoot" | "packMule" | "heavyHitter" | "bloodthirst" | "afterburner" | "kickback" | "secondWind" | "footwork" | "lifeline"
-  | "deadeye" | "frenzy" | "magnetism" | "tinkerer" | "berserker" | "luckyCharm" | "bloodMoney" | TTrapPerkId;
+  | "deadeye" | "frenzy" | "magnetism" | "tinkerer" | "berserker" | "luckyCharm" | "bloodMoney" | "packLeader" | TTrapPerkId;
 
 /**
  * One rank of a perk: what it does then, and what it costs.
@@ -106,6 +106,8 @@ export const PERK_EFFECTS = {
   luckyCharm: [{ powerUps: 1.5, coins: 1.25, levels: 1 }, { powerUps: 2, coins: 1.5, levels: 2 }, { powerUps: 2.5, coins: 1.75, levels: 3 }, { powerUps: 3, coins: 2, levels: 5 }, { powerUps: 3.5, coins: 2.5, levels: 7 }],
   /** The times a run the player can pay to get back up after dying with Blood Money */
   revives: [1, 2, 3],
+  /** The pugs that come along with Pack Leader, how much more each takes, and how much harder it bites */
+  packLeader: [{ pugs: 2, health: 1.25, bite: 1.15 }, { pugs: 3, health: 1.5, bite: 1.3 }, { pugs: 4, health: 1.8, bite: 1.5 }, { pugs: 5, health: 2.2, bite: 1.75 }, { pugs: 5, health: 3, bite: 2.2 }],
   /** Turrets with Overwatch: how much faster they fire, how many zombies each shot goes through, and how much farther they see */
   overwatch: [{ rate: 1.4, pierce: 1, range: 1.1 }, { rate: 1.8, pierce: 2, range: 1.2 }, { rate: 2.2, pierce: 3, range: 1.3 }, { rate: 2.7, pierce: 4, range: 1.4 }, { rate: 3.3, pierce: 6, range: 1.5 }],
   /** Spike strips with Razor Wire: how much harder they cut, and how much they slow what crosses, as a share */
@@ -192,6 +194,7 @@ export const PERKS: Readonly<Record<TPerkId, TPerkSpec>> = {
   berserker: { id: "berserker", name: t("Berserker"), color: "#c8425f", ranks: ranksOf("berserker", 2500, ({ damage, heal }) => (damage === 2 ? t("Melee hits twice as hard, and its kills heal {health}", { health: heal }) : t("Melee hits {times} times as hard, and its kills heal {health}", { times: decimal(damage), health: heal }))) },
   luckyCharm: { id: "luckyCharm", name: t("Lucky Charm"), color: "#3fcf78", ranks: ranksOf("luckyCharm", 3000, ({ powerUps, levels }) => (levels === 1 ? t("{share} more power-ups, more coins, and boxed guns come 1 level up", { share: more(powerUps) }) : t("{share} more power-ups, more coins, and boxed guns come {levels} levels up", { share: more(powerUps), levels }))) },
   bloodMoney: { id: "bloodMoney", name: t("Blood Money"), color: "#a9dba0", ranks: ranksOf("revives", 4000, revives => (revives === 1 ? t("Once a run, pay to get back up after you die") : t("Pay to get back up after you die, {count} times a run", { count: revives }))) },
+  packLeader: { id: "packLeader", name: t("Pack Leader"), color: "#e3bd8b", ranks: ranksOf("packLeader", 2500, ({ pugs, health, bite }) => t("{count} pugs along, {health} tougher, with a bite {bite} harder", { count: pugs, health: more(health), bite: more(bite) })) },
   overwatch: { id: "overwatch", name: t("Overwatch"), color: "#ffc75a", ranks: ranksOf("overwatch", 2500, ({ rate, pierce }) => t("Turrets fire {share} faster, through {count} more", { share: more(rate), count: pierce })) },
   razorWire: { id: "razorWire", name: t("Razor Wire"), color: "#dfe5ea", ranks: ranksOf("razorWire", 1500, ({ damage }) => (damage === 2 ? t("Spike strips cut twice as deep and slow more") : t("Spike strips cut {times} times as deep and slow more", { times: decimal(damage) }))) },
   pyromaniac: { id: "pyromaniac", name: t("Pyromaniac"), color: "#ff7a2a", ranks: ranksOf("pyromaniac", 2000, ({ radius }) => t("Flame vents reach {share} farther, hotter and more often", { share: more(radius) })) },
@@ -213,6 +216,16 @@ export const TRAP_PERKS: Readonly<Record<TDefenseId, TTrapPerkId>> = {
   boombox: "heavyBass",
   mortar: "bombardier",
 };
+
+/**
+ * The perk that makes more of whoever comes along, whose machine stands somewhere only for those who have them.
+ */
+export const PACK_PERK = "packLeader" satisfies TPerkId;
+
+/**
+ * The most of them that ever come along with one player.
+ */
+export const LARGEST_PACK = Math.max(...PERK_EFFECTS.packLeader.map(({ pugs }) => pugs));
 
 /**
  * Gets what a perk changes at a rank.

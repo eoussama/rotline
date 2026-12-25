@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Material, Scene } from "excalibur";
 import type { Player } from "../actors/characters/player";
 import type { TZombieGlow } from "../actors/characters/zombie";
+import type { TCompanionBite } from "../content/companions";
 import type { TEliteKind } from "../content/elites";
 import type { TBlast, TChill } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
@@ -125,6 +126,12 @@ export type TMachines = Pick<Defenses, "near" | "strike" | "stands">;
 const MACHINE_RADIUS = 9;
 
 /**
+ * How far off a zombie turns on an animal that comes by it, past what it can strike, and how many turn on one at once.
+ */
+const PET_REACH = 10;
+const PET_ATTACKERS = 3;
+
+/**
  * How far a zombie must walk to be getting anywhere: less, back and forth, is being held up.
  */
 const FOOTHOLD = 6;
@@ -245,6 +252,18 @@ export interface TPrey {
 }
 
 /**
+ * An animal that came along with a player. Zombies strike one that gets under their claws, and go after one that bit
+ * them for a moment, but none comes for them.
+ */
+export interface TPet {
+  readonly pos: TVec;
+  /** How far around where it stands its body reaches */
+  readonly girth: number;
+  readonly hurt: (amount: number) => void;
+  readonly shove: (direction: TVec, speed: number) => void;
+}
+
+/**
  * The way to one of the players the horde is after, shared by every zombie that chases them.
  */
 interface TChase extends TPrey {
@@ -349,7 +368,9 @@ export class Horde {
   /** Whether a zombie looked for a way round this frame: one does at a time, so a crowd held up at once never slows a frame */
   #sought = false;
   /** How many zombies turned on each machine this frame */
-  readonly #attackers = new Map<TDevice, number>();
+  readonly #attackers = new Map<TDevice | TPet, number>();
+  /** The animals about, for this frame */
+  #pets: readonly TPet[] = [];
   /** Where the zombies stood over the last moments, while anyone sees them late */
   readonly #past = new Past();
   /** How many zombies there are in all, told by whoever runs the game, as only those near are shown */
@@ -1435,8 +1456,10 @@ export class Horde {
    * @param views What each player's camera shows, in world units
    * @param breakables The props and walls zombies break through when they're in the way
    * @param machines The machines zombies turn on when they're near
+   * @param pets The animals about, which they strike as those come by them
    */
-  update(prey: readonly TPrey[], seconds: number, views: readonly TBox[], breakables: TBreakables, machines: TMachines): void {
+  update(prey: readonly TPrey[], seconds: number, views: readonly TBox[], breakables: TBreakables, machines: TMachines, pets: readonly TPet[]): void {
+    this.#pets = pets;
     this.#track(prey);
     this.#appear(views);
     this.#arrive();
@@ -1458,6 +1481,11 @@ export class Horde {
       if (zombie.lure) {
         zombie.lure.left -= seconds;
         zombie.lure = zombie.lure.left > 0 ? zombie.lure : null;
+      }
+
+      if (zombie.grudge) {
+        zombie.grudge.left -= seconds;
+        zombie.grudge = zombie.grudge.left > 0 ? zombie.grudge : null;
       }
 
       zombie.swivel = (ZOMBIES[zombie.kind].turning ?? Infinity) * seconds;
@@ -1510,9 +1538,15 @@ export class Horde {
       return;
     }
 
+    const pet = machine ? null : this.#petFor(zombie, player);
+
+    if (pet && this.#maul(zombie, pet, seconds)) {
+      return;
+    }
+
     // One that fights from afar holds its ground once it has the player in its sights.
     if (!this.#holds(zombie, player)) {
-      this.#move(zombie, chase, machine?.at ?? null, seconds, breakables);
+      this.#move(zombie, chase, machine?.at ?? pet?.pos ?? null, seconds, breakables);
     }
 
     this.#attack(zombie, chase, seconds);
@@ -1780,6 +1814,75 @@ export class Horde {
   }
 
   /**
+   * Has a zombie turn on an animal that bit it, for a moment.
+   *
+   * @param zombie The zombie
+   * @param pet The animal
+   * @param grudge For how long, and how far off that may get before it lets it be
+   */
+  provoke(zombie: Zombie, pet: TPet, grudge: TCompanionBite["grudge"]): void {
+    zombie.grudge = { pet, reach: grudge.reach, left: grudge.seconds };
+  }
+
+  /**
+   * Picks the animal a zombie turns on: the one that bit it, or one that came right by it while the player's no nearer,
+   * unless enough are at that already. Bosses, and those that fight from afar, pay them no mind.
+   *
+   * @param zombie The zombie
+   * @param player The player it's after
+   * @returns The animal, or `null`
+   */
+  #petFor(zombie: Zombie, player: Player): TNullable<TPet> {
+    if (this.#pets.length === 0 || isBoss(zombie.kind) || isDefined(ZOMBIES[zombie.kind].keepAway)) {
+      return null;
+    }
+
+    const { grudge } = zombie;
+    const near = Math.min(ZOMBIES[zombie.kind].radius + PET_REACH, distance(zombie.pos, player.pos));
+    const nearest = closest(this.#pets, (pet) => {
+      const gap = distance(pet.pos, zombie.pos);
+
+      return grudge && pet === grudge.pet && gap <= grudge.reach ? 0 : gap - pet.girth;
+    }, near)?.item;
+
+    if (!nearest || (this.#attackers.get(nearest) ?? 0) >= PET_ATTACKERS || !this.#level.clearBetween(zombie.pos, nearest.pos)) {
+      return null;
+    }
+
+    this.#attackers.set(nearest, (this.#attackers.get(nearest) ?? 0) + 1);
+
+    return nearest;
+  }
+
+  /**
+   * Has a zombie that reached an animal strike it, as it would a player: a wind-up first, then a blow at a time.
+   *
+   * @param zombie The zombie
+   * @param pet The animal
+   * @param seconds The frame time
+   * @returns Whether it's close enough to
+   */
+  #maul(zombie: Zombie, pet: TPet, seconds: number): boolean {
+    const { radius, damage } = ZOMBIES[zombie.kind];
+    const way = sub(pet.pos, zombie.pos);
+
+    if (length(way) > radius + pet.girth + STRIKE_REACH) {
+      return false;
+    }
+
+    zombie.stalled = 0;
+    zombie.strike(length(way) > 0 ? normalize(way) : zombie.facingTo);
+    zombie.attackCooldown -= seconds;
+
+    if (zombie.attackCooldown <= 0) {
+      zombie.attackCooldown = SETTINGS.zombie.attackCooldown;
+      pet.hurt(SETTINGS.zombie.damage * damage * this.might);
+    }
+
+    return true;
+  }
+
+  /**
    * Has a zombie that reached a machine strike it, a blow at a time for its kind's damage.
    *
    * @param zombie The zombie
@@ -1911,6 +2014,15 @@ export class Horde {
       return true;
     }
 
+    // An animal in its path is thrown aside, once a charge, and doesn't stop it.
+    for (const pet of this.#pets) {
+      if (distance(zombie.pos, pet.pos) <= radius + pet.girth + SETTINGS.powers.chargeGrace && !zombie.trampled.has(pet)) {
+        zombie.trampled.add(pet);
+        pet.hurt(SETTINGS.zombie.damage * damage * SETTINGS.powers.chargeDamage);
+        pet.shove(direction, SETTINGS.powers.chargeShove);
+      }
+    }
+
     const run = this.#chases.filter(other => distance(zombie.pos, other.player.pos) <= radius + SETTINGS.player.radius + SETTINGS.powers.chargeGrace);
 
     if (run.length > 0) {
@@ -2014,6 +2126,15 @@ export class Horde {
           }
 
           hit.shove(length(away) > 0 ? normalize(away) : zombie.facingTo, LEAP.shove);
+        }
+
+        for (const pet of this.#pets) {
+          const away = sub(pet.pos, zombie.pos);
+
+          if (!isBoss(zombie.kind) && length(away) <= radius + pet.girth + LEAP.reach) {
+            pet.hurt(SETTINGS.zombie.damage * damage * LEAP.damage * this.might);
+            pet.shove(length(away) > 0 ? normalize(away) : zombie.facingTo, LEAP.shove);
+          }
         }
         break;
       }

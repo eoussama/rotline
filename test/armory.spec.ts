@@ -248,6 +248,22 @@ describe("the armory", () => {
     expect(freshFirst(open, "defense", ["spikes", "tesla"])).toEqual(["tesla", "spikes"]);
   });
 
+  it("brings the pug's perk along with it, its one machine near the start of nearly every town, and none without it", () => {
+    const pug = stockOf(buyItem(rich, ARMORY.find(({ key }) => key === "companion:pug")!)!);
+    const near = Array.from({ length: 49 }, (_, index) => ({ x: (index % 7) - 3, y: Math.floor(index / 7) - 3 }));
+    const machines = (stock: ReturnType<typeof stockOf>): number[] => ["rot", "harbor", "salt", "ember", "dusk", "mill", "gray", "low", "fen", "ash"].map((name) => {
+      const plan = new TownPlan(seedOf(name)!.value, catalog, stock);
+
+      return near.flatMap(node => [...plan.landmarksAt(node), ...plan.findsIn(node)]).filter(landmark => landmark.kind === "perk" && landmark.perk === "packLeader").length;
+    });
+
+    expect(inStock(pug, "perk", "packLeader")).toBe(true);
+    expect(inStock(matchStock(FULL_STOCK), "perk", "packLeader")).toBe(false);
+    expect(machines(pug)).toEqual(Array.from({ length: 10 }).fill(1));
+    expect(machines(FULL_STOCK).filter(count => count === 1).length).toBeGreaterThanOrEqual(9);
+    expect(machines(stockOf(NO_PROGRESS))).toEqual(Array.from({ length: 10 }).fill(0));
+  });
+
   it("builds towns without what's locked, and puts what was just bought within reach", () => {
     const seed = seedOf("rot")!.value;
     const around = (reach: number): { x: number; y: number }[] => Array.from({ length: (reach * 2 + 1) ** 2 }, (_, index) => ({ x: (index % (reach * 2 + 1)) - reach, y: Math.floor(index / (reach * 2 + 1)) - reach }));
