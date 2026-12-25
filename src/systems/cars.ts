@@ -19,8 +19,10 @@ import { CarPicture } from "../art/car-picture";
 import { depthAt, slant, straighten } from "../art/depth";
 import { propSprite } from "../art/map-art";
 import { WEAR_STAGES } from "../art/wear";
+import { CAR_SPOTS } from "../content/car-spots";
 import { ARMOR, VEHICLES } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
+import { shotThrough } from "../core/car-marks";
 import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
 import { carCovers, carGround, offBy, onCar } from "../core/driving";
@@ -29,8 +31,8 @@ import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
 import { inWorld } from "../core/props";
 import { shellHeight } from "../core/shot";
-import { UPRIGHT } from "../core/slant";
-import { boxAround, boxAroundAll, boxMiddle, circleTouchesBox, closest, closestInBox, distance } from "../core/vec";
+import { toGround, UPRIGHT } from "../core/slant";
+import { boxAround, boxAroundAll, boxMiddle, circleTouchesBox, closest, closestInBox, distance, rotate, sub } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { CAR_PROPS, HEADINGS } from "../world/cars";
 
@@ -101,6 +103,8 @@ interface TStanding {
   flames: TVec;
   /** How much more it takes, or its wreck does once it blew up */
   health: number;
+  /** The holes shot through it */
+  holes: number;
   /** Whether it blew up */
   wrecked: boolean;
   /** Whether its wreck was beaten apart too, which leaves nothing of it */
@@ -186,6 +190,8 @@ function nearestOn({ ground }: TStanding, at: TVec): TVec {
  */
 interface TCarState {
   readonly health: number;
+  /** The holes shot through it */
+  readonly holes: number;
   readonly wrecked: boolean;
   /** The seat of whoever last hurt it, for a device that takes over the run */
   readonly by: number;
@@ -278,7 +284,7 @@ export class Cars {
       const most = make.health * (car.armored ? ARMOR : 1);
       const ground = inWorld(base, tileSize);
       const home = { at: boxMiddle(ground), heading: HEADINGS[car.lies] };
-      const looks = { make, model: car.model, parked, whole: propSprite(spec.name), burnt: propSprite(car.burnt), own: id };
+      const looks = { model: car.model, parked, whole: propSprite(spec.name), burnt: propSprite(car.burnt), own: id };
 
       const standing: TStanding = {
         id,
@@ -293,6 +299,7 @@ export class Cars {
         rests: true,
         ...hoodOf(car, home),
         health: most,
+        holes: 0,
         wrecked: false,
         gone: false,
         by: 0,
@@ -419,7 +426,7 @@ export class Cars {
    * How every car that isn't as it came with the town is.
    */
   readonly ledger: TLedgerSection = ledgerSection<TCarState, TCarTimes>({
-    list: () => Array.from(this.#hurt, ({ id, health, wrecked, by, fuse, embers }) => [id, { health, wrecked, by }, { fuse, embers }] as const),
+    list: () => Array.from(this.#hurt, ({ id, health, holes, wrecked, by, fuse, embers }) => [id, { health, holes, wrecked, by }, { fuse, embers }] as const),
     put: (id, state, times) => {
       const car = this.#cars.get(Number(id));
 
@@ -433,7 +440,7 @@ export class Cars {
       const car = this.#cars.get(Number(id));
 
       if (car) {
-        this.#make(car, { health: car.most, wrecked: false, by: car.by }, { fuse: SETTINGS.cars.fuse, embers: 0 });
+        this.#make(car, { health: car.most, holes: 0, wrecked: false, by: car.by }, { fuse: SETTINGS.cars.fuse, embers: 0 });
       }
     },
   });
@@ -446,11 +453,12 @@ export class Cars {
    * @param times How long it has left there
    */
   #make(car: TStanding, state: TCarState, times: TCarTimes): void {
-    const { health, wrecked, by } = state;
+    const { health, holes, wrecked, by } = state;
     const { embers, leap } = SETTINGS.cars;
 
     car.by = by;
     car.fuse = times.fuse;
+    this.#pierce(car, holes);
 
     // It fell apart here, but not there.
     if (car.gone && (!wrecked || health > 0)) {
@@ -508,12 +516,35 @@ export class Cars {
    *
    * @param prop What stopped it, by its map object
    * @param amount How hard it hits, in pistol hits
+   * @param into Where a bullet went into it, on the ground, or `null` for a shot that leaves no hole
    */
-  strike(prop: number, amount: number): void {
+  strike(prop: number, amount: number, into: TNullable<TVec>): void {
     const car = this.#cars.get(prop);
 
-    if (car) {
-      this.#hit(car, amount);
+    if (!car) {
+      return;
+    }
+
+    // Which hole it leaves is for whoever runs the game to say, too, as everyone sees the same ones.
+    if (into && !car.wrecked && !this.#turn.follows) {
+      const { pose: { at, heading }, car: { make, model } } = car;
+
+      this.#pierce(car, shotThrough(CAR_SPOTS.get(model) ?? [], car.holes, rotate(toGround(sub(into, at)), -heading), VEHICLES[make].build.size, heading));
+    }
+
+    this.#hit(car, amount);
+  }
+
+  /**
+   * Sets which holes are shot through a car, and shows them.
+   *
+   * @param car The car
+   * @param holes The holes
+   */
+  #pierce(car: TStanding, holes: number): void {
+    if (holes !== car.holes) {
+      car.holes = holes;
+      car.picture.pierce(holes);
     }
   }
 

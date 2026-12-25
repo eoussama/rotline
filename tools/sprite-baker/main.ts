@@ -43,6 +43,7 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { CHARACTER_SCALE } from "../../src/art/wardrobe";
 import { WALL_TIERS } from "../../src/content/building";
+import { CAR_FACES } from "../../src/content/car-spots";
 import { PART_IDS } from "../../src/content/getaway";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
 import { EDGES } from "../../src/core/building";
@@ -50,6 +51,7 @@ import { writeSteps } from "../../src/core/props";
 import { CAMERA_ELEVATION, SLANT } from "../../src/core/slant";
 import { SETTINGS } from "../../src/settings";
 import { partModel } from "./boat-parts";
+import { findSpots } from "./car-spots";
 import { BAKE_JOBS, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { HELD, MADE, WEAPONS } from "./kit";
 import { CAR_HEADINGS, CAR_JOBS, GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
@@ -1579,6 +1581,30 @@ async function bakeCar(job: TCarJob): Promise<void> {
 }
 
 /**
+ * Finds the spots marks go on for every car, and saves them all.
+ *
+ * @returns When they're saved
+ */
+async function bakeCarSpots(): Promise<void> {
+  const unit = (MAP_PIXELS_PER_UNIT * SETTINGS.tileSize) / MAP_TILE_PIXELS;
+  const lines: string[] = [];
+
+  for (const job of CAR_JOBS) {
+    // Pointing right, its middle on the ground at the origin.
+    const { holder, size } = await placeModel(job.model, -1);
+
+    holder.updateMatrixWorld(true);
+
+    const spots = findSpots(holder, size.length(), unit);
+
+    write(`${job.name}: ${(size.z * unit).toFixed(0)} by ${(size.x * unit).toFixed(0)}, ${CAR_FACES.map((face, side) => `${spots.filter(([on]) => on === side).length} ${face}`).join(", ")}`);
+    lines.push(`  ${JSON.stringify(job.name)}: ${JSON.stringify(spots)}`);
+  }
+
+  await save("car-spots", preview, [{ path: "car-spots.json", content: `{\n${lines.join(",\n")}\n}\n` }]);
+}
+
+/**
  * Lists every job's animation clips, to map them in `jobs.ts`.
  *
  * @returns When every model is listed
@@ -1636,6 +1662,10 @@ document.getElementById("cars")?.addEventListener("click", run(async () => {
     await bakeCar(job);
   }
 
+  write("Done.");
+}));
+document.getElementById("car-spots")?.addEventListener("click", run(async () => {
+  await bakeCarSpots();
   write("Done.");
 }));
 document.getElementById("map-art")?.addEventListener("click", run(async () => {

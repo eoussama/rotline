@@ -831,7 +831,7 @@ export class GameScene extends Scene {
     this.#bullets = new Bullets(this, this.#level, this.#turn, {
       fired: (...about) => this.#pass("fired", about),
       wall: (position, direction) => this.#onBulletWall(position, direction),
-      stopped: (prop, shot, damage) => this.#onStopped(prop, shot, damage),
+      stopped: (prop, shot, damage, at) => this.#onStopped(prop, shot, damage, at),
       // Only the player's own shots mark the crosshair and tick; a turret's hits are its own.
       struck: (killed, shot, critical, zombie) => {
         if (shot.sentry) {
@@ -3052,15 +3052,16 @@ export class GameScene extends Scene {
 
   /**
    * Lands a shot on the car that stopped it, if one did. A turret's strays do cars no harm, or it would blow up
-   * those it stands by, and cold does them none either.
+   * those it stands by, and cold does them none either. Only bullets leave holes.
    *
    * @param prop What stopped it, by its map object
    * @param shot What it carried
    * @param damage How hard it hit
+   * @param at Where it hit, on the ground
    */
-  #onStopped(prop: number, shot: TShot, damage: number): void {
+  #onStopped(prop: number, shot: TShot, damage: number, at: TVec): void {
     if (!shot.sentry && shot.kind !== "frost") {
-      this.#world.cars.strike(prop, damage);
+      this.#world.cars.strike(prop, damage, shot.kind === "bullet" ? at : null);
     }
   }
 

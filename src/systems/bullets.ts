@@ -68,8 +68,8 @@ export interface TBulletListeners {
   readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec, ridden: TNullable<number>) => void;
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
-  /** A shot of any kind, a beam or a lick of flame too, was stopped by a bigger prop: which, what it carries, and how hard it hit */
-  readonly stopped: (prop: number, shot: TShot, damage: number) => void;
+  /** A shot of any kind, a beam or a lick of flame too, was stopped by a bigger prop: which, what it carries, how hard it hit, and where, on the ground */
+  readonly stopped: (prop: number, shot: TShot, damage: number, at: TVec) => void;
   /**
    * A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and
    * the zombie, or `null` for a rival in a match
@@ -213,10 +213,11 @@ export class Bullets {
    * @param damage How hard it hit
    */
   #stopped(at: TVec, path: ShotPath, shot: TShot, damage: number): void {
-    const prop = this.#level.stoppedBy(path.ground(at), path.past, path.ridden);
+    const ground = path.ground(at);
+    const prop = this.#level.stoppedBy(ground, path.past, path.ridden);
 
     if (isDefined(prop)) {
-      this.#on.stopped(prop, shot, damage);
+      this.#on.stopped(prop, shot, damage, ground);
     }
   }
 

@@ -1,7 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { ExcaliburGraphicsContext, Material, Sprite } from "excalibur";
-import type { TVehicle } from "../content/vehicles";
-import type { TCarMark, TMarkShown } from "../core/car-marks";
+import type { TCarMark, TMarkShown, TWearMark } from "../core/car-marks";
 import type { TCarPose } from "../core/driving";
 import type { TBox, TVec } from "../core/vec";
 import type { TShownProp } from "./map-art";
@@ -9,7 +8,8 @@ import type { Stage } from "./stage";
 
 import { Actor } from "excalibur";
 
-import { carMarks, showMark } from "../core/car-marks";
+import { CAR_SPOTS } from "../content/car-spots";
+import { holeMarks, isShot, showMark, wearMarks } from "../core/car-marks";
 import { pictureFor } from "../core/slant";
 import { stamp } from "../fx/draw-layer";
 import { shaderMaterial } from "../fx/materials";
@@ -22,11 +22,10 @@ import { WEAR_STAGES } from "./wear";
 
 
 /**
- * What a car is drawn with: its make, its model's name, which its pictures pointing any way go by, how it looks as the
- * town parked it, whole and burned out, and a number of its own, which its dents and bullet holes go by.
+ * What a car is drawn with: its model's name, which its pictures pointing any way go by, how it looks as the town
+ * parked it, whole and burned out, and a number of its own, which its dents and bullet holes go by.
  */
 export interface TCarLooks {
-  readonly make: TVehicle;
   readonly model: string;
   readonly parked: TShownProp;
   readonly whole: Sprite;
@@ -70,10 +69,11 @@ export class CarPicture {
   /** What chars a wreck that isn't where the town parked it */
   #charred: TNullable<Material> = null;
   #burnt = false;
-  /** How battered it is, 0 for whole */
+  /** How battered it is, 0 for whole, and the holes shot through it */
   #worn = 0;
-  /** Every mark it gets as it wears, worked out with the first */
-  #marks: TNullable<readonly TCarMark[]> = null;
+  #shot = 0;
+  /** Every mark it gets as it wears, and every hole it can have, worked out with the first */
+  #marks: TNullable<{ readonly worn: readonly TWearMark[]; readonly holes: readonly TCarMark[] }> = null;
   /** The way it's drawn pointing, and the marks that show so, picked again as either changes */
   #heading: number;
   #shown: TNullable<readonly TDrawnMark[]> = null;
@@ -121,6 +121,16 @@ export class CarPicture {
    */
   wear(stage: number): void {
     this.#worn = stage;
+    this.#shown = null;
+  }
+
+  /**
+   * Has it show the holes shot through it.
+   *
+   * @param holes Those there are
+   */
+  pierce(holes: number): void {
+    this.#shot = holes;
     this.#shown = null;
   }
 
@@ -261,10 +271,15 @@ export class CarPicture {
    * @returns The marks
    */
   get #drawn(): readonly TDrawnMark[] {
-    const { make, own } = this.#looks;
+    if (this.#shown) {
+      return this.#shown;
+    }
 
-    this.#marks ??= carMarks(make.body, make.build.size, WEAR_STAGES, own);
-    this.#shown ??= this.#marks.filter(({ stage }) => stage <= this.#worn).flatMap((mark) => {
+    const { model, own } = this.#looks;
+    const spots = CAR_SPOTS.get(model) ?? [];
+    const { worn, holes } = this.#marks ??= { worn: wearMarks(spots, WEAR_STAGES, own), holes: holeMarks(spots, own) };
+
+    this.#shown = [...worn.filter(({ stage }) => stage <= this.#worn), ...holes.filter((_, index) => isShot(this.#shot, index))].flatMap((mark) => {
       const shown = showMark(mark, this.#heading);
 
       return shown ? [{ mark, shown }] : [];
@@ -281,7 +296,7 @@ export class CarPicture {
    * @param corner Where it's drawn from, from the car's middle on the ground
    */
   #mark(context: ExcaliburGraphicsContext, scale: number, corner: TVec): void {
-    if (this.#worn === 0 || this.#burnt) {
+    if ((this.#worn === 0 && this.#shot === 0) || this.#burnt) {
       return;
     }
 

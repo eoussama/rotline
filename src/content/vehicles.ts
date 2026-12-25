@@ -32,7 +32,7 @@ export interface TCarPanel {
 }
 
 /**
- * What a car's body is like: the flat panels on top of it and down its sides, which dents and holes go in, where its
+ * What a car's body is like: the flat panels on top of it and down its sides, which hide what's behind them, where its
  * engine is, which smokes and burns, where its exhaust comes out, and where whoever rides on it stands, with an animal
  * by them.
  */
