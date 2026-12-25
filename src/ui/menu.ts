@@ -50,7 +50,7 @@ import { CODE_LENGTH, readCode } from "../net/rooms-protocol";
 import { PortraitUrls } from "../resources";
 import { canRumble } from "../systems/rumble";
 import { armoryPicture } from "./armory-pictures";
-import { button, chip, element, icon, replay, setParts, setText } from "./dom";
+import { button, chip, element, icon, replay, setOneOf, setParts, setText } from "./dom";
 import { APART, lobbyBoard, lobbyLine, lobbySign } from "./lobby";
 import { scoreTable } from "./scoreboard";
 import { roomLink, share, shareLink, shareText } from "./share";
@@ -826,6 +826,13 @@ export class Menu {
     }
 
     this.#stopListening();
+
+    // Each opens at its top, however far down the one before was.
+    if (screen !== this.#screen) {
+      this.#root.scrollTop = 0;
+      this.#panel.scrollTop = 0;
+    }
+
     this.#screen = screen;
     this.#root.hidden = !isDefined(screen);
     this.#root.dataset.screen = screen && SETTINGS_SCREENS.has(screen) ? "settings" : screen ?? "";
@@ -1888,15 +1895,15 @@ export class Menu {
 
     if (item.kind === "choice" || item.kind === "unlock") {
       const picture = icon("menu__picture");
+      const choice = item.kind === "choice";
 
-      picture.hidden = item.kind === "choice" && !isDefined(item.picture);
-      row.append(picture, label(item.kind === "choice" ? item.label : item.unlock.name), element("span", "menu__value"), element("span", "menu__detail"));
+      row.append(...(choice && !isDefined(item.picture) ? [] : [picture]), label(choice ? item.label : item.unlock.name), element("span", "menu__value"), element("span", choice ? "menu__detail one-of" : "menu__detail"));
 
-      if (item.kind === "choice" && item.more) {
+      if (choice && item.more) {
         row.append(element("span", "menu__more"));
       }
 
-      if (item.kind === "unlock") {
+      if (!choice) {
         picture.loading = "lazy";
         picture.src = armoryPicture(item.unlock);
         row.style.setProperty("--glow", item.unlock.color);
@@ -2073,14 +2080,20 @@ export class Menu {
    * @returns The lines
    */
   #survivorMore(survivor: TSurvivorId): readonly HTMLElement[] {
-    const { name, description, color } = ABILITIES[survivor];
     const { rank, share, next } = masteryOf(this.#progress.mastery[survivor] ?? 0);
-    const ability = element("span", "menu__ability");
-    const title = chip("menu__ability-name", name);
+    const ability = element("span", "one-of");
     const mastery = element("span", "menu__mastery");
 
-    title.style.color = color;
-    ability.append(title, ` ${description}`);
+    setOneOf(ability, SURVIVOR_IDS.map((id) => {
+      const { name, description, color } = ABILITIES[id];
+      const line = element("span", "menu__ability");
+      const title = chip("menu__ability-name", name);
+
+      title.style.color = color;
+      line.append(title, ` ${description}`);
+
+      return line;
+    }), SURVIVOR_IDS.indexOf(survivor));
     mastery.append(chip("menu__rank", t("Rank {rank} of {all}", { rank, all: MASTERY.length })), barOf(share), chip("menu__rank-next", next === null ? t("Mastered") : t("{points} earned", { points: points(next) })));
 
     return [ability, mastery];
@@ -2601,7 +2614,7 @@ export class Menu {
         }
 
         if (detail) {
-          setText(detail, item.describe(index));
+          setOneOf(detail, Array.from({ length: item.count }, (_, one) => chip("", item.describe(one))), index);
         }
 
         if (picture && item.picture && picture.getAttribute("src") !== item.picture(index)) {

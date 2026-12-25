@@ -909,8 +909,9 @@
   background: rgb(0 0 0 / 30%);
 }
 
-.menu__item--choice .menu__picture[hidden] {
-  display: none;
+.menu__item--choice:not(:has(> .menu__picture)) {
+  grid-template: "label value" auto "detail detail" auto "more more" auto / minmax(0, 1fr) auto;
+  padding-inline: 6px;
 }
 
 .menu__item--choice .menu__value {
