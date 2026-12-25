@@ -93,6 +93,8 @@ export class CarPlate {
     this.root.classList.toggle("car--failing", car.failing);
     this.root.classList.toggle("car--low", car.low);
     this.#health.show(car.share);
-    this.#fuel.show(car.fuel);
+    // It drains all along, so it goes a hundredth at a time, or the bar would never stop being drawn anew. While
+    // there's any left, some shows.
+    this.#fuel.show(Math.ceil(car.fuel * 100) / 100);
   }
 }

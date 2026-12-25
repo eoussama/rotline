@@ -796,7 +796,7 @@ export class TownPlan {
    * @returns Whether it does
    */
   #hasBay(node: TNode): boolean {
-    return this.#roomAt(node) > 0 && hasBay(node, this.#streetsOf(node), cell => this.lotAt(cell));
+    return hasBay(node, this.#streetsOf(node), cell => this.lotAt(cell));
   }
 
   /**

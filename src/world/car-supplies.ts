@@ -4,13 +4,13 @@ import type { TPropCatalog, TTileRect } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TDistrict } from "./districts";
 
-import { CELL_TILES } from "../core/grid";
 import { propBase } from "../core/props";
 import { boxesOverlap } from "../core/vec";
 import { spanTiles } from "./builder";
 import { carsIn, groundOf, imageAbout, takenIn, tilesIn } from "./car-room";
 import { HIDDEN_ROWS } from "./insides";
 import { keyOf } from "./lattice";
+import { tilesOf } from "./lots";
 
 
 
@@ -74,16 +74,6 @@ function hiddenIn(fragment: TFragment, catalog: TPropCatalog): TTileRect[] {
 }
 
 /**
- * Lists the tiles of a cell of the town.
- *
- * @param cell The cell
- * @returns The tiles
- */
-function tilesOf(cell: TTile): TTile[] {
-  return spanTiles([cell.x * CELL_TILES, cell.y * CELL_TILES, (cell.x + 1) * CELL_TILES - 1, (cell.y + 1) * CELL_TILES - 1]);
-}
-
-/**
  * Leaves what cars about town may be missing in a piece of it: a can of gas, an engine, both or neither. Each lies in
  * plain sight, by something rather than out in the middle of nowhere, with room to walk all the way round it.
  *
@@ -109,7 +99,7 @@ export function leaveSupplies(fragment: TFragment, catalog: TPropCatalog, distri
   const standing = new Set([...tiles, ...sturdy.flatMap(tilesIn)].map(keyOf));
   const taken = new Set([...standing, ...kept, ...[...slight, ...cars, ...lying].flatMap(tilesIn).map(keyOf)]);
   const hidden = hiddenIn(fragment, catalog);
-  const tilesHere = fragment.ground.flatMap(({ cell }) => tilesOf(cell));
+  const tilesHere = tilesOf(fragment.ground.map(({ cell }) => cell));
   const ground = new Set(tilesHere.map(keyOf));
   // Whatever stands just past this piece of town may be tall too.
   const open = tilesHere.filter(({ x, y }) => ground.has(keyOf({ x, y: y + HIDDEN_ROWS })) && !hidden.some(box => boxesOverlap(box, { left: x, top: y, right: x + 1, bottom: y + 1 })));

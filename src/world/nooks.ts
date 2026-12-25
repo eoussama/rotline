@@ -1,12 +1,14 @@
 import type { TTile } from "../core/grid";
 import type { TTileRect } from "../core/props";
 import type { TVec } from "../core/vec";
+import type { TWay } from "./lattice";
 
 import { footprintTiles, isSmall, SOLID_COVER, tileCover } from "../core/props";
-import { boxAroundAll, boxesOverlap, circleTouchesBox, distance } from "../core/vec";
+import { boxAroundAll, boxesOverlap, circleTouchesBox, closestInBox, distance } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { spanTiles } from "./builder";
-import { keyOf } from "./lattice";
+import { tilesIn } from "./car-room";
+import { beside, keyOf, WAY_LIST } from "./lattice";
 
 
 
@@ -52,18 +54,6 @@ function grown(box: TTileRect, by: number): TTileRect {
 }
 
 /**
- * Lists the tiles beside a tile.
- *
- * @param tile The tile
- * @returns The four of them: left, right, above and below
- */
-function besides(tile: TTile): readonly [TTile, TTile, TTile, TTile] {
-  const { x, y } = tile;
-
-  return [{ x: x - 1, y }, { x: x + 1, y }, { x, y: y - 1 }, { x, y: y + 1 }];
-}
-
-/**
  * Checks whether something put down leaves a nook by it: a spot the player fits into and no zombie gets near enough to
  * strike them in, since zombies keep to whole tiles.
  *
@@ -79,7 +69,7 @@ export function leavesNook(put: readonly TTileRect[], around: TNookGround): bool
   const boxes = [...props, ...cars];
   // What's smaller than a tile shuts no more than the ground it's on.
   const shut = new Set(props.filter(box => !isSmall(box)).flatMap(footprintTiles).map(keyOf));
-  const walked = new Map(spanTiles([far.left, far.top, far.right - 1, far.bottom - 1])
+  const walked = new Map(tilesIn(far)
     .filter(tile => around.isOpen(tile) && !shut.has(keyOf(tile)) && tileCover(cars, tile) < SOLID_COVER)
     .map(tile => [keyOf(tile), tile]));
   // Where zombies come from anywhere else, by the edge of what's looked at.
@@ -87,36 +77,37 @@ export function leavesNook(put: readonly TTileRect[], around: TNookGround): bool
   const reached = new Set(next.map(keyOf));
 
   for (let tile = next.pop(); tile; tile = next.pop()) {
-    for (const beside of besides(tile)) {
-      const key = keyOf(beside);
+    for (const way of WAY_LIST) {
+      const onward = beside(tile, way);
+      const key = keyOf(onward);
 
       if (walked.has(key) && !reached.has(key)) {
         reached.add(key);
-        next.push(beside);
+        next.push(onward);
       }
     }
   }
 
-  // Whether a zombie standing on a tile strikes someone at a spot, as near as it gets there.
-  const strikes = (tile: TTile, spot: TVec): boolean => {
-    const [left, right, above, below] = besides(tile).map(beside => reached.has(keyOf(beside)) ? 0 : GIRTH) as [number, number, number, number];
-    const at = { x: Math.max(tile.x + left, Math.min(spot.x, tile.x + 1 - right)), y: Math.max(tile.y + above, Math.min(spot.y, tile.y + 1 - below)) };
+  // Where the middle of a zombie on a tile may be: as near its edge as it gets there.
+  const standsIn = (tile: TTile): TTileRect => {
+    const kept = (way: TWay): number => (reached.has(keyOf(beside(tile, way))) ? 0 : GIRTH);
 
-    return distance(at, spot) <= STRIKES;
+    return { left: tile.x + kept("west"), top: tile.y + kept("north"), right: tile.x + 1 - kept("east"), bottom: tile.y + 1 - kept("south") };
   };
 
-  return spanTiles([near.left, near.top, near.right - 1, near.bottom - 1]).some((tile) => {
+  return tilesIn(near).some((tile) => {
     if (reached.has(keyOf(tile)) || !around.isOpen(tile)) {
       return false;
     }
 
-    const by = boxes.filter(box => boxesOverlap(box, grown({ left: tile.x, top: tile.y, right: tile.x + 1, bottom: tile.y + 1 }, FEET)));
-    const from = spanTiles([tile.x - 2, tile.y - 2, tile.x + 2, tile.y + 2]).filter(other => reached.has(keyOf(other)));
+    const about = grown({ left: tile.x, top: tile.y, right: tile.x + 1, bottom: tile.y + 1 }, FEET);
+    const by = boxes.filter(box => boxesOverlap(box, about));
+    const from = spanTiles([tile.x - 2, tile.y - 2, tile.x + 2, tile.y + 2]).filter(other => reached.has(keyOf(other))).map(standsIn);
 
     return SPOTS.some((spot) => {
       const at = { x: tile.x + spot.x, y: tile.y + spot.y };
 
-      return !by.some(box => circleTouchesBox(at, FEET, box)) && !from.some(other => strikes(other, at));
+      return !by.some(box => circleTouchesBox(at, FEET, box)) && !from.some(ground => distance(closestInBox(at, ground), at) <= STRIKES);
     });
   });
 }

@@ -83,6 +83,14 @@ const TREMBLE = { seconds: 1.4, distance: 1.1, rate: 58 } as const;
 const TOLL = 14;
 
 /**
+ * What was done to a car: whether its engine is gone, and how much of all that hits it wears it, from 0 to 1.
+ */
+export interface TCarRig {
+  readonly gutted: boolean;
+  readonly braced: number;
+}
+
+/**
  * A car standing about town.
  */
 interface TStanding {
@@ -110,8 +118,7 @@ interface TStanding {
   flames: TVec;
   /** How much more it takes, or its wreck does once it blew up */
   health: number;
-  /** How much of all that hits it wears it, from 0 to 1 */
-  braced: number;
+  braced: TCarRig["braced"];
   /** The holes shot through it */
   holes: number;
   /** Whether it blew up */
@@ -414,28 +421,18 @@ export class Cars {
   }
 
   /**
-   * Has a car look as if its engine is gone, or in there.
+   * Notes what was done to a car: whether its engine is gone, which it looks, and how much of all that hits it still
+   * wears it.
    *
    * @param id Its map object
-   * @param gutted Whether it's gone, or `null` for as the town parked it
+   * @param rig What was done, or `null` for as the town parked it
    */
-  gut(id: number, gutted: TNullable<boolean>): void {
-    const car = this.#cars.get(id);
-
-    car?.picture.gut(gutted ?? !car.works.engine);
-  }
-
-  /**
-   * Has less of all that hits a car wear it, or as much as ever.
-   *
-   * @param id Its map object
-   * @param share How much of it does, from 0 to 1
-   */
-  brace(id: number, share: number): void {
+  rig(id: number, rig: TNullable<TCarRig>): void {
     const car = this.#cars.get(id);
 
     if (car) {
-      car.braced = share;
+      car.braced = rig?.braced ?? 1;
+      car.picture.gut(rig?.gutted ?? !car.works.engine);
     }
   }
 

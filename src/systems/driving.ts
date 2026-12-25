@@ -189,7 +189,7 @@ export function buildOf(ride: TRide): TCarBuild {
  * What driving needs from the rest of the game.
  */
 export interface TDrivingNeeds {
-  readonly cars: Pick<Cars, "brace" | "find" | "gut" | "knock" | "mend" | "nearest" | "stand">;
+  readonly cars: Pick<Cars, "find" | "knock" | "mend" | "nearest" | "rig" | "stand">;
   readonly turn: Turn;
   /** What a car drives over and into */
   readonly road: (car: number) => TRoad;
@@ -284,8 +284,7 @@ export class Driving {
     drop: (id) => {
       this.#kept.delete(Number(id));
       this.#needs.cars.stand(Number(id), null, true);
-      this.#needs.cars.gut(Number(id), null);
-      this.#needs.cars.brace(Number(id), 1);
+      this.#needs.cars.rig(Number(id), null);
     },
   });
 
@@ -901,8 +900,7 @@ export class Driving {
     kept.ride = placed;
     this.#kept.set(ride.id, kept);
     this.#needs.cars.stand(ride.id, motion, rests);
-    this.#needs.cars.gut(ride.id, !ride.fit.engine);
-    this.#needs.cars.brace(ride.id, wearShare(ride.kit));
+    this.#needs.cars.rig(ride.id, { gutted: !ride.fit.engine, braced: wearShare(ride.kit) });
 
     return kept;
   }

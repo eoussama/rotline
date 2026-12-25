@@ -8,6 +8,8 @@ import type { FragmentBuilder } from "./builder";
 
 import { inStock } from "../core/armory";
 import { hasBox } from "../core/box";
+import { bayOf } from "../core/stations";
+import { spanTiles } from "./builder";
 import { hangStand } from "./stands";
 
 
@@ -73,16 +75,6 @@ const BAY_LINES = "garage-bay";
 const BAY_SIZE = { aside: 2, rows: 2 } as const;
 
 /**
- * Finds the middle of a repair station's bay, on the street past the sidewalk.
- *
- * @param slot The station's spot
- * @returns The bay's middle, in tiles
- */
-function bayAt(slot: TTile): TTile {
-  return { x: slot.x + 0.5, y: slot.y + 1 + BAY_SIZE.rows / 2 };
-}
-
-/**
  * Lists the tiles a repair station's bay takes up.
  *
  * @param slot The station's spot
@@ -91,7 +83,7 @@ function bayAt(slot: TTile): TTile {
 export function bayTiles(slot: TTile): TTile[] {
   const { aside, rows } = BAY_SIZE;
 
-  return Array.from({ length: rows }, (_, row) => slot.y + 1 + row).flatMap(y => Array.from({ length: aside * 2 + 1 }, (_, index) => ({ x: slot.x - aside + index, y })));
+  return spanTiles([slot.x - aside, slot.y + 1, slot.x + aside, slot.y + rows]);
 }
 
 /**
@@ -125,10 +117,10 @@ export function placeLandmark(builder: FragmentBuilder, landmark: TLandmark, slo
       break;
 
     case "garage": {
-      const { x, y } = bayAt(slot);
-      const { width, depth } = builder.baseOf(BAY_LINES);
+      // The lines go right where a car pulls up.
+      const { x, y } = bayOf({ tile: wall }, 1);
 
-      builder.station({ kind: "garage" }, wall).placeBase(BAY_LINES, x - width / 2, y - depth / 2);
+      builder.station({ kind: "garage" }, wall).placeOn(BAY_LINES, { x: x - 0.5, y: y - 0.5 });
       break;
     }
 

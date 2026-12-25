@@ -63,7 +63,7 @@ const DEEP = 3;
 /**
  * The room there is on a crossing's roads: the tiles nothing may be left on, and the pieces of town beside them.
  */
-export interface TRoadRoom {
+interface TRoadRoom {
   readonly kept: ReadonlySet<string>;
   readonly around: readonly TNeighbor[];
 }

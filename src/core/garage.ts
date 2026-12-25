@@ -1,7 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TTuneId } from "../content/tunes";
 import type { TCarBuild } from "./driving";
-import type { TStatChange } from "./loadout";
+import type { TBenchPick, TStatChange } from "./loadout";
 
 import { SHOCK_HULL, TUNE_EFFECTS, TUNE_IDS, TUNE_RANKS, TUNES } from "../content/tunes";
 import { hasRoom } from "./car-parts";
@@ -37,10 +37,9 @@ export type TGaragePick
  * Tells what a repair station can do for a car from what the bench can for a gun, among cards.
  *
  * @param card The card
- * @param card.kind What it's about
  * @returns Whether it's about a car
  */
-export function isGaragePick<T extends { readonly kind: string }>(card: T | TGaragePick): card is TGaragePick {
+export function isGaragePick(card: TBenchPick | TGaragePick): card is TGaragePick {
   return card.kind === "fix" || card.kind === "fill" || card.kind === "tune";
 }
 

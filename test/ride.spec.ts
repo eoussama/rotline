@@ -2,6 +2,7 @@ import type { TVehicleId } from "../src/content/vehicles";
 import type { TCarWorks } from "../src/core/car-parts";
 import type { TCarPose, TDriverAsks, TGiving, TKnock, TRoad } from "../src/core/driving";
 import type { TBox, TVec } from "../src/core/vec";
+import type { TCarRig } from "../src/systems/cars";
 import type { TDrivingNeeds, TInTheWay, TRide, TRunDown } from "../src/systems/driving";
 
 import { Actor } from "excalibur";
@@ -29,10 +30,8 @@ interface TGarage {
   readonly turn: Turn;
   /** How each car was last stood, and whether it came to rest */
   readonly stood: Map<number, { pose: TCarPose | null; rests: boolean }>;
-  /** Whether each car was last told its engine is gone */
-  readonly bays: Map<number, boolean | null>;
-  /** How much of what hits each car still wears it, and the ones made as good as new */
-  readonly braced: Map<number, number>;
+  /** What was last said to be done to each car, and the ones made as good as new */
+  readonly rigs: Map<number, TCarRig | null>;
   readonly mended: number[];
   readonly knocks: { car: number; amount: number }[];
   readonly crashes: { car: number; knock: TKnock }[];
@@ -54,8 +53,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
   const turn = new Turn();
   const home: ReadonlyMap<number, { make: TVehicleId; pose: TCarPose }> = new Map([[7, { make: "pickup", pose: { at: { x: 400, y: 300 }, heading: 0 } }], [8, { make: "sports", pose: { at: { x: 2000, y: 300 }, heading: 0 } }]]);
   const stood: TGarage["stood"] = new Map();
-  const bays: TGarage["bays"] = new Map();
-  const braced: TGarage["braced"] = new Map();
+  const rigs: TGarage["rigs"] = new Map();
   const mended: TGarage["mended"] = [];
   const knocks: TGarage["knocks"] = [];
   const crashes: TGarage["crashes"] = [];
@@ -72,11 +70,8 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     stand: (id, pose, rests) => {
       stood.set(id, { pose, rests });
     },
-    gut: (id, gutted) => {
-      bays.set(id, gutted);
-    },
-    brace: (id, share) => {
-      braced.set(id, share);
+    rig: (id, rig) => {
+      rigs.set(id, rig);
     },
     mend: (id) => {
       mended.push(id);
@@ -103,7 +98,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     },
   });
 
-  return { driving, turn, stood, bays, braced, mended, knocks, crashes, people, hits, things };
+  return { driving, turn, stood, rigs, mended, knocks, crashes, people, hits, things };
 }
 
 /**
@@ -255,7 +250,7 @@ describe("driving", () => {
   it("takes a part from anyone, as long as someone in the run may drive its make", () => {
     const works = { flats: 0, engine: false, fuel: 0.5 };
     const engine = { part: "engine", count: 1 } as const;
-    const { driving, turn, bays } = garage([], seat => seat === 0, works);
+    const { driving, turn, rigs } = garage([], seat => seat === 0, works);
     const locked = garage([], () => false, works);
 
     turn.as(1, () => {
@@ -265,7 +260,7 @@ describe("driving", () => {
     });
     expect(driving.nearest(BESIDE)?.offer.blocked).toBeNull();
     // It no longer looks as if there's none in there.
-    expect(bays.get(7)).toBe(false);
+    expect(rigs.get(7)?.gutted).toBe(false);
 
     expect(locked.driving.taking(BESIDE, engine)).toBeNull();
     // That comes before what it's missing: it would do them no good.
@@ -416,7 +411,7 @@ describe("driving", () => {
     there.driving.ledger.drop("7");
     expect(there.driving.nearest(BESIDE)).toMatchObject({ offer: { needs: "Needs two tires and gas" } });
     // It looks as it did when the town parked it.
-    expect(there.bays.get(7)).toBeNull();
+    expect(there.rigs.get(7)).toBeNull();
   });
 
   it("goes faster and farther, and wears less, with what a repair station built into it", () => {
@@ -427,7 +422,7 @@ describe("driving", () => {
     }
 
     expect(tuned.driving.service(99, { kind: "fix", price: 0 })).toBe(false);
-    expect(tuned.braced.get(7)).toBeLessThan(1);
+    expect(tuned.rigs.get(7)?.braced).toBeLessThan(1);
 
     for (const { driving } of [plain, tuned]) {
       driving.board(7);
@@ -484,20 +479,20 @@ describe("driving", () => {
 
     here.driving.service(7, { kind: "tune", id: "plating", price: 0 });
     tell(here, there);
-    expect(there.braced.get(7)).toBe(here.braced.get(7));
+    expect(there.rigs.get(7)).toEqual(here.rigs.get(7));
 
     const [[id, what, when]] = [...here.driving.ledger.list()] as [[string, object, never]];
 
     there.driving.ledger.put(id, { ...what, kit: { tunes: { plating: 500 } } } as never, when);
-    expect(there.braced.get(7)).toBeGreaterThan(0.5);
+    expect(there.rigs.get(7)?.braced).toBeGreaterThan(0.5);
 
     // Without a word of it, it's as it came.
     there.driving.ledger.put(id, { ...what, kit: undefined } as never, when);
-    expect(there.braced.get(7)).toBe(1);
+    expect(there.rigs.get(7)?.braced).toBe(1);
 
     there.driving.ledger.put(id, what as never, when);
     there.driving.ledger.drop(id);
-    expect(there.braced.get(7)).toBe(1);
+    expect(there.rigs.get(7)).toBeNull();
   });
 
   it("strikes whoever is in its way once, and them again only a while after", () => {

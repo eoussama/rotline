@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TRandom } from "./random";
 
+import { pickBy } from "./random";
 import { t } from "./words";
 
 
@@ -41,7 +42,7 @@ export const WHOLE_WORKS: TCarWorks = { flats: 0, engine: true, fuel: 1 };
 /**
  * How much of a tank a can fills.
  */
-export const CAN = 0.45;
+const CAN = 0.45;
 
 /**
  * How full a tank is, at least, for no more to go in.
@@ -68,24 +69,11 @@ const TWO_FLAT = 0.3;
  * @returns What it has
  */
 export function rollWorks(random: TRandom): TCarWorks {
-  const roll = random() * 100;
+  const left = pickBy(Object.keys(LEFT) as (keyof typeof LEFT)[], state => LEFT[state], random);
   const fuel = TANK.least + random() * (TANK.most - TANK.least);
   const flats = random() < TWO_FLAT ? 2 : 1;
-  const { ready, dry, flat, stuck } = LEFT;
 
-  if (roll < ready) {
-    return { flats: 0, engine: true, fuel };
-  }
-
-  if (roll < ready + dry) {
-    return { flats: 0, engine: true, fuel: 0 };
-  }
-
-  if (roll < ready + dry + flat) {
-    return { flats, engine: true, fuel };
-  }
-
-  return roll < ready + dry + flat + stuck ? { flats, engine: true, fuel: 0 } : { flats: 0, engine: false, fuel };
+  return { flats: left === "flat" || left === "stuck" ? flats : 0, engine: left !== "gutted", fuel: left === "dry" || left === "stuck" ? 0 : fuel };
 }
 
 /**

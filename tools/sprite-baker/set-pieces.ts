@@ -1343,9 +1343,7 @@ export function garagePiece(): TPieceBuilder {
     group.add(box([0.92, 0.94, 0.5], chest, [0.12, 0.55, -0.06]));
     group.add(box([0.98, 0.06, 0.54], chestDark, [0.12, 1.04, -0.06]));
 
-    for (const [index, high] of [0.2, 0.2, 0.14, 0.14].entries()) {
-      const y = [0.24, 0.48, 0.69, 0.87][index] ?? 0;
-
+    for (const [high, y] of [[0.2, 0.24], [0.2, 0.48], [0.14, 0.69], [0.14, 0.87]] as const) {
       group.add(box([0.82, high, 0.02], chestDark, [0.12, y, 0.2]));
       group.add(box([0.36, 0.035, 0.04], COLORS.steel, [0.12, y + high * 0.2, 0.22]));
     }

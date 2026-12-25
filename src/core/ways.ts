@@ -1,7 +1,9 @@
 import type { TTile } from "./grid";
 import type { TTileRect } from "./props";
+import type { TBox } from "./vec";
 
 import { CELL_TILES } from "./grid";
+import { boxAroundAll } from "./vec";
 
 
 
@@ -47,24 +49,21 @@ export class Ways {
    * @param beyond Tiles off the cells it gets onto from them, such as those past a gap in the wall beside them
    */
   constructor(cells: readonly TTile[], solid: readonly TTileRect[], width: number, beyond: readonly TTile[] = []) {
-    const [lefts, tops] = [[...cells.map(({ x }) => x * CELL_TILES), ...beyond.map(({ x }) => x)], [...cells.map(({ y }) => y * CELL_TILES), ...beyond.map(({ y }) => y)]];
-    const [rights, bottoms] = [[...cells.map(({ x }) => (x + 1) * CELL_TILES), ...beyond.map(({ x }) => x + 1)], [...cells.map(({ y }) => (y + 1) * CELL_TILES), ...beyond.map(({ y }) => y + 1)]];
+    const inSteps = ({ x, y }: TTile, across: number): TBox => ({ left: x * across, top: y * across, right: (x + 1) * across, bottom: (y + 1) * across });
+    const grounds = [...cells.map(cell => inSteps(cell, CELL_STEPS)), ...beyond.map(tile => inSteps(tile, STEPS))];
+    const whole = boxAroundAll(grounds);
 
     this.#cells = cells;
-    this.#left = Math.min(...lefts) * STEPS;
-    this.#top = Math.min(...tops) * STEPS;
-    this.#columns = Math.max(...rights) * STEPS - this.#left;
-    this.#rows = Math.max(...bottoms) * STEPS - this.#top;
+    this.#left = whole.left;
+    this.#top = whole.top;
+    this.#columns = whole.right - whole.left;
+    this.#rows = whole.bottom - whole.top;
     this.#wide = Math.ceil(width * STEPS);
     this.#shut = new Uint8Array(this.#columns * this.#rows).fill(1);
 
-    for (const [tiles, across] of [[cells, CELL_STEPS], [beyond, STEPS]] as const) {
-      for (const { x, y } of tiles) {
-        const from = x * across - this.#left;
-
-        for (let row = y * across - this.#top; row < (y + 1) * across - this.#top; row++) {
-          this.#shut.fill(0, row * this.#columns + from, row * this.#columns + from + across);
-        }
+    for (const { left, top, right, bottom } of grounds) {
+      for (let row = top - whole.top; row < bottom - whole.top; row++) {
+        this.#shut.fill(0, row * this.#columns + left - whole.left, row * this.#columns + right - whole.left);
       }
     }
 

@@ -53,7 +53,8 @@ export type TInReach
     | ({ readonly kind: "trap" } & TTrapInReach)
     | ({ readonly kind: "carry" } & TCarryInReach)
     | ({ readonly kind: "getaway" } & TGetawayInReach)
-    | ({ readonly kind: "ride" } & TRideInReach)
+    /** A car to get into, or out of, and whether it's pulled up at a repair station */
+    | ({ readonly kind: "ride"; readonly bayed?: boolean } & TRideInReach)
     | ({ readonly kind: "fit" } & TRideInReach)
     | ({ readonly kind: "defense" } & TDefenseInReach)
     | ({ readonly kind: "mend" } & TMendInReach)
@@ -83,7 +84,7 @@ export interface TOrder {
 export type TCard = TBenchPick | TGaragePick;
 
 /**
- * What a player does about the bench's cards: takes one, by its place, has them dealt again, or turns them
+ * What a player does about the cards they were dealt: takes one, by its place, has them dealt again, or turns them
  * down.
  */
 export type TCardMove = number | "again" | "back";
@@ -131,7 +132,7 @@ export interface TStint {
   /** The choice a gamepad or the arrow keys would pick */
   highlighted: number;
   /**
-   * What the bench took for the pick being made, given back if it's cancelled, or `null` for a cache's free pick, which
+   * What the bench took for the pick being made, given back if it's canceled, or `null` for a cache's free pick, which
    * can't be. A repair station takes nothing until something's picked
    */
   pickPrice: TNullable<number>;

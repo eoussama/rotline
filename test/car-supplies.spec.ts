@@ -6,12 +6,13 @@ import { describe, expect, it } from "vitest";
 
 import { BARE_STOCK, FULL_STOCK, withAll } from "../src/core/armory";
 import { addFragment, createLevel } from "../src/core/fragment";
-import { CELL_TILES, isSolid } from "../src/core/grid";
+import { CELL_TILES } from "../src/core/grid";
+import { regionOf } from "../src/core/level";
 import { propBase } from "../src/core/props";
 import { seedOf } from "../src/core/seed";
 import { boxesOverlap, inBox } from "../src/core/vec";
 import { matchStock } from "../src/world/arena";
-import { keyOf, WORLD_CELLS } from "../src/world/lattice";
+import { WORLD_CELLS } from "../src/world/lattice";
 import { matchPlan, TownPlan } from "../src/world/plan";
 import { CATALOG } from "./open-ground";
 
@@ -74,20 +75,9 @@ describe.each(SEEDS)("what's left for cars about the town grown from seed %s", (
   });
 
   it("lies where anyone gets to it on foot, once every door is open", () => {
-    const doors = new Set(level.doors.flatMap(({ tiles }) => tiles).map(keyOf));
-    const reached = new Set([keyOf(from!)]);
-    const queue: TTile[] = [from!];
+    const reached = regionOf(level.grid, from!);
 
-    for (const { x, y } of queue) {
-      for (const next of [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }]) {
-        if (!reached.has(keyOf(next)) && (!isSolid(level.grid, next.x, next.y) || doors.has(keyOf(next)))) {
-          reached.add(keyOf(next));
-          queue.push(next);
-        }
-      }
-    }
-
-    expect([...gas, ...engines].filter(tile => !reached.has(keyOf(tile)))).toEqual([]);
+    expect([...gas, ...engines].filter(({ x, y }) => !reached.has(y * level.grid.width + x))).toEqual([]);
   });
 
   it("is in plain sight, with nothing else on its tile or right by it that anyone would walk into", () => {

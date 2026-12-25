@@ -52,8 +52,8 @@ export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "
 
 /**
  * Why a station can't be used right now: `"armory"` for what the player hasn't unlocked, which is
- * only in town because a teammate has, `"locked"` for what opens later in the run, and `"parts"` for a car
- * that's missing something.
+ * only in town because a teammate has, `"locked"` for what opens later in the run, and `"parts"` for what takes
+ * something they've yet to bring: a car that's missing some, or a repair station without a car in its bay.
  */
 export type TBlockReason = "armory" | "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty" | "whole" | "parts";
 
@@ -69,7 +69,7 @@ export interface TOffer {
   readonly scoreGate: number;
   /** Why it can't be used, or `null` when it can */
   readonly blocked: TNullable<TBlockReason>;
-  /** For a car that's missing something, what that is, in words */
+  /** What it takes that they've yet to bring, in words */
   readonly needs?: string;
   /** Whether it's used by holding the button, rather than pressing it once */
   readonly hold?: boolean;
@@ -77,8 +77,9 @@ export interface TOffer {
   readonly throws?: boolean;
   /** Whether reloading turns it a quarter turn, which the prompt shows after the label */
   readonly turns?: boolean;
-  /** While building, what reloading turns to, such as a gate, and what the melee button takes down gives back */
+  /** What reloading turns to: while building, such as a gate, or at the wheel, a repair station's cards */
   readonly switches?: string;
+  /** While building, what taking a piece down with the melee button gives back */
   readonly salvage?: number;
   /** What it says under the label, such as what a perk does */
   readonly detail?: string;

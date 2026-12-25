@@ -321,9 +321,8 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
   }
 
   // Landmarks take spots apart, so each crossing fits all it was given.
-  const takeSlot = (spaced = false, bay = false): TTile | null => {
-    const spots = bay ? baysOn(ground) : spotsOn(ground);
-    const slot = pickOne(spaced && !bay ? apart(spots) : spots, random);
+  const takeSlot = (spots: readonly TTile[]): TTile | null => {
+    const slot = pickOne(spots, random);
 
     if (slot) {
       for (const dx of [-1, 0, 1]) {
@@ -336,13 +335,15 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
   };
   const put = (landmark: TLandmark): void => {
     const bay = landmark.kind === "garage";
-    const slot = takeSlot(true, bay);
+    const slot = takeSlot(bay ? baysOn(ground) : apart(spotsOn(ground)));
 
-    if (slot) {
-      placeLandmark(builder, landmark, slot, ring, random, stock);
+    if (!slot) {
+      return;
     }
 
-    if (slot && bay) {
+    placeLandmark(builder, landmark, slot, ring, random, stock);
+
+    if (bay) {
       bayTiles(slot).forEach(({ x, y }) => stand(x, y));
     }
   };
@@ -361,7 +362,7 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
   others.forEach(put);
 
   if (random() < CHANCES.extraBox && ring >= 3 && hasBox(stock)) {
-    const slot = takeSlot();
+    const slot = takeSlot(spotsOn(ground));
 
     if (slot) {
       builder.box(slot);
@@ -369,7 +370,7 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
   }
 
   if (random() < CHANCES.stand && ring >= 2) {
-    const slot = takeSlot();
+    const slot = takeSlot(spotsOn(ground));
 
     if (slot) {
       hangStand(builder, { x: slot.x, y: slot.y - 1 }, ring, random, stock);
@@ -433,9 +434,9 @@ export function hasBay(node: TNode, streets: TStreets, lotAt: (cell: TTile) => T
  * @returns The spots
  */
 function baysOn(ground: TGround): TTile[] {
-  const cells = new Set(ground.roads.map(({ cell }) => keyOf(cell)));
+  const onRoad = coveredBy(ground.roads.map(({ cell }) => cell));
 
-  return apart(spotsOn(ground)).filter(spot => bayTiles(spot).every(({ x, y }) => cells.has(keyOf({ x: Math.floor(x / CELL_TILES), y: Math.floor(y / CELL_TILES) })) && !ground.standing.has(keyOf({ x, y }))));
+  return apart(spotsOn(ground)).filter(spot => bayTiles(spot).every(({ x, y }) => onRoad(x, y) && !ground.standing.has(keyOf({ x, y }))));
 }
 
 /**
