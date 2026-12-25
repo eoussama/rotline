@@ -77,6 +77,8 @@ const COLUMN_STEP = 8;
  * on, like any other shot, it's stopped where it's drawn.
  */
 export class ShotPath {
+  /** The covers it flies past, by index, as its shooter stands behind them */
+  readonly past: ReadonlySet<number>;
   readonly #solid: (position: TVec) => boolean;
   /** How far the ground under the shot is below where it's drawn, while it flies out over something */
   #lift: number;
@@ -87,8 +89,10 @@ export class ShotPath {
    * @param from Where it's fired from, as drawn
    * @param feet Where whoever fires it stands
    * @param solid Whether something stops shots at a point
+   * @param past The covers it flies past, by index
    */
-  constructor(from: TVec, feet: TVec, solid: (position: TVec) => boolean) {
+  constructor(from: TVec, feet: TVec, solid: (position: TVec) => boolean, past: ReadonlySet<number> = new Set()) {
+    this.past = past;
     this.#solid = solid;
     this.#lift = solid(from) ? Math.max(0, feet.y - from.y) : 0;
   }

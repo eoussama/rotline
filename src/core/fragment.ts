@@ -288,11 +288,9 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       level.bases.push(...boxes);
 
       if (!spec.low) {
-        const cover = inWorld({ ...placement.image, bottom: base.top }, tileSize);
-
-        level.covers.push(cover);
+        level.covers.push(inWorld({ ...placement.image, bottom: base.top }, tileSize));
         level.shields.push(...boxes);
-        level.bulks.push({ id, boxes, tiles: stopping, cover });
+        level.bulks.push({ id, boxes, tiles: stopping });
       }
     }
 

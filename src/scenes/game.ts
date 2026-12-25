@@ -2998,10 +2998,10 @@ export class GameScene extends Scene {
    * @param hurts Whom it can hurt, if it's the dead's doing, or `null` for whoever set it off and their rivals
    */
   #explode(center: TVec, blast: TBlast, look: TExplosion = "barrel", hurts: TNullable<readonly Seat[]> = null): void {
-    const { radius, damage, playerDamage, burn } = blast;
+    const { radius, damage, playerDamage, burn, sparesCars } = blast;
 
     this.#cues.explode(look, center, radius);
-    this.#blastAround(center, radius, playerDamage, damage * SETTINGS.cars.blastWear, hurts ?? [this.#seat]);
+    this.#blastAround(center, radius, playerDamage, sparesCars ? 0 : damage * SETTINGS.cars.blastWear, hurts ?? [this.#seat]);
     // A small burst shoves less, so a fast gun's bursts don't fling the crowd about.
     this.#blowBack(center, radius, damage, SETTINGS.knockback.blast * (look === "pop" ? POP_PUSH : 1), hurts ? 0 : blastHarm(blast));
 
@@ -4467,13 +4467,16 @@ export class GameScene extends Scene {
    * @param position The blast's center
    * @param radius How far it reaches
    * @param damage Its damage to a player at the center
-   * @param wear Its damage to a car at the center, in pistol hits
+   * @param wear Its damage to a car at the center, in pistol hits, or none
    * @param hurts Whom it can hurt
    */
   #blastAround(position: TVec, radius: number, damage: number, wear: number, hurts: readonly Seat[]): void {
     this.#hurtAround(position, radius, damage, hurts, true);
     this.#world.carrying.blast(position, radius);
-    this.#world.cars.blast(position, radius, wear);
+
+    if (wear > 0) {
+      this.#world.cars.blast(position, radius, wear);
+    }
   }
 
   /**

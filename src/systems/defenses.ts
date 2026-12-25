@@ -674,7 +674,7 @@ export class Defenses {
       const { radius, damage } = DEFENSE_RULES.boombox.blast;
       const { blast, damage: harder } = this.#tuning.heavyBass;
 
-      this.#on.burst(device.at, { radius: radius * blast, damage: damage * harder * this.#strength(device), playerDamage: OWN_BLAST });
+      this.#on.burst(device.at, { radius: radius * blast, damage: damage * harder * this.#strength(device), playerDamage: OWN_BLAST, sparesCars: true });
     }
 
     return false;
@@ -988,7 +988,7 @@ export class Defenses {
       const stray = index === 0 ? 0 : spread * (0.5 + Math.random() * 0.7);
       const to = offset(target.pos, angle, stray);
 
-      this.#on.lob(from, to, flight + index * 0.12, SHELL_ARC, { radius, damage: blast.damage * this.#strength(device), playerDamage: OWN_BLAST });
+      this.#on.lob(from, to, flight + index * 0.12, SHELL_ARC, { radius, damage: blast.damage * this.#strength(device), playerDamage: OWN_BLAST, sparesCars: true });
     }
   }
 

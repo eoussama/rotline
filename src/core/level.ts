@@ -101,7 +101,7 @@ export interface TLevel extends TParsedMap {
   readonly bases: readonly TBox[];
   /** Of those bases, the ones that stop bullets: all but the low props' */
   readonly shields: readonly TBox[];
-  /** Those same props one by one, to tell which of them stopped a shot */
+  /** The props that cast those covers, in the same order, to tell which of them stopped a shot */
   readonly bulks: readonly TBulk[];
   /**
    * Tiles those bases only partly cover, by index: solid for zombies, but open to the player and
@@ -125,15 +125,13 @@ export interface TLevel extends TParsedMap {
 }
 
 /**
- * A bigger prop that stops shots: its base, in world units, the tiles it stops them all over, by index, and the
- * ground its image is drawn over above its base, which they don't cross.
+ * A bigger prop that stops shots: its base, in world units, and the tiles it stops them all over, by index.
  */
 export interface TBulk {
   /** The prop's map object */
   readonly id: number;
   readonly boxes: readonly TBox[];
   readonly tiles: ReadonlySet<number>;
-  readonly cover: TBox;
 }
 
 /**

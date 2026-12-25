@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TPropPlacement } from "../src/core/fragment";
 import type { TTilesetTile } from "../src/core/props";
 
@@ -62,7 +63,7 @@ describe("cars", () => {
             const from = { x: x === 0 ? at.x : at.x - x * 200, y: y === 0 ? at.y : at.y - y * 200 };
             const { stop } = traceBeam(from, { x, y }, 400, 6, () => [], point => level.solidToShots(point) || level.coversAt(point).length > 0);
 
-            expect(stop && level.stoppedBy(stop), `${prop} at ${left}, ${top} from ${x}, ${y}`).toBe(car!.id);
+            expect(stop && level.stoppedBy(stop, new Set()), `${prop} at ${left}, ${top} from ${x}, ${y}`).toBe(car!.id);
           }
         }
       }
@@ -72,11 +73,26 @@ describe("cars", () => {
   it("take no shot a wall stops, nor one the car before them does", () => {
     const pickup = catalog.get("car-pickup-1")!;
     const { level, added: [behind, before] } = openGround([8, 10.5].map(top => ({ name: pickup.name, image: imageForBase(pickup, 8, top) })));
+    const stoppedAt = (x: number, y: number): TNullable<number> => level.stoppedBy({ x: x * 32, y: y * 32 }, new Set());
 
-    expect(level.stoppedBy({ x: 2.5 * 32, y: 2.5 * 32 })).toBeNull();
-    expect(level.stoppedBy({ x: 5 * 32, y: 5 * 32 })).toBeNull();
-    expect(level.stoppedBy({ x: 10 * 32, y: before!.base!.bottom * 32 - 1 })).toBe(before!.id);
-    expect(level.stoppedBy({ x: 10 * 32, y: behind!.base!.bottom * 32 - 1 })).toBe(behind!.id);
+    expect(stoppedAt(2.5, 2.5)).toBeNull();
+    expect(stoppedAt(5, 5)).toBeNull();
+    expect(stoppedAt(10, before!.base!.bottom - 0.03)).toBe(before!.id);
+    expect(stoppedAt(10, behind!.base!.bottom - 0.03)).toBe(behind!.id);
+  });
+
+  it("take a shot stopped where they're drawn, and not what it flew past, however tall", () => {
+    const [building, pickup] = [catalog.get("factory-a")!, catalog.get("car-pickup-1")!];
+    const front = imageForBase(building, 8, 14);
+    const { level, added: [tall, car] } = openGround([{ name: building.name, image: front }, { name: pickup.name, image: imageForBase(pickup, 9, 12) }]);
+    // Just above the car's base: over what it hides, and over what the building hides too.
+    const at = { x: 10 * 32, y: (car!.base!.top - 0.1) * 32 };
+    const covers = level.coversAt(at);
+
+    expect(covers).toHaveLength(2);
+    expect(level.stoppedBy(at, new Set())).toBe(tall!.id);
+    expect(level.stoppedBy(at, new Set([0]))).toBe(car!.id);
+    expect(level.stoppedBy(at, new Set(covers))).toBeNull();
   });
 
   it("smoke before they burn, and leave time to get clear", () => {

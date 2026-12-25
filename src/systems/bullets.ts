@@ -164,7 +164,7 @@ export class Bullets {
     this.#on.ended([from], end);
 
     if (stop) {
-      this.#stopped(path.ground(stop), shot, shot.damage);
+      this.#stopped(stop, path, shot, shot.damage);
     }
 
     return end;
@@ -204,12 +204,13 @@ export class Bullets {
   /**
    * Tells which of the bigger props stopped a shot, if one did.
    *
-   * @param at The ground under where it was stopped
+   * @param at Where it was stopped, as drawn
+   * @param path Its path
    * @param shot What it carries
    * @param damage How hard it hit
    */
-  #stopped(at: TVec, shot: TShot, damage: number): void {
-    const prop = this.#level.stoppedBy(at);
+  #stopped(at: TVec, path: ShotPath, shot: TShot, damage: number): void {
+    const prop = this.#level.stoppedBy(path.ground(at), path.past);
 
     if (isDefined(prop)) {
       this.#on.stopped(prop, shot, damage);
@@ -297,7 +298,7 @@ export class Bullets {
   #path(from: TVec, feet: TVec): ShotPath {
     const behind = new Set([from, below(from), feet].flatMap(point => this.#level.coversAt(point)));
 
-    return new ShotPath(from, feet, position => this.#level.solidToShots(position) || this.#level.coversAt(position).some(index => !behind.has(index)));
+    return new ShotPath(from, feet, position => this.#level.solidToShots(position) || this.#level.coversAt(position).some(index => !behind.has(index)), behind);
   }
 
   /**
@@ -356,7 +357,7 @@ export class Bullets {
     if (result.blocked) {
       // Something small in front of a bigger prop takes the shot for it.
       if (bullet.flight && !struckAt(result.position)) {
-        this.#stopped(bullet.flight.ground(result.position), bullet.shot, bullet.damage);
+        this.#stopped(result.position, bullet.flight, bullet.shot, bullet.damage);
       }
 
       if (stream) {

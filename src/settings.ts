@@ -334,7 +334,7 @@ export const SETTINGS = {
   /** The dash on Shift: how long it lasts, how much faster than walking, how long from its start nothing can hurt, and the wait before the next */
   dash: { seconds: 0.3, speed: 3, untouchable: 0.24, cooldown: 1.5 },
   /** The burst every zombie gives as it dies in a volatile round: how far it reaches, its damage to zombies, in pistol hits, and none to the player */
-  volatile: { radius: 56, damage: 1.5, playerDamage: 0 },
+  volatile: { radius: 56, damage: 1.5, playerDamage: 0, sparesCars: true },
   /** How gory kills and wounds are */
   gore: {
     /** Chunks thrown by a kill, at least and at most: heavier hits throw more */

@@ -4,7 +4,7 @@ import type { TTolls } from "../core/flow-field";
 import type { TAdded } from "../core/fragment";
 import type { TGrid, TTile } from "../core/grid";
 import type { TLedgerKey, TLedgerSection } from "../core/ledger";
-import type { TBlocker, TBulk, TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
+import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../core/level";
 import type { TShade } from "../core/shade";
 import type { TBox, TVec } from "../core/vec";
 
@@ -15,7 +15,7 @@ import { ledgerSection } from "../core/ledger";
 import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
 import { ShotPath, traceShot } from "../core/shot";
-import { boxAround, boxesOverlap, closestInBox, distance, inBox, length, normalize, sub } from "../core/vec";
+import { boxAround, boxesOverlap, closest, closestInBox, distance, inBox, length, normalize, sub } from "../core/vec";
 
 
 
@@ -94,8 +94,8 @@ export class Level {
   readonly #covers = new BoxIndex<number>(BUCKET);
   readonly #bases = new BoxIndex<number>(BUCKET);
   readonly #shields = new BoxIndex<number>(BUCKET);
-  /** The bigger props that stop shots, filed by the tiles they stand on and the ground they're drawn over */
-  readonly #bulks = new BoxIndex<TBulk>(BUCKET);
+  /** The bigger props that stop shots, by index, filed by the tiles they stand on */
+  readonly #bulks = new BoxIndex<number>(BUCKET);
   #filed = { covers: 0, bases: 0, shields: 0, bulks: 0 };
   /** The bases of props smaller than a tile and of standing barrels, which block walkers on their own, and the small props that stop shots, filed afresh whenever they change */
   readonly #walkers = new BoxIndex<number>(BUCKET);
@@ -568,17 +568,20 @@ export class Level {
    * on, or else the one drawn over it. The front one of several.
    *
    * @param point The point, on the ground under the shot
+   * @param past The covers it flew past, by index, as with a prop its shooter stands behind
    * @returns The prop's map object, or `null` when it's a wall or nothing that stops it
    */
-  stoppedBy(point: TVec): TNullable<number> {
+  stoppedBy(point: TVec, past: ReadonlySet<number>): TNullable<number> {
     this.#settle();
 
-    const tile = this.#indexOf(tileAt(this.#data.grid, point));
-    const near = this.#bulks.at(point);
-    const standing = near.filter(({ boxes, tiles }) => tiles.has(tile) || boxes.some(box => inBox(point, box)));
-    const [front] = (standing.length > 0 || hitsWall(this.grid("bullet"), point) ? standing : near.filter(({ cover }) => inBox(point, cover))).sort((a, b) => b.cover.bottom - a.cover.bottom);
+    const { bulks, covers, grid } = this.#data;
+    const tile = this.#indexOf(tileAt(grid, point));
+    const standing = this.#bulks.at(point).filter(index => bulks[index]?.tiles.has(tile) === true || bulks[index]?.boxes.some(box => inBox(point, box)) === true);
+    const stops = standing.length > 0 || hitsWall(this.grid("bullet"), point) ? standing : this.#covers.at(point).filter(index => !past.has(index));
+    // A cover ends where its prop's base starts, so the front one's ends lowest.
+    const front = closest(stops, index => -(covers[index] ?? NOWHERE).bottom, Infinity);
 
-    return front?.id ?? null;
+    return bulks[front?.item ?? -1]?.id ?? null;
   }
 
   /**
@@ -805,17 +808,15 @@ export class Level {
       this.#shields.add(shields[this.#filed.shields] ?? NOWHERE, this.#filed.shields);
     }
 
-    for (const bulk of bulks.slice(this.#filed.bulks)) {
-      this.#bulks.add(bulk.cover, bulk);
-      bulk.boxes.forEach(({ left, top, right, bottom }) => this.#bulks.add({
+    for (; this.#filed.bulks < bulks.length; this.#filed.bulks++) {
+      bulks[this.#filed.bulks]?.boxes.forEach(({ left, top, right, bottom }) => this.#bulks.add({
         left: Math.floor(left / tileSize) * tileSize,
         top: Math.floor(top / tileSize) * tileSize,
         right: Math.ceil(right / tileSize) * tileSize,
         bottom: Math.ceil(bottom / tileSize) * tileSize,
-      }, bulk));
+      }, this.#filed.bulks));
     }
 
-    this.#filed.bulks = bulks.length;
     this.#walkers.clear();
     this.#shots.clear();
 

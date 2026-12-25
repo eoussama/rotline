@@ -104,6 +104,14 @@ interface TCarState {
 }
 
 /**
+ * How long a car on fire has before it blows up, and its wreck before it burns out, in seconds.
+ */
+interface TCarTimes {
+  readonly fuse: number;
+  readonly embers: number;
+}
+
+/**
  * What cars tell the scene, for blasts, light, smoke and sound.
  */
 export interface TCarListeners {
@@ -214,13 +222,13 @@ export class Cars {
   /**
    * How every car that isn't as it came with the town is.
    */
-  readonly ledger: TLedgerSection = ledgerSection<TCarState>({
-    list: () => Array.from(this.#hurt, ({ id, health, wrecked, by }) => [id, { health, wrecked, by }] as const),
-    put: (id, state) => {
+  readonly ledger: TLedgerSection = ledgerSection<TCarState, TCarTimes>({
+    list: () => Array.from(this.#hurt, ({ id, health, wrecked, by, fuse, embers }) => [id, { health, wrecked, by }, { fuse, embers }] as const),
+    put: (id, state, times) => {
       const car = this.#cars.get(Number(id));
 
       if (car) {
-        this.#make(car, state);
+        this.#make(car, state, times);
       }
 
       return isDefined(car);
@@ -229,7 +237,7 @@ export class Cars {
       const car = this.#cars.get(Number(id));
 
       if (car) {
-        this.#make(car, { health: car.most, wrecked: false, by: car.by });
+        this.#make(car, { health: car.most, wrecked: false, by: car.by }, { fuse: SETTINGS.cars.fuse, embers: 0 });
       }
     },
   });
@@ -239,15 +247,24 @@ export class Cars {
    *
    * @param car The car
    * @param state How it is there
+   * @param times How long it has left there
    */
-  #make(car: TStanding, state: TCarState): void {
+  #make(car: TStanding, state: TCarState, times: TCarTimes): void {
     const { health, wrecked, by } = state;
+    const { embers, leap } = SETTINGS.cars;
 
     car.by = by;
+    car.fuse = times.fuse;
 
     if (wrecked) {
       if (!car.wrecked) {
         this.#wreck(car);
+        car.embers = times.embers;
+
+        // One that blew up a while ago has long come down.
+        if (embers - times.embers > leap.seconds) {
+          car.leaping = 0;
+        }
       }
 
       return;
@@ -258,7 +275,6 @@ export class Cars {
       car.embers = 0;
       car.leaping = 0;
       car.stage = 0;
-      car.fuse = SETTINGS.cars.fuse;
       car.body.graphics.use(car.look);
     }
 

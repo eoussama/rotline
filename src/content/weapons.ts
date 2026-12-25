@@ -59,6 +59,8 @@ export interface TBlast {
   readonly burn?: TBurn;
   /** How it drags zombies in before it goes off, if at all */
   readonly pull?: TPull;
+  /** Whether it does cars no harm, as what goes off by itself does, or it would blow up those a player stands by */
+  readonly sparesCars?: true;
 }
 
 /**
