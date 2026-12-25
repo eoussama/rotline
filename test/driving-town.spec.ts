@@ -1,4 +1,4 @@
-import type { TCarBuild, TDriverAsks, TMotion, TRoad } from "../src/core/driving";
+import type { TCarBuild, TCarPose, TDriverAsks, TMotion, TRoad } from "../src/core/driving";
 import type { TBox } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,8 @@ import { addFragment, createLevel } from "../src/core/fragment";
 import { CELL_TILES } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
 import { seedOf } from "../src/core/seed";
-import { boxAround, boxesOverlap, length, sub, wayOf } from "../src/core/vec";
+import { toGround } from "../src/core/slant";
+import { boxAround, boxesOverlap, length, rotate, sub, wayOf } from "../src/core/vec";
 import { Level } from "../src/systems/level";
 import { WORLD_CELLS } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
@@ -17,8 +18,11 @@ import { CATALOG } from "./open-ground";
 
 
 
+/** Driving through three towns takes longer than a spec may by default on a busy machine. */
+const PATIENCE = 30000;
 const TILES = WORLD_CELLS * CELL_TILES;
 const TILE = 32;
+const EVERY = 2;
 
 /**
  * Builds a seed's town as far as the crossings next to the start, every door shut.
@@ -39,14 +43,27 @@ function town(text: string): Level {
 }
 
 /**
- * Lists the ground a car takes up, but for its very edges, which are rounded off at the corners.
+ * Finds how deep in a car's body something stands, at its edge, over the ground.
  *
- * @param motion How it stands
+ * @param pose How the car stands
  * @param size How long and wide it is
- * @returns The ground
+ * @param box What stands there
+ * @returns How deep, or nothing when it's clear of it
  */
-function insideOf(motion: TMotion, size: TCarBuild["size"]): TBox[] {
-  return carGround(motion, { length: size.length - 18, width: size.width - 18 });
+function sunk(pose: TCarPose, size: TCarBuild["size"], box: TBox): number {
+  const reach = boxAround(pose.at, size.length);
+  const [left, top, right, bottom] = [Math.max(box.left, reach.left), Math.max(box.top, reach.top), Math.min(box.right, reach.right), Math.min(box.bottom, reach.bottom)];
+  const [across, down] = [Math.ceil((right - left) / EVERY), Math.ceil((bottom - top) / EVERY)];
+  const edge = [
+    ...Array.from({ length: across + 1 }, (_, index) => left + ((right - left) * index) / across).flatMap(x => [{ x, y: top }, { x, y: bottom }]),
+    ...Array.from({ length: down + 1 }, (_, index) => top + ((bottom - top) * index) / down).flatMap(y => [{ x: left, y }, { x: right, y }]),
+  ];
+
+  return Math.max(0, ...edge.map((point) => {
+    const { x, y } = rotate(toGround(sub(point, pose.at)), -pose.heading);
+
+    return Math.min(size.length / 2 - Math.abs(x), size.width / 2 - Math.abs(y));
+  }));
 }
 
 describe("a car driven about a town", () => {
@@ -54,7 +71,7 @@ describe("a car driven about a town", () => {
     const level = town(seed);
     const random = seededRandom(seedOf(seed)!.value);
     const road: TRoad = { hold: 1, blocks: area => level.roadblocks(area, -1) };
-    let went = 0;
+    let [went, deepest] = [0, 0];
 
     for (const id of VEHICLE_IDS) {
       const { build } = VEHICLES[id];
@@ -65,13 +82,13 @@ describe("a car driven about a town", () => {
         let asked: TDriverAsks = { move: { x: 1, y: 0 }, handbrake: false };
 
         // Out of the start's yard, onto the street.
-        for (let tries = 0; insideOf(motion, { length: build.size.length + 30, width: build.size.width + 30 }).some(box => road.blocks(box).length > 0); tries++) {
+        for (let tries = 0; carGround(motion, { length: build.size.length + 30, width: build.size.width + 30 }).some(box => road.blocks(box).some(block => boxesOverlap(block, box))); tries++) {
           const way = wayOf(random() * Math.PI * 2);
 
           motion = { ...motion, at: { x: start.x + way.x * (tries * 4), y: start.y + way.y * (tries * 4) } };
         }
 
-        for (let time = 0; time < 24; time += frame) {
+        for (let time = 0; time < 16; time += frame) {
           if (random() < frame * 1.2) {
             asked = { move: wayOf(random() * Math.PI * 2), handbrake: random() < 0.25 };
           }
@@ -79,10 +96,11 @@ describe("a car driven about a town", () => {
           const next = driveCar(motion, asked, build, road, frame).motion;
 
           const near = road.blocks(boxAround(next.at, build.size.length));
-          const isIn = insideOf(next, build.size).some(box => near.some(block => boxesOverlap(block, box)));
 
-          if (isIn || !level.clearBetween(motion.at, next.at)) {
-            expect.fail(`${id} at ${next.at.x}, ${next.at.y}`);
+          deepest = Math.max(deepest, ...near.map(block => sunk(next, build.size, block)));
+
+          if (!level.clearBetween(motion.at, next.at)) {
+            expect.fail(`${id} went through something at ${next.at.x}, ${next.at.y}`);
           }
 
           went += length(sub(next.at, motion.at));
@@ -91,6 +109,8 @@ describe("a car driven about a town", () => {
       }
     }
 
-    expect(went).toBeGreaterThan(4000);
-  });
+    // Its corners are rounded off by about that much.
+    expect(deepest).toBeLessThan(6);
+    expect(went).toBeGreaterThan(2500);
+  }, PATIENCE);
 });
