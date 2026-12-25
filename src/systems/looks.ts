@@ -77,7 +77,7 @@ export interface TPlayerLook {
 /**
  * What a car on the go looks like at one moment, but for what everyone's told of it besides.
  */
-export interface TCarLook {
+export interface TRideLook {
   /** Its map object */
   readonly id: number;
   readonly motion: TMotion;

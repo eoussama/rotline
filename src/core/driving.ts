@@ -177,7 +177,7 @@ const SLICE = { height: 6, straight: 0.02 } as const;
  * @param seconds How long
  * @returns Where it is then
  */
-function fade(from: number, to: number, rate: number, seconds: number): number {
+export function fade(from: number, to: number, rate: number, seconds: number): number {
   return to + (from - to) * Math.exp(-rate * seconds);
 }
 
@@ -472,6 +472,17 @@ export function shifted(motion: TMotion, by: TCarPose): TMotion {
  */
 export function offBy(from: TCarPose, to: TCarPose): TCarPose {
   return { at: sub(to.at, from.at), heading: shortestTurn(to.heading - from.heading) };
+}
+
+/**
+ * Takes a share of how far a car is off, and turned.
+ *
+ * @param off How far
+ * @param share The share, 1 for all of it
+ * @returns That much of it
+ */
+export function partOf(off: TCarPose, share: number): TCarPose {
+  return { at: scale(off.at, share), heading: off.heading * share };
 }
 
 /**

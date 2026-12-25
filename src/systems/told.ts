@@ -1,8 +1,8 @@
 import type { TCallId } from "../content/calls";
 import type { TBlast } from "../content/weapons";
-import type { TVec } from "../core/vec";
 import type { Bullets } from "./bullets";
 import type { TCue, TCueStage, TFlight } from "./cues";
+import type { TWayOut } from "./driving";
 import type { Explosives, TExplosivesListeners } from "./explosives";
 import type { Horde, THit } from "./horde";
 import type { Pickups } from "./pickups";
@@ -30,8 +30,8 @@ export interface TToldStage {
   readonly bullets: Bullets;
   readonly explosives: Explosives;
   readonly pickups: Pickups;
-  /** Has whoever's turn it is off the car they rode: where they get to, and how fast it had them going, in the world */
-  readonly alight: (at: TVec, going: TVec) => void;
+  /** Has whoever's turn it is off the car they rode */
+  readonly alight: (way: TWayOut) => void;
   /** Shows on the player's own screen how what they used took to it */
   readonly react: (reaction: "success" | "fail") => void;
   /** Marks a kill where the player aims */

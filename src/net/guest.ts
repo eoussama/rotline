@@ -453,12 +453,12 @@ export class GuestParty implements TGuestParty {
     }
 
     const { driving } = stage;
-    const aboard = driving.aboard(this.here);
+    const riding = driving.riding(this.here);
 
     // In a car they're wherever that is.
-    if (aboard) {
-      if (aboard.drives) {
-        driving.lead(this.#course.ease(aboard.ride.motion, own));
+    if (riding) {
+      if (riding.drives) {
+        driving.lead(this.#course.ease(riding.ride.motion, own));
       }
 
       return;
@@ -540,15 +540,15 @@ export class GuestParty implements TGuestParty {
    * Notes what came of the last order here, and sends the host every one it may not have.
    */
   sent(): void {
-    const { seats = [], driving = null } = this.#stage ?? {};
-    const { [this.here]: seat } = seats;
+    const stage = this.#stage;
+    const seat = stage?.seats[this.here];
     const now = performance.now();
 
-    if (!seat) {
+    if (!stage || !seat) {
       return;
     }
 
-    const aboard = driving?.core(this.here) ?? null;
+    const aboard = stage.driving.core(this.here);
 
     this.#reckoning.note(this.#seq, aboard ? null : seat.player.pos, countsOf(seat));
 

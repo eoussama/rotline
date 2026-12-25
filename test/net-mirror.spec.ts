@@ -1,5 +1,5 @@
 import type { TSnapshot, TSnapshotPiece } from "../src/net/snapshot";
-import type { TBodyLook, TCarLook, TPlayerLook } from "../src/systems/looks";
+import type { TBodyLook, TPlayerLook, TRideLook } from "../src/systems/looks";
 
 import { describe, expect, it } from "vitest";
 
@@ -18,11 +18,11 @@ function player(seat: number, x: number, more: Partial<TPlayerLook> = {}): TPlay
   return { seat, at: { x, y: 3000 }, facing: 1, pose: "idle", health: 0.5, gun: "smg", level: 7, evolved: false, melee: "bat", sawing: false, carrying: true, guarded: false, burning: false, loud: false, standing: "up", due: false, bleed: 0, helped: 0, pet: null, ...more };
 }
 
-function car(id: number, x: number, more: Partial<TCarLook["motion"]> = {}): TCarLook {
+function car(id: number, x: number, more: Partial<TRideLook["motion"]> = {}): TRideLook {
   return { id, motion: { at: { x, y: 2500 }, heading: 0, velocity: { x: 400, y: 0 }, spin: 0, ...more }, asked: { move: { x: 1, y: 0 }, handbrake: false } };
 }
 
-function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly TPlayerLook[] = [player(0, 5000)], cars: readonly TCarLook[] = []): TSnapshot {
+function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly TPlayerLook[] = [player(0, 5000)], cars: readonly TRideLook[] = []): TSnapshot {
   return {
     time,
     ack: 70_000,

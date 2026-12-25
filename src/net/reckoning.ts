@@ -3,6 +3,7 @@ import type { TVec } from "../core/vec";
 
 import { add, distance, length, scale, sub, ZERO } from "../core/vec";
 import { countsOff } from "../systems/spent";
+import { Notes } from "./notes";
 
 
 
@@ -31,11 +32,6 @@ const STUCK = { off: 24, seconds: 0.6 } as const;
 const SLIGHT = 0.001;
 
 /**
- * How many orders are remembered while the host's word on them is out: a few seconds' worth.
- */
-const MOST = 400;
-
-/**
  * What an order brought about on the player's own device, before the host had its say.
  */
 interface TNote {
@@ -54,13 +50,8 @@ interface TNote {
  * the host's differs from the note.
  */
 export class Reckoning {
-  #notes: TNote[] = [];
+  readonly #notes = new Notes<TNote>();
   #owed: TVec = { x: 0, y: 0 };
-
-  /**
-   * The newest order the host had its say on.
-   */
-  #heard = -1;
 
   /**
    * For how many seconds they've been stuck away from where the host has them.
@@ -82,7 +73,7 @@ export class Reckoning {
    * @returns The count
    */
   get waiting(): number {
-    return this.#notes.length;
+    return this.#notes.waiting;
   }
 
   /**
@@ -93,11 +84,7 @@ export class Reckoning {
    * @param counts What it left them of each thing they use up
    */
   note(order: number, at: TNullable<TVec>, counts: readonly number[]): void {
-    this.#notes.push({ order, at: at && { x: at.x, y: at.y }, counts });
-
-    if (this.#notes.length > MOST) {
-      this.#notes.shift();
-    }
+    this.#notes.add({ order, at: at && { x: at.x, y: at.y }, counts });
   }
 
   /**
@@ -109,15 +96,11 @@ export class Reckoning {
    * @returns How much each count is off by now, or `null` when there's nothing to go by
    */
   hear(order: number, at: TNullable<TVec>, counts: TNullable<readonly number[]>): TNullable<readonly number[]> {
-    // One that comes late tells of what's long been put right.
-    if (order < this.#heard) {
+    if (this.#notes.late(order)) {
       return null;
     }
 
-    const note = this.#notes.find(found => found.order === order);
-
-    this.#heard = order;
-    this.#notes = this.#notes.filter(found => found.order >= order);
+    const note = this.#notes.hear(order);
 
     if (!note) {
       return null;
@@ -132,8 +115,7 @@ export class Reckoning {
 
     const off = countsOff(counts, note.counts).map(by => (Math.abs(by) < SLIGHT ? 0 : by));
 
-    // What's put right now holds for everything they did since.
-    this.#notes = this.#notes.map(found => ({ ...found, counts: found.counts.map((count, index) => count + (off[index] ?? 0)) }));
+    this.#notes.change(found => ({ ...found, counts: found.counts.map((count, index) => count + (off[index] ?? 0)) }));
 
     return off;
   }
@@ -179,7 +161,7 @@ export class Reckoning {
     }
 
     this.#owed = sub(this.#owed, by);
-    this.#notes = this.#notes.map(note => ({ ...note, at: note.at && add(note.at, by) }));
+    this.#notes.change(note => ({ ...note, at: note.at && add(note.at, by) }));
   }
 
   /**
@@ -187,6 +169,6 @@ export class Reckoning {
    * before that doesn't count against it.
    */
   forget(): void {
-    this.#notes = this.#notes.map(note => ({ ...note, counts: [] }));
+    this.#notes.change(note => ({ ...note, counts: [] }));
   }
 }

@@ -53,9 +53,8 @@ const PER_SECOND = 10_000;
 const LONGEST = 0.1;
 
 /**
- * How many steps a push of the stick and a unit of the world are kept to.
+ * How many steps a unit of the world is kept to.
  */
-const STICK = 127;
 const FINE = 8;
 
 /**
@@ -99,8 +98,7 @@ function writeOrder(writer: Writer, sent: TSentOrder): void {
   writer.u8(DEVICES.indexOf(input.device));
   writer.count(Math.round(own * PER_SECOND));
   writer.u16(((Math.round(seen) % WRAP) + WRAP) % WRAP);
-  writer.u8(Math.round(move.x * STICK) + STICK);
-  writer.u8(Math.round(move.y * STICK) + STICK);
+  writer.stick(move);
 
   if (aims) {
     writer.way(aim);
@@ -128,7 +126,7 @@ function writeOrder(writer: Writer, sent: TSentOrder): void {
  * @returns The move
  */
 function readMove(reader: Reader): TVec {
-  const move = { x: (reader.u8() - STICK) / STICK, y: (reader.u8() - STICK) / STICK };
+  const move = reader.stick();
 
   return length(move) > 1 ? normalize(move) : move;
 }

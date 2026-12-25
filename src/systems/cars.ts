@@ -23,7 +23,7 @@ import { ARMOR, VEHICLES } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
 import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
-import { carCovers, carGround, onCar } from "../core/driving";
+import { carCovers, carGround, offBy, onCar } from "../core/driving";
 import { blastDamage } from "../core/hazards";
 import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
@@ -57,6 +57,12 @@ const PUFF_EVERY = { smoke: 0.24, fire: 0.11 } as const;
 const FLAMES = { least: 0.45, most: 1.15 } as const;
 
 /**
+ * How little a car must have moved to be taken to stand where it did, in world units, and turned, in a hundredth of
+ * that in radians.
+ */
+const SAME = 0.01;
+
+/**
  * How much nearer the viewer a car's flames are drawn than it is.
  */
 const OVER = 0.001;
@@ -88,6 +94,8 @@ interface TStanding {
   pose: TCarPose;
   ground: readonly TBox[];
   whole: TBox;
+  /** Whether it came to rest there, for zombies to walk round it */
+  rests: boolean;
   /** The ground its flames burn over, and where they start */
   hood: TVec;
   flames: TVec;
@@ -146,6 +154,19 @@ function hoodOf({ make }: TCar, pose: TCarPose): Pick<TStanding, "hood" | "flame
   const { x, y } = onCar(pose, engine);
 
   return { hood: { x, y }, flames: { x, y: y - engine.up * UPRIGHT } };
+}
+
+/**
+ * Whether a car standing one way might as well stand another, there's so little between them.
+ *
+ * @param one How it would stand
+ * @param other How it stands
+ * @returns Whether it might
+ */
+function standsSame(one: TCarPose, other: TCarPose): boolean {
+  const { at, heading } = offBy(one, other);
+
+  return Math.abs(at.x) + Math.abs(at.y) < SAME && Math.abs(heading) < SAME / 100;
 }
 
 /**
@@ -269,6 +290,7 @@ export class Cars {
         pose: home,
         ground: [ground],
         whole: ground,
+        rests: true,
         ...hoodOf(car, home),
         health: most,
         wrecked: false,
@@ -323,12 +345,14 @@ export class Cars {
     const car = this.#cars.get(id);
     const away = pose !== null;
 
-    if (!car) {
+    // Someone sitting in one that doesn't move has it stand where it stands, frame after frame.
+    if (!car || (pose && car.rests === rests && this.#away.has(car) && car.ground.length > 0 && standsSame(pose, car.pose))) {
       return;
     }
 
     this.#clear(car);
     car.pose = pose ?? car.home;
+    car.rests = rests;
 
     if (car.gone) {
       return;

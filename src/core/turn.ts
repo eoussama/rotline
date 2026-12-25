@@ -4,6 +4,12 @@
 export const MOST_SEATS = 4;
 
 /**
+ * How long a device that follows another's game goes by what it foresaw without a word of it from that one, in seconds,
+ * such as something a car sent flying: by then that never came about there.
+ */
+export const UNHEARD = 1.5;
+
+/**
  * Whose doing whatever happens now is. A run has a seat for each player, and what they share, such as the
  * horde and the props lying about, asks here who's using it. With one player it's always their turn.
  *

@@ -24,6 +24,11 @@ const LONGEST = 8;
 const TURN = 0x10000;
 
 /**
+ * How many steps a push of a stick is told in, either way.
+ */
+const STICK = 127;
+
+/**
  * Turns text into bytes and back, the same everywhere.
  */
 const TO_BYTES = new TextEncoder();
@@ -183,6 +188,16 @@ export class Writer {
    */
   way(value: TVec): void {
     this.u16((Math.round((Math.atan2(value.y, value.x) / (Math.PI * 2)) * TURN) + TURN) % TURN);
+  }
+
+  /**
+   * Writes how far a stick is pushed each way, in two bytes.
+   *
+   * @param value The push, at most of length 1
+   */
+  stick(value: TVec): void {
+    this.u8(Math.round(value.x * STICK) + STICK);
+    this.u8(Math.round(value.y * STICK) + STICK);
   }
 
   /**
@@ -364,6 +379,15 @@ export class Reader {
     const angle = (this.u16() / TURN) * Math.PI * 2;
 
     return wayOf(angle);
+  }
+
+  /**
+   * Reads how far a stick is pushed each way.
+   *
+   * @returns The push, which may be longer than 1 when whoever wrote it cheats
+   */
+  stick(): TVec {
+    return { x: (this.u8() - STICK) / STICK, y: (this.u8() - STICK) / STICK };
   }
 
   /**

@@ -8,14 +8,13 @@ import { add, dot, length, normalize, scale, sub } from "./vec";
 
 
 /**
- * Someone on foot in a car's way: where they stand, how far their body reaches, in world units, how heavy they are next
- * to a walker, and whether they can be struck, which they can't right after they were.
+ * Someone on foot in a car's way: where they stand, how far their body reaches, in world units, and how heavy they are
+ * next to a walker.
  */
 export interface TBody {
   readonly at: TVec;
   readonly radius: number;
   readonly mass: number;
-  readonly fresh: boolean;
 }
 
 /**
@@ -54,10 +53,11 @@ const TOUCH = 1.5;
  * @param motion How it moves
  * @param build How it drives
  * @param bodies Whoever is around it
+ * @param fresh Whether someone can be struck, which they can't right after they were
  * @param seconds How long it does
  * @returns How it moves then, and whom it struck
  */
-export function runOver<T extends TBody>(motion: TMotion, build: TCarBuild, bodies: readonly T[], seconds: number): TRunOver<T> {
+export function runOver<T extends TBody>(motion: TMotion, build: TCarBuild, bodies: readonly T[], fresh: (body: T) => boolean, seconds: number): TRunOver<T> {
   const struck: TStruck<T>[] = [];
   let slowed = motion;
   let pushing = 0;
@@ -72,7 +72,7 @@ export function runOver<T extends TBody>(motion: TMotion, build: TCarBuild, bodi
       const going = goingAt(slowed, arm);
       const speed = dot(going, out);
 
-      if (speed >= RUN.least && body.fresh) {
+      if (speed >= RUN.least && fresh(body)) {
         struck.push({ body, speed, way: normalize(fromGround(add(normalize(going), scale(out, RUN.aside)))) });
         slowed = slowDown(slowed, Math.min(RUN.most, (body.mass * RUN.costs) / build.heft));
       }

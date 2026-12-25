@@ -1,6 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
-import type { TBodyLook, TCarLook, TPetLook, TPlayerLook } from "../systems/looks";
+import type { TBodyLook, TPetLook, TPlayerLook, TRideLook } from "../systems/looks";
 import type { TSnapshotPiece } from "./snapshot";
 
 import { between, distance } from "../core/vec";
@@ -26,7 +26,7 @@ const RULES = {
 export interface TMirrored {
   readonly players: readonly TPlayerLook[];
   /** The cars on the go */
-  readonly cars: readonly TCarLook[];
+  readonly cars: readonly TRideLook[];
   readonly bodies: readonly TBodyLook[];
   /** How fast the world goes */
   readonly speed: number;
@@ -178,7 +178,7 @@ export class Mirror {
    * @param span The time between them
    * @returns The cars
    */
-  #cars(before: readonly TCarLook[], after: readonly TCarLook[], share: number, span: number): TCarLook[] {
+  #cars(before: readonly TRideLook[], after: readonly TRideLook[], share: number, span: number): TRideLook[] {
     return before.map((car) => {
       const { motion } = car;
       const then = after.find(({ id }) => id === car.id)?.motion;

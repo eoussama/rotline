@@ -192,8 +192,8 @@ export interface THitManner {
 /**
  * A zombie in a car's way.
  */
-export interface TWalker extends Omit<TBody, "fresh"> {
-  readonly zombie: Zombie;
+export interface TWalker extends TBody {
+  readonly who: Zombie;
 }
 
 /**
@@ -718,7 +718,7 @@ export class Horde {
       if (zombie.health > 0 && !zombie.leap) {
         const { radius, mass } = ZOMBIES[zombie.kind];
 
-        found.push({ zombie, at: zombie.pos, radius, mass });
+        found.push({ who: zombie, at: zombie.pos, radius, mass });
       }
     });
 

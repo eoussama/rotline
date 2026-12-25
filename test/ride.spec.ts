@@ -1,7 +1,7 @@
 import type { TVehicleId } from "../src/content/vehicles";
 import type { TCarPose, TDriverAsks, TGiving, TKnock, TRoad } from "../src/core/driving";
 import type { TBox, TVec } from "../src/core/vec";
-import type { TDrivingNeeds, TInTheWay, TRide } from "../src/systems/driving";
+import type { TDrivingNeeds, TInTheWay, TRide, TRunDown } from "../src/systems/driving";
 
 import { Actor } from "excalibur";
 import { describe, expect, it } from "vitest";
@@ -29,8 +29,9 @@ interface TGarage {
   readonly stood: Map<number, { pose: TCarPose | null; rests: boolean }>;
   readonly knocks: { car: number; amount: number }[];
   readonly crashes: { car: number; knock: TKnock }[];
-  /** Whoever stands about, and what lies about, for cars to run into */
+  /** Whoever stands about, and what lies about, for cars to run into, and how each of them was, by whose doing */
   readonly people: TInTheWay[];
+  readonly hits: { who: object; blow: TRunDown; seat: number }[];
   readonly things: TGiving[];
 }
 
@@ -48,6 +49,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
   const knocks: TGarage["knocks"] = [];
   const crashes: TGarage["crashes"] = [];
   const people: TGarage["people"] = [];
+  const hits: TGarage["hits"] = [];
   const things: TGarage["things"] = [];
   const cars: TDrivingNeeds["cars"] = {
     find: (id) => {
@@ -69,6 +71,9 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     turn,
     road: () => road,
     walkers: () => people,
+    ranInto: (who, blow) => {
+      hits.push({ who, blow, seat: turn.seat });
+    },
     fits: ground => !walls.some(wall => boxesOverlap(wall, ground)),
     open: () => true,
     may: make => may(turn.seat, make),
@@ -77,7 +82,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     },
   });
 
-  return { driving, turn, stood, knocks, crashes, people, things };
+  return { driving, turn, stood, knocks, crashes, people, hits, things };
 }
 
 /**
@@ -277,7 +282,7 @@ describe("driving", () => {
     expect(shut.aboard()).not.toBeNull();
 
     // But for one that blows up.
-    expect(shut.wreck(7)).toEqual([{ seat: 0, at: { x: 400, y: 300 } }]);
+    expect(shut.wreck(7)).toEqual([{ seat: 0, at: { x: 400, y: 300 }, going: { x: 0, y: 0 }, left: { car: 7, changes: 2 } }]);
     expect(shut.aboard()).toBeNull();
     expect(shut.wreck(8)).toEqual([]);
   });
@@ -308,8 +313,7 @@ describe("driving", () => {
   });
 
   it("strikes whoever is in its way once, and them again only a while after", () => {
-    const { driving, people } = garage();
-    const hits: number[] = [];
+    const { driving, people, hits } = garage();
 
     driving.board(7);
     hold(driving, RIGHT, 1);
@@ -317,7 +321,7 @@ describe("driving", () => {
     // Someone right in front of it all along, however it goes.
     people.push({ who: {}, get at() {
       return { x: rideOf(driving).motion.at.x + VEHICLES.pickup.build.size.length / 2, y: 300 };
-    }, radius: 8, mass: 0, hit: ({ speed }) => hits.push(speed) });
+    }, radius: 8, mass: 0 });
 
     hold(driving, RIGHT, SETTINGS.cars.runOver.again * 0.9);
     expect(hits).toHaveLength(1);
@@ -355,10 +359,9 @@ describe("driving", () => {
   });
 
   it("counts what a car no one drives anymore runs into as the doing of whoever drove it last", () => {
-    const { driving, turn, people } = garage();
-    const by: number[] = [];
+    const { driving, turn, people, hits } = garage();
 
-    people.push({ who: {}, at: { x: 640, y: 300 }, radius: 8, mass: 1, hit: () => by.push(turn.seat) });
+    people.push({ who: {}, at: { x: 640, y: 300 }, radius: 8, mass: 1 });
     turn.as(2, () => {
       driving.board(7);
       hold(driving, RIGHT, 1);
@@ -366,7 +369,7 @@ describe("driving", () => {
     });
     hold(driving, RIGHT, 3);
 
-    expect(new Set(by)).toEqual(new Set([2]));
+    expect(new Set(hits.map(({ seat }) => seat))).toEqual(new Set([2]));
   });
 });
 
@@ -394,7 +397,7 @@ describe("a car on another device than the one that runs the game", () => {
     tell(here, there);
     hold(here.driving, RIGHT, 1);
 
-    const { looks: [look] } = here.driving;
+    const { going: [look] } = here.driving;
 
     there.driving.follow([look!], 0.016);
     expect(rideOf(there.driving, 0).motion).toEqual(rideOf(here.driving, 0).motion);
@@ -424,7 +427,7 @@ describe("a car on another device than the one that runs the game", () => {
     here.turn.as(1, () => here.driving.board(7));
     tell(here, there);
 
-    const { looks: [look] } = here.driving;
+    const { going: [look] } = here.driving;
 
     for (let frame = 0; frame < 60; frame++) {
       there.driving.follow([look!], 1 / 60);
@@ -443,14 +446,73 @@ describe("a car on another device than the one that runs the game", () => {
     for (let frame = 0; frame < 60; frame++) {
       there.driving.follow([look!], 1 / 60);
 
-      const { looks: [{ motion }] } = there.driving as unknown as { looks: [{ motion: { at: TVec } }] };
+      const { going: [ride] } = there.driving;
+      const { x: now } = ride!.motion.at;
 
-      expect(motion.at.x).toBeLessThanOrEqual(x);
-      expect(x - motion.at.x).toBeLessThan((ahead - 400) * 0.2);
-      ({ x } = motion.at);
+      expect(now).toBeLessThanOrEqual(x);
+      expect(x - now).toBeLessThan((ahead - 400) * 0.2);
+      x = now;
     }
 
     expect(x).toBeCloseTo(look!.motion.at.x, 0);
+  });
+
+  it("is shown on the go and then coming to rest even when the first word of it is that it did", () => {
+    const here = garage();
+    const there = follower(1);
+
+    here.driving.board(7);
+    hold(here.driving, RIGHT, 0.5);
+
+    const { going: [look] } = here.driving;
+
+    here.driving.leave();
+    hold(here.driving, RIGHT, 12);
+    tell(here, there);
+    expect(there.driving.going).toEqual([]);
+
+    there.driving.follow([look!], 0.016);
+    expect(there.driving.going).toHaveLength(1);
+    there.driving.follow([], 0.016);
+    expect(there.driving.going).toEqual([]);
+    expect(there.stood.get(7)!.pose).toMatchObject({ at: here.stood.get(7)!.pose!.at });
+  });
+
+  it("keeps whoever got out and straight back in, whichever they hear of first", () => {
+    const here = garage();
+    const there = follower(1);
+
+    here.turn.as(1, () => here.driving.board(7));
+    tell(here, there);
+
+    const [[, before]] = [...here.driving.ledger.list()] as [[string, unknown]];
+    const { left } = here.turn.as(1, () => here.driving.leave())!;
+
+    // The word that they got out comes alone, and holds.
+    const alone = follower(1);
+
+    tell(here, alone);
+    expect(alone.driving.letOut(1, left)).toBe(true);
+    expect(alone.driving.riding(1)).toBeNull();
+
+    here.turn.as(1, () => here.driving.board(7));
+
+    // In the same place as before, it's news all the same.
+    const [[, after]] = [...here.driving.ledger.list()] as [[string, unknown]];
+
+    expect(after).not.toEqual(before);
+
+    tell(here, there);
+    expect(there.driving.letOut(1, left)).toBe(false);
+    expect(there.driving.riding(1)).toMatchObject({ drives: true, ride: { id: 7 } });
+  });
+
+  it("keeps whoever got into another since", () => {
+    const { driving } = follower(1);
+
+    driving.board(8);
+    expect(driving.letOut(1, { car: 7, changes: 9 })).toBe(false);
+    expect(driving.riding(1)).toMatchObject({ ride: { id: 8 } });
   });
 
   it("runs into something that gives only once, for want of word that it did", () => {

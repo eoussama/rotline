@@ -80,7 +80,7 @@ export interface TWorldNeeds {
   /** What to call as the cars about town are hit, burn and blow up */
   readonly cars: TCarListeners;
   /** Who may drive what, who's in a car's way, and what to call as one runs into something */
-  readonly driving: Pick<TDrivingNeeds, "may" | "walkers" | "crashed">;
+  readonly driving: Pick<TDrivingNeeds, "may" | "walkers" | "ranInto" | "crashed">;
   /** What the run can bring, and what each seat's player can have of it */
   readonly stock: TStock;
   readonly stocks: (seat: number) => TStock;

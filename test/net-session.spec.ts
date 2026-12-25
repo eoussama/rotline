@@ -95,7 +95,7 @@ function stageOf(count: number, here: number, follows: boolean) {
     turn,
     seats,
     horde: { count: 0, looks: () => [], follow: () => {}, byId: () => null } as unknown as TStage["horde"],
-    driving: { looks: [], core: () => null, aboard: () => null, follow: () => {} } as unknown as TStage["driving"],
+    driving: { going: [], core: () => null, riding: () => null, follow: () => {} } as unknown as TStage["driving"],
     ledger: { shared, own },
     speed: () => 1,
     over: () => run.over,

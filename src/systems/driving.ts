@@ -9,18 +9,20 @@ import type { TOffer } from "../core/stations";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Cars, TCarSight } from "./cars";
-import type { TCarCore, TCarLook } from "./looks";
+import type { TCarCore, TRideLook } from "./looks";
 
 import { isDefined } from "@eoussama/core";
 
 import { VEHICLES } from "../content/vehicles";
-import { driveCar, offBy, onCar, shifted, wayFromCar } from "../core/driving";
+import { driveCar, fade, offBy, onCar, partOf, shifted, wayFromCar } from "../core/driving";
 import { ledgerSection } from "../core/ledger";
+import { Moments } from "../core/past";
 import { hasStopped, leavePlace, placesOf, takePlace, waysOut } from "../core/ride";
 import { runOver } from "../core/run-over";
 import { fromGround, UPRIGHT } from "../core/slant";
 import { freeOffer } from "../core/stations";
-import { boxAround, length, scale, sub, ZERO } from "../core/vec";
+import { UNHEARD } from "../core/turn";
+import { boxAround, length, sub, ZERO } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
 
@@ -43,12 +45,6 @@ const NOTHING: TDriverAsks = { move: ZERO, handbrake: false };
 const INSIDE: TCarSpot = { x: 0, y: 0, up: 0 };
 
 /**
- * How long a car driven here ahead of another device's word leaves be what it ran into that gave, in seconds: that
- * device sends it off a moment later, or never does, and then it's in the way again.
- */
-const GIVEN = 1.5;
-
-/**
  * How fast a car someone here just let go of is brought to where whoever runs the game has it, the share of the way
  * left after a second being next to nothing, and how near it is right there, in world units.
  */
@@ -61,29 +57,40 @@ const PARTED = { ease: 8, close: 0.5 } as const;
 const BEHIND = { even: 0.014, settles: 2, most: 0.04 } as const;
 
 /**
- * How long where cars were is remembered, in milliseconds, for the shots of those who ride on them and see them late.
- */
-const REMEMBERED = 450;
-
-/**
  * A car someone has got into since the town parked it.
  */
-export interface TRide {
-  readonly id: number;
+export interface TRide extends TRideLook {
   readonly make: TVehicleId;
   readonly places: TPlaces;
-  readonly motion: TMotion;
+  /** How many times anyone got into it or out of it, which tells newer word of who's in it from older */
+  readonly changes: number;
   /** Whether it stands still with no one at the wheel */
   readonly rests: boolean;
-  /** What its driver last asked of it, for its sound and the marks it leaves */
-  readonly asked: TDriverAsks;
+}
+
+/**
+ * All that's kept of a car someone has got into.
+ */
+interface TKept {
+  ride: TRide;
+  /** What it ran into lately, and for how many seconds of its driver's time it leaves that be */
+  readonly met: Map<object, number>;
+  /** Who last drove it, whose doing it is what that runs into on its own */
+  drove: TNullable<number>;
+  /** How it moves, driven from another device, on the one that runs the game */
+  ahead: TNullable<TAhead>;
+  /** Where it comes to rest, moved by another device, once it's shown to have got there */
+  due: TNullable<TCarPose>;
+  /** Whether it was driven on this device till now, ahead of the word of the one that runs the game */
+  led: boolean;
+  /** How far off where that has it one let go of here still is */
+  parted: TNullable<TCarPose>;
 }
 
 /**
  * What's true of a car someone has got into: who's in it, and how it stands once it's at rest.
  */
-interface TRideState {
-  readonly places: TPlaces;
+interface TRideState extends Pick<TRide, "changes" | "places"> {
   readonly rests: TNullable<TCarPose>;
 }
 
@@ -107,23 +114,38 @@ export interface TPerch {
 }
 
 /**
- * Where someone in a car is: where they're drawn, whether they're at the wheel, inside it, and where an animal that
- * comes along with them rides.
+ * Which car someone is in, which of its places they have, and whether that's the one at the wheel.
  */
-export interface TAboard extends TPerch {
+export interface TRiding {
   readonly ride: TRide;
+  readonly place: number;
   readonly drives: boolean;
+}
+
+/**
+ * Where someone in a car is: where they're drawn, and where an animal that comes along with them rides.
+ */
+export interface TAboard extends TRiding, TPerch {
   readonly pet: TPerch;
   /** Finds where the car's side comes nearest to a point */
   readonly edge: (point: TVec) => TVec;
 }
 
 /**
- * How someone gets out of a car: where to, and how fast the car had them going, in the world.
+ * A car someone got out of, and how many times anyone had got in or out of it by then.
+ */
+export interface TLeft {
+  readonly car: number;
+  readonly changes: number;
+}
+
+/**
+ * How someone gets out of a car: where to, how fast the car had them going, in the world, and which it was.
  */
 export interface TWayOut {
   readonly at: TVec;
   readonly going: TVec;
+  readonly left: TLeft;
 }
 
 /**
@@ -136,6 +158,8 @@ export interface TDrivingNeeds {
   readonly road: (car: number) => TRoad;
   /** Lists whoever is on their feet around a point, and how far off */
   readonly walkers: (at: TVec, reach: number) => readonly TInTheWay[];
+  /** A car ran into one of them */
+  readonly ranInto: (who: object, blow: TRunDown) => void;
   /** Whether nothing's in the way of someone standing at a spot, or going there from another */
   readonly fits: (ground: TBox) => boolean;
   readonly open: (from: TVec, to: TVec) => boolean;
@@ -158,11 +182,9 @@ export interface TRunDown {
 /**
  * Someone on their feet, for a car to run into.
  */
-export interface TInTheWay extends Omit<TBody, "fresh"> {
+export interface TInTheWay extends TBody {
   /** Whoever it is, for a car that ran into them to know them by */
   readonly who: object;
-  /** Has them take it */
-  readonly hit: (blow: TRunDown) => void;
 }
 
 /**
@@ -174,34 +196,15 @@ interface TAhead {
 }
 
 /**
- * Where every car that moved was at one moment.
- */
-interface TMoment {
-  readonly time: number;
-  readonly motions: ReadonlyMap<number, TMotion>;
-}
-
-/**
  * The cars people get into: who's in which, and how each moves, by its driver's hand or on its own once they've
  * jumped out. A driver's own device drives ahead of whoever runs the game, as it does with walking.
  */
 export class Driving {
   readonly #needs: TDrivingNeeds;
-  readonly #rides = new Map<number, TRide>();
-  /** What each car ran into lately, and for how many seconds of its driver's time it leaves that be */
-  readonly #met = new Map<number, Map<object, number>>();
-  /** Who last drove each car, whose doing it is what that runs into on its own */
-  readonly #drove = new Map<number, number>();
-  /** How the cars driven from other devices move, on the one that runs the game */
-  readonly #ahead = new Map<number, TAhead>();
-  /** Where cars come to rest that another device moves, once they're shown to have got there */
-  readonly #due = new Map<number, TCarPose>();
-  /** The cars driven on this device ahead of the word of the one that runs the game */
-  readonly #led = new Set<number>();
-  /** How far off cars let go of here still are from where that has them */
-  readonly #parted = new Map<number, TCarPose>();
-  /** Where cars were over the last moments, the newest last */
-  #moments: readonly TMoment[] = [];
+  /** Every car someone has got into, by its map object */
+  readonly #kept = new Map<number, TKept>();
+  /** Where the cars on the go were over the last moments, for the shots of those who ride on them and see them late */
+  readonly #past = new Moments<TMotion>();
 
   /**
    * Starts with every car where the town parked it.
@@ -216,36 +219,31 @@ export class Driving {
    * Every car someone has got into: who's in it, how it stands, and on the go, how it moves.
    */
   readonly ledger: TLedgerSection = ledgerSection<TRideState, TMotion>({
-    list: () => Array.from(this.#rides.values(), ({ id, places, rests, motion }) => [id, { places, rests: rests ? { at: motion.at, heading: motion.heading } : null }, motion] as const),
-    put: (key, { places, rests }, motion) => {
+    list: () => Array.from(this.#kept.values(), ({ ride: { id, places, changes, rests, motion } }) => [id, { places, changes, rests: rests ? { at: motion.at, heading: motion.heading } : null }, motion] as const),
+    put: (key, { places, changes, rests }, motion) => {
+      const { cars, turn: { follows } } = this.#needs;
       const id = Number(key);
-      const car = this.#needs.cars.find(id);
+      const car = cars.find(id);
 
       if (!car) {
         return false;
       }
 
-      const ride = this.#rideOf(car);
+      const known = this.#kept.has(id);
+      const ride = { ...this.#rideOf(car), places, changes };
 
       // One that's known here goes on as it does: who's in it is so at once, but it's seen a moment after it was.
-      if (this.#needs.turn.follows && this.#rides.has(id)) {
-        this.#place({ ...ride, places }, ride.motion, false);
+      const kept = follows && known
+        ? this.#place(ride, ride.motion, false)
+        : this.#place(ride, rests ? { ...rests, velocity: ZERO, spin: 0 } : motion, rests !== null);
 
-        if (rests) {
-          this.#due.set(id, rests);
-        }
-        else {
-          this.#due.delete(id);
-        }
-      }
-      else {
-        this.#place({ ...ride, places }, rests ? { ...rests, velocity: ZERO, spin: 0 } : motion, rests !== null);
-      }
+      // Even one that's new here may yet be shown on the go, before it came to rest.
+      kept.due = follows ? rests : null;
 
       return true;
     },
     drop: (id) => {
-      this.#forget(Number(id));
+      this.#kept.delete(Number(id));
       this.#needs.cars.stand(Number(id), null, true);
     },
   });
@@ -256,16 +254,7 @@ export class Driving {
    * @returns The cars
    */
   get going(): readonly TRide[] {
-    return [...this.#rides.values()].filter(({ rests }) => !rests);
-  }
-
-  /**
-   * What everyone's shown of the cars on the go, wherever they are.
-   *
-   * @returns Each car
-   */
-  get looks(): TCarLook[] {
-    return this.going.map(({ id, motion, asked }) => ({ id, motion, asked }));
+    return Array.from(this.#kept.values(), ({ ride }) => ride).filter(({ rests }) => !rests);
   }
 
   /**
@@ -275,9 +264,27 @@ export class Driving {
    * @returns It, or `null` while they're on foot
    */
   core(seat: number): TNullable<TCarCore> {
-    const aboard = this.aboard(seat);
+    const riding = this.riding(seat);
 
-    return aboard && { car: aboard.ride.id, motion: aboard.drives ? this.#ahead.get(aboard.ride.id)?.motion ?? aboard.ride.motion : null };
+    return riding && { car: riding.ride.id, motion: riding.drives ? this.#kept.get(riding.ride.id)?.ahead?.motion ?? riding.ride.motion : null };
+  }
+
+  /**
+   * Finds which car someone is in.
+   *
+   * @param seat Their seat, the player's by default
+   * @returns It, or `null` while they're on foot
+   */
+  riding(seat = this.#needs.turn.seat): TNullable<TRiding> {
+    for (const { ride } of this.#kept.values()) {
+      const place = ride.places.indexOf(seat);
+
+      if (place !== -1) {
+        return { ride, place, drives: place === 0 };
+      }
+    }
+
+    return null;
   }
 
   /**
@@ -288,24 +295,24 @@ export class Driving {
    * @returns Where, or `null` while they're on foot
    */
   aboard(seat = this.#needs.turn.seat, lag = 0): TNullable<TAboard> {
-    for (const now of this.#rides.values()) {
-      const place = now.places.indexOf(seat);
-      const ride = place > 0 && lag > 0 ? { ...now, motion: this.#past(now, lag) } : now;
+    const riding = this.riding(seat);
 
-      if (place !== -1) {
-        const { body: { deck, pet }, build: { size } } = VEHICLES[ride.make];
-
-        return {
-          ride,
-          ...this.#perch(ride, deck[place - 1] ?? INSIDE),
-          drives: place === 0,
-          pet: this.#perch(ride, pet),
-          edge: point => sub(point, fromGround(wayFromCar(ride.motion, size, point))),
-        };
-      }
+    if (!riding) {
+      return null;
     }
 
-    return null;
+    const { ride: now, place, drives } = riding;
+    const ride = drives ? now : { ...now, motion: this.#past.at(lag)?.get(now.id) ?? now.motion };
+    const { body: { deck, pet }, build: { size } } = VEHICLES[ride.make];
+
+    return {
+      ride,
+      place,
+      drives,
+      ...this.#perch(ride, deck[place - 1] ?? INSIDE),
+      pet: this.#perch(ride, pet),
+      edge: point => sub(point, fromGround(wayFromCar(ride.motion, size, point))),
+    };
   }
 
   /**
@@ -329,7 +336,7 @@ export class Driving {
    * @returns Their seats, the driver's first
    */
   riders(car: number): number[] {
-    return this.#rides.get(car)?.places.filter(isDefined) ?? [];
+    return this.#kept.get(car)?.ride.places.filter(isDefined) ?? [];
   }
 
   /**
@@ -339,10 +346,10 @@ export class Driving {
    * @returns It, or `null`
    */
   nearest(feet: TVec): TNullable<TRideInReach> {
-    const aboard = this.aboard();
+    const riding = this.riding();
 
-    if (aboard) {
-      const { ride: { id, motion } } = aboard;
+    if (riding) {
+      const { ride: { id, motion } } = riding;
 
       return { offer: freeOffer("ride", length(motion.velocity) > SETTINGS.cars.jump.safe ? t("Jump out") : t("Get out")), distance: 0, view: null, car: id };
     }
@@ -373,7 +380,7 @@ export class Driving {
   board(id: number): boolean {
     const { cars, turn, may } = this.#needs;
     const car = cars.find(id);
-    const ride = car && !this.aboard() ? this.#rideOf(car) : null;
+    const ride = car && !this.riding() ? this.#rideOf(car) : null;
     const places = ride && takePlace(ride.places, turn.seat, may(ride.make));
 
     if (!ride || !places) {
@@ -381,7 +388,7 @@ export class Driving {
     }
 
     // Off the ground the town parked it on, or it would stand in its own way.
-    this.#place({ ...ride, places }, ride.motion, false);
+    this.#place({ ...ride, places, changes: ride.changes + 1 }, ride.motion, false);
 
     return true;
   }
@@ -392,16 +399,15 @@ export class Driving {
    * @returns Where they get to, or `null` when they're in none, or there's no room round it
    */
   leave(): TNullable<TWayOut> {
-    const ride = this.aboard()?.ride;
-    const at = this.beside();
+    const { seat } = this.#needs.turn;
+    const ride = this.riding(seat)?.ride;
+    const at = ride && this.#wayOut(ride);
 
     if (!ride || !at) {
       return null;
     }
 
-    this.#vacate(ride);
-
-    return { at, going: fromGround(ride.motion.velocity) };
+    return { at, going: fromGround(ride.motion.velocity), left: this.#vacate(ride, seat) };
   }
 
   /**
@@ -411,29 +417,31 @@ export class Driving {
    * @returns Where, or `null` when they're in none, or there's no room round it
    */
   beside(seat = this.#needs.turn.seat): TNullable<TVec> {
-    const aboard = this.aboard(seat);
+    const riding = this.riding(seat);
 
-    return aboard && this.#wayOut(aboard.ride);
+    return riding && this.#wayOut(riding.ride);
   }
 
   /**
    * Takes everyone out of a car that blew up, which goes nowhere anymore.
    *
    * @param id The car's map object
-   * @returns The seats of those who were in it, and where each ends up: beside it, or with no room there, in it
+   * @returns The seats of those who were in it, and how each got out of it: beside it, or with no room there, in it
    */
-  wreck(id: number): { readonly seat: number; readonly at: TVec }[] {
-    const ride = this.#rides.get(id);
+  wreck(id: number): (TWayOut & { readonly seat: number })[] {
+    const kept = this.#kept.get(id);
 
-    if (!ride) {
+    if (!kept) {
       return [];
     }
 
+    const { ride } = kept;
+    const changes = ride.changes + 1;
     const at = this.#wayOut(ride) ?? ride.motion.at;
-    const thrown = this.riders(id).map(seat => ({ seat, at }));
+    const thrown = this.riders(id).map(seat => ({ seat, at, going: ZERO, left: { car: id, changes } }));
 
-    this.#ahead.delete(id);
-    this.#place({ ...ride, places: ride.places.map(() => null), asked: NOTHING }, ride.motion, true);
+    kept.ahead = null;
+    this.#place({ ...ride, places: ride.places.map(() => null), changes, asked: NOTHING }, ride.motion, true);
 
     return thrown;
   }
@@ -444,11 +452,31 @@ export class Driving {
    * @param seat Their seat
    */
   vacate(seat: number): void {
-    const aboard = this.aboard(seat);
+    const riding = this.riding(seat);
 
-    if (aboard) {
-      this.#needs.turn.as(seat, () => this.#vacate(aboard.ride));
+    if (riding) {
+      this.#vacate(riding.ride, seat);
     }
+  }
+
+  /**
+   * Has word that someone got out of a car hold on this device too, unless they're in one since: back in that one, or
+   * in another.
+   *
+   * @param seat Their seat
+   * @param left The car, and when
+   * @returns Whether they're on foot now
+   */
+  letOut(seat: number, left: TLeft): boolean {
+    const ride = this.riding(seat)?.ride;
+
+    if (ride && (ride.id !== left.car || ride.changes > left.changes)) {
+      return false;
+    }
+
+    this.vacate(seat);
+
+    return true;
   }
 
   /**
@@ -458,10 +486,10 @@ export class Driving {
    * @param seconds How long, by their own clock
    */
   drive(asked: TDriverAsks, seconds: number): void {
-    const aboard = this.aboard();
+    const riding = this.riding();
 
-    if (aboard?.drives) {
-      this.#step(aboard.ride.id, asked, seconds);
+    if (riding?.drives) {
+      this.#step(riding.ride.id, asked, seconds);
     }
   }
 
@@ -479,29 +507,33 @@ export class Driving {
       return;
     }
 
-    // Another device ran the game till now, and had these come to rest.
-    for (const [id, pose] of this.#due) {
-      this.#follow(id, pose, NOTHING, true, Infinity);
-    }
+    for (const kept of this.#kept.values()) {
+      // Another device ran the game till now, and had it come to rest.
+      if (kept.due) {
+        this.#follow(kept, kept.due, NOTHING, true, Infinity);
+      }
 
-    for (const { id, places: [driver] } of this.going) {
-      if (!isDefined(driver)) {
-        turn.as(this.#drove.get(id) ?? turn.seat, () => this.#step(id, NOTHING, seconds));
+      const { ride: { id, places: [driver], rests }, drove, ahead } = kept;
+
+      if (!rests && !isDefined(driver)) {
+        turn.as(drove ?? turn.seat, () => this.#step(id, NOTHING, seconds));
+      }
+      else if (ahead) {
+        const { motion, by } = ahead;
+        const behind = Math.max(0, Math.min(BEHIND.most, fade(by - own, BEHIND.even, BEHIND.settles, own)));
+
+        kept.ahead = { motion, by: behind };
+        this.#place(kept.ride, shifted(motion, partOf({ at: fromGround(motion.velocity), heading: motion.spin }, -behind)), false);
       }
     }
 
-    for (const [id, { motion, by }] of this.#ahead) {
-      const ride = this.#rides.get(id);
-      const behind = Math.max(0, Math.min(BEHIND.most, BEHIND.even + (by - own - BEHIND.even) * Math.exp(-BEHIND.settles * own)));
+    const { going } = this;
 
-      if (ride) {
-        this.#ahead.set(id, { motion, by: behind });
-        this.#place(ride, shifted(motion, { at: scale(fromGround(motion.velocity), -behind), heading: -motion.spin * behind }), false);
-      }
+    if (going.length === 0) {
+      this.#past.forget();
     }
-
-    if (turn.lags.some(lag => lag > 0)) {
-      this.#remember(performance.now());
+    else if (turn.lags.some(lag => lag > 0)) {
+      this.#past.remember(new Map(going.map(({ id, motion }) => [id, motion])));
     }
   }
 
@@ -512,33 +544,35 @@ export class Driving {
    * @param told The cars on the go, by what's shown by now
    * @param seconds The frame time
    */
-  follow(told: readonly TCarLook[], seconds: number): void {
-    for (const { id, places: [driver] } of [...this.#rides.values()]) {
+  follow(told: readonly TRideLook[], seconds: number): void {
+    for (const kept of this.#kept.values()) {
+      const { ride: { id, places: [driver] }, due } = kept;
       const look = told.find(car => car.id === id);
-      const rest = this.#due.get(id);
 
       if (driver === this.#needs.turn.here) {
-        this.#led.add(id);
+        kept.led = true;
       }
       else if (look) {
-        this.#follow(id, look.motion, look.asked, false, seconds);
+        this.#follow(kept, look.motion, look.asked, false, seconds);
       }
-      else if (rest) {
-        this.#follow(id, rest, NOTHING, true, seconds);
+      else if (due) {
+        this.#follow(kept, due, NOTHING, true, seconds);
       }
     }
   }
 
   /**
-   * Puts the car the player drives where it should be, by the word of whoever runs the game.
+   * Puts the car the player drives where it should be, by the word of whoever runs the game. It takes up its ground
+   * there with the order they give next, the same frame.
    *
    * @param motion How it moves
    */
   lead(motion: TMotion): void {
-    const aboard = this.aboard();
+    const riding = this.riding();
+    const kept = riding?.drives ? this.#kept.get(riding.ride.id) : null;
 
-    if (aboard?.drives) {
-      this.#place(aboard.ride, motion, false);
+    if (kept) {
+      kept.ride = { ...kept.ride, motion };
     }
   }
 
@@ -546,90 +580,45 @@ export class Driving {
    * Moves a car another device drives to where that has it. One that was driven here was ahead of that, and gets there
    * a little each frame.
    *
-   * @param id The car's map object
+   * @param kept The car
    * @param to How it moves there, or where it came to rest
    * @param asked What's asked of it
    * @param rests Whether it came to rest there
    * @param seconds The frame time
    */
-  #follow(id: number, to: TCarPose | TMotion, asked: TDriverAsks, rests: boolean, seconds: number): void {
-    const ride = this.#rides.get(id);
-
-    if (!ride) {
-      return;
-    }
-
-    if (this.#led.delete(id)) {
-      this.#parted.set(id, offBy(to, ride.motion));
-    }
-
-    const off = this.#parted.get(id);
-    const left = Math.exp(-PARTED.ease * seconds);
-    const by = off && { at: scale(off.at, left), heading: off.heading * left };
+  #follow(kept: TKept, to: TCarPose | TMotion, asked: TDriverAsks, rests: boolean, seconds: number): void {
+    const { ride, led, parted } = kept;
+    const off = led ? offBy(to, ride.motion) : parted;
+    const by = off && partOf(off, Math.exp(-PARTED.ease * seconds));
     const motion = { velocity: ZERO, spin: 0, ...to };
+    const apart = by !== null && length(by.at) > PARTED.close;
 
-    if (by && length(by.at) > PARTED.close) {
-      this.#parted.set(id, by);
-      this.#place({ ...ride, asked }, shifted(motion, by), false);
+    kept.led = false;
+    kept.parted = apart ? by : null;
+    this.#place({ ...ride, asked }, apart ? shifted(motion, by) : motion, rests && !apart);
 
-      return;
-    }
-
-    this.#parted.delete(id);
-    this.#place({ ...ride, asked }, motion, rests);
-
-    if (rests) {
-      this.#due.delete(id);
+    if (rests && !apart) {
+      kept.due = null;
     }
   }
 
   /**
-   * Remembers where every car on the go is.
+   * Forgets what a car ran into a while ago, which it doesn't leave be any longer, as the time its driver took passes.
    *
-   * @param now The time, in milliseconds
-   */
-  #remember(now: number): void {
-    const motions = new Map(this.going.map(({ id, motion }) => [id, motion]));
-
-    this.#moments = [...this.#moments.filter(({ time }) => now - time < REMEMBERED), { time: now, motions }];
-  }
-
-  /**
-   * Finds how a car moved a while ago, or as long ago as is remembered.
-   *
-   * @param ride The car
-   * @param lag How long ago, in milliseconds
-   * @returns How it moved then, or how it does now if it stood still
-   */
-  #past(ride: TRide, lag: number): TMotion {
-    const then = performance.now() - lag;
-    const moment = this.#moments.findLast(({ time }) => time <= then) ?? this.#moments[0];
-
-    return moment?.motions.get(ride.id) ?? ride.motion;
-  }
-
-  /**
-   * Forgets all about a car, which stands where the town parked it.
-   *
-   * @param id The car's map object
-   */
-  #forget(id: number): void {
-    [this.#rides, this.#met, this.#drove, this.#ahead, this.#due, this.#led, this.#parted].forEach(known => known.delete(id));
-  }
-
-  /**
-   * Finds what a car ran into so lately that it leaves it be, as the time its driver took passes.
-   *
-   * @param id The car's map object
+   * @param kept The car
    * @param seconds How much passed
-   * @returns All of it, to add to
    */
-  #lately(id: number, seconds: number): Map<object, number> {
-    const met = new Map([...this.#met.get(id) ?? []].flatMap(([what, left]) => (left > seconds ? [[what, left - seconds]] : [])));
+  #settle(kept: TKept, seconds: number): void {
+    const { met } = kept;
 
-    this.#met.set(id, met);
-
-    return met;
+    for (const [what, left] of met) {
+      if (left > seconds) {
+        met.set(what, left - seconds);
+      }
+      else {
+        met.delete(what);
+      }
+    }
   }
 
   /**
@@ -640,16 +629,18 @@ export class Driving {
    * @param seconds How long
    */
   #step(id: number, asked: TDriverAsks, seconds: number): void {
-    const { road, walkers, cars, crashed, turn } = this.#needs;
-    const ride = this.#rides.get(id);
+    const { road, walkers, ranInto, cars, crashed, turn } = this.#needs;
+    const kept = this.#kept.get(id);
 
-    if (!ride || seconds <= 0) {
+    if (!kept || seconds <= 0) {
       return;
     }
 
+    this.#settle(kept, seconds);
+
+    const { ride, met, ahead } = kept;
     const { build } = VEHICLES[ride.make];
     const { crash: { from, wear }, felt, runOver: { again, fells, wear: each } } = SETTINGS.cars;
-    const met = this.#lately(id, seconds);
     const { hold, around } = road(id);
 
     const clear: TRoad = {
@@ -661,13 +652,12 @@ export class Driving {
       },
     };
 
-    const ahead = this.#ahead.get(id);
     const { motion: driven, knock, rammed } = driveCar(ahead?.motion ?? ride.motion, asked, build, clear, seconds);
-    const { motion, struck } = runOver(driven, build, walkers(driven.at, build.size.length / 2).map(body => ({ ...body, fresh: !met.has(body.who) })), seconds);
+    const { motion, struck } = runOver(driven, build, walkers(driven.at, build.size.length / 2), ({ who }) => !met.has(who), seconds);
 
     if (!turn.follows && isDefined(ride.places[0]) && !turn.mine) {
-      this.#rides.set(id, { ...ride, asked });
-      this.#ahead.set(id, { motion, by: (ahead?.by ?? BEHIND.even) + seconds });
+      kept.ride = { ...ride, asked };
+      kept.ahead = { motion, by: (ahead?.by ?? BEHIND.even) + seconds };
     }
     else {
       this.#place({ ...ride, asked }, motion, !isDefined(ride.places[0]) && hasStopped(motion));
@@ -679,9 +669,9 @@ export class Driving {
     }
 
     for (const { thing, at, sent, lost } of rammed) {
-      // Till word comes that it gave, it would be run into over and over.
+      // Till word comes that it gave, what breaks rather than flies would be run into over and over.
       if (turn.follows) {
-        met.set(thing.what, GIVEN);
+        met.set(thing.what, UNHEARD);
       }
 
       thing.give(sent, id);
@@ -692,10 +682,10 @@ export class Driving {
       }
     }
 
-    for (const { body: { who, hit, mass }, speed, way } of struck) {
+    for (const { body: { who, mass }, speed, way } of struck) {
       met.set(who, again);
       cars.knock(id, mass * Math.min(1, speed / fells) * each);
-      hit({ harm: build.heft * (speed / fells) ** 2, way, speed });
+      ranInto(who, { harm: build.heft * (speed / fells) ** 2, way, speed });
     }
   }
 
@@ -714,20 +704,24 @@ export class Driving {
   }
 
   /**
-   * Has whoever's turn it is out of a car. With no one at the wheel, it rolls on by itself, or rests where it stands.
+   * Has someone out of a car. With no one at the wheel, it rolls on by itself, or rests where it stands.
    *
    * @param ride The car
+   * @param seat Their seat
+   * @returns What tells their getting out of it from any other time
    */
-  #vacate(ride: TRide): void {
-    const { seat } = this.#needs.turn;
+  #vacate(ride: TRide, seat: number): TLeft {
+    const drove = ride.places[0] === seat;
+    const changes = ride.changes + 1;
     const places = leavePlace(ride.places, seat);
+    const kept = this.#place({ ...ride, places, changes, asked: drove ? NOTHING : ride.asked }, ride.motion, !isDefined(places[0]) && hasStopped(ride.motion));
 
-    if (ride.places[0] === seat) {
-      this.#drove.set(ride.id, seat);
-      this.#ahead.delete(ride.id);
+    if (drove) {
+      kept.drove = seat;
+      kept.ahead = null;
     }
 
-    this.#place({ ...ride, places, asked: NOTHING }, ride.motion, !isDefined(places[0]) && hasStopped(ride.motion));
+    return { car: ride.id, changes };
   }
 
   /**
@@ -736,10 +730,17 @@ export class Driving {
    * @param ride The car
    * @param motion How it moves
    * @param rests Whether it's at rest
+   * @returns What's kept of it
    */
-  #place(ride: TRide, motion: TMotion, rests: boolean): void {
-    this.#rides.set(ride.id, { ...ride, motion: rests ? { ...motion, velocity: ZERO, spin: 0 } : motion, rests });
+  #place(ride: TRide, motion: TMotion, rests: boolean): TKept {
+    const placed = { ...ride, motion: rests ? { ...motion, velocity: ZERO, spin: 0 } : motion, rests };
+    const kept = this.#kept.get(ride.id) ?? { ride: placed, met: new Map(), drove: null, ahead: null, due: null, led: false, parted: null };
+
+    kept.ride = placed;
+    this.#kept.set(ride.id, kept);
     this.#needs.cars.stand(ride.id, motion, rests);
+
+    return kept;
   }
 
   /**
@@ -751,7 +752,7 @@ export class Driving {
   #rideOf(car: TCarSight): TRide {
     const { id, pose: { at, heading }, car: { make } } = car;
 
-    return this.#rides.get(id) ?? { id, make, places: placesOf(VEHICLES[make].body), motion: { at, heading, velocity: ZERO, spin: 0 }, rests: true, asked: NOTHING };
+    return this.#kept.get(id)?.ride ?? { id, make, places: placesOf(VEHICLES[make].body), changes: 0, motion: { at, heading, velocity: ZERO, spin: 0 }, rests: true, asked: NOTHING };
   }
 }
 

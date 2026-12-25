@@ -5,7 +5,7 @@ import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TPowerMove } from "../core/powers";
 import type { TVec } from "../core/vec";
-import type { TBodyLook, TCarCore, TCarLook, TPlayerCore, TPlayerLook, TPlayerSpent } from "../systems/looks";
+import type { TBodyLook, TCarCore, TPlayerCore, TPlayerLook, TPlayerSpent, TRideLook } from "../systems/looks";
 import type { Reader } from "./bytes";
 
 import { isDefined } from "@eoussama/core";
@@ -37,7 +37,7 @@ export interface TSnapshot {
   readonly spent: TPlayerSpent;
   readonly players: readonly TPlayerLook[];
   /** The cars on the go, wherever they are */
-  readonly cars: readonly TCarLook[];
+  readonly cars: readonly TRideLook[];
   readonly bodies: readonly TBodyLook[];
 }
 
@@ -82,7 +82,6 @@ const FINE = 8;
 const TURN = 256;
 const SHARE = 255;
 const CENTI = 100;
-const STICK = 127;
 
 /**
  * How fast a car goes and turns at the very most, whoever tells of it, how fine the ways cars point are kept, and how
@@ -96,13 +95,14 @@ const CARS = { speed: 4000, spin: 20, turn: 0x10000, spinFine: 1000, most: 8 } a
 export const PIECE_SIZE = 1100;
 
 /**
- * Turns an angle into one byte.
+ * Turns an angle into a whole number, which fits in one byte unless it's kept finer.
  *
  * @param angle The angle
- * @returns The byte
+ * @param steps How many steps all the way round is kept to
+ * @returns The number
  */
-function turnOf(angle: number): number {
-  return ((Math.round((angle / (Math.PI * 2)) * TURN) % TURN) + TURN) % TURN;
+function turnOf(angle: number, steps = TURN): number {
+  return ((Math.round((angle / (Math.PI * 2)) * steps) % steps) + steps) % steps;
 }
 
 /**
@@ -350,17 +350,16 @@ function readPlayer(reader: Reader, from: TVec): TPlayerLook {
  * @param car The car
  * @param from The spot places are told from
  */
-function writeCar(writer: Writer, car: TCarLook, from: TVec): void {
+function writeCar(writer: Writer, car: TRideLook, from: TVec): void {
   const { id, motion: { at, heading, velocity, spin }, asked: { move, handbrake } } = car;
 
   writer.count(id);
   writeFar(writer, at, from);
-  writer.u16(((Math.round((heading / (Math.PI * 2)) * CARS.turn) % CARS.turn) + CARS.turn) % CARS.turn);
+  writer.u16(turnOf(heading, CARS.turn));
   writer.i16(velocity.x * FINE);
   writer.i16(velocity.y * FINE);
   writer.i16(spin * CARS.spinFine);
-  writer.u8(Math.round(move.x * STICK) + STICK);
-  writer.u8(Math.round(move.y * STICK) + STICK);
+  writer.stick(move);
   writer.u8(handbrake ? 1 : 0);
 }
 
@@ -371,7 +370,7 @@ function writeCar(writer: Writer, car: TCarLook, from: TVec): void {
  * @param from The spot places are told from
  * @returns The car
  */
-function readCar(reader: Reader, from: TVec): TCarLook {
+function readCar(reader: Reader, from: TVec): TRideLook {
   return {
     id: reader.count(),
     motion: {
@@ -380,7 +379,7 @@ function readCar(reader: Reader, from: TVec): TCarLook {
       velocity: { x: reader.i16() / FINE, y: reader.i16() / FINE },
       spin: reader.i16() / CARS.spinFine,
     },
-    asked: { move: { x: (reader.u8() - STICK) / STICK, y: (reader.u8() - STICK) / STICK }, handbrake: reader.u8() === 1 },
+    asked: { move: reader.stick(), handbrake: reader.u8() === 1 },
   };
 }
 

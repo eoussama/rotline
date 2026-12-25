@@ -820,7 +820,7 @@ export class HostParty implements THostParty {
   #show(stage: TStage, now: number): void {
     const { seats, horde, driving, turn } = stage;
     const players = this.#there(seats).map(lookOf);
-    const { looks: cars } = driving;
+    const { going: cars } = driving;
     // Nothing moves until everyone's back.
     const speed = this.#awaited.size > 0 ? 0 : stage.speed();
 

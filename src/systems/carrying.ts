@@ -34,7 +34,7 @@ import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
 import { freeOffer } from "../core/stations";
-import { MOST_SEATS, PerSeat } from "../core/turn";
+import { MOST_SEATS, PerSeat, UNHEARD } from "../core/turn";
 import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, length, moveBox, normalize, rotate, sub } from "../core/vec";
 import { waveHarm } from "../core/versus";
 import { t } from "../core/words";
@@ -153,14 +153,8 @@ interface TFlying {
    * On the device of whoever drove into it, which has it fly ahead of the word that it does, how many seconds are left
    * for that to come, and whether a player had a hand in it before. It's `null` once it came
    */
-  readonly unheard: TNullable<{ left: number; readonly known: boolean }>;
+  unheard: TNullable<{ left: number; readonly known: boolean }>;
 }
-
-/**
- * How long a thing someone's own device sends flying ahead of the word of the one that runs the game does so without
- * any, in seconds, before it's back where it stood.
- */
-const UNHEARD = 1.5;
 
 /**
  * How something players had a hand in is now: down on the ground, over someone's head, flying, or broken for good.
@@ -399,6 +393,8 @@ export class Carrying {
   #make(item: TCarryable, state: TCarryState, debris: TNullable<TDebris>): void {
     const { as, at, by = 0, car = null, prop, health = item.health } = state;
     const inHands = this.#hands.of(by)?.item === item;
+    // Sent off by a car that's driven on this device, it flies here already as word comes that it does.
+    const foreseen = as === "air" ? this.#flying.find(flying => flying.item === item && flying.unheard && flying.car === car) : null;
 
     if (as === "gone") {
       this.#letGo(item);
@@ -432,8 +428,8 @@ export class Carrying {
       this.#letGo(item);
       this.#turn.as(by, () => this.pickUp(item));
     }
-    else if (as === "air" && this.#foreseen(item, car)) {
-      this.#flying = this.#flying.map(flying => (flying.item === item ? { ...flying, unheard: null } : flying));
+    else if (foreseen) {
+      foreseen.unheard = null;
     }
     else if (as === "air" && debris) {
       const lift = inHands ? this.#hands.of(by)?.lift ?? 0 : 0;
@@ -457,17 +453,6 @@ export class Carrying {
         this.#settle(item, at, state.placed ? tilesBox(grid, [tileAt(grid, at)]) : undefined);
       }
     }
-  }
-
-  /**
-   * Whether a thing already flies here as word comes that it does, sent off by a car that's driven on this device.
-   *
-   * @param item The thing
-   * @param car The car it's told to be sent off by, or `null` for none
-   * @returns Whether it does
-   */
-  #foreseen(item: TCarryable, car: TNullable<number>): boolean {
-    return this.#flying.some(flying => flying.item === item && flying.unheard && flying.car === car);
   }
 
   /**
