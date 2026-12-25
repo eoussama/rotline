@@ -5,6 +5,12 @@ import { ImageSource, ImageSourceAttributeConstants } from "excalibur";
 
 
 /**
+ * The most pixels a canvas can have to be painted without the graphics card, which is a little slower but never holds
+ * the game up: a card does the first time it's given something new to paint, such as the first dent in a car.
+ */
+const SMALL = 512 ** 2;
+
+/**
  * Paints a canvas.
  *
  * @param width Its width, in pixels
@@ -15,7 +21,7 @@ import { ImageSource, ImageSourceAttributeConstants } from "excalibur";
  */
 export function paintCanvas(width: number, height: number, paint: (context: CanvasRenderingContext2D) => void, read = false): HTMLCanvasElement {
   const created = document.createElement("canvas");
-  const context = created.getContext("2d", { willReadFrequently: read });
+  const context = created.getContext("2d", { willReadFrequently: read || width * height <= SMALL });
 
   created.width = width;
   created.height = height;
