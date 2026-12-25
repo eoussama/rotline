@@ -46,6 +46,22 @@ export class BoxIndex<T> {
   }
 
   /**
+   * Takes out a box that was filed.
+   *
+   * @param box The very box that was filed, not one like it
+   */
+  remove(box: TBox): void {
+    this.#visit(box, (key) => {
+      const bucket = this.#buckets.get(key) ?? [];
+      const at = bucket.findIndex(entry => entry.box === box);
+
+      if (at !== -1) {
+        bucket.splice(at, 1);
+      }
+    });
+  }
+
+  /**
    * Lists what's filed under boxes holding a point.
    *
    * @param point The point

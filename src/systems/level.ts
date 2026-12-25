@@ -8,14 +8,16 @@ import type { TBlocker, TDoor, TLevel, TLevelState, TMover, TWindow } from "../c
 import type { TShade } from "../core/shade";
 import type { TBox, TVec } from "../core/vec";
 
+import { isDefined } from "@eoussama/core";
+
 import { BoxIndex } from "../core/box-index";
 import { hitsWall } from "../core/collision";
 import { isSolid, tileAt, tileCenter, tilesBox } from "../core/grid";
 import { ledgerSection } from "../core/ledger";
-import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
+import { barrelAt, barrelsWithin, changeBoards, createLevelState, explodeBarrel, liftBulk, moverGrid, openDoor, spawnsByReach, standBarrel, standingBases } from "../core/level";
 import { recordOf } from "../core/record";
 import { ShotPath, traceShot } from "../core/shot";
-import { boxAround, boxesOverlap, closest, closestInBox, distance, inBox, length, normalize, sub } from "../core/vec";
+import { boxAround, boxAroundAll, boxesOverlap, closest, closestInBox, distance, inBox, length, normalize, sub } from "../core/vec";
 
 
 
@@ -75,6 +77,21 @@ export interface TBuilt {
 }
 
 /**
+ * Something big that stands free of the ground the town came with, such as a car someone drove off: the ground it
+ * blocks, all round it, and how long a way round zombies would rather walk than break through it, in tiles. On the
+ * move it has none, as it's gone by the time they'd have walked round it.
+ */
+export interface TLoose {
+  readonly boxes: readonly TBox[];
+  readonly toll: TNullable<number>;
+}
+
+/**
+ * How much of a tile something that stands free covers for zombies to walk round it.
+ */
+const LOOSE_COVER = 0.25;
+
+/**
  * A level in play: its doors and windows as they stand this run, the grid each kind of mover
  * sees, and the spawns that send zombies at the player. Everything derived is rebuilt only when
  * something that blocks movement changes, such as a door opening or a window losing its last
@@ -92,15 +109,20 @@ export class Level {
   readonly #props = new Map<number, TBlocker>();
   /** The covers tall props cast, by index, the bigger props' bases, and those that stop bullets, filed as the town grows */
   readonly #covers = new BoxIndex<number>(BUCKET);
-  readonly #bases = new BoxIndex<number>(BUCKET);
+  /** Each with the whole base it's a part of */
+  readonly #bases = new BoxIndex<TBox>(BUCKET);
   readonly #shields = new BoxIndex<number>(BUCKET);
   /** The bigger props that stop shots, by index, filed by the tiles they stand on */
   readonly #bulks = new BoxIndex<number>(BUCKET);
   #filed = { covers: 0, bases: 0, shields: 0, bulks: 0 };
+  /** Which of them each map object is */
+  readonly #bulkOf = new Map<number, number>();
+  /** What stands free of the ground the town came with, by map object */
+  readonly #loose = new Map<number, TLoose>();
   /** The bases of props smaller than a tile and of standing barrels, which block walkers on their own, and the small props that stop shots, filed afresh whenever they change */
   readonly #walkers = new BoxIndex<number>(BUCKET);
   readonly #shots = new BoxIndex<number>(BUCKET);
-  /** What the player built, by its tile's index, the ground of it that blocks, filed, and what it costs zombies to go through */
+  /** What the player built, by its tile's index, the ground that it and what stands free block, filed, and what they cost zombies to go through */
   readonly #built = new Map<number, TBuilt>();
   readonly #standing = new BoxIndex<number>(BUCKET);
   readonly #tolls = new Map<number, number>();
@@ -146,6 +168,8 @@ export class Level {
     this.#bases.clear();
     this.#shields.clear();
     this.#bulks.clear();
+    this.#bulkOf.clear();
+    this.#loose.clear();
     this.#filed = { covers: 0, bases: 0, shields: 0, bulks: 0 };
     this.#homeBarrels.length = 0;
     this.#barrels.length = 0;
@@ -179,7 +203,86 @@ export class Level {
   }
 
   /**
-   * What going through what the player built costs zombies, by tile, for their routes.
+   * Lifts a bigger prop off the ground the town stood it on, which opens up, or puts it back there.
+   *
+   * @param id The prop's map object
+   * @param off Whether it's lifted off
+   * @returns Whether there's such a prop
+   */
+  lift(id: number, off = true): boolean {
+    this.#settle();
+
+    const bulk = this.#bulkOf.get(id);
+    const { [bulk ?? -1]: prop } = this.#data.bulks;
+
+    if (bulk === undefined || !prop || this.#state.lifted.has(bulk) === off) {
+      return prop !== undefined;
+    }
+
+    const cover = this.#data.covers[bulk] ?? NOWHERE;
+
+    if (off) {
+      this.#covers.remove(cover);
+    }
+    else {
+      this.#covers.add(cover, bulk);
+    }
+
+    for (const box of prop.boxes) {
+      if (off) {
+        this.#bases.remove(box);
+        this.#shields.remove(box);
+      }
+      else {
+        this.#bases.add(box, box);
+        this.#shields.add(box, bulk);
+      }
+    }
+
+    this.#state = liftBulk(this.#state, bulk, off);
+    this.#stale = true;
+
+    return true;
+  }
+
+  /**
+   * Stands something big free of the ground the town came with, moves it, or takes it away.
+   *
+   * @param id Its map object
+   * @param loose The ground it blocks now, or `null` once it's gone
+   */
+  stand(id: number, loose: TNullable<TLoose>): void {
+    const before = this.#loose.get(id);
+
+    for (const box of before?.boxes ?? []) {
+      this.#bases.remove(box);
+      this.#shields.remove(box);
+      this.#standing.remove(box);
+    }
+
+    if (loose) {
+      const whole = boxAroundAll(loose.boxes);
+
+      this.#loose.set(id, loose);
+
+      for (const box of loose.boxes) {
+        this.#bases.add(box, whole);
+        this.#shields.add(box, id);
+        this.#standing.add(box, id);
+      }
+    }
+    else {
+      this.#loose.delete(id);
+    }
+
+    // Zombies only think again about their way when it comes to rest, or no longer does.
+    if (isDefined(before?.toll) || isDefined(loose?.toll)) {
+      this.#fileBuilt();
+    }
+  }
+
+  /**
+   * What going through what the player built, or a car left in the way, costs zombies, by tile, for their routes.
    *
    * @returns The tolls, in tiles
    */
@@ -198,7 +301,7 @@ export class Level {
   }
 
   /**
-   * Files the ground that what the player built blocks now, and what it costs to go through.
+   * Files the ground that what the player built and what stands free blocks now, and what it costs to go through.
    */
   #fileBuilt(): void {
     this.#standing.clear();
@@ -214,7 +317,40 @@ export class Level {
       }
     }
 
+    for (const [id, { boxes, toll }] of this.#loose) {
+      boxes.forEach(box => this.#standing.add(box, id));
+
+      for (const index of isDefined(toll) ? this.#tilesUnder(boxes) : []) {
+        this.#tolls.set(index, Math.max(toll ?? 0, this.#tolls.get(index) ?? 0));
+      }
+    }
+
     this.#version++;
+  }
+
+  /**
+   * Lists the tiles something that stands free covers enough of to be walked round.
+   *
+   * @param boxes The ground it blocks, no part of it twice
+   * @returns The tiles' indices
+   */
+  #tilesUnder(boxes: readonly TBox[]): number[] {
+    const { tileSize } = this.#data.grid;
+    const covered = new Map<number, number>();
+
+    for (const box of boxes) {
+      for (let y = Math.floor(box.top / tileSize); y * tileSize < box.bottom; y++) {
+        for (let x = Math.floor(box.left / tileSize); x * tileSize < box.right; x++) {
+          const across = Math.min(box.right, (x + 1) * tileSize) - Math.max(box.left, x * tileSize);
+          const down = Math.min(box.bottom, (y + 1) * tileSize) - Math.max(box.top, y * tileSize);
+          const index = this.#indexOf({ x, y });
+
+          covered.set(index, (covered.get(index) ?? 0) + (across * down) / tileSize ** 2);
+        }
+      }
+    }
+
+    return [...covered].filter(([, share]) => share >= LOOSE_COVER).map(([index]) => index);
   }
 
   /**
@@ -397,7 +533,7 @@ export class Level {
       }
     }
 
-    return this.#walkers.near(box).length === 0 && !others.some(other => boxesOverlap(box, other));
+    return this.#walkers.near(box).length === 0 && !others.some(other => boxesOverlap(box, other)) && ![...this.#loose.values()].some(({ boxes }) => boxes.some(other => boxesOverlap(box, other)));
   }
 
   /**
@@ -420,9 +556,7 @@ export class Level {
   baseAt(point: TVec): TNullable<TBox> {
     this.#settle();
 
-    const [base] = this.#bases.at(point);
-
-    return base === undefined ? null : this.#data.bases[base] ?? null;
+    return this.#bases.at(point)[0] ?? null;
   }
 
   /**
@@ -576,7 +710,13 @@ export class Level {
 
     const { bulks, covers, grid } = this.#data;
     const tile = this.#indexOf(tileAt(grid, point));
-    const standing = this.#bulks.at(point).filter(index => bulks[index]?.tiles.has(tile) === true || bulks[index]?.boxes.some(box => inBox(point, box)) === true);
+    const loose = [...this.#loose].find(([, { boxes }]) => boxes.some(box => inBox(point, box)));
+
+    if (loose) {
+      return loose[0];
+    }
+
+    const standing = this.#bulks.at(point).filter(index => !this.#state.lifted.has(index) && (bulks[index]?.tiles.has(tile) === true || bulks[index]?.boxes.some(box => inBox(point, box)) === true));
     const stops = standing.length > 0 || hitsWall(this.grid("bullet"), point) ? standing : this.#covers.at(point).filter(index => !past.has(index));
     // A cover ends where its prop's base starts, so the front one's ends lowest.
     const front = closest(stops, index => -(covers[index] ?? NOWHERE).bottom, Infinity);
@@ -801,7 +941,9 @@ export class Level {
     }
 
     for (; this.#filed.bases < bases.length; this.#filed.bases++) {
-      this.#bases.add(bases[this.#filed.bases] ?? NOWHERE, this.#filed.bases);
+      const base = bases[this.#filed.bases] ?? NOWHERE;
+
+      this.#bases.add(base, base);
     }
 
     for (; this.#filed.shields < shields.length; this.#filed.shields++) {
@@ -809,6 +951,7 @@ export class Level {
     }
 
     for (; this.#filed.bulks < bulks.length; this.#filed.bulks++) {
+      this.#bulkOf.set(bulks[this.#filed.bulks]?.id ?? 0, this.#filed.bulks);
       bulks[this.#filed.bulks]?.boxes.forEach(({ left, top, right, bottom }) => this.#bulks.add({
         left: Math.floor(left / tileSize) * tileSize,
         top: Math.floor(top / tileSize) * tileSize,

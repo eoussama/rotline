@@ -1,38 +1,19 @@
 import type { TNullable } from "@eoussama/core";
-import type { TPropPlacement } from "../src/core/fragment";
-import type { TTilesetTile } from "../src/core/props";
-
-import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
 import { VEHICLES } from "../src/content/vehicles";
 import { carTrouble } from "../src/core/cars";
-import { addFragment, createLevel } from "../src/core/fragment";
-import { imageForBase, inWorld, propBase, propCatalog } from "../src/core/props";
+import { imageForBase, inWorld, propBase } from "../src/core/props";
 import { traceBeam } from "../src/core/shot";
 import { SETTINGS } from "../src/settings";
-import { Level } from "../src/systems/level";
 import { hoodOf } from "../src/world/burning";
 import { CAR_PROPS } from "../src/world/cars";
+import { CATALOG, openGround } from "./open-ground";
 
 
 
-const catalog = propCatalog((JSON.parse(readFileSync("public/maps/props.tsj", "utf8")) as { tiles: TTilesetTile[] }).tiles);
 const RULES = { smokes: 0.6, burns: 0.3 };
-
-/**
- * Stands props in the open, 20 tiles by 20.
- *
- * @param props The props
- * @returns The level, and each prop as it was added
- */
-function openGround(props: readonly TPropPlacement[]): { readonly level: Level; readonly added: ReturnType<typeof addFragment>["props"] } {
-  const growing = createLevel(20, 20, 32, true);
-  const { props: added } = addFragment(growing, { ground: [], walls: [{ x: 2, y: 2 }], props, player: { x: 1, y: 1 }, spawns: [], stations: [], doors: [], windows: [], perks: [], boxes: [], traps: [], terminals: [], barrels: [] }, catalog);
-
-  return { level: new Level(growing.level), added };
-}
 
 describe("cars", () => {
   it("smoke, then burn, the less they have left", () => {
@@ -53,7 +34,7 @@ describe("cars", () => {
   it("take every shot that stops at them, from any side and wherever they're parked", () => {
     for (const { prop } of CAR_PROPS.values()) {
       for (const [left, top] of [[8, 8], [8.15, 8.55], [8.6, 8.4], [8.85, 8.7]] as const) {
-        const { level, added: [car] } = openGround([{ name: prop, image: imageForBase(catalog.get(prop)!, left, top) }]);
+        const { level, added: [car] } = openGround([{ name: prop, image: imageForBase(CATALOG.get(prop)!, left, top) }]);
         const base = inWorld(car!.base!, 32);
 
         for (let share = 0.05; share < 1; share += 0.05) {
@@ -71,7 +52,7 @@ describe("cars", () => {
   });
 
   it("take no shot a wall stops, nor one the car before them does", () => {
-    const pickup = catalog.get("car-pickup-1")!;
+    const pickup = CATALOG.get("car-pickup-1")!;
     const { level, added: [behind, before] } = openGround([8, 10.5].map(top => ({ name: pickup.name, image: imageForBase(pickup, 8, top) })));
     const stoppedAt = (x: number, y: number): TNullable<number> => level.stoppedBy({ x: x * 32, y: y * 32 }, new Set());
 
@@ -82,7 +63,7 @@ describe("cars", () => {
   });
 
   it("take a shot stopped where they're drawn, and not what it flew past, however tall", () => {
-    const [building, pickup] = [catalog.get("factory-a")!, catalog.get("car-pickup-1")!];
+    const [building, pickup] = [CATALOG.get("factory-a")!, CATALOG.get("car-pickup-1")!];
     const front = imageForBase(building, 8, 14);
     const { level, added: [tall, car] } = openGround([{ name: building.name, image: front }, { name: pickup.name, image: imageForBase(pickup, 9, 12) }]);
     // Just above the car's base: over what it hides, and over what the building hides too.
@@ -115,7 +96,7 @@ describe("cars", () => {
     expect(CAR_PROPS.size).toBe(12);
 
     for (const { prop, burnt } of CAR_PROPS.values()) {
-      const [whole, wreck] = [catalog.get(prop)!, catalog.get(burnt)!];
+      const [whole, wreck] = [CATALOG.get(prop)!, CATALOG.get(burnt)!];
 
       expect(wreck, burnt).toBeDefined();
       // It takes over the whole one's place, so it can't be drawn any larger or off to a side.
@@ -126,7 +107,7 @@ describe("cars", () => {
 
   it("burn at their hood, over their own base", () => {
     for (const { prop, lies } of CAR_PROPS.values()) {
-      const spec = catalog.get(prop)!;
+      const spec = CATALOG.get(prop)!;
       const base = propBase(spec, { left: 0, top: 0, right: spec.width / 64, bottom: spec.height / 64 })!;
       const { x, y, up } = hoodOf(lies, base);
 

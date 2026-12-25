@@ -101,8 +101,10 @@ export interface TLevel extends TParsedMap {
   readonly bases: readonly TBox[];
   /** Of those bases, the ones that stop bullets: all but the low props' */
   readonly shields: readonly TBox[];
-  /** The props that cast those covers, in the same order, to tell which of them stopped a shot */
+  /** The props that cast those covers, in the same order, to tell which of them stopped a shot, and to lift one out */
   readonly bulks: readonly TBulk[];
+  /** Tiles more than one thing stands on, by index: lifting one of them out doesn't open those */
+  readonly shared: ReadonlySet<number>;
   /**
    * Tiles those bases only partly cover, by index: solid for zombies, but open to the player and
    * to bullets, which the bases stop instead, so nothing blocks where nothing is drawn.
@@ -125,12 +127,14 @@ export interface TLevel extends TParsedMap {
 }
 
 /**
- * A bigger prop that stops shots: its base, in world units, and the tiles it stops them all over, by index.
+ * A bigger prop that stops shots: its base, in world units, every tile it stands on, by index, and those of them it
+ * stops shots all over.
  */
 export interface TBulk {
   /** The prop's map object */
   readonly id: number;
   readonly boxes: readonly TBox[];
+  readonly ground: ReadonlySet<number>;
   readonly tiles: ReadonlySet<number>;
 }
 
@@ -142,6 +146,8 @@ export interface TLevelState {
   readonly boards: ReadonlyMap<number, number>;
   /** The barrels still standing, by their index in the level's list */
   readonly barrels: ReadonlySet<number>;
+  /** The bigger props lifted off the ground they came on, such as cars driven off, by their index in the level's list */
+  readonly lifted: ReadonlySet<number>;
 }
 
 /**
@@ -162,7 +168,7 @@ export type TMover = "player" | "zombie" | "path" | "bullet";
  * @returns The state
  */
 export function createLevelState(level: TLevel): TLevelState {
-  return { open: new Set(), boards: new Map(level.windows.map(window => [window.id, window.boards])), barrels: new Set(level.barrels.keys()) };
+  return { open: new Set(), boards: new Map(level.windows.map(window => [window.id, window.boards])), barrels: new Set(level.barrels.keys()), lifted: new Set() };
 }
 
 /**
@@ -210,6 +216,12 @@ export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGr
     }
   }
 
+  for (const bulk of state.lifted) {
+    for (const index of level.bulks[bulk]?.ground ?? []) {
+      solid[index] &&= level.shared.has(index);
+    }
+  }
+
   const block = (tiles: readonly TTile[]): void => {
     for (const tile of tiles) {
       solid[tile.y * level.grid.width + tile.x] = true;
@@ -240,6 +252,27 @@ export function moverGrid(level: TLevel, state: TLevelState, mover: TMover): TGr
  */
 export function openDoor(state: TLevelState, door: TDoor): TLevelState {
   return { ...state, open: new Set([...state.open, door.id]) };
+}
+
+/**
+ * Lifts a bigger prop off the ground it stands on, or puts it back there.
+ *
+ * @param state The level state
+ * @param bulk The prop's index in the level's list
+ * @param off Whether it's lifted off
+ * @returns The new state
+ */
+export function liftBulk(state: TLevelState, bulk: number, off: boolean): TLevelState {
+  const lifted = new Set(state.lifted);
+
+  if (off) {
+    lifted.add(bulk);
+  }
+  else {
+    lifted.delete(bulk);
+  }
+
+  return { ...state, lifted };
 }
 
 /**

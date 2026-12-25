@@ -150,6 +150,7 @@ type TDraft = { -readonly [K in keyof TLevel]: TLevel[K] } & {
   readonly grid: { readonly width: number; readonly height: number; readonly tileSize: number; readonly solid: boolean[] };
   readonly wallFront: number[];
   readonly low: Set<number>;
+  readonly shared: Set<number>;
   readonly margins: Set<number>;
   readonly edges: Set<number>;
   readonly covers: TBox[];
@@ -187,6 +188,7 @@ export function createLevel(width: number, height: number, tileSize: number, ope
     bases: [],
     shields: [],
     bulks: [],
+    shared: new Set(),
     margins: new Set(),
     edges: new Set(),
     playerSpawn: { x: 0, y: 0 },
@@ -222,6 +224,14 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
   const inside = (tile: TTile): boolean => tile.x >= 0 && tile.y >= 0 && tile.x < width && tile.y < height;
   const touched = new Set<number>();
   const nextId = (): number => growing.nextId++;
+  // Takes note of something about to stand on a tile.
+  const stands = (index: number): void => {
+    if (isBuiltOn(growing, index)) {
+      level.shared.add(index);
+    }
+
+    touched.add(index);
+  };
 
   // Ground opens its cells, and the level's bounds grow over them.
   for (const { cell } of fragment.ground) {
@@ -251,8 +261,8 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 
     solid[index] = true;
     wallFront[index] = wall.y + 1;
+    stands(index);
     growing.filled.add(index);
-    touched.add(index);
   }
 
   for (const tile of (fragment.shut ?? []).filter(inside)) {
@@ -260,8 +270,8 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 
     solid[index] = true;
     low.add(index);
+    stands(index);
     growing.filled.add(index);
-    touched.add(index);
   }
 
   // Solid props are walls wherever their base stands; small ones block just their base.
@@ -280,6 +290,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
     }
 
     const parts = base ? baseParts(spec, base) : [];
+    const ground = new Set<number>();
     const stopping = new Set<number>();
 
     if (base) {
@@ -290,7 +301,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       if (!spec.low) {
         level.covers.push(inWorld({ ...placement.image, bottom: base.top }, tileSize));
         level.shields.push(...boxes);
-        level.bulks.push({ id, boxes, tiles: stopping });
+        level.bulks.push({ id, boxes, ground, tiles: stopping });
       }
     }
 
@@ -303,8 +314,9 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
         continue;
       }
 
+      stands(index);
       (cover >= FULL_COVER ? growing.filled : cover >= SHOT_COVER ? growing.mostly : growing.partly).add(index);
-      touched.add(index);
+      ground.add(index);
 
       if (cover >= SHOT_COVER) {
         stopping.add(index);

@@ -77,6 +77,21 @@ export function closestInBox(point: TVec, box: TBox): TVec {
 }
 
 /**
+ * Finds the box round several boxes.
+ *
+ * @param boxes The boxes, at least one
+ * @returns The box that holds them all
+ */
+export function boxAroundAll(boxes: readonly TBox[]): TBox {
+  return {
+    left: Math.min(...boxes.map(({ left }) => left)),
+    top: Math.min(...boxes.map(({ top }) => top)),
+    right: Math.max(...boxes.map(({ right }) => right)),
+    bottom: Math.max(...boxes.map(({ bottom }) => bottom)),
+  };
+}
+
+/**
  * The middle of a box.
  *
  * @param box The box
