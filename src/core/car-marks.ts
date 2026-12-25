@@ -6,7 +6,7 @@ import type { TVec } from "./vec";
 
 import { pickOne, seededRandom } from "./random";
 import { fromGround, UPRIGHT } from "./slant";
-import { closest, distance, rotate } from "./vec";
+import { closest, distance, rotate, scale, sub } from "./vec";
 
 
 
@@ -53,6 +53,16 @@ export interface TCarMark {
   readonly reach: number;
   /** Which of its kind's shapes it has, from 0 up to 1 */
   readonly shape: number;
+}
+
+/**
+ * A bullet that a car stopped.
+ */
+export interface TBulletIn {
+  /** Where it was stopped, which is a little way in */
+  readonly at: TVec;
+  /** The way it flew */
+  readonly way: TVec;
 }
 
 /**
@@ -203,18 +213,35 @@ function facingOf(out: TNullable<TVec>, heading: number): number {
 }
 
 /**
+ * Finds where a bullet came into a car, back along the way it flew.
+ *
+ * @param bullet The bullet, over the ground from the car's middle, with its front along x
+ * @param size How long and wide the car is
+ * @returns The side it came through, and where
+ */
+function cameIn(bullet: TBulletIn, size: TCarBuild["size"]): { readonly face: TCarFace; readonly at: TVec } {
+  const { at, way } = bullet;
+  // How far back it crossed the line of either of the sides it could have come through: the nearer one is where it came in.
+  const along = (at.x * Math.sign(way.x) + size.length / 2) / Math.abs(way.x);
+  const across = (at.y * Math.sign(way.y) + size.width / 2) / Math.abs(way.y);
+  const face = along < across ? (way.x > 0 ? "back" : "front") : way.y > 0 ? "left" : "right";
+
+  return { face, at: sub(at, scale(way, Math.min(along, across))) };
+}
+
+/**
  * Has a bullet that went into a car leave a hole: in the side it came from, or on top, as near to where it hit as there's
  * still a spot for one. Most go where they show, so few go into a side that faces away.
  *
  * @param spots The spots on it that marks go on
  * @param holes The holes there are
- * @param hit Where it went in, over the ground from the car's middle, with its front along x
+ * @param bullet The bullet, over the ground from the car's middle, with its front along x
  * @param size How long and wide the car is
  * @param heading The way it points, over the ground, in radians
  * @returns The holes there are then, the same once it's riddled there
  */
-export function shotThrough(spots: readonly TMarkSpot[], holes: number, hit: TVec, size: TCarBuild["size"], heading: number): number {
-  const face: TCarFace = Math.abs(hit.x) / size.length > Math.abs(hit.y) / size.width ? (hit.x > 0 ? "front" : "back") : hit.y > 0 ? "right" : "left";
+export function shotThrough(spots: readonly TMarkSpot[], holes: number, bullet: TBulletIn, size: TCarBuild["size"], heading: number): number {
+  const { face, at } = cameIn(bullet, size);
   const made = spots.filter((_, index) => isShot(holes, index)).length;
   const shows = facingOf(OUT[face], heading) >= FACING.least;
   const either = made % (IN_A_ROW + 1) === IN_A_ROW;
@@ -222,7 +249,7 @@ export function shotThrough(spots: readonly TMarkSpot[], holes: number, hit: TVe
 
   for (const side of on) {
     const free = spots.map((spot, index) => ({ spot, index })).filter(({ spot, index }) => spot.face === side && !isShot(holes, index));
-    const nearest = closest(free, ({ spot }) => distance(spot, hit), Infinity);
+    const nearest = closest(free, ({ spot }) => distance(spot, at), Infinity);
 
     if (nearest) {
       return holes + 2 ** nearest.item.index;

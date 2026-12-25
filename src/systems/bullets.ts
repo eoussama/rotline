@@ -68,8 +68,8 @@ export interface TBulletListeners {
   readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec, ridden: TNullable<number>) => void;
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
-  /** A shot of any kind, a beam or a lick of flame too, was stopped by a bigger prop: which, what it carries, how hard it hit, and where, on the ground */
-  readonly stopped: (prop: number, shot: TShot, damage: number, at: TVec) => void;
+  /** A shot of any kind, a beam or a lick of flame too, was stopped by a bigger prop: which, what it carries, how hard it hit, where, on the ground, and the way it flew */
+  readonly stopped: (prop: number, shot: TShot, damage: number, at: TVec, direction: TVec) => void;
   /**
    * A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and
    * the zombie, or `null` for a rival in a match
@@ -166,7 +166,7 @@ export class Bullets {
     this.#on.ended([from], end);
 
     if (stop) {
-      this.#stopped(stop, path, shot, shot.damage);
+      this.#stopped(stop, direction, path, shot, shot.damage);
     }
 
     return end;
@@ -208,16 +208,17 @@ export class Bullets {
    * Tells which of the bigger props stopped a shot, if one did.
    *
    * @param at Where it was stopped, as drawn
+   * @param direction The way it flew
    * @param path Its path
    * @param shot What it carries
    * @param damage How hard it hit
    */
-  #stopped(at: TVec, path: ShotPath, shot: TShot, damage: number): void {
+  #stopped(at: TVec, direction: TVec, path: ShotPath, shot: TShot, damage: number): void {
     const ground = path.ground(at);
     const prop = this.#level.stoppedBy(ground, path.past, path.ridden);
 
     if (isDefined(prop)) {
-      this.#on.stopped(prop, shot, damage, ground);
+      this.#on.stopped(prop, shot, damage, ground, direction);
     }
   }
 
@@ -366,7 +367,7 @@ export class Bullets {
     if (result.blocked) {
       // Something small in front of a bigger prop takes the shot for it.
       if (bullet.flight && !struckAt(result.position)) {
-        this.#stopped(result.position, bullet.flight, bullet.shot, bullet.damage);
+        this.#stopped(result.position, bullet.direction, bullet.flight, bullet.shot, bullet.damage);
       }
 
       if (stream) {

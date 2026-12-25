@@ -3,6 +3,7 @@ import type { Actor } from "excalibur";
 import type { TShownProp } from "../art/map-art";
 import type { Stage } from "../art/stage";
 import type { TBlast } from "../content/weapons";
+import type { TBulletIn } from "../core/car-marks";
 import type { TCarPose } from "../core/driving";
 import type { TAddedProp } from "../core/fragment";
 import type { TLedgerSection } from "../core/ledger";
@@ -31,8 +32,8 @@ import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
 import { inWorld } from "../core/props";
 import { shellHeight } from "../core/shot";
-import { UPRIGHT } from "../core/slant";
-import { boxAround, boxAroundAll, boxMiddle, circleTouchesBox, closest, closestInBox, distance } from "../core/vec";
+import { toGround, UPRIGHT } from "../core/slant";
+import { boxAround, boxAroundAll, boxMiddle, circleTouchesBox, closest, closestInBox, distance, rotate } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { CAR_PROPS, HEADINGS } from "../world/cars";
 
@@ -456,7 +457,8 @@ export class Cars {
 
     car.by = by;
     car.fuse = times.fuse;
-    this.#pierce(car, holes);
+    // Another device can say anything at all.
+    this.#pierce(car, Number.isSafeInteger(holes) && holes >= 0 ? holes : 0);
 
     // It fell apart here, but not there.
     if (car.gone && (!wrecked || health > 0)) {
@@ -514,9 +516,9 @@ export class Cars {
    *
    * @param prop What stopped it, by its map object
    * @param amount How hard it hits, in pistol hits
-   * @param into Where a bullet went into it, on the ground, or `null` for a shot that leaves no hole
+   * @param into The bullet it was, on the ground, or `null` for a shot that leaves no hole
    */
-  strike(prop: number, amount: number, into: TNullable<TVec>): void {
+  strike(prop: number, amount: number, into: TNullable<TBulletIn>): void {
     const car = this.#cars.get(prop);
 
     if (!car) {
@@ -525,9 +527,10 @@ export class Cars {
 
     // Which hole it leaves is for whoever runs the game to say, too, as everyone sees the same ones.
     if (into && !car.wrecked && !this.#turn.follows) {
-      const { pose: { heading }, car: { model } } = car;
+      const { pose, car: { model } } = car;
+      const bullet = { at: offCar(pose, into.at), way: rotate(toGround(into.way), -pose.heading) };
 
-      this.#pierce(car, shotThrough(CAR_SPOTS.get(model) ?? [], car.holes, offCar(car.pose, into), vehicleOf(car.car).build.size, heading));
+      this.#pierce(car, shotThrough(CAR_SPOTS.get(model) ?? [], car.holes, bullet, vehicleOf(car.car).build.size, pose.heading));
     }
 
     this.#hit(car, amount);

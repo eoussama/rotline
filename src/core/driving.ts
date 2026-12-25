@@ -235,7 +235,8 @@ function byStick(move: TVec, heading: number, speed: number): THandling {
 function byKeys(move: TVec, speed: number): THandling {
   const pressed = (way: number): number => Math.abs(way) > DEAD ? Math.sign(way) : 0;
   const [wheel, gas] = [pressed(move.x), pressed(-move.y)];
-  const backs = Math.abs(speed) > STILL ? speed < 0 : gas < 0;
+  // Hardly moving, it's about to go the way its pedals say, or rolls to a stop the way it goes.
+  const backs = Math.abs(speed) > STILL || gas === 0 ? speed < 0 : gas < 0;
 
   return { gas, turn: (backs ? -wheel : wheel) * TURN.most, response: wheel === 0 ? WHEEL.straightens : WHEEL.turns };
 }

@@ -214,6 +214,15 @@ describe("driving a car with keys", () => {
     expect(back.heading).toBeGreaterThan(0.3);
   });
 
+  it("keeps going round the same way as it rolls back to a stop", () => {
+    const { build } = VEHICLES.pickup;
+    const spins = run(going(-60), keys(1, 0), build, 2).map(({ spin }) => spin);
+
+    // Turned to the right and rolling back, its nose swings to the left, and never the other way.
+    expect(Math.min(...spins)).toBeLessThan(-0.05);
+    expect(Math.max(...spins)).toBeLessThanOrEqual(0);
+  });
+
   it("never turns where it stands, and straightens out as the wheel's let go of", () => {
     const { build } = VEHICLES.sports;
 

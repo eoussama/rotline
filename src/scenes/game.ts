@@ -14,6 +14,7 @@ import type { TBlast, TCrit, TGunId, TMeleeId, TUpgradeId } from "../content/wea
 import type { TWeatherSpec } from "../content/weather";
 import type { TZombieKind } from "../content/zombies";
 import type { TStock } from "../core/armory";
+import type { TBulletIn } from "../core/car-marks";
 import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
@@ -831,7 +832,7 @@ export class GameScene extends Scene {
     this.#bullets = new Bullets(this, this.#level, this.#turn, {
       fired: (...about) => this.#pass("fired", about),
       wall: (position, direction) => this.#onBulletWall(position, direction),
-      stopped: (prop, shot, damage, at) => this.#onStopped(prop, shot, damage, at),
+      stopped: (prop, shot, damage, at, way) => this.#onStopped(prop, shot, damage, { at, way }),
       // Only the player's own shots mark the crosshair and tick; a turret's hits are its own.
       struck: (killed, shot, critical, zombie) => {
         if (shot.sentry) {
@@ -3057,11 +3058,11 @@ export class GameScene extends Scene {
    * @param prop What stopped it, by its map object
    * @param shot What it carried
    * @param damage How hard it hit
-   * @param at Where it hit, on the ground
+   * @param into Where it was stopped, on the ground, and the way it flew
    */
-  #onStopped(prop: number, shot: TShot, damage: number, at: TVec): void {
+  #onStopped(prop: number, shot: TShot, damage: number, into: TBulletIn): void {
     if (!shot.sentry && shot.kind !== "frost") {
-      this.#world.cars.strike(prop, damage, shot.kind === "bullet" ? at : null);
+      this.#world.cars.strike(prop, damage, shot.kind === "bullet" ? into : null);
     }
   }
 

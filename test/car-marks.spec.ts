@@ -18,6 +18,9 @@ const MODELS = [...CAR_SPOTS].map(([model, spots]) => [model, spots, vehicleOf(C
 const PICKUP = CAR_SPOTS.get("car-pickup")!;
 const { build: { size: SIZE } } = VEHICLES.pickup;
 const RIGHT = 0;
+// The way a bullet flies into the right side of a car that points right, and into its left.
+const UP: TVec = { x: 0, y: -1 };
+const DOWN: TVec = { x: 0, y: 1 };
 
 /**
  * Lists the sides of a pickup some holes are in.
@@ -99,22 +102,23 @@ describe("bullets going into a car", () => {
    * Shoots a pickup a number of times at the same place.
    *
    * @param times How often
-   * @param hit Where, from its middle, with its front along x
+   * @param at Where each is stopped, from its middle, with its front along x
+   * @param way The way they fly
    * @param heading The way it points
    * @returns The holes, after each shot
    */
-  function shoot(times: number, hit: TVec, heading = RIGHT): number[] {
+  function shoot(times: number, at: TVec, way: TVec, heading = RIGHT): number[] {
     const holes = [0];
 
     for (let shot = 0; shot < times; shot++) {
-      holes.push(shotThrough(PICKUP, holes.at(-1)!, hit, SIZE, heading));
+      holes.push(shotThrough(PICKUP, holes.at(-1)!, { at, way }, SIZE, heading));
     }
 
     return holes;
   }
 
   it("leave a hole each, near where they went in", () => {
-    const [, first = 0, second = 0] = shoot(2, { x: 28, y: 27 });
+    const [, first = 0, second = 0] = shoot(2, { x: 28, y: 27 }, UP);
 
     expect(sidesShot(first)).toEqual(["right"]);
     expect(PICKUP.filter((_, index) => isShot(first, index))[0]!.x).toBeCloseTo(28, -1);
@@ -122,9 +126,9 @@ describe("bullets going into a car", () => {
   });
 
   it("go into the side they came from, and now and then on top", () => {
-    for (const [face, hit] of [["right", { x: 0, y: 27 }], ["front", { x: 62, y: 4 }]] as const) {
+    for (const [face, hit, way] of [["right", { x: 0, y: 27 }, UP], ["front", { x: 62, y: 4 }, { x: -1, y: 0 }]] as const) {
       const heading = face === "front" ? Math.PI / 2 : 0;
-      const sides = sidesShot(shoot(4, hit, heading).at(-1)!);
+      const sides = sidesShot(shoot(4, hit, way, heading).at(-1)!);
 
       expect(new Set(sides)).toEqual(new Set([face, "top"]));
       expect(sides.filter(side => side === face).length).toBe(3);
@@ -132,14 +136,14 @@ describe("bullets going into a car", () => {
   });
 
   it("show on top more often than not when that side faces away", () => {
-    const sides = sidesShot(shoot(3, { x: 0, y: -27 }).at(-1)!);
+    const sides = sidesShot(shoot(3, { x: 0, y: -27 }, DOWN).at(-1)!);
 
     expect(sides.filter(side => side === "top").length).toBe(2);
     expect(sides).toContain("left");
   });
 
   it("riddle it in the end, and leave no more", () => {
-    const holes = shoot(40, { x: 0, y: 27 });
+    const holes = shoot(40, { x: 0, y: 27 }, UP);
     const all = sidesShot(holes.at(-1)!);
 
     expect(all.length).toBe(16);
@@ -148,7 +152,17 @@ describe("bullets going into a car", () => {
   });
 
   it("never leave any on another side", () => {
-    expect(new Set(sidesShot(shoot(40, { x: 0, y: -27 }).at(-1)!))).toEqual(new Set(["top", "left"]));
+    expect(new Set(sidesShot(shoot(40, { x: 0, y: -27 }, DOWN).at(-1)!))).toEqual(new Set(["top", "left"]));
+  });
+
+  it("go into the side they came through, however near a corner they're stopped and however far in", () => {
+    const side = Math.SQRT1_2;
+
+    // Six units in from its right side and its front at once, and flying across the car, along it, and slanting in.
+    expect(sidesShot(shoot(1, { x: 56, y: 21 }, UP).at(-1)!)).toEqual(["right"]);
+    expect(sidesShot(shoot(1, { x: 56, y: 21 }, { x: -1, y: 0 }, Math.PI / 2).at(-1)!)).toEqual(["front"]);
+    expect(sidesShot(shoot(1, { x: 50, y: 24 }, { x: -side, y: -side }).at(-1)!)).toEqual(["right"]);
+    expect(sidesShot(shoot(1, { x: -56, y: 21 }, { x: 1, y: 0 }, -Math.PI / 2).at(-1)!)).toEqual(["back"]);
   });
 });
 
