@@ -1,7 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
 import type { TVehicleId } from "../content/vehicles";
-import type { TCarPose, TDriven, TDriverAsks, TKnock, TMotion, TRoad } from "../core/driving";
+import type { TCarPose, TDriverAsks, TKnock, TMotion, TRoad } from "../core/driving";
 import type { TLedgerSection } from "../core/ledger";
 import type { TPlaces } from "../core/ride";
 import type { TOffer } from "../core/stations";
@@ -31,22 +31,16 @@ const NOTHING: TDriverAsks = { move: ZERO, handbrake: false };
 /**
  * A car someone has got into since the town parked it.
  */
-interface TRide {
+export interface TRide {
   readonly id: number;
   readonly make: TVehicleId;
-  places: TPlaces;
-  motion: TMotion;
+  readonly places: TPlaces;
+  readonly motion: TMotion;
   /** Whether it stands still with no one at the wheel */
-  rests: boolean;
-  /** What its driver last asked of it, and how fast its tires slide, for its sound and the marks it leaves */
-  asked: TDriverAsks;
-  slide: number;
+  readonly rests: boolean;
+  /** What its driver last asked of it, for its sound and the marks it leaves */
+  readonly asked: TDriverAsks;
 }
-
-/**
- * A car someone has got into, for whoever shows it or rides in it.
- */
-export type TRideSight = Readonly<TRide>;
 
 /**
  * What's true of a car someone has got into: who's in it, and how it stands once it's at rest.
@@ -72,7 +66,7 @@ export interface TRideInReach {
  * wheel, inside it.
  */
 export interface TAboard {
-  readonly ride: TRideSight;
+  readonly ride: TRide;
   readonly at: TVec;
   readonly up: number;
   readonly drives: boolean;
@@ -145,7 +139,7 @@ export class Driving {
    *
    * @returns The cars
    */
-  get going(): readonly TRideSight[] {
+  get going(): readonly TRide[] {
     return [...this.#rides.values()].filter(({ rests }) => !rests);
   }
 
@@ -195,7 +189,7 @@ export class Driving {
     }
 
     const car = this.#needs.cars.nearest(feet, SETTINGS.cars.reach);
-    const places = car && takePlace(this.#placesIn(car), this.#needs.turn.seat, this.#needs.may(car.car.make));
+    const places = car && takePlace(this.#rideOf(car).places, this.#needs.turn.seat, this.#needs.may(car.car.make));
 
     if (!car || !places) {
       return null;
@@ -220,13 +214,12 @@ export class Driving {
   board(id: number): boolean {
     const { cars, turn, may } = this.#needs;
     const car = cars.find(id);
-    const places = car && !this.aboard() && takePlace(this.#placesIn(car), turn.seat, may(car.car.make));
+    const ride = car && !this.aboard() ? this.#rideOf(car) : null;
+    const places = ride && takePlace(ride.places, turn.seat, may(ride.make));
 
-    if (!car || !places) {
+    if (!ride || !places) {
       return false;
     }
-
-    const ride = this.#rideOf(car);
 
     // Off the ground the town parked it on, or it would stand in its own way.
     this.#place({ ...ride, places }, ride.motion, false);
@@ -332,10 +325,10 @@ export class Driving {
       return;
     }
 
-    const { motion, knock, slide }: TDriven = driveCar(ride.motion, asked, VEHICLES[ride.make].build, road(id), seconds);
+    const { motion, knock } = driveCar(ride.motion, asked, VEHICLES[ride.make].build, road(id), seconds);
     const { from, wear } = SETTINGS.cars.crash;
 
-    this.#place({ ...ride, asked, slide }, motion, !isDefined(ride.places[0]) && hasStopped(motion));
+    this.#place({ ...ride, asked }, motion, !isDefined(ride.places[0]) && hasStopped(motion));
 
     if (knock && knock.speed > from) {
       cars.knock(id, (knock.speed - from) * wear);
@@ -349,7 +342,7 @@ export class Driving {
    * @param ride The car
    * @returns The nearest spot to its driver's door someone can stand at and walk to from it, or `null` with none
    */
-  #wayOut(ride: TRideSight): TNullable<TVec> {
+  #wayOut(ride: TRide): TNullable<TVec> {
     const { motion, make } = ride;
     const { fits, open } = this.#needs;
     const way = waysOut(motion, VEHICLES[make].build.size).find(({ from, to }) => fits(boxAround(to, SETTINGS.player.radius)) && open(from, to));
@@ -362,7 +355,7 @@ export class Driving {
    *
    * @param ride The car
    */
-  #vacate(ride: TRideSight): void {
+  #vacate(ride: TRide): void {
     const places = leavePlace(ride.places, this.#needs.turn.seat);
 
     this.#place({ ...ride, places, asked: NOTHING }, ride.motion, !isDefined(places[0]) && hasStopped(ride.motion));
@@ -376,7 +369,7 @@ export class Driving {
    * @param rests Whether it's at rest
    */
   #place(ride: TRide, motion: TMotion, rests: boolean): void {
-    this.#rides.set(ride.id, { ...ride, motion: rests ? { ...motion, velocity: ZERO, spin: 0 } : motion, rests, slide: rests ? 0 : ride.slide });
+    this.#rides.set(ride.id, { ...ride, motion: rests ? { ...motion, velocity: ZERO, spin: 0 } : motion, rests });
     this.#needs.cars.stand(ride.id, motion, rests);
   }
 
@@ -389,17 +382,7 @@ export class Driving {
   #rideOf(car: TCarSight): TRide {
     const { id, pose: { at, heading }, car: { make } } = car;
 
-    return this.#rides.get(id) ?? { id, make, places: placesOf(VEHICLES[make].body), motion: { at, heading, velocity: ZERO, spin: 0 }, rests: true, asked: NOTHING, slide: 0 };
-  }
-
-  /**
-   * Finds who's in a car.
-   *
-   * @param car The car
-   * @returns Its places
-   */
-  #placesIn(car: TCarSight): TPlaces {
-    return this.#rideOf(car).places;
+    return this.#rides.get(id) ?? { id, make, places: placesOf(VEHICLES[make].body), motion: { at, heading, velocity: ZERO, spin: 0 }, rests: true, asked: NOTHING };
   }
 }
 

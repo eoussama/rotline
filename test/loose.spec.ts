@@ -1,5 +1,6 @@
 import type { TMover } from "../src/core/level";
 import type { TBox } from "../src/core/vec";
+import type { TLoose } from "../src/systems/level";
 
 import { describe, expect, it } from "vitest";
 
@@ -14,6 +15,8 @@ import { CATALOG, openGround } from "./open-ground";
 const MOVERS: readonly TMover[] = ["player", "zombie", "path", "bullet"];
 const PICKUP = CATALOG.get("car-pickup-1")!;
 const TOLL = 6;
+// Somewhere out of the way of all that's looked at.
+const FAR: TBox = { left: 40, top: 560, right: 60, bottom: 570 };
 
 /**
  * Stands a pickup in the open, some way into its tiles.
@@ -24,6 +27,17 @@ function parked(): Pick<ReturnType<typeof openGround>, "level"> & { readonly id:
   const { level, added: [car] } = openGround([{ name: PICKUP.name, image: imageForBase(PICKUP, 8.3, 8.6) }]);
 
   return { level, id: car!.id, base: inWorld(car!.base!, 32) };
+}
+
+/**
+ * Stands something free of the town's ground, drawn over a little of what's behind it.
+ *
+ * @param box The ground it blocks
+ * @param toll What going through it costs zombies
+ * @returns It
+ */
+function loose(box: TBox, toll: number | null = null): TLoose {
+  return { boxes: [box], cover: { ...box, top: box.top - 20, bottom: box.top }, toll };
 }
 
 /**
@@ -43,12 +57,12 @@ function groundOf(place: Pick<ReturnType<typeof openGround>, "level">): unknown 
   };
 }
 
-describe("lifting a bigger prop off its ground", () => {
+describe("moving a bigger prop off its ground", () => {
   it("opens all of the ground it stood on, to everyone and everything", () => {
     const { level, id, base } = parked();
 
     expect(MOVERS.map(mover => isSolid(level.grid(mover), 10, 9))).toEqual([false, true, true, true]);
-    expect(level.lift(id)).toBe(true);
+    level.move(id, loose(FAR));
 
     for (const mover of MOVERS) {
       const { solid, width } = level.grid(mover);
@@ -66,13 +80,11 @@ describe("lifting a bigger prop off its ground", () => {
   it("leaves everything just as it was once it's put back", () => {
     const place = parked();
     const before = groundOf(place);
-    const { version } = place.level;
 
-    place.level.lift(place.id);
-
+    place.level.move(place.id, loose(FAR));
     expect(groundOf(place)).not.toEqual(before);
-    expect(place.level.version).toBeGreaterThan(version);
-    place.level.lift(place.id, false);
+    place.level.move(place.id, loose(moveBox(place.base, { x: 8, y: 8 })));
+    place.level.move(place.id, null);
     expect(groundOf(place)).toEqual(before);
   });
 
@@ -80,16 +92,21 @@ describe("lifting a bigger prop off its ground", () => {
     const { level, added: [first, second] } = openGround([8, 9.2].map(top => ({ name: PICKUP.name, image: imageForBase(PICKUP, 8, top) })));
     const other = inWorld(second!.base!, 32);
 
-    level.lift(first!.id);
+    level.move(first!.id, loose(FAR));
     expect(isSolid(level.grid("path"), 9, 9)).toBe(true);
     expect(level.solidAt(boxMiddle(other))).toBe(true);
     expect(level.stoppedBy(boxMiddle(other), new Set())).toBe(second!.id);
-    level.lift(second!.id);
+    level.move(second!.id, loose(FAR));
     expect(isSolid(level.grid("path"), 9, 9)).toBe(false);
   });
 
   it("knows nothing of what isn't there", () => {
-    expect(parked().level.lift(999)).toBe(false);
+    const place = parked();
+    const before = groundOf(place);
+
+    place.level.move(999, loose(FAR));
+    place.level.move(place.id, null);
+    expect(groundOf(place)).toEqual(before);
   });
 });
 
@@ -100,19 +117,20 @@ describe("standing something big free of the town's ground", () => {
     const { level, id, base } = parked();
     const box = moveBox(base, off);
 
-    level.lift(id);
-    level.stand(id, { boxes: [box], toll: TOLL });
+    level.move(id, loose(box, TOLL));
 
     expect(level.solidAt(boxMiddle(base))).toBe(false);
     expect(level.solidAt(boxMiddle(box))).toBe(true);
     expect(level.solidToShots(boxMiddle(box))).toBe(true);
     expect(level.shadeAt(boxMiddle(box))).toBe("solid");
     expect(level.stoppedBy(boxMiddle(box), new Set())).toBe(id);
+    expect(level.coversAt({ x: boxMiddle(box).x, y: box.top - 4 })).toEqual([id]);
+    expect(level.stoppedBy({ x: boxMiddle(box).x, y: box.top - 4 }, new Set())).toBe(id);
     expect(level.baseAt(boxMiddle(box))).toEqual(box);
     expect(level.playerBlockersNear(boxMiddle(box), 10)).toContainEqual(box);
     expect(level.blockersNear(boxMiddle(box), 10)).toEqual([box]);
     expect(level.groundClear(box, [])).toBe(false);
-    level.stand(id, null);
+    level.move(id, null);
     expect(level.solidAt(boxMiddle(box))).toBe(false);
     expect(level.groundClear(box, [])).toBe(true);
     expect(level.tolls.size).toBe(0);
@@ -122,36 +140,35 @@ describe("standing something big free of the town's ground", () => {
     const { level, id, base } = parked();
     const across: TBox = { left: 0, top: 320, right: 640, bottom: 352 };
 
-    level.lift(id);
+    level.move(id, loose(FAR));
 
     const way = (): number => flowDistance(level.grid("path"), computeFlowField(level.grid("path"), { x: 10, y: 15 }, undefined, Infinity, level.tolls), { x: 10, y: 6 });
     const open = way();
 
-    level.stand(id, { boxes: [moveBox(base, off)], toll: TOLL });
+    level.move(id, loose(moveBox(base, off), TOLL));
     expect(way()).toBeGreaterThan(open);
     expect(way()).toBeLessThan(open + TOLL);
     // From one end of the ground to the other, there's no way round, so they come through it.
-    level.stand(id, { boxes: [across], toll: TOLL });
+    level.move(id, loose(across, TOLL));
     expect(way()).toBe(open + TOLL);
   });
 
   it("has them think again about their way as it comes to rest and as it leaves, not while it moves", () => {
     const { level, id, base } = parked();
 
-    level.lift(id);
+    level.move(id, loose(base));
 
-    const { version } = level;
+    const { tolls } = level;
+    const path = level.grid("path");
 
-    level.stand(id, { boxes: [base], toll: null });
-    level.stand(id, { boxes: [moveBox(base, off)], toll: null });
-    expect(level.version).toBe(version);
-    level.stand(id, { boxes: [moveBox(base, off)], toll: TOLL });
-
-    const rested = level.version;
-
-    expect(rested).toBeGreaterThan(version);
-    level.stand(id, { boxes: [base], toll: null });
-    expect(level.version).toBeGreaterThan(rested);
+    level.move(id, loose(moveBox(base, off)));
+    expect(level.tolls).toBe(tolls);
+    expect(level.grid("path")).toBe(path);
+    level.move(id, loose(moveBox(base, off), TOLL));
+    expect(level.tolls).not.toBe(tolls);
+    expect(level.tolls.size).toBeGreaterThan(0);
+    level.move(id, loose(base));
     expect(level.tolls.size).toBe(0);
+    expect(level.grid("path")).toBe(path);
   });
 });

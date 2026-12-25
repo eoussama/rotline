@@ -192,7 +192,7 @@ export class World {
     this.driving = new Driving({
       cars: this.cars,
       turn,
-      road: car => ({ hold: needs.wet ? SETTINGS.cars.wetHold : 1, blocks: area => [...level.roadblocks(area, car), ...this.fixtures.filter(box => boxesOverlap(box, area))] }),
+      road: car => ({ hold: this.fires.wet ? SETTINGS.cars.wetHold : 1, blocks: area => [...level.roadblocks(area, car), ...this.fixtures.filter(box => boxesOverlap(box, area))] }),
       fits: ground => level.groundClear(ground, this.fixtures),
       open: (from, to) => level.openBetween(from, to),
       ...needs.driving,

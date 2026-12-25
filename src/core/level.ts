@@ -88,20 +88,13 @@ export interface TLevel extends TParsedMap {
   /** Tiles walled only by low props, such as traffic cones, by index: bullets fly over them */
   readonly low: ReadonlySet<number>;
   /**
-   * The ground each tall prop's image is drawn over above its base, in world units: what a
-   * container hides behind it. Shots can't cross it, unless fired from behind that same prop.
-   */
-  readonly covers: readonly TBox[];
-  /**
    * Props smaller than a tile, such as traffic cones, which block with their own base rather than
    * a whole tile, in world units. Low ones let bullets over.
    */
   readonly blockers: readonly TBlocker[];
   /** The bases of the bigger solid props, in world units, which the player walks right up to */
   readonly bases: readonly TBox[];
-  /** Of those bases, the ones that stop bullets: all but the low props' */
-  readonly shields: readonly TBox[];
-  /** The props that cast those covers, in the same order, to tell which of them stopped a shot, and to lift one out */
+  /** The bigger props that stop bullets: all but the low ones */
   readonly bulks: readonly TBulk[];
   /** Tiles more than one thing stands on, by index: lifting one of them out doesn't open those */
   readonly shared: ReadonlySet<number>;
@@ -134,6 +127,11 @@ export interface TBulk {
   /** The prop's map object */
   readonly id: number;
   readonly boxes: readonly TBox[];
+  /**
+   * The ground its image is drawn over above its base, in world units: what a container hides behind it. Shots
+   * can't cross it, unless fired from behind that same prop.
+   */
+  readonly cover: TBox;
   readonly ground: ReadonlySet<number>;
   readonly tiles: ReadonlySet<number>;
 }
@@ -263,16 +261,9 @@ export function openDoor(state: TLevelState, door: TDoor): TLevelState {
  * @returns The new state
  */
 export function liftBulk(state: TLevelState, bulk: number, off: boolean): TLevelState {
-  const lifted = new Set(state.lifted);
+  const others = [...state.lifted].filter(index => index !== bulk);
 
-  if (off) {
-    lifted.add(bulk);
-  }
-  else {
-    lifted.delete(bulk);
-  }
-
-  return { ...state, lifted };
+  return { ...state, lifted: new Set(off ? [...others, bulk] : others) };
 }
 
 /**
@@ -636,17 +627,6 @@ export function inWindow(grid: TGrid, window: TWindow, position: TVec, radius: n
 
     return Math.hypot(position.x - nearestX, position.y - nearestY) < radius;
   });
-}
-
-/**
- * Gets the bases of the barrels still standing, which are in everyone's way until they're shot.
- *
- * @param barrels Each barrel's base and body, by its index in the level's list
- * @param state The level state
- * @returns The standing barrels' bases
- */
-export function standingBases(barrels: readonly Pick<TBlocker, "box" | "body">[], state: TLevelState): TBox[] {
-  return barrels.filter((_, index) => state.barrels.has(index)).map(barrel => barrel.box);
 }
 
 /**

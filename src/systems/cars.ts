@@ -15,14 +15,14 @@ import type { Level } from "./level";
 import { isDefined } from "@eoussama/core";
 
 import { CarPicture } from "../art/car-picture";
-import { depthAt, slant } from "../art/depth";
+import { depthAt, slant, straighten } from "../art/depth";
 import { propSprite } from "../art/map-art";
 import { WEAR_STAGES } from "../art/wear";
 import { ARMOR, VEHICLES } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
 import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
-import { carGround, onCar } from "../core/driving";
+import { carCover, carGround, onCar } from "../core/driving";
 import { blastDamage } from "../core/hazards";
 import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
@@ -83,12 +83,9 @@ interface TStanding {
   readonly home: TCarPose;
   readonly base: TBox;
   readonly picture: CarPicture;
-  /** How it stands now, the ground it takes up, and all around that */
+  /** How it stands now, and the ground it takes up */
   pose: TCarPose;
   ground: readonly TBox[];
-  whole: TBox;
-  /** Whether it stands elsewhere than the town parked it */
-  away: boolean;
   /** The ground its flames burn over, and where they start */
   hood: TVec;
   flames: TVec;
@@ -112,7 +109,7 @@ interface TStanding {
 /**
  * A car as whoever would drive it sees it.
  */
-export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "health" | "most" | "pose" | "wrecked">> {
+export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "health" | "most" | "pose">> {
   /** What shows it, to light up as someone may use it */
   readonly view: Actor;
 }
@@ -124,9 +121,9 @@ export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "heal
  * @returns It, as they see it
  */
 function sightOf(standing: TStanding): TCarSight {
-  const { id, car, health, most, pose, wrecked, picture } = standing;
+  const { id, car, health, most, pose, picture } = standing;
 
-  return { id, car, health, most, pose, wrecked, view: picture.body };
+  return { id, car, health, most, pose, view: picture.body };
 }
 
 /**
@@ -224,6 +221,7 @@ export class Cars {
     this.#turn = turn;
     this.#fires = fires;
     this.#on = on;
+    straighten();
   }
 
   /**
@@ -258,8 +256,6 @@ export class Cars {
         picture: new CarPicture(this.#stage, looks, home),
         pose: home,
         ground: [ground],
-        whole: ground,
-        away: false,
         ...hoodOf(car, home),
         health: most,
         wrecked: false,
@@ -312,7 +308,9 @@ export class Cars {
   stand(id: number, pose: TNullable<TCarPose>, rests: boolean): void {
     const car = this.#cars.get(id);
 
-    if (!car || (!pose && !car.away)) {
+    const away = pose !== null;
+
+    if (!car || (!away && !this.#away.has(car))) {
       return;
     }
 
@@ -320,23 +318,22 @@ export class Cars {
       this.#ground.remove(box);
     }
 
-    car.away = pose !== null;
     car.pose = pose ?? car.home;
     car.ground = pose ? carGround(pose, VEHICLES[car.car.make].build.size) : [car.base];
-    car.whole = boxAroundAll(car.ground);
     Object.assign(car, hoodOf(car.car, car.pose));
 
     for (const box of car.ground) {
       this.#ground.add(box, car);
     }
 
-    this.#level.lift(id, car.away);
-    this.#level.stand(id, car.away ? { boxes: car.ground, toll: rests ? TOLL : null } : null);
-    slant(id, car.away ? car.ground : null);
-    car.picture.stand(pose, car.whole);
-    car.fire?.move(car.flames, car.hood, depthAt(car.whole.bottom) + OVER);
+    const whole = boxAroundAll(car.ground);
 
-    if (car.away) {
+    this.#level.move(id, away ? { boxes: car.ground, cover: carCover(car.pose, VEHICLES[car.car.make].body, whole), toll: rests ? TOLL : null } : null);
+    slant(id, away ? car.ground : null);
+    car.picture.stand(pose, whole);
+    car.fire?.move(car.flames, car.hood, depthAt(whole.bottom) + OVER);
+
+    if (away) {
       this.#away.add(car);
     }
     else {

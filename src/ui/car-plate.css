@@ -41,13 +41,7 @@
 /* It's about to catch fire, or on fire already. */
 .car--failing .car__fill {
   background: linear-gradient(#ff7b6b, #c42c22 55%, #7d140e);
-  animation: car-failing 0.5s ease-in-out infinite alternate;
-}
-
-@keyframes car-failing {
-  to {
-    filter: brightness(1.5);
-  }
+  animation: hud-pulse 0.5s ease-in-out infinite alternate;
 }
 
 .hud[data-car="drives"] :is(.hud__slots, .hud__weapon-plate),

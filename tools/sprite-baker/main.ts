@@ -1393,6 +1393,31 @@ function stepsOf(image: HTMLCanvasElement, { footx, footy, footw, footh }: { rea
 }
 
 /**
+ * Stands something on its own ground, which catches its shadow, before a camera at the game's angle.
+ *
+ * @param holder What to stand
+ * @param tall How tall it is
+ * @param half How far from its middle to show
+ * @param shadow How much ground is in light that casts a shadow
+ * @returns The scene, its ground, its camera, and how many pixels across it's drawn
+ */
+function standOnGround(holder: Object3D, tall: number, half: number, shadow: number): { scene: Scene; ground: Object3D; camera: OrthographicCamera; pixels: number } {
+  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
+  const scene = createScene(true, shadow);
+  const ground = scene.getObjectByName(SHADOW_GROUND);
+  const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
+
+  invariant(ground, "The scene has no shadow ground");
+  camera.position.set(0, tall / 2 + Math.sin(elevation) * 20, Math.cos(elevation) * 20);
+  camera.lookAt(0, tall / 2, 0);
+  camera.updateMatrixWorld();
+  scene.add(holder);
+  holder.updateMatrixWorld(true);
+
+  return { scene, ground, camera, pixels: Math.ceil(half * 2 * MAP_PIXELS_PER_UNIT) };
+}
+
+/**
  * Bakes each prop at the game's camera angle, trimmed and outlined like the characters, with its
  * shadow as a separate image drawn on the ground under everyone. Each prop records where its base
  * sits in its image, so the game can make it solid there and sort it by where it stands. Writes
@@ -1405,7 +1430,6 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
   const tiles: TTilesetTile[] = [];
   const shadows: TTilesetTile[] = [];
   const files: { folder: "maps"; path: string; content: string }[] = [];
-  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
   const jobs = PROP_JOBS.filter(job => picked(job.name));
 
   for (const [id, job] of jobs.entries()) {
@@ -1414,17 +1438,7 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
     // a tree or a building.
     const shadowReach = Math.max(size.x, size.z) / 2 + size.y * SHADOW_LENGTH;
     const half = Math.max(Math.max(size.x, size.y, size.z) * (size.y > TALL_PROP ? 1.2 : 0.75), shadowReach) + 0.5;
-    const scene = createScene(true, Math.min(half * 2, MOST_SHADOW_GROUND));
-    const ground = scene.getObjectByName(SHADOW_GROUND);
-    const pixels = Math.ceil(half * 2 * MAP_PIXELS_PER_UNIT);
-    const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
-
-    invariant(ground, "The prop scene has no shadow ground");
-    camera.position.set(0, size.y / 2 + Math.sin(elevation) * 20, Math.cos(elevation) * 20);
-    camera.lookAt(0, size.y / 2, 0);
-    camera.updateMatrixWorld();
-    scene.add(holder);
-    holder.updateMatrixWorld(true);
+    const { scene, ground, camera, pixels } = standOnGround(holder, size.y, half, Math.min(half * 2, MOST_SHADOW_GROUND));
 
     // The prop alone, without the ground that catches its shadow.
     ground.visible = false;
@@ -1529,25 +1543,13 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
  * @returns When the sheet is saved
  */
 async function bakeCar(job: TCarJob): Promise<void> {
-  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
   const drawn: { look: string; crop: ImageData; frame: Omit<TLookFrame, "x" | "y"> }[] = [];
 
   for (let heading = 0; heading < CAR_HEADINGS; heading++) {
     // Its model faces the viewer, a quarter turn on from pointing right.
     const { holder, size } = await placeModel(job.model, (heading / CAR_HEADINGS) * 4 - 1);
     const half = Math.hypot(size.x, size.z) / 2 + size.y * SHADOW_LENGTH + 0.5;
-    const scene = createScene(true, half * 2);
-    const ground = scene.getObjectByName(SHADOW_GROUND);
-    const pixels = Math.ceil(half * 2 * MAP_PIXELS_PER_UNIT);
-    const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
-
-    invariant(ground, "The car scene has no shadow ground");
-    camera.position.set(0, size.y / 2 + Math.sin(elevation) * 20, Math.cos(elevation) * 20);
-    camera.lookAt(0, size.y / 2, 0);
-    camera.updateMatrixWorld();
-    scene.add(holder);
-    holder.updateMatrixWorld(true);
-
+    const { scene, ground, camera, pixels } = standOnGround(holder, size.y, half, half * 2);
     const middle = new Vector3().project(camera);
 
     for (const look of ["body", "shade"] as const) {

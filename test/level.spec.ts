@@ -4,11 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import { computeFlowField, flowDirection, flowDistance } from "../src/core/flow-field";
 import { isSolid } from "../src/core/grid";
-import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, spawnsByReach, standingBases, windowAt, windowOffer } from "../src/core/level";
-import { footprintTiles } from "../src/core/props";
+import { activeSpawns, barrelAt, barrelsWithin, boardedWindowAhead, boardsLeft, changeBoards, coveringTile, createLevelState, doorOffer, explodeBarrel, inWindow, isDamaged, moverGrid, nearestCovering, openDoor, spawnsByReach, windowAt, windowOffer } from "../src/core/level";
+import { footprintTiles, imageForBase } from "../src/core/props";
 import { createScore } from "../src/core/scoring";
 import { parseTiledMap, TILED } from "../src/core/tiled";
 import { Level } from "../src/systems/level";
+import { CATALOG, openGround } from "./open-ground";
 
 
 
@@ -182,7 +183,7 @@ describe("props", () => {
     // Bullets strike it where it's drawn: from its image's top down to its base's front.
     expect(cone?.body.top).toBeCloseTo(2 * 32);
     expect(cone?.body.bottom).toBeCloseTo(cone?.box.bottom ?? 0);
-    expect(level.covers).toEqual([]);
+    expect(level.bulks).toEqual([]);
   });
 
   it("stops bullets at a pole's foot, but not at the rest of it overhead", () => {
@@ -198,9 +199,9 @@ describe("props", () => {
   it("hides the ground a tall prop's image is drawn over, above its base, from shots", () => {
     // The barrel two tiles wide and tall, its base the lower half: its image's upper half hides row 1.
     const level = parseTiledMap(withProps([{ id: 96, gid: 100, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: 2 * TILED_TILE, height: 2 * TILED_TILE }]), 32, tilesets);
-    const [cover] = level.covers;
+    const [cover] = level.bulks.map(bulk => bulk.cover);
 
-    expect(level.covers).toHaveLength(1);
+    expect(level.bulks).toHaveLength(1);
     expect(cover?.left).toBeCloseTo(7 * 32);
     expect(cover?.right).toBeCloseTo(9 * 32);
     expect(cover?.top).toBeCloseTo(32);
@@ -518,10 +519,11 @@ describe("explosive barrels", () => {
   const barrels = [{ box: base, body: { ...base, top: 90 } }];
 
   it("block walkers with their base rather than their whole tile", () => {
-    const state = createLevelState(level);
+    const standing = new Level(level);
 
-    expect(isSolid(moverGrid(level, state, "player"), 3, 3)).toBe(false);
-    expect(standingBases(barrels, state)).toEqual([base]);
+    standing.addBarrels(barrels);
+    expect(isSolid(standing.grid("player"), 3, 3)).toBe(false);
+    expect(standing.blockersNear({ x: 112, y: 110 }, 10)).toEqual([base]);
   });
 
   it("are struck anywhere on their body as drawn, not just their base", () => {
@@ -543,8 +545,11 @@ describe("explosive barrels", () => {
   it("block nothing once blown up", () => {
     const blown = explodeBarrel(createLevelState(level), 0);
 
-    expect(standingBases(barrels, createLevelState(level))).toEqual([base]);
-    expect(standingBases(barrels, blown)).toEqual([]);
+    const standing = new Level(level);
+
+    standing.addBarrels(barrels);
+    standing.explode(0);
+    expect(standing.blockersNear({ x: 112, y: 110 }, 10)).toEqual([]);
     expect(barrelAt(barrels, blown, { x: 112, y: 110 })).toBeNull();
   });
 });
@@ -568,18 +573,19 @@ describe("what stops a car", () => {
   });
 
   it("is whatever the player built that stands shut, and other cars, but never the car itself", () => {
-    const level = ready();
-    const wall = { left: 2 * 32, right: 3 * 32, top: 2.5 * 32 - 5, bottom: 2.5 * 32 + 5 };
-    const [own, other] = [{ left: 40, top: 40, right: 90, bottom: 60 }, { left: 40, top: 120, right: 90, bottom: 150 }];
-    const area = { left: 33, top: 33, right: 5 * 32 - 1, bottom: 7 * 32 - 1 };
+    const pickup = CATALOG.get("car-pickup-1")!;
+    const { level, added: [mine, theirs] } = openGround([6, 12].map(top => ({ name: pickup.name, image: imageForBase(pickup, 8, top) })));
+    const wall = { left: 9 * 32, right: 10 * 32, top: 10.5 * 32 - 5, bottom: 10.5 * 32 + 5 };
+    const [own, other] = [{ left: 280, top: 250, right: 330, bottom: 270 }, { left: 280, top: 400, right: 330, bottom: 430 }];
+    const area = { left: 8 * 32, top: 6 * 32, right: 12 * 32, bottom: 15 * 32 };
 
-    level.build({ tile: { x: 2, y: 2 }, boxes: [wall], solid: true, toll: 7 });
-    level.stand(1, { boxes: [own], toll: null });
-    level.stand(2, { boxes: [other], toll: null });
+    level.build({ tile: { x: 9, y: 10 }, boxes: [wall], solid: true, toll: 7 });
+    level.move(mine!.id, { boxes: [own], cover: own, toll: null });
+    level.move(theirs!.id, { boxes: [other], cover: other, toll: null });
 
-    expect(level.roadblocks(area, 1)).toHaveLength(2);
-    expect(level.roadblocks(area, 1)).toEqual(expect.arrayContaining([wall, other]));
-    expect(level.roadblocks(area, 2)).toEqual(expect.arrayContaining([wall, own]));
+    expect(level.roadblocks(area, mine!.id)).toHaveLength(2);
+    expect(level.roadblocks(area, mine!.id)).toEqual(expect.arrayContaining([wall, other]));
+    expect(level.roadblocks(area, theirs!.id)).toEqual(expect.arrayContaining([wall, own]));
   });
 });
 

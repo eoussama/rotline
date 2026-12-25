@@ -1,7 +1,7 @@
 import type { TVehicleId } from "../src/content/vehicles";
 import type { TCarPose, TDriverAsks, TKnock, TRoad } from "../src/core/driving";
 import type { TBox, TVec } from "../src/core/vec";
-import type { TDrivingNeeds, TRideSight } from "../src/systems/driving";
+import type { TDrivingNeeds, TRide } from "../src/systems/driving";
 
 import { Actor } from "excalibur";
 import { describe, expect, it } from "vitest";
@@ -48,7 +48,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     find: (id) => {
       const car = home.get(id);
 
-      return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, wrecked: false, pose: stood.get(id)?.pose ?? car.pose, view: new Actor() } : null;
+      return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, pose: stood.get(id)?.pose ?? car.pose, view: new Actor() } : null;
     },
     nearest: (at, reach) => [...home.keys()].map(id => cars.find(id)!).find(({ pose, car: { make } }) => length(wayFromCar(pose, VEHICLES[make].build.size, at)) <= reach) ?? null,
     stand: (id, pose, rests) => {
@@ -95,7 +95,7 @@ function hold(driving: Driving, asked: TDriverAsks, seconds: number): void {
  * @param seat Whoever's in it
  * @returns It
  */
-function rideOf(driving: Driving, seat = 0): TRideSight {
+function rideOf(driving: Driving, seat = 0): TRide {
   return driving.aboard(seat)!.ride;
 }
 

@@ -328,11 +328,10 @@ export class Synth {
    * has it fall silent.
    *
    * @param id Whose engine
-   * @param kind What kind
    * @param run How it runs, or `null` for not at all
    */
-  engine(id: TEngineId, kind: keyof typeof SETTINGS.audio.synth.engines, run: TEngineRun | null): void {
-    const { level, pitch, beat, tone: open, lag } = SETTINGS.audio.synth.engines[kind];
+  engine(id: TEngineId, run: TEngineRun | null): void {
+    const { level, pitch, beat, tone: open, lag } = SETTINGS.audio.synth.engines[id === "boat" ? "boat" : "car"];
     const { loud, power, note = 1 } = run ?? { loud: 0, power: 0 };
     const context = this.#context;
     const now = context.currentTime;

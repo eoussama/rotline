@@ -153,10 +153,8 @@ type TDraft = { -readonly [K in keyof TLevel]: TLevel[K] } & {
   readonly shared: Set<number>;
   readonly margins: Set<number>;
   readonly edges: Set<number>;
-  readonly covers: TBox[];
   readonly blockers: TBlocker[];
   readonly bases: TBox[];
-  readonly shields: TBox[];
   readonly bulks: TBulk[];
   readonly stations: TPlacedStation[];
   readonly doors: TDoor[];
@@ -183,10 +181,8 @@ export function createLevel(width: number, height: number, tileSize: number, ope
     grid: { width, height, tileSize, solid },
     wallFront: Array.from<number>({ length: width * height }).fill(0),
     low: new Set(),
-    covers: [],
     blockers: [],
     bases: [],
-    shields: [],
     bulks: [],
     shared: new Set(),
     margins: new Set(),
@@ -299,9 +295,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       level.bases.push(...boxes);
 
       if (!spec.low) {
-        level.covers.push(inWorld({ ...placement.image, bottom: base.top }, tileSize));
-        level.shields.push(...boxes);
-        level.bulks.push({ id, boxes, ground, tiles: stopping });
+        level.bulks.push({ id, boxes, cover: inWorld({ ...placement.image, bottom: base.top }, tileSize), ground, tiles: stopping });
       }
     }
 

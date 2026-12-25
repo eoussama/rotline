@@ -2651,7 +2651,7 @@ export class Feedback {
     this.#mixer.synth?.whir(scene.spin);
     this.#mixer.synth?.motor(scene.sawing, this.#clock - this.#lastBite < BITE_SECONDS);
     this.#mixer.synth?.gush(Math.max(0, ...scene.gushing.map(({ power, at }) => power * this.#heard(at, GUSH_HEARD))));
-    this.#mixer.synth?.engine("boat", "boat", scene.engine && { loud: this.#heard(scene.engine.at, ENGINE_HEARD), power: scene.engine.power });
+    this.#mixer.synth?.engine("boat", scene.engine && { loud: this.#heard(scene.engine.at, ENGINE_HEARD), power: scene.engine.power });
     this.#wheels.update(scene.traffic, scene.still ? 0 : game);
 
     this.#feed = stepFeed(this.#feed, real);

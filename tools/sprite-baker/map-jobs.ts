@@ -408,11 +408,11 @@ export const CAR_JOBS: readonly TCarJob[] = ["", "-armored"].flatMap(kind => ["P
 /**
  * Lists every car burned black.
  *
- * @param make Which make of them, as their models are named: the plain ones, or the armored ones
+ * @param armored Whether it's the armored ones, or the plain ones
  * @returns The props
  */
-function burntCars(make: "" | "-armored"): TPropJob[] {
-  return ["Pickup", "Sports", "Truck"].flatMap(car => prop(`car-${car.toLowerCase()}${make}-burnt`, `${VEHICLES}/Vehicle_${car}${make === "" ? "" : "_Armored"}.gltf`, "solid", [0, 1]).map(job => ({ ...job, look: BURNT })));
+function burntCars(armored: boolean): TPropJob[] {
+  return CAR_JOBS.filter(({ name }) => name.endsWith("-armored") === armored).flatMap(({ name, model }) => prop(`${name}-burnt`, model, "solid", [0, 1]).map(job => ({ ...job, look: BURNT })));
 }
 
 /**
@@ -549,12 +549,12 @@ export const PROP_JOBS: readonly TPropJob[] = [
   // The kit's barrel in a color for whatever else is in one: nothing, acid, fuel and coolant.
   ...Object.entries(BARREL_LOOKS).flatMap(([name, look]) => prop(`barrel-${name}`, `${ENVIRONMENT}/Barrel.gltf`, "solid").map(job => ({ ...job, look }))),
   // What burns around town: the kit's cars and a heap of pallets, burned black.
-  ...burntCars(""),
+  ...burntCars(false),
   ...prop("pallet-burnt", `${ENVIRONMENT}/Pallet_Broken.gltf`, "flat").map(job => ({ ...job, look: BURNT })),
   // The heaviest guns' stands.
   ...racks(id => LAST_RACKS.has(id)),
   // Blood Money's machine.
   ...LAST_PERKS.map(perkMachine),
   // What's left of the armored cars once they blow up.
-  ...burntCars("-armored"),
+  ...burntCars(true),
 ];

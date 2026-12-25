@@ -11,6 +11,7 @@ import { Actor } from "excalibur";
 
 import { carMarks, showMark } from "../core/car-marks";
 import { pictureFor } from "../core/slant";
+import { stamp } from "../fx/draw-layer";
 import { shaderMaterial } from "../fx/materials";
 import { markPicture } from "./car-dents";
 import { carSheet } from "./car-sheets";
@@ -282,12 +283,7 @@ export class CarPicture {
     for (const { mark: { kind, reach, shape }, shown } of this.#drawn) {
       const { image, scale: size } = markPicture(kind, shape);
 
-      context.save();
-      context.translate(shown.at.x, shown.at.y);
-      context.scale(reach * size * shown.width, reach * size);
-      context.opacity = opacity * shown.opacity;
-      context.drawImage(image, -image.width / 2, -image.height / 2);
-      context.restore();
+      stamp(context, image, { x: shown.at.x, y: shown.at.y, rotation: 0, scale: reach * size, stretch: shown.width, opacity: opacity * shown.opacity });
     }
 
     context.restore();

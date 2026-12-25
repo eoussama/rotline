@@ -72,7 +72,7 @@ describe("cars", () => {
 
     expect(covers).toHaveLength(2);
     expect(level.stoppedBy(at, new Set())).toBe(tall!.id);
-    expect(level.stoppedBy(at, new Set([0]))).toBe(car!.id);
+    expect(level.stoppedBy(at, new Set([tall!.id]))).toBe(car!.id);
     expect(level.stoppedBy(at, new Set(covers))).toBeNull();
   });
 

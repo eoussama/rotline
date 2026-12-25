@@ -116,23 +116,7 @@ export class LookSheet<L extends string> {
    * @param index Which of the look's frames
    */
   draw(actor: Actor, look: L, stage = 0, index = 0): void {
-    const { left, top } = this.frame(look, index);
-
-    actor.graphics.anchor = vec(0, 0);
-    // The engine scales an offset along with the picture, so it's in the sheet's own pixels.
-    actor.graphics.offset = vec(left, top);
-    actor.graphics.use(this.#cut(look, stage, index));
-  }
-
-  /**
-   * Cuts a look out of the sheet, or gets it again.
-   *
-   * @param look The look
-   * @param stage How worn, 0 for new up to the last of the wear stages
-   * @param index Which of the look's frames
-   * @returns The sprite
-   */
-  #cut(look: L, stage: number, index: number): Sprite {
+    const frame = this.frame(look, index);
     // A stage still being painted looks like the one before it.
     const painted = Math.min(stage, this.#worn.length);
     const key = `${look}|${index % this.count(look)}|${painted}`;
@@ -140,7 +124,7 @@ export class LookSheet<L extends string> {
     let sprite = this.#sprites.get(key);
 
     if (!sprite) {
-      const { x, y, width, height } = this.frame(look, index);
+      const { x, y, width, height } = frame;
 
       sprite = SpriteSheet.fromImageSourceWithSourceViews({ image: this.#worn[painted - 1] ?? this.#source, sourceViews: [{ x, y, width, height }] }).sprites[0];
       invariant(sprite, `Could not cut "${look}" out of its sheet`);
@@ -155,7 +139,10 @@ export class LookSheet<L extends string> {
       shelf.want(next);
     }
 
-    return sprite;
+    actor.graphics.anchor = vec(0, 0);
+    // The engine scales an offset along with the picture, so it's in the sheet's own pixels.
+    actor.graphics.offset = vec(frame.left, frame.top);
+    actor.graphics.use(sprite);
   }
 
   /**

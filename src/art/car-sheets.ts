@@ -1,10 +1,8 @@
 import type { TNullable } from "@eoussama/core";
-import type { TLookSheet } from "./look-sheet";
-
-import { tryCatch } from "@eoussama/core";
-import { ImageSource } from "excalibur";
+import type { ImageSource } from "excalibur";
 
 import { shelf } from "../fx/shelf";
+import { loadCar } from "../resources";
 import { LookSheet } from "./look-sheet";
 
 
@@ -15,15 +13,8 @@ import { LookSheet } from "./look-sheet";
 export type TCarLook = "body" | "shade";
 
 /**
- * Every make of car pointing every way it can be driven, `car-<make>`, with a frame for each heading, evenly round
- * over the ground from pointing right. Each loads only once someone is about to drive it, its layout too, so the game
- * starts no heavier for them.
- */
-const images = import.meta.glob<string>("../../assets/baked/car-*.webp", { eager: true, query: "?url", import: "default" });
-const layouts = import.meta.glob<TLookSheet<TCarLook>>("../../assets/baked/car-*.json", { import: "default" });
-
-/**
- * The sheets asked for so far, by the model's name: `null` for one on its way, or one that won't load.
+ * The sheets asked for so far, by the model's name: `null` for one on its way, or one that won't load. There's a frame
+ * for each heading, evenly round over the ground from pointing right.
  */
 const sheets = new Map<string, TNullable<{ readonly sheet: LookSheet<TCarLook>; readonly image: ImageSource }>>();
 
@@ -39,23 +30,14 @@ const RETRY_MS = 4000;
  * @returns When it's there, or won't be
  */
 async function load(model: string): Promise<void> {
-  const { [`../../assets/baked/${model}.webp`]: url } = images;
-  const { [`../../assets/baked/${model}.json`]: layout } = layouts;
+  const loaded = await loadCar(model);
 
-  if (url === undefined || !layout) {
-    return;
+  if (loaded) {
+    sheets.set(model, { sheet: new LookSheet<TCarLook>(loaded.image, loaded.layout), image: loaded.image });
   }
-
-  const image = new ImageSource(url);
-  const [, loaded] = await tryCatch(Promise.all([layout(), image.load()]));
-
-  if (!loaded) {
+  else {
     setTimeout(() => sheets.delete(model), RETRY_MS);
-
-    return;
   }
-
-  sheets.set(model, { sheet: new LookSheet<TCarLook>(image, loaded[0]), image });
 }
 
 /**

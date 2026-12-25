@@ -2,16 +2,16 @@ import type { TNullable } from "@eoussama/core";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
 import type { Fx } from "../fx/fx";
-import type { TRideSight } from "./driving";
+import type { TRide } from "./driving";
 import type { Synth, TEngineRun } from "./synth";
 
 import { isDefined } from "@eoussama/core";
 
 import { VEHICLES } from "../content/vehicles";
-import { onCar } from "../core/driving";
+import { onCar, slideOf } from "../core/driving";
 import { revsAt } from "../core/gears";
 import { fromGround, UPRIGHT } from "../core/slant";
-import { distance, length, wayOf } from "../core/vec";
+import { distance, dot, length, wayOf } from "../core/vec";
 
 
 
@@ -31,7 +31,7 @@ export interface TWheelStage {
  * The cars on the go, which one the player is in, and whether the streets are wet.
  */
 export interface TTraffic {
-  readonly cars: readonly TRideSight[];
+  readonly cars: readonly TRide[];
   readonly own: TNullable<number>;
   readonly wet: boolean;
 }
@@ -156,8 +156,8 @@ export class Wheels {
       }
     }
 
-    synth()?.engine("own", "car", own);
-    synth()?.engine("near", "car", near);
+    synth()?.engine("own", own);
+    synth()?.engine("near", near);
     synth()?.squeal(seconds > 0 ? squeal : 0);
   }
 
@@ -174,7 +174,7 @@ export class Wheels {
    * @param car The car
    * @returns What it's at, and how fast its engine turns over
    */
-  #rev(car: TRideSight): { readonly rolling: TRolling; readonly revs: number } {
+  #rev(car: TRide): { readonly rolling: TRolling; readonly revs: number } {
     const { id, make, motion: { velocity } } = car;
     const rolling = this.#rolling.get(id) ?? { gear: 0, treads: null, puff: 0 };
     const { gear, revs } = revsAt(length(velocity) / VEHICLES[make].build.top, rolling.gear);
@@ -191,17 +191,17 @@ export class Wheels {
    * @param car The car
    * @returns How hard, from 0 to 1
    */
-  #skid(car: TRideSight): number {
-    const { motion: { velocity, heading }, slide, asked: { move, handbrake } } = car;
+  #skid(car: TRide): number {
+    const { motion: { velocity, heading }, asked: { move, handbrake } } = car;
     const speed = length(velocity);
-    const sideways = Math.min(1, Math.max(0, slide - SKID.from) / SKID.over);
+    const sideways = Math.min(1, Math.max(0, slideOf(car.motion) - SKID.from) / SKID.over);
 
     if (speed < LOCKED.from) {
       return sideways;
     }
 
     const ahead = wayOf(heading);
-    const against = (move.x * ahead.x + move.y * ahead.y) * Math.sign(velocity.x * ahead.x + velocity.y * ahead.y) < -0.6;
+    const against = dot(move, ahead) * Math.sign(dot(velocity, ahead)) < -0.6;
 
     return Math.max(sideways, handbrake ? LOCKED.handbrake : 0, against ? LOCKED.brakes : 0);
   }
@@ -213,7 +213,7 @@ export class Wheels {
    * @param rolling What it's at
    * @param skid How hard they skid
    */
-  #mark(car: TRideSight, rolling: TRolling, skid: number): void {
+  #mark(car: TRide, rolling: TRolling, skid: number): void {
     if (skid <= 0) {
       rolling.treads = null;
 
@@ -240,7 +240,7 @@ export class Wheels {
    * @param wet Whether the streets are wet
    * @param seconds The frame time
    */
-  #throwUp(car: TRideSight, skid: number, wet: boolean, seconds: number): void {
+  #throwUp(car: TRide, skid: number, wet: boolean, seconds: number): void {
     const { fx, random } = this.#stage;
     const { motion: { velocity }, make } = car;
     const fast = Math.max(0, length(velocity) / VEHICLES[make].build.top - THROWN.from);
@@ -266,7 +266,7 @@ export class Wheels {
    * @param rolling What it's at
    * @param seconds The frame time
    */
-  #smoke(car: TRideSight, rolling: TRolling, seconds: number): void {
+  #smoke(car: TRide, rolling: TRolling, seconds: number): void {
     const { make, motion, asked: { move }, places: [driver] } = car;
 
     if (!isDefined(driver)) {
@@ -291,7 +291,7 @@ export class Wheels {
    * @param car The car
    * @returns The left one, then the right one
    */
-  #wheelsOf(car: TRideSight): TVec[] {
+  #wheelsOf(car: TRide): TVec[] {
     const { make, motion } = car;
     const { length: long, width } = VEHICLES[make].build.size;
 

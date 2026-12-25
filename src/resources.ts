@@ -2,8 +2,10 @@ import type { TNullable } from "@eoussama/core";
 import type { Loadable } from "excalibur";
 import type { TPartSheet } from "./art/boat-parts";
 import type { TWallSheet } from "./art/building";
+import type { TCarLook } from "./art/car-sheets";
 import type { TDefenseSheet } from "./art/defenses";
 import type { TGoreSheet } from "./art/gore";
+import type { TLookSheet } from "./art/look-sheet";
 import type { TSheetData } from "./art/sheet";
 
 import type { TCompanionId } from "./content/companions";
@@ -58,6 +60,12 @@ const layerSheets = import.meta.glob<TSheetData>("../assets/baked/weapon-*.json"
  */
 const lookImages = import.meta.glob<string>("../assets/baked/look-*.webp", { eager: true, query: "?url", import: "default" });
 const lookSheets = import.meta.glob<TSheetData>("../assets/baked/look-*.json", { import: "default" });
+/**
+ * Every make of car pointing every way it can be driven, `car-<make>`. Each loads only once someone is about to drive
+ * it, its layout too, so the game starts no heavier for them.
+ */
+const carImages = import.meta.glob<string>("../assets/baked/car-*.webp", { eager: true, query: "?url", import: "default" });
+const carLayouts = import.meta.glob<TLookSheet<TCarLook>>("../assets/baked/car-*.json", { import: "default" });
 const creatureImages = import.meta.glob<string>(["../assets/baked/zombie-*.webp", "../assets/baked/dog-*.webp"], { eager: true, query: "?url", import: "default" });
 const creatureSheets = import.meta.glob<TSheetData>(["../assets/baked/zombie-*.json", "../assets/baked/dog-*.json"], { eager: true, import: "default" });
 const survivorImages = import.meta.glob<string>("../assets/baked/survivor-body-*.webp", { eager: true, query: "?url", import: "default" });
@@ -452,6 +460,19 @@ export async function loadLook(id: TGunId, look: TLookName): Promise<TNullable<T
   const [[error, sheet]] = await Promise.all([tryCatch(baked(lookSheets, `look-${id}-${look}.json`)()), insist(image)]);
 
   return error || !image.isLoaded ? null : { image, sheet };
+}
+
+/**
+ * Loads a make of car, as it's drawn pointing every way it can be driven.
+ *
+ * @param model The model's name, such as `car-pickup`
+ * @returns Its image and its layout, or `null` if they won't load
+ */
+export async function loadCar(model: string): Promise<TNullable<{ readonly image: ImageSource; readonly layout: TLookSheet<TCarLook> }>> {
+  const image = new ImageSource(baked(carImages, `${model}.webp`));
+  const [[error, layout]] = await Promise.all([tryCatch(baked(carLayouts, `${model}.json`)()), insist(image)]);
+
+  return error || !image.isLoaded ? null : { image, layout };
 }
 
 /**

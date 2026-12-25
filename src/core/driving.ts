@@ -1,7 +1,8 @@
 import type { TNullable } from "@eoussama/core";
+import type { TCarBody } from "../content/vehicles";
 import type { TBox, TVec } from "./vec";
 
-import { fromGround, SLANT, toGround } from "./slant";
+import { fromGround, SLANT, toGround, UPRIGHT } from "./slant";
 import { add, closestInBox, dot, length, rotate, scale, shortestTurn, sub, wayOf } from "./vec";
 
 
@@ -64,12 +65,11 @@ export interface TKnock {
 }
 
 /**
- * What came of a step: how the car moves now, the hardest knock it took, and how fast its tires slide sideways.
+ * What came of a step: how the car moves now, and the hardest knock it took.
  */
 export interface TDriven {
   readonly motion: TMotion;
   readonly knock: TNullable<TKnock>;
-  readonly slide: number;
 }
 
 /**
@@ -258,7 +258,6 @@ function deepest(motion: TCarPose, size: TCarBuild["size"], boxes: readonly TBox
 function glance(before: TMotion, motion: TMotion, size: TCarBuild["size"], boxes: readonly TBox[]): Pick<TDriven, "motion" | "knock"> {
   let { at, velocity, spin } = motion;
   let knock: TNullable<TKnock> = null;
-  let harder = 0;
   let stuck = deepest(motion, size, boxes);
 
   for (let pass = 0; pass < KNOCK.passes && stuck && stuck.depth > KNOCK.slack; pass++) {
@@ -274,8 +273,10 @@ function glance(before: TMotion, motion: TMotion, size: TCarBuild["size"], boxes
 
       velocity = add(scale(along, kept), scale(out, into * KNOCK.bounce));
       spin = Math.max(-TURN.most, Math.min(TURN.most, spin + (arm.x * out.y - arm.y * out.x) * into * KNOCK.twist));
-      harder = Math.max(harder, into);
-      knock = into === harder ? { at: fromGround(touch), speed: into } : knock;
+
+      if (!knock || into >= knock.speed) {
+        knock = { at: fromGround(touch), speed: into };
+      }
     }
 
     stuck = deepest({ at, heading: motion.heading }, size, boxes);
@@ -311,13 +312,13 @@ export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, 
   const { x, y } = motion.at;
   const boxes = road.blocks({ left: x - reach, top: y - reach, right: x + reach, bottom: y + reach })
     .map(({ left, top: back, right, bottom }) => ({ left, top: back / SLANT, right, bottom: bottom / SLANT }));
-  let driven: TDriven = { motion, knock: null, slide: 0 };
+  let driven: TDriven = { motion, knock: null };
 
   for (let step = 0; step < steps; step++) {
     const { motion: from, knock: harder } = driven;
     const { motion: to, knock } = glance(from, drive(from, asked, build, road.hold, seconds / steps), size, boxes);
 
-    driven = { motion: to, knock: knock && knock.speed > (harder?.speed ?? 0) ? knock : harder, slide: Math.abs(slideOf(to)) };
+    driven = { motion: to, knock: knock && knock.speed > (harder?.speed ?? 0) ? knock : harder };
   }
 
   return driven;
@@ -327,12 +328,12 @@ export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, 
  * Finds how fast a car slides sideways.
  *
  * @param motion How it moves
- * @returns How fast, over the ground, to its right or, below nothing, its left
+ * @returns How fast, over the ground, to either side
  */
-function slideOf(motion: TMotion): number {
+export function slideOf(motion: TMotion): number {
   const { x, y } = wayOf(motion.heading);
 
-  return dot(motion.velocity, { x: -y, y: x });
+  return Math.abs(dot(motion.velocity, { x: -y, y: x }));
 }
 
 /**
@@ -356,7 +357,7 @@ export function onCar(pose: TCarPose, spot: TVec): TVec {
  */
 export function wayFromCar(pose: TCarPose, size: TCarBuild["size"], point: TVec): TVec {
   const own = rotate(toGround(sub(point, pose.at)), -pose.heading);
-  const near = { x: Math.max(-size.length / 2, Math.min(own.x, size.length / 2)), y: Math.max(-size.width / 2, Math.min(own.y, size.width / 2)) };
+  const near = closestInBox(own, { left: -size.length / 2, top: -size.width / 2, right: size.length / 2, bottom: size.width / 2 });
 
   return rotate(sub(own, near), pose.heading);
 }
@@ -394,4 +395,18 @@ export function carGround(pose: TCarPose, size: TCarBuild["size"]): TBox[] {
 
     return { left: Math.min(...crossed), top, right: Math.max(...crossed), bottom: top + height };
   });
+}
+
+/**
+ * Finds the ground a car is drawn over behind it: as far up the screen as its top reaches.
+ *
+ * @param pose Where it is and the way it points
+ * @param body Its body
+ * @param whole All around the ground it takes up
+ * @returns The ground
+ */
+export function carCover(pose: TCarPose, body: TCarBody, whole: TBox): TBox {
+  const tops = [body.side, ...body.tops].flatMap(({ from, to, aside, high }) => [from, to].flatMap(x => [-aside, aside].map(y => onCar(pose, { x, y }).y - high * UPRIGHT)));
+
+  return { ...whole, top: Math.min(whole.top, ...tops), bottom: whole.top };
 }

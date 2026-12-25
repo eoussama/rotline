@@ -89,6 +89,7 @@ import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
 import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, stockOf } from "../core/armory";
 import { takePrize } from "../core/box";
+import { carTrouble } from "../core/cars";
 import { rollSupplies } from "../core/chest";
 import { slideCircle } from "../core/collision";
 import { bossGrit, crewPlan } from "../core/crew";
@@ -1470,7 +1471,7 @@ export class GameScene extends Scene {
       choking: this.#player.dead ? 0 : this.#effects.choking,
       fire: this.#world.fires.closest(seen.pos),
       engine: getaway && playing ? { power: getaway.power, at: getaway.at } : null,
-      traffic: { cars: playing ? this.#world.driving.going : [], own: this.#world.driving.aboard(this.#watched.id)?.ride.id ?? null, wet: this.#weather.rain > 0 },
+      traffic: { cars: playing ? this.#world.driving.going : [], own: this.#world.driving.aboard(this.#watched.id)?.ride.id ?? null, wet: this.#effects.wet },
       gushing: playing ? this.#effects.gushing : [],
     });
     this.#world.seeThrough.update(seen, real);
@@ -1857,15 +1858,14 @@ export class GameScene extends Scene {
     this.#seat.triggerSpent &&= input.fire;
 
     // The dead don't fight, and full hands can't, nor hands busy building or at a wheel.
-    const busy = !alive || this.#handsFull || building || drives;
-    const armed = !busy;
+    const armed = alive && !this.#handsFull && !building && !drives;
 
     this.#perks.update(own);
     this.#arsenal.fireRate = this.#perks.fireRate * this.#ability.fireRate;
     this.#arsenal.update(this.#player, this.#stint.aim, {
       trigger: input.fire && armed && !this.#seat.triggerSpent,
       target: input.target,
-      reload: pressed.has("reload") && !busy,
+      reload: pressed.has("reload") && armed,
       // The cards someone is dealt are for the gun in their hands.
       swap: pressed.has("swap") && alive && !building && !drives && this.#stint.choices.length === 0,
       melee: (pressed.has("melee") || input.meleeHeld) && armed,
@@ -5179,9 +5179,10 @@ export class GameScene extends Scene {
       return null;
     }
 
-    const share = car.health / car.most;
+    const { health, most } = car;
 
-    return { name: VEHICLES[aboard.ride.make].name, share, failing: share < SETTINGS.cars.burns, drives: aboard.drives };
+    // In the rain nothing burns, but it's no less close to its end.
+    return { name: VEHICLES[aboard.ride.make].name, share: health / most, failing: carTrouble(health, most, false, SETTINGS.cars) === "fire", drives: aboard.drives };
   }
 
   /**

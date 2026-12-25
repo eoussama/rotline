@@ -73,6 +73,13 @@ export function slant(id: number, slices: TNullable<readonly TBox[]>): void {
 }
 
 /**
+ * Forgets all that stands slanting, for a fresh town.
+ */
+export function straighten(): void {
+  slanting.clear();
+}
+
+/**
  * Gets the draw order for someone standing at a point: as low as they stand, but never behind something slanting that
  * they stand in front of.
  *

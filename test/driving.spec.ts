@@ -4,7 +4,7 @@ import type { TBox, TVec } from "../src/core/vec";
 import { describe, expect, it } from "vitest";
 
 import { VEHICLE_IDS, VEHICLES } from "../src/content/vehicles";
-import { carGround, driveCar, onCar, wayFromCar } from "../src/core/driving";
+import { carCover, carGround, driveCar, onCar, slideOf, wayFromCar } from "../src/core/driving";
 import { imageForBase, inWorld, propBase } from "../src/core/props";
 import { fromGround, SLANT, toGround } from "../src/core/slant";
 import { boxesOverlap, boxMiddle, inBox, length, shortestTurn, wayOf } from "../src/core/vec";
@@ -144,10 +144,8 @@ describe("driving a car", () => {
       let most = 0;
 
       for (let frame = 0; frame < 40; frame++) {
-        const { motion: next, slide } = driveCar(motion, asked, build, { ...OPEN, hold }, FRAME);
-
-        motion = next;
-        most = Math.max(most, slide);
+        motion = driveCar(motion, asked, build, { ...OPEN, hold }, FRAME).motion;
+        most = Math.max(most, slideOf(motion));
       }
 
       return most;
@@ -158,8 +156,8 @@ describe("driving a car", () => {
 
     const drifting = run(going(420), { ...turning, handbrake: true }, build, 0.5).at(-1)!;
 
-    expect(driveCar(drifting, RIGHT, build, OPEN, 0.1).slide).toBeGreaterThan(0);
-    expect(driveCar(run(drifting, turning, build, 1.5).at(-1)!, turning, build, OPEN, FRAME).slide).toBeLessThan(10);
+    expect(slideOf(drifting)).toBeGreaterThan(60);
+    expect(slideOf(run(drifting, turning, build, 1.5).at(-1)!)).toBeLessThan(10);
   });
 
   it("goes much the same however long the frames are, and just the same for the same ones", () => {
@@ -272,6 +270,20 @@ describe("the ground a car takes up", () => {
       for (const side of ["left", "top", "right", "bottom"] as const) {
         expect(Math.abs(box![side] - base[side]), `${prop} ${side}`).toBeLessThan(1.5);
       }
+    }
+  });
+
+  it.each(VEHICLE_IDS)("is drawn over the ground behind it as far as a %s left in town is, lying either way", (id) => {
+    for (const [lies, heading] of [["across", 0], ["down", Math.PI / 2]] as const) {
+      const spec = CATALOG.get(CARS[lies].find(({ make }) => make === id)!.prop)!;
+      const image = imageForBase(spec, 8, 8);
+      const base = inWorld(propBase(spec, image)!, 32);
+      const pose = still(heading, boxMiddle(base));
+      const cover = carCover(pose, VEHICLES[id].body, base);
+
+      expect(cover.bottom).toBe(base.top);
+      expect(cover.top - image.top * 32, `${id} ${lies}`).toBeGreaterThan(-2);
+      expect(cover.top - image.top * 32, `${id} ${lies}`).toBeLessThan(8);
     }
   });
 

@@ -6,8 +6,8 @@ import type { TEliteKind } from "../content/elites";
 import type { TBlast, TChill } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TBurn } from "../core/burn";
-import type { TFlowField } from "../core/flow-field";
-import type { TTile } from "../core/grid";
+import type { TFlowField, TTolls } from "../core/flow-field";
+import type { TGrid, TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TPowerMove, TPowerTarget } from "../core/powers";
 import type { Turn } from "../core/turn";
@@ -30,7 +30,7 @@ import { blockingAhead } from "../core/carry";
 import { keepAway, resolveCircle, slideCircle } from "../core/collision";
 import { findDetour } from "../core/detour";
 import { litShare } from "../core/feel";
-import { computeFlowField, flowDirection, flowDistance } from "../core/flow-field";
+import { computeFlowField, flowDirection, flowDistance, stillFlows } from "../core/flow-field";
 import { nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
 import { addPush, shove, stepPush } from "../core/knockback";
@@ -232,8 +232,9 @@ interface TChase extends TPrey {
   /** The ground nearest them that zombies can walk: where they stand, unless up against a prop such as a car */
   ground: TVec;
   field: TNullable<TFlowField>;
-  /** The level version the field was built for */
-  version: number;
+  /** The grid and the tolls the field was worked out from: the level has others once any of it changed */
+  path: TNullable<TGrid>;
+  tolls: TNullable<TTolls>;
   /** The spawns out of every player's sight that lead to them, worked out as they're first needed each frame */
   hidden: TNullable<readonly TTile[]>;
 }
@@ -1102,35 +1103,39 @@ export class Horde {
 
   /**
    * Finds the way to each player the horde is after. Their fields are worked out anew when they step onto
-   * another tile, a door opens, or a wall goes up or comes down: with several players, one a frame, so they
-   * never all fall on the same one.
+   * another tile, a door opens, or a wall goes up or comes down, but not as the town grows somewhere the way
+   * doesn't lead: with several players, one a frame, so they never all fall on the same one.
    *
    * @param prey The players it's after
    */
   #track(prey: readonly TPrey[]): void {
     const path = this.#level.grid("path");
-    const { version, tolls } = this.#level;
+    const { tolls } = this.#level;
     let worked = false;
 
     this.#chases = prey.map(({ id, player }) => {
       const former = this.#chases.find(chase => chase.id === id && chase.player === player);
 
-      return former ?? { id, player, ground: this.#level.groundNear(player.pos), field: null, version: -1, hidden: null };
+      return former ?? { id, player, ground: this.#level.groundNear(player.pos), field: null, path: null, tolls: null, hidden: null };
     });
 
     for (const chase of this.#chases) {
-      const { player, field } = chase;
+      const { player, field, path: was } = chase;
 
       chase.hidden = null;
       // Out at sea, a player is chased as far as where they left the ground.
       chase.ground = player.riding ? chase.ground : this.#level.groundNear(player.pos);
 
       const goal = this.#level.wayTile(chase.ground);
-      const stale = !field || chase.version !== version || field.target.x !== goal.x || field.target.y !== goal.y;
+      const holds = field && was && chase.tolls === tolls && field.target.x === goal.x && field.target.y === goal.y && (was === path || stillFlows(field, was, path));
 
-      if (stale && (!worked || !field)) {
+      if (holds) {
+        chase.path = path;
+      }
+      else if (!worked || !field) {
         chase.field = computeFlowField(path, goal, field ?? undefined, SETTINGS.zombie.pathReach, tolls);
-        chase.version = version;
+        chase.path = path;
+        chase.tolls = tolls;
         worked = true;
       }
     }
