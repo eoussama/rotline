@@ -158,8 +158,9 @@ export class Level {
   #grids!: Readonly<Record<TMover, TGrid>>;
   /** The spawns that send zombies now, and of those, the ones behind windows, out of the player's open ground: worked out as they're asked for */
   #spawns: TNullable<TSpawns> = null;
-  /** Whether what's derived needs working out again before it's next read */
+  /** Whether what's derived needs working out again before it's next read, and whether only what's filed does, as when something small moved, which is on no grid */
   #stale = true;
+  #unfiled = true;
 
   /**
    * Starts a level with every door closed and every window boarded.
@@ -495,7 +496,7 @@ export class Level {
    */
   #shift(): void {
     this.#fresh = null;
-    this.#stale = true;
+    this.#unfiled = true;
   }
 
   /**
@@ -1121,16 +1122,14 @@ export class Level {
   #settle(): void {
     if (this.#stale) {
       this.#stale = false;
-      this.#rebuild();
+      this.#unfiled = true;
+      this.#grids = recordOf(MOVERS, mover => moverGrid(this.data, this.#state, mover));
+      this.#spawns = null;
     }
-  }
 
-  /**
-   * Rebuilds the grids and lookups from the state.
-   */
-  #rebuild(): void {
-    this.#grids = recordOf(MOVERS, mover => moverGrid(this.data, this.#state, mover));
-    this.#fileBoxes();
-    this.#spawns = null;
+    if (this.#unfiled) {
+      this.#unfiled = false;
+      this.#fileBoxes();
+    }
   }
 }
