@@ -724,6 +724,7 @@
   justify-content: center;
   font-family: var(--display);
   font-size: 20px;
+  font-variant-numeric: tabular-nums;
   font-weight: 400;
   letter-spacing: 0.08em;
   text-align: center;

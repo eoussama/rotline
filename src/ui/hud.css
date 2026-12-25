@@ -12,8 +12,6 @@
   --edge-bottom: max(30px, calc(env(safe-area-inset-bottom) + 20px));
   /* How wide the health bar and the dashes under it are. */
   --gauge: clamp(70px, 50vw - 190px - max(10px, env(safe-area-inset-left)), 230px);
-  /* How tall a prompt with a line under it is. */
-  --reach: 69px;
   /* The touch buttons: how big, how far apart, and how far from the screen's edge. */
   --knob: 58px;
   --knob-gap: 8px;
@@ -464,6 +462,7 @@
   justify-self: start;
   color: var(--rust);
   font-size: calc(15px * var(--type));
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
   text-transform: uppercase;
 }
@@ -599,7 +598,6 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   margin-top: 2px;
   padding: 0 4px;
 }
@@ -681,11 +679,7 @@
   --heat: 0;
 
   position: absolute;
-  top: 0;
-  bottom: 0;
   left: calc(100% + 6px);
-  height: fit-content;
-  margin-block: auto;
   padding: 2px 6px 1px;
   overflow: hidden;
   border-radius: 4px;
@@ -1349,13 +1343,15 @@
   display: none;
 }
 
-/* While the next round can be started, what's in reach keeps its room under that, for it to stay in its
-   place as things come in reach and go. Nothing is, for someone down. */
-.hud__prompt--early:not([hidden]) + .hud__fallen[hidden] + .hud__prompt--reach[hidden] {
-  display: flex;
-  min-height: var(--reach);
-  visibility: hidden;
-  animation: none;
+/* What's in reach stands at the foot of its room. */
+.hud__reach {
+  grid-template-columns: minmax(0, auto);
+  place-items: end center;
+  max-width: 100%;
+}
+
+.hud__reach[hidden] {
+  display: none;
 }
 
 .hud__prompt--blocked {
@@ -1431,11 +1427,12 @@
 .hud__fallen {
   --bar: #e0483a;
   position: relative;
-  padding-bottom: 9px;
 }
 
+/* Clear of the time running out under it, however little room a prompt has. */
 .hud__fallen .hud__prompt-body {
   justify-items: center;
+  margin-bottom: 6px;
 }
 
 .hud__fallen .hud__action {
@@ -2319,7 +2316,7 @@
 /* A round starting or cleared: a stenciled title that slams in over a soft dark band. */
 .hud__banner {
   position: absolute;
-  top: 24%;
+  top: var(--banner, 24%);
   left: 50%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2722,7 +2719,10 @@
     --prompts: calc(var(--edge-bottom) + 142px);
     --prompt-gap: 14px;
     /* How far down the banners and calls stand. */
-    --banner: max(20%, calc(var(--head) + 84px));
+    /* Under what the score gains and the power-ups running out, and the banner under its longest: larger text
+       takes more lines too. */
+    --hint: calc(var(--head) + 46px * var(--type));
+    --banner: max(20%, calc(var(--hint) + 38px * var(--type) * var(--type)));
     /* As much of a row as the perks have beside the score, with the room around them. */
     --dots: max(52px, 50vw - 96px);
   }
@@ -2804,11 +2804,6 @@
     background: rgb(10 8 6 / 88%);
   }
 
-  .hud__banner,
-  .hud__call {
-    top: var(--banner);
-  }
-
   .hud__banner {
     padding-inline: 4vw;
   }
@@ -2819,6 +2814,7 @@
   }
 
   .hud__call {
+    top: var(--banner);
     padding-inline: min(64px, 5vw);
   }
 
@@ -2828,7 +2824,7 @@
 
   /* The controls, at the start of a run, over the play rather than the weapons. */
   .hud__hint {
-    top: calc(var(--head) + 46px);
+    top: var(--hint);
     bottom: auto;
   }
 
@@ -2895,8 +2891,9 @@
     --weapon-top: calc(64px + env(safe-area-inset-bottom));
     --beside: 176px;
     --pause: 40px;
+    --hint: calc(20px + 28px * var(--type));
+    --banner: max(24%, calc(var(--hint) + 46px * var(--type) * var(--type)));
     --edge-bottom: max(8px, env(safe-area-inset-bottom));
-    --reach: 46px;
     --knob: min(44px, 13.4vw);
     --knob-gap: min(8px, 1.6vw);
     --knob-edge: 10px;
@@ -2978,7 +2975,6 @@
   }
 
   .hud__score-plate {
-    gap: 6px;
     margin-top: 0;
     padding: 3px 10px;
   }
@@ -3112,10 +3108,6 @@
     border-image-width: 6px;
   }
 
-  .hud__fallen {
-    padding-block: 2px 10px;
-  }
-
   .hud__action {
     font-size: calc(14px * var(--type));
   }
@@ -3171,7 +3163,7 @@
   }
 
   .hud__hint {
-    top: 48px;
+    top: var(--hint);
     bottom: auto;
     max-width: min(90vw, 56vmax);
     font-size: calc(11px * var(--type));
@@ -3184,12 +3176,8 @@
     --weapon-top: calc(var(--edge-bottom) + min(17vh, 150px));
     --prompts: calc(var(--edge-bottom) + 92px);
     --prompt-gap: 10px;
-    --banner: max(16%, calc(var(--head) + 90px));
-  }
-
-  /* Under what the score gains, and the power-ups running out. */
-  .hud__hint {
-    top: calc(var(--head) + 43px);
+    --hint: calc(var(--head) + 43px * var(--type));
+    --banner: max(16%, calc(var(--hint) + 47px * var(--type) * var(--type)));
   }
 }
 

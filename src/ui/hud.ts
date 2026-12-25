@@ -670,7 +670,7 @@ function showChips(row: HTMLElement, chips: readonly TChip[]): void {
   if (row.dataset.key !== key) {
     row.dataset.key = key;
     row.replaceChildren(...chips.map((chip) => {
-      const label = element("span", isDefined(chip.seconds) ? "hud__chip ticking" : "hud__chip");
+      const label = element("span", "hud__chip");
 
       label.textContent = chip.name;
       label.style.borderColor = chip.color;
@@ -812,8 +812,10 @@ export class Hud {
   readonly #reserve: HTMLElement;
   readonly #reloadRow: HTMLElement;
   readonly #ammoStatus: HTMLElement;
+  /** What's in reach, over the room a prompt of two lines takes, which is only kept at times */
+  readonly #reach = element("div", "hud__reach one-of");
+  readonly #reachRoom = element("div", "hud__prompt plate--steel");
   readonly #prompt: HTMLButtonElement;
-  /** Where the prompts stand, which what was paid floats up from */
   /** What to know about what's going on, over the prompts, and what it shows now */
   readonly #tip: HTMLElement;
   #tipKey = "";
@@ -822,14 +824,14 @@ export class Hud {
   readonly #bannerSubtitle: HTMLElement;
   readonly #bannerTwist: HTMLElement;
   readonly #bannerTwistName: HTMLElement;
-  /** Starts the next round early, for the bonus it shows */
   /** How the player fares while they're down or out, which also calls for help, or watches someone else */
   readonly #fallen: HTMLButtonElement;
   readonly #fallenBar = element("span", "hud__fallen-bar");
   #fallenKey = "";
+  /** Starts the next round early, for the bonus it shows */
   readonly #early: HTMLButtonElement;
   /** What it counts down to, and what it pays */
-  readonly #earlyRound = chip("hud__detail ticking", "");
+  readonly #earlyRound = chip("hud__detail", "");
   readonly #earlyBonus = chip("hud__cost", "");
   readonly #earlyVotes = chip("hud__votes", "");
   /** The key the early start names, to skip rebuilding it when nothing changed */
@@ -995,7 +997,11 @@ export class Hud {
       this.#carried[kind].picture.src = explosiveIcon(kind);
     }
 
-    this.#prompt = playButton("hud__prompt hud__prompt--reach plate--steel", t("Use"), () => onAction("interact"));
+    this.#prompt = playButton("hud__prompt plate--steel", t("Use"), () => onAction("interact"));
+    // As tall as a prompt with a line under it.
+    this.#reachRoom.toggleAttribute("data-spare", true);
+    fillPrompt(this.#reachRoom, null, "\u00A0", [chip("hud__cost", "\u00A0")]);
+    this.#reach.append(this.#prompt, this.#reachRoom);
 
     this.#banner = element("div", "hud__banner");
     this.#bannerTitle = element("div", "hud__banner-title stencil");
@@ -1005,7 +1011,7 @@ export class Hud {
     this.#bannerTwist.append(this.#bannerTwistName);
     this.#banner.append(this.#bannerTitle, this.#bannerSubtitle, this.#bannerTwist);
     // Starting the next round early is offered with the other prompts, over the station's.
-    this.#early = playButton("hud__prompt hud__prompt--early plate--steel", t("Start the next round now"), () => onAction("nextRound"));
+    this.#early = playButton("hud__prompt plate--steel", t("Start the next round now"), () => onAction("nextRound"));
 
     const prompts = element("div", "hud__prompts");
 
@@ -1013,7 +1019,7 @@ export class Hud {
     this.#tip.role = "status";
     this.#tip.hidden = true;
     this.#fallen = playButton("hud__prompt hud__fallen plate--steel", t("Call to your team"), () => onAction(this.#fallen.dataset.state === "out" ? "swap" : "call"));
-    prompts.append(this.#tip, this.#early, this.#fallen, this.#prompt);
+    prompts.append(this.#tip, this.#early, this.#fallen, this.#reach);
     this.#call = element("div", "hud__call");
     this.#callName = element("div", "hud__call-name stencil");
     this.#callDetail = element("div", "hud__call-detail legible");
@@ -1200,6 +1206,10 @@ export class Hud {
     setText(this.#bannerSubtitle, state.banner?.subtitle ?? "");
     this.#showTwist(this.#bannerTwist, this.#bannerTwistName, state.banner?.twist ?? null);
     this.#showEarly(state.early, state.device);
+    // While the next round can be started, what's in reach keeps its room under that, for it to stay in its place
+    // as things come in reach and go.
+    setHidden(this.#reachRoom, !isDefined(state.early));
+    setHidden(this.#reach, !isDefined(state.early) && !isDefined(state.prompt));
 
     this.#showCall(state.call);
     setText(this.#kills, state.match ? `${t("Kills")} ${points(state.match.kills)}` : t("{count} kills", { count: points(state.kills) }));
@@ -1268,7 +1278,7 @@ export class Hud {
       this.#finishClosing();
     }
 
-    this.#picker.hidden = false;
+    setHidden(this.#picker, false);
 
     const key = `${picker.gun}|${picker.level}|${picker.choices.map(choice => choice.name).join("|")}|${picker.evolution?.needs.map(need => need.owned).join() ?? ""}`;
 
@@ -1281,12 +1291,12 @@ export class Hud {
 
     setText(this.#pickerHint, PICK_HINTS[device]);
     // Cancel takes nothing, so it names no price; rolling again does, in red when the player is short.
-    this.#pickerCancel.hidden = picker.free;
+    setHidden(this.#pickerCancel, picker.free);
     showPickerButton(this.#pickerCancel, t("Cancel"), CANCEL_KEYS[device]);
-    this.#pickerReroll.hidden = !isDefined(picker.reroll);
+    setHidden(this.#pickerReroll, !isDefined(picker.reroll));
     showPickerButton(this.#pickerReroll, t("Reroll"), pressFor("reload", device, DEFAULT_BINDINGS), picker.reroll);
     [...this.#pickerChoices.children].forEach((card, index) => card.classList.toggle("picker__choice--highlighted", index === picker.highlighted));
-    this.#pickerSafe.hidden = !picker.safe;
+    setHidden(this.#pickerSafe, !picker.safe);
 
     if (picker.safe) {
       const { seconds, share } = picker.safe;
@@ -1638,10 +1648,9 @@ export class Hud {
       const spent = chip("hud__spent", `-${points(this.#promptPrice)}`);
       const price = (this.#prompt.querySelector(".hud__cost") ?? this.#prompt).getBoundingClientRect();
       const top = this.#prompt.getBoundingClientRect().top;
-      const box = this.root.getBoundingClientRect();
 
-      spent.style.left = `${price.left - box.left}px`;
-      spent.style.top = `${top - box.top - SPENT_RISE}px`;
+      spent.style.left = `${price.left}px`;
+      spent.style.top = `${top - SPENT_RISE}px`;
       spent.addEventListener("animationend", () => spent.remove());
       this.root.append(spent);
     }
@@ -1775,8 +1784,7 @@ export class Hud {
       const count = t("{ready} of {all} ready", { ready: votes.ready, all: votes.of });
 
       // One more, or one fewer, catches the eye.
-      if (count !== this.#earlyVotes.textContent) {
-        setText(this.#earlyVotes, count);
+      if (setText(this.#earlyVotes, count)) {
         replay(this.#earlyVotes, "hud__votes--in");
       }
     }
@@ -1817,7 +1825,7 @@ export class Hud {
     }
 
     const { state, left, watches, seconds = 0 } = fallen;
-    const key = `${state}|${device}|${watches}|${seconds}`;
+    const key = `${state}|${device}|${watches}`;
 
     if (key !== this.#fallenKey) {
       const press = pressFor(state === "out" ? "swap" : "call", device);
@@ -1825,8 +1833,14 @@ export class Hud {
 
       this.#fallenKey = key;
       this.#fallen.dataset.state = state;
-      fillPrompt(this.#fallen, null, state === "back" ? t("Back in {seconds}", { seconds }) : FALLEN[state], does === null ? [] : [...(press === "" ? [] : [chip("hud__key", press)]), chip("hud__detail", does)]);
+      fillPrompt(this.#fallen, null, state === "back" ? "" : FALLEN[state], does === null ? [] : [...(press === "" ? [] : [chip("hud__key", press)]), chip("hud__detail", does)]);
       this.#fallen.append(this.#fallenBar);
+    }
+
+    const says = state === "back" ? this.#fallen.querySelector<HTMLElement>(".hud__action") : null;
+
+    if (says) {
+      setTicking(says, seconds, left => t("Back in {seconds}", { seconds: left }));
     }
 
     this.#fallenBar.style.setProperty("--share", left.toFixed(3));

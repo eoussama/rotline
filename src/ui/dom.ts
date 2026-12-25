@@ -125,11 +125,16 @@ export function playButton(className: string, label: string, onPress: () => void
  *
  * @param target The element
  * @param text The text
+ * @returns Whether it changed
  */
-export function setText(target: HTMLElement, text: string): void {
-  if (target.textContent !== text) {
+export function setText(target: HTMLElement, text: string): boolean {
+  const changes = target.textContent !== text;
+
+  if (changes) {
     target.textContent = text;
   }
+
+  return changes;
 }
 
 /**
@@ -152,24 +157,33 @@ export function setParts(target: HTMLElement, parts: readonly HTMLElement[]): vo
  * @param picked Which one shows
  */
 export function setOneOf(target: HTMLElement, parts: readonly HTMLElement[], picked: number): void {
-  parts.forEach((part, index) => part.toggleAttribute("data-spare", index !== picked));
+  // Compared without which one shows, for the same parts to stay and only trade that.
+  [...target.children].forEach(part => part.removeAttribute("data-spare"));
   setParts(target, parts);
+  [...target.children].forEach((part, index) => part.toggleAttribute("data-spare", index !== picked));
 }
 
 /**
- * Sets a text a clock runs down in, in room for two digits, so nothing around it moves as ten turns to nine.
+ * Sets a text a clock runs down in, which keeps the room it started with, so nothing around it moves as ten turns
+ * to nine.
  *
- * @param target The element, on the `ticking` class
+ * @param target The element
  * @param seconds What's left on the clock
  * @param say Words it
  */
 export function setTicking(target: HTMLElement, seconds: number, say: (seconds: number) => string): void {
   const text = say(seconds);
 
-  if (target.textContent !== text) {
-    target.textContent = text;
-    target.dataset.room = say(Math.max(seconds, 10));
+  if (!setText(target, text)) {
+    return;
   }
+
+  // One that went up is another clock.
+  if (seconds > Number(target.dataset.left ?? -1)) {
+    target.dataset.room = text;
+  }
+
+  target.dataset.left = String(seconds);
 }
 
 /**

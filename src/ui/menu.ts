@@ -816,9 +816,10 @@ export class Menu {
       return;
     }
 
-    // Going anywhere else calls off a run still on its way.
+    // Going anywhere else calls off a run still on its way, and starts at the top, however far down the last one was.
     if (screen !== this.#screen) {
       this.#cancelPlay();
+      this.#panel.scrollTop = 0;
     }
 
     if (screen === "together") {
@@ -826,13 +827,6 @@ export class Menu {
     }
 
     this.#stopListening();
-
-    // Each opens at its top, however far down the one before was.
-    if (screen !== this.#screen) {
-      this.#root.scrollTop = 0;
-      this.#panel.scrollTop = 0;
-    }
-
     this.#screen = screen;
     this.#root.hidden = !isDefined(screen);
     this.#root.dataset.screen = screen && SETTINGS_SCREENS.has(screen) ? "settings" : screen ?? "";
@@ -1893,25 +1887,18 @@ export class Menu {
 
     row.style.setProperty("--index", String(index));
 
-    if (item.kind === "choice" || item.kind === "unlock") {
-      const picture = icon("menu__picture");
-      const choice = item.kind === "choice";
-
-      row.append(...(choice && !isDefined(item.picture) ? [] : [picture]), label(choice ? item.label : item.unlock.name), element("span", "menu__value"), element("span", choice ? "menu__detail one-of" : "menu__detail"));
-
-      if (choice && item.more) {
-        row.append(element("span", "menu__more"));
-      }
-
-      if (!choice) {
-        picture.loading = "lazy";
-        picture.src = armoryPicture(item.unlock);
-        row.style.setProperty("--glow", item.unlock.color);
-        row.append(element("span", "menu__more"), element("span", "menu__toward"));
-      }
+    if (item.kind === "choice") {
+      row.append(...(item.picture ? [icon("menu__picture")] : []), label(item.label), element("span", "menu__value"), element("span", "menu__detail one-of"), ...(item.more ? [element("span", "menu__more")] : []));
     }
+    else if (item.kind === "unlock") {
+      const picture = icon("menu__picture");
 
-    if (item.kind === "toggle" || item.kind === "binding") {
+      picture.loading = "lazy";
+      picture.src = armoryPicture(item.unlock);
+      row.style.setProperty("--glow", item.unlock.color);
+      row.append(picture, label(item.unlock.name), element("span", "menu__value"), element("span", "menu__detail"), element("span", "menu__more"), element("span", "menu__toward"));
+    }
+    else if (item.kind === "toggle" || item.kind === "binding") {
       row.append(label(item.label), element("span", "menu__value"));
     }
     else if (item.kind === "button") {

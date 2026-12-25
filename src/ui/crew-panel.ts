@@ -91,8 +91,7 @@ export class CrewPanel {
         row.root.toggleAttribute("data-veiled", share === null);
         row.root.style.setProperty("--share", (share ?? 1).toFixed(3));
 
-        if (tally !== null && row.tally.textContent !== String(tally)) {
-          setText(row.tally, String(tally));
+        if (tally !== null && setText(row.tally, String(tally))) {
           replay(row.tally, "crew__tally--bump");
         }
       }

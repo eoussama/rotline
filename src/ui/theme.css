@@ -182,12 +182,12 @@ html {
   visibility: hidden;
 }
 
-/* A text with a clock running down in it: every digit as wide as the next, in room for two of them. */
-.ticking {
+/* A text with a clock running down in it: every digit as wide as the next, in the room it started with. */
+[data-room] {
   font-variant-numeric: tabular-nums;
 }
 
-.ticking::after {
+[data-room]::after {
   content: attr(data-room);
   display: block;
   height: 0;
