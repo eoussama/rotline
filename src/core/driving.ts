@@ -52,6 +52,8 @@ export interface TDriverAsks {
  * Something in a car's way that gives when it's run into, rather than stopping it like a wall.
  */
 export interface TGiving {
+  /** The thing itself, for a car that ran into it to know it by */
+  readonly what: object;
   /** The ground it stands on, in the world */
   readonly box: TBox;
   /** How fast a car as heavy as a pickup must go into it, over the ground, for it to give: any touch does it at none */
@@ -448,6 +450,28 @@ export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, 
   }
 
   return { motion: going, knock: hardest, rammed };
+}
+
+/**
+ * Moves a car and turns it, leaving how fast it goes as it is.
+ *
+ * @param motion How it moves
+ * @param by How far to move and turn it
+ * @returns How it moves then
+ */
+export function shifted(motion: TMotion, by: TCarPose): TMotion {
+  return { ...motion, at: add(motion.at, by.at), heading: shortestTurn(motion.heading + by.heading) };
+}
+
+/**
+ * Finds how far a car is from where it should be, and how far it's turned from it.
+ *
+ * @param from Where it is
+ * @param to Where it should be
+ * @returns The way there
+ */
+export function offBy(from: TCarPose, to: TCarPose): TCarPose {
+  return { at: sub(to.at, from.at), heading: shortestTurn(to.heading - from.heading) };
 }
 
 /**

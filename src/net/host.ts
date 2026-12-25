@@ -17,7 +17,7 @@ import { Player } from "../actors/characters/player";
 import { Zombie } from "../actors/characters/zombie";
 import { pooled } from "../core/armory";
 import { boxMiddle, closestInBox, distance, isSpot } from "../core/vec";
-import { CUES, isMomentous, isNews, placeOf } from "../systems/cues";
+import { CUES, FLIGHTS, isCue, isMomentous, isNews, placeOf } from "../systems/cues";
 import { sentProfile } from "../systems/profiles";
 import { STILL } from "../systems/seat";
 import { countsOf, countsOff, putRight, revise } from "../systems/spent";
@@ -603,9 +603,8 @@ export class HostParty implements THostParty {
   tell(told: TCue | TFlight): void {
     if (this.#guests.size > 0) {
       const { id, seat, about } = told;
-      const flight = id === "fired" || id === "lobbed" || id === "reacted";
       const place = placeOf(about);
-      const everywhere = !flight && (isMomentous({ ...told, id }) || isNews(id) || (CUES[id] === "all" && !place));
+      const everywhere = isCue(id) && (isMomentous({ ...told, id }) || isNews(id) || (CUES[id] === "all" && !place));
 
       this.#cues.push({ told, at: everywhere ? null : place ?? this.#stage?.seats[seat]?.player.pos ?? null, about: about.map(kept) });
     }
@@ -784,7 +783,7 @@ export class HostParty implements THostParty {
       return !foretold;
     }
 
-    if (id === "reacted" || (id !== "fired" && id !== "lobbed" && CUES[id] === "own")) {
+    if ((isCue(id) ? CUES[id] : FLIGHTS[id]) === "own") {
       return false;
     }
 
@@ -819,8 +818,9 @@ export class HostParty implements THostParty {
    * @param now When it is
    */
   #show(stage: TStage, now: number): void {
-    const { seats, horde, turn } = stage;
+    const { seats, horde, driving, turn } = stage;
     const players = this.#there(seats).map(lookOf);
+    const { looks: cars } = driving;
     // Nothing moves until everyone's back.
     const speed = this.#awaited.size > 0 ? 0 : stage.speed();
 
@@ -831,7 +831,7 @@ export class HostParty implements THostParty {
 
       if (seat && near && guest.ready && line.open && line.waiting < RULES.jam) {
         const spent = turn.as(guest.seat, () => ({ rev: revise(seat), counts: countsOf(seat) }));
-        const snapshot = { time: now, ack: queue.last, speed, alive: horde.count, near, core: seat.player.core, spent, players, bodies: horde.looks(near, RULES.bodies) };
+        const snapshot = { time: now, ack: queue.last, speed, alive: horde.count, near, core: seat.player.core, aboard: driving.core(guest.seat), spent, players, cars, bodies: horde.looks(near, RULES.bodies) };
 
         writeSnapshot([TALKS.snapshot, this.#run], snapshot).forEach(piece => line.quick(piece));
       }

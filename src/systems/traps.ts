@@ -659,7 +659,7 @@ export class Traps {
         });
       }
 
-      for (const player of players.filter(({ pos }) => covers(pos))) {
+      for (const player of players.filter(({ footing }) => footing && covers(footing))) {
         if (playerDamage > 0) {
           const { current: before } = player.health;
 

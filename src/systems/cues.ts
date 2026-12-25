@@ -41,6 +41,7 @@ export const CUES = {
   charged: "all",
   charging: "each",
   chilled: "all",
+  clanked: "all",
   clink: "all",
   collect: "each",
   combo: "own",
@@ -150,11 +151,22 @@ export interface TCue {
 }
 
 /**
- * Something others are told of that isn't a cue of its own: a shot fired or something lobbed, which they show
- * flying, or how what a player used took to it, which shows on that player's screen alone.
+ * What others are told of that isn't a cue of its own, and who each is for, as with a cue: a shot fired and something
+ * lobbed, which they show flying, and how what a player used took to it and where they got off what they rode, which
+ * is for them alone.
+ */
+export const FLIGHTS = {
+  alighted: "own",
+  fired: "each",
+  lobbed: "each",
+  reacted: "own",
+} as const satisfies Record<string, TAudience>;
+
+/**
+ * One of those, as it happened.
  */
 export interface TFlight extends Omit<TCue, "id"> {
-  readonly id: "fired" | "lobbed" | "reacted";
+  readonly id: keyof typeof FLIGHTS;
 }
 
 /**

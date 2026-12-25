@@ -38,11 +38,11 @@ import type { TBuildDone } from "../systems/building";
 import type { TCompany, TGuestParty, THostParty, TMuster, TStage } from "../systems/company";
 import type { TCue, TCues, TCueStage, TFlight } from "../systems/cues";
 import type { DevMode } from "../systems/dev-mode";
-import type { TRunDown } from "../systems/driving";
+import type { TInTheWay, TRunDown } from "../systems/driving";
 import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
-import type { TPlayerLook } from "../systems/looks";
+import type { TPetLook, TPlayerLook } from "../systems/looks";
 import type { TRun } from "../systems/run";
 import type { TCardMove, TCardPlay, TInReach, TOrder, TProfile, TStint } from "../systems/seat";
 import type { TApart } from "../systems/together";
@@ -1664,6 +1664,8 @@ export class GameScene extends Scene {
 
     // There's nothing to play before the host has let them in, or while there's no way through to one.
     if (!isDefined(speed) || !host.ready || host.held || own === 0) {
+      this.#seatRiders(own);
+
       return;
     }
 
@@ -1716,6 +1718,14 @@ export class GameScene extends Scene {
       act();
     }
     else {
+      const { player, id } = this.#seat;
+      const then = this.#world.driving.aboard(id, this.#turn.lag);
+
+      // Whoever rides along saw the car they're on where it was then too, and shoots from there.
+      if (then && player.rides === then.ride.id) {
+        player.pos.setTo(then.at.x, then.at.y);
+      }
+
       asSeen(this.#horde, this.#rivals, act);
     }
 
@@ -1803,21 +1813,14 @@ export class GameScene extends Scene {
       driving.drive({ move: input.move, handbrake: input.dashHeld }, own);
     }
 
-    const seated = driving.aboard();
-
     if (aboard) {
-      this.#player.ride(aboard.deck(), input.aim, own, { inside: false, prop: null, ground: null, depth: null, takes: null, edge: null });
+      this.#player.ride(aboard.deck(), { inside: false, prop: null, ground: null, depth: null, takes: null, edge: null });
+      this.#player.sit(input.aim, own);
     }
-    else if (seated) {
-      this.#player.ride(seated.at, input.aim, own, {
-        inside: seated.drives,
-        prop: seated.ride.id,
-        ground: seated.ride.motion.at,
-        depth: seated.depth,
-        // What reaches several of them wears it once.
-        takes: driving.riders(seated.ride.id)[0] === this.#turn.seat ? harm => this.#world.cars.shield(seated.ride.id, harm / SETTINGS.zombie.damage) : null,
-        edge: seated.edge,
-      });
+    else if (isDefined(drives)) {
+      // A trigger already held as they got in doesn't fire from it.
+      this.#seat.triggerSpent ||= this.#player.rides === null;
+      this.#player.sit(input.aim, own);
     }
     else {
       this.#player.step(this.#level.grid("player"), input.move, input.aim, own, this.#blocksNear(this.#player.pos));
@@ -1833,7 +1836,7 @@ export class GameScene extends Scene {
       this.#scorch();
     }
 
-    if (!this.#player.dead && !aboard && !seated) {
+    if (!this.#player.dead && !aboard && !isDefined(drives)) {
       this.#walked(before);
     }
 
@@ -1970,6 +1973,9 @@ export class GameScene extends Scene {
       seat.grateful = Math.max(0, seat.grateful - own);
     }
 
+    // Where the cars are by now, everyone in them is too, for all that's after them.
+    this.#world.driving.update(seconds, own);
+    this.#seatRiders(seconds);
     this.#world.carrying.update(seconds, this.#world.fixtures);
     this.#run.crew = Math.max(this.#run.crew, this.#crew.length);
     // Only the device that runs the game knows for sure who can't make it to the boat anymore.
@@ -1991,7 +1997,6 @@ export class GameScene extends Scene {
     }
 
     this.#world.fires.update(this.camera.viewport, seconds, this.#views);
-    this.#world.driving.update(seconds);
     this.#world.cars.update(this.camera.viewport, seconds);
     this.#effects.update({ horde: this.#horde, seats: this.#crew, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#feedback.menace(this.#horde.zombies, seconds);
@@ -2015,12 +2020,10 @@ export class GameScene extends Scene {
 
     if (!this.#turn.follows) {
       this.#each(({ companion, player }) => {
-        const pet = this.#world.driving.aboard()?.pet ?? (this.#aboard ? { at: this.#aboard.beside(), depth: null } : null);
-
-        if (pet) {
-          companion.ride(pet.at, pet.depth, seconds);
+        if (this.#aboard) {
+          companion.ride(this.#aboard.beside(), null, seconds);
         }
-        else {
+        else if (!isDefined(this.#world.driving.aboard())) {
           companion.update({ pos: player.pos, hurt: player.hurting, dead: player.dead }, walkerHealth, seconds);
         }
       });
@@ -2030,6 +2033,37 @@ export class GameScene extends Scene {
     const takers = this.#crew.filter(({ player, standing }) => standing.state !== "out" && !(this.#versus && player.dead));
 
     this.#pickups.update(takers.map(({ id, player, stint }) => ({ seat: id, at: player.pos, hurt: player.hurting && !(this.#crowded && player.dead), busy: stint.choices.length > 0 })), seconds);
+  }
+
+  /**
+   * Has everyone in a car be where that has them, with whoever came along with them, on every device alike.
+   *
+   * @param seconds The frame time
+   */
+  #seatRiders(seconds: number): void {
+    const { driving, cars } = this.#world;
+
+    this.#each(({ id, player, companion }) => {
+      const aboard = driving.aboard(id);
+
+      if (aboard) {
+        const { at, depth, drives, edge, pet, ride: { id: car, motion } } = aboard;
+
+        player.ride(at, {
+          inside: drives,
+          prop: car,
+          ground: motion.at,
+          depth,
+          // What reaches several of them wears it once.
+          takes: driving.riders(car)[0] === id ? harm => cars.shield(car, harm / SETTINGS.zombie.damage) : null,
+          edge,
+        });
+        companion.ride(pet.at, pet.depth, seconds);
+      }
+      else if (player.rides !== null) {
+        player.dismount();
+      }
+    });
   }
 
   /**
@@ -2764,12 +2798,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Whether cars can be driven: for now only in dev mode, by someone playing alone.
+   * Whether cars can be driven: for now only in dev mode, and never in a match.
    *
    * @returns Whether they can
    */
   get #canDrive(): boolean {
-    return DEV.on && !this.#crowded && !this.#versus;
+    return DEV.on && !this.#versus;
   }
 
   /**
@@ -2804,14 +2838,27 @@ export class GameScene extends Scene {
 
     const speed = length(toGround(way.going));
 
-    this.#player.alight(way.at, scale(way.going, jump.keeps));
+    this.#alight(way.at, scale(way.going, jump.keeps));
     this.#cues.sound("doorOpen");
-    this.#seat.triggerSpent = true;
 
     if (speed > jump.safe) {
       this.#cues.dash(way.at, Math.atan2(way.going.y, way.going.x));
       this.#player.hurt((speed - jump.safe) * jump.harm);
     }
+  }
+
+  /**
+   * Has the player off the car they rode, on the device that says so and then on their own, which had it a little
+   * farther on.
+   *
+   * @param at Where they get to
+   * @param going How fast it had them going, in the world
+   */
+  #alight(at: TVec, going: TVec): void {
+    this.#world.driving.vacate(this.#turn.seat);
+    this.#player.alight(at, going);
+    this.#seat.triggerSpent = true;
+    this.#pass("alighted", [at, going]);
   }
 
   /**
@@ -3022,7 +3069,7 @@ export class GameScene extends Scene {
     // No one who's still in it lives through it, but by what spares them any killing blow.
     for (const { seat, at } of this.#world.driving.wreck(car)) {
       this.#turn.as(seat, () => {
-        this.#player.alight(at, ZERO);
+        this.#alight(at, ZERO);
         this.#player.hurt(this.#player.health.max * 2);
       });
     }
@@ -3033,15 +3080,36 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Lists whoever's on foot around a point, for a car to run into: zombies, and teammates, whom it only throws aside.
+   *
+   * @param at The point
+   * @param reach How far around it to look
+   * @returns Them, some a little farther
+   */
+  #inTheWay(at: TVec, reach: number): TInTheWay[] {
+    const { runOver: { aside } } = SETTINGS.cars;
+    const { player: { radius } } = SETTINGS;
+    const zombies = this.#horde.walkers(at, reach).map(({ zombie, ...body }): TInTheWay => ({ ...body, who: zombie, hit: blow => this.#onRunOver(zombie, blow) }));
+
+    if (!this.#crowded) {
+      return zombies;
+    }
+
+    const mates = this.#crew.filter(({ player }) => !player.dead && !player.riding && distance(player.pos, at) <= reach + radius);
+
+    return [...zombies, ...mates.map(({ player }): TInTheWay => ({ who: player, at: player.pos, radius, mass: 0, hit: ({ way, speed }) => player.shove(way, speed * aside) }))];
+  }
+
+  /**
    * Has a zombie take a car running into it.
    *
-   * @param hit How it ran into which
+   * @param zombie The zombie
+   * @param blow How it ran into it
    */
-  #onRunOver(hit: TRunDown): void {
-    const { zombie, harm, way, speed } = hit;
-    const { again, shove } = SETTINGS.cars.runOver;
+  #onRunOver(zombie: Zombie, blow: TRunDown): void {
+    const { harm, way, speed } = blow;
+    const { shove } = SETTINGS.cars.runOver;
 
-    zombie.struck = again;
     this.#cues.ranOver(zombie.bodyCenter, Math.min(1, speed / SETTINGS.cars.crash.worst));
     this.#horde.hit(zombie, harm * this.#walkerHealth, way, speed * shove);
   }
@@ -5337,6 +5405,7 @@ export class GameScene extends Scene {
       wet: this.#effects.wet,
       cars: {
         struck: at => this.#feedback.clanked(at),
+        clawed: at => this.#cues.clanked(at),
         caught: (at, ground) => this.#feedback.caughtFire(at, ground),
         smoke: (at, thick) => this.#feedback.smoked(at, thick),
         blew: (car, center, blast) => this.#onCarBlown(car, center, blast),
@@ -5346,7 +5415,7 @@ export class GameScene extends Scene {
       driving: {
         may: () => this.#canDrive,
         crashed: (_, { at, speed }) => this.#cues.crunched(at, Math.min(1, speed / SETTINGS.cars.crash.worst)),
-        ranOver: hit => this.#onRunOver(hit),
+        walkers: (at, reach) => this.#inTheWay(at, reach),
       },
       stocks: seat => this.#stockFor(seat),
       harbor: this.#choice.mode === "escape",
@@ -6007,6 +6076,7 @@ export class GameScene extends Scene {
       bullets: this.#bullets,
       explosives: this.#explosives,
       pickups: this.#pickups,
+      alight: (at, going) => this.#alight(at, going),
       react: reaction => this.#hud.react(reaction),
       mark: critical => this.#crosshair.hit(true, critical),
     };
@@ -6015,6 +6085,7 @@ export class GameScene extends Scene {
       turn: this.#turn,
       seats: this.#seats,
       horde: this.#horde,
+      driving: this.#world.driving,
       ledger: {
         // The town comes first, as the rest stands in it.
         shared: new Map([
@@ -6038,6 +6109,7 @@ export class GameScene extends Scene {
       healthOf: kind => this.#healthOf(kind, this.#plan(Math.max(this.#roundNumber, 1))),
       play: cue => playTold(told, cue),
       show: (look, seconds) => this.#showSeat(look, seconds),
+      heel: (look, seconds) => this.#showPet(this.#own, look, seconds),
       nudge: to => this.#nudge(to),
       leapt: () => this.#findOwn(),
       entered: () => this.#enter(),
@@ -6090,22 +6162,36 @@ export class GameScene extends Scene {
     }
 
     this.#turn.as(seat.id, () => {
-      const { player, companion, stint } = seat;
+      const { player, stint } = seat;
       const before = { x: player.pos.x, y: player.pos.y };
 
       player.mimic(look, seconds);
       stint.aim = wayOf(look.facing);
 
       if (look.pet) {
-        companion.mimic(look.pet, seconds);
+        this.#showPet(seat, look.pet, seconds);
       }
 
-      if (!player.dead && !this.#aboard) {
+      if (!player.dead && !this.#carried) {
         this.#walked(before);
       }
 
       this.#hold(seconds);
     });
+  }
+
+  /**
+   * Shows whoever came along with a player as the device that runs the game tells of them, but on a car, which has
+   * them wherever it's shown.
+   *
+   * @param seat The player's seat
+   * @param look What they look like
+   * @param seconds The frame time
+   */
+  #showPet(seat: Seat, look: TPetLook, seconds: number): void {
+    if (!isDefined(this.#world.driving.aboard(seat.id))) {
+      seat.companion.mimic(look, seconds);
+    }
   }
 
   /**
@@ -6321,11 +6407,11 @@ export class GameScene extends Scene {
   /**
    * Has the player turn up beside a teammate, each on a side of their own so no one stands in anyone else.
    *
-   * @param mate The teammate, on the boat perhaps, which no one turns up on
+   * @param mate The teammate, on the boat or in a car perhaps, which no one turns up on
    */
   #standBy(mate: Seat): void {
     const side = (this.#turn.seat / MOST_SEATS) * Math.PI * 2;
-    const { x, y } = this.#getaway?.pierOf(mate.id) ?? mate.player.pos;
+    const { x, y } = this.#getaway?.pierOf(mate.id) ?? this.#world.driving.beside(mate.id) ?? mate.player.pos;
 
     this.#player.pos.setTo(x, y);
     this.#nudge({ x: x + Math.cos(side) * BESIDE, y: y + Math.sin(side) * BESIDE });
@@ -6343,7 +6429,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has someone go from the run while it's on, leaving behind what was in their hands, and their place on the boat.
+   * Has someone go from the run while it's on, leaving behind what was in their hands, and their place on the boat or
+   * in a car.
    *
    * @param seat Their seat
    */
@@ -6351,6 +6438,8 @@ export class GameScene extends Scene {
     this.#turn.as(seat.id, () => {
       this.#dropAll();
       this.#stepOff();
+      this.#world.driving.vacate(seat.id);
+      this.#player.dismount();
 
       if (this.#building.active) {
         this.#building.leave();

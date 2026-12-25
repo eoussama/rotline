@@ -40,7 +40,8 @@ const MOST = 400;
  */
 interface TNote {
   readonly order: number;
-  readonly at: TVec;
+  /** Where it left them, or `null` in a car, which has them wherever it is */
+  readonly at: TNullable<TVec>;
   readonly counts: readonly number[];
 }
 
@@ -88,11 +89,11 @@ export class Reckoning {
    * Remembers what an order brought about.
    *
    * @param order The order's number
-   * @param at Where it left the player
+   * @param at Where it left the player, or `null` in a car
    * @param counts What it left them of each thing they use up
    */
-  note(order: number, at: TVec, counts: readonly number[]): void {
-    this.#notes.push({ order, at: { x: at.x, y: at.y }, counts });
+  note(order: number, at: TNullable<TVec>, counts: readonly number[]): void {
+    this.#notes.push({ order, at: at && { x: at.x, y: at.y }, counts });
 
     if (this.#notes.length > MOST) {
       this.#notes.shift();
@@ -103,11 +104,11 @@ export class Reckoning {
    * Hears where an order left the player on the host.
    *
    * @param order The newest order the host played
-   * @param at Where that left them
+   * @param at Where that left them, or `null` in a car
    * @param counts What it left them of each thing they use up, or `null` when what they carry isn't the same there
    * @returns How much each count is off by now, or `null` when there's nothing to go by
    */
-  hear(order: number, at: TVec, counts: TNullable<readonly number[]>): TNullable<readonly number[]> {
+  hear(order: number, at: TNullable<TVec>, counts: TNullable<readonly number[]>): TNullable<readonly number[]> {
     // One that comes late tells of what's long been put right.
     if (order < this.#heard) {
       return null;
@@ -122,7 +123,8 @@ export class Reckoning {
       return null;
     }
 
-    this.#owed = sub(at, note.at);
+    // Getting into a car or out of it, they're in it on one end a moment before they are on the other.
+    this.#owed = at && note.at ? sub(at, note.at) : ZERO;
 
     if (!counts || counts.length !== note.counts.length) {
       return null;
@@ -177,7 +179,7 @@ export class Reckoning {
     }
 
     this.#owed = sub(this.#owed, by);
-    this.#notes = this.#notes.map(note => ({ ...note, at: add(note.at, by) }));
+    this.#notes = this.#notes.map(note => ({ ...note, at: note.at && add(note.at, by) }));
   }
 
   /**

@@ -5,7 +5,7 @@ import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TPowerMove } from "../core/powers";
 import type { TVec } from "../core/vec";
-import type { TBodyLook, TPlayerCore, TPlayerLook, TPlayerSpent } from "../systems/looks";
+import type { TBodyLook, TCarCore, TCarLook, TPlayerCore, TPlayerLook, TPlayerSpent } from "../systems/looks";
 import type { Reader } from "./bytes";
 
 import { isDefined } from "@eoussama/core";
@@ -32,8 +32,12 @@ export interface TSnapshot {
   /** Where the guest looks, which is where they are unless they're out and watch someone else */
   readonly near: TVec;
   readonly core: TPlayerCore;
+  /** The car the guest is in, or `null` on foot */
+  readonly aboard: TNullable<TCarCore>;
   readonly spent: TPlayerSpent;
   readonly players: readonly TPlayerLook[];
+  /** The cars on the go, wherever they are */
+  readonly cars: readonly TCarLook[];
   readonly bodies: readonly TBodyLook[];
 }
 
@@ -78,6 +82,13 @@ const FINE = 8;
 const TURN = 256;
 const SHARE = 255;
 const CENTI = 100;
+const STICK = 127;
+
+/**
+ * How fast a car goes and turns at the very most, whoever tells of it, how fine the ways cars point are kept, and how
+ * many of them are told of.
+ */
+const CARS = { speed: 4000, spin: 20, turn: 0x10000, spinFine: 1000, most: 8 } as const;
 
 /**
  * The most bytes a piece takes, which goes through any network in one packet, and what one starts with.
@@ -333,6 +344,87 @@ function readPlayer(reader: Reader, from: TVec): TPlayerLook {
 }
 
 /**
+ * Writes a car on the go.
+ *
+ * @param writer What to write with
+ * @param car The car
+ * @param from The spot places are told from
+ */
+function writeCar(writer: Writer, car: TCarLook, from: TVec): void {
+  const { id, motion: { at, heading, velocity, spin }, asked: { move, handbrake } } = car;
+
+  writer.count(id);
+  writeFar(writer, at, from);
+  writer.u16(((Math.round((heading / (Math.PI * 2)) * CARS.turn) % CARS.turn) + CARS.turn) % CARS.turn);
+  writer.i16(velocity.x * FINE);
+  writer.i16(velocity.y * FINE);
+  writer.i16(spin * CARS.spinFine);
+  writer.u8(Math.round(move.x * STICK) + STICK);
+  writer.u8(Math.round(move.y * STICK) + STICK);
+  writer.u8(handbrake ? 1 : 0);
+}
+
+/**
+ * Reads a car on the go.
+ *
+ * @param reader What to read from
+ * @param from The spot places are told from
+ * @returns The car
+ */
+function readCar(reader: Reader, from: TVec): TCarLook {
+  return {
+    id: reader.count(),
+    motion: {
+      at: readFar(reader, from),
+      heading: (reader.u16() / CARS.turn) * Math.PI * 2,
+      velocity: { x: reader.i16() / FINE, y: reader.i16() / FINE },
+      spin: reader.i16() / CARS.spinFine,
+    },
+    asked: { move: { x: (reader.u8() - STICK) / STICK, y: (reader.u8() - STICK) / STICK }, handbrake: reader.u8() === 1 },
+  };
+}
+
+/**
+ * Writes the car a player is in after their last order.
+ *
+ * @param writer What to write with
+ * @param aboard It, or `null` on foot
+ */
+function writeAboard(writer: Writer, aboard: TNullable<TCarCore>): void {
+  writer.u8(!aboard ? 0 : aboard.motion ? 2 : 1);
+
+  if (aboard) {
+    writer.count(aboard.car);
+  }
+
+  if (aboard?.motion) {
+    const { at, heading, velocity, spin } = aboard.motion;
+
+    [at.x, at.y, heading, velocity.x, velocity.y, spin].forEach(value => writer.f32(value));
+  }
+}
+
+/**
+ * Reads the car a player is in after their last order.
+ *
+ * @param reader What to read from
+ * @returns It, or `null` on foot
+ */
+function readAboard(reader: Reader): TNullable<TCarCore> {
+  const as = reader.u8();
+  const within = (most: number): number => Math.max(-most, Math.min(most, reader.f32()));
+
+  if (as === 0) {
+    return null;
+  }
+
+  return {
+    car: reader.count(),
+    motion: as === 2 ? { at: { x: reader.f32(), y: reader.f32() }, heading: within(Math.PI * 2), velocity: { x: within(CARS.speed), y: within(CARS.speed) }, spin: within(CARS.spin) } : null,
+  };
+}
+
+/**
  * The most things a player's counts are of: the guns' come last, two each.
  */
 const MOST_COUNTS = 32;
@@ -414,7 +506,7 @@ function readSpent(reader: Reader): TPlayerSpent {
  * @returns The pieces
  */
 export function writeSnapshot(first: readonly number[], snapshot: TSnapshot): Uint8Array<ArrayBuffer>[] {
-  const { time, ack, speed, alive, near, core, spent, players, bodies } = snapshot;
+  const { time, ack, speed, alive, near, core, aboard, spent, players, cars, bodies } = snapshot;
   const from = { x: Math.round(near.x), y: Math.round(near.y) };
   const pieces: { writer: Writer; count: number }[] = [];
   const start = (): { writer: Writer; count: number } => {
@@ -432,9 +524,12 @@ export function writeSnapshot(first: readonly number[], snapshot: TSnapshot): Ui
       writer.u8(shareOf(speed));
       writer.count(alive);
       writeCore(writer, core);
+      writeAboard(writer, aboard);
       writeSpent(writer, spent);
       writer.u8(players.length);
       players.forEach(player => writePlayer(writer, player, from));
+      writer.u8(Math.min(CARS.most, cars.length));
+      cars.slice(0, CARS.most).forEach(car => writeCar(writer, car, from));
     }
 
     const piece = { writer, count: 0 };
@@ -482,8 +577,10 @@ export function readSnapshotPiece(bytes: Uint8Array, reader: Reader): TSnapshotP
         speed: speedOf(reader.u8()),
         alive: reader.count(),
         core: readCore(reader),
+        aboard: readAboard(reader),
         spent: readSpent(reader),
         players: Array.from({ length: Math.min(8, reader.u8()) }, () => readPlayer(reader, from)),
+        cars: Array.from({ length: Math.min(CARS.most, reader.u8()) }, () => readCar(reader, from)),
       }
     : null;
 

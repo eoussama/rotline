@@ -149,7 +149,18 @@ interface TFlying {
   readonly wear: number;
   /** The car that sent it off, by its map object, which may well catch up with it, or `null` when someone threw it */
   readonly car: TNullable<number>;
+  /**
+   * On the device of whoever drove into it, which has it fly ahead of the word that it does, how many seconds are left
+   * for that to come, and whether a player had a hand in it before. It's `null` once it came
+   */
+  readonly unheard: TNullable<{ left: number; readonly known: boolean }>;
 }
+
+/**
+ * How long a thing someone's own device sends flying ahead of the word of the one that runs the game does so without
+ * any, in seconds, before it's back where it stood.
+ */
+const UNHEARD = 1.5;
 
 /**
  * How something players had a hand in is now: down on the ground, over someone's head, flying, or broken for good.
@@ -353,7 +364,12 @@ export class Carrying {
       yield [id, { as: "gone" }];
     }
 
-    for (const { item, owner, debris, car } of this.#flying) {
+    for (const { item, owner, debris, car, unheard } of this.#flying) {
+      // Only so here, so far.
+      if (this.#turn.follows && unheard) {
+        continue;
+      }
+
       yield [item.id, { as: "air", by: owner, ...(isDefined(car) && { car }), prop: item.prop?.prop, health: item.health }, { ...debris }];
     }
 
@@ -416,6 +432,9 @@ export class Carrying {
       this.#letGo(item);
       this.#turn.as(by, () => this.pickUp(item));
     }
+    else if (as === "air" && this.#foreseen(item, car)) {
+      this.#flying = this.#flying.map(flying => (flying.item === item ? { ...flying, unheard: null } : flying));
+    }
     else if (as === "air" && debris) {
       const lift = inHands ? this.#hands.of(by)?.lift ?? 0 : 0;
 
@@ -425,7 +444,7 @@ export class Carrying {
       }
 
       this.#letGo(item);
-      this.#flying = [...this.#flying, { item, owner: by, debris: { ...debris, height: debris.height || lift }, hit: new Set(), wear: 0, car }];
+      this.#flying = [...this.#flying, { item, owner: by, debris: { ...debris, height: debris.height || lift }, hit: new Set(), wear: 0, car, unheard: null }];
     }
     else if (as === "down" && at) {
       const { grid } = this.#level.data;
@@ -438,6 +457,17 @@ export class Carrying {
         this.#settle(item, at, state.placed ? tilesBox(grid, [tileAt(grid, at)]) : undefined);
       }
     }
+  }
+
+  /**
+   * Whether a thing already flies here as word comes that it does, sent off by a car that's driven on this device.
+   *
+   * @param item The thing
+   * @param car The car it's told to be sent off by, or `null` for none
+   * @returns Whether it does
+   */
+  #foreseen(item: TCarryable, car: TNullable<number>): boolean {
+    return this.#flying.some(flying => flying.item === item && flying.unheard && flying.car === car);
   }
 
   /**
@@ -543,7 +573,7 @@ export class Carrying {
   giving(area: TBox): TGiving[] {
     return this.#within(area)
       .filter(item => !item.placed || isDefined(item.barrel))
-      .map(item => ({ box: item.blocks, holds: item.thing.rammed.holds, costs: item.thing.rammed.costs, give: (sent, car) => this.#rammed(item, sent, car) }));
+      .map(item => ({ what: item, box: item.blocks, holds: item.thing.rammed.holds, costs: item.thing.rammed.costs, give: (sent, car) => this.#rammed(item, sent, car) }));
   }
 
   /**
@@ -747,7 +777,7 @@ export class Carrying {
   #rammed(item: TCarryable, sent: TVec, car: number): void {
     const { rammedLift: { least, perSpeed, most }, rammedSpin, wear } = SETTINGS.carry;
 
-    if (item.thing.rammed.crumbles || this.#turn.follows) {
+    if (item.thing.rammed.crumbles) {
       this.hit(item, item.health);
 
       return;
@@ -755,10 +785,11 @@ export class Carrying {
 
     const speed = length(sent);
     const { x, y } = boxMiddle(item.base);
+    const unheard = this.#turn.follows ? { left: UNHEARD, known: this.#touched.has(item) } : null;
 
     this.#on.struck({ x, y }, false);
     this.#lift(item);
-    this.#send(item, launch(x, y, Math.atan2(sent.y, sent.x), speed, Math.min(most, least + speed * perSpeed), Math.sign(sent.x || 1) * speed * rammedSpin), wear, car);
+    this.#send(item, launch(x, y, Math.atan2(sent.y, sent.x), speed, Math.min(most, least + speed * perSpeed), Math.sign(sent.x || 1) * speed * rammedSpin), wear, car, unheard);
   }
 
   /**
@@ -1038,7 +1069,23 @@ export class Carrying {
    * @param others Other ground it mustn't settle on
    */
   #fly(flying: TFlying, seconds: number, others: readonly TBox[]): void {
-    const { item, debris } = flying;
+    const { item, debris, unheard } = flying;
+
+    if (this.#turn.follows && unheard) {
+      unheard.left -= seconds;
+
+      // It never did but here, so it's still where it stood.
+      if (unheard.left <= 0) {
+        this.#ground(flying);
+        this.#settle(item, boxMiddle(item.base));
+
+        if (!unheard.known) {
+          this.#touched.delete(item);
+        }
+
+        return;
+      }
+    }
 
     // Walls and bigger props stop it, and it drops back off them.
     flyStep(debris, seconds, SETTINGS.fx.debris, point => this.#walled(point, others, flying.car), WALL_BOUNCE);
@@ -1065,7 +1112,6 @@ export class Carrying {
         else {
           this.#blast(flying);
         }
-
 
         return;
       }
@@ -1196,9 +1242,10 @@ export class Carrying {
    * @param debris How it flies
    * @param wear How much it wears down once it lands
    * @param car The car that sends it off, or `null` for whoever throws it
+   * @param unheard How it does so ahead of the word that it does, or `null` if it's so everywhere
    */
-  #send(item: TCarryable, debris: TDebris, wear: number, car: TNullable<number> = null): void {
-    this.#flying = [...this.#flying, { item, owner: this.#turn.seat, debris, hit: new Set(), wear, car }];
+  #send(item: TCarryable, debris: TDebris, wear: number, car: TNullable<number> = null, unheard: TFlying["unheard"] = null): void {
+    this.#flying = [...this.#flying, { item, owner: this.#turn.seat, debris, hit: new Set(), wear, car, unheard }];
   }
 
   /**

@@ -211,10 +211,10 @@ export const SETTINGS = {
     felt: 24,
     /**
      * How it runs zombies over: how fast a pickup must go into a walker to fell it, over the ground, how hard that
-     * throws it for how fast it went, seconds before it can strike the same one again, and how much each wears it, in
-     * pistol hits for a walker's weight
+     * throws it for how fast it went, seconds before it can strike the same one again, how much each wears it, in
+     * pistol hits for a walker's weight, and how hard it throws a teammate aside instead, for how fast it went
      */
-    runOver: { fells: 220, shove: 1.15, again: 0.5, wear: 0.6 },
+    runOver: { fells: 220, shove: 1.15, again: 0.5, wear: 0.6, aside: 0.8 },
     /** How fast one goes, over the ground, before jumping off hurts, how much for each unit faster, and how much of its speed whoever jumps keeps */
     jump: { safe: 170, harm: 0.075, keeps: 0.85 },
   },

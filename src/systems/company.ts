@@ -7,8 +7,9 @@ import type { TSeed } from "../core/seed";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { TCue, TFlight } from "./cues";
+import type { Driving } from "./driving";
 import type { Horde } from "./horde";
-import type { TPlayerLook } from "./looks";
+import type { TPetLook, TPlayerLook } from "./looks";
 import type { TRunLedger } from "./run-ledger";
 import type { Seat, TOrder, TProfile } from "./seat";
 
@@ -32,6 +33,8 @@ export interface TStage {
   /** Everyone's seats, the one of this device's player among them */
   readonly seats: readonly Seat[];
   readonly horde: Horde;
+  /** The cars people get into */
+  readonly driving: Driving;
   /** All that's told of the town and the run: to everyone, and to each player alone */
   readonly ledger: TRunLedger;
   /** Finds how fast the world goes by a player's clock, from 0 to 1, which bullet time and slow motion bring down */
@@ -44,6 +47,8 @@ export interface TStage {
   readonly play: (cue: TCue | TFlight) => void;
   /** Shows a player who plays on another device as they were told of */
   readonly show: (look: TPlayerLook, seconds: number) => void;
+  /** Shows what whoever came along with this device's player is up to, as they were told of */
+  readonly heel: (look: TPetLook, seconds: number) => void;
   /** Moves the player whose turn it is somewhere near, around whatever is in the way, and tells where they came to stand */
   readonly nudge: (to: TVec) => TVec;
   /** Has the screen be where this device's player is at once, as they were moved far */

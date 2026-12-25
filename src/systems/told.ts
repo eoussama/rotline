@@ -1,5 +1,6 @@
 import type { TCallId } from "../content/calls";
 import type { TBlast } from "../content/weapons";
+import type { TVec } from "../core/vec";
 import type { Bullets } from "./bullets";
 import type { TCue, TCueStage, TFlight } from "./cues";
 import type { Explosives, TExplosivesListeners } from "./explosives";
@@ -29,6 +30,8 @@ export interface TToldStage {
   readonly bullets: Bullets;
   readonly explosives: Explosives;
   readonly pickups: Pickups;
+  /** Has whoever's turn it is off the car they rode: where they get to, and how fast it had them going, in the world */
+  readonly alight: (at: TVec, going: TVec) => void;
   /** Shows on the player's own screen how what they used took to it */
   readonly react: (reaction: "success" | "fail") => void;
   /** Marks a kill where the player aims */
@@ -107,11 +110,16 @@ function reflect(stage: TToldStage, cue: TCue): void {
  * @param told What happened
  */
 export function playTold(stage: TToldStage, told: TCue | TFlight): void {
-  const { cues, horde, bullets, explosives, react } = stage;
+  const { cues, horde, bullets, explosives, alight, react } = stage;
   const { turn } = cues;
   const { id, seat, about } = told;
 
   switch (id) {
+    case "alighted":
+      turn.as(seat, () => alight(...about as Parameters<TToldStage["alight"]>));
+
+      return;
+
     case "fired":
       turn.as(seat, () => bullets.fire(...about as Parameters<Bullets["fire"]>));
 

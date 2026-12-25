@@ -1,7 +1,7 @@
 import type { TVehicleId } from "../src/content/vehicles";
-import type { TCarPose, TDriverAsks, TKnock, TRoad } from "../src/core/driving";
+import type { TCarPose, TDriverAsks, TGiving, TKnock, TRoad } from "../src/core/driving";
 import type { TBox, TVec } from "../src/core/vec";
-import type { TDrivingNeeds, TRide } from "../src/systems/driving";
+import type { TDrivingNeeds, TInTheWay, TRide } from "../src/systems/driving";
 
 import { Actor } from "excalibur";
 import { describe, expect, it } from "vitest";
@@ -29,6 +29,9 @@ interface TGarage {
   readonly stood: Map<number, { pose: TCarPose | null; rests: boolean }>;
   readonly knocks: { car: number; amount: number }[];
   readonly crashes: { car: number; knock: TKnock }[];
+  /** Whoever stands about, and what lies about, for cars to run into */
+  readonly people: TInTheWay[];
+  readonly things: TGiving[];
 }
 
 /**
@@ -44,6 +47,8 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
   const stood: TGarage["stood"] = new Map();
   const knocks: TGarage["knocks"] = [];
   const crashes: TGarage["crashes"] = [];
+  const people: TGarage["people"] = [];
+  const things: TGarage["things"] = [];
   const cars: TDrivingNeeds["cars"] = {
     find: (id) => {
       const car = home.get(id);
@@ -58,22 +63,21 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
       knocks.push({ car, amount });
     },
   };
-  const road: TRoad = { hold: 1, around: area => ({ blocks: walls.filter(wall => boxesOverlap(wall, area)), gives: [] }) };
+  const road: TRoad = { hold: 1, around: area => ({ blocks: walls.filter(wall => boxesOverlap(wall, area)), gives: things.filter(({ box }) => boxesOverlap(box, area)) }) };
   const driving = new Driving({
     cars,
     turn,
     road: () => road,
-    walkers: () => [],
+    walkers: () => people,
     fits: ground => !walls.some(wall => boxesOverlap(wall, ground)),
     open: () => true,
     may: make => may(turn.seat, make),
     crashed: (car, knock) => {
       crashes.push({ car, knock });
     },
-    ranOver: () => {},
   });
 
-  return { driving, turn, stood, knocks, crashes };
+  return { driving, turn, stood, knocks, crashes, people, things };
 }
 
 /**
@@ -87,6 +91,18 @@ function hold(driving: Driving, asked: TDriverAsks, seconds: number): void {
   for (let frame = 0; frame < seconds * 60; frame++) {
     driving.drive(asked, 1 / 60);
     driving.update(1 / 60);
+  }
+}
+
+/**
+ * Tells a garage on another device all there is to tell of the cars in this one.
+ *
+ * @param from This one
+ * @param to The other
+ */
+function tell(from: TGarage, to: TGarage): void {
+  for (const [id, what, when] of from.driving.ledger.list()) {
+    to.driving.ledger.put(id, what, when);
   }
 }
 
@@ -289,5 +305,184 @@ describe("driving", () => {
     there.driving.ledger.drop("7");
     expect(there.driving.aboard()).toBeNull();
     expect(there.stood.get(7)).toEqual({ pose: null, rests: true });
+  });
+
+  it("strikes whoever is in its way once, and them again only a while after", () => {
+    const { driving, people } = garage();
+    const hits: number[] = [];
+
+    driving.board(7);
+    hold(driving, RIGHT, 1);
+
+    // Someone right in front of it all along, however it goes.
+    people.push({ who: {}, get at() {
+      return { x: rideOf(driving).motion.at.x + VEHICLES.pickup.build.size.length / 2, y: 300 };
+    }, radius: 8, mass: 0, hit: ({ speed }) => hits.push(speed) });
+
+    hold(driving, RIGHT, SETTINGS.cars.runOver.again * 0.9);
+    expect(hits).toHaveLength(1);
+
+    hold(driving, RIGHT, SETTINGS.cars.runOver.again);
+    expect(hits).toHaveLength(2);
+  });
+
+  it("shows a car driven from another device going evenly, however its driver's orders come in", () => {
+    const { driving, turn } = garage();
+    const steps: number[] = [];
+
+    turn.as(1, () => driving.board(7));
+
+    // None one frame, then two the next.
+    for (let frame = 0; frame < 180; frame++) {
+      const { x } = rideOf(driving, 1).motion.at;
+
+      turn.as(1, () => {
+        for (let order = 0; order < (frame % 2) * 2; order++) {
+          driving.drive(RIGHT, 1 / 60);
+        }
+      });
+      driving.update(1 / 60);
+      steps.push(rideOf(driving, 1).motion.at.x - x);
+    }
+
+    const { motion } = driving.core(1)!;
+    const late = steps.slice(120);
+
+    expect(Math.min(...late)).toBeGreaterThan(Math.max(...late) * 0.8);
+    // Its driver is told of it as it really is, a touch ahead.
+    expect(motion!.at.x - rideOf(driving, 1).motion.at.x).toBeGreaterThan(0);
+    expect(motion!.at.x - rideOf(driving, 1).motion.at.x).toBeLessThan(motion!.velocity.x * 0.045);
+  });
+
+  it("counts what a car no one drives anymore runs into as the doing of whoever drove it last", () => {
+    const { driving, turn, people } = garage();
+    const by: number[] = [];
+
+    people.push({ who: {}, at: { x: 640, y: 300 }, radius: 8, mass: 1, hit: () => by.push(turn.seat) });
+    turn.as(2, () => {
+      driving.board(7);
+      hold(driving, RIGHT, 1);
+      driving.leave();
+    });
+    hold(driving, RIGHT, 3);
+
+    expect(new Set(by)).toEqual(new Set([2]));
+  });
+});
+
+describe("a car on another device than the one that runs the game", () => {
+  /**
+   * Has a device follow the one that runs the game.
+   *
+   * @param seat The seat of whoever plays on it
+   * @returns Its garage
+   */
+  function follower(seat: number): TGarage {
+    const there = garage();
+
+    Object.assign(there.turn, { here: seat, seat, follows: true });
+
+    return there;
+  }
+
+  it("goes as it's told, with everyone in it, and comes to rest only once it's shown to", () => {
+    const here = garage();
+    const there = follower(1);
+
+    here.driving.board(7);
+    here.turn.as(1, () => here.driving.board(7));
+    tell(here, there);
+    hold(here.driving, RIGHT, 1);
+
+    const { looks: [look] } = here.driving;
+
+    there.driving.follow([look!], 0.016);
+    expect(rideOf(there.driving, 0).motion).toEqual(rideOf(here.driving, 0).motion);
+    expect(there.driving.aboard()).toMatchObject({ drives: false, at: here.driving.aboard(1)!.at });
+    // Nothing the one who rides along asks moves it, nor does time by itself.
+    hold(there.driving, RIGHT, 0.5);
+    expect(rideOf(there.driving).motion).toEqual(look!.motion);
+
+    here.driving.leave();
+    hold(here.driving, RIGHT, 12);
+    tell(here, there);
+    expect(there.driving.going).toHaveLength(1);
+    expect(rideOf(there.driving, 1).motion.at).toEqual(look!.motion.at);
+
+    // What's shown is still from before it stopped, then no longer tells of it.
+    there.driving.follow([look!], 0.016);
+    expect(there.driving.going).toHaveLength(1);
+    there.driving.follow([], 0.016);
+    expect(there.driving.going).toEqual([]);
+    expect(rideOf(there.driving, 1).motion.at).toEqual(rideOf(here.driving, 1).motion.at);
+  });
+
+  it("goes ahead of what's told for its own driver, then meets that smoothly once they're out", () => {
+    const here = garage();
+    const there = follower(1);
+
+    here.turn.as(1, () => here.driving.board(7));
+    tell(here, there);
+
+    const { looks: [look] } = here.driving;
+
+    for (let frame = 0; frame < 60; frame++) {
+      there.driving.follow([look!], 1 / 60);
+      there.driving.drive(RIGHT, 1 / 60);
+    }
+
+    const ahead = rideOf(there.driving, 1).motion.at.x;
+
+    expect(ahead).toBeGreaterThan(480);
+
+    there.driving.vacate(1);
+    expect(there.driving.aboard()).toBeNull();
+
+    let x = ahead;
+
+    for (let frame = 0; frame < 60; frame++) {
+      there.driving.follow([look!], 1 / 60);
+
+      const { looks: [{ motion }] } = there.driving as unknown as { looks: [{ motion: { at: TVec } }] };
+
+      expect(motion.at.x).toBeLessThanOrEqual(x);
+      expect(x - motion.at.x).toBeLessThan((ahead - 400) * 0.2);
+      ({ x } = motion.at);
+    }
+
+    expect(x).toBeCloseTo(look!.motion.at.x, 0);
+  });
+
+  it("runs into something that gives only once, for want of word that it did", () => {
+    const { driving, turn, things } = garage();
+    let gave = 0;
+
+    // It stays where it is, as on a device that isn't told what came of it.
+    things.push({ what: {}, box: { left: 520, top: 290, right: 540, bottom: 310 }, holds: 0, costs: 0.02, give: () => gave++ });
+    turn.follows = true;
+    driving.board(7);
+    hold(driving, RIGHT, 1.5);
+
+    expect(gave).toBe(1);
+    expect(rideOf(driving).motion.at.x).toBeGreaterThan(600);
+  });
+
+  it("leaves whoever rode along where they saw themselves, for the shots they fired then", async () => {
+    const { driving, turn } = garage();
+
+    driving.board(7);
+    turn.as(1, () => driving.board(7));
+    turn.lags[1] = 60;
+    hold(driving, RIGHT, 0.5);
+
+    const then = driving.aboard(1)!.at.x;
+
+    await new Promise(resolve => setTimeout(resolve, 80));
+    hold(driving, RIGHT, 0.5);
+
+    expect(driving.aboard(1)!.at.x).toBeGreaterThan(then + 20);
+    expect(driving.aboard(1, 40)!.at.x).toBeCloseTo(then);
+    // The driver is always right there.
+    expect(driving.aboard(0, 40)!.at).toEqual(driving.aboard(0)!.at);
   });
 });

@@ -78,6 +78,7 @@ describe("a car driven about a town", () => {
     const road = roadFor(-1, level, [], false, area => loose
       .filter(({ id, box }) => !flown.has(id) && boxesOverlap(box, area))
       .map(({ id, prop, box }) => ({
+        what: box,
         box,
         ...things[prop]!.rammed,
         give: () => {
@@ -135,7 +136,7 @@ describe("a car driven about a town", () => {
     const level = town("rot");
     const cone = [...level.props].find(({ prop }) => prop === "cone")!;
     const at = boxMiddle(cone.box);
-    const road = roadFor(-1, level, [], false, () => [{ box: cone.box, ...SETTINGS.carry.things.cone.rammed, give: () => level.liftProp(cone.id) }]);
+    const road = roadFor(-1, level, [], false, () => [{ what: cone, box: cone.box, ...SETTINGS.carry.things.cone.rammed, give: () => level.liftProp(cone.id) }]);
 
     expect(road.around(boxAround(at, 4)).blocks).toEqual([]);
     expect(roadFor(-1, level, [], false, () => []).around(boxAround(at, 4)).blocks).toEqual([cone.box]);

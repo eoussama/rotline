@@ -3,6 +3,7 @@ import type { TPose } from "../art/skin";
 import type { TEliteKind } from "../content/elites";
 import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
+import type { TDriverAsks, TMotion } from "../core/driving";
 import type { TPowerMove } from "../core/powers";
 import type { TVec } from "../core/vec";
 
@@ -71,6 +72,27 @@ export interface TPlayerLook {
   /** How far along a teammate is helping them up, from 0 to 1 */
   readonly helped: number;
   readonly pet: TNullable<TPetLook>;
+}
+
+/**
+ * What a car on the go looks like at one moment, but for what everyone's told of it besides.
+ */
+export interface TCarLook {
+  /** Its map object */
+  readonly id: number;
+  readonly motion: TMotion;
+  /** What its driver last asked of it, for its sound and the marks it leaves */
+  readonly asked: TDriverAsks;
+}
+
+/**
+ * The car a player is in after an order of theirs, and at its wheel, exactly how it moves.
+ */
+export interface TCarCore {
+  /** Its map object */
+  readonly car: number;
+  /** How it moves by their hand, or `null` for one who only rides along */
+  readonly motion: TNullable<TMotion>;
 }
 
 /**

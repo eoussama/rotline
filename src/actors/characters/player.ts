@@ -322,7 +322,7 @@ export class Player extends Character {
     this.haste = 1;
     this.grip = 1;
     this.#carrying = false;
-    this.#dismount();
+    this.dismount();
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;
@@ -351,7 +351,7 @@ export class Player extends Character {
    * @param blockers Other ground that blocks, such as the bases of stands
    */
   step(grid: TGrid, move: TVec, aim: TVec, seconds: number, blockers: readonly TBox[] = []): void {
-    this.#dismount();
+    this.dismount();
 
     if (this.dead) {
       this.pose = "death";
@@ -410,19 +410,30 @@ export class Player extends Character {
   }
 
   /**
-   * Rides something along, such as a boat's deck, instead of walking: nothing blocks the player there, and
+   * Has something carry the player along for a frame, such as a boat or a car: nothing blocks them there, and
    * nothing hurts them.
    *
    * @param at Where it has them
-   * @param aim The aim direction, or zero to go on facing the way they do
-   * @param seconds The frame time
    * @param mount What it is to them
    */
-  ride(at: TVec, aim: TVec, seconds: number, mount: TMount): void {
+  ride(at: TVec, mount: TMount): void {
     this.#mount = mount;
     this.mounted = mount.depth;
     this.#halt();
     this.pos.setTo(at.x, at.y);
+
+    if (mount.inside) {
+      this.graphics.opacity = 0;
+    }
+  }
+
+  /**
+   * Has the player stay where they are for a frame instead of walking, as something carries them along.
+   *
+   * @param aim The aim direction, or zero to go on facing the way they do
+   * @param seconds The frame time
+   */
+  sit(aim: TVec, seconds: number): void {
     this.#stand(ZERO, aim, seconds);
   }
 
@@ -435,7 +446,7 @@ export class Player extends Character {
   alight(at: TVec, going: TVec): void {
     const speed = length(going);
 
-    this.#dismount();
+    this.dismount();
     this.pos.setTo(at.x, at.y);
 
     if (speed > 0) {
@@ -446,7 +457,7 @@ export class Player extends Character {
   /**
    * Has nothing carry them along anymore.
    */
-  #dismount(): void {
+  dismount(): void {
     this.#mount = null;
     this.mounted = null;
   }
@@ -704,7 +715,7 @@ export class Player extends Character {
 
     this.#skin.settle(seconds);
     this.#showGear();
-    this.graphics.opacity = this.dead ? 1 : this.#flash > 0 ? 0.4 : guarded ? 0.55 : 1;
+    this.graphics.opacity = this.dead ? 1 : this.inside ? 0 : this.#flash > 0 ? 0.4 : guarded ? 0.55 : 1;
   }
 
   /**

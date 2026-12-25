@@ -79,8 +79,8 @@ export interface TWorldNeeds {
   readonly wet: boolean;
   /** What to call as the cars about town are hit, burn and blow up */
   readonly cars: TCarListeners;
-  /** Who may drive what, and what to call as a car someone drives runs into something or someone */
-  readonly driving: Pick<TDrivingNeeds, "may" | "crashed" | "ranOver">;
+  /** Who may drive what, who's in a car's way, and what to call as one runs into something */
+  readonly driving: Pick<TDrivingNeeds, "may" | "walkers" | "crashed">;
   /** What the run can bring, and what each seat's player can have of it */
   readonly stock: TStock;
   readonly stocks: (seat: number) => TStock;
@@ -193,7 +193,6 @@ export class World {
       cars: this.cars,
       turn,
       road: car => roadFor(car, level, this.fixtures, this.fires.wet, area => this.carrying.giving(area)),
-      walkers: (at, reach) => horde.walkers(at, reach),
       fits: ground => level.groundClear(ground, this.fixtures),
       open: (from, to) => level.openBetween(from, to),
       ...needs.driving,

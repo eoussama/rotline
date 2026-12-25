@@ -95,12 +95,14 @@ function stageOf(count: number, here: number, follows: boolean) {
     turn,
     seats,
     horde: { count: 0, looks: () => [], follow: () => {}, byId: () => null } as unknown as TStage["horde"],
+    driving: { looks: [], core: () => null, aboard: () => null, follow: () => {} } as unknown as TStage["driving"],
     ledger: { shared, own },
     speed: () => 1,
     over: () => run.over,
     healthOf: () => 1,
     play: cue => played.push(cue),
     show: ({ seat }) => shown.push(seat),
+    heel: () => {},
     nudge: (to) => {
       seats[here]?.player.pos.setTo(to.x, to.y);
 

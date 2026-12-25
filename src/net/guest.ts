@@ -19,6 +19,7 @@ import { add } from "../core/vec";
 import { readProfile } from "../systems/profiles";
 import { countsOf, putRight } from "../systems/spent";
 import { Writer } from "./bytes";
+import { CarReckoning } from "./course";
 import { LedgerKeeper } from "./ledger";
 import { TALKS } from "./line";
 import { Mirror } from "./mirror";
@@ -97,6 +98,7 @@ export class GuestParty implements TGuestParty {
   readonly #playout = new Playout();
   readonly #mirror = new Mirror();
   readonly #reckoning = new Reckoning();
+  readonly #course = new CarReckoning();
   readonly #writer = new Writer();
   #stage: TStage | null = null;
   #keeper: LedgerKeeper | null = null;
@@ -309,12 +311,22 @@ export class GuestParty implements TGuestParty {
    * @param own The frame's seconds
    */
   #follow(stage: TStage, mirrored: TMirrored, shown: number, own: number): void {
-    const { speed, players, alive, bodies } = mirrored;
+    const { speed, players, cars, alive, bodies } = mirrored;
 
     this.#change(stage, shown);
     this.#play(stage, shown);
     stage.horde.follow(bodies, alive, stage.healthOf, own * speed);
-    players.filter(({ seat }) => seat !== this.here).forEach(look => stage.show(look, own));
+    stage.driving.follow(cars, own);
+
+    for (const look of players) {
+      if (look.seat !== this.here) {
+        stage.show(look, own);
+      }
+      else if (look.pet) {
+        stage.heel(look.pet, own);
+      }
+    }
+
     this.#settle(stage, own);
   }
 
@@ -440,6 +452,18 @@ export class GuestParty implements TGuestParty {
       this.#head = null;
     }
 
+    const { driving } = stage;
+    const aboard = driving.aboard(this.here);
+
+    // In a car they're wherever that is.
+    if (aboard) {
+      if (aboard.drives) {
+        driving.lead(this.#course.ease(aboard.ride.motion, own));
+      }
+
+      return;
+    }
+
     const { by, leaps } = this.#reckoning.ease(own);
     const { x, y } = seat.player.pos;
     const to = add({ x, y }, by);
@@ -464,9 +488,15 @@ export class GuestParty implements TGuestParty {
    * @param head What the host told
    */
   #hear(stage: TStage, seat: Seat, head: NonNullable<TSnapshotPiece["head"]>): void {
-    const { ack, core, spent, players } = head;
+    const { ack, core, aboard, spent, players } = head;
     const look = players.find(player => player.seat === this.here);
-    const off = this.#reckoning.hear(ack, core.at, spent.rev === seat.rev ? spent.counts : null);
+    const off = this.#reckoning.hear(ack, aboard ? null : core.at, spent.rev === seat.rev ? spent.counts : null);
+    const { motion = null } = stage.driving.core(this.here) ?? {};
+    const driven = aboard?.motion && motion && this.#course.hear(ack, aboard.car, aboard.motion, motion);
+
+    if (driven) {
+      stage.driving.lead(driven);
+    }
 
     this.#orders = this.#orders.filter(({ seq }) => seq > ack);
     seat.player.settle(core);
@@ -510,14 +540,24 @@ export class GuestParty implements TGuestParty {
    * Notes what came of the last order here, and sends the host every one it may not have.
    */
   sent(): void {
-    const { [this.here]: seat } = this.#stage?.seats ?? [];
+    const { seats = [], driving = null } = this.#stage ?? {};
+    const { [this.here]: seat } = seats;
     const now = performance.now();
 
     if (!seat) {
       return;
     }
 
-    this.#reckoning.note(this.#seq, seat.player.pos, countsOf(seat));
+    const aboard = driving?.core(this.here) ?? null;
+
+    this.#reckoning.note(this.#seq, aboard ? null : seat.player.pos, countsOf(seat));
+
+    if (aboard?.motion) {
+      this.#course.note(this.#seq, aboard.car, aboard.motion);
+    }
+    else {
+      this.#course.forget();
+    }
 
     if (now < this.#sentAt + RULES.orders) {
       return;

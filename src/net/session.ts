@@ -40,6 +40,12 @@ import { readValue, writeValue } from "./values";
 const RULES = { fromGuest: 0x40000, fromHost: 0x400000, greeting: 10_000, who: 64 } as const;
 
 /**
+ * How the game is told of between devices, which goes up whenever that changes, so none that tell of it differently
+ * play together.
+ */
+const TOLD = 1;
+
+/**
  * How everyone keeps in touch, in milliseconds. How often a session looks after itself, and a host says
  * they're still there. How long there may be no word from them before a guest takes them for lost, on a run
  * and outside of one. Then how often a guest asks for a way to whoever hosts, how long a try at connecting may
@@ -401,8 +407,8 @@ export class Session {
     this.#profile = needs.profile;
     this.#setup = readSetup(needs.setup);
     this.#timer = setInterval(() => this.#tick(), TOUCH.tick);
-    // Two builds of the same version may still not know the same words.
-    this.#door = means.knock(needs.base, `${needs.version}-${seedOf(this.#tongue.words.join(" "))?.value.toString(36)}`, way, key, {
+    // Two builds of the same version may still not know the same words, or not tell of the same things.
+    this.#door = means.knock(needs.base, `${needs.version}-${seedOf([TOLD, ...this.#tongue.words].join(" "))?.value.toString(36)}`, way, key, {
       entered: (opened, you, host, back) => this.#enter(opened, you, host, back),
       returned: (host) => {
         this.#barred = null;

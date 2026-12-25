@@ -433,8 +433,8 @@ export class Effects {
       showAll(views, pools, (view, pool) => view.show(pool));
 
       for (const { player } of damage > 0 ? seats : []) {
-        // Acid eats at them in the middle of a fire too.
-        if (poolAt(pools, player.pos)) {
+        // Acid eats at them in the middle of a fire too, and at the car they're in.
+        if (player.footing && poolAt(pools, player.footing)) {
           player.hurt(damage * seconds, kind === "fire");
         }
       }

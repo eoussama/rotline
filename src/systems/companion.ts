@@ -247,7 +247,13 @@ export class Companion {
    * @param seconds The frame time
    */
   mimic(look: TPetLook, seconds: number): void {
-    this.#along?.body.mimic(look, seconds);
+    if (this.#along) {
+      const { body } = this.#along;
+
+      this.#hop = null;
+      body.mounted = null;
+      body.mimic(look, seconds);
+    }
   }
 
   /**

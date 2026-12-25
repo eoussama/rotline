@@ -192,7 +192,7 @@ export interface THitManner {
 /**
  * A zombie in a car's way.
  */
-export interface TWalker extends TBody {
+export interface TWalker extends Omit<TBody, "fresh"> {
   readonly zombie: Zombie;
 }
 
@@ -718,7 +718,7 @@ export class Horde {
       if (zombie.health > 0 && !zombie.leap) {
         const { radius, mass } = ZOMBIES[zombie.kind];
 
-        found.push({ zombie, at: zombie.pos, radius, mass, fresh: zombie.struck === 0 });
+        found.push({ zombie, at: zombie.pos, radius, mass });
       }
     });
 
@@ -1452,7 +1452,6 @@ export class Horde {
       zombie.stepEmerging(seconds, SETTINGS.zombie.emergeSeconds);
       this.#light(zombie);
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
-      zombie.struck = Math.max(0, zombie.struck - seconds);
       zombie.chill = Math.max(0, zombie.chill - seconds);
       zombie.rage = Math.max(0, zombie.rage - seconds);
 

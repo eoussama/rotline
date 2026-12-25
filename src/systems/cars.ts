@@ -184,6 +184,8 @@ interface TCarTimes {
 export interface TCarListeners {
   /** A shot or a blow landed on one, and it held */
   readonly struck: (at: TVec) => void;
+  /** Zombies beat on one in their way, or on what's left of it */
+  readonly clawed: (at: TVec) => void;
   /** One caught fire: where its flames start, and the ground they burn over */
   readonly caught: (at: TVec, ground: TVec) => void;
   /** One smokes, thick and black once it's on fire */
@@ -658,8 +660,12 @@ export class Cars {
     if (!car.wrecked) {
       const { by } = car;
 
-      this.#hit(car, amount, 0, quiet);
+      this.#hit(car, amount, 0, true);
       car.by = by;
+
+      if (!quiet) {
+        this.#on.clawed(car.pose.at);
+      }
 
       return;
     }
@@ -673,7 +679,7 @@ export class Cars {
     car.health = health;
     car.shaking = SHAKE.seconds;
     this.#lively.add(car);
-    this.#on.struck(car.pose.at);
+    this.#on.clawed(car.pose.at);
 
     if (broken) {
       this.#on.fell(car.flames);

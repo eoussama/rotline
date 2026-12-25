@@ -1,6 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
-import type { TBodyLook, TPetLook, TPlayerLook } from "../systems/looks";
+import type { TBodyLook, TCarLook, TPetLook, TPlayerLook } from "../systems/looks";
 import type { TSnapshotPiece } from "./snapshot";
 
 import { between, distance } from "../core/vec";
@@ -25,6 +25,8 @@ const RULES = {
  */
 export interface TMirrored {
   readonly players: readonly TPlayerLook[];
+  /** The cars on the go */
+  readonly cars: readonly TCarLook[];
   readonly bodies: readonly TBodyLook[];
   /** How fast the world goes */
   readonly speed: number;
@@ -138,8 +140,9 @@ export class Mirror {
     const span = next ? next.time - first.time : 1;
     const share = next ? Math.min(1, Math.max(0, (time - first.time) / span)) : 0;
     const players = next?.head ? this.#players(first.head.players, next.head.players, share, span) : first.head.players;
+    const cars = next?.head ? this.#cars(first.head.cars, next.head.cars, share, span) : first.head.cars;
 
-    return { players, speed, alive, bodies: this.#bodies(first, next, later, share, span).filter(({ id }) => !this.#fallen.has(id)) };
+    return { players, cars, speed, alive, bodies: this.#bodies(first, next, later, share, span).filter(({ id }) => !this.#fallen.has(id)) };
   }
 
   /**
@@ -162,6 +165,31 @@ export class Mirror {
       const pet: TNullable<TPetLook> = player.pet && then.pet ? { ...player.pet, ...this.#moved(player.pet, then.pet, share, span) } : player.pet;
 
       return { ...player, ...this.#moved(player, then, share, span), pet };
+    });
+  }
+
+  /**
+   * Works out the cars on the go between two snapshots. One the later leaves out has come to rest by then, and one the
+   * earlier does has only just set off.
+   *
+   * @param before As they were
+   * @param after As they're about to be
+   * @param share How far along between the two
+   * @param span The time between them
+   * @returns The cars
+   */
+  #cars(before: readonly TCarLook[], after: readonly TCarLook[], share: number, span: number): TCarLook[] {
+    return before.map((car) => {
+      const { motion } = car;
+      const then = after.find(({ id }) => id === car.id)?.motion;
+
+      if (!then) {
+        return car;
+      }
+
+      const { at, facing } = this.#moved({ at: motion.at, facing: motion.heading }, { at: then.at, facing: then.heading }, share, span);
+
+      return { ...car, motion: { at, heading: facing, velocity: between(motion.velocity, then.velocity, share), spin: motion.spin + (then.spin - motion.spin) * share } };
     });
   }
 
