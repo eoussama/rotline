@@ -10,7 +10,7 @@ import { fxTextures } from "./textures";
 /**
  * The kinds of particle bursts.
  */
-export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "embers" | "acid" | "venom" | "glue" | "water" | "splinters" | "frost" | "arc" | "void" | "mend" | "wash";
+export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "soot" | "embers" | "acid" | "venom" | "glue" | "water" | "splinters" | "frost" | "arc" | "void" | "mend" | "wash";
 
 /**
  * How a kind of particle looks and moves. Sizes are in world units, lives in milliseconds.
@@ -79,6 +79,13 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
     max: 300,
     z: 8.9,
     radius: 14,
+  }),
+  // Off burning fuel and rubber: thick and black.
+  soot: () => ({
+    particle: { graphic: fxTextures().cloud.toSprite(), beginColor: Color.fromHex("#4a423d"), endColor: Color.fromHex("#2a2623"), fade: true, transform: ParticleTransform.Global, life: 1900, startSize: 14, endSize: 58, minSpeed: 34, maxSpeed: 74, opacity: 0.75, randomRotation: true, angularVelocity: 0.6 },
+    max: 300,
+    z: 8.9,
+    radius: 5,
   }),
   embers: () => ({ particle: round("#ffe08a", "#ff3a08", { life: 950, startSize: 2.2, endSize: 0.4, minSpeed: 90, maxSpeed: 300 }), max: 500, z: 8.85, radius: 6 }),
   splinters: () => ({ particle: round("#d9a56b", "#5a3a1e", { life: 620, startSize: 3.2, endSize: 1.4, minSpeed: 60, maxSpeed: 230 }), max: 500, z: 8.6, radius: 6 }),

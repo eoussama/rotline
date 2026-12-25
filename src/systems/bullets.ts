@@ -19,7 +19,7 @@ import { isBoss } from "../content/zombies";
 import { rollCrit } from "../core/crit";
 import { pickTarget } from "../core/defenses";
 import { bendToward, bounceDirection, rocketSpeed, ShotPath, traceBeam, traceShot } from "../core/shot";
-import { closest, distance, dot, normalize, rotate, scale, sub } from "../core/vec";
+import { add, closest, distance, dot, normalize, rotate, scale, sub } from "../core/vec";
 import { shotHarm } from "../core/versus";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -68,6 +68,8 @@ export interface TBulletListeners {
   readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec) => void;
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
+  /** A shot of any kind, a beam or a lick of flame too, struck something it doesn't get through: where, what it carries, and how hard it hit */
+  readonly stopped: (at: TVec, shot: TShot, damage: number) => void;
   /**
    * A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and
    * the zombie, or `null` for a rival in a match
@@ -160,6 +162,8 @@ export class Bullets {
     }
 
     this.#on.ended([from], end);
+    // What stopped it starts a step farther on.
+    this.#on.stopped(add(end, scale(direction, MAX_STEP)), shot, shot.damage);
 
     return end;
   }
@@ -330,6 +334,10 @@ export class Bullets {
       this.#burst(result.position, bullet.shot);
 
       return false;
+    }
+
+    if (result.blocked) {
+      this.#on.stopped(result.position, bullet.shot, bullet.damage);
     }
 
     if (result.blocked && stream) {

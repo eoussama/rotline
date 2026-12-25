@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { Color, Engine } from "excalibur";
+import type { TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TArmoryItem } from "../content/armory";
 import type { TBarrelId } from "../content/barrels";
@@ -338,9 +339,10 @@ const BARREL_REACH = 10;
 const BESIDE = 30;
 
 /**
- * How close a hydrant is for the guide to tell about it, in world units.
+ * How close a hydrant or a car is for the guide to tell about it, in world units.
  */
 const HYDRANT_NEAR = 110;
+const CAR_NEAR = 90;
 
 /**
  * Works out what has to be loaded for someone in a run.
@@ -821,6 +823,7 @@ export class GameScene extends Scene {
     this.#bullets = new Bullets(this, this.#level, this.#turn, {
       fired: (...about) => this.#pass("fired", about),
       wall: (position, direction) => this.#onBulletWall(position, direction),
+      stopped: (at, shot, damage) => this.#onStopped(at, shot, damage),
       // Only the player's own shots mark the crosshair and tick; a turret's hits are its own.
       struck: (killed, shot, critical, zombie) => {
         if (shot.sentry) {
@@ -1458,7 +1461,7 @@ export class GameScene extends Scene {
       light: seen.bodyCenter,
       sight: partsBoost(this.#arsenal.gun, "sight"),
       choking: this.#player.dead ? 0 : this.#effects.choking,
-      fire: this.#world.fires.closest(seen.pos),
+      fire: Math.min(this.#world.fires.closest(seen.pos), this.#world.cars.closest(seen.pos)),
       engine: getaway && playing ? { power: getaway.power, at: getaway.at } : null,
       gushing: playing ? this.#effects.gushing : [],
     });
@@ -1940,6 +1943,7 @@ export class GameScene extends Scene {
     }
 
     this.#world.fires.update(this.camera.viewport, seconds, this.#views);
+    this.#world.cars.update(this.camera.viewport, seconds);
     this.#effects.update({ horde: this.#horde, seats: this.#crew, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#feedback.menace(this.#horde.zombies, seconds);
     this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), seconds, walkerHealth);
@@ -2291,7 +2295,11 @@ export class GameScene extends Scene {
     }
 
     if (!inReach) {
-      return this.#guide.teaches("hydrant") && this.#level.barrelsWithin(this.#player.pos, HYDRANT_NEAR).some(barrel => this.#level.barrelKind(barrel) === "hydrant") ? "hydrant" : null;
+      if (this.#guide.teaches("hydrant") && this.#level.barrelsWithin(this.#player.pos, HYDRANT_NEAR).some(barrel => this.#level.barrelKind(barrel) === "hydrant")) {
+        return "hydrant";
+      }
+
+      return this.#guide.teaches("car") && this.#world.cars.stands(this.#player.pos, CAR_NEAR) ? "car" : null;
     }
 
     switch (inReach.kind) {
@@ -2861,6 +2869,34 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Lands a shot on the car that stopped it, if one did. A turret's strays do cars no harm, or it would blow up
+   * those it stands by, and cold does them none either.
+   *
+   * @param at Where it was stopped
+   * @param shot What it carried
+   * @param damage How hard it hit
+   */
+  #onStopped(at: TVec, shot: TShot, damage: number): void {
+    if (!shot.sentry && shot.kind !== "frost") {
+      this.#world.cars.strike(at, damage);
+    }
+  }
+
+  /**
+   * A car blew up: a blast bigger than a barrel's, and fire on the ground around the wreck, or only steam in the rain.
+   *
+   * @param center The car's middle
+   * @param blast Its blast
+   */
+  #onCarBlown(center: TVec, blast: TBlast): void {
+    this.#explode(center, blast, "car");
+
+    if (!this.#effects.pour(center, { kind: "fire", ...SETTINGS.cars.fire })) {
+      this.#cues.doused(center);
+    }
+  }
+
+  /**
    * Bursts a barrel where it stands. That's for the device that runs the game to say, whoever hit it.
    *
    * @param barrel The barrel's index
@@ -2957,7 +2993,7 @@ export class GameScene extends Scene {
    *
    * @param center Where it blows up
    * @param blast How far it reaches and how hard it hits
-   * @param look How it looks: a barrel's fireball, or a small pop, such as an explosive tip's
+   * @param look How it looks: a barrel's fireball, a car's bigger one, or a small pop, such as an explosive tip's
    * @param hurts Whom it can hurt, if it's the dead's doing, or `null` for whoever set it off and their rivals
    */
   #explode(center: TVec, blast: TBlast, look: TExplosion = "barrel", hurts: TNullable<readonly Seat[]> = null): void {
@@ -2979,6 +3015,7 @@ export class GameScene extends Scene {
     // What it sets off is no order of theirs anymore: bomblets, and explosives in reach, which go up with it.
     this.#turn.decide(() => {
       this.#cluster(center, blast);
+      this.#world.cars.blast(center, radius, damage * SETTINGS.cars.blastWear);
       this.#setOffBarrels(center, radius);
       this.#explosives.setOff(center, radius);
     });
@@ -3170,6 +3207,10 @@ export class GameScene extends Scene {
 
     this.#swingAtBarrels(melee, origin, angle);
     this.#world.carrying.swingAt(origin, wayOf(angle), reach, arc, damage, caught);
+
+    if (!caught) {
+      this.#world.cars.swingAt(this.#player.pos, wayOf(angle), reach, arc, damage);
+    }
   }
 
   /**
@@ -4418,6 +4459,7 @@ export class GameScene extends Scene {
     this.#cues.explode("slam", position, slamRadius);
     this.#blastAround(position, slamRadius, slamDamage, this.#crew);
     this.#batter(position, slamRadius, slamDamage);
+    this.#world.cars.blast(position, slamRadius, SETTINGS.cars.slamWear);
   }
 
   /**
@@ -4443,7 +4485,8 @@ export class GameScene extends Scene {
    * @param throws Whether it throws them back too
    */
   #hurtAround(position: TVec, radius: number, damage: number, hurts: readonly Seat[], throws: boolean): void {
-    for (const { player } of hurts) {
+    // Whoever left by the time it went off isn't there for it to hurt.
+    for (const { player } of hurts.filter(seat => !seat.away)) {
       const away = sub(player.pos, position);
       const gap = length(away);
       const hurt = blastDamage(gap, radius, damage);
@@ -5092,6 +5135,13 @@ export class GameScene extends Scene {
         steam: at => this.#feedback.steamed(at),
       },
       wet: this.#effects.wet,
+      cars: {
+        struck: at => this.#feedback.clanked(at),
+        caught: at => this.#feedback.caughtFire(at),
+        smoke: (at, thick) => this.#feedback.smoked(at, thick),
+        flicker: (at, ground) => this.#feedback.flicker(at, this.#level.baseAt(ground)),
+        blew: (center, blast) => this.#onCarBlown(center, blast),
+      },
       stock,
       stocks: seat => this.#stockFor(seat),
       harbor: this.#choice.mode === "escape",

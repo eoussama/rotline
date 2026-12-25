@@ -692,6 +692,7 @@ function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRa
  * @param builder The fragment
  * @param car The car, lying the way the street runs
  * @param car.burnt How it looks burned out
+ * @param car.armored Whether it's armored, which leaves it whole
  * @param car.lies Which way it lies
  * @param road The road cell
  * @param road.corner Its top left corner, in tiles
@@ -700,8 +701,8 @@ function parkCars(builder: FragmentBuilder, roads: readonly TRoad[], random: TRa
  * @param keep Keeps a tile clear
  * @returns Whether it burns, and there was room for it
  */
-function burnCar(builder: FragmentBuilder, { burnt, lies }: TCar, { corner }: TRoad, random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void): boolean {
-  if (burnt === null) {
+function burnCar(builder: FragmentBuilder, { burnt, armored, lies }: TCar, { corner }: TRoad, random: TRandom, clear: (x: number, y: number) => boolean, keep: (x: number, y: number) => void): boolean {
+  if (armored) {
     return false;
   }
 

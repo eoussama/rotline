@@ -13,6 +13,7 @@ import type { TDistrict } from "../world/districts";
 import type { THarbor } from "../world/harbor";
 import type { TNode } from "../world/lattice";
 import type { TCarryListeners } from "./carrying";
+import type { TCarListeners } from "./cars";
 import type { TFireListeners } from "./fires";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
@@ -32,6 +33,7 @@ import { matchPlan, TownPlan } from "../world/plan";
 import { Barrels } from "./barrels";
 import { Barricades } from "./barricades";
 import { Carrying } from "./carrying";
+import { Cars } from "./cars";
 import { Fires } from "./fires";
 import { MysteryBox } from "./mystery-box";
 import { PerkMachines } from "./perk-machines";
@@ -72,6 +74,8 @@ export interface TWorldNeeds {
   /** What to call as what's on fire around town burns, and whether it's raining, which puts it out */
   readonly fires: TFireListeners;
   readonly wet: boolean;
+  /** What to call as the cars about town are hit, burn and blow up */
+  readonly cars: TCarListeners;
   /** What the run can bring, and what each seat's player can have of it */
   readonly stock: TStock;
   readonly stocks: (seat: number) => TStock;
@@ -136,6 +140,7 @@ export class World {
   readonly barricades: Barricades;
   readonly barrels: Barrels;
   readonly fires: Fires;
+  readonly cars: Cars;
   readonly carrying: Carrying;
   readonly seeThrough: SeeThrough;
   readonly #stage: Stage;
@@ -177,6 +182,7 @@ export class World {
     this.barricades = new Barricades(this.#stage, level);
     this.barrels = new Barrels(this.#stage, level);
     this.fires = new Fires(this.#stage, needs.wet, needs.fires);
+    this.cars = new Cars(this.#stage, turn, this.fires, needs.cars);
     this.carrying = new Carrying(this.#stage, level, horde, turn, carry);
     this.seeThrough = new SeeThrough();
     this.#plan = needs.arena
@@ -262,6 +268,7 @@ export class World {
       ["boards", this.#level.boards],
       ["props", this.carrying.ledger],
       ["barrels", this.barrels.ledger],
+      ["cars", this.cars.ledger],
       ["chests", this.stations.ledger],
       ["box", this.box.ledger],
       ["traps", this.traps.ledger],
@@ -422,6 +429,7 @@ export class World {
     this.traps.add(added.traps);
     this.barricades.add(added.doors, added.windows);
     this.fires.add(added.fires);
+    this.cars.add(added.props, shown.props);
 
     // Props that can be carried move, so they're left out of fading: small enough to hide no one.
     const carried = new Set(this.carrying.add(shown.props, new Map(added.barrels.flatMap((index, at) => {

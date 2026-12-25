@@ -4,7 +4,7 @@ import type { TRandom } from "../core/random";
 
 import { pickOne, seededRandom } from "../core/random";
 import { seedOf } from "../core/seed";
-import { paintCanvas, paintedImage } from "./canvas";
+import { blob, paintCanvas, paintedImage } from "./canvas";
 
 
 
@@ -33,6 +33,22 @@ const WEAR = {
 } as const;
 
 /**
+ * How a car wears, stage by stage: dents in its panels, how many and how big, in its image's pixels, and how they're
+ * shaded; soot over them from the second stage on; and holes shot through, with the bare metal around each.
+ */
+const DENTS = {
+  panels: 3,
+  size: 15,
+  hollow: "rgba(20, 18, 20, 0.34)",
+  rim: "rgba(255, 246, 232, 0.3)",
+  soot: 3,
+  holes: 5,
+  hole: 2,
+  bare: "rgba(214, 208, 198, 0.75)",
+  dark: "#171412",
+} as const;
+
+/**
  * Each prop image's battered looks, by its path and stage, painted once and shared.
  */
 const worn = new Map<string, ImageSource>();
@@ -46,6 +62,30 @@ const worn = new Map<string, ImageSource>();
  * @returns The sprite
  */
 export function wornSprite(whole: Sprite, stage: number): Sprite {
+  return batteredSprite(whole, stage, paintWorn);
+}
+
+/**
+ * Gets a car's sprite as battered as a stage: panels stove in, holes shot through them, and soot spreading over
+ * them.
+ *
+ * @param whole The car's sprite, undamaged
+ * @param stage How battered, 0 for whole up to {@link WEAR_STAGES}
+ * @returns The sprite
+ */
+export function dentedSprite(whole: Sprite, stage: number): Sprite {
+  return batteredSprite(whole, stage, paintDented);
+}
+
+/**
+ * Gets a sprite as battered as a stage, its image painted the first time it's asked for.
+ *
+ * @param whole The sprite, undamaged
+ * @param stage How battered, 0 for whole up to {@link WEAR_STAGES}
+ * @param paint What paints the damage over its image, with dice of its own
+ * @returns The sprite
+ */
+function batteredSprite(whole: Sprite, stage: number, paint: (image: CanvasImageSource, width: number, height: number, stage: number, seed: number) => HTMLCanvasElement): Sprite {
   if (stage <= 0) {
     return whole;
   }
@@ -55,7 +95,7 @@ export function wornSprite(whole: Sprite, stage: number): Sprite {
   let source = worn.get(key);
 
   if (!source) {
-    source = paintedImage(paintWorn(image, image.naturalWidth, image.naturalHeight, stage, seedOf(path)?.value ?? 1));
+    source = paintedImage(paint(image, image.naturalWidth, image.naturalHeight, stage, seedOf(path)?.value ?? 1));
     worn.set(key, source);
   }
 
@@ -79,6 +119,18 @@ export function readyWorn(whole: Sprite): void {
         wornSprite(whole, stage);
       }
     });
+  }
+}
+
+/**
+ * Paints a car's first dents ahead of the first blow, unless they are already, for the same reason. The next look
+ * after those can wait until they show.
+ *
+ * @param whole The car's sprite, undamaged
+ */
+export function readyDented(whole: Sprite): void {
+  if (!worn.has(`${whole.image.path}|1`)) {
+    void whole.image.ready.then(() => dentedSprite(whole, 1));
   }
 }
 
@@ -123,6 +175,76 @@ export function paintWorn(image: CanvasImageSource, width: number, height: numbe
       }
     }
   }, true);
+}
+
+/**
+ * Paints a car's image battered: the same dice for every stage, so each adds to the one before.
+ *
+ * @param image The image
+ * @param width Its width
+ * @param height Its height
+ * @param stage How battered
+ * @param seed Its own dice
+ * @returns The battered image
+ */
+function paintDented(image: CanvasImageSource, width: number, height: number, stage: number, seed: number): HTMLCanvasElement {
+  return paintCanvas(width, height, (context) => {
+    const dents = seededRandom(seed);
+    const holes = seededRandom(seed + 1);
+    const soot = seededRandom(seed + 2);
+
+    context.drawImage(image, 0, 0);
+    // Only over the car itself.
+    context.globalCompositeOperation = "source-atop";
+
+    for (let dent = 0; dent < DENTS.panels * stage; dent++) {
+      const at = { x: width * (0.08 + dents() * 0.84), y: height * (0.1 + dents() * 0.72) };
+      const corners = Array.from({ length: 5 }, (_, corner) => {
+        const angle = ((corner + dents() * 0.7) / 5) * Math.PI * 2;
+        const reach = DENTS.size * (0.55 + dents() * 0.6);
+
+        return { x: at.x + Math.cos(angle) * reach, y: at.y + Math.sin(angle) * reach * 0.72 };
+      });
+
+      // The light catches its lower rim.
+      facet(context, corners, 0, 2.4, DENTS.rim);
+      facet(context, corners, 0, 0, DENTS.hollow);
+    }
+
+    for (let smear = 0; smear < DENTS.soot * (stage - 1); smear++) {
+      const radius = DENTS.size * (1.6 + soot());
+
+      blob(context, width * (0.08 + soot() * 0.84), height * (0.05 + soot() * 0.75), radius, ["rgba(24, 20, 18, 0.62)", "rgba(24, 20, 18, 0.4)", "rgba(24, 20, 18, 0)"]);
+    }
+
+    for (let hole = 0; hole < DENTS.holes * stage; hole++) {
+      const at = { x: width * (0.06 + holes() * 0.88), y: height * (0.12 + holes() * 0.74) };
+
+      for (const [radius, color] of [[DENTS.hole * 1.75, DENTS.bare], [DENTS.hole, DENTS.dark]] as const) {
+        context.fillStyle = color;
+        context.beginPath();
+        context.arc(at.x, at.y, radius, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+  });
+}
+
+/**
+ * Fills an angular patch.
+ *
+ * @param context The canvas
+ * @param corners Its corners
+ * @param x How far to draw it off them, across
+ * @param y How far to draw it off them, down
+ * @param color Its color
+ */
+function facet(context: CanvasRenderingContext2D, corners: readonly { readonly x: number; readonly y: number }[], x: number, y: number, color: string): void {
+  context.fillStyle = color;
+  context.beginPath();
+  corners.forEach((corner, index) => (index === 0 ? context.moveTo(corner.x + x, corner.y + y) : context.lineTo(corner.x + x, corner.y + y)));
+  context.closePath();
+  context.fill();
 }
 
 /**

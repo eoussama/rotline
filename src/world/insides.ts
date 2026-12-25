@@ -219,13 +219,9 @@ class Dresser {
    * @returns Whether it was put down
    */
   burningCar({ prop, burnt, lies }: TCar, left: number, top: number): boolean {
-    const fire = burnt === null ? undefined : this.#fireFrom(side => carFire(this.#builder, burnt, lies, left, top, side));
+    const fire = this.#fireFrom(side => carFire(this.#builder, burnt, lies, left, top, side));
 
-    if (burnt === null || !fire) {
-      return this.put(prop, left, top, true);
-    }
-
-    return this.put(burnt, left, top, true) && this.#light(fire);
+    return fire ? this.put(burnt, left, top, true) && this.#light(fire) : this.put(prop, left, top, true);
   }
 
   /**

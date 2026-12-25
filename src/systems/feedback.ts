@@ -202,6 +202,7 @@ const EXPLOSIONS: Readonly<Record<TExplosion, { readonly impact: TNullable<TImpa
   barrel: { impact: "blast", boom: true, wave: 1, flash: true },
   // A bloater's acid bursts wetly: no flash.
   bloater: { impact: "blast", boom: true, wave: 0.6, flash: false },
+  car: { impact: "blast", boom: true, wave: 1.35, flash: true },
   nuke: { impact: "blast", boom: true, wave: 1, flash: true },
   slam: { impact: "slam", boom: false, wave: 0.7, flash: false },
   // Small and often, such as from a fast gun's explosive tips: no shake, and a soft pop.
@@ -238,6 +239,11 @@ const ENGINE_HEARD = 420;
  * How far off a burst hydrant's water is heard, in world units.
  */
 const GUSH_HEARD = 460;
+
+/**
+ * The least seconds between two clanks off a car.
+ */
+const CLANK_GAP = 0.07;
 
 /**
  * How dark smoke draws in round the player once it has all their breath, from 0 to 1.
@@ -994,6 +1000,37 @@ export class Feedback {
    */
   flicker(at: TVec, within: TNullable<TBox>): void {
     this.#fx.flicker(at, within);
+  }
+
+  /**
+   * A shot or a blow landed on a car: a dull clank of its panels, though not for every shot in a stream of them.
+   *
+   * @param at Its middle
+   */
+  clanked(at: TVec): void {
+    if (this.#due("car", CLANK_GAP)) {
+      this.#playAt("meleeHit", at, 0.55 + this.#random() * 0.1, 0.55);
+    }
+  }
+
+  /**
+   * A car caught fire under its hood.
+   *
+   * @param at Where its flames start
+   */
+  caughtFire(at: TVec): void {
+    this.#fx.kindle(at);
+    this.#playAt("flamethrower", at, 0.7, 1.4);
+  }
+
+  /**
+   * A battered car smoked.
+   *
+   * @param at Where its smoke comes out
+   * @param thick Whether it's on fire
+   */
+  smoked(at: TVec, thick: boolean): void {
+    this.#fx.smolder(at, thick);
   }
 
   /**

@@ -45,7 +45,7 @@ import { fxTextures } from "./textures";
 /**
  * What blows up: a barrel, a bursting bloater, a nuke, or a boss slamming the ground.
  */
-export type TExplosion = "barrel" | "bloater" | "nuke" | "slam" | "pop";
+export type TExplosion = "barrel" | "bloater" | "car" | "nuke" | "slam" | "pop";
 
 /**
  * The layers effects draw on: the ground, just under everyone; the air, over everyone; zombies'
@@ -69,6 +69,8 @@ const TINTS = {
   dust: Color.fromHex("#cfc6b8"),
   barrel: Color.fromHex("#6e2219"),
   char: Color.fromHex("#2b2622"),
+  steel: Color.fromHex("#6d7073"),
+  glass: Color.fromHex("#c3d8de"),
   rubble: Color.fromHex("#8d877e"),
   earth: Color.fromHex("#5f4b38"),
   scream: Color.fromHex("#d9e6f2"),
@@ -918,6 +920,27 @@ export class Fx {
   }
 
   /**
+   * A battered car smokes from under its hood: thinly at first, then thick and black once it's on fire.
+   *
+   * @param at Where it comes out
+   * @param thick Whether it's on fire
+   */
+  smolder(at: TVec, thick: boolean): void {
+    this.#particles.burst(thick ? "soot" : "muzzleSmoke", { x: at.x, y: at.y - (thick ? 24 : 6) }, 1, -Math.PI / 2, 0.5);
+  }
+
+  /**
+   * Something burst into flame.
+   *
+   * @param at Where its flames start
+   */
+  kindle(at: TVec): void {
+    this.#particles.burst("fire", at, 12, -Math.PI / 2, 1.4);
+    this.#particles.burst("embers", at, 10, -Math.PI / 2, 1.2);
+    this.#blasts.light(at, 60, TINTS.fire, 0.35);
+  }
+
+  /**
    * A boat's engine puffs smoke, thicker the harder it works.
    *
    * @param at Where it comes out
@@ -1055,6 +1078,22 @@ export class Fx {
         for (let drop = 0; drop < 8; drop++) {
           this.#drip(position, position.y, this.#random() * Math.PI * 2);
         }
+        break;
+
+      // Bigger than a barrel's, and it throws panels and glass about.
+      case "car":
+        this.#particles.burst("fire", position, 74);
+        this.#particles.burst("smoke", position, 26);
+        this.#particles.burst("embers", position, 48);
+        this.#particles.burst("sparks", position, 40);
+        this.#blasts.ring(position, radius * 1.15, TINTS.fire, 0.55);
+        this.#blasts.ring(position, radius * 0.75, TINTS.white, 0.3);
+        this.#blasts.light(position, radius * 1.6, TINTS.fire, 0.6);
+        this.#scatter(position, 9, TINTS.steel, 1.15);
+        this.#scatter(position, 10, TINTS.char, 0.8);
+        this.#scatter(position, 8, TINTS.glass, 0.4);
+        this.#billow(position, radius * 0.5, Math.round(radius / 9));
+        this.#scorch(position, radius * 0.95);
         break;
 
       case "nuke":

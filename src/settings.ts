@@ -180,6 +180,24 @@ export const SETTINGS = {
     reach: 30,
     smoke: { breath: 2.5, recovers: 2, damage: 4, every: 0.7 },
   },
+  /**
+   * How the cars about town take damage: the share of their health left at which they smoke, and at which they
+   * catch fire, how many seconds one on fire has before it blows up, and how many times harder than a zombie a blast
+   * hits one. A blown up one leaps off the ground, leaves a fire around it, and burns out by itself.
+   */
+  cars: {
+    smokes: 0.62,
+    burns: 0.3,
+    fuse: 5,
+    blastWear: 1.6,
+    /** What a boss's slam does to one right by it, in pistol hits */
+    slamWear: 12,
+    /** Seconds a blast takes to set off a car it was too much for, and more for each world unit between them */
+    chain: { least: 0.12, perUnit: 0.0016 },
+    leap: { height: 16, seconds: 0.42 },
+    fire: { radius: 78, life: 7 },
+    embers: 9,
+  },
   powerUps: {
     /** The chance a kill drops one */
     chance: 0.03,

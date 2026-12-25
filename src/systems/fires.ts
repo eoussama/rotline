@@ -142,8 +142,7 @@ export class Fires {
     const { at, flames, pool, smoke, views } = fire;
 
     if (!this.#wet && views.length === 0) {
-      this.#looks ??= { flame: shaderMaterial(this.#stage.scene, "flame"), smog: shaderMaterial(this.#stage.scene, "smog") };
-      views.push(...this.#stand(flames, depthAt(at.y + pool.radius), own), this.#hang(smoke, flames, own));
+      views.push(...this.kindle(flames, depthAt(at.y + pool.radius), own), this.#hang(smoke, flames, own));
     }
 
     for (const view of views) {
@@ -207,15 +206,26 @@ export class Fires {
   }
 
   /**
-   * Stands a fire's flames up.
+   * What flames and smoke are drawn with.
+   *
+   * @returns The materials
+   */
+  get #drawn(): { readonly flame: TNullable<Material>; readonly smog: TNullable<Material> } {
+    this.#looks ??= { flame: shaderMaterial(this.#stage.scene, "flame"), smog: shaderMaterial(this.#stage.scene, "smog") };
+
+    return this.#looks;
+  }
+
+  /**
+   * Stands flames up, for one of the town's fires or for something else that burns, such as a car.
    *
    * @param at Where they start
    * @param depth Their draw order
    * @param own Which fire it is
    * @returns What shows them, or nothing where shaders don't run
    */
-  #stand(at: TVec, depth: number, own: number): readonly Actor[] {
-    const flame = this.#looks?.flame;
+  kindle(at: TVec, depth: number, own: number): readonly Actor[] {
+    const { flame } = this.#drawn;
 
     if (!flame) {
       return [];
@@ -238,7 +248,7 @@ export class Fires {
    */
   #hang(cloud: TSmoke, flames: TVec, own: number): Actor {
     const plume = new Actor({ pos: vec(cloud.position.x, cloud.position.y), z: SMOKE.depth });
-    const smog = this.#looks?.smog;
+    const { smog } = this.#drawn;
 
     if (smog) {
       const width = SMOKE.width + (own % SMOKE.sizes);

@@ -19,6 +19,7 @@ import { seedOf } from "../src/core/seed";
 import { inBox, offset } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { fireTiles } from "../src/world/burning";
+import { CAR_PROPS } from "../src/world/cars";
 import { nodeCell, ringOf, WORLD_CELLS } from "../src/world/lattice";
 import { PIECES } from "../src/world/pieces";
 import { TownPlan } from "../src/world/plan";
@@ -141,6 +142,13 @@ describe.each(SEEDS)("the ground of seed %s", (text) => {
     });
 
     expect(bare).toEqual([]);
+  });
+
+  it("has no two cars start on the same tile, which is what they're told apart by", () => {
+    const cars = props.filter(({ spec, base }) => base !== null && CAR_PROPS.has(spec.name)).map(({ base }) => `${Math.floor(base!.left)},${Math.floor(base!.top)}`);
+
+    expect(cars.length).toBeGreaterThan(5);
+    expect(new Set(cars).size).toBe(cars.length);
   });
 
   it("keeps the ground clear before and behind the windows beside a barricade's door", () => {

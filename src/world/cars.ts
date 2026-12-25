@@ -1,3 +1,7 @@
+import type { TVehicleId } from "../content/vehicles";
+
+
+
 /**
  * Which way something lies: down the screen, or across it.
  */
@@ -7,35 +11,43 @@ export type TLie = "down" | "across";
  * A car left in town.
  */
 export interface TCar {
+  readonly make: TVehicleId;
+  /** Whether it's armored, which no fire about town has got to yet */
+  readonly armored: boolean;
   readonly prop: string;
-  /** How it looks burned out, or `null` for one that doesn't burn */
-  readonly burnt: string | null;
+  /** How it looks burned out */
+  readonly burnt: string;
   readonly lies: TLie;
 }
 
 /**
- * The models there are, and the views each is drawn from, by the way it lies.
+ * The makes there are, and the views each is drawn from, by the way it lies.
  */
-const MODELS = ["pickup", "sports", "truck"] as const;
+const MAKES = ["pickup", "sports", "truck"] as const satisfies readonly TVehicleId[];
 const VIEWS: Readonly<Record<TLie, number>> = { down: 0, across: 1 };
 
 /**
- * Lists every model lying one way.
+ * Lists every make lying one way.
  *
  * @param lies Which way
- * @param armored Whether they're armored, which don't burn
+ * @param armored Whether they're armored
  * @returns The cars
  */
-function modelsOf(lies: TLie, armored = false): readonly TCar[] {
-  return MODELS.map(model => ({
-    prop: `car-${model}${armored ? "-armored" : ""}-${VIEWS[lies]}`,
-    burnt: armored ? null : `car-${model}-burnt-${VIEWS[lies]}`,
-    lies,
-  }));
+function makesOf(lies: TLie, armored = false): readonly TCar[] {
+  return MAKES.map((make) => {
+    const model = `car-${make}${armored ? "-armored" : ""}`;
+
+    return { make, armored, prop: `${model}-${VIEWS[lies]}`, burnt: `${model}-burnt-${VIEWS[lies]}`, lies };
+  });
 }
 
 /**
  * Cars parked or left around town, by the way they lie, and the armored ones a district at war leaves.
  */
-export const CARS: Readonly<Record<TLie, readonly TCar[]>> = { down: modelsOf("down"), across: modelsOf("across") };
-export const ARMORED: Readonly<Record<TLie, readonly TCar[]>> = { down: modelsOf("down", true), across: modelsOf("across", true) };
+export const CARS: Readonly<Record<TLie, readonly TCar[]>> = { down: makesOf("down"), across: makesOf("across") };
+export const ARMORED: Readonly<Record<TLie, readonly TCar[]>> = { down: makesOf("down", true), across: makesOf("across", true) };
+
+/**
+ * Every car that isn't a wreck yet, by the prop it's drawn with.
+ */
+export const CAR_PROPS: ReadonlyMap<string, TCar> = new Map([CARS, ARMORED].flatMap(({ down, across }) => [...down, ...across]).map(car => [car.prop, car]));
