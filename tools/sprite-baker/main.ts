@@ -1601,7 +1601,7 @@ async function bakeCarSpots(): Promise<void> {
     const spots = findSpots(holder, size.length(), unit);
 
     write(`${job.name}: ${(size.z * unit).toFixed(0)} by ${(size.x * unit).toFixed(0)}, ${CAR_FACES.map((face, side) => `${spots.filter(([on]) => on === side).length} ${face}`).join(", ")}`);
-    lines.push(`  ${JSON.stringify(job.name)}: ${JSON.stringify(spots)}`);
+    lines.push(`  ${JSON.stringify(job.name)}: ${JSON.stringify(spots).replaceAll(",", ", ")}`);
   }
 
   await save("car-spots", preview, [{ path: "mark-spots.json", content: `{\n${lines.join(",\n")}\n}\n` }]);
