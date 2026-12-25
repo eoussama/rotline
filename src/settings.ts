@@ -111,7 +111,7 @@ export const SETTINGS = {
     most: 420,
     /** Shove of a blast at its center, against a zombie of mass 1 */
     blast: 520,
-    /** How fast a blast throws back a player it hurts at its center, for how far it reaches: some four tenths of that */
+    /** How fast a blast throws back a player it hurts, for each world unit they stand inside its reach */
     player: 3.4,
   },
   rounds: {

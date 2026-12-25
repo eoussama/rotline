@@ -490,13 +490,14 @@ export class Player extends Character {
   }
 
   /**
-   * Throws the player back, such as when a charge lands, unless a dash has them out of harm's way.
+   * Throws the player back, such as when a charge lands, unless a dash has them out of harm's way, or something
+   * carries them along.
    *
    * @param direction The way they're thrown, a unit vector
    * @param speed How hard, in world units per second
    */
   shove(direction: TVec, speed: number): void {
-    if (!this.untouchable && !this.#on.told()) {
+    if (!this.untouchable && !this.#riding && !this.#on.told()) {
       this.#throw(direction, speed);
     }
   }

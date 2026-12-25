@@ -112,7 +112,7 @@ export const TIPS: readonly TTipSpec[] = [
   { id: "crate", nearby: true, when: at("defense"), until: "interact", text: t("Buy a defense here, then carry it where you need it") },
   { id: "getaway", nearby: true, when: at("getaway"), text: t("Bring what the boat is missing here, one part at a time") },
   { id: "door", nearby: true, when: at("door"), until: "interact", text: t("Pay to clear the way: there's more to buy behind it") },
-  { id: "barrel", nearby: true, when: at("barrel"), text: t("Shoot a barrel to set it off: red ones blow up, others spill. {use} picks it up"), touch: t("Shoot a barrel to set it off: red ones blow up, others spill. Tap to pick it up") },
+  { id: "barrel", nearby: true, when: at("barrel"), text: t("Shoot a barrel to set it off: red and orange ones blow up, others spill. {use} picks it up"), touch: t("Shoot a barrel to set it off: red and orange ones blow up, others spill. Tap to pick it up") },
   { id: "hydrant", nearby: true, when: at("hydrant"), text: t("Shoot or hit a hydrant until it bursts: its water holds them back until it runs dry") },
   { id: "ability", when: ({ charged, close }) => charged && close >= 1, until: "ability", text: t("Your ability is ready: {ability} uses it, and kills charge it again"), touch: t("Your ability is ready: tap the glowing button. Kills charge it again") },
   { id: "grenade", when: ({ grenades, close }) => grenades > 0 && close >= 4, until: "grenade", text: t("{grenade} throws a grenade where you aim"), touch: t("The grenade button throws one where you aim") },
