@@ -70,6 +70,12 @@ const BITE_SHOVE = 40;
 const THINK_EVERY = 0.12;
 
 /**
+ * How a companion jumps onto what its owner rides: how long that takes it, how high it goes, and how far off it can
+ * be and still make it, in world units.
+ */
+const HOP = { seconds: 0.35, high: 26, from: 150 } as const;
+
+/**
  * Seconds a companion gets nowhere before it gives up on what it's after, how much of its pace
  * counts as getting somewhere, and the seconds it then leaves what lies about alone.
  */
@@ -104,6 +110,8 @@ export class Companion {
   #sulking = 0;
   /** Seconds it has got nowhere */
   #stuck = 0;
+  /** How it got onto what its owner rides: where it jumped from, and how long ago, up to when it was on */
+  #hop: TNullable<{ readonly from: TVec; spent: number }> = null;
 
   /**
    * Starts with no one along.
@@ -135,6 +143,7 @@ export class Companion {
     this.#resting = 0;
     this.#sulking = 0;
     this.#stuck = 0;
+    this.#hop = null;
 
     if (id) {
       const body = this.#followers.get(id) ?? new Follower(companionSkin(id));
@@ -176,6 +185,13 @@ export class Companion {
 
     const along = this.#along;
     const { companion, body } = along;
+
+    // Off what its owner rode, back by their side.
+    if (this.#hop) {
+      this.#hop = null;
+      body.mounted = null;
+      this.#rejoin(along, owner.pos);
+    }
 
     this.#resting = Math.max(0, this.#resting - seconds);
     this.#sulking = Math.max(0, this.#sulking - seconds);
@@ -247,13 +263,38 @@ export class Companion {
   }
 
   /**
-   * Sits the companion by the player on what they ride, such as a boat's deck.
+   * Sits the companion by the player on what they ride, such as a boat's deck: it jumps on, or turns up there from
+   * too far off for that.
    *
    * @param at Where it sits
+   * @param depth How deep it's drawn there, or `null` for as deep as where it is
    * @param seconds The frame time
    */
-  ride(at: TVec, seconds: number): void {
-    this.#along?.body.step(at, "idle", seconds);
+  ride(at: TVec, depth: TNullable<number>, seconds: number): void {
+    if (!this.#along) {
+      return;
+    }
+
+    const { body } = this.#along;
+
+    if (!this.#hop) {
+      const from = { x: body.pos.x, y: body.pos.y };
+      const near = distance(from, at) <= HOP.from;
+
+      this.#hop = { from, spent: near ? 0 : HOP.seconds };
+
+      if (!near) {
+        body.appear(at);
+      }
+    }
+
+    const { from, spent } = this.#hop;
+    const share = Math.min(1, (spent + seconds) / HOP.seconds);
+    const { x, y } = add(scale(from, 1 - share), scale(at, share));
+
+    this.#hop.spent = share * HOP.seconds;
+    body.mounted = depth;
+    body.step({ x, y: y - Math.sin(share * Math.PI) * HOP.high }, share < 1 ? "rush" : "idle", seconds);
   }
 
   /**

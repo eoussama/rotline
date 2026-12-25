@@ -1,7 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
 import type { Zombie } from "../actors/characters/zombie";
-import type { TVehicleId } from "../content/vehicles";
+import type { TCarSpot, TVehicleId } from "../content/vehicles";
 import type { TCarPose, TDriverAsks, TKnock, TMotion, TRoad } from "../core/driving";
 import type { TLedgerSection } from "../core/ledger";
 import type { TPlaces } from "../core/ride";
@@ -27,9 +27,20 @@ import { SETTINGS } from "../settings";
 
 
 /**
+ * How much nearer the viewer whoever rides on a car is drawn than it is, and one farther down the screen than another
+ * for each world unit.
+ */
+const OVER = { car: 0.0005, below: 0.00001 } as const;
+
+/**
  * What a car no one drives is asked: nothing, so it rolls to a stop.
  */
 const NOTHING: TDriverAsks = { move: ZERO, handbrake: false };
+
+/**
+ * Where a car's driver is, for all that looks for them: its middle.
+ */
+const INSIDE: TCarSpot = { x: 0, y: 0, up: 0 };
 
 /**
  * A car someone has got into since the town parked it.
@@ -65,14 +76,21 @@ export interface TRideInReach {
 }
 
 /**
- * Where someone in a car is: where they stand for all that reaches for them, how high up, and whether they're at the
- * wheel, inside it.
+ * A spot on a car: where it's drawn, and how deep, in front of the car it's on.
  */
-export interface TAboard {
-  readonly ride: TRide;
+export interface TPerch {
   readonly at: TVec;
-  readonly up: number;
+  readonly depth: number;
+}
+
+/**
+ * Where someone in a car is: where they're drawn, whether they're at the wheel, inside it, and where an animal that
+ * comes along with them rides.
+ */
+export interface TAboard extends TPerch {
+  readonly ride: TRide;
   readonly drives: boolean;
+  readonly pet: TPerch;
 }
 
 /**
@@ -171,13 +189,27 @@ export class Driving {
       const place = ride.places.indexOf(seat);
 
       if (place !== -1) {
-        const spot = VEHICLES[ride.make].body.deck[place - 1];
+        const { deck, pet } = VEHICLES[ride.make].body;
 
-        return { ride, at: spot ? onCar(ride.motion, spot) : ride.motion.at, up: (spot?.up ?? 0) * UPRIGHT, drives: place === 0 };
+        return { ride, ...this.#perch(ride, deck[place - 1] ?? INSIDE), drives: place === 0, pet: this.#perch(ride, pet) };
       }
     }
 
     return null;
+  }
+
+  /**
+   * Finds where something on a car is drawn.
+   *
+   * @param ride The car
+   * @param spot Where on it
+   * @returns Where, and how deep
+   */
+  #perch(ride: TRide, spot: TCarSpot): TPerch {
+    const { at } = ride.motion;
+    const { x, y } = onCar(ride.motion, spot);
+
+    return { at: { x, y: y - spot.up * UPRIGHT }, depth: (this.#needs.cars.find(ride.id)?.view.z ?? 0) + OVER.car + (y - at.y) * OVER.below };
   }
 
   /**

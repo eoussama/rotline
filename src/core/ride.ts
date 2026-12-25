@@ -49,7 +49,7 @@ export function placesOf(body: TCarBody): TPlaces {
 }
 
 /**
- * Puts someone in a car: at the wheel while no one is and they may drive it, or else on it.
+ * Puts someone in a car: at the wheel while no one is and they may drive it, or else on it, behind whoever drives.
  *
  * @param places Its places
  * @param seat Their seat
@@ -57,7 +57,7 @@ export function placesOf(body: TCarBody): TPlaces {
  * @returns The places with them in one, or `null` when there's none for them
  */
 export function takePlace(places: TPlaces, seat: number, drives: boolean): TNullable<TPlaces> {
-  const free = places.findIndex((taken, place) => taken === null && (place > 0 || drives));
+  const free = places.findIndex((taken, place) => taken === null && (place > 0 ? places[0] !== null : drives));
 
   return free === -1 || places.includes(seat) ? null : places.map((taken, place) => (place === free ? seat : taken));
 }

@@ -1738,8 +1738,10 @@ export class GameScene extends Scene {
     // Once the boat's off, all there is to do is shoot back at the pier.
     const aboard = this.#aboard;
     const { driving } = this.#world;
-    const drives = driving.aboard()?.drives === true;
+    const drives = driving.aboard()?.drives;
     const free = this.#free;
+    // Whoever rides on a car has their hands free for all they'd throw on foot.
+    const throws = free || (drives === false && !this.#player.dead && !this.#handsFull);
     const building = this.#hammer(pressed);
 
     if (pressed.has("swap") && this.#turn.mine && this.#seat.standing.state === "out" && !this.#versus?.returns) {
@@ -1755,7 +1757,7 @@ export class GameScene extends Scene {
       }
     }
 
-    if (free && !building) {
+    if (throws && !building) {
       if (pressed.has("grenade")) {
         this.#throwGrenade(input);
       }
@@ -1804,10 +1806,15 @@ export class GameScene extends Scene {
     const seated = driving.aboard();
 
     if (aboard) {
-      this.#player.ride(aboard.deck(), input.aim, own, { inside: false, ground: null });
+      this.#player.ride(aboard.deck(), input.aim, own, { inside: false, ground: null, depth: null, takes: null });
     }
     else if (seated) {
-      this.#player.ride({ x: seated.at.x, y: seated.at.y - seated.up }, input.aim, own, { inside: seated.drives, ground: seated.ride.motion.at });
+      this.#player.ride(seated.at, input.aim, own, {
+        inside: seated.drives,
+        ground: seated.ride.motion.at,
+        depth: seated.depth,
+        takes: harm => this.#world.cars.knock(seated.ride.id, (harm / SETTINGS.zombie.damage) * SETTINGS.cars.clawed),
+      });
     }
     else {
       this.#player.step(this.#level.grid("player"), input.move, input.aim, own, this.#blocksNear(this.#player.pos));
@@ -2005,10 +2012,10 @@ export class GameScene extends Scene {
 
     if (!this.#turn.follows) {
       this.#each(({ companion, player }) => {
-        const aboard = this.#aboard;
+        const pet = this.#world.driving.aboard()?.pet ?? (this.#aboard ? { at: this.#aboard.beside(), depth: null } : null);
 
-        if (aboard) {
-          companion.ride(aboard.beside(), seconds);
+        if (pet) {
+          companion.ride(pet.at, pet.depth, seconds);
         }
         else {
           companion.update({ pos: player.pos, hurt: player.hurting, dead: player.dead }, walkerHealth, seconds);
@@ -3505,7 +3512,7 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Plants a sensor bomb at the player's feet, if one's left.
+   * Plants a sensor bomb at the player's feet, or on the street under the car they ride on, if one's left.
    */
   #plantMine(): void {
     const spent = spendExplosive(this.#arsenal.loadout, "mine");
@@ -3516,8 +3523,10 @@ export class GameScene extends Scene {
       return;
     }
 
+    const { x, y } = this.#player.footing ?? this.#player.pos;
+
     this.#arsenal.loadout = spent;
-    this.#explosives.plant({ x: this.#player.pos.x, y: this.#player.pos.y }, EXPLOSIVES.mine.blast);
+    this.#explosives.plant({ x, y }, EXPLOSIVES.mine.blast);
     this.#count({ kind: "explosive", explosive: "mine" });
   }
 
@@ -4610,7 +4619,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Lands a blast on players, and the props and cars around: all take more the closer they stand.
+   * Lands a blast on players, and the props and cars around: all take more the closer they stand. Whoever rides a car
+   * that it wears is spared it.
    *
    * @param position The blast's center
    * @param radius How far it reaches
@@ -4619,7 +4629,7 @@ export class GameScene extends Scene {
    * @param hurts Whom it can hurt
    */
   #blastAround(position: TVec, radius: number, damage: number, wear: number, hurts: readonly Seat[]): void {
-    this.#hurtAround(position, radius, damage, hurts, true);
+    this.#hurtAround(position, radius, damage, wear > 0 ? hurts.filter(({ player }) => !player.riding) : hurts, true);
     this.#world.carrying.blast(position, radius);
 
     if (wear > 0) {

@@ -115,11 +115,19 @@ describe("the places in a car", () => {
 
   it("leaves the wheel to someone who may drive, and turns away whoever there's no place for", () => {
     const { body } = VEHICLES.sports;
-    const ridden = takePlace(placesOf(body), 1, false)!;
+    const driven = takePlace(placesOf(body), 0, true)!;
+    const ridden = takePlace(driven, 1, false)!;
 
-    expect(ridden).toEqual([null, 1]);
-    expect(takePlace(ridden, 2, false)).toBeNull();
-    expect(takePlace(ridden, 2, true)).toEqual([2, 1]);
+    expect(ridden).toEqual([0, 1]);
+    expect(takePlace(ridden, 2, true)).toBeNull();
+    expect(takePlace(leavePlace(ridden, 0), 2, true)).toEqual([2, 1]);
+  });
+
+  it("takes no one along who can't drive it while no one does", () => {
+    const empty = placesOf(VEHICLES.pickup.body);
+
+    expect(takePlace(empty, 1, false)).toBeNull();
+    expect(takePlace([null, 0, null, null], 1, false)).toBeNull();
   });
 
   it("tells a car that rolls or spins from one that stands", () => {
@@ -155,7 +163,7 @@ describe("driving", () => {
     expect(driving.nearest(BESIDE)).toMatchObject({ car: 7, offer: { action: "ride" } });
     expect(driving.board(7)).toBe(true);
     expect(driving.board(8)).toBe(false);
-    expect(driving.aboard()).toMatchObject({ drives: true, up: 0 });
+    expect(driving.aboard()).toMatchObject({ drives: true, at: { x: 400, y: 300 } });
 
     hold(driving, RIGHT, 1);
 
@@ -194,19 +202,28 @@ describe("driving", () => {
     const { driving, turn } = garage([], seat => seat === 0);
 
     turn.as(1, () => {
+      expect(driving.nearest(BESIDE)).toBeNull();
+      expect(driving.board(7)).toBe(false);
+    });
+
+    driving.board(7);
+    turn.as(1, () => {
       expect(driving.board(7)).toBe(true);
     });
-    expect(driving.aboard(1)?.drives).toBe(false);
-    expect(driving.aboard(1)?.up).toBeGreaterThan(0);
+    expect(driving.riders(7)).toEqual([0, 1]);
+
+    const [driver, rider] = [driving.aboard(0)!, driving.aboard(1)!];
+
+    expect(rider.drives).toBe(false);
+    // On the bed, and in front of the car it's on.
+    expect(rider.at.y).toBeLessThan(driver.at.y);
+    expect(rider.depth).toBeGreaterThan(0);
 
     // Nothing they ask moves it.
     turn.as(1, () => {
       driving.drive(RIGHT, 1);
     });
     expect(rideOf(driving, 1).motion.at.x).toBe(400);
-
-    driving.board(7);
-    expect(driving.riders(7)).toEqual([0, 1]);
 
     const before = driving.aboard(1)!.at.x;
 

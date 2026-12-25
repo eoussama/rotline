@@ -31,6 +31,10 @@ export interface TMount {
   readonly inside: boolean;
   /** The ground it has them over, where whoever is after them gets at it, or `null` with none, such as out at sea */
   readonly ground: TNullable<TVec>;
+  /** How deep they're drawn on it, or `null` for as deep as where they stand */
+  readonly depth: TNullable<number>;
+  /** Takes what would hurt them instead of them, if it can be hurt */
+  readonly takes: TNullable<(harm: number) => void>;
 }
 
 /**
@@ -343,7 +347,7 @@ export class Player extends Character {
    * @param blockers Other ground that blocks, such as the bases of stands
    */
   step(grid: TGrid, move: TVec, aim: TVec, seconds: number, blockers: readonly TBox[] = []): void {
-    this.#mount = null;
+    this.#dismount();
 
     if (this.dead) {
       this.pose = "death";
@@ -393,6 +397,7 @@ export class Player extends Character {
    */
   ride(at: TVec, aim: TVec, seconds: number, mount: TMount): void {
     this.#mount = mount;
+    this.mounted = mount.depth;
     this.#halt();
     this.pos.setTo(at.x, at.y);
     this.#stand(ZERO, aim, seconds);
@@ -407,12 +412,20 @@ export class Player extends Character {
   alight(at: TVec, going: TVec): void {
     const speed = length(going);
 
-    this.#mount = null;
+    this.#dismount();
     this.pos.setTo(at.x, at.y);
 
     if (speed > 0) {
       this.#throw(scale(going, 1 / speed), speed);
     }
+  }
+
+  /**
+   * Has nothing carry them along anymore.
+   */
+  #dismount(): void {
+    this.#mount = null;
+    this.mounted = null;
   }
 
   /**
@@ -701,14 +714,24 @@ export class Player extends Character {
   }
 
   /**
-   * Hurts the player, unless they're invincible in dev mode.
+   * Hurts the player, or what they ride if something carries them along, unless they're invincible in dev mode.
    *
    * @param amount The damage
    * @param fire Whether it's fire that hurts them, which some shrug off
    */
   hurt(amount: number, fire = false): void {
+    if (this.#on.told()) {
+      return;
+    }
+
+    if (this.#mount) {
+      this.#mount.takes?.(amount);
+
+      return;
+    }
+
     // In dev mode, or early in a dash, nothing may touch the player: no wound, flinch, flash or shake.
-    if (this.#on.told() || DEV.options.invincible || this.riding || this.untouchable || (fire && this.#fireproof)) {
+    if (DEV.options.invincible || this.untouchable || (fire && this.#fireproof)) {
       return;
     }
 
