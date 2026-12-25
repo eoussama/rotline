@@ -10,7 +10,6 @@ import type { TDistrict, TTheme } from "./districts";
 import type { TLandmark } from "./landmarks";
 import type { TNode, TRoadCell, TStreets } from "./lattice";
 import type { TLotLayout } from "./lots";
-import type { TRoadRoom } from "./stranded";
 
 import { TRAPS } from "../content/traps";
 import { inStock, isFresh } from "../core/armory";
@@ -227,33 +226,6 @@ function groundOf(node: TNode, streets: TStreets, lotAt: (cell: TTile) => TLotLa
 }
 
 /**
- * Lists the lots' wall tiles right beside a crossing's roads, but for their openings.
- *
- * @param roads The crossing's road cells
- * @param lotAt Gets the lot on a cell, if any
- * @returns The tiles
- */
-function wallsBy(roads: readonly TRoad[], lotAt: (cell: TTile) => TLotLayout | null): TTile[] {
-  const steps = Array.from({ length: CELL_TILES }, (_, index) => index);
-
-  return roads.flatMap(({ cell, corner }) => WAY_LIST.flatMap((way) => {
-    const lot = lotAt(beside(cell, way));
-
-    if (!lot) {
-      return [];
-    }
-
-    const walls = wallTiles(lot.walls);
-    const open = new Set(openingsOf(lot).flatMap(opening => columnsOf(opening).map(x => keyOf({ x, y: opening.row }))));
-    const line = way === "north" ? corner.y - 1 : way === "west" ? corner.x - 1 : way === "south" ? corner.y + CELL_TILES : corner.x + CELL_TILES;
-
-    return steps
-      .map(step => runsDown(way) ? { x: corner.x + step, y: line } : { x: line, y: corner.y + step })
-      .filter(tile => walls.has(keyOf(tile)) && !open.has(keyOf(tile)));
-  }));
-}
-
-/**
  * Lists the spots against the bottom wall of a lot above one of a crossing's roads, where
  * something usable can stand: the lot's own wall for two tiles either side, so it centers the
  * same whatever is built beside it, no opening behind it, and nothing kept clear there or beside it.
@@ -313,9 +285,9 @@ export interface TSite {
  * @param site The crossing, and what's there
  * @param catalog Every baked prop, by name
  * @param stock What the player's runs can bring
- * @returns The fragment, and the room there is on its roads
+ * @returns The fragment, and the tiles nothing else may be put down on
  */
-export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TStock): { readonly fragment: TFragment; readonly room: TRoadRoom } {
+export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TStock): { readonly fragment: TFragment; readonly kept: ReadonlySet<string> } {
   const { seed, node, streets, district, landmarks, lotAt, ring, sealed } = site;
   const random = diceFor(seed, CROSSING_SALT, node.x, node.y);
   const builder = new FragmentBuilder(catalog);
@@ -406,7 +378,7 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
 
   const empty = (x: number, y: number): boolean => clear(x, y) && !standing.has(keyOf({ x, y }));
   // What's put down from here on is only in the way where it stands.
-  const room = { kept: new Set(kept), walls: () => wallsBy(roads, lotAt) };
+  const free = new Set(kept);
 
   lineQuays(builder, roads, site.isSea, empty, keep);
   furnish(builder, roads, random, empty, keep, FURNITURE[district], ringOf(node) >= 2 ? streets : () => "gated");
@@ -415,7 +387,7 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
   plantTrees(builder, roads, random, empty, keep, district, site.isSea);
   growWeeds(builder, roads, random, clear, site.growthOn);
 
-  return { fragment: builder.build(), room };
+  return { fragment: builder.build(), kept: free };
 }
 
 /**

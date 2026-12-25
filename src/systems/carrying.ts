@@ -20,7 +20,7 @@ import { isDefined } from "@eoussama/core";
 import { Actor, Color, Sprite, vec } from "excalibur";
 
 import { Player } from "../actors/characters/player";
-import { depthAt } from "../art/depth";
+import { depthAt, depthOn, stand } from "../art/depth";
 import { propLook } from "../art/map-art";
 import { markerSprite, paintMarkers } from "../art/markers";
 import { readyWorn, WEAR_STAGES, wornSprite } from "../art/wear";
@@ -772,6 +772,7 @@ export class Carrying {
   #lift(item: TCarryable): void {
     this.#shaking.delete(item);
     this.#touched.add(item);
+    stand(item.body, null);
 
     if (item.prop) {
       this.#level.liftProp(item.prop.id);
@@ -1239,6 +1240,7 @@ export class Carrying {
     this.#gone.add(item.id);
     this.#items.splice(this.#items.indexOf(item), 1);
     this.#moved = true;
+    stand(item.body, null);
     this.#stage.remove(item.body);
 
     if (item.shadow) {
@@ -1318,6 +1320,7 @@ export class Carrying {
   #put(item: TCarryable, middle: TVec): void {
     item.body.rotation = 0;
     show(item, middle, 0);
+    stand(item.body, baseAt(item, middle));
     this.#moved = true;
     this.#stage.moved(item.body);
 
@@ -1461,7 +1464,7 @@ function show(item: TCarryable, middle: TVec, height: number): void {
 
   body.pos = vec(middle.x + item.bodyOffset.x, middle.y + item.bodyOffset.y) as Vector;
   body.graphics.offset = vec(x / per, y / per);
-  body.z = depthAt(middle.y + (item.base.bottom - item.base.top) / 2);
+  body.z = depthOn(baseAt(item, middle));
 
   if (item.shadow && item.shadowOffset) {
     item.shadow.pos = vec(middle.x + item.shadowOffset.x, middle.y + item.shadowOffset.y);

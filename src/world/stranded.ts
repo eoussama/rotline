@@ -4,17 +4,21 @@ import type { TTile } from "../core/grid";
 import type { TPropCatalog, TTileRect } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
+import type { TNeighbor } from "./car-room";
 import type { TCar } from "./cars";
+import type { TNookGround } from "./nooks";
 
 import { CELL_TILES } from "../core/grid";
+import { SOLID_COVER, tileCover } from "../core/props";
 import { pickOne } from "../core/random";
 import { fromGround } from "../core/slant";
 import { add, boxesOverlap, inBox, moveBox, normalize, scale, wayOf } from "../core/vec";
 import { Ways } from "../core/ways";
 import { carsIn, groundOf, groundTurned, imageAbout, MOST_TURN, slid, takenIn, tilesIn, turned, widened } from "./car-room";
 import { CARS, waysOf } from "./cars";
-import { keyOf } from "./lattice";
+import { beside, keyOf, runsDown, WAY_LIST } from "./lattice";
 import { coveredBy } from "./lots";
+import { leavesNook } from "./nooks";
 import { wornByCrash } from "./worn-cars";
 
 
@@ -52,11 +56,43 @@ const OUT = 1.4;
 const LANES = { car: 2.5, foot: 1 } as const;
 
 /**
- * The room there is on a crossing's roads: the tiles nothing may be left on, and the walls along them.
+ * How far into whatever's beside a road the ways off it are looked at, in tiles: room for the largest car.
+ */
+const DEEP = 3;
+
+/**
+ * The room there is on a crossing's roads: the tiles nothing may be left on, and the pieces of town beside them.
  */
 export interface TRoadRoom {
   readonly kept: ReadonlySet<string>;
-  readonly walls: () => readonly TTile[];
+  readonly around: readonly TNeighbor[];
+}
+
+/**
+ * Lists the ways off some roads into what's beside them: for every gap in its walls, the ground right past it.
+ *
+ * @param cells The road cells
+ * @param around The pieces of town beside them
+ * @returns The tiles, those past one gap never beside those past another
+ */
+function waysOff(cells: readonly TTile[], around: readonly TNeighbor[]): TTile[] {
+  const steps = Array.from({ length: CELL_TILES }, (_, index) => index);
+  const besides = new Map(around.flatMap(piece => piece.cells.map(cell => [keyOf(cell), piece] as const)));
+
+  return cells.flatMap(cell => WAY_LIST.flatMap((way) => {
+    const next = beside(cell, way);
+    const piece = besides.get(keyOf(next));
+
+    if (!piece) {
+      return [];
+    }
+
+    const { x, y } = { x: next.x * CELL_TILES, y: next.y * CELL_TILES };
+    const far = CELL_TILES - 1;
+    const past = (step: number, deep: number): TTile => runsDown(way) ? { x: x + step, y: y + (way === "south" ? deep : far - deep) } : { x: x + (way === "east" ? deep : far - deep), y: y + step };
+
+    return steps.filter(step => tileCover(piece.sturdy, past(step, 0)) < SOLID_COVER).flatMap(step => steps.slice(0, DEEP).map(deep => past(step, deep)));
+  }));
 }
 
 /**
@@ -113,8 +149,8 @@ function runsInto(moving: readonly TTileRect[], way: TVec, others: readonly TTil
 
 /**
  * Leaves a car badly by some crossings: across the road or out in the middle of it, or run into a wall, a lamp post or
- * another car. It never closes a way, not even for a car, and never stands where something's kept clear. One that's
- * parked there is moved, or else one is left there.
+ * another car. It never closes a way, not even for a car, never leaves a nook by it where nothing gets at whoever hides
+ * there, and never stands where something's kept clear. One that's parked there is moved, or else one is left there.
  *
  * @param fragment The crossing, with everything on it
  * @param catalog Every baked prop, by name
@@ -123,43 +159,58 @@ function runsInto(moving: readonly TTileRect[], way: TVec, others: readonly TTil
  * @returns The crossing, with the car
  */
 export function leaveBadly(fragment: TFragment, catalog: TPropCatalog, random: TRandom, room: TRoadRoom): TFragment {
-  const cars = carsIn(fragment, catalog);
-  const moved = pickOne([...cars.values()], random);
+  const parked = [...carsIn(fragment, catalog).values()];
+  const moved = pickOne(parked, random);
   const car = moved?.car ?? pickOne(CARS.across, random)!;
 
   if (random() >= (moved ? CHANCES.moved : CHANCES.left)) {
     return fragment;
   }
 
+  const { around } = room;
   const cells = fragment.ground.map(({ cell }) => cell);
-  const laid = coveredBy(cells);
+  const [laid, built] = [coveredBy(cells), coveredBy(around.flatMap(piece => piece.cells))];
+  // Whether the road goes on there, where another crossing leaves what it may.
+  const goesOn = (x: number, y: number): boolean => !laid(x, y) && !built(x, y);
   const { sturdy, slight, tiles, shown } = takenIn(fragment, catalog);
-  const others = [...cars.values()].filter(other => other !== moved).flatMap(groundOf);
-  const walls = room.walls().map(({ x, y }): TTileRect => ({ left: x, top: y, right: x + 1, bottom: y + 1 }));
-  const hard = [...sturdy, ...others, ...walls].map(widened);
-  const inWay = [...hard, ...slight.map(widened)];
+  const others = parked.filter(other => other !== moved).flatMap(groundOf);
+  const [firm, loose, cars] = [[...sturdy, ...around.flatMap(piece => piece.sturdy)], [...slight, ...around.flatMap(piece => piece.slight)], [...others, ...around.flatMap(piece => piece.cars)]];
+  const hard = [...firm, ...cars].map(widened);
+  const inWay = [...hard, ...loose.map(widened)];
   const needed = new Set(tiles.map(keyOf));
   const [aslant, square] = [true, false].map(so => waysOf(car.model).filter(({ faces }) => isAslant(faces) === so)) as [TCar[], TCar[]];
-  let ways: TNullable<readonly Ways[]> = null;
+  /** The ways past, and the ground a nook could be on, worked out once there's a spot to look at */
+  let ground: TNullable<{ readonly ways: readonly Ways[]; readonly about: TNookGround }> = null;
 
-  const fits = (ground: readonly TTileRect[]): boolean => {
-    if (ground.some(box => inWay.some(other => boxesOverlap(box, other)))) {
+  const lookAbout = (): { readonly ways: readonly Ways[]; readonly about: TNookGround } => {
+    const off = waysOff(cells, around);
+    const open = new Set(off.map(keyOf));
+
+    return {
+      // The road stays open by itself, whatever ways there are round through what's beside it.
+      ways: [new Ways(cells, [...sturdy, ...others], LANES.car), new Ways(cells, [...sturdy, ...others, ...slight], LANES.foot), ...off.length > 0 ? [new Ways(cells, [...firm, ...cars], LANES.car, off)] : []],
+      about: { props: [...firm, ...loose], cars, isOpen: tile => laid(tile.x, tile.y) || !built(tile.x, tile.y) || open.has(keyOf(tile)) },
+    };
+  };
+
+  const fits = (parts: readonly TTileRect[]): boolean => {
+    if (parts.some(box => inWay.some(other => boxesOverlap(box, other)))) {
       return false;
     }
 
-    const clear = ground.flatMap(tilesIn).every((tile) => {
+    const clear = parts.flatMap(tilesIn).every((tile) => {
       const key = keyOf(tile);
 
-      return laid(tile.x, tile.y) && !room.kept.has(key) && !needed.has(key);
+      return laid(tile.x, tile.y) && !room.kept.has(key) && !needed.has(key) && ![-1, 1].some(by => goesOn(tile.x + by, tile.y) || goesOn(tile.x, tile.y + by));
     });
 
     if (!clear) {
       return false;
     }
 
-    ways ??= [new Ways(cells, [...sturdy, ...others], LANES.car), new Ways(cells, [...sturdy, ...others, ...slight], LANES.foot)];
+    ground ??= lookAbout();
 
-    return ways.every(way => way.leftOpen(ground));
+    return ground.ways.every(way => way.leftOpen(parts)) && !leavesNook(parts, ground.about);
   };
 
   const place = (crashed: boolean): TNullable<TPropPlacement> => {
@@ -168,9 +219,9 @@ export function leaveBadly(fragment: TFragment, catalog: TPropCatalog, random: T
     const along = (): number => OUT + random() * (CELL_TILES - OUT * 2);
     const at = { x: cell.x * CELL_TILES + along(), y: cell.y * CELL_TILES + along() };
     const turn = (random() * 2 - 1) * MOST_TURN;
-    const ground = groundTurned(as, at, turn);
+    const parts = groundTurned(as, at, turn);
     const way = normalize(fromGround(wayOf(as.faces + turn)));
-    const far = crashed ? Math.max(0, runsInto(ground, way, hard) - RAN.short) : 0;
+    const far = crashed ? Math.max(0, runsInto(parts, way, hard) - RAN.short) : 0;
 
     if (far > RAN.most) {
       return null;
@@ -178,7 +229,7 @@ export function leaveBadly(fragment: TFragment, catalog: TPropCatalog, random: T
 
     const by = scale(way, far);
 
-    if (!fits(ground.map(box => moveBox(box, by)))) {
+    if (!fits(parts.map(box => moveBox(box, by)))) {
       return null;
     }
 

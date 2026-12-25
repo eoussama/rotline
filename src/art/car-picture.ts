@@ -47,6 +47,12 @@ export interface TCarLooks {
 const NEARER = 0.000001;
 
 /**
+ * What chars a wreck there's no burned out picture of, such as one that isn't where the town parked it: the same for
+ * all of them, made once one needs it.
+ */
+let charring: TNullable<Material> | undefined;
+
+/**
  * A mark as it's drawn: which, and where it shows.
  */
 interface TDrawnMark {
@@ -79,8 +85,6 @@ export class CarPicture {
   #pose: TNullable<TCarPose> = null;
   /** The bottom of the ground it takes up now */
   #foot = 0;
-  /** What chars a wreck there's no burned out picture of, such as one that isn't where the town parked it */
-  #charred: TNullable<Material> = null;
   #burnt = false;
   /** Whether its engine is gone, which leaves its hood open on nothing */
   #gutted = false;
@@ -286,8 +290,11 @@ export class CarPicture {
    * @param body What shows it
    */
   #paint(body: Actor): void {
-    this.#charred ??= this.#burnt ? shaderMaterial(this.#stage.scene, "charred") : null;
-    body.graphics.material = this.#burnt ? this.#charred : null;
+    if (this.#burnt && charring === undefined) {
+      charring = shaderMaterial(this.#stage.scene, "charred");
+    }
+
+    body.graphics.material = this.#burnt ? charring ?? null : null;
   }
 
   /**

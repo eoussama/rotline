@@ -2,6 +2,7 @@ import type { TFragment, TPropPlacement } from "../src/core/fragment";
 import type { TTile } from "../src/core/grid";
 import type { TTilesetTile } from "../src/core/props";
 import type { TBox } from "../src/core/vec";
+import type { TNeighbor } from "../src/world/car-room";
 
 import { readFileSync } from "node:fs";
 
@@ -23,7 +24,7 @@ const catalog = propCatalog((JSON.parse(readFileSync("public/maps/props.tsj", "u
 const ROLLS = 160;
 // Three road cells in a row, with a wall all along above them.
 const ROAD = [1, 2, 3].map(x => ({ x, y: 1 }));
-const WALL = Array.from({ length: 18 }, (_, index) => ({ x: 6 + index, y: 5 }));
+const ABOVE = { cells: ROAD.map(({ x }) => ({ x, y: 0 })), sturdy: [{ left: 6, top: 5, right: 24, bottom: 6 }], slight: [], cars: [] };
 
 /**
  * Builds the road.
@@ -44,10 +45,11 @@ function road(car?: string): FragmentBuilder {
  *
  * @param from The road
  * @param kept The tiles kept clear
+ * @param above What's above the road
  * @returns The roads
  */
-function leave(from: TFragment, kept: readonly TTile[] = []): TFragment[] {
-  return Array.from({ length: ROLLS }, (_, roll) => leaveBadly(from, catalog, diceFor(roll, 1), { kept: new Set(kept.map(keyOf)), walls: () => WALL }));
+function leave(from: TFragment, kept: readonly TTile[] = [], above: TNeighbor = ABOVE): TFragment[] {
+  return Array.from({ length: ROLLS }, (_, roll) => leaveBadly(from, catalog, diceFor(roll, 1), { kept: new Set(kept.map(keyOf)), around: [above] }));
 }
 
 /**
@@ -108,6 +110,22 @@ describe("cars left badly", () => {
         expect(box.left >= 6 && box.right <= 24 && box.top >= 6 && box.bottom <= 12).toBe(true);
         expect([...kept.map(({ x, y }) => ({ left: x, top: y, right: x + 1, bottom: y + 1 })), post].some(other => boxesOverlap(box, other))).toBe(false);
       }
+    }
+  });
+
+  it("never stand where another crossing's road begins, or before a way in for a car", () => {
+    // The wall is open three tiles wide in the middle, but for what sticks out of it.
+    const gapped = { ...ABOVE, sturdy: [{ ...ABOVE.sturdy[0]!, right: 13.1 }, { ...ABOVE.sturdy[0]!, left: 15.9 }] };
+    const cars = badlyLeft(leave(road().build(), [], gapped)).map(car => car.askew!.ground);
+
+    expect(cars.length).toBeGreaterThan(ROLLS * 0.1);
+
+    for (const ground of cars) {
+      expect(ground.every(({ left, right, bottom }) => left >= 7 && right <= 23 && bottom <= 11)).toBe(true);
+      // Straight up through the gap, at least the largest car's width.
+      const [from, to] = [Math.min(...ground.filter(({ top }) => top < 8).map(({ left }) => left)), Math.max(...ground.filter(({ top }) => top < 8).map(({ right }) => right))];
+
+      expect(to <= 13.7 || from >= 15.3 || from === Infinity, JSON.stringify(ground)).toBe(true);
     }
   });
 });

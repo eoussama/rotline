@@ -11,7 +11,13 @@ import { CELL_TILES } from "./grid";
 const STEPS = 2;
 
 /**
- * How many of those a cell is across.
+ * How much of a step may be stood on before it's shut: walls stick out of their tiles a little, which narrows no way
+ * enough to matter.
+ */
+const SLACK = 0.25;
+
+/**
+ * How many steps a cell is across.
  */
 const CELL_STEPS = CELL_TILES * STEPS;
 
@@ -38,23 +44,27 @@ export class Ways {
    * @param cells The cells
    * @param solid What stands there, in tiles
    * @param width How wide whatever goes there is, in tiles
+   * @param beyond Tiles off the cells it gets onto from them, such as those past a gap in the wall beside them
    */
-  constructor(cells: readonly TTile[], solid: readonly TTileRect[], width: number) {
-    const [xs, ys] = [cells.map(({ x }) => x), cells.map(({ y }) => y)];
+  constructor(cells: readonly TTile[], solid: readonly TTileRect[], width: number, beyond: readonly TTile[] = []) {
+    const [lefts, tops] = [[...cells.map(({ x }) => x * CELL_TILES), ...beyond.map(({ x }) => x)], [...cells.map(({ y }) => y * CELL_TILES), ...beyond.map(({ y }) => y)]];
+    const [rights, bottoms] = [[...cells.map(({ x }) => (x + 1) * CELL_TILES), ...beyond.map(({ x }) => x + 1)], [...cells.map(({ y }) => (y + 1) * CELL_TILES), ...beyond.map(({ y }) => y + 1)]];
 
     this.#cells = cells;
-    this.#left = Math.min(...xs) * CELL_STEPS;
-    this.#top = Math.min(...ys) * CELL_STEPS;
-    this.#columns = (Math.max(...xs) + 1) * CELL_STEPS - this.#left;
-    this.#rows = (Math.max(...ys) + 1) * CELL_STEPS - this.#top;
+    this.#left = Math.min(...lefts) * STEPS;
+    this.#top = Math.min(...tops) * STEPS;
+    this.#columns = Math.max(...rights) * STEPS - this.#left;
+    this.#rows = Math.max(...bottoms) * STEPS - this.#top;
     this.#wide = Math.ceil(width * STEPS);
     this.#shut = new Uint8Array(this.#columns * this.#rows).fill(1);
 
-    for (const { x, y } of cells) {
-      const from = x * CELL_STEPS - this.#left;
+    for (const [tiles, across] of [[cells, CELL_STEPS], [beyond, STEPS]] as const) {
+      for (const { x, y } of tiles) {
+        const from = x * across - this.#left;
 
-      for (let row = y * CELL_STEPS - this.#top; row < (y + 1) * CELL_STEPS - this.#top; row++) {
-        this.#shut.fill(0, row * this.#columns + from, row * this.#columns + from + CELL_STEPS);
+        for (let row = y * across - this.#top; row < (y + 1) * across - this.#top; row++) {
+          this.#shut.fill(0, row * this.#columns + from, row * this.#columns + from + across);
+        }
       }
     }
 
@@ -108,16 +118,19 @@ export class Ways {
   }
 
   /**
-   * Shuts the steps a box reaches into.
+   * Shuts the steps a box reaches into, by more than a little.
    *
    * @param shut The steps
    * @param box The box, in tiles
    */
   #close(shut: Uint8Array, box: TTileRect): void {
-    const left = Math.max(0, Math.floor(box.left * STEPS) - this.#left);
-    const right = Math.min(this.#columns, Math.ceil(box.right * STEPS) - this.#left);
+    const left = Math.max(0, Math.floor(box.left * STEPS + SLACK) - this.#left);
+    const right = Math.min(this.#columns, Math.ceil(box.right * STEPS - SLACK) - this.#left);
 
-    for (let row = Math.max(0, Math.floor(box.top * STEPS) - this.#top); row < Math.min(this.#rows, Math.ceil(box.bottom * STEPS) - this.#top); row++) {
+    const top = Math.max(0, Math.floor(box.top * STEPS + SLACK) - this.#top);
+    const bottom = Math.min(this.#rows, Math.ceil(box.bottom * STEPS - SLACK) - this.#top);
+
+    for (let row = top; row < bottom; row++) {
       if (right > left) {
         shut.fill(1, row * this.#columns + left, row * this.#columns + right);
       }

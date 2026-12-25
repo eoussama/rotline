@@ -7,12 +7,14 @@ import type { TTile } from "../core/grid";
 import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TArena } from "./arena";
+import type { TNeighbor } from "./car-room";
 import type { TDistrict } from "./districts";
 import type { THarbor } from "./harbor";
 import type { TLandmark } from "./landmarks";
 import type { TBlock, TNode, TStreets } from "./lattice";
 import type { TBlockLayout, TLotLayout, TOpening } from "./lots";
 
+import { isDefined } from "@eoussama/core";
 import { DEFENSES } from "../content/defenses";
 import { PERKS, TRAP_PERKS } from "../content/perks";
 import { BARE_STOCK, drivesAny, fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
@@ -24,6 +26,7 @@ import { arenaFinds, arenaMiddle, arenaNodes, arenasOf, AROUND, blockIn, findsDi
 import { leaveAskew } from "./askew";
 import { FragmentBuilder } from "./builder";
 import { buildingsFragment } from "./buildings";
+import { neighborOf } from "./car-room";
 import { leaveSupplies } from "./car-supplies";
 import { byWeight, DISTRICTS } from "./districts";
 import { meanGrowth, overgrowthOf } from "./greenery";
@@ -457,7 +460,7 @@ export class TownPlan {
   /** Each sector's finds, worked out the first time one of its crossings or lots is built */
   readonly #finds = new Map<string, readonly TSectorFind[]>();
   readonly #built = new Set<string>();
-  readonly #blocks = new Set<string>();
+  readonly #blocks = new Map<string, TNeighbor>();
   readonly #reached = new Set<string>();
   readonly #layouts = new Map<string, TBlockLayout>();
   /** What each crossing and lot has room for, worked out once: placing finds asks over and over */
@@ -498,11 +501,14 @@ export class TownPlan {
 
     this.#built.add(keyOf(START_NODE));
 
+    const start = startFragment(this.seed, this.#catalog, this.#stock);
+    const stands = neighborOf(start, this.#catalog);
+
     for (const lot of START_LOTS) {
-      this.#blocks.add(keyOf(lot.block));
+      this.#blocks.set(keyOf(lot.block), stands);
     }
 
-    return [startFragment(this.seed, this.#catalog, this.#stock), ...this.reach(START_NODE)];
+    return [start, ...this.reach(START_NODE)];
   }
 
   /**
@@ -567,14 +573,16 @@ export class TownPlan {
       const layout = this.layoutOf(block);
       const random = diceFor(this.seed, INSIDE_SALT, block.x, block.y);
 
-      this.#blocks.add(keyOf(block));
+      const built = this.#supplied(this.#parked(this.#fragmentOf(layout, random), []), layout.district, LOT_SUPPLY_SALT, block);
 
-      return this.#supplied(this.#parked(this.#fragmentOf(layout, random), []), layout.district, LOT_SUPPLY_SALT, block);
+      this.#blocks.set(keyOf(block), neighborOf(built, this.#catalog));
+
+      return built;
     });
 
     const reserved = this.#reservedAt(node);
     const { ring, stock } = this.#wallsAt(node, ringOf(node), !this.arena || inArena(this.arena, node));
-    const { fragment, room } = crossingFragment({
+    const { fragment, kept } = crossingFragment({
       seed: this.seed,
       node,
       streets: this.#streetsOf(node),
@@ -590,8 +598,9 @@ export class TownPlan {
     const pier = this.harbor && keyOf(this.harbor.node) === keyOf(node) ? [pierFragment(this.harbor, this.#catalog)] : [];
 
     // A match's streets are kept as they are, the same for everyone from wherever they come.
-    const left = this.arena ? fragment : leaveBadly(fragment, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), room);
-    const crossing = this.#supplied(this.#parked(left, reserved), this.streets.district(node), ROAD_SUPPLY_SALT, node, room.kept);
+    const around = [...new Set(blocksAround(node).map(block => this.#blocks.get(keyOf(block)))), ...waters.map(water => neighborOf(water, this.#catalog))].filter(isDefined);
+    const left = this.arena ? fragment : leaveBadly(fragment, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), { kept, around });
+    const crossing = this.#supplied(this.#parked(left, reserved), this.streets.district(node), ROAD_SUPPLY_SALT, node, kept);
 
     return [...blocks, crossing, ...waters, ...pier];
   }

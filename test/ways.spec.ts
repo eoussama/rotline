@@ -29,7 +29,9 @@ describe("the ways about a crossing", () => {
     expect(ways.leftOpen([])).toBe(true);
     expect(ways.leftOpen([box(6, 0, 9, 3.5)])).toBe(true);
     expect(ways.leftOpen([box(0, 0, 3, 3.5)])).toBe(true);
-    expect(ways.leftOpen([box(6, 0, 9, 3.6)])).toBe(false);
+    expect(ways.leftOpen([box(6, 0, 9, 3.7)])).toBe(false);
+    // A little less makes no difference, as where a wall sticks out of its tiles.
+    expect(ways.leftOpen([box(6, 0, 9, 3.6)])).toBe(true);
     // From above and below at once.
     expect(ways.leftOpen([box(0, 0, 3, 2), box(3, 4, 6, 6)])).toBe(false);
   });
@@ -58,5 +60,17 @@ describe("the ways about a crossing", () => {
 
     expect(new Ways(CELLS, [], 1).leftOpen(put)).toBe(true);
     expect(new Ways(CELLS, [], 2.5).leftOpen(put)).toBe(false);
+  });
+
+  it("lead off the cells through a gap in the walls beside them, where that's said", () => {
+    // Three tiles wide, above the first cell.
+    const gap = [1, 2, 3].flatMap(x => [1, 2, 3].map(up => ({ x: 12 + x, y: 30 - up })));
+    const before = box(0, 0.5, 3, 2.5);
+
+    expect(new Ways(CELLS, [], 2.5).leftOpen([before])).toBe(true);
+    expect(new Ways(CELLS, [], 2.5, gap).leftOpen([before])).toBe(false);
+    expect(new Ways(CELLS, [], 2.5, gap).leftOpen([box(6, 0.5, 9, 2.5)])).toBe(true);
+    // Something stands in it already.
+    expect(new Ways(CELLS, [box(1, -2, 2, -1)], 2.5, gap).leftOpen([before])).toBe(true);
   });
 });

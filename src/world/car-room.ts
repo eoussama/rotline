@@ -14,6 +14,7 @@ import { SETTINGS } from "../settings";
 import { spanTiles } from "./builder";
 import { fireTiles } from "./burning";
 import { CAR_PROPS } from "./cars";
+import { coveredBy } from "./lots";
 
 
 
@@ -48,6 +49,20 @@ interface TTaken {
   readonly tiles: readonly TTile[];
   readonly shown: readonly TTile[];
 }
+
+/**
+ * A piece of town beside another one: the cells it's on, and what stands near its edges, in tiles, its cars apart, as
+ * slices of the ground each takes up.
+ */
+export interface TNeighbor extends Pick<TTaken, "sturdy" | "slight"> {
+  readonly cells: readonly TTile[];
+  readonly cars: readonly TTileRect[];
+}
+
+/**
+ * How far in from the edge of a piece of town what stands there matters to what's put down outside, in tiles.
+ */
+const EDGE = 4;
 
 /**
  * Lists the tiles a box reaches into.
@@ -170,6 +185,50 @@ export function carsIn(fragment: TFragment, catalog: TPropCatalog): Map<TPropPla
  */
 export function groundOf(parked: TParked): readonly TTileRect[] {
   return parked.placement.askew?.ground ?? [parked.base];
+}
+
+/**
+ * Joins tiles side by side into boxes, one for each run along a row.
+ *
+ * @param tiles The tiles
+ * @returns The boxes, in tiles
+ */
+function runsOf(tiles: readonly TTile[]): TTileRect[] {
+  const runs: { left: number; top: number; right: number; bottom: number }[] = [];
+
+  for (const { x, y } of tiles.toSorted((a, b) => a.y - b.y || a.x - b.x)) {
+    const last = runs.at(-1);
+
+    if (last?.top === y && last.right >= x) {
+      last.right = x + 1;
+    }
+    else {
+      runs.push({ left: x, top: y, right: x + 1, bottom: y + 1 });
+    }
+  }
+
+  return runs;
+}
+
+/**
+ * Finds what stands near the edges of a piece of town: its walls, what it's shut by, its cars and all else.
+ *
+ * @param fragment The piece of town
+ * @param catalog Every baked prop, by name
+ * @returns It, for what's put down beside it
+ */
+export function neighborOf(fragment: TFragment, catalog: TPropCatalog): TNeighbor {
+  const cells = fragment.ground.map(({ cell }) => cell);
+  const { sturdy, slight } = takenIn(fragment, catalog);
+  const laid = coveredBy(cells);
+  const outer = ({ left, top, right, bottom }: TTileRect): boolean => [left - EDGE, right + EDGE].some(x => [top - EDGE, bottom + EDGE].some(y => !laid(Math.floor(x), Math.floor(y))));
+
+  return {
+    cells,
+    sturdy: [...sturdy, ...runsOf([...fragment.walls, ...fragment.shut ?? []])].filter(outer),
+    slight: slight.filter(outer),
+    cars: [...carsIn(fragment, catalog).values()].flatMap(groundOf).filter(outer),
+  };
 }
 
 /**

@@ -16,9 +16,10 @@ import { standMiddle } from "../core/level";
 import { ART_TILE_PIXELS, inWorld } from "../core/props";
 import { boxMiddle } from "../core/vec";
 import { Art } from "../resources";
+import { CAR_PROPS } from "../world/cars";
 import { PIECES, SOFT_PIECES } from "../world/pieces";
 import { paintCanvas } from "./canvas";
-import { depthAt } from "./depth";
+import { depthAt, stand } from "./depth";
 import { paintGrit } from "./grit";
 import { growGrass } from "./overgrowth";
 import { paintSea } from "./sea";
@@ -230,7 +231,9 @@ export interface TPlacedPiece<T extends Actor = Actor> {
 export function placePiece<T extends Actor>(stage: Stage, body: T, piece: TPropPiece, scale: number): TPlacedPiece<T> {
   const shadow = pieceShadow(piece, body.pos, scale);
 
-  body.z = depthAt(body.pos.y);
+  const base = pieceBase(piece, body.pos, scale);
+
+  stand(body, base);
   standPiece(body, piece, scale);
   stage.add(body);
 
@@ -238,7 +241,7 @@ export function placePiece<T extends Actor>(stage: Stage, body: T, piece: TPropP
     stage.add(shadow);
   }
 
-  return { body, shadow, top: pieceTop(piece, body.pos, scale), base: pieceBase(piece, body.pos, scale) };
+  return { body, shadow, top: pieceTop(piece, body.pos, scale), base };
 }
 
 /**
@@ -543,6 +546,11 @@ function showProp(prop: TAddedProp, tileSize: number): TShownProp {
   const fronts = ground.map(({ bottom }) => bottom);
 
   body.z = depthAt(fronts.length > 0 ? (askew ? Math.max(...fronts) : Math.min(...fronts)) * tileSize : body.pos.y);
+
+  // A car's own depth changes as it's driven off, and it stands slanting itself.
+  if (base && ground.length === 1 && !CAR_PROPS.has(spec.name)) {
+    stand(body, inWorld(base, tileSize));
+  }
 
   const shadow = Art.shadow(spec.name);
 
