@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 508,
+  "tilecount": 520,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -18772,6 +18772,432 @@
           "name": "shadowof",
           "type": "string",
           "value": "perk-bloodMoney"
+        }
+      ]
+    },
+    {
+      "id": 616,
+      "image": "art/props/car-pickup-armored-burnt-0.png",
+      "imagewidth": 130,
+      "imageheight": 204,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-burnt-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.242
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.798
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 12
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 617,
+      "image": "art/props/car-pickup-armored-burnt-1.png",
+      "imagewidth": 266,
+      "imageheight": 131,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-burnt-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.463
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.598
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 6
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 618,
+      "image": "art/props/car-sports-armored-burnt-0.png",
+      "imagewidth": 143,
+      "imageheight": 196,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-burnt-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.225
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.993
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.854
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 15
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 619,
+      "image": "art/props/car-sports-armored-burnt-1.png",
+      "imagewidth": 273,
+      "imageheight": 126,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-burnt-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.382
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.694
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 22
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 620,
+      "image": "art/props/car-truck-armored-burnt-0.png",
+      "imagewidth": 145,
+      "imageheight": 252,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-burnt-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.007
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.392
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.986
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.656
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 21
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "id": 621,
+      "image": "art/props/car-truck-armored-burnt-1.png",
+      "imagewidth": 271,
+      "imageheight": 173,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-burnt-1"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.563
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.99
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.509
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 6
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 622,
+      "image": "art/props/car-pickup-armored-burnt-0-shadow.png",
+      "imagewidth": 135,
+      "imageheight": 202,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-burnt-0"
+        }
+      ]
+    },
+    {
+      "id": 623,
+      "image": "art/props/car-pickup-armored-burnt-1-shadow.png",
+      "imagewidth": 283,
+      "imageheight": 128,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-burnt-1"
+        }
+      ]
+    },
+    {
+      "id": 624,
+      "image": "art/props/car-sports-armored-burnt-0-shadow.png",
+      "imagewidth": 147,
+      "imageheight": 195,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-burnt-0"
+        }
+      ]
+    },
+    {
+      "id": 625,
+      "image": "art/props/car-sports-armored-burnt-1-shadow.png",
+      "imagewidth": 266,
+      "imageheight": 123,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-burnt-1"
+        }
+      ]
+    },
+    {
+      "id": 626,
+      "image": "art/props/car-truck-armored-burnt-0-shadow.png",
+      "imagewidth": 163,
+      "imageheight": 247,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-burnt-0"
+        }
+      ]
+    },
+    {
+      "id": 627,
+      "image": "art/props/car-truck-armored-burnt-1-shadow.png",
+      "imagewidth": 307,
+      "imageheight": 168,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-burnt-1"
         }
       ]
     }
