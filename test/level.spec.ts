@@ -580,8 +580,8 @@ describe("what stops a car", () => {
     const area = { left: 8 * 32, top: 6 * 32, right: 12 * 32, bottom: 15 * 32 };
 
     level.build({ tile: { x: 9, y: 10 }, boxes: [wall], solid: true, toll: 7 });
-    level.move(mine!.id, { boxes: [own], cover: own, toll: null });
-    level.move(theirs!.id, { boxes: [other], cover: other, toll: null });
+    level.move(mine!.id, { boxes: [own], covers: [own], toll: null });
+    level.move(theirs!.id, { boxes: [other], covers: [other], toll: null });
 
     expect(level.roadblocks(area, mine!.id)).toHaveLength(2);
     expect(level.roadblocks(area, mine!.id)).toEqual(expect.arrayContaining([wall, other]));

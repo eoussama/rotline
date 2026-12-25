@@ -398,15 +398,17 @@ export function carGround(pose: TCarPose, size: TCarBuild["size"]): TBox[] {
 }
 
 /**
- * Finds the ground a car is drawn over behind it: as far up the screen as its top reaches.
+ * Finds the ground a car is drawn over behind it: above every part of it, as far up the screen as that part reaches.
  *
  * @param pose Where it is and the way it points
  * @param body Its body
- * @param whole All around the ground it takes up
- * @returns The ground
+ * @returns The ground, as boxes, some of it twice
  */
-export function carCover(pose: TCarPose, body: TCarBody, whole: TBox): TBox {
-  const tops = [body.side, ...body.tops].flatMap(({ from, to, aside, high }) => [from, to].flatMap(x => [-aside, aside].map(y => onCar(pose, { x, y }).y - high * UPRIGHT)));
+export function carCovers(pose: TCarPose, body: TCarBody): TBox[] {
+  return [body.side, ...body.tops].flatMap(({ from, to, aside, high }) => {
+    const { x, y } = onCar(pose, { x: (from + to) / 2, y: 0 });
 
-  return { ...whole, top: Math.min(whole.top, ...tops), bottom: whole.top };
+    return carGround({ at: { x, y }, heading: pose.heading }, { length: to - from, width: aside * 2 })
+      .map(({ left, top, right }) => ({ left, top: top - high * UPRIGHT, right, bottom: top }));
+  });
 }

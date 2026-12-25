@@ -23,7 +23,7 @@ import { ARMOR, VEHICLES } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
 import { blockingAhead, SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
-import { carCover, carGround, onCar } from "../core/driving";
+import { carCovers, carGround, onCar } from "../core/driving";
 import { blastDamage } from "../core/hazards";
 import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
@@ -337,7 +337,7 @@ export class Cars {
 
     const whole = boxAroundAll(car.ground);
 
-    this.#level.move(id, away ? { boxes: car.ground, cover: carCover(car.pose, VEHICLES[car.car.make].body, whole), toll: rests ? TOLL : null } : null);
+    this.#level.move(id, away ? { boxes: car.ground, covers: carCovers(car.pose, VEHICLES[car.car.make].body), toll: rests ? TOLL : null } : null);
     slant(id, away ? car.ground : null);
     car.picture.stand(pose, whole);
     car.fire?.move(car.flames, car.hood, depthAt(whole.bottom) + OVER);
@@ -682,7 +682,7 @@ export class Cars {
     car.gone = true;
     car.health = 0;
     this.#clear(car);
-    this.#level.move(car.id, { boxes: [], cover: boxAround(car.pose.at, 0), toll: null });
+    this.#level.move(car.id, { boxes: [], covers: [], toll: null });
     slant(car.id, null);
     car.picture.hide();
     this.#burn(car, false);

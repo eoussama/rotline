@@ -37,7 +37,7 @@ function parked(): Pick<ReturnType<typeof openGround>, "level"> & { readonly id:
  * @returns It
  */
 function loose(box: TBox, toll: number | null = null): TLoose {
-  return { boxes: [box], cover: { ...box, top: box.top - 20, bottom: box.top }, toll };
+  return { boxes: [box], covers: [{ ...box, top: box.top - 20, bottom: box.top }], toll };
 }
 
 /**
@@ -63,7 +63,7 @@ describe("moving a bigger prop off its ground", () => {
     const box = moveBox(base, { x: 40, y: 24 });
 
     level.move(id, loose(box, TOLL));
-    level.move(id, { boxes: [], cover: { left: 0, top: 0, right: 0, bottom: 0 }, toll: null });
+    level.move(id, { boxes: [], covers: [], toll: null });
 
     for (const at of [boxMiddle(box), boxMiddle(base)]) {
       expect(level.solidAt(at)).toBe(false);

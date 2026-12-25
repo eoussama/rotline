@@ -78,19 +78,21 @@ export interface TBuilt {
 
 /**
  * Something big that stands free of the ground the town came with, such as a car someone drove off: the ground it
- * blocks, all round it, the ground it's drawn over behind it, and how long a way round zombies would rather walk than
+ * blocks, the ground it's drawn over behind it, and how long a way round zombies would rather walk than
  * break through it, in tiles. On the move it has none, as it's gone by the time they'd have walked round it.
  */
 export interface TLoose {
   readonly boxes: readonly TBox[];
-  readonly cover: TBox;
+  readonly covers: readonly TBox[];
   readonly toll: TNullable<number>;
 }
 
 /**
  * Something big that stops shots, where it stands now.
  */
-interface TBig extends Pick<TBulk, "boxes" | "cover" | "tiles"> {
+interface TBig extends Pick<TBulk, "boxes" | "tiles">, Pick<TLoose, "covers"> {
+  /** How far down the screen the ground it blocks starts, for which of two that hide the same spot is the front one */
+  readonly front: number;
   /** The ground it's looked for by, a box for each part: every tile it's on, as far as the town stands it there */
   readonly spread: readonly TBox[];
 }
@@ -258,7 +260,7 @@ export class Level {
       const whole = boxAroundAll(loose.boxes);
 
       this.#loose.set(id, loose);
-      this.#file(id, { ...loose, tiles: NO_TILES, spread: loose.boxes });
+      this.#file(id, { ...loose, front: whole.top, tiles: NO_TILES, spread: loose.boxes });
 
       for (const box of loose.boxes) {
         this.#bases.add(box, whole);
@@ -298,7 +300,7 @@ export class Level {
       bottom: Math.ceil(bottom / tileSize) * tileSize,
     }));
 
-    return { ...bulk, spread };
+    return { ...bulk, covers: [bulk.cover], front: bulk.cover.bottom, spread };
   }
 
   /**
@@ -309,7 +311,7 @@ export class Level {
    */
   #file(id: number, big: TBig): void {
     this.#bigs.set(id, big);
-    this.#covers.add(big.cover, id);
+    big.covers.forEach(box => this.#covers.add(box, id));
     big.boxes.forEach(box => this.#shields.add(box, id));
     big.spread.forEach(box => this.#spreads.add(box, id));
   }
@@ -326,7 +328,7 @@ export class Level {
       return;
     }
 
-    this.#covers.remove(big.cover);
+    big.covers.forEach(box => this.#covers.remove(box));
     big.boxes.forEach(box => this.#shields.remove(box));
     big.spread.forEach(box => this.#spreads.remove(box));
   }
@@ -771,15 +773,15 @@ export class Level {
   }
 
   /**
-   * Finds the covers tall props cast over a point.
+   * Finds the bigger props drawn over a point behind them.
    *
    * @param point The point
-   * @returns Their indices in the level's list of covers
+   * @returns Their map objects
    */
   coversAt(point: TVec): number[] {
     this.#settle();
 
-    return this.#covers.at(point);
+    return [...new Set(this.#covers.at(point))];
   }
 
   /**
@@ -798,7 +800,7 @@ export class Level {
    * on, or else the one drawn over it. The front one of several.
    *
    * @param point The point, on the ground under the shot
-   * @param past The covers it flew past, by index, as with a prop its shooter stands behind
+   * @param past Those it flew past, by map object, as with a prop its shooter stands behind
    * @returns The prop's map object, or `null` when it's a wall or nothing that stops it
    */
   stoppedBy(point: TVec, past: ReadonlySet<number>): TNullable<number> {
@@ -812,8 +814,7 @@ export class Level {
     });
     const stops = standing.length > 0 || hitsWall(this.grid("bullet"), point) ? standing : this.#covers.at(point).filter(id => !past.has(id));
 
-    // A cover ends where its prop's base starts, so the front one's ends lowest.
-    return closest(stops, id => -(this.#bigs.get(id)?.cover ?? NOWHERE).bottom, Infinity)?.item ?? null;
+    return closest(stops, id => -(this.#bigs.get(id)?.front ?? 0), Infinity)?.item ?? null;
   }
 
   /**

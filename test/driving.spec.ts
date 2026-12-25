@@ -4,10 +4,10 @@ import type { TBox, TVec } from "../src/core/vec";
 import { describe, expect, it } from "vitest";
 
 import { VEHICLE_IDS, VEHICLES } from "../src/content/vehicles";
-import { carCover, carGround, driveCar, onCar, slideOf, wayFromCar } from "../src/core/driving";
+import { carCovers, carGround, driveCar, onCar, slideOf, wayFromCar } from "../src/core/driving";
 import { imageForBase, inWorld, propBase } from "../src/core/props";
 import { fromGround, SLANT, toGround } from "../src/core/slant";
-import { boxesOverlap, boxMiddle, inBox, length, shortestTurn, wayOf } from "../src/core/vec";
+import { boxAroundAll, boxesOverlap, boxMiddle, inBox, length, shortestTurn, wayOf } from "../src/core/vec";
 import { CARS } from "../src/world/cars";
 import { CATALOG } from "./open-ground";
 
@@ -279,11 +279,28 @@ describe("the ground a car takes up", () => {
       const image = imageForBase(spec, 8, 8);
       const base = inWorld(propBase(spec, image)!, 32);
       const pose = still(heading, boxMiddle(base));
-      const cover = carCover(pose, VEHICLES[id].body, base);
+      const covers = boxAroundAll(carCovers(pose, VEHICLES[id].body));
 
-      expect(cover.bottom).toBe(base.top);
-      expect(cover.top - image.top * 32, `${id} ${lies}`).toBeGreaterThan(-2);
-      expect(cover.top - image.top * 32, `${id} ${lies}`).toBeLessThan(8);
+      expect(covers.top - image.top * 32, `${id} ${lies}`).toBeGreaterThan(-2);
+      expect(covers.top - image.top * 32, `${id} ${lies}`).toBeLessThan(8);
+      expect(covers.left, `${id} ${lies}`).toBeGreaterThanOrEqual(base.left - 1);
+      expect(covers.right, `${id} ${lies}`).toBeLessThanOrEqual(base.right + 1);
+    }
+  });
+
+  it.each(VEHICLE_IDS)("is drawn over nothing in the open above the near end of a %s that stands slanting", (id) => {
+    const { body, build: { size } } = VEHICLES[id];
+    const pose = still(-Math.PI / 4);
+    const covers = carCovers(pose, body);
+    const over = (x: number, up: number): boolean => {
+      const { x: across, y } = onCar(pose, { x, y: -size.width / 2 });
+
+      return covers.some(box => inBox({ x: across, y: y - up }, box));
+    };
+
+    for (const x of [-0.35, 0, 0.35].map(share => share * size.length)) {
+      expect(over(x, 6), `${x}`).toBe(true);
+      expect(over(x, 90), `${x}`).toBe(false);
     }
   });
 
