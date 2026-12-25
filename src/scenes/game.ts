@@ -2912,22 +2912,21 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Lets out what's in a barrel: an explosive one blows up, hurting every zombie and the player
-   * within reach, harder the closer they are, and throwing zombies back; any other spills over the
-   * ground, unless it's fuel in the rain, which only steams. A hydrant's burst hurts zombies and throws
-   * them back too, but not the player.
+   * Lets out what's in a barrel: an explosive one and one of fuel blow up, and all but the explosive one
+   * spill over the ground, where fuel burns, or only steams in the rain. A hydrant's burst hurts zombies
+   * and throws them back too, but not the player.
    *
    * @param center Where it bursts
    * @param kind What's in it
    */
   #burst(center: TVec, kind: TBarrelId): void {
-    const { spill } = BARRELS[kind];
+    const { blast, spill } = BARRELS[kind];
+
+    if (blast) {
+      this.#explode(center, blast);
+    }
 
     if (!spill) {
-      const { radius, playerDamage, zombieDamage } = SETTINGS.barrels;
-
-      this.#explode(center, { radius, damage: zombieDamage, playerDamage });
-
       return;
     }
 

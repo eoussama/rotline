@@ -234,7 +234,13 @@ describe("barrels", () => {
     expect([...looks, "barrel-plain"].every(prop => catalog.has(prop))).toBe(true);
   });
 
-  it("blow up only when red: the rest spill what they hold", () => {
+  it("spill what they hold, all but the red ones, which blow up", () => {
     expect(Object.entries(BARRELS).filter(([, { spill }]) => spill === null).map(([id]) => id)).toEqual(["explosive"]);
+  });
+
+  it("do something in the rain too, where fire doesn't take", () => {
+    const takes = Object.entries(BARRELS).filter(([, { blast, spill }]) => blast ?? (spill && spill.kind !== "fire")).map(([id]) => id);
+
+    expect(takes).toEqual(Object.keys(BARRELS));
   });
 });

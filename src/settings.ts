@@ -194,13 +194,6 @@ export const SETTINGS = {
     /** Seconds between the shocks that deal it */
     shock: 0.25,
   },
-  barrels: {
-    radius: 80,
-    /** Damage to the player at the blast's center */
-    playerDamage: 30,
-    /** Damage to zombies at the blast's center, in pistol hits */
-    zombieDamage: 12,
-  },
   /**
    * A hydrant's burst: how far it reaches, and its damage to zombies at its middle, in pistol hits; and
    * what it takes to burst one: its health, in the same hits, and how much a blast wears off it at its
