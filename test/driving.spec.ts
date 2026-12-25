@@ -27,7 +27,7 @@ const BUILDS = VEHICLE_IDS.map(id => [id, VEHICLES[id].build] as const);
  * @returns How it moves
  */
 function still(heading = 0, at: TVec = { x: 0, y: 0 }): TMotion {
-  return { at, heading, velocity: { x: 0, y: 0 }, spin: 0 };
+  return { at, heading, velocity: { x: 0, y: 0 }, spin: 0, fuel: 1 };
 }
 
 /**
@@ -41,7 +41,7 @@ function still(heading = 0, at: TVec = { x: 0, y: 0 }): TMotion {
 function going(speed: number, heading = 0, at: TVec = { x: 0, y: 0 }): TMotion {
   const { x, y } = wayOf(heading);
 
-  return { at, heading, velocity: { x: x * speed, y: y * speed }, spin: 0 };
+  return { at, heading, velocity: { x: x * speed, y: y * speed }, spin: 0, fuel: 1 };
 }
 
 /**
@@ -134,6 +134,28 @@ describe("driving a car", () => {
 
     expect(length(first.velocity)).toBeGreaterThan(80);
     expect(length(last.velocity)).toBeLessThan(1);
+  });
+
+  it.each(BUILDS)("has a full tank last a %s a minute or two, less the harder it's driven, and none of it while it rolls", (_, build) => {
+    const burned = (asked: TDriverAsks): number => 1 - run(still(), asked, build, 30).at(-1)!.fuel;
+    const flatOut = burned(RIGHT);
+
+    expect(1 / (flatOut / 30)).toBeGreaterThan(60);
+    expect(1 / (flatOut / 30)).toBeLessThan(150);
+    expect(burned({ ...RIGHT, move: { x: 0.5, y: 0 } })).toBeLessThan(flatOut * 0.6);
+    expect(run(going(build.top), NOTHING, build, 5).at(-1)!.fuel).toBe(1);
+  });
+
+  it.each(BUILDS)("has a %s roll to a stop once it's out of gas, steering and braking all the while, and then not even turn", (_, build) => {
+    const dry = { ...going(build.top), fuel: 0 };
+    const down: TDriverAsks = { ...RIGHT, move: { x: 0, y: 1 } };
+    const [gas, none] = [run(dry, RIGHT, build, 3), run({ ...going(build.top) }, NOTHING, build, 3)];
+
+    expect(length(gas.at(-1)!.velocity)).toBeCloseTo(length(none.at(-1)!.velocity));
+    expect(run(dry, down, build, 1).at(-1)!.heading).toBeGreaterThan(0.5);
+    expect(length(run(dry, { ...NOTHING, handbrake: true }, build, 1).at(-1)!.velocity)).toBeLessThan(length(run(dry, NOTHING, build, 1).at(-1)!.velocity));
+    expect(run({ ...still(), fuel: 0 }, down, build, 1).at(-1)).toEqual({ ...still(), fuel: 0 });
+    expect(run({ ...still(), fuel: 0 }, { ...down, keys: true }, build, 1).at(-1)).toEqual({ ...still(), fuel: 0 });
   });
 
   it("slides with the handbrake on, more in the wet, and holds again without", () => {

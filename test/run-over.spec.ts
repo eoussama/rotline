@@ -23,7 +23,7 @@ const { pickup: { build: PICKUP }, truck: { build: TRUCK } } = VEHICLES;
  * @returns How it moves
  */
 function going(speed: number, spin = 0): TMotion {
-  return { at: { x: 400, y: 300 }, heading: 0, velocity: { x: speed, y: 0 }, spin };
+  return { at: { x: 400, y: 300 }, heading: 0, velocity: { x: speed, y: 0 }, spin, fuel: 1 };
 }
 
 /**

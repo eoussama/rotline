@@ -47,13 +47,14 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "build" | "mend" | "getaway" | "helpUp" | "ride";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "build" | "mend" | "getaway" | "helpUp" | "ride" | "fit";
 
 /**
  * Why a station can't be used right now: `"armory"` for what the player hasn't unlocked, which is
- * only in town because a teammate has, and `"locked"` for what opens later in the run.
+ * only in town because a teammate has, `"locked"` for what opens later in the run, and `"parts"` for a car
+ * that's missing something.
  */
-export type TBlockReason = "armory" | "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty" | "whole";
+export type TBlockReason = "armory" | "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty" | "whole" | "parts";
 
 /**
  * What a station, door or window offers the player right now.
@@ -67,6 +68,8 @@ export interface TOffer {
   readonly scoreGate: number;
   /** Why it can't be used, or `null` when it can */
   readonly blocked: TNullable<TBlockReason>;
+  /** For a car that's missing something, what that is, in words */
+  readonly needs?: string;
   /** Whether it's used by holding the button, rather than pressing it once */
   readonly hold?: boolean;
   /** Whether firing throws it, which the prompt shows after the label */

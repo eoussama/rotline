@@ -4,6 +4,7 @@ import type { TShownProp } from "../art/map-art";
 import type { Stage } from "../art/stage";
 import type { TBlast } from "../content/weapons";
 import type { TBulletIn } from "../core/car-marks";
+import type { TCarWorks } from "../core/car-parts";
 import type { TCarPose } from "../core/driving";
 import type { TAddedProp } from "../core/fragment";
 import type { TLedgerSection } from "../core/ledger";
@@ -24,6 +25,7 @@ import { CAR_SPOTS } from "../content/car-spots";
 import { vehicleOf } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
 import { shotThrough } from "../core/car-marks";
+import { WHOLE_WORKS } from "../core/car-parts";
 import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
 import { carCovers, carGround, offBy, offCar, onCar } from "../core/driving";
@@ -91,6 +93,8 @@ interface TStanding {
   readonly most: number;
   /** What it had left as it came with the town, or its wreck did if it was one already */
   readonly came: Pick<TCarState, "health" | "wrecked">;
+  /** What it had then of all it takes to go */
+  readonly works: TCarWorks;
   /** How the town parked it, and the ground it took up there */
   readonly home: TCarPose;
   readonly parked: readonly TBox[];
@@ -129,7 +133,7 @@ interface TStanding {
 /**
  * A car as whoever would drive it sees it.
  */
-export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "health" | "most" | "pose">> {
+export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "health" | "most" | "pose" | "works">> {
   /** How deep it's drawn where it stands */
   readonly depth: number;
   /** What shows it, to light up as someone may use it */
@@ -143,9 +147,9 @@ export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "heal
  * @returns It, as they see it
  */
 function sightOf(standing: TStanding): TCarSight {
-  const { id, car, health, most, pose, whole, picture } = standing;
+  const { id, car, health, most, pose, whole, picture, works } = standing;
 
-  return { id, car, health, most, pose, depth: depthAt(whole.bottom), view: picture.body };
+  return { id, car, health, most, pose, works, depth: depthAt(whole.bottom), view: picture.body };
 }
 
 /**
@@ -274,7 +278,7 @@ export class Cars {
   add(props: readonly TAddedProp[], shown: ReadonlyMap<number, TShownProp>): void {
     const { tileSize } = SETTINGS;
 
-    for (const { id, spec, base, ground: stands, askew, worn = 1 } of props) {
+    for (const { id, spec, base, ground: stands, askew, worn = 1, works = WHOLE_WORKS } of props) {
       const car = CAR_PROPS.get(spec.name);
       const parked = shown.get(id);
 
@@ -296,6 +300,7 @@ export class Cars {
         car,
         most,
         came: { health, wrecked },
+        works,
         home,
         parked: ground,
         picture,
@@ -343,14 +348,15 @@ export class Cars {
   }
 
   /**
-   * Finds the nearest car within reach of a point that can still be driven, however it's doing otherwise.
+   * Finds the nearest car within reach of a point that isn't a wreck yet, however it's doing otherwise.
    *
    * @param at The point
    * @param reach How far
+   * @param may Which cars will do; any by default
    * @returns It, or `null` with none near
    */
-  nearest(at: TVec, reach: number): TNullable<TCarSight> {
-    const found = closest(this.#within(at, reach).filter(({ wrecked }) => !wrecked), car => distance(at, nearestOn(car, at)), reach);
+  nearest(at: TVec, reach: number, may: (car: TCarSight) => boolean = () => true): TNullable<TCarSight> {
+    const found = closest(this.#within(at, reach).filter(car => !car.wrecked && may(sightOf(car))), car => distance(at, nearestOn(car, at)), reach);
 
     return found && sightOf(found.item);
   }

@@ -164,6 +164,7 @@ const BLOCKED: Readonly<Record<TBlockReason, (offer: TOffer) => string>> = {
   noRoom: () => t("No room here"),
   empty: () => t("You carry all it has"),
   whole: () => t("In good shape"),
+  parts: offer => offer.needs ?? "",
 };
 
 /**

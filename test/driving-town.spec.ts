@@ -91,7 +91,7 @@ describe("a car driven about a town", () => {
       for (const [frame, armored] of [[1 / 60, false], [0.1, false], [1 / 60, true]] as const) {
         const { build } = vehicleOf({ make: id, armored });
         const { data: { playerSpawn: start } } = level;
-        let motion: TMotion = { at: start, heading: 0, velocity: { x: 0, y: 0 }, spin: 0 };
+        let motion: TMotion = { at: start, heading: 0, velocity: { x: 0, y: 0 }, spin: 0, fuel: 1 };
         let asked: TDriverAsks = { move: { x: 1, y: 0 }, keys: false, handbrake: false };
 
         // Out of the start's yard, onto the street.

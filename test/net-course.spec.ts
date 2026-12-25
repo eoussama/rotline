@@ -15,7 +15,7 @@ const CAR = 7;
 const BEHIND = 9;
 const EVERY = 3;
 const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [] }) };
-const STILL: TMotion = { at: { x: 0, y: 0 }, heading: 0, velocity: { x: 0, y: 0 }, spin: 0 };
+const STILL: TMotion = { at: { x: 0, y: 0 }, heading: 0, velocity: { x: 0, y: 0 }, spin: 0, fuel: 1 };
 
 /**
  * What the driver asks with an order: off to the right, a slide on the handbrake, then weaving.
@@ -36,15 +36,16 @@ function asks(order: number): TDriverAsks {
  * @param make The car's make
  * @param differs What becomes of it on the host after an order: how it moves then, by how it moved before and after it
  * @param count How many orders it's driven for
+ * @param from How it moves at first
  * @returns How far it is from the host's after each order, its place and the way it points, and the farthest it jumped
  */
-function drive(make: typeof VEHICLE_IDS[number], differs: (order: number, before: TMotion, after: TMotion) => TMotion, count = 360): { readonly off: readonly number[]; readonly turned: readonly number[]; readonly jumped: number } {
+function drive(make: typeof VEHICLE_IDS[number], differs: (order: number, before: TMotion, after: TMotion) => TMotion, count = 360, from = STILL): { readonly off: readonly number[]; readonly turned: readonly number[]; readonly jumped: number } {
   const { build } = VEHICLES[make];
   const step = (motion: TMotion, order: number): TMotion => driveCar(motion, asks(order), build, OPEN, FRAME).motion;
-  const host = Array.from({ length: count }).reduce<TMotion[]>((all, _, order) => [...all, differs(order, all.at(-1)!, step(all.at(-1)!, order))], [STILL]).slice(1);
+  const host = Array.from({ length: count }).reduce<TMotion[]>((all, _, order) => [...all, differs(order, all.at(-1)!, step(all.at(-1)!, order))], [from]).slice(1);
   const reckoning = new CarReckoning();
   const [off, turned]: [number[], number[]] = [[], []];
-  let now = STILL;
+  let now = from;
   let jumped = 0;
 
   for (let order = 0; order < count; order++) {
@@ -94,6 +95,13 @@ describe("keeping a car true to the host's word", () => {
       expect(Math.max(...off.slice(at + BEHIND + 30))).toBeLessThan(0.5);
       expect(Math.max(...turned.slice(at + BEHIND + 30))).toBeLessThan(0.002);
     }
+  });
+
+  it("has a car filled up by someone else go on what it's got there", () => {
+    const { off } = drive("pickup", (order, _, after) => (order === 130 ? { ...after, fuel: 1 } : after), 240, { ...STILL, fuel: 0.012 });
+
+    expect(Math.max(...off)).toBeGreaterThan(3);
+    expect(Math.max(...off.slice(130 + BEHIND + 30))).toBeLessThan(0.5);
   });
 
   it("puts a car at once where the host has it when that's far off", () => {

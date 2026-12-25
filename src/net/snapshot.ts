@@ -356,7 +356,7 @@ function readPlayer(reader: Reader, from: TVec): TPlayerLook {
  * @param from The spot places are told from
  */
 function writeCar(writer: Writer, car: TRideLook, from: TVec): void {
-  const { id, motion: { at, heading, velocity, spin }, asked: { move, keys, handbrake } } = car;
+  const { id, motion: { at, heading, velocity, spin, fuel }, asked: { move, keys, handbrake } } = car;
 
   writer.count(id);
   writeFar(writer, at, from);
@@ -364,6 +364,8 @@ function writeCar(writer: Writer, car: TRideLook, from: TVec): void {
   writer.i16(velocity.x * FINE);
   writer.i16(velocity.y * FINE);
   writer.i16(spin * CARS.spinFine);
+  // Never none while there's a drop left.
+  writer.u8(Math.ceil(fuel * SHARE));
   writer.stick(move);
   writer.u8((handbrake ? HANDS.handbrake : 0) + (keys ? HANDS.keys : 0));
 }
@@ -382,6 +384,7 @@ function readCar(reader: Reader, from: TVec): TRideLook {
     heading: (reader.u16() / CARS.turn) * Math.PI * 2,
     velocity: { x: reader.i16() / FINE, y: reader.i16() / FINE },
     spin: reader.i16() / CARS.spinFine,
+    fuel: reader.u8() / SHARE,
   };
   const move = reader.stick();
   const hands = reader.u8();
@@ -403,9 +406,9 @@ function writeAboard(writer: Writer, aboard: TNullable<TCarCore>): void {
   }
 
   if (aboard?.motion) {
-    const { at, heading, velocity, spin } = aboard.motion;
+    const { at, heading, velocity, spin, fuel } = aboard.motion;
 
-    [at.x, at.y, heading, velocity.x, velocity.y, spin].forEach(value => writer.f32(value));
+    [at.x, at.y, heading, velocity.x, velocity.y, spin, fuel].forEach(value => writer.f32(value));
   }
 }
 
@@ -425,7 +428,7 @@ function readAboard(reader: Reader): TNullable<TCarCore> {
 
   return {
     car: reader.count(),
-    motion: as === 2 ? { at: { x: reader.f32(), y: reader.f32() }, heading: within(Math.PI * 2), velocity: { x: within(CARS.speed), y: within(CARS.speed) }, spin: within(CARS.spin) } : null,
+    motion: as === 2 ? { at: { x: reader.f32(), y: reader.f32() }, heading: within(Math.PI * 2), velocity: { x: within(CARS.speed), y: within(CARS.speed) }, spin: within(CARS.spin), fuel: Math.max(0, within(1)) } : null,
   };
 }
 

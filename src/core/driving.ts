@@ -10,7 +10,8 @@ import { add, boxAround, closestInBox, dot, length, rotate, scale, shortestTurn,
 /**
  * How a make of car drives. All of it is over the ground, in world units: how long and wide it is, how fast it goes
  * forward and back, how hard it pulls and brakes, how fast it turns, in radians a second, how well its tires hold, as
- * the share of a sideways slide they stop in a second, and how heavy it is next to a pickup.
+ * the share of a sideways slide they stop in a second, how heavy it is next to a pickup, and how much of its tank it
+ * burns in a second with the gas all the way down.
  */
 export interface TCarBuild {
   readonly size: { readonly length: number; readonly width: number };
@@ -21,6 +22,7 @@ export interface TCarBuild {
   readonly turn: number;
   readonly grip: number;
   readonly heft: number;
+  readonly thirst: number;
 }
 
 /**
@@ -32,12 +34,13 @@ export interface TCarPose {
 }
 
 /**
- * How a car moves: where it is, and over the ground, how fast it goes, whichever way that is, and how fast it turns,
- * in radians. It's all that its next step depends on.
+ * How a car moves: where it is, and over the ground, how fast it goes, whichever way that is, how fast it turns, in
+ * radians, and how much gas it has left to go on, as a share of a full tank. It's all that its next step depends on.
  */
 export interface TMotion extends TCarPose {
   readonly velocity: TVec;
   readonly spin: number;
+  readonly fuel: number;
 }
 
 /**
@@ -256,7 +259,8 @@ export function handling(asked: TDriverAsks, heading: number, speed: number): TH
 }
 
 /**
- * Takes a car on for a moment by its engine, wheels and tires alone, braking before it backs up.
+ * Takes a car on for a moment by its engine, wheels and tires alone, braking before it backs up. Out of gas, it still
+ * steers and brakes, but nothing gets it going.
  *
  * @param motion How it moves
  * @param asked What its driver asks
@@ -266,27 +270,31 @@ export function handling(asked: TDriverAsks, heading: number, speed: number): TH
  * @returns How it moves then
  */
 function drive(motion: TMotion, asked: TDriverAsks, build: TCarBuild, hold: number, seconds: number): TMotion {
-  const { heading, velocity } = motion;
-  const { top, reverse, pull, brake, grip } = build;
+  const { heading, velocity, fuel } = motion;
+  const { top, reverse, pull, brake, grip, thirst } = build;
   const ahead = wayOf(heading);
   const aside = { x: -ahead.y, y: ahead.x };
   const speed = dot(velocity, ahead);
   const { gas, turn, response } = handling(asked, heading, speed);
+  // Out of gas, it's no use stepping on it.
+  const driven = fuel > 0 ? Math.abs(gas) : 0;
   let along = speed;
+  let burned = 0;
 
-  if (gas === 0) {
-    along = fade(speed, 0, DRAG.rolling, seconds);
-  }
-  else if (gas < 0 && speed > STILL) {
+  if (gas < 0 && speed > STILL) {
     along = Math.max(0, speed - brake * seconds);
   }
   else if (gas > 0 && speed < -STILL) {
     along = Math.min(0, speed + brake * seconds);
   }
-  else {
+  else if (driven > 0) {
     const most = gas < 0 ? reverse : top;
 
     along = fade(speed, most * gas, pull / most, seconds);
+    burned = driven * thirst * seconds;
+  }
+  else {
+    along = fade(speed, 0, DRAG.rolling, seconds);
   }
 
   if (asked.handbrake) {
@@ -294,14 +302,14 @@ function drive(motion: TMotion, asked: TDriverAsks, build: TCarBuild, hold: numb
   }
 
   const pace = Math.abs(speed);
-  const most = build.turn * Math.max(TURN.least * Math.abs(gas), Math.min(1, pace / TURN.way)) * (1 - TURN.stiff * Math.min(1, pace / top)) * (asked.handbrake ? TURN.handbrake : 1);
+  const most = build.turn * Math.max(TURN.least * driven, Math.min(1, pace / TURN.way)) * (1 - TURN.stiff * Math.min(1, pace / top)) * (asked.handbrake ? TURN.handbrake : 1);
   const spin = fade(motion.spin, Math.max(-most, Math.min(most, turn)), response, seconds);
   const slide = dot(velocity, aside);
   const holds = grip * hold * (asked.handbrake ? SLIP.handbrake : Math.abs(slide) > SLIP.from ? SLIP.sliding : 1);
   const across = fade(slide, 0, holds, seconds);
   const going = add(scale(ahead, along), scale(aside, across));
 
-  return { at: add(motion.at, scale(fromGround(going), seconds)), heading: shortestTurn(heading + spin * seconds), velocity: going, spin };
+  return { at: add(motion.at, scale(fromGround(going), seconds)), heading: shortestTurn(heading + spin * seconds), velocity: going, spin, fuel: Math.max(0, fuel - burned) };
 }
 
 /**
@@ -407,10 +415,10 @@ function glance(before: TMotion, motion: TMotion, size: TCarBuild["size"], boxes
 
     // With no room for it, it stays where it was. In something already, as when that was put down on it, it may still
     // go wherever it's in no deeper.
-    return was > KNOCK.slack && now <= was + KNOCK.slack ? { motion, knock: null } : { motion: { ...before, velocity: { x: 0, y: 0 }, spin: 0 }, knock };
+    return was > KNOCK.slack && now <= was + KNOCK.slack ? { motion, knock: null } : { motion: { ...before, velocity: { x: 0, y: 0 }, spin: 0, fuel: motion.fuel }, knock };
   }
 
-  return { motion: { at, heading: motion.heading, velocity, spin }, knock };
+  return { motion: { ...motion, at, velocity, spin }, knock };
 }
 
 /**

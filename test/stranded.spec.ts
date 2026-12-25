@@ -137,6 +137,6 @@ describe("what cars about town have been through", () => {
     const built = road("car-truck-1").build();
 
     expect(wearCars(built, 7)).toEqual(wearCars(built, 7));
-    expect(wearCars({ ...built, props: [crashed] }, 7).props[0]).toBe(crashed);
+    expect(wearCars({ ...built, props: [crashed] }, 7).props[0]).toMatchObject(crashed);
   });
 });

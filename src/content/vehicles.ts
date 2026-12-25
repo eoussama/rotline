@@ -70,7 +70,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     ride: t("Ride on the pickup"),
     health: 48,
     blast: { radius: 135, damage: 24, playerDamage: 50 },
-    build: { size: { length: 124, width: 55 }, top: 390, reverse: 150, pull: 340, brake: 620, turn: 2.7, grip: 9, heft: 1 },
+    build: { size: { length: 124, width: 55 }, top: 390, reverse: 150, pull: 340, brake: 620, turn: 2.7, grip: 9, heft: 1, thirst: 0.0085 },
     note: 1,
     body: {
       tops: [{ from: 28, to: 54, aside: 20, high: 33 }, { from: -2, to: 18, aside: 16, high: 44 }],
@@ -87,7 +87,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     ride: t("Ride on the sports car"),
     health: 36,
     blast: { radius: 125, damage: 20, playerDamage: 45 },
-    build: { size: { length: 136, width: 64 }, top: 500, reverse: 170, pull: 460, brake: 720, turn: 3, grip: 7.5, heft: 0.8 },
+    build: { size: { length: 136, width: 64 }, top: 500, reverse: 170, pull: 460, brake: 720, turn: 3, grip: 7.5, heft: 0.8, thirst: 0.0105 },
     note: 1.24,
     body: {
       tops: [{ from: 28, to: 54, aside: 22, high: 32 }, { from: -20, to: 4, aside: 16, high: 44 }, { from: -56, to: -42, aside: 20, high: 35 }],
@@ -104,7 +104,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     ride: t("Ride on the truck"),
     health: 64,
     blast: { radius: 150, damage: 28, playerDamage: 55 },
-    build: { size: { length: 126, width: 65 }, top: 320, reverse: 130, pull: 240, brake: 480, turn: 2.2, grip: 10, heft: 1.6 },
+    build: { size: { length: 126, width: 65 }, top: 320, reverse: 130, pull: 240, brake: 480, turn: 2.2, grip: 10, heft: 1.6, thirst: 0.0125 },
     note: 0.76,
     body: {
       tops: [{ from: 26, to: 42, aside: 22, high: 54 }, { from: -54, to: 14, aside: 24, high: 64 }],
@@ -124,9 +124,9 @@ export const VEHICLE_IDS = Object.keys(VEHICLES) as readonly TVehicleId[];
 
 /**
  * What armor does to a car, next to a plain one of its make: it takes nearly twice as much, and hits harder, but all
- * that plate makes it slower to get going, to turn and to stop, and it never goes quite as fast.
+ * that plate makes it slower to get going, to turn and to stop, it never goes quite as fast, and it burns more gas.
  */
-const ARMOR = { health: 1.8, heft: 1.35, top: 0.86, pull: 0.76, brake: 0.88, turn: 0.92 } as const;
+const ARMOR = { health: 1.8, heft: 1.35, top: 0.86, pull: 0.76, brake: 0.88, turn: 0.92, thirst: 1.25 } as const;
 
 /**
  * How large each make is with it.
@@ -148,7 +148,7 @@ const ARMORED_VEHICLES = Object.fromEntries(VEHICLE_IDS.map((make): [TVehicleId,
   return [make, {
     ...plain,
     health: plain.health * ARMOR.health,
-    build: { ...build, size, heft: build.heft * ARMOR.heft, top: build.top * ARMOR.top, pull: build.pull * ARMOR.pull, brake: build.brake * ARMOR.brake, turn: build.turn * ARMOR.turn },
+    build: { ...build, size, heft: build.heft * ARMOR.heft, top: build.top * ARMOR.top, pull: build.pull * ARMOR.pull, brake: build.brake * ARMOR.brake, turn: build.turn * ARMOR.turn, thirst: build.thirst * ARMOR.thirst },
     body: { ...body, side: { ...side, aside: side.aside + (size.width - build.size.width) / 2 } },
   }];
 })) as Readonly<Record<TVehicleId, TVehicle>>;

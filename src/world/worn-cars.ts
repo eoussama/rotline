@@ -1,15 +1,19 @@
 import type { TFragment } from "../core/fragment";
 import type { TRandom } from "../core/random";
 
+import { rollWorks } from "../core/car-parts";
 import { diceFor } from "../core/seed";
 import { CAR_PROPS } from "./cars";
+import { byWeight } from "./districts";
 
 
 
 /**
- * Sets the dice for what cars have been through apart from the rest of the town's.
+ * Sets the dice for what cars have been through, and for what they still have of all it takes to go, apart from the
+ * rest of the town's.
  */
 const WORN_SALT = 18;
+const WORKS_SALT = 19;
 
 /**
  * What a car has left when it isn't whole, as a share of its health, at least and at most: dented, battered, or so far
@@ -18,9 +22,9 @@ const WORN_SALT = 18;
 const LEFT = { dented: [0.7, 0.95], battered: [0.63, 0.66], smoking: [0.33, 0.6] } as const;
 
 /**
- * How many of the cars about town are in each state, for each hundred. The rest are whole.
+ * How many of the cars about town are in each state, for each hundred.
  */
-const STATES = { burnt: 12, smoking: 7, battered: 16, dented: 27 } as const;
+const STATES = { burnt: 12, smoking: 7, battered: 16, dented: 27, whole: 38 } as const;
 
 /**
  * How many of those that ran into something burned out.
@@ -55,22 +59,14 @@ export function wornByCrash(random: TRandom): number {
  * @returns Its health, as a share of what it has when whole, 0 for one that burned out
  */
 function wornBy(random: TRandom): number {
-  let roll = random() * 100;
+  const state = byWeight(STATES, random());
 
-  for (const [state, count] of Object.entries(STATES) as [keyof typeof STATES, number][]) {
-    if (roll < count) {
-      return state === "burnt" ? 0 : shareOf(LEFT[state], random);
-    }
-
-    roll -= count;
-  }
-
-  return 1;
+  return state === "burnt" ? 0 : state === "whole" ? 1 : shareOf(LEFT[state], random);
 }
 
 /**
  * Has the cars in a piece of town look as if they've been through something, each its own way: whole, dented, battered,
- * smoking, or burned out long ago.
+ * smoking, or burned out long ago. Most are out of gas, too, or have tires or even the engine gone.
  *
  * @param fragment The piece of town
  * @param seed The town's seed
@@ -84,7 +80,13 @@ export function wearCars(fragment: TFragment, seed: number): TFragment {
   const props = fragment.props.map((placement) => {
     const { name, image, worn } = placement;
 
-    return CAR_PROPS.has(name) && worn === undefined ? { ...placement, worn: wornBy(diceFor(seed, WORN_SALT, Math.floor(image.left), Math.floor(image.bottom))) } : placement;
+    if (!CAR_PROPS.has(name)) {
+      return placement;
+    }
+
+    const dice = (salt: number): TRandom => diceFor(seed, salt, Math.floor(image.left), Math.floor(image.bottom));
+
+    return { ...placement, worn: worn ?? wornBy(dice(WORN_SALT)), works: rollWorks(dice(WORKS_SALT)) };
   });
 
   return { ...fragment, props };

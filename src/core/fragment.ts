@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TTrapKind } from "../content/traps";
+import type { TCarWorks } from "./car-parts";
 import type { TTile } from "./grid";
 import type { TBarrelSpot, TBase, TBlocker, TBulk, TDoor, TLevel, TWindow } from "./level";
 import type { TPropCatalog, TPropSpec, TTileRect } from "./props";
@@ -49,6 +50,8 @@ export interface TPropPlacement {
   readonly askew?: TAskew;
   /** For a car, the share of its health it still has, 0 for one that burned out long ago, or none for a whole one */
   readonly worn?: number;
+  /** For a car, what it still has of all it takes to go, or none for one that has it all */
+  readonly works?: TCarWorks;
 }
 
 /**
@@ -115,7 +118,7 @@ export interface TFire extends TTile {
  * A prop as added to a level: its id, what it is, where its image is drawn and where its base
  * stands, both in tiles, before it's turned any other way, and the ground it takes up as it stands.
  */
-export interface TAddedProp extends Pick<TPropPlacement, "image" | "askew" | "worn"> {
+export interface TAddedProp extends Pick<TPropPlacement, "image" | "askew" | "works" | "worn"> {
   readonly id: number;
   readonly spec: TPropSpec;
   readonly base: TNullable<TTileRect>;
@@ -288,7 +291,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 
   // Solid props are walls wherever their base stands; small ones block just their base.
   const props: TAddedProp[] = fragment.props.map((placement) => {
-    const { image, askew, worn } = placement;
+    const { image, askew, worn, works } = placement;
     const spec = catalog.get(placement.name);
 
     invariant(spec, `There is no prop named "${placement.name}"`);
@@ -350,7 +353,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       wallFront[index] = Math.max(wallFront[index] ?? 0, ...parts.filter(part => part.left < tile.x + 1 && part.right > tile.x).map(part => part.bottom));
     }
 
-    return { id, spec, image, base, ground: parts, askew, worn };
+    return { id, spec, image, base, ground: parts, askew, worn, works };
   });
 
   for (const index of touched) {

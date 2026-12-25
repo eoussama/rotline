@@ -1,4 +1,5 @@
 import type { TVehicleId } from "../src/content/vehicles";
+import type { TCarWorks } from "../src/core/car-parts";
 import type { TCarPose, TDriverAsks, TGiving, TKnock, TRoad } from "../src/core/driving";
 import type { TBox, TVec } from "../src/core/vec";
 import type { TDrivingNeeds, TInTheWay, TRide, TRunDown } from "../src/systems/driving";
@@ -7,6 +8,7 @@ import { Actor } from "excalibur";
 import { describe, expect, it } from "vitest";
 
 import { VEHICLE_IDS, VEHICLES } from "../src/content/vehicles";
+import { WHOLE_WORKS } from "../src/core/car-parts";
 import { carGround, wayFromCar } from "../src/core/driving";
 import { hasStopped, leavePlace, placesOf, takePlace, waysOut } from "../src/core/ride";
 import { Turn } from "../src/core/turn";
@@ -40,9 +42,10 @@ interface TGarage {
  *
  * @param walls What's in the way of cars and of whoever gets out
  * @param may Who may drive what
+ * @param works What the pickup has of all it takes to go
  * @returns The garage
  */
-function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleId) => boolean = () => true): TGarage {
+function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleId) => boolean = () => true, works: TCarWorks = WHOLE_WORKS): TGarage {
   const turn = new Turn();
   const home: ReadonlyMap<number, { make: TVehicleId; pose: TCarPose }> = new Map([[7, { make: "pickup", pose: { at: { x: 400, y: 300 }, heading: 0 } }], [8, { make: "sports", pose: { at: { x: 2000, y: 300 }, heading: 0 } }]]);
   const stood: TGarage["stood"] = new Map();
@@ -55,9 +58,9 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     find: (id) => {
       const car = home.get(id);
 
-      return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, pose: stood.get(id)?.pose ?? car.pose, depth: 0, view: new Actor() } : null;
+      return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, pose: stood.get(id)?.pose ?? car.pose, works: id === 7 ? works : WHOLE_WORKS, depth: 0, view: new Actor() } : null;
     },
-    nearest: (at, reach) => [...home.keys()].map(id => cars.find(id)!).find(({ pose, car: { make } }) => length(wayFromCar(pose, VEHICLES[make].build.size, at)) <= reach) ?? null,
+    nearest: (at, reach, may = () => true) => [...home.keys()].map(id => cars.find(id)!).find(car => length(wayFromCar(car.pose, VEHICLES[car.car.make].build.size, at)) <= reach && may(car)) ?? null,
     stand: (id, pose, rests) => {
       stood.set(id, { pose, rests });
     },
@@ -152,7 +155,7 @@ describe("the places in a car", () => {
   });
 
   it("tells a car that rolls or spins from one that stands", () => {
-    const still = { at: BESIDE, heading: 0, velocity: { x: 0, y: 0 }, spin: 0 };
+    const still = { at: BESIDE, heading: 0, velocity: { x: 0, y: 0 }, spin: 0, fuel: 1 };
 
     expect(hasStopped(still)).toBe(true);
     expect(hasStopped({ ...still, velocity: { x: 40, y: 0 } })).toBe(false);
@@ -200,6 +203,54 @@ describe("driving", () => {
     expect(carGround(motion, VEHICLES.pickup.build.size).some(box => inBox(out.at, box))).toBe(false);
     expect(driving.aboard()).toBeNull();
     expect(driving.leave()).toBeNull();
+  });
+
+  it("has a car go only once it's brought what it's missing", () => {
+    const { driving, turn } = garage([], () => true, { flats: 1, engine: true, fuel: 0 });
+
+    expect(driving.nearest(BESIDE)).toMatchObject({ car: 7, offer: { action: "ride", blocked: "parts", needs: "Needs a tire and gas" } });
+    expect(driving.board(7)).toBe(false);
+    expect(driving.taking(BESIDE, { part: "engine", count: 1 })).toBeNull();
+    expect(driving.taking({ x: 400, y: 380 }, { part: "tire", count: 1 })).toBeNull();
+    expect(driving.taking(BESIDE, { part: "tire", count: 1 })).toMatchObject({ car: 7, offer: { action: "fit", label: "Fit the tire", blocked: null } });
+
+    expect(driving.fit(7, { part: "tire", count: 1 })).toBe(true);
+    expect(driving.fit(7, { part: "tire", count: 1 })).toBe(false);
+    expect(driving.nearest(BESIDE)).toMatchObject({ offer: { blocked: "parts", needs: "Needs gas" } });
+    // It stands as it did all the while.
+    expect(driving.going).toEqual([]);
+
+    expect(driving.fit(7, { part: "fuel", count: 1 })).toBe(true);
+    expect(driving.nearest(BESIDE)?.offer.blocked).toBeNull();
+    expect(driving.board(7)).toBe(true);
+
+    hold(driving, RIGHT, 1);
+    expect(rideOf(driving).motion.at.x).toBeGreaterThan(480);
+
+    // Whoever comes by can fill it up with someone at the wheel.
+    const { motion: { fuel } } = rideOf(driving);
+
+    turn.as(1, () => expect(driving.fit(7, { part: "fuel", count: 1 })).toBe(true));
+    expect(rideOf(driving).motion.fuel).toBeGreaterThan(fuel);
+  });
+
+  it("rolls to a stop once it's out of gas, and takes no one new to its wheel", () => {
+    const { driving } = garage([], () => true, { flats: 0, engine: true, fuel: 0.02 });
+
+    driving.board(7);
+    hold(driving, RIGHT, 20);
+
+    const { motion } = rideOf(driving);
+
+    expect(motion.at.x).toBeGreaterThan(700);
+    expect(motion.fuel).toBe(0);
+    expect(length(motion.velocity)).toBeLessThan(1);
+
+    const { at } = driving.leave()!;
+
+    driving.update(1);
+    expect(driving.nearest(at)).toMatchObject({ offer: { blocked: "parts", needs: "Needs gas" } });
+    expect(driving.board(7)).toBe(false);
   });
 
   it("rolls on once its driver jumps out, then comes to rest for good", () => {
@@ -310,6 +361,21 @@ describe("driving", () => {
     there.driving.ledger.drop("7");
     expect(there.driving.aboard()).toBeNull();
     expect(there.stood.get(7)).toEqual({ pose: null, rests: true });
+  });
+
+  it("is told what was put into a car, and forgets it with the car", () => {
+    const works = { flats: 2, engine: true, fuel: 0 };
+    const here = garage([], () => true, works);
+    const there = garage([], () => true, works);
+
+    here.driving.fit(7, { part: "tire", count: 2 });
+    here.driving.fit(7, { part: "fuel", count: 1 });
+    tell(here, there);
+    expect(there.driving.nearest(BESIDE)?.offer.blocked).toBeNull();
+    expect(there.driving.going).toEqual([]);
+
+    there.driving.ledger.drop("7");
+    expect(there.driving.nearest(BESIDE)).toMatchObject({ offer: { needs: "Needs two tires and gas" } });
   });
 
   it("strikes whoever is in its way once, and them again only a while after", () => {

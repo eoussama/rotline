@@ -38,7 +38,7 @@ const NONE: TCarPose = { at: ZERO, heading: 0 };
  * @returns How it moves with the difference made up
  */
 function paced(motion: TMotion, from: TMotion, to: TMotion): TMotion {
-  return { ...motion, velocity: add(motion.velocity, sub(to.velocity, from.velocity)), spin: motion.spin + to.spin - from.spin };
+  return { ...motion, velocity: add(motion.velocity, sub(to.velocity, from.velocity)), spin: motion.spin + to.spin - from.spin, fuel: Math.max(0, Math.min(1, motion.fuel + to.fuel - from.fuel)) };
 }
 
 /**

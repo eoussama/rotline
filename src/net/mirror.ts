@@ -189,7 +189,7 @@ export class Mirror {
 
       const { at, facing } = this.#moved({ at: motion.at, facing: motion.heading }, { at: then.at, facing: then.heading }, share, span);
 
-      return { ...car, motion: { at, heading: facing, velocity: between(motion.velocity, then.velocity, share), spin: motion.spin + (then.spin - motion.spin) * share } };
+      return { ...car, motion: { ...motion, at, heading: facing, velocity: between(motion.velocity, then.velocity, share), spin: motion.spin + (then.spin - motion.spin) * share } };
     });
   }
 
