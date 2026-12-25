@@ -23,7 +23,7 @@ const PAINT = {
 } as const;
 
 /**
- * Builds a fuel can: pressed steel with a cross stamped in its side, three handles and a spout.
+ * Builds a fuel can: pressed steel with a cross stamped in its side, one handle and a spout.
  *
  * @returns The can
  */
@@ -39,14 +39,11 @@ function fuelCan(): Group {
     can.add(box([0.86, 0.07, 0.03], PAINT.canDark, [0, 0.52, 0.22], turn * 0.78));
   }
 
-  for (const x of [-0.24, 0, 0.24]) {
-    can.add(box([0.06, 0.06, 0.34], PAINT.canDark, [x, 1.14, 0]));
-  }
+  // One grip along the top, thick enough to read from afar.
+  can.add(box([0.6, 0.1, 0.12], PAINT.canDark, [-0.1, 1.17, 0]));
 
-  for (const z of [-0.14, 0.14]) {
-    can.add(box([0.54, 0.07, 0.05], PAINT.canDark, [0, 1.12, z]));
-    can.add(box([0.06, 0.2, 0.05], PAINT.canDark, [-0.24, 1.05, z]));
-    can.add(box([0.06, 0.2, 0.05], PAINT.canDark, [0.24, 1.05, z]));
+  for (const x of [-0.35, 0.15]) {
+    can.add(box([0.1, 0.2, 0.12], PAINT.canDark, [x, 1.05, 0]));
   }
 
   const spout = drum(0.11, 0.22, 8, PAINT.cap, [0.38, 1.08, 0]);
