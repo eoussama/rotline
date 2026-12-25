@@ -497,14 +497,14 @@ export class Carrying {
 
   /**
    * Finds the nearest thing the player can pick up, while their hands are free and nothing they threw is
-   * still in the air.
+   * still in the air. What a car they drove sent off is no matter: it may lie under it for good.
    *
    * @param feet Where the player stands
    * @param range How far they reach
    * @returns It, or `null`
    */
   nearest(feet: TVec, range: number): TNullable<TCarryInReach> {
-    if (this.#held || this.#flying.some(({ owner }) => owner === this.#turn.seat)) {
+    if (this.#held || this.#flying.some(({ owner, car }) => owner === this.#turn.seat && !isDefined(car))) {
       return null;
     }
 
@@ -1368,13 +1368,19 @@ function baseAt(item: TCarryable, middle: TVec): TBox {
  * @param height How high above the ground it is
  */
 function show(item: TCarryable, middle: TVec, height: number): void {
-  item.body.pos = vec(middle.x + item.bodyOffset.x, middle.y + item.bodyOffset.y) as Vector;
+  const { body } = item;
+  const { rotation, scale: { x: size }, graphics: { anchor, current } } = body;
+  const [wide, high, own] = [current?.width ?? 0, current?.height ?? 0, current?.scale.x ?? 1];
 
-  // The offset is drawn at the actor's scale times the sprite's own, and turned with it as it tumbles.
-  const { x, y } = rotate({ x: 0, y: -height / (item.body.scale.y * (item.body.graphics.current?.scale.y ?? 1)) }, -item.body.rotation);
+  // It tumbles about its sprite's middle, while its actor turns about its anchor, in a corner perhaps.
+  const arm = { x: (0.5 - anchor.x) * wide * size, y: (0.5 - anchor.y) * high * size };
+  const { x, y } = sub(rotate({ x: arm.x, y: arm.y - height }, -rotation), arm);
+  // The engine scales an offset by the actor twice over, and by the sprite.
+  const per = size * size * own;
 
-  item.body.graphics.offset = vec(x, y);
-  item.body.z = depthAt(middle.y + (item.base.bottom - item.base.top) / 2);
+  body.pos = vec(middle.x + item.bodyOffset.x, middle.y + item.bodyOffset.y) as Vector;
+  body.graphics.offset = vec(x / per, y / per);
+  body.z = depthAt(middle.y + (item.base.bottom - item.base.top) / 2);
 
   if (item.shadow && item.shadowOffset) {
     item.shadow.pos = vec(middle.x + item.shadowOffset.x, middle.y + item.shadowOffset.y);
