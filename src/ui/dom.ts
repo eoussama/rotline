@@ -133,6 +133,18 @@ export function setText(target: HTMLElement, text: string): void {
 }
 
 /**
+ * Sets an element's parts only when they change, for none of them to play its animation over again.
+ *
+ * @param target The element
+ * @param parts The parts
+ */
+export function setParts(target: HTMLElement, parts: readonly HTMLElement[]): void {
+  if (parts.length !== target.childNodes.length || parts.some((part, index) => !part.isEqualNode(target.childNodes[index] ?? null))) {
+    target.replaceChildren(...parts);
+  }
+}
+
+/**
  * Plays a class's animation from the start, even if it's still playing.
  *
  * @param target The element

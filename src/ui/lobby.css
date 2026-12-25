@@ -70,10 +70,12 @@
   gap: 2px;
 }
 
-/* The code is what friends are told, so it reads from across a room. */
+/* The code is what friends are told, so it reads from across a room. Among strangers a clock runs down in its place,
+   every digit as wide as the next for nothing beside it to move. */
 .lobby__code {
   color: var(--gold);
   font-size: 34px;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.14em;
   -webkit-text-stroke-width: 4px;
   user-select: text;

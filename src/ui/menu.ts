@@ -50,7 +50,7 @@ import { CODE_LENGTH, readCode } from "../net/rooms-protocol";
 import { PortraitUrls } from "../resources";
 import { canRumble } from "../systems/rumble";
 import { armoryPicture } from "./armory-pictures";
-import { button, chip, element, icon, replay, setText } from "./dom";
+import { button, chip, element, icon, replay, setParts, setText } from "./dom";
 import { APART, lobbyBoard, lobbyLine, lobbySign } from "./lobby";
 import { scoreTable } from "./scoreboard";
 import { roomLink, share, shareLink, shareText } from "./share";
@@ -2611,7 +2611,7 @@ export class Menu {
         const more = row.querySelector<HTMLElement>(".menu__more");
 
         if (more && item.more) {
-          more.replaceChildren(...item.more(index));
+          setParts(more, item.more(index));
         }
 
         row.setAttribute("aria-label", `${item.label}: ${item.name(index)}. ${item.describe(index)}`);
