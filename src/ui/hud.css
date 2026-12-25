@@ -2767,6 +2767,11 @@
     font-size: min(5.2vw, 28px);
   }
 
+  /* On the plate's own edge, for the tally beside it to keep its room. */
+  .hud__multiplier {
+    left: calc(100% - 8px);
+  }
+
   .hud__center {
     top: var(--head);
     width: max-content;

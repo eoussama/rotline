@@ -1642,8 +1642,8 @@ export class Hud {
   react(reaction: TPromptReaction): void {
     replay(this.#prompt, `hud__prompt--${reaction}`, PROMPT_REACTIONS);
 
-    // What was paid floats up from over the price and fades. It stands on the HUD rather than with the
-    // prompts, as those are rebuilt, move and go once what they offer changes.
+    // What was paid floats up from over the price and fades. It stands on the HUD, under any cards it
+    // was paid for, rather than with the prompts, as those are rebuilt, move and go once what they offer changes.
     if (reaction === "success" && this.#promptPrice > 0) {
       const spent = chip("hud__spent", `-${points(this.#promptPrice)}`);
       const price = (this.#prompt.querySelector(".hud__cost") ?? this.#prompt).getBoundingClientRect();
@@ -1652,7 +1652,7 @@ export class Hud {
       spent.style.left = `${price.left}px`;
       spent.style.top = `${top - SPENT_RISE}px`;
       spent.addEventListener("animationend", () => spent.remove());
-      this.root.append(spent);
+      this.#picker.before(spent);
     }
   }
 
