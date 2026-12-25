@@ -38,6 +38,7 @@ import type { TBuildDone } from "../systems/building";
 import type { TCompany, TGuestParty, THostParty, TMuster, TStage } from "../systems/company";
 import type { TCue, TCues, TCueStage, TFlight } from "../systems/cues";
 import type { DevMode } from "../systems/dev-mode";
+import type { TRunDown } from "../systems/driving";
 import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
@@ -3022,6 +3023,20 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Has a zombie take a car running into it.
+   *
+   * @param hit How it ran into which
+   */
+  #onRunOver(hit: TRunDown): void {
+    const { zombie, harm, way, speed } = hit;
+    const { again, shove } = SETTINGS.cars.runOver;
+
+    zombie.struck = again;
+    this.#cues.ranOver(zombie.bodyCenter, Math.min(1, speed / SETTINGS.cars.crash.worst));
+    this.#horde.hit(zombie, harm * this.#walkerHealth, way, speed * shove);
+  }
+
+  /**
    * Bursts a barrel where it stands. That's for the device that runs the game to say, whoever hit it.
    *
    * @param barrel The barrel's index
@@ -5318,6 +5333,7 @@ export class GameScene extends Scene {
       driving: {
         may: () => this.#canDrive,
         crashed: (_, { at, speed }) => this.#cues.crunched(at, Math.min(1, speed / SETTINGS.cars.crash.worst)),
+        ranOver: hit => this.#onRunOver(hit),
       },
       stocks: seat => this.#stockFor(seat),
       harbor: this.#choice.mode === "escape",

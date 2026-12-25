@@ -253,6 +253,12 @@ const CLANK_GAP = 0.07;
 const CRASH = { thump: 0.8, shape: { from: 120, to: 34, seconds: 0.28 }, trauma: { least: 0.14, most: 0.5 } } as const;
 
 /**
+ * How a car running into a zombie feels: how much it shakes the screen for how hard, and seconds between two thuds, so
+ * a crowd is a rumble and not a blare.
+ */
+const MOWN = { trauma: { least: 0.05, most: 0.2 }, gap: 0.06 } as const;
+
+/**
  * How dark smoke draws in round the player once it has all their breath, from 0 to 1.
  */
 const CHOKED = 0.55;
@@ -1042,6 +1048,19 @@ export class Feedback {
     this.#mixer.synth?.thump(CRASH.thump * hard * (this.#elsewhere ? 1 : this.#heard(at)), CRASH.shape);
     this.#shake(CRASH.trauma.least + (CRASH.trauma.most - CRASH.trauma.least) * hard);
     this.#punchIn(SETTINGS.feel.punch.blast * 0.5 * hard);
+  }
+
+  /**
+   * A car ran into a zombie: a wet thud off its bumper, felt by whoever's at its wheel.
+   *
+   * @param at The zombie's body
+   * @param hard How hard, from 0 to 1
+   */
+  ranOver(at: TVec, hard: number): void {
+    if (this.#due("mown", MOWN.gap)) {
+      this.#playAt("bodySlam", at, 0.85 + this.#random() * 0.2, 0.35 + 0.45 * hard);
+      this.#shake(MOWN.trauma.least + (MOWN.trauma.most - MOWN.trauma.least) * hard);
+    }
   }
 
   /**

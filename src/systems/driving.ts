@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
+import type { Zombie } from "../actors/characters/zombie";
 import type { TVehicleId } from "../content/vehicles";
 import type { TCarPose, TDriverAsks, TKnock, TMotion, TRoad } from "../core/driving";
 import type { TLedgerSection } from "../core/ledger";
@@ -8,6 +9,7 @@ import type { TOffer } from "../core/stations";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Cars, TCarSight } from "./cars";
+import type { TWalker } from "./horde";
 
 import { isDefined } from "@eoussama/core";
 
@@ -15,6 +17,7 @@ import { VEHICLES } from "../content/vehicles";
 import { driveCar, onCar, wayFromCar } from "../core/driving";
 import { ledgerSection } from "../core/ledger";
 import { hasStopped, leavePlace, placesOf, takePlace, waysOut } from "../core/ride";
+import { runOver } from "../core/run-over";
 import { fromGround, UPRIGHT } from "../core/slant";
 import { freeOffer } from "../core/stations";
 import { boxAround, length, ZERO } from "../core/vec";
@@ -88,6 +91,8 @@ export interface TDrivingNeeds {
   readonly turn: Turn;
   /** What a car drives over and into */
   readonly road: (car: number) => TRoad;
+  /** Lists the zombies on their feet around a point, and how far off */
+  readonly walkers: (at: TVec, reach: number) => readonly TWalker[];
   /** Whether nothing's in the way of someone standing at a spot, or going there from another */
   readonly fits: (ground: TBox) => boolean;
   readonly open: (from: TVec, to: TVec) => boolean;
@@ -95,6 +100,18 @@ export interface TDrivingNeeds {
   readonly may: (make: TVehicleId) => boolean;
   /** A car ran into something */
   readonly crashed: (car: number, knock: TKnock) => void;
+  /** A car ran into a zombie */
+  readonly ranOver: (hit: TRunDown) => void;
+}
+
+/**
+ * A zombie a car ran into: how much that takes, as a share of a walker's health, which way it sends it, and how fast.
+ */
+export interface TRunDown {
+  readonly zombie: Zombie;
+  readonly harm: number;
+  readonly way: TVec;
+  readonly speed: number;
 }
 
 /**
@@ -318,15 +335,17 @@ export class Driving {
    * @param seconds How long
    */
   #step(id: number, asked: TDriverAsks, seconds: number): void {
-    const { road, cars, crashed } = this.#needs;
+    const { road, walkers, cars, crashed, ranOver } = this.#needs;
     const ride = this.#rides.get(id);
 
     if (!ride || seconds <= 0) {
       return;
     }
 
-    const { motion, knock, rammed } = driveCar(ride.motion, asked, VEHICLES[ride.make].build, road(id), seconds);
-    const { crash: { from, wear }, felt } = SETTINGS.cars;
+    const { build } = VEHICLES[ride.make];
+    const { motion: driven, knock, rammed } = driveCar(ride.motion, asked, build, road(id), seconds);
+    const { motion, struck } = runOver(driven, build, walkers(driven.at, build.size.length / 2), seconds);
+    const { crash: { from, wear }, felt, runOver: { fells, wear: each } } = SETTINGS.cars;
 
     this.#place({ ...ride, asked }, motion, !isDefined(ride.places[0]) && hasStopped(motion));
 
@@ -342,6 +361,11 @@ export class Driving {
         cars.knock(id, lost * wear);
         crashed(id, { at, speed: lost });
       }
+    }
+
+    for (const { body: { zombie, mass }, speed, way } of struck) {
+      cars.knock(id, mass * Math.min(1, speed / fells) * each);
+      ranOver({ zombie, harm: build.heft * (speed / fells) ** 2, way, speed });
     }
   }
 

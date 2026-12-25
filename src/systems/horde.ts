@@ -10,6 +10,7 @@ import type { TFlowField, TTolls } from "../core/flow-field";
 import type { TGrid, TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TPowerMove, TPowerTarget } from "../core/powers";
+import type { TBody } from "../core/run-over";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Defenses, TDevice } from "./defenses";
@@ -189,6 +190,13 @@ export interface THit {
 export interface THitManner {
   readonly critical?: boolean;
   readonly steady?: boolean;
+}
+
+/**
+ * A zombie in a car's way.
+ */
+export interface TWalker extends TBody {
+  readonly zombie: Zombie;
 }
 
 /**
@@ -697,6 +705,27 @@ export class Horde {
         this.#turn.as(zombie.burner, () => this.hit(zombie, scorch, null, 0, { steady: true }));
       }
     }
+  }
+
+  /**
+   * Lists the living zombies on their feet around a point, for a car to run into: not those in the air over it.
+   *
+   * @param at The point
+   * @param reach How far around it to look
+   * @returns The zombies, some a little farther
+   */
+  walkers(at: TVec, reach: number): TWalker[] {
+    const found: TWalker[] = [];
+
+    this.near(at, reach, (zombie) => {
+      if (zombie.health > 0 && !zombie.leap) {
+        const { radius, mass } = ZOMBIES[zombie.kind];
+
+        found.push({ zombie, at: zombie.pos, radius, mass, fresh: zombie.struck === 0 });
+      }
+    });
+
+    return found;
   }
 
   /**
@@ -1427,6 +1456,7 @@ export class Horde {
       zombie.stepEmerging(seconds, SETTINGS.zombie.emergeSeconds);
       this.#light(zombie);
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
+      zombie.struck = Math.max(0, zombie.struck - seconds);
       zombie.chill = Math.max(0, zombie.chill - seconds);
       zombie.rage = Math.max(0, zombie.rage - seconds);
 

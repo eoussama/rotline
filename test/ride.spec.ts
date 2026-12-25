@@ -63,12 +63,14 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     cars,
     turn,
     road: () => road,
+    walkers: () => [],
     fits: ground => !walls.some(wall => boxesOverlap(wall, ground)),
     open: () => true,
     may: make => may(turn.seat, make),
     crashed: (car, knock) => {
       crashes.push({ car, knock });
     },
+    ranOver: () => {},
   });
 
   return { driving, turn, stood, knocks, crashes };
