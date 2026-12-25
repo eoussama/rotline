@@ -311,12 +311,14 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       // What stands askew is one thing, however many boxes its ground is made of.
       const whole = askew ? boxAroundAll(boxes) : null;
 
-      level.bases.push(...boxes.map(box => ({ box, whole: whole ?? box })));
+      const bases = boxes.map(box => ({ box, whole: whole ?? box }));
+
+      level.bases.push(...bases);
 
       if (!spec.low) {
         const covers = askew?.covers ?? [{ ...image, bottom: base.top }];
 
-        level.bulks.push({ id, boxes, whole, covers: covers.map(cover => inWorld(cover, tileSize)), ground, tiles: stopping });
+        level.bulks.push({ id, boxes, bases, covers: covers.map(cover => inWorld(cover, tileSize)), ground, tiles: stopping });
       }
     }
 

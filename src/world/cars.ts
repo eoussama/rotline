@@ -83,16 +83,21 @@ export const ARMORED: Readonly<Record<TLie, readonly TParkedCar[]>> = { down: ma
 const SQUARE = [CARS, ARMORED].flatMap(({ down, across }) => [...down, ...across]);
 
 /**
- * Every other way each model is left in town, by the model.
+ * Every car, each other way it's left in town.
  */
-export const OTHERWISE: ReadonlyMap<string, readonly TCar[]> = new Map(SQUARE.map(({ make, model, armored }) => [model, LEFT_FACING.map(view => ({
+const OTHERWISE: readonly TCar[] = [...CARS.down, ...ARMORED.down].flatMap(({ make, model, armored }) => LEFT_FACING.map(view => ({
   make,
   model,
   armored,
   prop: `${model}-at-${view}`,
   faces: (view / CAR_HEADINGS) * Math.PI * 2,
   burnt: null,
-}))]));
+})));
+
+/**
+ * Every car that isn't a wreck yet, by the prop it's drawn with.
+ */
+export const CAR_PROPS: ReadonlyMap<string, TCar> = new Map([...SQUARE, ...OTHERWISE].map(car => [car.prop, car]));
 
 /**
  * Lists every way a model of car is left in town.
@@ -101,7 +106,7 @@ export const OTHERWISE: ReadonlyMap<string, readonly TCar[]> = new Map(SQUARE.ma
  * @returns It, each way
  */
 export function waysOf(model: string): readonly TCar[] {
-  return [...SQUARE.filter(car => car.model === model), ...OTHERWISE.get(model) ?? []];
+  return [...SQUARE, ...OTHERWISE].filter(car => car.model === model);
 }
 
 /**
@@ -111,10 +116,5 @@ export function waysOf(model: string): readonly TCar[] {
  * @returns It, turned right round, or `null` when it isn't drawn so
  */
 export function turnedAbout(car: TCar): TNullable<TCar> {
-  return OTHERWISE.get(car.model)?.find(({ faces }) => Math.cos(faces - car.faces) < -0.999) ?? null;
+  return OTHERWISE.find(({ model, faces }) => model === car.model && Math.cos(faces - car.faces) < -0.999) ?? null;
 }
-
-/**
- * Every car that isn't a wreck yet, by the prop it's drawn with.
- */
-export const CAR_PROPS: ReadonlyMap<string, TCar> = new Map([...SQUARE, ...[...OTHERWISE.values()].flat()].map(car => [car.prop, car]));

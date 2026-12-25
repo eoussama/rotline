@@ -66,7 +66,7 @@ interface TSlanting {
  * How far to either side of their feet anyone reaches, in world units: whoever stands beside something is drawn over
  * what they reach across of it.
  */
-export const REACH = 10;
+const REACH = 10;
 
 /**
  * All that stands slanting, by its own number, and by where it is: there are cars all over a town.

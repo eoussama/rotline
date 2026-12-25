@@ -325,9 +325,7 @@ export class Cars {
         picture.char(true);
       }
       else if (health < most) {
-        picture.wear(wearStage(health, most, WEAR_STAGES));
-        // It may smoke.
-        this.#lively.add(standing);
+        this.#wear(standing, health);
       }
     }
   }

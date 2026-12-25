@@ -47,7 +47,7 @@ function road(car?: string): FragmentBuilder {
  * @returns The roads
  */
 function leave(from: TFragment, kept: readonly TTile[] = []): TFragment[] {
-  return Array.from({ length: ROLLS }, (_, roll) => leaveBadly(from, catalog, diceFor(roll, 1), { kept: new Set(kept.map(keyOf)), walls: WALL }));
+  return Array.from({ length: ROLLS }, (_, roll) => leaveBadly(from, catalog, diceFor(roll, 1), { kept: new Set(kept.map(keyOf)), walls: () => WALL }));
 }
 
 /**

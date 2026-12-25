@@ -8,7 +8,7 @@ import { propBase, SOLID_COVER, tileCover } from "../core/props";
 import { diceFor } from "../core/seed";
 import { boxAroundAll, boxesOverlap, boxMiddle, inBox, moveBox } from "../core/vec";
 import { spanTiles } from "./builder";
-import { carsIn, groundOf, imageAbout, middleOf, MOST_TURN, slid, takenIn, tilesIn, turned, widened } from "./car-room";
+import { carsIn, groundOf, imageAbout, MOST_TURN, slid, takenIn, tilesIn, turned, widened } from "./car-room";
 import { turnedAbout } from "./cars";
 import { keyOf } from "./lattice";
 import { coveredBy } from "./lots";
@@ -131,7 +131,7 @@ export function leaveAskew(fragment: TFragment, catalog: TPropCatalog, seed: num
     const turn = random() < LEFT.straight ? 0 : (LEFT.least + random() * (MOST_TURN - LEFT.least)) * (random() < 0.5 ? -1 : 1);
     const other = random() < LEFT.about ? turnedAbout(parked.car) : null;
     const spec = other && catalog.get(other.prop);
-    const image = spec ? imageAbout(spec, middleOf(parked)) : placement.image;
+    const image = spec ? imageAbout(spec, boxMiddle(parked.base)) : placement.image;
     const faced: TParked = other && spec ? { car: other, placement: { ...placement, name: other.prop, image }, base: propBase(spec, image)! } : parked;
     const left = turn === 0 ? null : wayToLeave(faced, turn, askew => fits(placement, parked.base, askew));
 

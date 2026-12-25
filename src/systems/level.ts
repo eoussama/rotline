@@ -266,7 +266,7 @@ export class Level {
     else {
       this.#loose.delete(id);
       this.#file(id, this.#homeOf(home));
-      home.boxes.forEach(box => this.#bases.add(box, home.whole ?? box));
+      home.bases.forEach(({ box, whole }) => this.#bases.add(box, whole));
     }
 
     // Only as it leaves the ground the town stood it on, or comes back to it, does that change.

@@ -136,8 +136,8 @@ export interface TBulk {
   /** The prop's map object */
   readonly id: number;
   readonly boxes: readonly TBox[];
-  /** The one box around them all when it stands askew, or `null` */
-  readonly whole: TNullable<TBox>;
+  /** Those boxes again, each with all that's the same thing around it */
+  readonly bases: readonly TBase[];
   /**
    * The ground its image is drawn over above its base, in world units: what a container hides behind it. Shots
    * can't cross it, unless fired from behind that same prop.

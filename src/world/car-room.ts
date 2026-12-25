@@ -1,14 +1,15 @@
+import type { TCarPose } from "../core/driving";
 import type { TAskew, TFragment, TPropPlacement } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog, TPropSpec, TTileRect } from "../core/props";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
 import type { TCar } from "./cars";
 
 import { vehicleOf } from "../content/vehicles";
 import { carCovers, carGround } from "../core/driving";
 import { baseParts, baseSize, imageForBase, propBase } from "../core/props";
 import { turnShown } from "../core/slant";
-import { boxMiddle, moveBox } from "../core/vec";
+import { moveBox, scale } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { spanTiles } from "./builder";
 import { fireTiles } from "./burning";
@@ -40,7 +41,7 @@ export interface TParked {
  * What stands in the way in a piece of town: the ground its props take up, the tiles anything else needs, and what no
  * car may hide, all in tiles.
  */
-export interface TTaken {
+interface TTaken {
   /** The ground of props too large to give way, and tall enough to stop a car dead, and of all the others */
   readonly sturdy: readonly TTileRect[];
   readonly slight: readonly TTileRect[];
@@ -69,6 +70,43 @@ export function widened(box: TTileRect): TTileRect {
 }
 
 /**
+ * Scales a box in world units to tiles.
+ *
+ * @param box The box, in world units
+ * @returns The box, in tiles
+ */
+function inTiles(box: TBox): TTileRect {
+  const { left, top, right, bottom } = box;
+  const { tileSize } = SETTINGS;
+
+  return { left: left / tileSize, top: top / tileSize, right: right / tileSize, bottom: bottom / tileSize };
+}
+
+/**
+ * Finds a car's pose in the world.
+ *
+ * @param car The car
+ * @param at Where its middle is, in tiles
+ * @param turn How far it's turned from the way it points in its picture, in radians
+ * @returns Its pose
+ */
+function poseOf(car: TCar, at: TVec, turn: number): TCarPose {
+  return { at: scale(at, SETTINGS.tileSize), heading: car.faces + turn };
+}
+
+/**
+ * Finds the ground a car takes up turned a little from the way it points in its picture.
+ *
+ * @param car The car
+ * @param at Where its middle is, in tiles
+ * @param turn How far it's turned, over the ground, in radians
+ * @returns The ground, in tiles
+ */
+export function groundTurned(car: TCar, at: TVec, turn: number): TTileRect[] {
+  return carGround(poseOf(car, at, turn), vehicleOf(car).build.size).map(inTiles);
+}
+
+/**
  * Finds how a car stands turned a little from the way it points in its picture.
  *
  * @param car The car
@@ -77,12 +115,9 @@ export function widened(box: TTileRect): TTileRect {
  * @returns How it stands
  */
 export function turned(car: TCar, at: TVec, turn: number): TAskew {
-  const { tileSize } = SETTINGS;
-  const { build, body } = vehicleOf(car);
-  const pose = { at: { x: at.x * tileSize, y: at.y * tileSize }, heading: car.faces + turn };
-  const inTiles = ({ left, top, right, bottom }: TTileRect): TTileRect => ({ left: left / tileSize, top: top / tileSize, right: right / tileSize, bottom: bottom / tileSize });
+  const pose = poseOf(car, at, turn);
 
-  return { turn, shown: turnShown(car.faces, pose.heading), ground: carGround(pose, build.size).map(inTiles), covers: carCovers(pose, body).map(inTiles) };
+  return { turn, shown: turnShown(car.faces, pose.heading), ground: groundTurned(car, at, turn), covers: carCovers(pose, vehicleOf(car).body).map(inTiles) };
 }
 
 /**
@@ -135,16 +170,6 @@ export function carsIn(fragment: TFragment, catalog: TPropCatalog): Map<TPropPla
  */
 export function groundOf(parked: TParked): readonly TTileRect[] {
   return parked.placement.askew?.ground ?? [parked.base];
-}
-
-/**
- * Finds the middle of a car, in tiles.
- *
- * @param parked The car
- * @returns The point
- */
-export function middleOf(parked: TParked): TVec {
-  return boxMiddle(parked.base);
 }
 
 /**

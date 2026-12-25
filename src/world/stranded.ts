@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { TAskew, TFragment, TPropPlacement } from "../core/fragment";
+import type { TFragment, TPropPlacement } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TPropCatalog, TTileRect } from "../core/props";
 import type { TRandom } from "../core/random";
@@ -9,9 +9,9 @@ import type { TCar } from "./cars";
 import { CELL_TILES } from "../core/grid";
 import { pickOne } from "../core/random";
 import { fromGround } from "../core/slant";
-import { add, boxesOverlap, inBox, normalize, scale } from "../core/vec";
+import { add, boxesOverlap, inBox, moveBox, normalize, scale, wayOf } from "../core/vec";
 import { Ways } from "../core/ways";
-import { carsIn, groundOf, imageAbout, MOST_TURN, slid, takenIn, tilesIn, turned, widened } from "./car-room";
+import { carsIn, groundOf, groundTurned, imageAbout, MOST_TURN, slid, takenIn, tilesIn, turned, widened } from "./car-room";
 import { CARS, waysOf } from "./cars";
 import { keyOf } from "./lattice";
 import { coveredBy } from "./lots";
@@ -56,7 +56,7 @@ const LANES = { car: 2.5, foot: 1 } as const;
  */
 export interface TRoadRoom {
   readonly kept: ReadonlySet<string>;
-  readonly walls: readonly TTile[];
+  readonly walls: () => readonly TTile[];
 }
 
 /**
@@ -67,6 +67,22 @@ export interface TRoadRoom {
  */
 export function isAslant(faces: number): boolean {
   return Math.abs(Math.sin(faces * 2)) > 0.1;
+}
+
+/**
+ * Finds when something starts and stops being level with something else, along one axis.
+ *
+ * @param from Its near edge
+ * @param to Its far edge
+ * @param otherFrom The other's near edge
+ * @param otherTo The other's far edge
+ * @param pace How fast it goes along the axis
+ * @returns When, both infinite when it doesn't go along it at all
+ */
+function levelWith(from: number, to: number, otherFrom: number, otherTo: number, pace: number): readonly [number, number] {
+  const [one, other] = [(otherFrom - to) / pace, (otherTo - from) / pace];
+
+  return [Math.min(one, other), Math.max(one, other)];
 }
 
 /**
@@ -82,12 +98,11 @@ function runsInto(moving: readonly TTileRect[], way: TVec, others: readonly TTil
 
   for (const box of moving) {
     for (const other of others) {
-      // When it starts and stops being level with the other, either way.
-      const [fromX, toX] = way.x === 0 ? (box.left < other.right && other.left < box.right ? [-Infinity, Infinity] : [Infinity, -Infinity]) : [(other.left - box.right) / way.x, (other.right - box.left) / way.x].sort((a, b) => a - b) as [number, number];
-      const [fromY, toY] = way.y === 0 ? (box.top < other.bottom && other.top < box.bottom ? [-Infinity, Infinity] : [Infinity, -Infinity]) : [(other.top - box.bottom) / way.y, (other.bottom - box.top) / way.y].sort((a, b) => a - b) as [number, number];
-      const from = Math.max(fromX, fromY);
+      const [fromX, toX] = levelWith(box.left, box.right, other.left, other.right, way.x);
+      const [fromY, toY] = levelWith(box.top, box.bottom, other.top, other.bottom, way.y);
+      const [from, to] = [Math.max(fromX, fromY), Math.min(toX, toY)];
 
-      if (from < Math.min(toX, toY) && Math.min(toX, toY) > 0) {
+      if (from < to && to > 0) {
         least = Math.min(least, Math.max(0, from));
       }
     }
@@ -120,15 +135,15 @@ export function leaveBadly(fragment: TFragment, catalog: TPropCatalog, random: T
   const laid = coveredBy(cells);
   const { sturdy, slight, tiles, shown } = takenIn(fragment, catalog);
   const others = [...cars.values()].filter(other => other !== moved).flatMap(groundOf);
-  const walls = room.walls.map(({ x, y }): TTileRect => ({ left: x, top: y, right: x + 1, bottom: y + 1 }));
+  const walls = room.walls().map(({ x, y }): TTileRect => ({ left: x, top: y, right: x + 1, bottom: y + 1 }));
   const hard = [...sturdy, ...others, ...walls].map(widened);
   const inWay = [...hard, ...slight.map(widened)];
   const needed = new Set(tiles.map(keyOf));
   const [aslant, square] = [true, false].map(so => waysOf(car.model).filter(({ faces }) => isAslant(faces) === so)) as [TCar[], TCar[]];
   let ways: TNullable<readonly Ways[]> = null;
 
-  const fits = ({ ground, covers }: TAskew): boolean => {
-    if (ground.some(box => inWay.some(other => boxesOverlap(box, other))) || shown.some(at => covers.some(box => inBox(at, box)))) {
+  const fits = (ground: readonly TTileRect[]): boolean => {
+    if (ground.some(box => inWay.some(other => boxesOverlap(box, other)))) {
       return false;
     }
 
@@ -152,19 +167,24 @@ export function leaveBadly(fragment: TFragment, catalog: TPropCatalog, random: T
     const as = pickOne(random() < ASLANT ? aslant : square, random)!;
     const along = (): number => OUT + random() * (CELL_TILES - OUT * 2);
     const at = { x: cell.x * CELL_TILES + along(), y: cell.y * CELL_TILES + along() };
-    const stands = turned(as, at, (random() * 2 - 1) * MOST_TURN);
-    const heading = as.faces + stands.turn;
-    const way = normalize(fromGround({ x: Math.cos(heading), y: Math.sin(heading) }));
-    const far = crashed ? Math.max(0, runsInto(stands.ground, way, hard) - RAN.short) : 0;
+    const turn = (random() * 2 - 1) * MOST_TURN;
+    const ground = groundTurned(as, at, turn);
+    const way = normalize(fromGround(wayOf(as.faces + turn)));
+    const far = crashed ? Math.max(0, runsInto(ground, way, hard) - RAN.short) : 0;
 
     if (far > RAN.most) {
       return null;
     }
 
     const by = scale(way, far);
-    const askew = slid(stands, by);
 
-    if (!fits(askew)) {
+    if (!fits(ground.map(box => moveBox(box, by)))) {
+      return null;
+    }
+
+    const askew = slid(turned(as, at, turn), by);
+
+    if (shown.some(spot => askew.covers.some(box => inBox(spot, box)))) {
       return null;
     }
 

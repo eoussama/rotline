@@ -406,7 +406,7 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
 
   const empty = (x: number, y: number): boolean => clear(x, y) && !standing.has(keyOf({ x, y }));
   // What's put down from here on is only in the way where it stands.
-  const room = { kept: new Set(kept), walls: wallsBy(roads, lotAt) };
+  const room = { kept: new Set(kept), walls: () => wallsBy(roads, lotAt) };
 
   lineQuays(builder, roads, site.isSea, empty, keep);
   furnish(builder, roads, random, empty, keep, FURNITURE[district], ringOf(node) >= 2 ? streets : () => "gated");

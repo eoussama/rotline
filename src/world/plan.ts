@@ -587,8 +587,8 @@ export class TownPlan {
     const pier = this.harbor && keyOf(this.harbor.node) === keyOf(node) ? [pierFragment(this.harbor, this.#catalog)] : [];
 
     // A match's streets are kept as they are, the same for everyone from wherever they come.
-    const crossing = this.arena ? this.#overgrown(fragment) : leaveBadly(this.#overgrown(fragment), this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), room);
-    const cars = [...blocks.map(block => this.#overgrown(block)), crossing].map(built => wearCars(leaveAskew(built, this.#catalog, this.seed, reserved), this.seed));
+    const crossing = this.arena ? fragment : leaveBadly(fragment, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), room);
+    const cars = [...blocks, crossing].map(built => wearCars(leaveAskew(this.#overgrown(built), this.#catalog, this.seed, reserved), this.seed));
 
     return [...cars, ...waters, ...pier];
   }
