@@ -485,7 +485,7 @@ export class Player extends Character {
     this.#skin.kick(angle, back);
 
     if (shove > 0) {
-      addPush(this.#push, { x: -Math.cos(angle), y: -Math.sin(angle) }, shove, Math.max(shove, Math.hypot(this.#push.x, this.#push.y)));
+      this.#throw({ x: -Math.cos(angle), y: -Math.sin(angle) }, shove);
     }
   }
 
@@ -497,8 +497,18 @@ export class Player extends Character {
    */
   shove(direction: TVec, speed: number): void {
     if (!this.untouchable && !this.#on.told()) {
-      addPush(this.#push, direction, speed, speed);
+      this.#throw(direction, speed);
     }
+  }
+
+  /**
+   * Adds to how they're being thrown, which a weaker push never holds back.
+   *
+   * @param direction The way they're thrown, a unit vector
+   * @param speed How hard, in world units per second
+   */
+  #throw(direction: TVec, speed: number): void {
+    addPush(this.#push, direction, speed, Math.max(speed, Math.hypot(this.#push.x, this.#push.y)));
   }
 
   /**

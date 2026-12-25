@@ -111,6 +111,8 @@ export const SETTINGS = {
     most: 420,
     /** Shove of a blast at its center, against a zombie of mass 1 */
     blast: 520,
+    /** How fast a blast throws back a player it hurts at its center: some four tenths of its radius */
+    player: 300,
   },
   rounds: {
     /** Seconds before round 1 */

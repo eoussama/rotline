@@ -4428,7 +4428,7 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Hurts the players in reach of something, more the closer they stand.
+   * Hurts the players in reach of something and throws them back, more the closer they stand.
    *
    * @param position Its middle
    * @param radius How far it reaches
@@ -4437,10 +4437,17 @@ export class GameScene extends Scene {
    */
   #hurtAround(position: TVec, radius: number, damage: number, hurts: readonly Seat[]): void {
     for (const { player } of hurts) {
-      const hurt = blastDamage(distance(player.pos, position), radius, damage);
+      const away = sub(player.pos, position);
+      const gap = length(away);
+      const hurt = blastDamage(gap, radius, damage);
 
       if (hurt > 0) {
         player.hurt(hurt);
+
+        // Whoever it brought down lies where they fell.
+        if (gap > 0 && !player.dead) {
+          player.shove(normalize(away), blastDamage(gap, radius, SETTINGS.knockback.player));
+        }
       }
     }
   }
