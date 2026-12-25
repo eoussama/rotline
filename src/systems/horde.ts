@@ -1723,7 +1723,8 @@ export class Horde {
 
   /**
    * Sees the player the way a big zombie does: only along a line it could run, so never through a
-   * boarded window or a closed door.
+   * boarded window or a closed door. Someone in a car, which stands in the way itself, is seen by whatever
+   * they could shoot from it.
    *
    * @param zombie The zombie
    * @param player The player
@@ -1738,6 +1739,11 @@ export class Horde {
     }
 
     const direction = normalize(gap);
+
+    if (player.riding) {
+      return this.#level.clearShot(player.bodyCenter, player.pos, zombie.bodyCenter, player.rides) ? { direction, distance: span } : null;
+    }
+
     const grid = this.#level.grid("zombie");
     const { blocked, position } = traceShot(grid, zombie.pos, direction, span, SIGHT_STEP, () => null);
     const reached = tileAt(grid, position);
@@ -2002,7 +2008,7 @@ export class Horde {
       case "leap": {
         const { damage, radius } = ZOMBIES[zombie.kind];
         // Where they stand as it comes down, before it throws them.
-        const under = this.#chases.map(({ player: hit }) => ({ hit, away: sub(hit.pos, zombie.pos) }));
+        const under = this.#chases.map(({ player: hit }) => ({ hit, away: sub(hit.nearest(zombie.pos), zombie.pos) }));
 
         zombie.leap = null;
         zombie.hop(0);

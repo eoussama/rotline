@@ -127,7 +127,7 @@ export class StandIns implements THostParty {
   #nearest(seat: Seat): TNullable<Zombie> {
     const { player } = seat;
     const { horde, level } = this.#needs;
-    const seen = horde.bodiesWithin(player.bodyCenter, PLAY.shoot).filter(zombie => level.clearShot(player.bodyCenter, player.pos, zombie.bodyCenter));
+    const seen = horde.bodiesWithin(player.bodyCenter, PLAY.shoot).filter(zombie => level.clearShot(player.bodyCenter, player.pos, zombie.bodyCenter, player.rides));
 
     return closest(seen, zombie => distance(zombie.pos, player.pos), PLAY.shoot)?.item ?? null;
   }

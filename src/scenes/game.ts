@@ -864,8 +864,8 @@ export class GameScene extends Scene {
       arc: (from, to) => this.#cues.arc(from, to),
       chilled: at => this.#cues.chilled(at),
       refund: gun => this.#arsenal.refund(gun),
-    }, () => this.#world.carrying);
-    this.#explosives = new Explosives(this, this.#level, this.#turn, {
+    }, () => this.#world.carrying, () => this.#player.rides);
+    this.#explosives = new Explosives(this, this.#level, this.#turn, () => this.#player.rides, {
       flying: (acid, at, seconds) => this.#feedback.flying(acid, at, seconds),
       lobbed: (...about) => this.#pass("lobbed", about),
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
@@ -1806,14 +1806,17 @@ export class GameScene extends Scene {
     const seated = driving.aboard();
 
     if (aboard) {
-      this.#player.ride(aboard.deck(), input.aim, own, { inside: false, ground: null, depth: null, takes: null });
+      this.#player.ride(aboard.deck(), input.aim, own, { inside: false, prop: null, ground: null, depth: null, takes: null, edge: null });
     }
     else if (seated) {
       this.#player.ride(seated.at, input.aim, own, {
         inside: seated.drives,
+        prop: seated.ride.id,
         ground: seated.ride.motion.at,
         depth: seated.depth,
-        takes: harm => this.#world.cars.knock(seated.ride.id, (harm / SETTINGS.zombie.damage) * SETTINGS.cars.clawed),
+        // What reaches several of them wears it once.
+        takes: driving.riders(seated.ride.id)[0] === this.#turn.seat ? harm => this.#world.cars.knock(seated.ride.id, (harm / SETTINGS.zombie.damage) * SETTINGS.cars.clawed) : null,
+        edge: seated.edge,
       });
     }
     else {
@@ -4649,7 +4652,7 @@ export class GameScene extends Scene {
   #hurtAround(position: TVec, radius: number, damage: number, hurts: readonly Seat[], throws: boolean): void {
     // Whoever left by the time it went off isn't there for it to hurt.
     for (const { player } of hurts.filter(seat => !seat.away)) {
-      const away = sub(player.pos, position);
+      const away = sub(player.nearest(position), position);
       const gap = length(away);
       const hurt = blastDamage(gap, radius, damage);
 

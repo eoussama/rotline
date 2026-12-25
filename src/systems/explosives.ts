@@ -45,6 +45,8 @@ interface TCharge {
   readonly body: Actor;
   readonly shadow: Actor;
   readonly blast: TBlast;
+  /** The big prop whoever threw it rides, such as a car, which doesn't stop it, or `null` */
+  readonly ridden: TNullable<number>;
   /** Where it flies from and lands, how many seconds that takes, and how high it arcs */
   readonly from: TVec;
   to: TVec;
@@ -113,6 +115,7 @@ export class Explosives {
   readonly #scene: Scene;
   readonly #level: Level;
   readonly #turn: Turn;
+  readonly #rides: () => TNullable<number>;
   readonly #on: TExplosivesListeners;
   #charges: TCharge[] = [];
 
@@ -128,12 +131,14 @@ export class Explosives {
    * @param scene The scene explosives are drawn in
    * @param level The level, whose walls stop them in flight
    * @param turn Whose turn it is
+   * @param rides Gets the big prop whoever's turn it is rides, such as a car, which what they throw flies past
    * @param on What to call as they land, arm and blow up, in the turn of whoever they're from
    */
-  constructor(scene: Scene, level: Level, turn: Turn, on: TExplosivesListeners) {
+  constructor(scene: Scene, level: Level, turn: Turn, rides: () => TNullable<number>, on: TExplosivesListeners) {
     this.#scene = scene;
     this.#level = level;
     this.#turn = turn;
+    this.#rides = rides;
     this.#on = on;
     paintExplosives();
   }
@@ -152,7 +157,7 @@ export class Explosives {
    * drawn over it, so it flies from the ground under them instead of from inside it
    */
   lob(kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast, feet: TVec = from): void {
-    const raised = this.#level.solidToShots(from) ? Math.max(0, feet.y - from.y) : 0;
+    const raised = this.#level.solidToShots(from, this.#rides()) ? Math.max(0, feet.y - from.y) : 0;
 
     this.#add({ kind, blast, from: { x: from.x, y: from.y + raised }, to, raised, flight: seconds, peak, elapsed: 0, fuse: kind === "grenade" ? GRENADE_THROW.fuse : 0, armed: false, chained: false });
     this.#on.lobbed(kind, from, to, seconds, peak, feet);
@@ -263,7 +268,7 @@ export class Explosives {
    * @param key What tells it from the others, for a sensor bomb
    * @returns The charge
    */
-  #add(charge: Omit<TCharge, "owner" | "key" | "foretold" | "body" | "shadow">, key = 0): TCharge {
+  #add(charge: Omit<TCharge, "owner" | "key" | "foretold" | "ridden" | "body" | "shadow">, key = 0): TCharge {
     const body = new Actor({ pos: vec(charge.from.x, charge.from.y) });
     const shadow = new Actor({ pos: vec(charge.from.x, charge.from.y), z: -0.4 });
 
@@ -272,7 +277,7 @@ export class Explosives {
     this.#scene.add(shadow);
     this.#scene.add(body);
 
-    const added = { ...charge, owner: this.#turn.seat, key, foretold: this.#turn.foretold, body, shadow };
+    const added = { ...charge, owner: this.#turn.seat, key, foretold: this.#turn.foretold, ridden: this.#rides(), body, shadow };
 
     this.#charges.push(added);
     this.#show(added);
@@ -340,7 +345,7 @@ export class Explosives {
 
     if (span > 0 && charge.peak < CLEARS_WALLS) {
       const way = { x: (after.x - before.x) / span, y: (after.y - before.y) / span };
-      const path = traceShot(null, before, way, span, MAX_STEP, () => null, position => this.#level.solidToShots(position));
+      const path = traceShot(null, before, way, span, MAX_STEP, () => null, position => this.#level.solidToShots(position, charge.ridden));
 
       // It strikes the wall and drops just short of it.
       if (path.blocked) {

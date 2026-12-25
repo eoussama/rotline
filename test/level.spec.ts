@@ -315,6 +315,21 @@ describe("solidToShots", () => {
     expect(low.solidToShots({ x: 80, y: 3 * 32 + 10 })).toBe(false);
     expect(low.solidToShots({ x: 10, y: 10 })).toBe(true);
   });
+
+  it("lets shots past the car they're fired from, and none of what stands about it", () => {
+    const car = level(100);
+    const inside = { x: 80, y: 3 * 32 + 10 };
+    const beside = { x: 80, y: 4 * 32 + 20 };
+    const id = car.stoppedBy(inside, new Set());
+
+    expect(id).not.toBeNull();
+    expect(car.solidToShots(inside, id)).toBe(false);
+    expect(car.solidToShots({ x: 10, y: 10 }, id)).toBe(true);
+    expect(car.stoppedBy(inside, new Set(), id)).toBeNull();
+    expect(car.clearShot(inside, inside, beside, id)).toBe(true);
+    expect(car.clearShot({ x: 80, y: top - 20 }, { x: 80, y: top - 20 }, beside)).toBe(false);
+    expect(car.clearShot({ x: 80, y: top - 20 }, { x: 80, y: top - 20 }, beside, id)).toBe(true);
+  });
 });
 
 describe("footprintTiles", () => {

@@ -103,6 +103,7 @@ export class Bullets {
   readonly #on: TBulletListeners;
   readonly #bullets: ActorPool<Bullet>;
   readonly #things: () => TShootables;
+  readonly #rides: () => TNullable<number>;
 
   /**
    * Creates the bullet system.
@@ -112,12 +113,14 @@ export class Bullets {
    * @param turn Whose turn it is
    * @param on What to call as bullets strike walls and stop, in the turn of whoever fired them
    * @param things Gets the breakable things bullets strike, in the town as it is now
+   * @param rides Gets the big prop whoever's turn it is rides, such as a car, which their shots fly past
    */
-  constructor(scene: Scene, level: Level, turn: Turn, on: TBulletListeners, things: () => TShootables) {
+  constructor(scene: Scene, level: Level, turn: Turn, on: TBulletListeners, things: () => TShootables, rides: () => TNullable<number>) {
     this.#level = level;
     this.#turn = turn;
     this.#on = on;
     this.#things = things;
+    this.#rides = rides;
     this.#bullets = new ActorPool<Bullet>(scene, () => new Bullet());
   }
 
@@ -154,7 +157,8 @@ export class Bullets {
    * @returns Where it ended
    */
   beam(from: TVec, direction: TVec, reach: number, shot: TShot, horde: Horde, feet: TVec): TVec {
-    const path = new ShotPath(from, feet, position => this.#level.solidToShots(position));
+    const ridden = this.#rides();
+    const path = new ShotPath(from, feet, position => this.#level.solidToShots(position, ridden), undefined, ridden);
     const { end, stop, hits } = traceBeam(from, direction, reach, MAX_STEP, position => this.#bodiesAt(position, horde), position => path.reach(position));
 
     for (const body of hits) {
@@ -187,10 +191,11 @@ export class Bullets {
     const hip = sub(from, scale(direction, distance(from, feet)));
     const far = reach + distance(from, feet);
     const ahead = [...horde.bodiesWithin(hip, far), ...this.rivals?.bodiesWithin(hip, far) ?? []].filter(({ bodyCenter }) => dot(normalize(sub(bodyCenter, hip)), direction) >= Math.cos(cone));
-    const target = pickTarget(from, ahead, ({ bodyCenter }) => this.#level.clearShot(from, feet, bodyCenter));
+    const ridden = this.#rides();
+    const target = pickTarget(from, ahead, ({ bodyCenter }) => this.#level.clearShot(from, feet, bodyCenter, ridden));
 
     if (!target) {
-      const path = new ShotPath(from, feet, position => this.#level.solidToShots(position));
+      const path = new ShotPath(from, feet, position => this.#level.solidToShots(position, ridden));
 
       this.#on.arc(from, traceShot(null, from, rotate(direction, (Math.random() - 0.5) * cone), reach * FIZZLE, MAX_STEP, () => null, position => path.reach(position)).position);
 
@@ -210,7 +215,7 @@ export class Bullets {
    * @param damage How hard it hit
    */
   #stopped(at: TVec, path: ShotPath, shot: TShot, damage: number): void {
-    const prop = this.#level.stoppedBy(path.ground(at), path.past);
+    const prop = this.#level.stoppedBy(path.ground(at), path.past, path.ridden);
 
     if (isDefined(prop)) {
       this.#on.stopped(prop, shot, damage);
@@ -289,16 +294,21 @@ export class Bullets {
   /**
    * Works out what a bullet flies into: walls, bigger props, and the ground a tall prop hides, which
    * is out of sight, so out of reach. One fired from behind a tall prop, from the muzzle or from the
-   * ground below it, flies past that prop.
+   * ground below it, flies past that prop, and one fired from something ridden, such as a car, past it.
    *
    * @param from Where it's fired from
    * @param feet Where whoever fires it stands
    * @returns Its path
    */
   #path(from: TVec, feet: TVec): ShotPath {
+    const ridden = this.#rides();
     const behind = new Set([from, below(from), feet].flatMap(point => this.#level.coversAt(point)));
 
-    return new ShotPath(from, feet, position => this.#level.solidToShots(position) || this.#level.coversAt(position).some(index => !behind.has(index)), behind);
+    if (isDefined(ridden)) {
+      behind.add(ridden);
+    }
+
+    return new ShotPath(from, feet, position => this.#level.solidToShots(position, ridden) || this.#level.coversAt(position).some(index => !behind.has(index)), behind, ridden);
   }
 
   /**

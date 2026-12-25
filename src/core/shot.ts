@@ -79,6 +79,8 @@ const COLUMN_STEP = 8;
 export class ShotPath {
   /** The covers it flies past, by index, as its shooter stands behind them */
   readonly past: ReadonlySet<number>;
+  /** The big prop its shooter rides, such as a car, which it flies past wherever it stands, or `null` */
+  readonly ridden: TNullable<number>;
   readonly #solid: (position: TVec) => boolean;
   /** How far the ground under the shot is below where it's drawn, while it flies out over something */
   #lift: number;
@@ -90,9 +92,11 @@ export class ShotPath {
    * @param feet Where whoever fires it stands
    * @param solid Whether something stops shots at a point
    * @param past The covers it flies past, by index
+   * @param ridden The big prop its shooter rides, which `solid` leaves out, or `null`
    */
-  constructor(from: TVec, feet: TVec, solid: (position: TVec) => boolean, past: ReadonlySet<number> = new Set()) {
+  constructor(from: TVec, feet: TVec, solid: (position: TVec) => boolean, past: ReadonlySet<number> = new Set(), ridden: TNullable<number> = null) {
     this.past = past;
+    this.ridden = ridden;
     this.#solid = solid;
     this.#lift = solid(from) ? Math.max(0, feet.y - from.y) : 0;
   }

@@ -29,12 +29,16 @@ import { Character } from "./character";
 export interface TMount {
   /** Whether they're inside it, such as at the wheel of a car, where no one sees them */
   readonly inside: boolean;
+  /** The map object of the big prop it is, such as a car, or `null` for none, such as a boat */
+  readonly prop: TNullable<number>;
   /** The ground it has them over, where whoever is after them gets at it, or `null` with none, such as out at sea */
   readonly ground: TNullable<TVec>;
   /** How deep they're drawn on it, or `null` for as deep as where they stand */
   readonly depth: TNullable<number>;
   /** Takes what would hurt them instead of them, if it can be hurt */
   readonly takes: TNullable<(harm: number) => void>;
+  /** Finds where it comes nearest to a point, or `null` with no more to it than where they are */
+  readonly edge: TNullable<(point: TVec) => TVec>;
 }
 
 /**
@@ -378,12 +382,31 @@ export class Player extends Character {
   }
 
   /**
+   * The big prop the player rides, such as a car, whose own shots fly past it.
+   *
+   * @returns Its map object, or `null` for none
+   */
+  get rides(): TNullable<number> {
+    return this.#mount?.prop ?? null;
+  }
+
+  /**
    * Where on the ground whoever is after them gets at them: where they stand, or what they ride.
    *
    * @returns Where, or `null` while there's no getting at them, such as out at sea
    */
   get footing(): TNullable<TVec> {
     return this.#mount ? this.#mount.ground : this.pos;
+  }
+
+  /**
+   * Finds where something off to a side reaches them first: where they stand, or the side of what they ride.
+   *
+   * @param point Where it is
+   * @returns The spot
+   */
+  nearest(point: TVec): TVec {
+    return this.#mount?.edge?.(point) ?? this.pos;
   }
 
   /**

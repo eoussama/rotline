@@ -20,7 +20,7 @@ import { hasStopped, leavePlace, placesOf, takePlace, waysOut } from "../core/ri
 import { runOver } from "../core/run-over";
 import { fromGround, UPRIGHT } from "../core/slant";
 import { freeOffer } from "../core/stations";
-import { boxAround, length, ZERO } from "../core/vec";
+import { boxAround, length, sub, ZERO } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
 
@@ -91,6 +91,8 @@ export interface TAboard extends TPerch {
   readonly ride: TRide;
   readonly drives: boolean;
   readonly pet: TPerch;
+  /** Finds where the car's side comes nearest to a point */
+  readonly edge: (point: TVec) => TVec;
 }
 
 /**
@@ -189,9 +191,15 @@ export class Driving {
       const place = ride.places.indexOf(seat);
 
       if (place !== -1) {
-        const { deck, pet } = VEHICLES[ride.make].body;
+        const { body: { deck, pet }, build: { size } } = VEHICLES[ride.make];
 
-        return { ride, ...this.#perch(ride, deck[place - 1] ?? INSIDE), drives: place === 0, pet: this.#perch(ride, pet) };
+        return {
+          ride,
+          ...this.#perch(ride, deck[place - 1] ?? INSIDE),
+          drives: place === 0,
+          pet: this.#perch(ride, pet),
+          edge: point => sub(point, fromGround(wayFromCar(ride.motion, size, point))),
+        };
       }
     }
 

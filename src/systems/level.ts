@@ -789,10 +789,24 @@ export class Level {
    * base, right up to its edge.
    *
    * @param point The point
+   * @param ridden A bigger prop that doesn't, as whoever fires rides it, or `null`
    * @returns Whether it does
    */
-  solidToShots(point: TVec): boolean {
-    return hitsWall(this.grid("bullet"), point) || this.#shields.holds(point);
+  solidToShots(point: TVec, ridden: TNullable<number> = null): boolean {
+    return (hitsWall(this.grid("bullet"), point) || this.#shields.holds(point)) && !(isDefined(ridden) && this.#standsAt(ridden, point));
+  }
+
+  /**
+   * Checks whether a bigger prop is what stands at a point: its base, over every tile it stops shots on.
+   *
+   * @param id Its map object
+   * @param point The point
+   * @returns Whether it is
+   */
+  #standsAt(id: number, point: TVec): boolean {
+    const big = this.#bigs.get(id);
+
+    return big?.tiles.has(this.#indexOf(tileAt(this.#data.grid, point))) === true || big?.boxes.some(box => inBox(point, box)) === true;
   }
 
   /**
@@ -801,18 +815,14 @@ export class Level {
    *
    * @param point The point, on the ground under the shot
    * @param past Those it flew past, by map object, as with a prop its shooter stands behind
+   * @param ridden The one its shooter rides, which never stops it, or `null`
    * @returns The prop's map object, or `null` when it's a wall or nothing that stops it
    */
-  stoppedBy(point: TVec, past: ReadonlySet<number>): TNullable<number> {
+  stoppedBy(point: TVec, past: ReadonlySet<number>, ridden: TNullable<number> = null): TNullable<number> {
     this.#settle();
 
-    const tile = this.#indexOf(tileAt(this.#data.grid, point));
-    const standing = this.#spreads.at(point).filter((id) => {
-      const big = this.#bigs.get(id);
-
-      return big?.tiles.has(tile) === true || big?.boxes.some(box => inBox(point, box)) === true;
-    });
-    const stops = standing.length > 0 || hitsWall(this.grid("bullet"), point) ? standing : this.#covers.at(point).filter(id => !past.has(id));
+    const standing = this.#spreads.at(point).filter(id => id !== ridden && this.#standsAt(id, point));
+    const stops = standing.length > 0 || this.solidToShots(point, ridden) ? standing : this.#covers.at(point).filter(id => !past.has(id));
 
     return closest(stops, id => -(this.#bigs.get(id)?.front ?? 0), Infinity)?.item ?? null;
   }
@@ -823,10 +833,11 @@ export class Level {
    * @param from Where it's fired from, as drawn
    * @param feet Where whoever fires it stands
    * @param to The point
+   * @param ridden The bigger prop whoever fires it rides, which isn't in its way, or `null`
    * @returns Whether it does
    */
-  clearShot(from: TVec, feet: TVec, to: TVec): boolean {
-    const path = new ShotPath(from, feet, position => this.solidToShots(position));
+  clearShot(from: TVec, feet: TVec, to: TVec, ridden: TNullable<number> = null): boolean {
+    const path = new ShotPath(from, feet, position => this.solidToShots(position, ridden));
 
     return !traceShot(null, from, normalize(sub(to, from)), distance(from, to), SIGHT_STEP, () => null, position => path.reach(position)).blocked;
   }
