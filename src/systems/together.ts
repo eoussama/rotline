@@ -76,7 +76,7 @@ export class Together {
   #meeting: TNullable<TQuickKind> = null;
   /** Has a player whose page is out of sight for long leave strangers to themselves */
   #leaving: ReturnType<typeof setTimeout> | undefined;
-  /** Whether strangers can be brought together, once that's known */
+  /** Whether strangers can be brought together, or `null` until the service has said */
   #quick: TNullable<boolean> = null;
 
   /**
@@ -99,24 +99,24 @@ export class Together {
 
   /**
    * Whether the service brings strangers together, which it needs a relay for: they never see each other's
-   * addresses.
+   * addresses. Taken for a yes until the service says otherwise, so the menu's lines don't move just as someone goes
+   * to press one: it turns them away itself if it can't.
    *
    * @returns Whether it does, as far as is known by now
    */
   get quick(): boolean {
-    return this.#quick === true;
+    return this.#quick !== false;
   }
 
   /**
-   * Finds out what the service can do, the first time the player looks for someone to play with.
+   * Finds out what the service can do, the first time the player looks for someone to play with. The menu goes by it
+   * from the next time they look.
    */
   look(): void {
     if (this.#quick === null && ROOMS_URL !== null) {
-      this.#quick = false;
       void tryCatch(async () => (await fetch(new URL("/v1/about", ROOMS_URL?.replace(/^ws/, "http")))).json()).then(([failed, about]) => {
         // Asked again the next time they look, should it be out of reach for now.
         this.#quick = failed ? null : (about as { readonly quick?: unknown } | null)?.quick === true;
-        this.#needs.changed();
       });
     }
   }
