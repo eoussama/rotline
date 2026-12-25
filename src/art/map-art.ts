@@ -13,7 +13,8 @@ import { CELL_TILES } from "../core/grid";
 
 
 import { standMiddle } from "../core/level";
-import { ART_TILE_PIXELS, baseParts } from "../core/props";
+import { ART_TILE_PIXELS, baseParts, inWorld } from "../core/props";
+import { boxAroundAll, boxMiddle } from "../core/vec";
 import { Art } from "../resources";
 import { PIECES, SOFT_PIECES } from "../world/pieces";
 import { paintCanvas } from "./canvas";
@@ -520,7 +521,7 @@ function paintedGround({ cell, piece, grass, shores }: TGround): Canvas {
  * @returns Its actor and shadow
  */
 function showProp(prop: TAddedProp, tileSize: number): TShownProp {
-  const { spec, image, base } = prop;
+  const { spec, image, base, askew } = prop;
   // Drawn over its box, which is the baked image at map scale unless a map stretched it.
   const stretch = ((image.right - image.left) * ART_TILE_PIXELS) / spec.width;
   const scale = artScale(tileSize) * stretch;
@@ -539,7 +540,9 @@ function showProp(prop: TAddedProp, tileSize: number): TShownProp {
 
   // A building with a stepped front is sorted by the part farthest back: whoever stands before any of
   // it is drawn over it, and no one stands anywhere else between its front and back.
-  body.z = depthAt(base ? Math.min(...baseParts(spec, base).map(part => part.bottom)) * tileSize : body.pos.y);
+  const front = askew ? boxAroundAll(askew.ground).bottom : base && Math.min(...baseParts(spec, base).map(part => part.bottom));
+
+  body.z = depthAt(isDefined(front) ? front * tileSize : body.pos.y);
 
   const shadow = Art.shadow(spec.name);
 
@@ -549,8 +552,18 @@ function showProp(prop: TAddedProp, tileSize: number): TShownProp {
 
   // Offsets are in the prop image's own pixels.
   const topLeft = vec(image.left * tileSize + spec.shadowOffset.x * scale, image.top * tileSize + spec.shadowOffset.y * scale);
+  const shown = { body, shadow: shadowActor(shadow, topLeft, scale) };
 
-  return { body, shadow: shadowActor(shadow, topLeft, scale) };
+  if (askew && base) {
+    const { x, y } = boxMiddle(inWorld(base, tileSize));
+
+    for (const actor of [shown.body, shown.shadow]) {
+      actor.pos = actor.pos.rotate(askew.shown, vec(x, y));
+      actor.rotation = askew.shown;
+    }
+  }
+
+  return shown;
 }
 
 /**

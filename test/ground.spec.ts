@@ -92,7 +92,7 @@ describe.each(SEEDS)("the ground of seed %s", (text) => {
 
     for (const fire of fires) {
       expect(fireTiles(fire).some(tile => passages.has(indexOf(level, tile)))).toBe(false);
-      expect(level.bulks.some(({ cover }) => inBox({ x: fire.x * TILE, y: fire.y * TILE }, cover))).toBe(false);
+      expect(level.bulks.some(({ covers }) => covers.some(cover => inBox({ x: fire.x * TILE, y: fire.y * TILE }, cover)))).toBe(false);
     }
   });
 

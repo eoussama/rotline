@@ -301,7 +301,7 @@ export class Level {
       bottom: Math.ceil(bottom / tileSize) * tileSize,
     }));
 
-    return { ...bulk, covers: [bulk.cover], front: bulk.cover.bottom, spread };
+    return { ...bulk, front: boxAroundAll(bulk.boxes).top, spread };
   }
 
   /**

@@ -131,7 +131,7 @@ export interface TBulk {
    * The ground its image is drawn over above its base, in world units: what a container hides behind it. Shots
    * can't cross it, unless fired from behind that same prop.
    */
-  readonly cover: TBox;
+  readonly covers: readonly TBox[];
   readonly ground: ReadonlySet<number>;
   readonly tiles: ReadonlySet<number>;
 }

@@ -54,7 +54,7 @@ describe("adding fragments", () => {
     expect(backward.wallFront).toEqual(forward.wallFront);
     expect([...backward.low].sort()).toEqual([...forward.low].sort());
     expect([...backward.margins].sort()).toEqual([...forward.margins].sort());
-    expect(sorted(backward.bulks.map(({ cover }) => cover))).toEqual(sorted(forward.bulks.map(({ cover }) => cover)));
+    expect(sorted(backward.bulks.map(({ covers }) => covers))).toEqual(sorted(forward.bulks.map(({ covers }) => covers)));
     expect(sorted(backward.stations)).toEqual(sorted(forward.stations));
     expect(backward.bounds).toEqual(forward.bounds);
   });

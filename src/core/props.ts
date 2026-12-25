@@ -253,14 +253,14 @@ export function baseParts({ steps }: Pick<TPropSpec, "steps">, base: TTileRect):
 }
 
 /**
- * How much of a tile boxes side by side cover: the less of how far across and how far down.
+ * How much of a tile boxes side by side cover, or stacked on one another: the less of how far across and how far down.
  *
  * @param parts The boxes
  * @param tile The tile
  * @returns The share covered, from 0 to 1
  */
 export function tileCover(parts: readonly TTileRect[], tile: TTile): number {
-  let across = 0;
+  let [from, to] = [1, 0];
   let area = 0;
 
   for (const { left, top, right, bottom } of parts) {
@@ -268,10 +268,13 @@ export function tileCover(parts: readonly TTileRect[], tile: TTile): number {
     const deep = Math.min(bottom, tile.y + 1) - Math.max(top, tile.y);
 
     if (wide > 0 && deep > 0) {
-      across += wide;
+      from = Math.min(from, Math.max(left - tile.x, 0));
+      to = Math.max(to, Math.min(right - tile.x, 1));
       area += wide * deep;
     }
   }
+
+  const across = to - from;
 
   return across > 0 ? Math.min(across, area / across) : 0;
 }

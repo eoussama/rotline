@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TBox, TVec } from "../core/vec";
 
+import { BoxIndex } from "../core/box-index";
 import { CELL_TILES } from "../core/grid";
 import { boxAroundAll } from "../core/vec";
 import { SETTINGS } from "../settings";
@@ -51,10 +52,26 @@ export function depthAt(y: number): number {
 const IN_FRONT = 0.00001;
 
 /**
- * What stands slanting across the ground, such as a car someone drove, by its own number: the ground it takes up, as
- * a stack of slices, and all around it.
+ * What stands slanting across the ground, such as a car someone drove or left askew: the ground it takes up, as a stack
+ * of slices, and all around it.
  */
-const slanting = new Map<number, { readonly slices: readonly TBox[]; readonly whole: TBox }>();
+interface TSlanting {
+  readonly slices: readonly TBox[];
+  readonly whole: TBox;
+  /** Where whoever may be drawn nearer the viewer than it stands, by which it's filed */
+  readonly about: TBox;
+}
+
+/**
+ * How far to either side of where they stand anyone reaches, at most, in world units.
+ */
+const REACH = 32;
+
+/**
+ * All that stands slanting, by its own number, and by where it is: there are cars all over a town.
+ */
+const slanting = new Map<number, TSlanting>();
+const slantingAbout = new BoxIndex<TSlanting>(128);
 
 /**
  * Has something stand slanting across the ground, or no longer. It's drawn as deep as its lowest corner, so whoever
@@ -64,11 +81,19 @@ const slanting = new Map<number, { readonly slices: readonly TBox[]; readonly wh
  * @param slices The ground it takes up, or `null` once it's gone
  */
 export function slant(id: number, slices: TNullable<readonly TBox[]>): void {
-  if (slices && slices.length > 1) {
-    slanting.set(id, { slices, whole: boxAroundAll(slices) });
-  }
-  else {
+  const before = slanting.get(id);
+
+  if (before) {
+    slantingAbout.remove(before.about);
     slanting.delete(id);
+  }
+
+  if (slices && slices.length > 1) {
+    const whole = boxAroundAll(slices);
+    const stands = { slices, whole, about: { ...whole, left: whole.left - REACH, right: whole.right + REACH } };
+
+    slanting.set(id, stands);
+    slantingAbout.add(stands.about, stands);
   }
 }
 
@@ -77,6 +102,7 @@ export function slant(id: number, slices: TNullable<readonly TBox[]>): void {
  */
 export function straighten(): void {
   slanting.clear();
+  slantingAbout.clear();
 }
 
 /**
@@ -90,8 +116,8 @@ export function straighten(): void {
 export function depthOf(at: TVec, reach: number): number {
   let depth = depthAt(at.y);
 
-  for (const { slices, whole } of slanting.values()) {
-    if (at.y < whole.top || at.y > whole.bottom || at.x < whole.left - reach || at.x > whole.right + reach) {
+  for (const { slices, whole } of slantingAbout.at(at)) {
+    if (at.x < whole.left - reach || at.x > whole.right + reach) {
       continue;
     }
 

@@ -28,6 +28,20 @@ export const UPRIGHT = Math.cos((CAMERA_ELEVATION * Math.PI) / 180);
 const TURNED = { across: 1, upright: 0.7 } as const;
 
 /**
+ * Finds how far to turn a picture of something on the screen, for what's in it to point another way over the ground.
+ * It only holds up for a little: past that, more of one side would show, and less of another.
+ *
+ * @param drawn The way it points in the picture, over the ground, in radians
+ * @param heading The way it's to point
+ * @returns How far to turn it, in radians
+ */
+export function turnShown(drawn: number, heading: number): number {
+  const [is, was] = [heading, drawn].map(way => Math.atan2(Math.sin(way) * SLANT, Math.cos(way))) as [number, number];
+
+  return shortestTurn(is - was) * (TURNED.upright + (TURNED.across - TURNED.upright) * Math.cos(heading) ** 2);
+}
+
+/**
  * Picks which picture shows something best as it points some way, out of as many as there are of it evenly round over
  * the ground, the first pointing right, and how far to turn that on the screen to make up for what's between them.
  *
@@ -39,10 +53,8 @@ export function pictureFor(heading: number, count: number): { readonly index: nu
   const step = (Math.PI * 2) / count;
   const nearest = Math.round(heading / step);
   const drawn = nearest * step;
-  const [is, was] = [heading, drawn].map(way => Math.atan2(Math.sin(way) * SLANT, Math.cos(way))) as [number, number];
-  const weight = TURNED.upright + (TURNED.across - TURNED.upright) * Math.cos(heading) ** 2;
 
-  return { index: ((nearest % count) + count) % count, heading: drawn, turn: shortestTurn(is - was) * weight };
+  return { index: ((nearest % count) + count) % count, heading: drawn, turn: turnShown(drawn, heading) };
 }
 
 /**

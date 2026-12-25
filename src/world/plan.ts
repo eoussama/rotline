@@ -21,6 +21,7 @@ import { pickOne, shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
 import { distanceSquared } from "../core/vec";
 import { arenaFinds, arenaMiddle, arenaNodes, arenasOf, AROUND, blockIn, findsDice, fitLot, inArena, standRing } from "./arena";
+import { leaveAskew } from "./askew";
 import { FragmentBuilder } from "./builder";
 import { buildingsFragment } from "./buildings";
 import { byWeight, DISTRICTS } from "./districts";
@@ -565,6 +566,7 @@ export class TownPlan {
       return this.#fragmentOf(layout, random);
     });
 
+    const reserved = this.#reservedAt(node);
     const { ring, stock } = this.#wallsAt(node, ringOf(node), !this.arena || inArena(this.arena, node));
     const crossing = crossingFragment({
       seed: this.seed,
@@ -575,13 +577,13 @@ export class TownPlan {
       lotAt: cell => this.lotAt(cell),
       isSea: cell => this.#isSea(cell),
       growthOn: cell => meanGrowth(overgrowthOf(land, cell)),
-      reserved: this.#reservedAt(node),
+      reserved,
       ring,
       sealed: this.arena !== null,
     }, this.#catalog, stock);
     const pier = this.harbor && keyOf(this.harbor.node) === keyOf(node) ? [pierFragment(this.harbor, this.#catalog)] : [];
 
-    return [...[...blocks, crossing].map(fragment => this.#overgrown(fragment)), ...waters, ...pier];
+    return [...[...blocks, crossing].map(fragment => leaveAskew(this.#overgrown(fragment), this.#catalog, this.seed, reserved)), ...waters, ...pier];
   }
 
   /**

@@ -214,7 +214,7 @@ describe.each(SEEDS)("the town grown from seed %s", (text) => {
     for (const barrel of level.barrels.filter(({ kind }) => kind !== "hydrant")) {
       const middle = { x: (barrel.x + 0.5) * 32, y: (barrel.y + 0.5) * 32 };
 
-      expect(level.bulks.some(({ cover }) => inBox(middle, cover))).toBe(false);
+      expect(level.bulks.some(({ covers }) => covers.some(cover => inBox(middle, cover)))).toBe(false);
     }
   });
 
@@ -480,6 +480,6 @@ describe("the start", () => {
 
   it("hides the ground behind every tall prop from shots", () => {
     expect(level.bulks.length).toBeGreaterThan(20);
-    expect(level.bulks.every(({ cover }) => cover.bottom > cover.top && cover.right > cover.left)).toBe(true);
+    expect(level.bulks.every(({ covers }) => covers.length > 0 && covers.every(({ left, top, right, bottom }) => bottom > top && right > left))).toBe(true);
   });
 });

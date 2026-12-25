@@ -199,7 +199,7 @@ describe("props", () => {
   it("hides the ground a tall prop's image is drawn over, above its base, from shots", () => {
     // The barrel two tiles wide and tall, its base the lower half: its image's upper half hides row 1.
     const level = parseTiledMap(withProps([{ id: 96, gid: 100, x: 7 * TILED_TILE, y: 3 * TILED_TILE, width: 2 * TILED_TILE, height: 2 * TILED_TILE }]), 32, tilesets);
-    const [cover] = level.bulks.map(bulk => bulk.cover);
+    const [cover] = level.bulks.flatMap(({ covers }) => covers);
 
     expect(level.bulks).toHaveLength(1);
     expect(cover?.left).toBeCloseTo(7 * 32);

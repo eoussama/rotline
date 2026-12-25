@@ -15,6 +15,7 @@ import { backingMiddle } from "./level";
 import { baseParts, footprintTiles, inWorld, isSmall, propBase, SOLID_COVER, struckPart, tileCover } from "./props";
 import { standSpot } from "./stations";
 import { withTerminals } from "./traps";
+import { boxAroundAll } from "./vec";
 
 
 
@@ -28,11 +29,25 @@ const SHOT_COVER = 0.5;
 const FULL_COVER = 0.95;
 
 /**
- * A prop placed in a fragment: which one, and the box its image is drawn over, in tiles.
+ * How something stands that's turned a little from the way its image shows it.
+ */
+export interface TAskew {
+  /** How far it's turned over the ground, and its image on the screen for that, in radians */
+  readonly turn: number;
+  readonly shown: number;
+  /** The ground it takes up so, as a stack of slices, and what it hides of the ground behind it, in tiles */
+  readonly ground: readonly TTileRect[];
+  readonly covers: readonly TTileRect[];
+}
+
+/**
+ * A prop placed in a fragment: which one, the box its image is drawn over, in tiles, and how it stands if it isn't as
+ * its image shows it.
  */
 export interface TPropPlacement {
   readonly name: string;
   readonly image: TTileRect;
+  readonly askew?: TAskew;
 }
 
 /**
@@ -97,12 +112,11 @@ export interface TFire extends TTile {
 
 /**
  * A prop as added to a level: its id, what it is, where its image is drawn and where its base
- * stands, both in tiles.
+ * stands, both in tiles, before it's turned any other way.
  */
-export interface TAddedProp {
+export interface TAddedProp extends Pick<TPropPlacement, "image" | "askew"> {
   readonly id: number;
   readonly spec: TPropSpec;
-  readonly image: TTileRect;
   readonly base: TNullable<TTileRect>;
 }
 
@@ -272,20 +286,21 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 
   // Solid props are walls wherever their base stands; small ones block just their base.
   const props: TAddedProp[] = fragment.props.map((placement) => {
+    const { image, askew } = placement;
     const spec = catalog.get(placement.name);
 
     invariant(spec, `There is no prop named "${placement.name}"`);
 
     const id = nextId();
-    const base = spec.solid ? propBase(spec, placement.image) : null;
+    const base = spec.solid ? propBase(spec, image) : null;
 
     if (base && isSmall(base)) {
-      level.blockers.push({ id, prop: spec.name, box: inWorld(base, tileSize), body: inWorld(struckPart(base, placement.image.top), tileSize), low: spec.low });
+      level.blockers.push({ id, prop: spec.name, box: inWorld(base, tileSize), body: inWorld(struckPart(base, image.top), tileSize), low: spec.low });
 
-      return { id, spec, image: placement.image, base };
+      return { id, spec, image, base };
     }
 
-    const parts = base ? baseParts(spec, base) : [];
+    const parts = askew?.ground ?? (base ? baseParts(spec, base) : []);
     const ground = new Set<number>();
     const stopping = new Set<number>();
 
@@ -295,15 +310,17 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       level.bases.push(...boxes);
 
       if (!spec.low) {
-        level.bulks.push({ id, boxes, cover: inWorld({ ...placement.image, bottom: base.top }, tileSize), ground, tiles: stopping });
+        const covers = askew?.covers ?? [{ ...image, bottom: base.top }];
+
+        level.bulks.push({ id, boxes, covers: covers.map(cover => inWorld(cover, tileSize)), ground, tiles: stopping });
       }
     }
 
-    for (const tile of base ? footprintTiles(base).filter(inside) : []) {
+    for (const tile of base ? footprintTiles(askew ? boxAroundAll(askew.ground) : base).filter(inside) : []) {
       const index = tile.y * width + tile.x;
       const cover = tileCover(parts, tile);
 
-      // The ground before a part of a building that stands back is open.
+      // The ground before a part of a building that stands back is open, as it is by the corners of what stands askew.
       if (parts.length > 1 && cover < SOLID_COVER) {
         continue;
       }
@@ -327,7 +344,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       wallFront[index] = Math.max(wallFront[index] ?? 0, ...parts.filter(part => part.left < tile.x + 1 && part.right > tile.x).map(part => part.bottom));
     }
 
-    return { id, spec, image: placement.image, base };
+    return { id, spec, image, base, ...(askew && { askew }) };
   });
 
   for (const index of touched) {

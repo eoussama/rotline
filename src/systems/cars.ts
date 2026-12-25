@@ -91,7 +91,7 @@ interface TStanding {
   readonly most: number;
   /** How the town parked it, and the ground it took up there */
   readonly home: TCarPose;
-  readonly base: TBox;
+  readonly parked: readonly TBox[];
   readonly picture: CarPicture;
   /** How it stands now, the ground it takes up, and the box around that */
   pose: TCarPose;
@@ -272,7 +272,7 @@ export class Cars {
   add(props: readonly TAddedProp[], shown: ReadonlyMap<number, TShownProp>): void {
     const { tileSize } = SETTINGS;
 
-    for (const { id, spec, base } of props) {
+    for (const { id, spec, base, askew } of props) {
       const car = CAR_PROPS.get(spec.name);
       const parked = shown.get(id);
 
@@ -281,20 +281,21 @@ export class Cars {
       }
 
       const { health: most } = vehicleOf(car);
-      const ground = inWorld(base, tileSize);
-      const home = { at: boxMiddle(ground), heading: HEADINGS[car.lies] };
-      const looks = { model: car.model, parked, whole: propSprite(spec.name), burnt: propSprite(car.burnt), own: id };
+      const faces = HEADINGS[car.lies];
+      const ground = (askew?.ground ?? [base]).map(part => inWorld(part, tileSize));
+      const home = { at: boxMiddle(inWorld(base, tileSize)), heading: faces + (askew?.turn ?? 0) };
+      const looks = { model: car.model, faces, parked, whole: propSprite(spec.name), burnt: propSprite(car.burnt), own: id };
 
       const standing: TStanding = {
         id,
         car,
         most,
         home,
-        base: ground,
+        parked: ground,
         picture: new CarPicture(this.#stage, looks, home),
         pose: home,
-        ground: [ground],
-        whole: ground,
+        ground,
+        whole: boxAroundAll(ground),
         rests: true,
         ...hoodOf(car, home),
         health: most,
@@ -311,7 +312,8 @@ export class Cars {
       };
 
       this.#cars.set(id, standing);
-      this.#ground.add(ground, standing);
+      ground.forEach(box => this.#ground.add(box, standing));
+      slant(id, ground);
     }
   }
 
@@ -364,7 +366,7 @@ export class Cars {
       return;
     }
 
-    car.ground = pose ? carGround(pose, vehicleOf(car.car).build.size) : [car.base];
+    car.ground = pose ? carGround(pose, vehicleOf(car.car).build.size) : car.parked;
     car.whole = boxAroundAll(car.ground);
     Object.assign(car, hoodOf(car.car, car.pose));
 
@@ -373,7 +375,7 @@ export class Cars {
     }
 
     this.#level.move(id, away ? { boxes: car.ground, covers: carCovers(car.pose, vehicleOf(car.car).body), toll: rests ? TOLL : null } : null);
-    slant(id, away ? car.ground : null);
+    slant(id, car.ground);
     car.picture.stand(pose, car.whole);
     car.fire?.move(car.flames, car.hood, depthAt(car.whole.bottom) + OVER);
 

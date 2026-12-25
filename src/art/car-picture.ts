@@ -11,6 +11,7 @@ import { Actor } from "excalibur";
 import { CAR_SPOTS } from "../content/car-spots";
 import { holeMarks, isShot, showMark, wearMarks } from "../core/car-marks";
 import { pictureFor } from "../core/slant";
+import { rotate } from "../core/vec";
 import { stamp } from "../fx/draw-layer";
 import { shaderMaterial } from "../fx/materials";
 import { markPicture } from "./car-dents";
@@ -23,10 +24,12 @@ import { WEAR_STAGES } from "./wear";
 
 /**
  * What a car is drawn with: its model's name, which its pictures pointing any way go by, how it looks as the town
- * parked it, whole and burned out, and a number of its own, which its dents and bullet holes go by.
+ * parked it, whole and burned out, the way it points in that picture, which may be turned a little, and a number of its
+ * own, which its dents and bullet holes go by.
  */
 export interface TCarLooks {
   readonly model: string;
+  readonly faces: number;
   readonly parked: TShownProp;
   readonly whole: Sprite;
   readonly burnt: Sprite;
@@ -91,9 +94,13 @@ export class CarPicture {
     this.#stage = stage;
     this.#looks = looks;
     this.#home = home;
-    this.#heading = home.heading;
+    this.#heading = looks.faces;
     this.#corner = { x: body.pos.x - home.at.x, y: body.pos.y - home.at.y };
-    body.graphics.onPostDraw = context => this.#mark(context, body.scale.x, this.#corner);
+
+    // Its marks turn with its picture.
+    const corner = rotate(this.#corner, -body.rotation);
+
+    body.graphics.onPostDraw = context => this.#mark(context, body.scale.x, corner);
   }
 
   /**
@@ -188,7 +195,7 @@ export class CarPicture {
     }
 
     if (!sheet) {
-      this.#look(this.#home.heading);
+      this.#look(this.#looks.faces);
       body.pos.setTo(at.x + this.#corner.x + sway, at.y + this.#corner.y - height);
 
       // Until its sheet is there, it's drawn as it was parked, wherever it goes.
