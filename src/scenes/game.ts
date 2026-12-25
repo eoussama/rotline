@@ -1823,7 +1823,7 @@ export class GameScene extends Scene {
       this.#player.sit(input.aim, own);
     }
     else if (isDefined(drives)) {
-      // A trigger already held as they got in doesn't fire from it.
+      // A trigger already held as they got in doesn't fire from it, on a device that's only told they did either.
       this.#seat.triggerSpent ||= this.#player.rides === null;
       this.#player.sit(input.aim, own);
     }
@@ -2818,6 +2818,8 @@ export class GameScene extends Scene {
    */
   #getIn(car: number): void {
     if (this.#world.driving.board(car)) {
+      // They're seated before their next order comes from afar, which then no longer sees them get in.
+      this.#seat.triggerSpent = true;
       this.#cues.sound("doorOpen");
     }
     else {

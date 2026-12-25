@@ -302,7 +302,8 @@ export class Driving {
     }
 
     const { ride: now, place, drives } = riding;
-    const ride = drives ? now : { ...now, motion: this.#past.at(lag)?.get(now.id) ?? now.motion };
+    const then = drives ? null : this.#past.at(lag)?.get(now.id);
+    const ride = then ? { ...now, motion: then } : now;
     const { body: { deck, pet }, build: { size } } = VEHICLES[ride.make];
 
     return {
@@ -487,9 +488,10 @@ export class Driving {
    */
   drive(asked: TDriverAsks, seconds: number): void {
     const riding = this.riding();
+    const kept = riding?.drives ? this.#kept.get(riding.ride.id) : null;
 
-    if (riding?.drives) {
-      this.#step(riding.ride.id, asked, seconds);
+    if (kept) {
+      this.#step(kept, asked, seconds);
     }
   }
 
@@ -513,10 +515,10 @@ export class Driving {
         this.#follow(kept, kept.due, NOTHING, true, Infinity);
       }
 
-      const { ride: { id, places: [driver], rests }, drove, ahead } = kept;
+      const { ride: { places: [driver], rests }, drove, ahead } = kept;
 
       if (!rests && !isDefined(driver)) {
-        turn.as(drove ?? turn.seat, () => this.#step(id, NOTHING, seconds));
+        turn.as(drove ?? turn.seat, () => this.#step(kept, NOTHING, seconds));
       }
       else if (ahead) {
         const { motion, by } = ahead;
@@ -624,21 +626,20 @@ export class Driving {
   /**
    * Takes a car on for a while.
    *
-   * @param id The car's map object
+   * @param kept The car
    * @param asked What's asked of it
    * @param seconds How long
    */
-  #step(id: number, asked: TDriverAsks, seconds: number): void {
+  #step(kept: TKept, asked: TDriverAsks, seconds: number): void {
     const { road, walkers, ranInto, cars, crashed, turn } = this.#needs;
-    const kept = this.#kept.get(id);
 
-    if (!kept || seconds <= 0) {
+    if (seconds <= 0) {
       return;
     }
 
     this.#settle(kept, seconds);
 
-    const { ride, met, ahead } = kept;
+    const { ride, ride: { id }, met, ahead } = kept;
     const { build } = VEHICLES[ride.make];
     const { crash: { from, wear }, felt, runOver: { again, fells, wear: each } } = SETTINGS.cars;
     const { hold, around } = road(id);
