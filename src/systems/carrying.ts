@@ -25,7 +25,7 @@ import { readyWorn, WEAR_STAGES, wornSprite } from "../art/wear";
 import { BARRELS } from "../content/barrels";
 import { RIVAL_HARM } from "../content/versus";
 import { BoxIndex } from "../core/box-index";
-import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
+import { setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
 import { flyStep, launch, restingPoint } from "../core/debris";
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
@@ -543,19 +543,6 @@ export class Carrying {
     const aloft = this.#lifted;
 
     return near.filter(item => !aloft.includes(item) && (!isDefined(item.barrel) || this.#level.state.barrels.has(item.barrel)));
-  }
-
-  /**
-   * Finds the thing the player set down standing in a walker's way, to break through. What lies
-   * about the town is left be: walkers find their way around it.
-   *
-   * @param position The walker's middle
-   * @param heading The way it heads, a unit vector
-   * @param reach How far from its middle a thing can be, to its nearest edge
-   * @returns The thing, or `null`
-   */
-  blocking(position: TVec, heading: TVec, reach: number): TNullable<TCarryable> {
-    return blockingAhead(position, heading, reach, this.near(position, reach).filter(item => item.placed), item => item.blocks);
   }
 
   /**

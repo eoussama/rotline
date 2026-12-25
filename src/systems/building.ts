@@ -20,7 +20,7 @@ import { markerSprite, paintMarkers } from "../art/markers";
 import { WEAR_STAGES } from "../art/wear";
 import { BUILD_RULES, WALL_TIERS, WALLS } from "../content/building";
 import { armsOf, BESIDE, EDGES, edgesOf, mendStep, nextTier, pieceGrounds, pieceHealth, pieceName, piecePrice, rejoined, rowTo, runsAlong, salvageOf, tollOf, upgradePrice } from "../core/building";
-import { blockingAhead, setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
+import { setDownSpots, SHAKE, shakeSway, snapTile, wearOf, wearStage } from "../core/carry";
 import { tileAt, tileCenter, tilesBox } from "../core/grid";
 import { blastDamage } from "../core/hazards";
 import { ledgerSection } from "../core/ledger";
@@ -735,18 +735,6 @@ export class Building {
       view: piece.view,
       piece,
     };
-  }
-
-  /**
-   * Finds the piece standing in a walker's way, to break through.
-   *
-   * @param position The walker's middle
-   * @param heading The way it heads, a unit vector
-   * @param reach How far from its middle a piece can be, to its nearest edge
-   * @returns The strip of it in the way, or `null`
-   */
-  blocking(position: TVec, heading: TVec, reach: number): TNullable<TBreakable> {
-    return this.#pieces.size === 0 ? null : blockingAhead(position, heading, reach, this.near(position, reach), part => part.blocks);
   }
 
   /**

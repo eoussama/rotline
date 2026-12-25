@@ -21,7 +21,7 @@ import { propSprite } from "../art/map-art";
 import { WEAR_STAGES } from "../art/wear";
 import { ARMOR, VEHICLES } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
-import { blockingAhead, SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
+import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
 import { carCovers, carGround, onCar } from "../core/driving";
 import { blastDamage } from "../core/hazards";
@@ -374,18 +374,6 @@ export class Cars {
   }
 
   /**
-   * Finds the car left in a walker's way, to break through.
-   *
-   * @param position The walker's middle
-   * @param heading The way it heads, a unit vector
-   * @param reach How far from its middle a car can be, to its nearest side
-   * @returns The strip of it in the way, or `null`
-   */
-  blocking(position: TVec, heading: TVec, reach: number): TNullable<TBreakable> {
-    return this.#away.size === 0 ? null : blockingAhead(position, heading, reach, this.near(position, reach), part => part.blocks);
-  }
-
-  /**
    * Lists the cars left around a point, by the strips of ground they block.
    *
    * @param point The point
@@ -644,14 +632,18 @@ export class Cars {
   }
 
   /**
-   * Lands a zombie's blow on a car in its way, or on what's left of one that blew up, till that falls apart.
+   * Lands a zombie's blow on a car in its way, or on what's left of one that blew up, till that falls apart. When
+   * it blows up, it's still the doing of whoever last hurt it.
    *
    * @param car The car
    * @param amount How hard, in pistol hits
    */
   #batter(car: TStanding, amount: number): void {
     if (!car.wrecked) {
+      const { by } = car;
+
       this.#hit(car, amount);
+      car.by = by;
 
       return;
     }

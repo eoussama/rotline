@@ -79,9 +79,10 @@ export class SeeThrough {
    *
    * @param player The player
    * @param seconds The frame time
-   * @param roaming What else can hide them that doesn't stay put, such as the cars that were driven
+   * @param roaming The cars that were driven, which can hide them too and don't stay put
+   * @param aboard Whether they're in one: it isn't in their way then, it shows where they are
    */
-  update(player: Player, seconds: number, roaming: readonly Actor[]): void {
+  update(player: Player, seconds: number, roaming: readonly Actor[], aboard: boolean): void {
     for (const prop of this.#added.splice(0)) {
       const drawn = drawnOf(prop);
 
@@ -101,9 +102,8 @@ export class SeeThrough {
       }
     }
 
-    // Whoever is in one isn't hidden by it: it shows where they are.
     for (const prop of roaming) {
-      this.#fade(prop, !player.riding && hides(drawnOf(prop), subject, LEAST_COVER), step);
+      this.#fade(prop, !aboard && hides(drawnOf(prop), subject, LEAST_COVER), step);
     }
   }
 

@@ -111,8 +111,6 @@ export interface TBreakable {
  * What the player put in the way, which zombies break through when they're held up against it.
  */
 export interface TBreakables {
-  /** Finds what stands in a walker's way: from where, heading which way, and how far off */
-  readonly blocking: (position: TVec, heading: TVec, reach: number) => TNullable<TBreakable>;
   /** Lists what stands around a point, and how far off */
   readonly near: (point: TVec, reach: number) => readonly TBreakable[];
 }
@@ -156,6 +154,20 @@ const LEANING = 1;
  */
 const RAM_REACH = 10;
 const STALLED = 0.5;
+
+/**
+ * Finds what someone put in a walker's way, to break through: whatever is nearest ahead of it. What lies about the
+ * town is left be, since walkers find their way around it.
+ *
+ * @param position The walker's middle
+ * @param heading The way it heads, a unit vector
+ * @param reach How far from its middle a thing can be, to its nearest edge
+ * @param breakables What it can break through
+ * @returns The thing, or `null`
+ */
+function inTheWay(position: TVec, heading: TVec, reach: number, breakables: TBreakables): TNullable<TBreakable> {
+  return blockingAhead(position, heading, reach, breakables.near(position, reach).filter(({ placed }) => placed), ({ blocks }) => blocks);
+}
 
 /**
  * How a hit landed: the damage it did, whether it killed, the way it went, or `null` for one with
@@ -1865,7 +1877,7 @@ export class Horde {
     }
 
     // So is a wall or a prop set down that it runs into, which stops it unless that breaks it.
-    const wall = moved < dash ? breakables.blocking(zombie.pos, direction, radius + SETTINGS.zombie.smash.reach) : null;
+    const wall = moved < dash ? inTheWay(zombie.pos, direction, radius + SETTINGS.zombie.smash.reach, breakables) : null;
 
     if (wall && !zombie.trampled.has(wall.whole ?? wall)) {
       zombie.trampled.add(wall.whole ?? wall);
@@ -2126,7 +2138,7 @@ export class Horde {
     }
 
     const { radius, damage } = ZOMBIES[zombie.kind];
-    const prop = breakables.blocking(zombie.pos, heading, radius + reach);
+    const prop = inTheWay(zombie.pos, heading, radius + reach, breakables);
 
     if (!prop || (!machine && this.#passing(zombie, prop, field))) {
       if (this.#touches(zombie, chase)) {
@@ -2151,7 +2163,7 @@ export class Horde {
   }
 
   /**
-   * Checks whether a zombie only brushes a wall the player built as its route leads past, rather than
+   * Checks whether a zombie only brushes a wall the player built or a car as its route leads past, rather than
    * through it. One already on its way round something isn't, so it breaks what still holds it up.
    *
    * @param zombie The zombie
@@ -2165,7 +2177,14 @@ export class Horde {
     const way = flowDirection(path, field, tile);
     const next = { x: tile.x + Math.round(way.x), y: tile.y + Math.round(way.y) };
 
-    return zombie.detour.length === 0 && this.#level.walled(tileAt(path, boxMiddle(item.base))) && !this.#level.walled(next);
+    if (zombie.detour.length > 0) {
+      return false;
+    }
+
+    // Routes reckon with what stands there for good. Over a car with someone at its wheel they lead as over open road.
+    return this.#level.walled(tileAt(path, boxMiddle(item.base)))
+      ? !this.#level.walled(next)
+      : isDefined(item.whole) && !inBox(tileCenter(path, next), item.base);
   }
 
   /**

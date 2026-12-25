@@ -1443,6 +1443,7 @@ export class GameScene extends Scene {
 
     const getaway = this.#getaway;
     const { player: seen } = this.#watched;
+    const aboard = this.#world.driving.aboard(this.#watched.id);
     const playing = this.#phase === "playing" && this.#going;
 
     this.#feedback.update(real, seconds, {
@@ -1471,10 +1472,10 @@ export class GameScene extends Scene {
       choking: this.#player.dead ? 0 : this.#effects.choking,
       fire: this.#world.fires.closest(seen.pos),
       engine: getaway && playing ? { power: getaway.power, at: getaway.at } : null,
-      traffic: { cars: playing ? this.#world.driving.going : [], own: this.#world.driving.aboard(this.#watched.id)?.ride.id ?? null, wet: this.#effects.wet },
+      traffic: { cars: playing ? this.#world.driving.going : [], own: aboard?.ride.id ?? null, wet: this.#effects.wet },
       gushing: playing ? this.#effects.gushing : [],
     });
-    this.#world.seeThrough.update(seen, real, this.#world.cars.roaming);
+    this.#world.seeThrough.update(seen, real, this.#world.cars.roaming, isDefined(aboard));
 
     // The town grows a piece a frame past the screen's edges and after a door opens, and the
     // camera's reach with it.
@@ -2514,7 +2515,6 @@ export class GameScene extends Scene {
     const { cars, carrying } = this.#world;
 
     return {
-      blocking: (position, heading, reach) => this.#building.blocking(position, heading, reach) ?? cars.blocking(position, heading, reach) ?? carrying.blocking(position, heading, reach),
       near: (point, reach) => [...this.#building.near(point, reach), ...cars.near(point, reach), ...carrying.near(point, reach)],
     };
   }
