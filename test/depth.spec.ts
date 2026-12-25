@@ -9,7 +9,6 @@ import { boxAroundAll } from "../src/core/vec";
 
 const CAR = 7;
 const { size } = VEHICLES.pickup.build;
-const REACH = 10;
 
 /**
  * Stands a car slanting across the ground.
@@ -34,7 +33,7 @@ describe("drawing someone beside a car that stands slanting", () => {
     const near = Math.cos(heading) > 0 ? 1 : -1;
 
     for (const along of [-0.4, -0.2, 0, 0.2, 0.4]) {
-      const spot = (side: number): number => depthOf(onCar(pose, { x: along * size.length, y: side * (size.width / 2 + 16) }), REACH);
+      const spot = (side: number): number => depthOf(onCar(pose, { x: along * size.length, y: side * (size.width / 2 + 16) }));
 
       expect(spot(near), `near ${along}`).toBeGreaterThan(depth);
       expect(spot(-near), `far ${along}`).toBeLessThan(depth);
@@ -45,7 +44,7 @@ describe("drawing someone beside a car that stands slanting", () => {
     slanted(Math.PI / 4);
 
     for (const at of [{ x: 3000, y: 4000 }, { x: 4000, y: 3000 }, { x: 4000, y: 5000 }]) {
-      expect(depthOf(at, REACH)).toBe(depthAt(at.y));
+      expect(depthOf(at)).toBe(depthAt(at.y));
     }
   });
 
@@ -56,7 +55,7 @@ describe("drawing someone beside a car that stands slanting", () => {
 
     slant(CAR, null);
 
-    expect(depthOf(beside, REACH)).toBe(depthAt(beside.y));
-    expect(depthOf(other, REACH)).toBe(depthAt(other.y));
+    expect(depthOf(beside)).toBe(depthAt(beside.y));
+    expect(depthOf(other)).toBe(depthAt(other.y));
   });
 });

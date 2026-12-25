@@ -3,6 +3,7 @@ import type { Scene } from "excalibur";
 import type { TBulletKind, TShot } from "../actors/bullet";
 import type { Zombie } from "../actors/characters/zombie";
 import type { TBlast, TGunId, TShatter } from "../content/weapons";
+import type { TBulletIn } from "../core/car-marks";
 import type { Turn } from "../core/turn";
 import type { TVec } from "../core/vec";
 import type { Carrying } from "./carrying";
@@ -68,8 +69,8 @@ export interface TBulletListeners {
   readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec, ridden: TNullable<number>) => void;
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
-  /** A shot of any kind, a beam or a lick of flame too, was stopped by a bigger prop: which, what it carries, how hard it hit, where, on the ground, and the way it flew */
-  readonly stopped: (prop: number, shot: TShot, damage: number, at: TVec, direction: TVec) => void;
+  /** A shot of any kind, a beam or a lick of flame too, was stopped by a bigger prop: which, what it carries, how hard it hit, and where, on the ground, and the way it flew */
+  readonly stopped: (prop: number, shot: TShot, damage: number, into: TBulletIn) => void;
   /**
    * A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and
    * the zombie, or `null` for a rival in a match
@@ -218,7 +219,7 @@ export class Bullets {
     const prop = this.#level.stoppedBy(ground, path.past, path.ridden);
 
     if (isDefined(prop)) {
-      this.#on.stopped(prop, shot, damage, ground, direction);
+      this.#on.stopped(prop, shot, damage, { at: ground, way: direction });
     }
   }
 

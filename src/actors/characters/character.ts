@@ -13,11 +13,6 @@ import { SETTINGS } from "../../settings";
 
 
 /**
- * How far to either side of where it stands a character is drawn, in world units.
- */
-const SHOULDERS = 10;
-
-/**
  * A character: an actor drawn by a {@link TCharacterSkin}. Subclasses set
  * {@link pose} and {@link facing}; the skin shows the matching graphic after every update.
  */
@@ -109,7 +104,7 @@ export class Character extends Actor {
    */
   override onPostUpdate(_engine: Engine, elapsed: number): void {
     this.#skin.show(this, this.pose, this.facing);
-    this.z = this.mounted ?? depthOf(this.pos, SHOULDERS);
+    this.z = this.mounted ?? depthOf(this.pos);
     this.#spring(elapsed / 1000);
   }
 

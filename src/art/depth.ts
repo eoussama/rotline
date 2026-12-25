@@ -63,9 +63,10 @@ interface TSlanting {
 }
 
 /**
- * How far to either side of where they stand anyone reaches, at most, in world units.
+ * How far to either side of their feet anyone reaches, in world units: whoever stands beside something is drawn over
+ * what they reach across of it.
  */
-const REACH = 32;
+export const REACH = 10;
 
 /**
  * All that stands slanting, by its own number, and by where it is: there are cars all over a town.
@@ -110,17 +111,12 @@ export function straighten(): void {
  * they stand in front of.
  *
  * @param at Where they stand
- * @param reach How far to either side of it they reach
  * @returns Their z
  */
-export function depthOf(at: TVec, reach: number): number {
+export function depthOf(at: TVec): number {
   let depth = depthAt(at.y);
 
   for (const { slices, whole } of slantingAbout.at(at)) {
-    if (at.x < whole.left - reach || at.x > whole.right + reach) {
-      continue;
-    }
-
     const x = Math.max(whole.left + 1, Math.min(at.x, whole.right - 1));
     const front = slices.reduce((lowest, { left, right, bottom }) => (x >= left && x <= right ? Math.max(lowest, bottom) : lowest), whole.top);
 

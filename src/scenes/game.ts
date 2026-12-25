@@ -832,7 +832,7 @@ export class GameScene extends Scene {
     this.#bullets = new Bullets(this, this.#level, this.#turn, {
       fired: (...about) => this.#pass("fired", about),
       wall: (position, direction) => this.#onBulletWall(position, direction),
-      stopped: (prop, shot, damage, at, way) => this.#onStopped(prop, shot, damage, { at, way }),
+      stopped: (...about) => this.#onStopped(...about),
       // Only the player's own shots mark the crosshair and tick; a turret's hits are its own.
       struck: (killed, shot, critical, zombie) => {
         if (shot.sentry) {
