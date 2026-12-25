@@ -52,6 +52,18 @@ export function stamp(context: ExcaliburGraphicsContext, image: HTMLCanvasElemen
     return;
   }
 
+  // Most are drawn upright, as they are: that takes no moving the whole context about.
+  if (rotation === 0 && !tint) {
+    const { opacity: before } = context;
+    const [width, height] = [image.width * scale * stretch, image.height * scale];
+
+    context.opacity = opacity;
+    context.drawImage(image, 0, 0, image.width, image.height, x - width / 2, y - height / 2, width, height);
+    context.opacity = before;
+
+    return;
+  }
+
   context.save();
   context.translate(x, y);
   context.rotate(rotation);

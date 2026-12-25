@@ -130,12 +130,25 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
 };
 
 /**
+ * How long past a burst's last particle its emitter goes on drawing, in milliseconds.
+ */
+const LINGER = 250;
+
+/**
+ * What fires a kind of burst, and how long until its last particle is gone, in milliseconds.
+ */
+interface TEmitter {
+  readonly gpu: GpuParticleEmitter;
+  left: number;
+}
+
+/**
  * Bursts of GPU particles: sparks, smoke, blood, fire. One emitter per kind is moved to each
- * burst and fires a batch, so thousands of particles cost a draw call per kind. Without WebGL,
- * bursts do nothing.
+ * burst and fires a batch, so thousands of particles cost a draw call per kind, and none once
+ * they're gone. Without WebGL, bursts do nothing.
  */
 export class Particles {
-  readonly #emitters = new Map<TParticleKind, GpuParticleEmitter>();
+  readonly #emitters = new Map<TParticleKind, TEmitter>();
   readonly #scene: Scene;
   readonly #enabled: boolean;
   /** Scales every burst's count, lower on weaker devices */
@@ -169,21 +182,24 @@ export class Particles {
     }
 
     const emitter = this.#emitter(kind);
+    const { gpu } = emitter;
     const half = angle === null ? Math.PI : spread / 2;
 
-    emitter.pos = vec(position.x, position.y);
-    emitter.rotation = angle ?? 0;
-    emitter.particle.minAngle = -half;
-    emitter.particle.maxAngle = half;
-    emitter.emitParticles(emitted);
+    gpu.pos = vec(position.x, position.y);
+    gpu.rotation = angle ?? 0;
+    gpu.particle.minAngle = -half;
+    gpu.particle.maxAngle = half;
+    gpu.emitParticles(emitted);
+    gpu.graphics.isVisible = true;
+    emitter.left = (gpu.particle.life ?? 0) + LINGER;
   }
 
   /**
    * Clears every particle in flight.
    */
   reset(): void {
-    for (const emitter of this.#emitters.values()) {
-      emitter.clearParticles();
+    for (const { gpu } of this.#emitters.values()) {
+      gpu.clearParticles();
     }
   }
 
@@ -193,13 +209,12 @@ export class Particles {
    * @param kind The kind
    * @returns The emitter
    */
-  #emitter(kind: TParticleKind): GpuParticleEmitter {
+  #emitter(kind: TParticleKind): TEmitter {
     let emitter = this.#emitters.get(kind);
 
     if (!emitter) {
       const preset = PRESETS[kind]();
-
-      emitter = new GpuParticleEmitter({
+      const gpu = new GpuParticleEmitter({
         z: preset.z,
         isEmitting: false,
         emitRate: 0,
@@ -208,10 +223,18 @@ export class Particles {
         maxParticles: preset.max,
         particle: preset.particle,
       });
+      const made: TEmitter = { gpu, left: 0 };
+
       // Its particles fly far from where it last burst, so it must never be culled.
-      emitter.graphics.forceOnScreen = true;
-      this.#scene.add(emitter);
-      this.#emitters.set(kind, emitter);
+      gpu.graphics.forceOnScreen = true;
+      // With none left there's nothing to draw, which takes the graphics card as long as a full load of them.
+      gpu.on("postupdate", ({ elapsed }) => {
+        made.left -= elapsed;
+        gpu.graphics.isVisible = made.left > 0;
+      });
+      this.#scene.add(gpu);
+      this.#emitters.set(kind, made);
+      emitter = made;
     }
 
     return emitter;

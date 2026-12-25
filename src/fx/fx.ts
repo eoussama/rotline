@@ -248,10 +248,12 @@ export class Fx {
     });
 
     scene.add(new DrawLayer(GROUND_DEPTH, (context) => {
-      this.#treads.draw(context);
-      this.#decals.draw(context);
+      const { viewport } = scene.camera;
+
+      this.#treads.draw(context, viewport);
+      this.#decals.draw(context, viewport);
       this.#blasts.drawLights(context);
-      this.#drawShadows(context, scene.camera.viewport);
+      this.#drawShadows(context, viewport);
       this.#debris.drawGround(context);
     }));
     scene.add(new DrawLayer(AIR_DEPTH, (context) => {

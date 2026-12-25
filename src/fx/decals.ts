@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { Color, ExcaliburGraphicsContext } from "excalibur";
+import type { TBox } from "../core/vec";
 
 import { stamp } from "./draw-layer";
 
@@ -25,6 +26,11 @@ interface TDecal {
  * Seconds a decal takes to fade out at the end of its life.
  */
 const FADE = 4;
+
+/**
+ * How far past what's in view a mark still draws, for a camera that shakes, in world units.
+ */
+const MARGIN = 40;
 
 /**
  * Marks left on the ground by the fight, oldest replaced first, each fading after a while.
@@ -90,12 +96,20 @@ export class Decals {
   }
 
   /**
-   * Draws the marks.
+   * Draws the marks in view.
    *
    * @param context The graphics context
+   * @param view What's in view
    */
-  draw(context: ExcaliburGraphicsContext): void {
+  draw(context: ExcaliburGraphicsContext, view: TBox): void {
     for (const decal of this.#decals) {
+      const { image, x, y, scale, stretch } = decal;
+      const reach = (Math.max(image.width * stretch, image.height) * scale) + MARGIN;
+
+      if (x < view.left - reach || x > view.right + reach || y < view.top - reach || y > view.bottom + reach) {
+        continue;
+      }
+
       stamp(context, decal.image, { ...decal, opacity: decal.opacity * Math.min(1, 1 + decal.life / FADE) });
     }
   }
