@@ -99,6 +99,8 @@ export class GuestParty implements TGuestParty {
   readonly #mirror = new Mirror();
   readonly #reckoning = new Reckoning();
   readonly #course = new CarReckoning();
+  /** The same for each car they ran into, by its map object */
+  readonly #shoved = new Map<number, CarReckoning>();
   readonly #writer = new Writer();
   #stage: TStage | null = null;
   #keeper: LedgerKeeper | null = null;
@@ -442,23 +444,29 @@ export class GuestParty implements TGuestParty {
   #settle(stage: TStage, own: number): void {
     const { [this.here]: seat } = stage.seats;
     const head = this.#head;
+    const { driving } = stage;
 
     if (!seat) {
       return;
     }
+
+    this.#track(driving);
 
     if (head) {
       this.#hear(stage, seat, head);
       this.#head = null;
     }
 
-    const { driving } = stage;
+    for (const { id, motion } of driving.foreseen) {
+      driving.lead(id, this.#shoved.get(id)?.ease(motion, own) ?? motion);
+    }
+
     const riding = driving.riding(this.here);
 
     // In a car they're wherever that is.
     if (riding) {
       if (riding.drives) {
-        driving.lead(this.#course.ease(riding.ride.motion, own));
+        driving.lead(riding.ride.id, this.#course.ease(riding.ride.motion, own));
       }
 
       return;
@@ -481,6 +489,29 @@ export class GuestParty implements TGuestParty {
   }
 
   /**
+   * Notes where the cars this player ran into have got to since their last order: a frame on from it, as they are on
+   * the host by the time it tells of them.
+   *
+   * @param driving The cars
+   */
+  #track(driving: TStage["driving"]): void {
+    const cars = driving.foreseen;
+
+    for (const id of this.#shoved.keys()) {
+      if (!cars.some(car => car.id === id)) {
+        this.#shoved.delete(id);
+      }
+    }
+
+    for (const { id, motion } of cars) {
+      const course = this.#shoved.get(id) ?? new CarReckoning();
+
+      course.note(this.#seq, id, motion);
+      this.#shoved.set(id, course);
+    }
+  }
+
+  /**
    * Takes the host's word on this player's own.
    *
    * @param stage Where they are
@@ -488,14 +519,23 @@ export class GuestParty implements TGuestParty {
    * @param head What the host told
    */
   #hear(stage: TStage, seat: Seat, head: NonNullable<TSnapshotPiece["head"]>): void {
-    const { ack, core, aboard, spent, players } = head;
+    const { ack, core, aboard, spent, players, cars } = head;
     const look = players.find(player => player.seat === this.here);
     const off = this.#reckoning.hear(ack, aboard ? null : core.at, spent.rev === seat.rev ? spent.counts : null);
     const { motion = null } = stage.driving.core(this.here) ?? {};
     const driven = aboard?.motion && motion && this.#course.hear(ack, aboard.car, aboard.motion, motion);
 
-    if (driven) {
-      stage.driving.lead(driven);
+    if (aboard && driven) {
+      stage.driving.lead(aboard.car, driven);
+    }
+
+    for (const { id, motion: here } of stage.driving.foreseen) {
+      const told = cars.find(car => car.id === id);
+      const shoved = told && this.#shoved.get(id)?.hear(ack, id, told.motion, here);
+
+      if (shoved) {
+        stage.driving.lead(id, shoved);
+      }
     }
 
     this.#orders = this.#orders.filter(({ seq }) => seq > ack);

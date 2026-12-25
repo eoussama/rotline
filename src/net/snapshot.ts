@@ -87,7 +87,7 @@ const CENTI = 100;
  * How fast a car goes and turns at the very most, whoever tells of it, how fine the ways cars point are kept, and how
  * many of them are told of.
  */
-const CARS = { speed: 4000, spin: 20, turn: 0x10000, spinFine: 1000, most: 8 } as const;
+const CARS = { speed: 4000, spin: 20, turn: 0x10000, spinFine: 1000, most: 16 } as const;
 
 /**
  * What else a car's driver asks of it, in one byte: the handbrake, and whether they drive with keys.

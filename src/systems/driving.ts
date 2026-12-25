@@ -52,6 +52,12 @@ const BRAKED: TDriverAsks = { ...NOTHING, handbrake: true };
 const SHOVED = 0.25;
 
 /**
+ * How long a car that someone here ran into goes on by what this device foresees, once that has it standing still, in
+ * seconds: by then the one that runs the game has told where it really came to rest.
+ */
+const FORESEEN = 0.7;
+
+/**
  * Where a car's driver is, for all that looks for them: its middle.
  */
 const INSIDE: TCarSpot = { x: 0, y: 0, up: 0 };
@@ -108,6 +114,9 @@ interface TKept {
   due: TNullable<TAtRest>;
   /** Whether it was driven on this device till now, ahead of the word of the one that runs the game */
   led: boolean;
+  /** Seconds this device still moves it ahead of that word though no one drives it, as someone here ran into it, and whether that word ever told of it at all */
+  foreseen: number;
+  told: boolean;
   /** How far off where that has it one let go of here still is */
   parted: TNullable<TCarPose>;
   /** Seconds until its shock hull is charged again */
@@ -174,6 +183,18 @@ export interface TWayOut {
   readonly at: TVec;
   readonly going: TVec;
   readonly left: TLeft;
+}
+
+/**
+ * Tells whether this device moves a car no one drives ahead of the word of the one that runs the game.
+ *
+ * @param kept The car
+ * @param kept.ride That car as something to get into
+ * @param kept.foreseen How long it still does
+ * @returns Whether it does
+ */
+function foresees({ ride, foreseen }: TKept): boolean {
+  return foreseen > 0 && !isDefined(ride.places[0]);
 }
 
 /**
@@ -306,23 +327,45 @@ export class Driving {
 
       // Even one that's new here may yet be shown on the go, before it came to rest.
       kept.due = follows ? rests : null;
+      kept.told = true;
 
       return true;
     },
-    drop: (id) => {
-      this.#kept.delete(Number(id));
-      this.#needs.cars.stand(Number(id), null, true);
-      this.#needs.cars.rig(Number(id), null);
-    },
+    drop: id => this.#forget(Number(id)),
   });
 
   /**
-   * Every car someone has got into that isn't at rest.
+   * Every car that isn't at rest, those with someone at the wheel first.
    *
    * @returns The cars
    */
   get going(): readonly TRide[] {
-    return Array.from(this.#kept.values(), ({ ride }) => ride).filter(({ rests }) => !rests);
+    const going = Array.from(this.#kept.values(), ({ ride }) => ride).filter(({ rests }) => !rests);
+
+    return [...going.filter(({ places: [driver] }) => isDefined(driver)), ...going.filter(({ places: [driver] }) => !isDefined(driver))];
+  }
+
+  /**
+   * Every car no one drives that this device moves ahead of the word of the one that runs the game, since someone here
+   * ran into it.
+   *
+   * @returns The cars
+   */
+  get foreseen(): readonly TRide[] {
+    return Array.from(this.#kept.values()).filter(foresees).map(({ ride }) => ride);
+  }
+
+  /**
+   * Has a car stand as the town parked it again.
+   *
+   * @param id The car's map object
+   */
+  #forget(id: number): void {
+    const { cars } = this.#needs;
+
+    this.#kept.delete(id);
+    cars.stand(id, null, true);
+    cars.rig(id, null);
   }
 
   /**
@@ -695,7 +738,8 @@ export class Driving {
 
   /**
    * Lets the cars no one drives anymore roll to a stop, on the device that runs the game, shows those driven from other
-   * devices, and remembers where every car is.
+   * devices, and remembers where every car is. A device that follows another's game only does so for those someone here
+   * ran into.
    *
    * @param seconds The frame time
    * @param own The frame time by the players' own clocks
@@ -704,21 +748,26 @@ export class Driving {
     const { turn } = this.#needs;
 
     if (turn.follows) {
+      this.#foresee(seconds);
+
       return;
     }
 
     for (const kept of this.#kept.values()) {
-      // Another device ran the game till now, and had it come to rest.
-      if (kept.due) {
+      // Another device ran the game till now, and had it come to rest, unless it was run into here since.
+      if (kept.due && !foresees(kept)) {
         this.#follow(kept, kept.due, NOTHING, true, Infinity);
       }
 
-      const { ride: { places: [driver], rests }, drove, ahead } = kept;
+      kept.due = null;
+      kept.foreseen = 0;
+
+      const { ride: { places: [driver], rests }, ahead } = kept;
 
       kept.charging = Math.max(0, kept.charging - seconds);
 
       if (!rests && !isDefined(driver)) {
-        turn.as(drove ?? turn.seat, () => this.#step(kept, kept.braked ? null : NOTHING, seconds));
+        this.#roll(kept, seconds);
       }
       else if (ahead) {
         const { motion, by } = ahead;
@@ -740,8 +789,39 @@ export class Driving {
   }
 
   /**
+   * Has a car no one drives go on by itself, which is the doing of whoever last had it going.
+   *
+   * @param kept The car
+   * @param seconds The frame time
+   */
+  #roll(kept: TKept, seconds: number): void {
+    const { turn } = this.#needs;
+
+    turn.as(kept.drove ?? turn.seat, () => this.#step(kept, kept.braked ? null : NOTHING, seconds));
+  }
+
+  /**
+   * Has the cars someone here ran into go on by themselves, ahead of the word of the one that runs the game.
+   *
+   * @param seconds The frame time
+   */
+  #foresee(seconds: number): void {
+    for (const kept of this.#kept.values()) {
+      if (!foresees(kept)) {
+        kept.foreseen = 0;
+      }
+      else if (kept.ride.rests) {
+        kept.foreseen = Math.max(0, kept.foreseen - seconds);
+      }
+      else {
+        this.#roll(kept, seconds);
+      }
+    }
+  }
+
+  /**
    * Has the cars that others drive go as they were told of, on a device that follows another's game. The one its own
-   * player drives goes ahead of that.
+   * player drives goes ahead of that, and so do those they ran into.
    *
    * @param told The cars on the go, by what's shown by now
    * @param seconds The frame time
@@ -751,7 +831,7 @@ export class Driving {
       const { ride: { id, places: [driver] }, due } = kept;
       const look = told.find(car => car.id === id);
 
-      if (driver === this.#needs.turn.here) {
+      if (driver === this.#needs.turn.here || foresees(kept)) {
         kept.led = true;
       }
       else if (look) {
@@ -764,17 +844,20 @@ export class Driving {
   }
 
   /**
-   * Puts the car the player drives where it should be, by the word of whoever runs the game. It takes up its ground
-   * there with the order they give next, the same frame.
+   * Puts a car that goes ahead of the word of whoever runs the game where it should be by that. The one the player
+   * drives takes up its ground there with the order they give next, the same frame.
    *
+   * @param id The car's map object
    * @param motion How it moves
    */
-  lead(motion: TMotion): void {
-    const riding = this.riding();
-    const kept = riding?.drives ? this.#kept.get(riding.ride.id) : null;
+  lead(id: number, motion: TMotion): void {
+    const kept = this.#kept.get(id);
 
-    if (kept) {
+    if (kept && kept.ride.places[0] === this.#needs.turn.here) {
       kept.ride = { ...kept.ride, motion };
+    }
+    else if (kept) {
+      this.#place(kept.ride, motion, kept.ride.rests && hasStopped(motion));
     }
   }
 
@@ -801,6 +884,11 @@ export class Driving {
 
     if (rests && !apart) {
       kept.due = null;
+
+      // It was run into here alone, so nothing ever became of it.
+      if (!kept.told) {
+        this.#forget(ride.id);
+      }
     }
   }
 
@@ -913,7 +1001,7 @@ export class Driving {
   /**
    * Has a car that another ran into go off as that sent it, and both wear for it, with a moment to get out of one that
    * was too much for. Whatever it runs into on its way is the doing of whoever's turn it is, unless someone's at its
-   * wheel. On a device that follows another's game, it goes nowhere before that says so.
+   * wheel. A device that follows another's game foresees that, but for one someone else drives.
    *
    * @param by The one that ran into it
    * @param by.ride That one as someone got into it
@@ -930,25 +1018,42 @@ export class Driving {
       crashed(by.id, knock);
     }
 
-    if (!ride || turn.follows) {
+    if (!ride) {
       return;
     }
 
+    cars.knock(by.id, wearOf(speed, 1 - theirs, by, buildOf(ride).heft), fuse);
+    cars.knock(car, wearOf(speed, theirs, ride, buildOf(by).heft), fuse);
+
+    const { places: [driver], rests, motion: { at, heading, fuel } } = ride;
     const { velocity, spin } = motion;
+
+    if (turn.follows && isDefined(driver)) {
+      return;
+    }
+
+    const told = this.#kept.get(car)?.told ?? !turn.follows;
     const kept = this.#place(ride, { ...ride.motion, velocity, spin }, false);
 
     kept.shoved = SHOVED;
+    kept.told = told;
 
     if (kept.ahead) {
       kept.ahead = { ...kept.ahead, motion };
     }
 
-    if (!isDefined(ride.places[0])) {
+    if (!isDefined(driver)) {
       kept.drove = turn.seat;
     }
 
-    cars.knock(by.id, wearOf(speed, 1 - theirs, by, buildOf(ride).heft), fuse);
-    cars.knock(car, wearOf(speed, theirs, ride, buildOf(by).heft), fuse);
+    if (turn.follows) {
+      kept.foreseen = FORESEEN;
+
+      // Should nothing have become of it where the game is run, it goes back to where it stood.
+      if (rests) {
+        kept.due ??= { at, heading, fuel };
+      }
+    }
   }
 
   /**
@@ -996,7 +1101,7 @@ export class Driving {
    */
   #place(ride: TRide, motion: TMotion, rests: boolean): TKept {
     const placed = { ...ride, motion: rests ? { ...motion, velocity: ZERO, spin: 0 } : motion, rests };
-    const kept = this.#kept.get(ride.id) ?? { ride: placed, met: new Map(), drove: null, braked: true, shoved: 0, ahead: null, due: null, led: false, parted: null, charging: 0 };
+    const kept = this.#kept.get(ride.id) ?? { ride: placed, met: new Map(), drove: null, braked: true, shoved: 0, ahead: null, due: null, led: false, foreseen: 0, told: true, parted: null, charging: 0 };
 
     kept.ride = placed;
     // Whoever's at its wheel lets the brakes off, and it rolls on without them once they've jumped out, till it stands.

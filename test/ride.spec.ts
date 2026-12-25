@@ -71,7 +71,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     around: area => [...home.keys()].map(id => cars.find(id)!).filter(({ car: { make }, pose }) => boxesOverlap(boxAroundAll(carGround(pose, VEHICLES[make].build.size)), area)),
     nearest: (at, reach, may = () => true) => [...home.keys()].map(id => cars.find(id)!).find(car => length(wayFromCar(car.pose, VEHICLES[car.car.make].build.size, at)) <= reach && may(car)) ?? null,
     stand: (id, pose, rests) => {
-      stood.set(id, { pose, rests });
+      stood.set(id, { pose: pose && { at: pose.at, heading: pose.heading }, rests });
     },
     rig: (id, rig) => {
       rigs.set(id, rig);
@@ -824,6 +824,96 @@ describe("a car on another device than the one that runs the game", () => {
     driving.board(8);
     expect(driving.letOut(1, { car: 7, changes: 9 })).toBe(false);
     expect(driving.riding(1)).toMatchObject({ ride: { id: 8 } });
+  });
+
+  /**
+   * Has a player drive the pickup (7) into the sports car (8) on their own device, which the one that runs the game
+   * hears of, and tells of, a while later.
+   *
+   * @param late How many frames word takes either way
+   * @param hears Whether the crash comes about there too
+   * @param seconds How long it goes on for
+   * @returns The two garages, and where the car they ran into stood on each after every frame
+   */
+  function rams(late: number, hears = true, seconds = 9): { readonly here: TGarage; readonly there: TGarage; readonly seen: { readonly here: number; readonly there: number }[] } {
+    const [here, there] = [garage(), follower(1)];
+    const seen: { here: number; there: number }[] = [];
+    const [orders, words]: [(() => void)[], (() => void)[]] = [[], []];
+    let known = "";
+
+    here.turn.as(1, () => here.driving.board(7));
+    tell(here, there);
+
+    for (let frame = 0; frame < seconds * 60; frame++) {
+      // Off it again once they've met.
+      const asked = there.crashes.length === 0 ? RIGHT : { ...RIGHT, move: { x: -1, y: 0 } };
+
+      orders[frame]?.();
+      words[frame]?.();
+      there.driving.drive(asked, 1 / 60);
+      there.driving.update(1 / 60);
+
+      orders[frame + late] = (): void => {
+        here.turn.as(1, () => here.driving.drive(hears ? asked : { ...RIGHT, move: { x: 0, y: 0 } }, 1 / 60));
+        here.driving.update(1 / 60);
+
+        const cars = here.driving.going;
+        const told = [...here.driving.ledger.list()];
+        const state = JSON.stringify(told.map(([id, what]) => [id, what]));
+        const list = state === known ? [] : told;
+
+        known = state;
+        words[frame + late * 2] = (): void => {
+          list.forEach(([id, what, when]) => there.driving.ledger.put(id, what, when));
+          there.driving.follow(cars, 1 / 60);
+        };
+      };
+
+      seen.push({ here: here.stood.get(8)?.pose?.at.x ?? 2000, there: there.stood.get(8)?.pose?.at.x ?? 2000 });
+    }
+
+    return { here, there, seen };
+  }
+
+  it("has one they run into go off at once, not once word of it comes, and end up where it really did", () => {
+    const { here, there, seen } = rams(9);
+    const first = seen.findIndex(({ there: x }) => x > 2001);
+    const steps = seen.map(({ there: x }, frame) => x - (seen[frame - 1]?.there ?? x));
+
+    expect(first).toBeGreaterThan(0);
+    expect(seen[first]!.here).toBe(2000);
+    // It never jerks back on its way.
+    expect(Math.min(...steps)).toBeGreaterThan(-0.5);
+    expect(here.stood.get(8)).toMatchObject({ rests: true });
+    expect(there.stood.get(8)).toMatchObject({ rests: true });
+    expect(seen.at(-1)!.there).toBeGreaterThan(2050);
+    expect(seen.at(-1)!.there).toBeCloseTo(seen.at(-1)!.here, 0);
+    expect(there.driving.foreseen).toEqual([]);
+  });
+
+  it("puts one they ran into only there back where it stood, as if nothing had been", () => {
+    const { there, seen } = rams(9, false);
+
+    expect(Math.max(...seen.map(({ there: x }) => x))).toBeGreaterThan(2050);
+    expect(there.stood.get(8)).toEqual({ pose: null, rests: true });
+    expect([...there.driving.ledger.list()].map(([id]) => id)).toEqual([7]);
+  });
+
+  it("leaves one someone else drives to whoever drives it", () => {
+    const [here, there] = [garage(), follower(1)];
+
+    here.turn.as(1, () => here.driving.board(7));
+    here.driving.board(8);
+    tell(here, there);
+
+    for (let frame = 0; frame < 60 * 7 && there.crashes.length === 0; frame++) {
+      there.driving.drive(RIGHT, 1 / 60);
+      there.driving.update(1 / 60);
+    }
+
+    expect(there.crashes).toHaveLength(1);
+    expect(there.driving.riding(0)!.ride.motion.velocity).toEqual({ x: 0, y: 0 });
+    expect(there.driving.foreseen).toEqual([]);
   });
 
   it("runs into something that gives only once, for want of word that it did", () => {
