@@ -190,8 +190,9 @@ export const SETTINGS = {
     burns: 0.3,
     fuse: 5,
     blastWear: 1.6,
-    /** What a boss's slam does to one right by it, in pistol hits */
+    /** What a boss's slam and a bloater's death do to one right by them, in pistol hits */
     slamWear: 12,
+    bloaterWear: 8,
     /** Seconds a blast takes to set off a car it was too much for, and more for each world unit between them */
     chain: { least: 0.12, perUnit: 0.0016 },
     leap: { height: 16, seconds: 0.42 },

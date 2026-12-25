@@ -100,7 +100,17 @@ export class ShotPath {
    * @returns Whether it would
    */
   blockedAt(position: TVec): boolean {
-    return this.#solid({ x: position.x, y: position.y + this.#lift });
+    return this.#solid(this.ground(position));
+  }
+
+  /**
+   * Finds the ground under the shot at a point, as high as it flies now.
+   *
+   * @param position The point, as drawn
+   * @returns The ground, which is the same point but for a shot flying out over something
+   */
+  ground(position: TVec): TVec {
+    return { x: position.x, y: position.y + this.#lift };
   }
 
   /**
@@ -261,6 +271,8 @@ export function bounceDirection(direction: TVec, from: TVec, into: TVec, solid: 
 export interface TBeamResult<T> {
   /** Where it ended: at what stopped it, or its full length */
   readonly end: TVec;
+  /** The first point past that inside what stopped it, or `null` when nothing did */
+  readonly stop: TNullable<TVec>;
   readonly hits: readonly T[];
 }
 
@@ -281,11 +293,14 @@ export function traceBeam<T>(from: TVec, direction: TVec, reach: number, maxStep
   const step = reach / steps;
   const hits = new Set<T>();
   let end = from;
+  let stop: TNullable<TVec> = null;
 
   for (let count = 1; count <= steps; count++) {
     const position = { x: from.x + direction.x * step * count, y: from.y + direction.y * step * count };
 
     if (stops(position)) {
+      stop = position;
+
       break;
     }
 
@@ -296,7 +311,7 @@ export function traceBeam<T>(from: TVec, direction: TVec, reach: number, maxStep
     }
   }
 
-  return { end, hits: [...hits] };
+  return { end, stop, hits: [...hits] };
 }
 
 /**

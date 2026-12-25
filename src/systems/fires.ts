@@ -5,6 +5,8 @@ import type { TFire } from "../core/fragment";
 import type { TPool, TSmoke } from "../core/hazards";
 import type { TBox, TVec } from "../core/vec";
 
+import { isDefined } from "@eoussama/core";
+
 import { Actor, Circle, Color, vec } from "excalibur";
 
 import { depthAt } from "../art/depth";
@@ -62,6 +64,38 @@ interface TBurning {
 }
 
 /**
+ * Flames lit on something that caught fire, such as a car, for whoever lit them to tend.
+ */
+export class Blaze {
+  readonly flames: TVec;
+  readonly ground: TVec;
+  /** What shows them, or `null` where shaders don't run */
+  readonly view: TNullable<Actor>;
+
+  /**
+   * Lights them.
+   *
+   * @param flames Where they start
+   * @param ground The ground they burn over
+   * @param view What shows them, if anything does
+   */
+  constructor(flames: TVec, ground: TVec, view: TNullable<Actor>) {
+    this.flames = flames;
+    this.ground = ground;
+    this.view = view;
+  }
+
+  /**
+   * Has them burn higher or lower.
+   *
+   * @param size How large they are, against a burning wreck's
+   */
+  resize(size: number): void {
+    this.view?.scale.setTo(size, size);
+  }
+}
+
+/**
  * What burns around the town: wrecks and heaps on fire, each with a patch of ground no one crosses
  * unhurt and a cloud of smoke beside it. In the rain nothing burns, and wrecks only steam.
  */
@@ -73,6 +107,8 @@ export class Fires {
   /** What draws flames and smoke, readied with the town's first fire to burn and shared by them all */
   #looks: TNullable<{ readonly flame: TNullable<Material>; readonly smog: TNullable<Material> }> = null;
   readonly #burning: TBurning[] = [];
+  /** What caught fire since */
+  readonly #lit = new Set<Blaze>();
   /** Those near what the camera shows */
   #near: readonly TBurning[] = [];
   #since = 0;
@@ -142,7 +178,7 @@ export class Fires {
     const { at, flames, pool, smoke, views } = fire;
 
     if (!this.#wet && views.length === 0) {
-      views.push(...this.kindle(flames, depthAt(at.y + pool.radius), own), this.#hang(smoke, flames, own));
+      views.push(...[this.#kindle(flames, depthAt(at.y + pool.radius), own), this.#hang(smoke, flames, own)].filter(isDefined));
     }
 
     for (const view of views) {
@@ -175,7 +211,38 @@ export class Fires {
    * @returns How far off it is, or `Infinity` with none near
    */
   closest(at: TVec): number {
-    return this.#wet ? Infinity : Math.min(Infinity, ...this.#near.map(fire => distance(fire.at, at)));
+    return this.#wet ? Infinity : Math.min(Infinity, ...this.#near.map(fire => distance(fire.at, at)), ...Array.from(this.#lit, ({ ground }) => distance(ground, at)));
+  }
+
+  /**
+   * Sets something about town on fire: it flickers and crackles as the town's own fires do, but neither the
+   * ground by it nor its smoke harms anyone.
+   *
+   * @param flames Where its flames start
+   * @param ground The ground they burn over
+   * @param depth Their draw order
+   * @param own Tells it from other fires, to flicker its own way
+   * @returns Its flames
+   */
+  light(flames: TVec, ground: TVec, depth: number, own: number): Blaze {
+    const blaze = new Blaze(flames, ground, this.#kindle(flames, depth, own));
+
+    this.#lit.add(blaze);
+
+    return blaze;
+  }
+
+  /**
+   * Puts out what was set on fire.
+   *
+   * @param blaze Its flames
+   */
+  douse(blaze: Blaze): void {
+    this.#lit.delete(blaze);
+
+    if (blaze.view) {
+      this.#stage.remove(blaze.view);
+    }
   }
 
   /**
@@ -203,6 +270,12 @@ export class Fires {
         this.#on.flicker(flames, at);
       }
     }
+
+    for (const { flames, ground } of this.#lit) {
+      if (!this.#wet && circleTouchesBox(ground, NEAR, view)) {
+        this.#on.flicker(flames, ground);
+      }
+    }
   }
 
   /**
@@ -217,25 +290,25 @@ export class Fires {
   }
 
   /**
-   * Stands flames up, for one of the town's fires or for something else that burns, such as a car.
+   * Stands flames up.
    *
    * @param at Where they start
    * @param depth Their draw order
    * @param own Which fire it is
-   * @returns What shows them, or nothing where shaders don't run
+   * @returns What shows them, or `null` where shaders don't run
    */
-  kindle(at: TVec, depth: number, own: number): readonly Actor[] {
+  #kindle(at: TVec, depth: number, own: number): TNullable<Actor> {
     const { flame } = this.#drawn;
 
     if (!flame) {
-      return [];
+      return null;
     }
 
     const flames = new Actor({ pos: vec(at.x, at.y + FLAME_FOOT), anchor: vec(0.5, 1), z: depth });
 
     useShader(flames, flame, FLAMES.width + (own % FLAMES.sizes), FLAMES.height);
 
-    return [this.#stage.add(flames)];
+    return this.#stage.add(flames);
   }
 
   /**

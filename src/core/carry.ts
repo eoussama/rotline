@@ -13,6 +13,11 @@ import { add, closestInBox, dot, length, scale, sub, wayOf } from "./vec";
 const AHEAD = 0.3;
 
 /**
+ * Health too small to count: what's left over when the fractions of many blows are taken off one by one.
+ */
+const TRACE = 1e-6;
+
+/**
  * How long a struck thing shakes, in seconds, and how far either way at first, in world units.
  */
 export const SHAKE = { seconds: 0.25, distance: 1.5, rate: 70 } as const;
@@ -142,9 +147,11 @@ export function snapTile(ahead: TTile, ground: TMagnetGround, magnet: TMagnet): 
  * @returns The health it has left, never below nothing, and whether that broke it
  */
 export function wearOf(health: number, amount: number): { readonly health: number; readonly broken: boolean } {
-  const left = Math.max(0, health - amount);
+  const left = health - amount;
+  // Fractions of a blow don't add up exactly: a trace too small to matter doesn't hold anything together.
+  const broken = left < TRACE;
 
-  return { health: left, broken: left <= 0 };
+  return { health: broken ? 0 : left, broken };
 }
 
 /**

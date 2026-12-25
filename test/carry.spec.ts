@@ -73,6 +73,16 @@ describe("wearing a thing down", () => {
     expect(wearOf(0.5, 1)).toEqual({ health: 0, broken: true });
     expect(wearOf(2, 2)).toEqual({ health: 0, broken: true });
   });
+
+  it("leaves no trace of health after blows that add up to all of it", () => {
+    let health = 3;
+
+    for (let blow = 0; blow < 30; blow++) {
+      health = wearOf(health, 0.1).health;
+    }
+
+    expect(health).toBe(0);
+  });
 });
 
 describe("finding what stands in a walker's way", () => {

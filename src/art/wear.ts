@@ -123,18 +123,6 @@ export function readyWorn(whole: Sprite): void {
 }
 
 /**
- * Paints a car's first dents ahead of the first blow, unless they are already, for the same reason. The next look
- * after those can wait until they show.
- *
- * @param whole The car's sprite, undamaged
- */
-export function readyDented(whole: Sprite): void {
-  if (!worn.has(`${whole.image.path}|1`)) {
-    void whole.image.ready.then(() => dentedSprite(whole, 1));
-  }
-}
-
-/**
  * Paints an image battered: the same dice for every stage, so each adds to the one before. Its
  * cracks and chips are sized by its width, or by a size given for a long, low image whose width
  * would make them too big.
@@ -207,8 +195,8 @@ function paintDented(image: CanvasImageSource, width: number, height: number, st
       });
 
       // The light catches its lower rim.
-      facet(context, corners, 0, 2.4, DENTS.rim);
-      facet(context, corners, 0, 0, DENTS.hollow);
+      facet(context, corners, 2.4, DENTS.rim);
+      facet(context, corners, 0, DENTS.hollow);
     }
 
     for (let smear = 0; smear < DENTS.soot * (stage - 1); smear++) {
@@ -227,7 +215,7 @@ function paintDented(image: CanvasImageSource, width: number, height: number, st
         context.fill();
       }
     }
-  });
+  }, true);
 }
 
 /**
@@ -235,14 +223,13 @@ function paintDented(image: CanvasImageSource, width: number, height: number, st
  *
  * @param context The canvas
  * @param corners Its corners
- * @param x How far to draw it off them, across
- * @param y How far to draw it off them, down
+ * @param drop How far below them to draw it
  * @param color Its color
  */
-function facet(context: CanvasRenderingContext2D, corners: readonly { readonly x: number; readonly y: number }[], x: number, y: number, color: string): void {
+function facet(context: CanvasRenderingContext2D, corners: readonly { readonly x: number; readonly y: number }[], drop: number, color: string): void {
   context.fillStyle = color;
   context.beginPath();
-  corners.forEach((corner, index) => (index === 0 ? context.moveTo(corner.x + x, corner.y + y) : context.lineTo(corner.x + x, corner.y + y)));
+  corners.forEach((corner, index) => (index === 0 ? context.moveTo(corner.x, corner.y + drop) : context.lineTo(corner.x, corner.y + drop)));
   context.closePath();
   context.fill();
 }

@@ -1,3 +1,4 @@
+import type { TPropPlacement } from "../src/core/fragment";
 import type { TTilesetTile } from "../src/core/props";
 
 import { readFileSync } from "node:fs";
@@ -5,9 +6,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { VEHICLES } from "../src/content/vehicles";
-import { carTrouble, leapHeight } from "../src/core/cars";
-import { propBase, propCatalog } from "../src/core/props";
+import { carTrouble } from "../src/core/cars";
+import { addFragment, createLevel } from "../src/core/fragment";
+import { imageForBase, inWorld, propBase, propCatalog } from "../src/core/props";
+import { traceBeam } from "../src/core/shot";
 import { SETTINGS } from "../src/settings";
+import { Level } from "../src/systems/level";
 import { hoodOf } from "../src/world/burning";
 import { CAR_PROPS } from "../src/world/cars";
 
@@ -15,6 +19,19 @@ import { CAR_PROPS } from "../src/world/cars";
 
 const catalog = propCatalog((JSON.parse(readFileSync("public/maps/props.tsj", "utf8")) as { tiles: TTilesetTile[] }).tiles);
 const RULES = { smokes: 0.6, burns: 0.3 };
+
+/**
+ * Stands props in the open, 20 tiles by 20.
+ *
+ * @param props The props
+ * @returns The level, and each prop as it was added
+ */
+function openGround(props: readonly TPropPlacement[]): { readonly level: Level; readonly added: ReturnType<typeof addFragment>["props"] } {
+  const growing = createLevel(20, 20, 32, true);
+  const { props: added } = addFragment(growing, { ground: [], walls: [{ x: 2, y: 2 }], props, player: { x: 1, y: 1 }, spawns: [], stations: [], doors: [], windows: [], perks: [], boxes: [], traps: [], terminals: [], barrels: [] }, catalog);
+
+  return { level: new Level(growing.level), added };
+}
 
 describe("cars", () => {
   it("smoke, then burn, the less they have left", () => {
@@ -32,15 +49,34 @@ describe("cars", () => {
     expect(carTrouble(0, 100, true, RULES)).toBe("smoke");
   });
 
-  it("leap up as they blow up, and come back down where they stood", () => {
-    const leap = { height: 16, seconds: 0.4 };
+  it("take every shot that stops at them, from any side and wherever they're parked", () => {
+    for (const { prop } of CAR_PROPS.values()) {
+      for (const [left, top] of [[8, 8], [8.15, 8.55], [8.6, 8.4], [8.85, 8.7]] as const) {
+        const { level, added: [car] } = openGround([{ name: prop, image: imageForBase(catalog.get(prop)!, left, top) }]);
+        const base = inWorld(car!.base!, 32);
 
-    expect(leapHeight(0.4, leap)).toBe(0);
-    expect(leapHeight(0.2, leap)).toBe(16);
-    expect(leapHeight(0, leap)).toBe(0);
-    // Neither before nor after is it in the air, nor under the ground.
-    expect(leapHeight(3, leap)).toBe(0);
-    expect(leapHeight(-1, leap)).toBe(0);
+        for (let share = 0.05; share < 1; share += 0.05) {
+          const at = { x: base.left + (base.right - base.left) * share, y: base.top + (base.bottom - base.top) * share };
+
+          for (const [x, y] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
+            const from = { x: x === 0 ? at.x : at.x - x * 200, y: y === 0 ? at.y : at.y - y * 200 };
+            const { stop } = traceBeam(from, { x, y }, 400, 6, () => [], point => level.solidToShots(point) || level.coversAt(point).length > 0);
+
+            expect(stop && level.stoppedBy(stop), `${prop} at ${left}, ${top} from ${x}, ${y}`).toBe(car!.id);
+          }
+        }
+      }
+    }
+  });
+
+  it("take no shot a wall stops, nor one the car before them does", () => {
+    const pickup = catalog.get("car-pickup-1")!;
+    const { level, added: [behind, before] } = openGround([8, 10.5].map(top => ({ name: pickup.name, image: imageForBase(pickup, 8, top) })));
+
+    expect(level.stoppedBy({ x: 2.5 * 32, y: 2.5 * 32 })).toBeNull();
+    expect(level.stoppedBy({ x: 5 * 32, y: 5 * 32 })).toBeNull();
+    expect(level.stoppedBy({ x: 10 * 32, y: before!.base!.bottom * 32 - 1 })).toBe(before!.id);
+    expect(level.stoppedBy({ x: 10 * 32, y: behind!.base!.bottom * 32 - 1 })).toBe(behind!.id);
   });
 
   it("smoke before they burn, and leave time to get clear", () => {

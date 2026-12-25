@@ -178,6 +178,8 @@ export interface TFxListeners {
   readonly blocked: (point: TVec) => boolean;
   /** What light meets at a point */
   readonly shade: (point: TVec) => TShade;
+  /** The base of the bigger prop standing at a point, such as a car, or `null` with none there */
+  readonly baseAt: (point: TVec) => TNullable<TBox>;
   /** Where everyone who throws a shadow stands */
   readonly bodies: () => Iterable<{ readonly pos: TVec }>;
   /** A spent casing landed */
@@ -201,6 +203,8 @@ export class Fx {
   readonly #gunfire = new Gunfire();
   readonly #blasts: Blasts;
   readonly #bodies: () => Iterable<{ readonly pos: TVec }>;
+  /** The base of the bigger prop standing at a point, which may be in the way of a light from within it */
+  readonly #baseAt: (point: TVec) => TNullable<TBox>;
   /** How hot the barrel in hand is, from 0 to 1, the seconds since it fired and since it last smoked */
   readonly #barrel = { heat: 0, rested: 0, smoked: 0 };
   readonly #swipes = new Swipes();
@@ -223,6 +227,7 @@ export class Fx {
     this.#random = random;
     this.#onCasing = on.casing;
     this.#bodies = on.bodies;
+    this.#baseAt = on.baseAt;
     this.#particles = new Particles(engine, scene);
     this.#blasts = new Blasts(scene, on.shade);
     this.#corpses = new Corpses(scene, SETTINGS.fx.most.high.corpses, {
@@ -899,9 +904,11 @@ export class Fx {
    * ember rises off it.
    *
    * @param at Where its flames start
-   * @param within The base of what it burns in, if that stands in the light's way
+   * @param ground The ground they burn over, which may be under what stands in the light's way
    */
-  flicker(at: TVec, within: TNullable<TBox>): void {
+  flicker(at: TVec, ground: TVec): void {
+    const within = this.#baseAt(ground);
+
     this.#blasts.lamps.light({ at: { x: at.x, y: at.y - 8 }, reach: 150, color: TINTS.fire, strength: 0.34 + 0.16 * this.#random(), seconds: 0.5, way: null, within });
 
     if (this.#random() < 0.3) {
@@ -933,11 +940,12 @@ export class Fx {
    * Something burst into flame.
    *
    * @param at Where its flames start
+   * @param ground The ground they burn over
    */
-  kindle(at: TVec): void {
+  kindle(at: TVec, ground: TVec): void {
     this.#particles.burst("fire", at, 12, -Math.PI / 2, 1.4);
     this.#particles.burst("embers", at, 10, -Math.PI / 2, 1.2);
-    this.#blasts.light(at, 60, TINTS.fire, 0.35);
+    this.#blasts.light(at, 60, TINTS.fire, 0.35, this.#baseAt(ground));
   }
 
   /**
@@ -1088,7 +1096,7 @@ export class Fx {
         this.#particles.burst("sparks", position, 40);
         this.#blasts.ring(position, radius * 1.15, TINTS.fire, 0.55);
         this.#blasts.ring(position, radius * 0.75, TINTS.white, 0.3);
-        this.#blasts.light(position, radius * 1.6, TINTS.fire, 0.6);
+        this.#blasts.light(position, radius * 1.6, TINTS.fire, 0.6, this.#baseAt(position));
         this.#scatter(position, 9, TINTS.steel, 1.15);
         this.#scatter(position, 10, TINTS.char, 0.8);
         this.#scatter(position, 8, TINTS.glass, 0.4);

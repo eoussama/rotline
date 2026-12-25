@@ -1,6 +1,7 @@
+import type { TNullable } from "@eoussama/core";
 import type { Color, ExcaliburGraphicsContext, Scene } from "excalibur";
 import type { TShade } from "../core/shade";
-import type { TVec } from "../core/vec";
+import type { TBox, TVec } from "../core/vec";
 
 import { stamp } from "./draw-layer";
 import { Lamps } from "./lamps";
@@ -90,10 +91,11 @@ export class Blasts {
    * @param size Its radius
    * @param tint Its color
    * @param seconds How long it lasts
+   * @param within The base of what it comes from, if that stands in the light's way
    */
-  light(position: TVec, size: number, tint: Color, seconds = 0.25): void {
+  light(position: TVec, size: number, tint: Color, seconds = 0.25, within: TNullable<TBox> = null): void {
     this.#lights.push({ x: position.x, y: position.y, size, tint, duration: seconds, life: seconds });
-    this.lamps.light({ at: position, reach: size * LAMP.reach, color: tint, strength: Math.min(LAMP.most, size * LAMP.perSize), seconds: seconds * LAMP.seconds, way: null });
+    this.lamps.light({ at: position, reach: size * LAMP.reach, color: tint, strength: Math.min(LAMP.most, size * LAMP.perSize), seconds: seconds * LAMP.seconds, way: null, within });
   }
 
   /**

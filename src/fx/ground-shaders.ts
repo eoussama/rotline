@@ -417,6 +417,10 @@ void main() {
     // It burns in patches, with bare burnt ground between.
     float patchy = texture(u_noise, ground * 0.0075 + own * 1.7 + time * 0.006).g;
     float fuel = smoothstep(0.34, 0.54, patchy + mix(0.42, 0.2, large) - 0.3 * away) * smoothstep(0.86, 0.66, away + 0.62 * (1.0 - texture(u_noise, normalize(ground) * 0.15 + own * 91.0 * 0.37).r) - 0.2);
+    // Nothing burns there, however high the row's flames reach.
+    if (fuel <= 0.0) {
+      continue;
+    }
     float rise = -at.y - foot;
     float heat = row(at.x + shift * 50.0, rise, 29.0 * size, 9.5 * size, shift, time) - 1.7 * (1.0 - fuel) - 2.2 * smoothstep(1.5, -3.5, rise);
     vec4 fire = flames(min(heat, 0.92), smoothstep(0.85, 0.94, alpha));

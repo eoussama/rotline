@@ -322,6 +322,11 @@ export function setTone(material: TNullable<Material>, tone: Color): void {
 }
 
 /**
+ * The quads shaders are drawn on, by their size: each takes a canvas of its own, so those alike share one.
+ */
+const quads = new Map<string, Rectangle>();
+
+/**
  * Draws a shader on an actor over a plain quad: the shader paints everything, the quad only sets
  * how much ground it covers.
  *
@@ -331,6 +336,10 @@ export function setTone(material: TNullable<Material>, tone: Color): void {
  * @param height How tall the quad is
  */
 export function useShader(actor: Actor, material: Material, width: number, height: number): void {
-  actor.graphics.use(new Rectangle({ width, height, color: Color.White }));
+  const size = `${width}x${height}`;
+  const quad = quads.get(size) ?? new Rectangle({ width, height, color: Color.White });
+
+  quads.set(size, quad);
+  actor.graphics.use(quad);
   actor.graphics.material = material;
 }

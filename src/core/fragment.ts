@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TTrapKind } from "../content/traps";
 import type { TTile } from "./grid";
-import type { TBarrelSpot, TBlocker, TDoor, TLevel, TWindow } from "./level";
+import type { TBarrelSpot, TBlocker, TBulk, TDoor, TLevel, TWindow } from "./level";
 import type { TPropCatalog, TPropSpec, TTileRect } from "./props";
 import type { TPlacedStation, TStation } from "./stations";
 import type { TTrap } from "./traps";
@@ -12,7 +12,7 @@ import { invariant, isDefined } from "@eoussama/core";
 
 import { CELL_TILES } from "./grid";
 import { backingMiddle } from "./level";
-import { baseParts, footprintTiles, isSmall, propBase, SOLID_COVER, struckPart, tileCover } from "./props";
+import { baseParts, footprintTiles, inWorld, isSmall, propBase, SOLID_COVER, struckPart, tileCover } from "./props";
 import { standSpot } from "./stations";
 import { withTerminals } from "./traps";
 
@@ -156,6 +156,7 @@ type TDraft = { -readonly [K in keyof TLevel]: TLevel[K] } & {
   readonly blockers: TBlocker[];
   readonly bases: TBox[];
   readonly shields: TBox[];
+  readonly bulks: TBulk[];
   readonly stations: TPlacedStation[];
   readonly doors: TDoor[];
   readonly windows: TWindow[];
@@ -185,6 +186,7 @@ export function createLevel(width: number, height: number, tileSize: number, ope
     blockers: [],
     bases: [],
     shields: [],
+    bulks: [],
     margins: new Set(),
     edges: new Set(),
     playerSpawn: { x: 0, y: 0 },
@@ -278,6 +280,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
     }
 
     const parts = base ? baseParts(spec, base) : [];
+    const stopping = new Set<number>();
 
     if (base) {
       const boxes = parts.map(part => inWorld(part, tileSize));
@@ -285,8 +288,11 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       level.bases.push(...boxes);
 
       if (!spec.low) {
-        level.covers.push(inWorld({ ...placement.image, bottom: base.top }, tileSize));
+        const cover = inWorld({ ...placement.image, bottom: base.top }, tileSize);
+
+        level.covers.push(cover);
         level.shields.push(...boxes);
+        level.bulks.push({ id, boxes, tiles: stopping, cover });
       }
     }
 
@@ -301,6 +307,10 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 
       (cover >= FULL_COVER ? growing.filled : cover >= SHOT_COVER ? growing.mostly : growing.partly).add(index);
       touched.add(index);
+
+      if (cover >= SHOT_COVER) {
+        stopping.add(index);
+      }
 
       if (!spec.low) {
         low.delete(index);
@@ -400,17 +410,6 @@ function cellIndex(growing: TGrowingLevel, tile: TTile): number {
   const columns = Math.ceil(growing.level.grid.width / CELL_TILES);
 
   return Math.floor(tile.y / CELL_TILES) * columns + Math.floor(tile.x / CELL_TILES);
-}
-
-/**
- * Scales a box in tiles to world units.
- *
- * @param box The box, in tiles
- * @param tileSize The game's tile size
- * @returns The box, in world units
- */
-function inWorld(box: TTileRect, tileSize: number): TBox {
-  return { left: box.left * tileSize, top: box.top * tileSize, right: box.right * tileSize, bottom: box.bottom * tileSize };
 }
 
 /**

@@ -279,6 +279,8 @@ export interface TFeedbackWorld {
   readonly blocked: (point: TVec) => boolean;
   /** What light meets at a point */
   readonly shade: (point: TVec) => TShade;
+  /** The base of the bigger prop standing at a point, or `null` with none there */
+  readonly baseAt: (point: TVec) => TNullable<TBox>;
   readonly bodies: () => Iterable<{ readonly pos: TVec }>;
 }
 
@@ -428,6 +430,7 @@ export class Feedback {
     this.#fx = new Fx(engine, scene, random, world.tracers, {
       blocked: world.blocked,
       shade: world.shade,
+      baseAt: world.baseAt,
       bodies: world.bodies,
       casing: position => this.#playAt("casing", position),
       slam: (at, speed) => this.#slam(at, speed),
@@ -996,10 +999,10 @@ export class Feedback {
    * Something on fire around town flickered.
    *
    * @param at Where its flames start
-   * @param within The base of what it burns in, if that stands in the light's way
+   * @param ground The ground they burn over
    */
-  flicker(at: TVec, within: TNullable<TBox>): void {
-    this.#fx.flicker(at, within);
+  flicker(at: TVec, ground: TVec): void {
+    this.#fx.flicker(at, ground);
   }
 
   /**
@@ -1017,9 +1020,10 @@ export class Feedback {
    * A car caught fire under its hood.
    *
    * @param at Where its flames start
+   * @param ground The ground they burn over
    */
-  caughtFire(at: TVec): void {
-    this.#fx.kindle(at);
+  caughtFire(at: TVec, ground: TVec): void {
+    this.#fx.kindle(at, ground);
     this.#playAt("flamethrower", at, 0.7, 1.4);
   }
 

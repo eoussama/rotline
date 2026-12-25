@@ -1,5 +1,7 @@
 import type { TVehicleId } from "../content/vehicles";
 
+import { VEHICLE_IDS } from "../content/vehicles";
+
 
 
 /**
@@ -21,9 +23,8 @@ export interface TCar {
 }
 
 /**
- * The makes there are, and the views each is drawn from, by the way it lies.
+ * The views each make is drawn from, by the way it lies.
  */
-const MAKES = ["pickup", "sports", "truck"] as const satisfies readonly TVehicleId[];
 const VIEWS: Readonly<Record<TLie, number>> = { down: 0, across: 1 };
 
 /**
@@ -34,7 +35,7 @@ const VIEWS: Readonly<Record<TLie, number>> = { down: 0, across: 1 };
  * @returns The cars
  */
 function makesOf(lies: TLie, armored = false): readonly TCar[] {
-  return MAKES.map((make) => {
+  return VEHICLE_IDS.map((make) => {
     const model = `car-${make}${armored ? "-armored" : ""}`;
 
     return { make, armored, prop: `${model}-${VIEWS[lies]}`, burnt: `${model}-burnt-${VIEWS[lies]}`, lies };

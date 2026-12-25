@@ -19,7 +19,7 @@ import { isBoss } from "../content/zombies";
 import { rollCrit } from "../core/crit";
 import { pickTarget } from "../core/defenses";
 import { bendToward, bounceDirection, rocketSpeed, ShotPath, traceBeam, traceShot } from "../core/shot";
-import { add, closest, distance, dot, normalize, rotate, scale, sub } from "../core/vec";
+import { closest, distance, dot, normalize, rotate, scale, sub } from "../core/vec";
 import { shotHarm } from "../core/versus";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -68,8 +68,8 @@ export interface TBulletListeners {
   readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec) => void;
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
-  /** A shot of any kind, a beam or a lick of flame too, struck something it doesn't get through: where, what it carries, and how hard it hit */
-  readonly stopped: (at: TVec, shot: TShot, damage: number) => void;
+  /** A shot of any kind, a beam or a lick of flame too, was stopped by a bigger prop: which, what it carries, and how hard it hit */
+  readonly stopped: (prop: number, shot: TShot, damage: number) => void;
   /**
    * A bullet struck a zombie: whether that killed it, what the shot carried, whether it was a critical hit, and
    * the zombie, or `null` for a rival in a match
@@ -155,15 +155,17 @@ export class Bullets {
    */
   beam(from: TVec, direction: TVec, reach: number, shot: TShot, horde: Horde, feet: TVec): TVec {
     const path = new ShotPath(from, feet, position => this.#level.solidToShots(position));
-    const { end, hits } = traceBeam(from, direction, reach, MAX_STEP, position => this.#bodiesAt(position, horde), position => path.reach(position));
+    const { end, stop, hits } = traceBeam(from, direction, reach, MAX_STEP, position => this.#bodiesAt(position, horde), position => path.reach(position));
 
     for (const body of hits) {
       this.#strike(body, shot, direction, horde);
     }
 
     this.#on.ended([from], end);
-    // What stopped it starts a step farther on.
-    this.#on.stopped(add(end, scale(direction, MAX_STEP)), shot, shot.damage);
+
+    if (stop) {
+      this.#stopped(path.ground(stop), shot, shot.damage);
+    }
 
     return end;
   }
@@ -197,6 +199,21 @@ export class Bullets {
 
     this.#on.arc(from, target.bodyCenter);
     this.#strike(target, shot, normalize(sub(target.bodyCenter, hip)), horde);
+  }
+
+  /**
+   * Tells which of the bigger props stopped a shot, if one did.
+   *
+   * @param at The ground under where it was stopped
+   * @param shot What it carries
+   * @param damage How hard it hit
+   */
+  #stopped(at: TVec, shot: TShot, damage: number): void {
+    const prop = this.#level.stoppedBy(at);
+
+    if (isDefined(prop)) {
+      this.#on.stopped(prop, shot, damage);
+    }
   }
 
   /**
@@ -337,28 +354,29 @@ export class Bullets {
     }
 
     if (result.blocked) {
-      this.#on.stopped(result.position, bullet.shot, bullet.damage);
-    }
+      // Something small in front of a bigger prop takes the shot for it.
+      if (bullet.flight && !struckAt(result.position)) {
+        this.#stopped(bullet.flight.ground(result.position), bullet.shot, bullet.damage);
+      }
 
-    if (result.blocked && stream) {
-      return false;
-    }
+      if (stream) {
+        return false;
+      }
 
-    // A bouncing bullet glances off a wall and flies on, able to strike the same zombies again. It
-    // turns sharply where it struck, its sparks flying off the way it glances.
-    if (result.blocked && bullet.bounces > 0 && !isDefined(this.#level.barrelAt(result.position))) {
-      const back = { x: result.position.x - bullet.direction.x * MAX_STEP, y: result.position.y - bullet.direction.y * MAX_STEP };
-      const glance = bounceDirection(bullet.direction, back, result.position, point => bullet.flight?.blockedAt(point) === true || struckAt(point));
+      // A bouncing bullet glances off a wall and flies on, able to strike the same zombies again. It
+      // turns sharply where it struck, its sparks flying off the way it glances.
+      if (bullet.bounces > 0 && !isDefined(this.#level.barrelAt(result.position))) {
+        const back = { x: result.position.x - bullet.direction.x * MAX_STEP, y: result.position.y - bullet.direction.y * MAX_STEP };
+        const glance = bounceDirection(bullet.direction, back, result.position, point => bullet.flight?.blockedAt(point) === true || struckAt(point));
 
-      this.#on.wall(result.position, { x: -glance.x, y: -glance.y });
-      bullet.turn(back, glance);
-      bullet.bounces--;
-      bullet.hits.clear();
+        this.#on.wall(result.position, { x: -glance.x, y: -glance.y });
+        bullet.turn(back, glance);
+        bullet.bounces--;
+        bullet.hits.clear();
 
-      return true;
-    }
+        return true;
+      }
 
-    if (result.blocked) {
       // Where it struck: the first point along its path inside what stopped it.
       this.#on.wall(result.position, bullet.direction);
       this.#burst(result.position, bullet.shot);

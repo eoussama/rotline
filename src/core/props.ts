@@ -21,6 +21,17 @@ export interface TTileRect {
 }
 
 /**
+ * Scales a box in tiles to world units.
+ *
+ * @param box The box, in tiles
+ * @param tileSize The game's tile size
+ * @returns The box, in world units
+ */
+export function inWorld(box: TTileRect, tileSize: number): TBox {
+  return { left: box.left * tileSize, top: box.top * tileSize, right: box.right * tileSize, bottom: box.bottom * tileSize };
+}
+
+/**
  * A part of a building's front that stands back from the rest: from where to where along it, in
  * shares of its base's width, and how far back, in shares of its depth.
  */
@@ -331,11 +342,10 @@ export function propFrame(spec: TPropSpec, middle: TVec, tileSize: number): TNul
   }
 
   const scale = tileSize / ART_TILE_PIXELS;
-  const world = (box: TTileRect): TBox => ({ left: box.left * tileSize, top: box.top * tileSize, right: box.right * tileSize, bottom: box.bottom * tileSize });
 
   return {
-    base: world(base),
-    body: world(struckPart(base, image.top)),
+    base: inWorld(base, tileSize),
+    body: inWorld(struckPart(base, image.top), tileSize),
     image: { x: image.left * tileSize, y: image.bottom * tileSize },
     shadow: spec.shadowOffset ? { x: image.left * tileSize + spec.shadowOffset.x * scale, y: image.top * tileSize + spec.shadowOffset.y * scale } : null,
   };

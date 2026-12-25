@@ -789,6 +789,7 @@ export class GameScene extends Scene {
       tracers: () => this.#bullets.flying,
       blocked: point => this.#level.solidAt(point),
       shade: point => this.#level.shadeAt(point),
+      baseAt: point => this.#level.baseAt(point),
       bodies: () => this.#horde.zombies,
     });
     this.#cues = this.#feedback;
@@ -823,7 +824,7 @@ export class GameScene extends Scene {
     this.#bullets = new Bullets(this, this.#level, this.#turn, {
       fired: (...about) => this.#pass("fired", about),
       wall: (position, direction) => this.#onBulletWall(position, direction),
-      stopped: (at, shot, damage) => this.#onStopped(at, shot, damage),
+      stopped: (prop, shot, damage) => this.#onStopped(prop, shot, damage),
       // Only the player's own shots mark the crosshair and tick; a turret's hits are its own.
       struck: (killed, shot, critical, zombie) => {
         if (shot.sentry) {
@@ -1461,7 +1462,7 @@ export class GameScene extends Scene {
       light: seen.bodyCenter,
       sight: partsBoost(this.#arsenal.gun, "sight"),
       choking: this.#player.dead ? 0 : this.#effects.choking,
-      fire: Math.min(this.#world.fires.closest(seen.pos), this.#world.cars.closest(seen.pos)),
+      fire: this.#world.fires.closest(seen.pos),
       engine: getaway && playing ? { power: getaway.power, at: getaway.at } : null,
       gushing: playing ? this.#effects.gushing : [],
     });
@@ -2872,13 +2873,13 @@ export class GameScene extends Scene {
    * Lands a shot on the car that stopped it, if one did. A turret's strays do cars no harm, or it would blow up
    * those it stands by, and cold does them none either.
    *
-   * @param at Where it was stopped
+   * @param prop What stopped it, by its map object
    * @param shot What it carried
    * @param damage How hard it hit
    */
-  #onStopped(at: TVec, shot: TShot, damage: number): void {
+  #onStopped(prop: number, shot: TShot, damage: number): void {
     if (!shot.sentry && shot.kind !== "frost") {
-      this.#world.cars.strike(at, damage);
+      this.#world.cars.strike(prop, damage);
     }
   }
 
@@ -3000,7 +3001,7 @@ export class GameScene extends Scene {
     const { radius, damage, playerDamage, burn } = blast;
 
     this.#cues.explode(look, center, radius);
-    this.#blastAround(center, radius, playerDamage, hurts ?? [this.#seat]);
+    this.#blastAround(center, radius, playerDamage, damage * SETTINGS.cars.blastWear, hurts ?? [this.#seat]);
     // A small burst shoves less, so a fast gun's bursts don't fling the crowd about.
     this.#blowBack(center, radius, damage, SETTINGS.knockback.blast * (look === "pop" ? POP_PUSH : 1), hurts ? 0 : blastHarm(blast));
 
@@ -3015,7 +3016,6 @@ export class GameScene extends Scene {
     // What it sets off is no order of theirs anymore: bomblets, and explosives in reach, which go up with it.
     this.#turn.decide(() => {
       this.#cluster(center, blast);
-      this.#world.cars.blast(center, radius, damage * SETTINGS.cars.blastWear);
       this.#setOffBarrels(center, radius);
       this.#explosives.setOff(center, radius);
     });
@@ -4409,7 +4409,7 @@ export class GameScene extends Scene {
 
       this.#cues.explode("bloater", position, blastRadius);
       this.#effects.spill(position);
-      this.#blastAround(position, blastRadius, damage, this.#crew);
+      this.#blastAround(position, blastRadius, damage, SETTINGS.cars.bloaterWear, this.#crew);
       this.#batter(position, blastRadius, damage);
       this.#setOffBarrels(position, blastRadius);
     }
@@ -4457,22 +4457,23 @@ export class GameScene extends Scene {
     const { slamRadius, slamDamage } = SETTINGS.powers;
 
     this.#cues.explode("slam", position, slamRadius);
-    this.#blastAround(position, slamRadius, slamDamage, this.#crew);
+    this.#blastAround(position, slamRadius, slamDamage, SETTINGS.cars.slamWear, this.#crew);
     this.#batter(position, slamRadius, slamDamage);
-    this.#world.cars.blast(position, slamRadius, SETTINGS.cars.slamWear);
   }
 
   /**
-   * Lands a blast on players and the props around: both take more the closer they stand.
+   * Lands a blast on players, and the props and cars around: all take more the closer they stand.
    *
    * @param position The blast's center
    * @param radius How far it reaches
    * @param damage Its damage to a player at the center
+   * @param wear Its damage to a car at the center, in pistol hits
    * @param hurts Whom it can hurt
    */
-  #blastAround(position: TVec, radius: number, damage: number, hurts: readonly Seat[]): void {
+  #blastAround(position: TVec, radius: number, damage: number, wear: number, hurts: readonly Seat[]): void {
     this.#hurtAround(position, radius, damage, hurts, true);
     this.#world.carrying.blast(position, radius);
+    this.#world.cars.blast(position, radius, wear);
   }
 
   /**
@@ -5131,15 +5132,14 @@ export class GameScene extends Scene {
       },
       traps: { jet: (kind, at) => this.#cues.jet(kind, at) },
       fires: {
-        flicker: (at, ground) => this.#feedback.flicker(at, this.#level.baseAt(ground)),
+        flicker: (at, ground) => this.#feedback.flicker(at, ground),
         steam: at => this.#feedback.steamed(at),
       },
       wet: this.#effects.wet,
       cars: {
         struck: at => this.#feedback.clanked(at),
-        caught: at => this.#feedback.caughtFire(at),
+        caught: (at, ground) => this.#feedback.caughtFire(at, ground),
         smoke: (at, thick) => this.#feedback.smoked(at, thick),
-        flicker: (at, ground) => this.#feedback.flicker(at, this.#level.baseAt(ground)),
         blew: (center, blast) => this.#onCarBlown(center, blast),
       },
       stock,

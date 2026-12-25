@@ -25,6 +25,11 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
 };
 
 /**
+ * Every make, by name. The town picks from them in this order, so a seed keeps its cars only while it stays.
+ */
+export const VEHICLE_IDS = Object.keys(VEHICLES) as readonly TVehicleId[];
+
+/**
  * How many times more an armored car takes than a plain one of its make.
  */
 export const ARMOR = 1.8;

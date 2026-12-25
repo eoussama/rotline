@@ -29,25 +29,3 @@ export function carTrouble(health: number, most: number, wet: boolean, rules: TT
 
   return share > rules.burns || wet ? "smoke" : "fire";
 }
-
-/**
- * How a car that blew up leaps off the ground: how high, in world units, and for how many seconds.
- */
-export interface TLeapRules {
-  readonly height: number;
-  readonly seconds: number;
-}
-
-/**
- * Finds how high off the ground a car that blew up is, up and back down.
- *
- * @param left How many seconds until it's down again
- * @param rules How it leaps
- * @returns How high, in world units
- */
-export function leapHeight(left: number, rules: TLeapRules): number {
-  const { height, seconds } = rules;
-  const share = Math.min(1, Math.max(0, left / seconds));
-
-  return height * 4 * share * (1 - share);
-}
