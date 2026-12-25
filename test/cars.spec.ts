@@ -1,14 +1,17 @@
 import type { TNullable } from "@eoussama/core";
+import type { TVehicle } from "../src/content/vehicles";
+import type { TBox } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
 
-import { VEHICLES } from "../src/content/vehicles";
+import { VEHICLE_IDS, vehicleOf, VEHICLES } from "../src/content/vehicles";
 import { carTrouble } from "../src/core/cars";
-import { imageForBase, inWorld, propBase } from "../src/core/props";
+import { carGround } from "../src/core/driving";
+import { baseSize, imageForBase, inWorld, propBase } from "../src/core/props";
 import { traceBeam } from "../src/core/shot";
 import { SETTINGS } from "../src/settings";
 import { hoodOf } from "../src/world/burning";
-import { CAR_PROPS } from "../src/world/cars";
+import { CAR_PROPS, HEADINGS } from "../src/world/cars";
 import { CATALOG, openGround } from "./open-ground";
 
 
@@ -90,6 +93,30 @@ describe("cars", () => {
 
     expect([sports, pickup, truck].map(({ health }) => health)).toEqual([sports, pickup, truck].map(({ health }) => health).sort((a, b) => a - b));
     expect([sports, pickup, truck].map(({ blast }) => blast.radius)).toEqual([sports, pickup, truck].map(({ blast }) => blast.radius).sort((a, b) => a - b));
+  });
+
+  it("take more and hit harder in armor, but go slower and are slower to start, turn and stop", () => {
+    for (const make of VEHICLE_IDS) {
+      const [plain, armored] = [false, true].map(so => vehicleOf({ make, armored: so })) as [TVehicle, TVehicle];
+
+      expect(armored.health).toBeGreaterThan(plain.health * 1.5);
+      expect(armored.build.heft).toBeGreaterThan(plain.build.heft);
+
+      for (const part of ["top", "pull", "brake", "turn"] as const) {
+        expect(armored.build[part], part).toBeLessThan(plain.build[part]);
+        expect(armored.build[part], part).toBeGreaterThan(plain.build[part] * 0.7);
+      }
+    }
+  });
+
+  it("take up as much ground pointing any way as they do where they're parked", () => {
+    for (const { make, armored, prop, lies } of CAR_PROPS.values()) {
+      const { width, depth } = baseSize(CATALOG.get(prop)!);
+      const [{ left, top, right, bottom }] = carGround({ at: { x: 0, y: 0 }, heading: HEADINGS[lies] }, vehicleOf({ make, armored }).build.size) as [TBox];
+
+      expect(Math.abs(right - left - width * SETTINGS.tileSize), prop).toBeLessThan(2);
+      expect(Math.abs(bottom - top - depth * SETTINGS.tileSize), prop).toBeLessThan(2);
+    }
   });
 
   it("each leave a wreck that stands where they did", () => {

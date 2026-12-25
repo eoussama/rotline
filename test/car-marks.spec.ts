@@ -4,7 +4,7 @@ import type { TVec } from "../src/core/vec";
 import { describe, expect, it } from "vitest";
 
 import { CAR_SPOTS } from "../src/content/car-spots";
-import { VEHICLES } from "../src/content/vehicles";
+import { vehicleOf, VEHICLES } from "../src/content/vehicles";
 import { holeMarks, isShot, shotThrough, showMark, wearMarks } from "../src/core/car-marks";
 import { pictureFor, SLANT, UPRIGHT } from "../src/core/slant";
 import { distance } from "../src/core/vec";
@@ -14,7 +14,7 @@ import { ARMORED, CARS } from "../src/world/cars";
 
 const STAGES = 3;
 const CARS_ABOUT = [CARS, ARMORED].flatMap(({ down, across }) => [...down, ...across]);
-const MODELS = [...CAR_SPOTS].map(([model, spots]) => [model, spots, VEHICLES[CARS_ABOUT.find(car => car.model === model)!.make]] as const);
+const MODELS = [...CAR_SPOTS].map(([model, spots]) => [model, spots, vehicleOf(CARS_ABOUT.find(car => car.model === model)!)] as const);
 const PICKUP = CAR_SPOTS.get("car-pickup")!;
 const { build: { size: SIZE } } = VEHICLES.pickup;
 const RIGHT = 0;

@@ -7,7 +7,7 @@ import type { Synth, TEngineRun } from "./synth";
 
 import { isDefined } from "@eoussama/core";
 
-import { VEHICLES } from "../content/vehicles";
+import { vehicleOf } from "../content/vehicles";
 import { handling, onCar, slideOf } from "../core/driving";
 import { revsAt } from "../core/gears";
 import { fromGround, UPRIGHT } from "../core/slant";
@@ -146,7 +146,7 @@ export class Wheels {
       // One no one drives anymore rolls on in silence.
       if (isDefined(car.places[0])) {
         const pulls = Math.abs(handling(car.asked, car.motion).gas);
-        const engine = { loud: loud * (COASTING + (1 - COASTING) * pulls), power: revs, note: VEHICLES[car.make].note };
+        const engine = { loud: loud * (COASTING + (1 - COASTING) * pulls), power: revs, note: vehicleOf(car).note };
 
         if (car.id === traffic.own) {
           own = engine;
@@ -176,9 +176,9 @@ export class Wheels {
    * @returns What it's at, and how fast its engine turns over
    */
   #rev(car: TRide): { readonly rolling: TRolling; readonly revs: number } {
-    const { id, make, motion: { velocity } } = car;
+    const { id, motion: { velocity } } = car;
     const rolling = this.#rolling.get(id) ?? { gear: 0, treads: null, puff: 0 };
-    const { gear, revs } = revsAt(length(velocity) / VEHICLES[make].build.top, rolling.gear);
+    const { gear, revs } = revsAt(length(velocity) / vehicleOf(car).build.top, rolling.gear);
 
     rolling.gear = gear;
     this.#rolling.set(id, rolling);
@@ -242,8 +242,8 @@ export class Wheels {
    */
   #throwUp(car: TRide, skid: number, wet: boolean, seconds: number): void {
     const { fx, random } = this.#stage;
-    const { motion: { velocity }, make } = car;
-    const fast = Math.max(0, length(velocity) / VEHICLES[make].build.top - THROWN.from);
+    const { motion: { velocity } } = car;
+    const fast = Math.max(0, length(velocity) / vehicleOf(car).build.top - THROWN.from);
     const share = wet ? Math.max(skid, fast) : skid;
 
     if (share <= 0) {
@@ -267,7 +267,7 @@ export class Wheels {
    * @param seconds The frame time
    */
   #smoke(car: TRide, rolling: TRolling, seconds: number): void {
-    const { make, motion, asked: { move }, places: [driver] } = car;
+    const { motion, asked: { move }, places: [driver] } = car;
 
     if (!isDefined(driver)) {
       return;
@@ -276,7 +276,7 @@ export class Wheels {
     rolling.puff -= seconds;
 
     if (rolling.puff <= 0) {
-      const { exhaust } = VEHICLES[make].body;
+      const { exhaust } = vehicleOf(car).body;
       const { x, y } = onCar(motion, exhaust);
       const back = fromGround(wayOf(motion.heading + Math.PI));
 
@@ -292,8 +292,8 @@ export class Wheels {
    * @returns The left one, then the right one
    */
   #wheelsOf(car: TRide): TVec[] {
-    const { make, motion } = car;
-    const { length: long, width } = VEHICLES[make].build.size;
+    const { motion } = car;
+    const { length: long, width } = vehicleOf(car).build.size;
 
     return [-1, 1].map(side => onCar(motion, { x: REAR.x * long / 2, y: side * REAR.y * width / 2 }));
   }

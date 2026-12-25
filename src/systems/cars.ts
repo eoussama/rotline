@@ -20,7 +20,7 @@ import { depthAt, slant, straighten } from "../art/depth";
 import { propSprite } from "../art/map-art";
 import { WEAR_STAGES } from "../art/wear";
 import { CAR_SPOTS } from "../content/car-spots";
-import { ARMOR, VEHICLES } from "../content/vehicles";
+import { vehicleOf } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
 import { shotThrough } from "../core/car-marks";
 import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
@@ -149,12 +149,11 @@ function sightOf(standing: TStanding): TCarSight {
  * Finds where a car's flames burn: over its engine.
  *
  * @param car The car
- * @param car.make Its make
  * @param pose How it stands
  * @returns The ground they burn over, and where they start
  */
-function hoodOf({ make }: TCar, pose: TCarPose): Pick<TStanding, "hood" | "flames"> {
-  const { engine } = VEHICLES[make].body;
+function hoodOf(car: TCar, pose: TCarPose): Pick<TStanding, "hood" | "flames"> {
+  const { engine } = vehicleOf(car).body;
   const { x, y } = onCar(pose, engine);
 
   return { hood: { x, y }, flames: { x, y: y - engine.up * UPRIGHT } };
@@ -280,8 +279,7 @@ export class Cars {
         continue;
       }
 
-      const make = VEHICLES[car.make];
-      const most = make.health * (car.armored ? ARMOR : 1);
+      const { health: most } = vehicleOf(car);
       const ground = inWorld(base, tileSize);
       const home = { at: boxMiddle(ground), heading: HEADINGS[car.lies] };
       const looks = { model: car.model, parked, whole: propSprite(spec.name), burnt: propSprite(car.burnt), own: id };
@@ -365,7 +363,7 @@ export class Cars {
       return;
     }
 
-    car.ground = pose ? carGround(pose, VEHICLES[car.car.make].build.size) : [car.base];
+    car.ground = pose ? carGround(pose, vehicleOf(car.car).build.size) : [car.base];
     car.whole = boxAroundAll(car.ground);
     Object.assign(car, hoodOf(car.car, car.pose));
 
@@ -373,7 +371,7 @@ export class Cars {
       this.#ground.add(box, car);
     }
 
-    this.#level.move(id, away ? { boxes: car.ground, covers: carCovers(car.pose, VEHICLES[car.car.make].body), toll: rests ? TOLL : null } : null);
+    this.#level.move(id, away ? { boxes: car.ground, covers: carCovers(car.pose, vehicleOf(car.car).body), toll: rests ? TOLL : null } : null);
     slant(id, away ? car.ground : null);
     car.picture.stand(pose, car.whole);
     car.fire?.move(car.flames, car.hood, depthAt(car.whole.bottom) + OVER);
@@ -527,9 +525,9 @@ export class Cars {
 
     // Which hole it leaves is for whoever runs the game to say, too, as everyone sees the same ones.
     if (into && !car.wrecked && !this.#turn.follows) {
-      const { pose: { at, heading }, car: { make, model } } = car;
+      const { pose: { at, heading }, car: { model } } = car;
 
-      this.#pierce(car, shotThrough(CAR_SPOTS.get(model) ?? [], car.holes, rotate(toGround(sub(into, at)), -heading), VEHICLES[make].build.size, heading));
+      this.#pierce(car, shotThrough(CAR_SPOTS.get(model) ?? [], car.holes, rotate(toGround(sub(into, at)), -heading), vehicleOf(car.car).build.size, heading));
     }
 
     this.#hit(car, amount);
@@ -630,7 +628,7 @@ export class Cars {
         // Whether it's time is for whoever runs the game to say.
         if (car.fuse === 0 && !this.#turn.follows) {
           this.#wreck(car);
-          this.#turn.as(car.by, () => this.#on.blew(car.id, car.pose.at, VEHICLES[car.car.make].blast));
+          this.#turn.as(car.by, () => this.#on.blew(car.id, car.pose.at, vehicleOf(car.car).blast));
 
           continue;
         }

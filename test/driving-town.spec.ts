@@ -3,7 +3,7 @@ import type { TBox } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
 
-import { VEHICLE_IDS, VEHICLES } from "../src/content/vehicles";
+import { VEHICLE_IDS, vehicleOf } from "../src/content/vehicles";
 import { carGround, driveCar } from "../src/core/driving";
 import { addFragment, createLevel } from "../src/core/fragment";
 import { CELL_TILES } from "../src/core/grid";
@@ -89,9 +89,8 @@ describe("a car driven about a town", () => {
     let [went, deepest] = [0, 0];
 
     for (const id of VEHICLE_IDS) {
-      const { build } = VEHICLES[id];
-
-      for (const frame of [1 / 60, 0.1]) {
+      for (const [frame, armored] of [[1 / 60, false], [0.1, false], [1 / 60, true]] as const) {
+        const { build } = vehicleOf({ make: id, armored });
         const { data: { playerSpawn: start } } = level;
         let motion: TMotion = { at: start, heading: 0, velocity: { x: 0, y: 0 }, spin: 0 };
         let asked: TDriverAsks = { move: { x: 1, y: 0 }, keys: false, handbrake: false };

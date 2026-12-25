@@ -82,7 +82,7 @@ import { survivorName, SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
 import { lookOf, tierAt, tierColor } from "../content/tiers";
 import { TIPS } from "../content/tips";
-import { VEHICLES } from "../content/vehicles";
+import { vehicleOf } from "../content/vehicles";
 import { HEARD, MATCH, MATCH_CHARGE, MATCH_POINTS, MATCH_REGEN, RIVAL_HARM, USUAL_MATCH, VERSUS_RULES } from "../content/versus";
 import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
@@ -5169,7 +5169,7 @@ export class GameScene extends Scene {
   #standBack(real: number): void {
     const { out, smoothTime } = SETTINGS.camera.drive;
     const ride = this.#phase === "title" ? null : this.#world.driving.riding(this.#watched.id)?.ride;
-    const fast = ride ? Math.min(1, length(ride.motion.velocity) / VEHICLES[ride.make].build.top) : 0;
+    const fast = ride ? Math.min(1, length(ride.motion.velocity) / vehicleOf(ride).build.top) : 0;
     const eased = smoothDamp(this.#stretch.share, 1 - (1 - out) * fast, this.#stretch.velocity, smoothTime, real);
 
     this.#stretch.share = eased.value;
@@ -5292,7 +5292,7 @@ export class GameScene extends Scene {
     const { health, most } = car;
 
     // In the rain nothing burns, but it's no less close to its end.
-    return { name: VEHICLES[riding.ride.make].name, share: health / most, failing: carTrouble(health, most, false, SETTINGS.cars) === "fire", drives: riding.drives };
+    return { name: vehicleOf(riding.ride).name, share: health / most, failing: carTrouble(health, most, false, SETTINGS.cars) === "fire", drives: riding.drives };
   }
 
   /**

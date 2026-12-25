@@ -124,6 +124,44 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
 export const VEHICLE_IDS = Object.keys(VEHICLES) as readonly TVehicleId[];
 
 /**
- * How many times more an armored car takes than a plain one of its make.
+ * What armor does to a car, next to a plain one of its make: it takes nearly twice as much, and hits harder, but all
+ * that plate makes it slower to get going, to turn and to stop, and it never goes quite as fast.
  */
-export const ARMOR = 1.8;
+const ARMOR = { health: 1.8, heft: 1.35, top: 0.86, pull: 0.76, brake: 0.88, turn: 0.92 } as const;
+
+/**
+ * How large each make is with it.
+ */
+const ARMORED_SIZES: Readonly<Record<TVehicleId, TCarBuild["size"]>> = {
+  pickup: { length: 132, width: 64 },
+  sports: { length: 136, width: 71 },
+  truck: { length: 134, width: 71 },
+};
+
+/**
+ * Every make in armor.
+ */
+const ARMORED_VEHICLES = Object.fromEntries(VEHICLE_IDS.map((make): [TVehicleId, TVehicle] => {
+  const { [make]: plain } = VEHICLES;
+  const { build, body, body: { side } } = plain;
+  const { [make]: size } = ARMORED_SIZES;
+
+  return [make, {
+    ...plain,
+    health: plain.health * ARMOR.health,
+    build: { ...build, size, heft: build.heft * ARMOR.heft, top: build.top * ARMOR.top, pull: build.pull * ARMOR.pull, brake: build.brake * ARMOR.brake, turn: build.turn * ARMOR.turn },
+    body: { ...body, side: { ...side, aside: side.aside + (size.width - build.size.width) / 2 } },
+  }];
+})) as Readonly<Record<TVehicleId, TVehicle>>;
+
+/**
+ * Finds what a car is like, by its make and whether it's armored.
+ *
+ * @param car The car
+ * @param car.make Its make
+ * @param car.armored Whether it's armored
+ * @returns What it's like
+ */
+export function vehicleOf({ make, armored }: { readonly make: TVehicleId; readonly armored: boolean }): TVehicle {
+  return (armored ? ARMORED_VEHICLES : VEHICLES)[make];
+}

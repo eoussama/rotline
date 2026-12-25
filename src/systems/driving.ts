@@ -13,7 +13,7 @@ import type { TCarCore, TRideLook } from "./looks";
 
 import { isDefined } from "@eoussama/core";
 
-import { VEHICLES } from "../content/vehicles";
+import { vehicleOf } from "../content/vehicles";
 import { driveCar, fade, offBy, onCar, partOf, shifted, wayFromCar } from "../core/driving";
 import { ledgerSection } from "../core/ledger";
 import { Moments } from "../core/past";
@@ -61,6 +61,7 @@ const BEHIND = { even: 0.014, settles: 2, most: 0.04 } as const;
  */
 export interface TRide extends TRideLook {
   readonly make: TVehicleId;
+  readonly armored: boolean;
   readonly places: TPlaces;
   /** How many times anyone got into it or out of it, which tells newer word of who's in it from older */
   readonly changes: number;
@@ -304,7 +305,7 @@ export class Driving {
     const { ride: now, place, drives } = riding;
     const then = drives ? null : this.#past.at(lag)?.get(now.id);
     const ride = then ? { ...now, motion: then } : now;
-    const { body: { deck, pet }, build: { size } } = VEHICLES[ride.make];
+    const { body: { deck, pet }, build: { size } } = vehicleOf(ride);
 
     return {
       ride,
@@ -362,7 +363,7 @@ export class Driving {
       return null;
     }
 
-    const { drive, ride, build: { size } } = VEHICLES[car.car.make];
+    const { drive, ride, build: { size } } = vehicleOf(car.car);
 
     return {
       offer: freeOffer("ride", places[0] === this.#needs.turn.seat ? drive : ride),
@@ -640,7 +641,7 @@ export class Driving {
     this.#settle(kept, seconds);
 
     const { ride, ride: { id }, met, ahead } = kept;
-    const { build } = VEHICLES[ride.make];
+    const { build } = vehicleOf(ride);
     const { crash: { from, wear }, felt, runOver: { again, fells, wear: each } } = SETTINGS.cars;
     const { hold, around } = road(id);
 
@@ -697,9 +698,9 @@ export class Driving {
    * @returns The nearest spot to its driver's door someone can stand at and walk to from it, or `null` with none
    */
   #wayOut(ride: TRide): TNullable<TVec> {
-    const { motion, make } = ride;
+    const { motion } = ride;
     const { fits, open } = this.#needs;
-    const way = waysOut(motion, VEHICLES[make].build.size).find(({ from, to }) => fits(boxAround(to, SETTINGS.player.radius)) && open(from, to));
+    const way = waysOut(motion, vehicleOf(ride).build.size).find(({ from, to }) => fits(boxAround(to, SETTINGS.player.radius)) && open(from, to));
 
     return way?.to ?? null;
   }
@@ -751,9 +752,9 @@ export class Driving {
    * @returns It
    */
   #rideOf(car: TCarSight): TRide {
-    const { id, pose: { at, heading }, car: { make } } = car;
+    const { id, pose: { at, heading }, car: { make, armored } } = car;
 
-    return this.#kept.get(id)?.ride ?? { id, make, places: placesOf(VEHICLES[make].body), changes: 0, motion: { at, heading, velocity: ZERO, spin: 0 }, rests: true, asked: NOTHING };
+    return this.#kept.get(id)?.ride ?? { id, make, armored, places: placesOf(vehicleOf(car.car).body), changes: 0, motion: { at, heading, velocity: ZERO, spin: 0 }, rests: true, asked: NOTHING };
   }
 }
 
