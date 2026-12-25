@@ -4,8 +4,9 @@ import { Group } from "three";
 import { CHARACTER_SCALE } from "../../src/art/wardrobe";
 import { BUILD_RULES } from "../../src/content/building";
 import { armsOf, BESIDE, EDGES } from "../../src/core/building";
+import { SLANT } from "../../src/core/slant";
 import { SETTINGS } from "../../src/settings";
-import { CAMERA_ELEVATION, PIXELS_PER_UNIT } from "./jobs";
+import { PIXELS_PER_UNIT } from "./jobs";
 import { box, COLORS, drum, hazard, rolledAt } from "./set-pieces";
 
 
@@ -16,7 +17,6 @@ import { box, COLORS, drum, hazard, rolledAt } from "./set-pieces";
  * stands each way.
  */
 const PER_UNIT = PIXELS_PER_UNIT * CHARACTER_SCALE;
-const SLANT = Math.sin((CAMERA_ELEVATION * Math.PI) / 180);
 
 export const TILE_UNITS = SETTINGS.tileSize / PER_UNIT;
 const LONG = { across: TILE_UNITS, along: TILE_UNITS / SLANT } as const;

@@ -1,0 +1,397 @@
+import type { TNullable } from "@eoussama/core";
+import type { TBox, TVec } from "./vec";
+
+import { fromGround, SLANT, toGround } from "./slant";
+import { add, closestInBox, dot, length, rotate, scale, sub, wayOf } from "./vec";
+
+
+
+/**
+ * How a make of car drives. All of it is over the ground, in world units: how long and wide it is, how fast it goes
+ * forward and back, how hard it pulls and brakes, how fast it turns, in radians a second, and how well its tires
+ * hold, as the share of a sideways slide they stop in a second.
+ */
+export interface TCarBuild {
+  readonly size: { readonly length: number; readonly width: number };
+  readonly top: number;
+  readonly reverse: number;
+  readonly pull: number;
+  readonly brake: number;
+  readonly turn: number;
+  readonly grip: number;
+}
+
+/**
+ * How a car moves: where the middle of its base is, in the world, and over the ground, the way it points, in
+ * radians, how fast it goes, whichever way that is, and how fast it turns. It's all that its next step depends on.
+ */
+export interface TMotion {
+  readonly at: TVec;
+  readonly heading: number;
+  readonly velocity: TVec;
+  readonly spin: number;
+}
+
+/**
+ * What a driver asks of a car: the way to go, in the world, at most of length 1, and whether the handbrake is on.
+ */
+export interface TDriverAsks {
+  readonly move: TVec;
+  readonly handbrake: boolean;
+}
+
+/**
+ * What a car drives over and into: how well the ground holds, as a share of dry asphalt, and all that stops it.
+ */
+export interface TRoad {
+  readonly hold: number;
+  /** Lists what stops it in some ground, in the world */
+  readonly blocks: (area: TBox) => readonly TBox[];
+}
+
+/**
+ * A knock a car took: where, in the world, and how fast it went into what it hit, over the ground.
+ */
+export interface TKnock {
+  readonly at: TVec;
+  readonly speed: number;
+}
+
+/**
+ * What came of a step: how the car moves now, the hardest knock it took, and how fast its tires slide sideways.
+ */
+export interface TDriven {
+  readonly motion: TMotion;
+  readonly knock: TNullable<TKnock>;
+  readonly slide: number;
+}
+
+/**
+ * The longest a car goes at once, in seconds and in world units: far less than anything that stops it is thick with
+ * the car's own body on top.
+ */
+const STEP = { seconds: 1 / 60, far: 6 } as const;
+
+/**
+ * A push of the stick shorter than this is none, and slower than this, in world units a second, a car stands.
+ */
+const DEAD = 0.15;
+const STILL = 12;
+
+/**
+ * How far off the way the car points the stick is pulled, in radians, for it to back up, less for one that's backing
+ * up already. Straight back, there's no telling which way to turn meanwhile.
+ */
+const BACK = { from: 2.2, keep: 1.4, straight: 2.7 } as const;
+
+/**
+ * How a car turns: how eagerly toward the stick, how fast it takes the turn up, how fast it must go to turn as it
+ * can, how much less it does at top speed, and how much more with the handbrake on.
+ */
+const TURN = { eager: 7, response: 11, way: 120, stiff: 0.32, handbrake: 1.45, most: 5 } as const;
+
+/**
+ * How fast a car loses its speed: rolling on its own, and with the handbrake on.
+ */
+const DRAG = { rolling: 0.9, handbrake: 1.1 } as const;
+
+/**
+ * What's left of the tires' hold with the handbrake on, and once they slide faster than this.
+ */
+const SLIP = { handbrake: 0.24, from: 130, sliding: 0.62 } as const;
+
+/**
+ * How a car takes a knock: how much of its speed it bounces back with, how much rubs off along what it hit, as a share
+ * of how hard it went in, how much a blow off its middle turns it, how often it's put right in one step, and how deep
+ * in something it may still be.
+ */
+const KNOCK = { bounce: 0.18, rub: 0.3, twist: 0.00012, passes: 6, slack: 0.05 } as const;
+
+/**
+ * How far apart the circles are that stand in for a car's outline, as a share of their own radius.
+ */
+const HULL_GAP = 1.6;
+
+/**
+ * How high each slice of the ground a car takes up is, and how near to straight it stands to need no slices.
+ */
+const SLICE = { height: 6, straight: 0.02 } as const;
+
+/**
+ * Finds the shortest turn that comes to the same.
+ *
+ * @param angle The turn, in radians
+ * @returns It, from half a turn one way to half a turn the other
+ */
+export function shortestTurn(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+/**
+ * Fades something toward where it's headed, the same however the time is cut up.
+ *
+ * @param from Where it is
+ * @param to Where it's headed
+ * @param rate How fast it gets there
+ * @param seconds How long
+ * @returns Where it is then
+ */
+function fade(from: number, to: number, rate: number, seconds: number): number {
+  return to + (from - to) * Math.exp(-rate * seconds);
+}
+
+/**
+ * Takes a car on for a moment by its engine, wheels and tires alone: toward the stick, braking before it backs up.
+ *
+ * @param motion How it moves
+ * @param asked What its driver asks
+ * @param build How it drives
+ * @param hold How well the ground holds
+ * @param seconds How long
+ * @returns How it moves then
+ */
+function drive(motion: TMotion, asked: TDriverAsks, build: TCarBuild, hold: number, seconds: number): TMotion {
+  const { heading, velocity } = motion;
+  const { top, reverse, pull, brake, turn, grip } = build;
+  const ahead = wayOf(heading);
+  const aside = { x: -ahead.y, y: ahead.x };
+  const speed = dot(velocity, ahead);
+  const push = Math.min(1, length(asked.move));
+  const pushed = push > DEAD;
+  const stick = toGround(asked.move);
+  const off = pushed ? shortestTurn(Math.atan2(stick.y, stick.x) - heading) : 0;
+  const back = pushed && Math.abs(off) > (speed < -STILL ? BACK.keep : BACK.from);
+  let along = speed;
+
+  if (!pushed) {
+    along = fade(speed, 0, DRAG.rolling, seconds);
+  }
+  else if (back && speed > STILL) {
+    along = Math.max(0, speed - brake * seconds);
+  }
+  else if (!back && speed < -STILL) {
+    along = Math.min(0, speed + brake * seconds);
+  }
+  else {
+    const most = back ? reverse : top;
+
+    along = fade(speed, (back ? -most : most) * push, pull / most, seconds);
+  }
+
+  if (asked.handbrake) {
+    along = fade(along, 0, DRAG.handbrake, seconds);
+  }
+
+  // Backing up, its tail goes where the stick points.
+  const toward = !back ? off : speed > STILL ? (Math.abs(off) > BACK.straight ? 0 : off) : shortestTurn(off + Math.PI);
+  const pace = Math.abs(speed);
+  const most = turn * Math.min(1, pace / TURN.way) * (1 - TURN.stiff * Math.min(1, pace / top)) * (asked.handbrake ? TURN.handbrake : 1);
+  const spin = fade(motion.spin, Math.max(-most, Math.min(most, toward * TURN.eager)), TURN.response, seconds);
+  const slide = dot(velocity, aside);
+  const holds = grip * hold * (asked.handbrake ? SLIP.handbrake : Math.abs(slide) > SLIP.from ? SLIP.sliding : 1);
+  const across = fade(slide, 0, holds, seconds);
+  const going = add(scale(ahead, along), scale(aside, across));
+
+  return { at: add(motion.at, scale(fromGround(going), seconds)), heading: shortestTurn(heading + spin * seconds), velocity: going, spin };
+}
+
+/**
+ * The circles that stand in for a car's outline, over the ground, from its middle: a row down either side. They
+ * glance off corners and along rows of tiles where its own corners would catch.
+ *
+ * @param size How long and wide it is
+ * @returns Their middles, and how wide each is
+ */
+function hullOf(size: TCarBuild["size"]): { readonly radius: number; readonly middles: readonly TVec[] } {
+  const radius = size.width / 4;
+  const reach = size.length / 2 - radius;
+  const count = Math.ceil((reach * 2) / (radius * HULL_GAP));
+
+  return { radius, middles: Array.from({ length: count + 1 }, (_, index) => -reach + (index / count) * reach * 2).flatMap(x => [{ x, y: -radius }, { x, y: radius }]) };
+}
+
+/**
+ * Finds where a car is deepest in something.
+ *
+ * @param motion Where it is
+ * @param size How long and wide it is
+ * @param boxes What stops it, over the ground
+ * @returns How deep, the way out, and where they touch, or `null` when it's clear of everything
+ */
+function deepest(motion: Pick<TMotion, "at" | "heading">, size: TCarBuild["size"], boxes: readonly TBox[]): TNullable<{ readonly depth: number; readonly out: TVec; readonly touch: TVec }> {
+  const { radius, middles } = hullOf(size);
+  const at = toGround(motion.at);
+  let worst: ReturnType<typeof deepest> = null;
+
+  for (const middle of middles) {
+    const spot = add(at, rotate(middle, motion.heading));
+
+    for (const box of boxes) {
+      const touch = closestInBox(spot, box);
+      const gap = sub(spot, touch);
+      const far = length(gap);
+
+      if (far > 0 && radius - far > (worst?.depth ?? 0)) {
+        worst = { depth: radius - far, out: scale(gap, 1 / far), touch };
+      }
+      // Its middle is in there, so it goes out the way the car's own is.
+      else if (far === 0 && radius > (worst?.depth ?? 0)) {
+        const away = sub(at, touch);
+
+        worst = { depth: radius, out: length(away) > 0 ? scale(away, 1 / length(away)) : { x: 0, y: 1 }, touch };
+      }
+    }
+  }
+
+  return worst;
+}
+
+/**
+ * Puts a car that ran into something back out of it, glancing off.
+ *
+ * @param before Where it was, which it goes back to if there's no room for it anywhere near
+ * @param motion Where it's got to
+ * @param size How long and wide it is
+ * @param boxes What stops it, over the ground
+ * @returns How it moves now, and the hardest knock it took
+ */
+function glance(before: TMotion, motion: TMotion, size: TCarBuild["size"], boxes: readonly TBox[]): Pick<TDriven, "motion" | "knock"> {
+  let { at, velocity, spin } = motion;
+  let knock: TNullable<TKnock> = null;
+  let harder = 0;
+  let stuck = deepest(motion, size, boxes);
+
+  for (let pass = 0; pass < KNOCK.passes && stuck && stuck.depth > KNOCK.slack; pass++) {
+    const { depth, out, touch } = stuck;
+    const into = -dot(velocity, out);
+
+    at = add(at, fromGround(scale(out, depth)));
+
+    if (into > 0) {
+      const arm = sub(touch, toGround(at));
+      const along = add(velocity, scale(out, into));
+      const kept = Math.max(0, 1 - (into * KNOCK.rub) / Math.max(length(along), 1));
+
+      velocity = add(scale(along, kept), scale(out, into * KNOCK.bounce));
+      spin = Math.max(-TURN.most, Math.min(TURN.most, spin + (arm.x * out.y - arm.y * out.x) * into * KNOCK.twist));
+      harder = Math.max(harder, into);
+      knock = into === harder ? { at: fromGround(touch), speed: into } : knock;
+    }
+
+    stuck = deepest({ at, heading: motion.heading }, size, boxes);
+  }
+
+  if (stuck && stuck.depth > KNOCK.slack) {
+    const [was, now] = [before, motion].map(pose => deepest(pose, size, boxes)?.depth ?? 0) as [number, number];
+
+    // With no room for it, it stays where it was. In something already, as when that was put down on it, it may still
+    // go wherever it's in no deeper.
+    return was > KNOCK.slack && now <= was + KNOCK.slack ? { motion, knock: null } : { motion: { ...before, velocity: { x: 0, y: 0 }, spin: 0 }, knock };
+  }
+
+  return { motion: { at, heading: motion.heading, velocity, spin }, knock };
+}
+
+/**
+ * Drives a car on for a while. The same car asked the same on the same ground always ends up the same, so a
+ * driver's own device can run ahead of whoever runs the game, and go over it again from what it's told.
+ *
+ * @param motion How it moves
+ * @param asked What its driver asks
+ * @param build How it drives
+ * @param road What it drives over and into
+ * @param seconds How long
+ * @returns How it moves then, and what it ran into
+ */
+export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, road: TRoad, seconds: number): TDriven {
+  const { size, top } = build;
+  const fastest = Math.max(top, length(motion.velocity));
+  const steps = Math.max(1, Math.ceil(seconds / STEP.seconds - 0.001), Math.ceil((fastest * seconds) / STEP.far));
+  const reach = Math.hypot(size.length, size.width) / 2 + fastest * seconds;
+  const { x, y } = motion.at;
+  const boxes = road.blocks({ left: x - reach, top: y - reach, right: x + reach, bottom: y + reach })
+    .map(({ left, top: back, right, bottom }) => ({ left, top: back / SLANT, right, bottom: bottom / SLANT }));
+  let driven: TDriven = { motion, knock: null, slide: 0 };
+
+  for (let step = 0; step < steps; step++) {
+    const { motion: from, knock: harder } = driven;
+    const { motion: to, knock } = glance(from, drive(from, asked, build, road.hold, seconds / steps), size, boxes);
+
+    driven = { motion: to, knock: knock && knock.speed > (harder?.speed ?? 0) ? knock : harder, slide: Math.abs(slideOf(to)) };
+  }
+
+  return driven;
+}
+
+/**
+ * Finds how fast a car slides sideways.
+ *
+ * @param motion How it moves
+ * @returns How fast, over the ground, to its right or, below nothing, its left
+ */
+function slideOf(motion: TMotion): number {
+  const { x, y } = wayOf(motion.heading);
+
+  return dot(motion.velocity, { x: -y, y: x });
+}
+
+/**
+ * Finds a spot on a car in the world.
+ *
+ * @param pose Where it is and the way it points
+ * @param spot The spot, over the ground from its middle, with its front along x
+ * @returns Where that is
+ */
+export function onCar(pose: Pick<TMotion, "at" | "heading">, spot: TVec): TVec {
+  return add(pose.at, fromGround(rotate(spot, pose.heading)));
+}
+
+/**
+ * Finds how far a point is from a car's sides, over the ground.
+ *
+ * @param pose Where the car is and the way it points
+ * @param size How long and wide it is
+ * @param point The point, in the world
+ * @returns The way from the nearest spot on it, over the ground: none when it's under the car
+ */
+export function wayFromCar(pose: Pick<TMotion, "at" | "heading">, size: TCarBuild["size"], point: TVec): TVec {
+  const own = rotate(toGround(sub(point, pose.at)), -pose.heading);
+  const near = { x: Math.max(-size.length / 2, Math.min(own.x, size.length / 2)), y: Math.max(-size.width / 2, Math.min(own.y, size.width / 2)) };
+
+  return rotate(sub(own, near), pose.heading);
+}
+
+/**
+ * Finds the ground a car takes up, as boxes: one when it stands straight, and otherwise a stack of slices, no part
+ * of it twice.
+ *
+ * @param pose Where it is and the way it points
+ * @param size How long and wide it is
+ * @returns The boxes, in the world
+ */
+export function carGround(pose: Pick<TMotion, "at" | "heading">, size: TCarBuild["size"]): TBox[] {
+  const [long, wide] = [size.length / 2, size.width / 2];
+  const corners = [[long, wide], [-long, wide], [-long, -wide], [long, -wide]].map(([x = 0, y = 0]) => onCar(pose, { x, y }));
+  const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];
+  const whole = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+
+  if (Math.abs(Math.sin(pose.heading * 2)) < SLICE.straight * 2) {
+    return [whole];
+  }
+
+  const count = Math.ceil((whole.bottom - whole.top) / SLICE.height);
+  const height = (whole.bottom - whole.top) / count;
+
+  return Array.from({ length: count }, (_, index) => {
+    const top = whole.top + index * height;
+    const middle = top + height / 2;
+    // Where its sides cross the middle of the slice.
+    const crossed = corners.flatMap((from, at) => {
+      const { [(at + 1) % corners.length]: to = from } = corners;
+
+      return (from.y <= middle) === (to.y <= middle) ? [] : [from.x + ((middle - from.y) / (to.y - from.y)) * (to.x - from.x)];
+    });
+
+    return { left: Math.min(...crossed), top, right: Math.max(...crossed), bottom: top + height };
+  });
+}

@@ -77,11 +77,6 @@ export interface TIconJob {
 export const PIXELS_PER_UNIT = 128 / 2.6;
 
 /**
- * The camera's angle above the ground, in degrees: the three-quarter view.
- */
-export const CAMERA_ELEVATION = 38;
-
-/**
  * The outline drawn around each character, in frame pixels.
  */
 export const OUTLINE = { thickness: 1.6, color: { r: 26, g: 20, b: 16, a: 235 } } as const;

@@ -45,8 +45,9 @@ import { PART_IDS } from "../../src/content/getaway";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
 import { EDGES } from "../../src/core/building";
 import { writeSteps } from "../../src/core/props";
+import { CAMERA_ELEVATION, SLANT } from "../../src/core/slant";
 import { partModel } from "./boat-parts";
-import { BAKE_JOBS, CAMERA_ELEVATION, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
+import { BAKE_JOBS, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { HELD, MADE, WEAPONS } from "./kit";
 import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { dress, WORN } from "./outfits";
@@ -699,7 +700,7 @@ async function bakeGore(): Promise<void> {
 function turnShowing(degrees: number): number {
   const angle = (degrees * Math.PI) / 180;
 
-  return -Math.atan2(Math.sin(angle) / Math.sin((CAMERA_ELEVATION * Math.PI) / 180), Math.cos(angle));
+  return -Math.atan2(Math.sin(angle) / SLANT, Math.cos(angle));
 }
 
 /**
