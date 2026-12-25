@@ -171,12 +171,15 @@ function playerIn(means: TMeans, to: string | null, survivor: TProfile["survivor
 }
 
 /**
- * Lets everything that's on its way arrive.
+ * Lets everything that's on its way arrive, and what that sets off in turn. A few short waits, as on a busy computer one
+ * long one can be over before what comes in between had its turn.
  *
  * @returns When it has
  */
 async function settle(): Promise<void> {
-  await new Promise(resolve => setTimeout(resolve, 30));
+  for (let wait = 0; wait < 6; wait++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
 }
 
 describe("a room's code", () => {
