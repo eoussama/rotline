@@ -37,7 +37,6 @@ import { evolveActiveGun, isMaxed, modActiveGun, ranksOf, refillAll, takeGun, up
 import { perkRanks } from "../core/perks";
 import { NO_PROGRESS } from "../core/progress";
 import { changeDev, DEV, DEV_RANGES } from "../dev";
-import { SETTINGS } from "../settings";
 import { loadProgress } from "./saved-progress";
 import { StandIns } from "./stand-ins";
 
@@ -128,6 +127,8 @@ function flipped<T>(list: readonly T[], id: T): readonly T[] {
  */
 export class DevMode {
   readonly #needs: TDevNeeds;
+  /** The most points had in hand this run while rich, which they never fall below */
+  #held = 0;
   /** What the panel sends next */
   #sent: { readonly kind: TZombieKind; readonly elite: TNullable<TEliteKind>; readonly count: number } = { kind: "walker", elite: null, count: 1 };
 
@@ -146,6 +147,8 @@ export class DevMode {
   begin(): void {
     const { player, arsenal, defenses, deploy } = this.#needs;
     const { gun, melee, ammo, perks, hold } = DEV.options;
+
+    this.#held = 0;
 
     if (melee) {
       arsenal.loadout = { ...arsenal.loadout, melee };
@@ -192,8 +195,11 @@ export class DevMode {
     const { rich, ammo, ability: charged } = DEV.options;
     const now = run();
 
-    if (rich && now.score.score < SETTINGS.rich.score) {
-      now.score = { ...now.score, score: SETTINGS.rich.score };
+    // Whatever's paid is back before anyone sees it gone, and what comes in goes on top.
+    this.#held = rich ? Math.max(MOST.points, this.#held, now.score.score) : 0;
+
+    if (rich && now.score.score < this.#held) {
+      now.score = { ...now.score, score: this.#held };
     }
 
     if (ammo) {
@@ -264,7 +270,7 @@ export class DevMode {
     const { run, progress, keep } = this.#needs;
 
     return [
-      this.#toggle("rich", "Rich", "Points in hand never run out"),
+      this.#toggle("rich", "Rich", "The most points there are, however many you spend"),
       {
         kind: "number",
         label: "Points in hand",

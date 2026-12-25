@@ -127,10 +127,6 @@ export const SETTINGS = {
     /** Zombie health in pistol hits */
     zombieHealth: 2,
   },
-  /** What being rich in dev mode keeps in hand */
-  rich: {
-    score: 1_000_000,
-  },
   /** Big zombies' charges and slams */
   powers: {
     /** Seconds after appearing before a first move */

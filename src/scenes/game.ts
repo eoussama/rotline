@@ -1620,7 +1620,6 @@ export class GameScene extends Scene {
     }
 
     this.#run.seconds += own;
-    this.#dev?.mode.update();
     this.#checkMilestones();
     this.#checkTasks();
     this.#checkGoal();
@@ -1647,6 +1646,7 @@ export class GameScene extends Scene {
       this.#finish(engine);
     }
 
+    this.#dev?.mode.update();
     company?.report();
   }
 
