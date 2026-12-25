@@ -58,7 +58,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
       knocks.push({ car, amount });
     },
   };
-  const road: TRoad = { hold: 1, blocks: area => walls.filter(wall => boxesOverlap(wall, area)) };
+  const road: TRoad = { hold: 1, blocks: area => walls.filter(wall => boxesOverlap(wall, area)), gives: () => [] };
   const driving = new Driving({
     cars,
     turn,

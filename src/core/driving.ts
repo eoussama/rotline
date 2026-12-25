@@ -9,8 +9,8 @@ import { add, closestInBox, dot, length, rotate, scale, shortestTurn, sub, wayOf
 
 /**
  * How a make of car drives. All of it is over the ground, in world units: how long and wide it is, how fast it goes
- * forward and back, how hard it pulls and brakes, how fast it turns, in radians a second, and how well its tires
- * hold, as the share of a sideways slide they stop in a second.
+ * forward and back, how hard it pulls and brakes, how fast it turns, in radians a second, how well its tires hold, as
+ * the share of a sideways slide they stop in a second, and how heavy it is next to a pickup.
  */
 export interface TCarBuild {
   readonly size: { readonly length: number; readonly width: number };
@@ -20,6 +20,7 @@ export interface TCarBuild {
   readonly brake: number;
   readonly turn: number;
   readonly grip: number;
+  readonly heft: number;
 }
 
 /**
@@ -48,12 +49,29 @@ export interface TDriverAsks {
 }
 
 /**
- * What a car drives over and into: how well the ground holds, as a share of dry asphalt, and all that stops it.
+ * Something in a car's way that gives when it's run into, rather than stopping it like a wall.
+ */
+export interface TGiving {
+  /** The ground it stands on, in the world */
+  readonly box: TBox;
+  /** How fast a car as heavy as a pickup must go into it, over the ground, for it to give: any touch does it at none */
+  readonly holds: number;
+  /** What share of its speed that costs the car, less for a heavier one */
+  readonly costs: number;
+  /** Has it give: how it's sent flying, in the world */
+  readonly give: (sent: TVec) => void;
+}
+
+/**
+ * What a car drives over and into: how well the ground holds, as a share of dry asphalt, all that stops it, and all
+ * that gives.
  */
 export interface TRoad {
   readonly hold: number;
   /** Lists what stops it in some ground, in the world */
   readonly blocks: (area: TBox) => readonly TBox[];
+  /** Lists what gives in some ground, none of which is among what stops it */
+  readonly gives: (area: TBox) => readonly TGiving[];
 }
 
 /**
@@ -65,11 +83,23 @@ export interface TKnock {
 }
 
 /**
- * What came of a step: how the car moves now, and the hardest knock it took.
+ * Something a car ran into that gave: where they met and how it's sent flying, in the world, and how much of its
+ * speed the car lost over it.
+ */
+export interface TRammed {
+  readonly thing: TGiving;
+  readonly at: TVec;
+  readonly sent: TVec;
+  readonly lost: number;
+}
+
+/**
+ * What came of a step: how the car moves now, the hardest knock it took, and what gave.
  */
 export interface TDriven {
   readonly motion: TMotion;
   readonly knock: TNullable<TKnock>;
+  readonly rammed: readonly TRammed[];
 }
 
 /**
@@ -113,6 +143,12 @@ const SLIP = { handbrake: 0.24, from: 130, sliding: 0.62 } as const;
  * in something it may still be.
  */
 const KNOCK = { bounce: 0.18, rub: 0.3, twist: 0.00012, passes: 6, slack: 0.05 } as const;
+
+/**
+ * What a car does to what gives in its way: how fast it sends that off ahead of it, over the ground, and the most of
+ * its speed it loses to any one thing.
+ */
+const RAM = { ahead: 90, most: 0.7 } as const;
 
 /**
  * How far apart the circles are that stand in for a car's outline, as a share of their own radius.
@@ -294,6 +330,49 @@ function glance(before: TMotion, motion: TMotion, size: TCarBuild["size"], boxes
 }
 
 /**
+ * Lays some ground in the world out flat, as a car drives over it.
+ *
+ * @param box The ground
+ * @returns It, over the ground
+ */
+function flat(box: TBox): TBox {
+  return { ...box, top: box.top / SLANT, bottom: box.bottom / SLANT };
+}
+
+/**
+ * Has a car knock aside whatever it touches that gives at the speed it goes, or its tail swings, losing some of its
+ * speed to each.
+ *
+ * @param motion How it moves
+ * @param build How it drives
+ * @param things What gives, and the ground each stands on
+ * @returns How it moves then, and what gave
+ */
+function ram(motion: TMotion, build: TCarBuild, things: readonly { readonly thing: TGiving; readonly box: TBox }[]): Pick<TDriven, "motion" | "rammed"> {
+  const rammed: TRammed[] = [];
+  let { velocity, spin } = motion;
+
+  for (const { thing, box } of things) {
+    const met = deepest(motion, build.size, [box]);
+
+    if (met) {
+      const arm = sub(met.touch, toGround(motion.at));
+      const going = add(velocity, { x: -arm.y * spin, y: arm.x * spin });
+
+      if (thing.holds === 0 || -dot(going, met.out) * build.heft >= thing.holds) {
+        const cost = Math.min(RAM.most, thing.costs / build.heft);
+
+        rammed.push({ thing, at: fromGround(met.touch), sent: fromGround(sub(going, scale(met.out, RAM.ahead))), lost: length(velocity) * cost });
+        velocity = scale(velocity, 1 - cost);
+        spin *= 1 - cost;
+      }
+    }
+  }
+
+  return { motion: rammed.length > 0 ? { ...motion, velocity, spin } : motion, rammed };
+}
+
+/**
  * Drives a car on for a while. The same car asked the same on the same ground always ends up the same, so a
  * driver's own device can run ahead of whoever runs the game, and go over it again from what it's told.
  *
@@ -302,7 +381,7 @@ function glance(before: TMotion, motion: TMotion, size: TCarBuild["size"], boxes
  * @param build How it drives
  * @param road What it drives over and into
  * @param seconds How long
- * @returns How it moves then, and what it ran into
+ * @returns How it moves then, what it ran into, and what gave
  */
 export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, road: TRoad, seconds: number): TDriven {
   const { size, top } = build;
@@ -310,15 +389,23 @@ export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, 
   const steps = Math.max(1, Math.ceil(seconds / STEP.seconds - 0.001), Math.ceil((fastest * seconds) / STEP.far));
   const reach = Math.hypot(size.length, size.width) / 2 + fastest * seconds;
   const { x, y } = motion.at;
-  const boxes = road.blocks({ left: x - reach, top: y - reach, right: x + reach, bottom: y + reach })
-    .map(({ left, top: back, right, bottom }) => ({ left, top: back / SLANT, right, bottom: bottom / SLANT }));
-  let driven: TDriven = { motion, knock: null };
+  const area = { left: x - reach, top: y - reach, right: x + reach, bottom: y + reach };
+  const boxes = road.blocks(area).map(flat);
+  let giving = road.gives(area).map(thing => ({ thing, box: flat(thing.box) }));
+  let driven: TDriven = { motion, knock: null, rammed: [] };
 
   for (let step = 0; step < steps; step++) {
-    const { motion: from, knock: harder } = driven;
-    const { motion: to, knock } = glance(from, drive(from, asked, build, road.hold, seconds / steps), size, boxes);
+    const { motion: from, knock: harder, rammed: before } = driven;
+    const { motion: through, rammed } = ram(drive(from, asked, build, road.hold, seconds / steps), build, giving);
 
-    driven = { motion: to, knock: knock && knock.speed > (harder?.speed ?? 0) ? knock : harder };
+    if (rammed.length > 0) {
+      giving = giving.filter(({ thing }) => !rammed.some(gone => gone.thing === thing));
+    }
+
+    // Too slow for it, a car stops at it as at anything else.
+    const { motion: to, knock } = glance(from, through, size, [...boxes, ...giving.map(({ box }) => box)]);
+
+    driven = { motion: to, knock: knock && knock.speed > (harder?.speed ?? 0) ? knock : harder, rammed: [...before, ...rammed] };
   }
 
   return driven;

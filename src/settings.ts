@@ -207,6 +207,8 @@ export const SETTINGS = {
     wetHold: 0.66,
     /** How fast one runs into something, over the ground in world units a second, before it wears for it, how much, in pistol hits for each unit faster, and how fast it sounds and feels its worst */
     crash: { from: 150, wear: 0.016, worst: 430 },
+    /** How much speed it loses at once to what gives in its way before that wears it, and is felt */
+    felt: 24,
     /** How fast one goes, over the ground, before jumping off hurts, how much for each unit faster, and how much of its speed whoever jumps keeps */
     jump: { safe: 170, harm: 0.075, keeps: 0.85 },
   },
@@ -231,7 +233,7 @@ export const SETTINGS = {
    * what it takes to burst one: its health, in the same hits, and how much a blast wears off it at its
    * middle, enough to burst it within half its reach
    */
-  hydrants: { radius: 96, zombieDamage: 6, wear: { damage: 0, knockback: 0, health: 6, blastWear: 12 } },
+  hydrants: { radius: 96, zombieDamage: 6, wear: { damage: 0, knockback: 0, health: 6, blastWear: 12, rammed: { holds: 130, costs: 0.28, crumbles: true } } },
   box: {
     /** Seconds the box spins before showing its prize */
     spinSeconds: 2.5,
@@ -308,23 +310,24 @@ export const SETTINGS = {
     held: { sink: 4, opacity: 0.55 },
     /**
      * What can be picked up, by prop: what the prompt calls it, how hard it hits a zombie when
-     * thrown, how much it takes to break, in a walker's blows, and the color of its broken bits.
-     * Light things mostly knock a zombie back and stagger it; heavy ones hurt. A zombie's health
-     * and weight take their share, so a brute shrugs off what fells a walker.
+     * thrown, how much it takes to break, in a walker's blows, the color of its broken bits, and how
+     * it takes a car running into it: how fast a pickup must go for it to give, and what share of
+     * its speed that costs it. Light things mostly knock a zombie back and stagger it; heavy ones
+     * hurt. A zombie's health and weight take their share, so a brute shrugs off what fells a walker.
      */
     things: {
-      "cone-short": { name: t("cone"), damage: 0.2, knockback: 220, health: 1.5, chips: "#e0662e" },
-      "cone": { name: t("cone"), damage: 0.4, knockback: 280, health: 2, chips: "#e0662e" },
-      "wheel": { name: t("tire"), damage: 0.8, knockback: 340, health: 3, chips: "#2b2622" },
-      "wheels": { name: t("tires"), damage: 1.5, knockback: 400, health: 6, chips: "#2b2622" },
-      "barrel-plain": { name: t("empty barrel"), damage: 2, knockback: 420, health: 8, chips: "#8b8884" },
+      "cone-short": { name: t("cone"), damage: 0.2, knockback: 220, health: 1.5, chips: "#e0662e", rammed: { holds: 0, costs: 0.015 } },
+      "cone": { name: t("cone"), damage: 0.4, knockback: 280, health: 2, chips: "#e0662e", rammed: { holds: 0, costs: 0.02 } },
+      "wheel": { name: t("tire"), damage: 0.8, knockback: 340, health: 3, chips: "#2b2622", rammed: { holds: 0, costs: 0.04 } },
+      "wheels": { name: t("tires"), damage: 1.5, knockback: 400, health: 6, chips: "#2b2622", rammed: { holds: 0, costs: 0.1 } },
+      "barrel-plain": { name: t("empty barrel"), damage: 2, knockback: 420, health: 8, chips: "#8b8884", rammed: { holds: 0, costs: 0.08 } },
       // Building blocks: light plastic barriers, and cinder blocks that hold a wall a long while.
-      "barrier-plastic-0": { name: t("barrier"), damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
-      "barrier-plastic-1": { name: t("barrier"), damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4" },
-      "cinder-block": { name: t("cinder block"), damage: 1.8, knockback: 300, health: 14, chips: "#8d877e" },
+      "barrier-plastic-0": { name: t("barrier"), damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4", rammed: { holds: 0, costs: 0.06 } },
+      "barrier-plastic-1": { name: t("barrier"), damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4", rammed: { holds: 0, costs: 0.06 } },
+      "cinder-block": { name: t("cinder block"), damage: 1.8, knockback: 300, health: 14, chips: "#8d877e", rammed: { holds: 130, costs: 0.2, crumbles: true } },
     },
     /** A barrel with something in it, which bursts where it hits instead, or once it's broken */
-    barrel: { damage: 0, knockback: 0, health: 2 },
+    barrel: { damage: 0, knockback: 0, health: 2, rammed: { holds: 90, costs: 0.12, crumbles: true } },
     /** How much a throw wears off what's thrown, once it comes to rest */
     wear: 1,
     /** How much a blast wears off things at its middle, less the farther they stand */
@@ -341,6 +344,9 @@ export const SETTINGS = {
     slow: 0.8,
     throwSpeed: 300,
     throwLift: 170,
+    /** How high what a car runs into is sent flying: at least, for how fast it's sent off, and at most, and how fast it tumbles */
+    rammedLift: { least: 70, perSpeed: 0.32, most: 230 },
+    rammedSpin: 0.03,
   },
   /** The dash on Shift: how long it lasts, how much faster than walking, how long from its start nothing can hurt, and the wait before the next */
   dash: { seconds: 0.3, speed: 3, untouchable: 0.24, cooldown: 1.5 },

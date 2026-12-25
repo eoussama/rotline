@@ -26,7 +26,6 @@ import { Stage } from "../art/stage";
 import { addFragment, createLevel } from "../core/fragment";
 import { CELL_TILES } from "../core/grid";
 import { ledgerSection, sameValue } from "../core/ledger";
-import { boxesOverlap } from "../core/vec";
 import { SeeThrough } from "../fx/see-through";
 import { Art } from "../resources";
 import { SETTINGS } from "../settings";
@@ -40,6 +39,7 @@ import { Driving } from "./driving";
 import { Fires } from "./fires";
 import { MysteryBox } from "./mystery-box";
 import { PerkMachines } from "./perk-machines";
+import { roadFor } from "./road";
 import { Stations } from "./stations";
 import { Traps } from "./traps";
 
@@ -192,7 +192,7 @@ export class World {
     this.driving = new Driving({
       cars: this.cars,
       turn,
-      road: car => ({ hold: this.fires.wet ? SETTINGS.cars.wetHold : 1, blocks: area => [...level.roadblocks(area, car), ...this.fixtures.filter(box => boxesOverlap(box, area))] }),
+      road: car => roadFor(car, level, this.fixtures, this.fires.wet, area => this.carrying.giving(area)),
       fits: ground => level.groundClear(ground, this.fixtures),
       open: (from, to) => level.openBetween(from, to),
       ...needs.driving,

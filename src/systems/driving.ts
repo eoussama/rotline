@@ -325,14 +325,23 @@ export class Driving {
       return;
     }
 
-    const { motion, knock } = driveCar(ride.motion, asked, VEHICLES[ride.make].build, road(id), seconds);
-    const { from, wear } = SETTINGS.cars.crash;
+    const { motion, knock, rammed } = driveCar(ride.motion, asked, VEHICLES[ride.make].build, road(id), seconds);
+    const { crash: { from, wear }, felt } = SETTINGS.cars;
 
     this.#place({ ...ride, asked }, motion, !isDefined(ride.places[0]) && hasStopped(motion));
 
     if (knock && knock.speed > from) {
       cars.knock(id, (knock.speed - from) * wear);
       crashed(id, knock);
+    }
+
+    for (const { thing, at, sent, lost } of rammed) {
+      thing.give(sent);
+
+      if (lost > felt) {
+        cars.knock(id, lost * wear);
+        crashed(id, { at, speed: lost });
+      }
     }
   }
 

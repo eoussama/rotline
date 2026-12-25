@@ -62,7 +62,7 @@ export interface TVehicle {
 
 /**
  * Every make. A bigger one takes more, and goes up in a bigger blast. The pickup drives the easiest, the sports car
- * goes the fastest and slides the most, and the truck is slow to get going and hard to stop.
+ * goes the fastest and slides the most, and the truck is slow to get going and hard to stop, by anything in its way too.
  */
 export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
   pickup: {
@@ -71,7 +71,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     ride: t("Ride on the pickup"),
     health: 48,
     blast: { radius: 135, damage: 24, playerDamage: 50 },
-    build: { size: { length: 124, width: 55 }, top: 390, reverse: 150, pull: 340, brake: 620, turn: 2.7, grip: 9 },
+    build: { size: { length: 124, width: 55 }, top: 390, reverse: 150, pull: 340, brake: 620, turn: 2.7, grip: 9, heft: 1 },
     note: 1,
     body: {
       tops: [{ from: 28, to: 54, aside: 20, low: 33, high: 33 }, { from: -2, to: 18, aside: 16, low: 44, high: 44 }],
@@ -88,7 +88,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     ride: t("Ride on the sports car"),
     health: 36,
     blast: { radius: 125, damage: 20, playerDamage: 45 },
-    build: { size: { length: 136, width: 64 }, top: 500, reverse: 170, pull: 460, brake: 720, turn: 3, grip: 7.5 },
+    build: { size: { length: 136, width: 64 }, top: 500, reverse: 170, pull: 460, brake: 720, turn: 3, grip: 7.5, heft: 0.8 },
     note: 1.24,
     body: {
       tops: [{ from: 28, to: 54, aside: 22, low: 29, high: 32 }, { from: -20, to: 4, aside: 16, low: 44, high: 44 }, { from: -56, to: -42, aside: 20, low: 31, high: 35 }],
@@ -105,7 +105,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     ride: t("Ride on the truck"),
     health: 64,
     blast: { radius: 150, damage: 28, playerDamage: 55 },
-    build: { size: { length: 126, width: 65 }, top: 320, reverse: 130, pull: 240, brake: 480, turn: 2.2, grip: 10 },
+    build: { size: { length: 126, width: 65 }, top: 320, reverse: 130, pull: 240, brake: 480, turn: 2.2, grip: 10, heft: 1.6 },
     note: 0.76,
     body: {
       tops: [{ from: 26, to: 42, aside: 22, low: 54, high: 54 }, { from: -54, to: 14, aside: 24, low: 64, high: 64 }],

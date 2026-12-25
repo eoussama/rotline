@@ -1,4 +1,4 @@
-import type { TCarBuild, TDriverAsks, TMotion, TRoad } from "../src/core/driving";
+import type { TCarBuild, TDriverAsks, TGiving, TMotion, TRammed, TRoad } from "../src/core/driving";
 import type { TBox, TVec } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ import { CATALOG } from "./open-ground";
 
 
 const FRAME = 1 / 60;
-const OPEN: TRoad = { hold: 1, blocks: () => [] };
+const OPEN: TRoad = { hold: 1, blocks: () => [], gives: () => [] };
 const RIGHT: TDriverAsks = { move: { x: 1, y: 0 }, handbrake: false };
 const NOTHING: TDriverAsks = { move: { x: 0, y: 0 }, handbrake: false };
 const BUILDS = VEHICLE_IDS.map(id => [id, VEHICLES[id].build] as const);
@@ -86,7 +86,7 @@ function isIn(motion: TMotion, build: TCarBuild, box: TBox): boolean {
  * @returns The road
  */
 function among(boxes: readonly TBox[]): TRoad {
-  return { hold: 1, blocks: area => boxes.filter(box => boxesOverlap(box, area)) };
+  return { ...OPEN, blocks: area => boxes.filter(box => boxesOverlap(box, area)) };
 }
 
 describe("driving a car", () => {
@@ -254,6 +254,67 @@ describe("a car running into things", () => {
     const out = run(still(), RIGHT, build, 4, gap).at(-1)!;
 
     expect(out.at.x).toBeGreaterThan(100);
+  });
+});
+
+describe("a car running into what gives", () => {
+  /**
+   * Drives a pickup at something for a while, which is gone once it gives.
+   *
+   * @param from How the pickup moves at first
+   * @param like How the thing takes it, by default as a cone does
+   * @param like.holds How fast the pickup must go
+   * @param like.costs What it costs it
+   * @param build How it drives, by default as a pickup does
+   * @returns How the car ended up, and what came of the thing each time it gave
+   */
+  function drive(from: TMotion, like: { readonly holds?: number; readonly costs?: number }, build = VEHICLES.pickup.build): { readonly end: TMotion; readonly gave: readonly TRammed[] } {
+    const gave: TRammed[] = [];
+    const thing: TGiving = { box: { left: 95, top: -6, right: 107, bottom: 6 }, holds: 0, costs: 0.02, give: () => {}, ...like };
+    const road: TRoad = { ...OPEN, gives: () => gave.length > 0 ? [] : [thing] };
+    let end = from;
+
+    for (let time = 0; time < 1; time += FRAME) {
+      const { motion, rammed } = driveCar(end, RIGHT, build, road, FRAME);
+
+      gave.push(...rammed);
+      end = motion;
+    }
+
+    return { end, gave };
+  }
+
+  it("sends off what holds against nothing at the lightest touch, ahead of it", () => {
+    const { end, gave: [cone, ...more] } = drive(still(), {});
+
+    expect(more).toEqual([]);
+    expect(cone!.sent.x).toBeGreaterThan(80);
+    expect(Math.abs(cone!.sent.y)).toBeLessThan(cone!.sent.x / 4);
+    expect(cone!.at.x).toBeCloseTo(95, 0);
+    expect(end.at.x).toBeGreaterThan(107);
+  });
+
+  it("stops at what holds against it when it's slow, and breaks through it fast", () => {
+    const slow = drive(still(0, { x: 28, y: 0 }), { holds: 130 });
+
+    expect(slow.gave).toEqual([]);
+    expect(slow.end.at.x + VEHICLES.pickup.build.size.length / 2).toBeCloseTo(95, 0);
+    expect(drive(going(200), { holds: 130 }).gave).toHaveLength(1);
+  });
+
+  it("loses the share of its speed that takes, less the heavier it is", () => {
+    const [light, heavy] = [VEHICLES.pickup.build, VEHICLES.truck.build].map(build => drive(going(300), { holds: 130, costs: 0.2 }, build).gave[0]!.lost);
+
+    expect(light! / 300).toBeCloseTo(0.2, 1);
+    expect(heavy! / 300).toBeCloseTo(0.2 / VEHICLES.truck.build.heft, 1);
+  });
+
+  it("sends things off with its tail as it swings round", () => {
+    const { size } = VEHICLES.pickup.build;
+    const box = { left: -size.length / 2 - 2, top: fromGround({ x: 0, y: size.width / 2 + 1 }).y, right: -size.length / 2 + 10, bottom: fromGround({ x: 0, y: size.width / 2 + 13 }).y };
+    const { rammed: [met] } = driveCar({ ...still(), spin: -3 }, NOTHING, VEHICLES.pickup.build, { ...OPEN, gives: () => [{ box, holds: 0, costs: 0, give: () => {} }] }, 0.1);
+
+    expect(met!.sent.y).toBeGreaterThan(100);
   });
 });
 

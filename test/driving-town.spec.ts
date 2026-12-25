@@ -1,4 +1,4 @@
-import type { TCarBuild, TCarPose, TDriverAsks, TMotion, TRoad } from "../src/core/driving";
+import type { TCarBuild, TCarPose, TDriverAsks, TGiving, TMotion } from "../src/core/driving";
 import type { TBox } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
@@ -10,8 +10,10 @@ import { CELL_TILES } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
 import { seedOf } from "../src/core/seed";
 import { toGround } from "../src/core/slant";
-import { boxAround, boxesOverlap, length, rotate, sub, wayOf } from "../src/core/vec";
+import { boxAround, boxesOverlap, boxMiddle, length, rotate, sub, wayOf } from "../src/core/vec";
+import { SETTINGS } from "../src/settings";
 import { Level } from "../src/systems/level";
+import { roadFor } from "../src/systems/road";
 import { WORLD_CELLS } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
 import { CATALOG } from "./open-ground";
@@ -67,10 +69,22 @@ function sunk(pose: TCarPose, size: TCarBuild["size"], box: TBox): number {
 }
 
 describe("a car driven about a town", () => {
-  it.each(["rot", "K3F9QZ", "harbor"])("never gets into or past a wall, a shut door, a barricade or anything standing in %s", (seed) => {
+  it.each(["rot", "K3F9QZ", "harbor"])("never gets into or past a wall, a shut door, a barricade or a post in %s, whatever loose things it sends flying", (seed) => {
     const level = town(seed);
     const random = seededRandom(seedOf(seed)!.value);
-    const road: TRoad = { hold: 1, blocks: area => level.roadblocks(area, -1) };
+    const things: Readonly<Record<string, { readonly rammed: Pick<TGiving, "costs" | "holds"> }>> = SETTINGS.carry.things;
+    const loose = [...level.props].filter(({ prop }) => prop in things);
+    const flown = new Set<number>();
+    const road = roadFor(-1, level, [], false, area => loose
+      .filter(({ id, box }) => !flown.has(id) && boxesOverlap(box, area))
+      .map(({ id, prop, box }) => ({
+        box,
+        ...things[prop]!.rammed,
+        give: () => {
+          flown.add(id);
+          level.liftProp(id);
+        },
+      })));
     let [went, deepest] = [0, 0];
 
     for (const id of VEHICLE_IDS) {
@@ -93,7 +107,9 @@ describe("a car driven about a town", () => {
             asked = { move: wayOf(random() * Math.PI * 2), handbrake: random() < 0.25 };
           }
 
-          const next = driveCar(motion, asked, build, road, frame).motion;
+          const { motion: next, rammed } = driveCar(motion, asked, build, road, frame);
+
+          rammed.forEach(({ thing, sent }) => thing.give(sent));
 
           const near = road.blocks(boxAround(next.at, build.size.length));
 
@@ -112,5 +128,16 @@ describe("a car driven about a town", () => {
     // Its corners are rounded off by about that much.
     expect(deepest).toBeLessThan(6);
     expect(went).toBeGreaterThan(2500);
+    expect(flown.size).toBeGreaterThan(0);
   }, PATIENCE);
+
+  it("knocks aside what lies about, which then is in no one's way", () => {
+    const level = town("rot");
+    const cone = [...level.props].find(({ prop }) => prop === "cone")!;
+    const at = boxMiddle(cone.box);
+    const road = roadFor(-1, level, [], false, () => [{ box: cone.box, ...SETTINGS.carry.things.cone.rammed, give: () => level.liftProp(cone.id) }]);
+
+    expect(road.blocks(boxAround(at, 4))).toEqual([]);
+    expect(roadFor(-1, level, [], false, () => []).blocks(boxAround(at, 4))).toEqual([cone.box]);
+  });
 });

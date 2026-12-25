@@ -4,6 +4,7 @@ import type { TPlacedPiece, TShownProp } from "../art/map-art";
 import type { Stage } from "../art/stage";
 import type { TBarrelId } from "../content/barrels";
 import type { TDebris } from "../core/debris";
+import type { TGiving } from "../core/driving";
 import type { TTile } from "../core/grid";
 import type { TLedgerEntry, TLedgerSection } from "../core/ledger";
 import type { TBlocker } from "../core/level";
@@ -34,7 +35,7 @@ import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
 import { freeOffer } from "../core/stations";
 import { MOST_SEATS, PerSeat } from "../core/turn";
-import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
+import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, length, moveBox, normalize, sub } from "../core/vec";
 import { waveHarm } from "../core/versus";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -89,6 +90,8 @@ interface TCarriedThing {
   readonly blastWear?: number;
   /** Whether it's bolted to the ground, so no one picks it up */
   readonly fixed?: boolean;
+  /** How it takes a car running into it: how fast one must go for it to give, what that costs the car, and whether it breaks there and then rather than flying off */
+  readonly rammed: Pick<TGiving, "costs" | "holds"> & { readonly crumbles?: boolean };
 }
 
 /**
@@ -524,6 +527,29 @@ export class Carrying {
    * @returns The things, which may lie a little farther
    */
   near(point: TVec, reach: number): TCarryable[] {
+    return this.#within(boxAround(point, reach));
+  }
+
+  /**
+   * Lists what a car sends flying or breaks in some ground, should it run into it: whatever lies about, and any barrel
+   * with something in it, but nothing the player set down to block a way.
+   *
+   * @param area The ground
+   * @returns The things
+   */
+  giving(area: TBox): TGiving[] {
+    return this.#within(area)
+      .filter(item => !item.placed || isDefined(item.barrel))
+      .map(item => ({ box: item.blocks, holds: item.thing.rammed.holds, costs: item.thing.rammed.costs, give: sent => this.#rammed(item, sent) }));
+  }
+
+  /**
+   * Finds the things standing on some ground.
+   *
+   * @param area The ground
+   * @returns The things
+   */
+  #within(area: TBox): TCarryable[] {
     if (this.#moved) {
       this.#moved = false;
       this.#standing.clear();
@@ -533,7 +559,7 @@ export class Carrying {
       }
     }
 
-    const near = this.#standing.itemsNear(boxAround(point, reach));
+    const near = this.#standing.itemsNear(area);
 
     // Asked for with every step of every bullet, and mostly there's nothing there.
     if (near.length === 0) {
@@ -682,6 +708,17 @@ export class Carrying {
    * @param item The thing
    */
   pickUp(item: TCarryable): void {
+    this.#lift(item);
+    item.body.graphics.opacity = SETTINGS.carry.held.opacity;
+    this.#hands.now = { item, lift: 0 };
+  }
+
+  /**
+   * Takes a thing off the ground, where it blocks no one anymore.
+   *
+   * @param item The thing
+   */
+  #lift(item: TCarryable): void {
     this.#shaking.delete(item);
     this.#touched.add(item);
 
@@ -695,9 +732,29 @@ export class Carrying {
     if (item.shadow) {
       item.shadow.graphics.isVisible = false;
     }
+  }
 
-    item.body.graphics.opacity = SETTINGS.carry.held.opacity;
-    this.#hands.now = { item, lift: 0 };
+  /**
+   * Has a thing give to the car that ran into it: it flies off ahead of it, or breaks where it stood.
+   *
+   * @param item The thing
+   * @param sent How it's sent off, in the world
+   */
+  #rammed(item: TCarryable, sent: TVec): void {
+    const { rammedLift: { least, perSpeed, most }, rammedSpin, wear } = SETTINGS.carry;
+
+    if (item.thing.rammed.crumbles || this.#turn.follows) {
+      this.hit(item, item.health);
+
+      return;
+    }
+
+    const speed = length(sent);
+    const { x, y } = boxMiddle(item.base);
+
+    this.#on.struck({ x, y }, false);
+    this.#lift(item);
+    this.#send(item, launch(x, y, Math.atan2(sent.y, sent.x), speed, Math.min(most, least + speed * perSpeed), Math.sign(sent.x || 1) * speed * rammedSpin), wear);
   }
 
   /**
@@ -982,6 +1039,7 @@ export class Carrying {
     // Walls and bigger props stop it, and it drops back off them.
     flyStep(debris, seconds, SETTINGS.fx.debris, point => this.#walled(point, others), WALL_BOUNCE);
     show(item, debris, debris.height);
+    item.body.rotation = debris.rotation;
 
     // It strikes the first zombie standing in its path along the ground: seen from above, its
     // arc passes through whatever it crosses.
@@ -1119,7 +1177,18 @@ export class Carrying {
 
     this.#hands.now = null;
     item.body.graphics.opacity = 1;
-    this.#flying = [...this.#flying, { item, owner: this.#turn.seat, debris: launch(feet.x, feet.y, angle, speed, lift, 0, held.lift), hit: new Set(), wear }];
+    this.#send(item, launch(feet.x, feet.y, angle, speed, lift, 0, held.lift), wear);
+  }
+
+  /**
+   * Has a thing off the ground fly, as the doing of whoever's turn it is.
+   *
+   * @param item The thing
+   * @param debris How it flies
+   * @param wear How much it wears down once it lands
+   */
+  #send(item: TCarryable, debris: TDebris, wear: number): void {
+    this.#flying = [...this.#flying, { item, owner: this.#turn.seat, debris, hit: new Set(), wear }];
   }
 
   /**
@@ -1157,6 +1226,7 @@ export class Carrying {
    */
   #put(item: TCarryable, middle: TVec): void {
     show(item, middle, 0);
+    item.body.rotation = 0;
     this.#moved = true;
     this.#stage.moved(item.body);
 
