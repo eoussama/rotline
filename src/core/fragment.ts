@@ -47,6 +47,8 @@ export interface TPropPlacement {
   readonly name: string;
   readonly image: TTileRect;
   readonly askew?: TAskew;
+  /** For a car, the share of its health it still has, 0 for one that burned out long ago, or none for a whole one */
+  readonly worn?: number;
 }
 
 /**
@@ -111,12 +113,13 @@ export interface TFire extends TTile {
 
 /**
  * A prop as added to a level: its id, what it is, where its image is drawn and where its base
- * stands, both in tiles, before it's turned any other way.
+ * stands, both in tiles, before it's turned any other way, and the ground it takes up as it stands.
  */
-export interface TAddedProp extends Pick<TPropPlacement, "image" | "askew"> {
+export interface TAddedProp extends Pick<TPropPlacement, "image" | "askew" | "worn"> {
   readonly id: number;
   readonly spec: TPropSpec;
   readonly base: TNullable<TTileRect>;
+  readonly ground: readonly TTileRect[];
 }
 
 /**
@@ -285,7 +288,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 
   // Solid props are walls wherever their base stands; small ones block just their base.
   const props: TAddedProp[] = fragment.props.map((placement) => {
-    const { image, askew } = placement;
+    const { image, askew, worn } = placement;
     const spec = catalog.get(placement.name);
 
     invariant(spec, `There is no prop named "${placement.name}"`);
@@ -296,7 +299,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
     if (base && isSmall(base)) {
       level.blockers.push({ id, prop: spec.name, box: inWorld(base, tileSize), body: inWorld(struckPart(base, image.top), tileSize), low: spec.low });
 
-      return { id, spec, image, base };
+      return { id, spec, image, base, ground: [base] };
     }
 
     const parts = askew?.ground ?? (base ? baseParts(spec, base) : []);
@@ -345,7 +348,7 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
       wallFront[index] = Math.max(wallFront[index] ?? 0, ...parts.filter(part => part.left < tile.x + 1 && part.right > tile.x).map(part => part.bottom));
     }
 
-    return { id, spec, image, base, ...(askew && { askew }) };
+    return { id, spec, image, base, ground: parts, askew, worn };
   });
 
   for (const index of touched) {

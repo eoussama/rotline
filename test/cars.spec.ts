@@ -6,17 +6,20 @@ import { describe, expect, it } from "vitest";
 
 import { VEHICLE_IDS, vehicleOf, VEHICLES } from "../src/content/vehicles";
 import { carTrouble } from "../src/core/cars";
-import { carGround } from "../src/core/driving";
-import { baseSize, imageForBase, inWorld, propBase } from "../src/core/props";
+import { carGround, onCar } from "../src/core/driving";
+import { baseSize, imageForBase, propBase } from "../src/core/props";
 import { traceBeam } from "../src/core/shot";
+import { boxAroundAll, boxMiddle } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { hoodOf } from "../src/world/burning";
-import { CAR_PROPS, HEADINGS } from "../src/world/cars";
+import { turned } from "../src/world/car-room";
+import { ARMORED, CAR_HEADINGS, CAR_PROPS, CARS, LEFT_FACING, turnedAbout, waysOf } from "../src/world/cars";
 import { CATALOG, openGround } from "./open-ground";
 
 
 
 const RULES = { smokes: 0.6, burns: 0.3 };
+const SQUARE = [CARS, ARMORED].flatMap(({ down, across }) => [...down, ...across]);
 
 describe("cars", () => {
   it("smoke, then burn, the less they have left", () => {
@@ -35,13 +38,17 @@ describe("cars", () => {
   });
 
   it("take every shot that stops at them, from any side and wherever they're parked", () => {
-    for (const { prop } of CAR_PROPS.values()) {
-      for (const [left, top] of [[8, 8], [8.15, 8.55], [8.6, 8.4], [8.85, 8.7]] as const) {
-        const { level, added: [car] } = openGround([{ name: prop, image: imageForBase(CATALOG.get(prop)!, left, top) }]);
-        const base = inWorld(car!.base!, 32);
+    for (const kind of CAR_PROPS.values()) {
+      const { prop, faces } = kind;
+      const { length } = vehicleOf(kind).build.size;
 
-        for (let share = 0.05; share < 1; share += 0.05) {
-          const at = { x: base.left + (base.right - base.left) * share, y: base.top + (base.bottom - base.top) * share };
+      for (const [left, top] of [[8, 8], [8.15, 8.55], [8.6, 8.4], [8.85, 8.7]] as const) {
+        const image = imageForBase(CATALOG.get(prop)!, left, top);
+        const middle = boxMiddle(propBase(CATALOG.get(prop)!, image)!);
+        const { level, added: [car] } = openGround([{ name: prop, image, askew: turned(kind, middle, 0) }]);
+
+        for (let share = -0.45; share < 0.5; share += 0.05) {
+          const at = onCar({ at: { x: middle.x * 32, y: middle.y * 32 }, heading: faces }, { x: share * length, y: 0 });
 
           for (const [x, y] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
             const from = { x: x === 0 ? at.x : at.x - x * 200, y: y === 0 ? at.y : at.y - y * 200 };
@@ -110,9 +117,9 @@ describe("cars", () => {
   });
 
   it("take up as much ground pointing any way as they do where they're parked", () => {
-    for (const { make, armored, prop, lies } of CAR_PROPS.values()) {
+    for (const { make, armored, prop, faces } of SQUARE) {
       const { width, depth } = baseSize(CATALOG.get(prop)!);
-      const [{ left, top, right, bottom }] = carGround({ at: { x: 0, y: 0 }, heading: HEADINGS[lies] }, vehicleOf({ make, armored }).build.size) as [TBox];
+      const [{ left, top, right, bottom }] = carGround({ at: { x: 0, y: 0 }, heading: faces }, vehicleOf({ make, armored }).build.size) as [TBox];
 
       expect(Math.abs(right - left - width * SETTINGS.tileSize), prop).toBeLessThan(2);
       expect(Math.abs(bottom - top - depth * SETTINGS.tileSize), prop).toBeLessThan(2);
@@ -120,9 +127,9 @@ describe("cars", () => {
   });
 
   it("each leave a wreck that stands where they did", () => {
-    expect(CAR_PROPS.size).toBe(12);
+    expect(SQUARE.length).toBe(12);
 
-    for (const { prop, burnt } of CAR_PROPS.values()) {
+    for (const { prop, burnt } of SQUARE) {
       const [whole, wreck] = [CATALOG.get(prop)!, CATALOG.get(burnt)!];
 
       expect(wreck, burnt).toBeDefined();
@@ -132,8 +139,28 @@ describe("cars", () => {
     }
   });
 
+  it("are drawn every other way they're left in town, just as they are once they're driven", () => {
+    expect(CAR_PROPS.size).toBe(12 + 6 * LEFT_FACING.length);
+
+    for (const { model, prop, faces, armored, make } of CAR_PROPS.values()) {
+      const step = faces / (Math.PI * 2 / CAR_HEADINGS);
+      const { width, depth } = baseSize(CATALOG.get(prop)!);
+      const whole = boxAroundAll(carGround({ at: { x: 0, y: 0 }, heading: faces }, vehicleOf({ make, armored }).build.size));
+
+      expect(step).toBeCloseTo(Math.round(step));
+      expect(waysOf(model).length).toBe(2 + LEFT_FACING.length);
+      // The ground it's drawn on is what it stands on.
+      expect(Math.abs(whole.right - whole.left - width * SETTINGS.tileSize), prop).toBeLessThan(12);
+      expect(Math.abs(whole.bottom - whole.top - depth * SETTINGS.tileSize), prop).toBeLessThan(12);
+    }
+
+    for (const car of SQUARE) {
+      expect(Math.cos(turnedAbout(car)!.faces - car.faces)).toBeCloseTo(-1);
+    }
+  });
+
   it("burn at their hood, over their own base", () => {
-    for (const { prop, lies } of CAR_PROPS.values()) {
+    for (const { prop, lies } of SQUARE) {
       const spec = CATALOG.get(prop)!;
       const base = propBase(spec, { left: 0, top: 0, right: spec.width / 64, bottom: spec.height / 64 })!;
       const { x, y, up } = hoodOf(lies, base);

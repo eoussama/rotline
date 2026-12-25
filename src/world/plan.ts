@@ -34,9 +34,11 @@ import { PIECES, SOFT_PIECES } from "./pieces";
 import { plazaFragment } from "./plazas";
 import { crossingFragment, roomFor } from "./roads";
 import { START_LOTS, START_NODE, START_PERK, startFragment, startLot } from "./start";
+import { leaveBadly } from "./stranded";
 import { isStartBlock, Streets } from "./streets";
 import { watersFragment } from "./waters";
 import { woodFragment } from "./woods";
+import { wearCars } from "./worn-cars";
 
 
 
@@ -49,6 +51,7 @@ const BUILT_SALT = 5;
 const SECTOR_SALT = 6;
 const WATER_SALT = 8;
 const WOOD_SALT = 9;
+const STRANDED_SALT = 17;
 
 /**
  * How many cells across and down each crossing builds the sea over: its own and those up to the next.
@@ -568,7 +571,7 @@ export class TownPlan {
 
     const reserved = this.#reservedAt(node);
     const { ring, stock } = this.#wallsAt(node, ringOf(node), !this.arena || inArena(this.arena, node));
-    const crossing = crossingFragment({
+    const { fragment, room } = crossingFragment({
       seed: this.seed,
       node,
       streets: this.#streetsOf(node),
@@ -583,7 +586,11 @@ export class TownPlan {
     }, this.#catalog, stock);
     const pier = this.harbor && keyOf(this.harbor.node) === keyOf(node) ? [pierFragment(this.harbor, this.#catalog)] : [];
 
-    return [...[...blocks, crossing].map(fragment => leaveAskew(this.#overgrown(fragment), this.#catalog, this.seed, reserved)), ...waters, ...pier];
+    // A match's streets are kept as they are, the same for everyone from wherever they come.
+    const crossing = this.arena ? this.#overgrown(fragment) : leaveBadly(this.#overgrown(fragment), this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), room);
+    const cars = [...blocks.map(block => this.#overgrown(block)), crossing].map(built => wearCars(leaveAskew(built, this.#catalog, this.seed, reserved), this.seed));
+
+    return [...cars, ...waters, ...pier];
   }
 
   /**

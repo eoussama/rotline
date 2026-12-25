@@ -10,6 +10,7 @@ import { DEFENSES } from "../../src/content/defenses";
 import { PERKS } from "../../src/content/perks";
 import { POWER_UP_IDS, POWER_UPS } from "../../src/content/power-ups";
 import { MAX_BOARDS, WINDOW_TILES } from "../../src/core/level";
+import { CAR_HEADINGS, LEFT_FACING } from "../../src/world/cars";
 
 import { WEAPON_ART } from "./jobs";
 import { MADE } from "./kit";
@@ -170,6 +171,8 @@ export interface TPropJob {
   readonly texture?: string;
   /** A CSS filter for its colors, such as muting a pack brighter than the kit */
   readonly look?: string;
+  /** Whether it's saved as WebP, far smaller than PNG, as the sheets are */
+  readonly webp?: boolean;
 }
 
 /**
@@ -383,12 +386,6 @@ function buildings(pack: string, kind: string, letters: string, variation: TNull
 }
 
 /**
- * How many ways a car that's driven is drawn pointing: enough that turning a picture the little there is between two
- * of them, for it to point exactly where it goes, never shows.
- */
-export const CAR_HEADINGS = 32;
-
-/**
  * A make of car as it's driven, drawn pointing every way.
  */
 export interface TCarJob {
@@ -557,4 +554,6 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...LAST_PERKS.map(perkMachine),
   // What's left of the armored cars once they blow up.
   ...burntCars(true),
+  // Every car the other ways they're left in town, just as they're drawn once they're driven.
+  ...CAR_JOBS.flatMap(({ name, model }) => LEFT_FACING.map(view => ({ ...prop(`${name}-at-${view}`, model, "solid")[0]!, turns: (view / CAR_HEADINGS) * 4 - 1, webp: true }))),
 ];

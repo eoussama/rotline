@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 520,
+  "tilecount": 592,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -19198,6 +19198,2672 @@
           "name": "shadowof",
           "type": "string",
           "value": "car-truck-armored-burnt-1"
+        }
+      ]
+    },
+    {
+      "id": 628,
+      "image": "art/props/car-pickup-at-0.webp",
+      "imagewidth": 250,
+      "imageheight": 127,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-at-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.479
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.539
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 13
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 629,
+      "image": "art/props/car-pickup-at-24.webp",
+      "imagewidth": 112,
+      "imageheight": 177,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-at-24"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.268
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.992
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.866
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 4
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 630,
+      "image": "art/props/car-pickup-at-3.webp",
+      "imagewidth": 260,
+      "imageheight": 172,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-at-3"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.013
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.256
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.034
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.826
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.137 0.394, 0.137 0.289 0.359, 0.289 0.605 0.218, 0.605 0.608 0.176, 0.833 0.859 0.127, 0.859 0.886 0.169, 0.886 0.913 0.211, 0.913 0.935 0.253, 0.935 1 0.296"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 32
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 631,
+      "image": "art/props/car-pickup-at-13.webp",
+      "imagewidth": 260,
+      "imageheight": 172,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-at-13"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.021
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.256
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.034
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.826
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0.408 0.411 0.169, 0.411 0.472 0.218, 0.472 0.525 0.26, 0.525 0.581 0.303, 0.581 0.634 0.345, 0.634 0.838 0.359, 0.838 0.86 0.401, 0.86 0.875 0.444, 0.875 0.879 0.521, 0.879 0.932 0.577, 0.932 1 0.62"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 64
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 632,
+      "image": "art/props/car-pickup-at-20.webp",
+      "imagewidth": 245,
+      "imageheight": 172,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-at-20"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.022
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.236
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.039
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.911
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 11
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 633,
+      "image": "art/props/car-pickup-at-28.webp",
+      "imagewidth": 245,
+      "imageheight": 172,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-at-28"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.018
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.236
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.039
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.911
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 74
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 634,
+      "image": "art/props/car-sports-at-0.webp",
+      "imagewidth": 273,
+      "imageheight": 125,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-at-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.418
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.632
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 28
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 635,
+      "image": "art/props/car-sports-at-24.webp",
+      "imagewidth": 129,
+      "imageheight": 187,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-at-24"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.193
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.995
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.895
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 10
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 636,
+      "image": "art/props/car-sports-at-3.webp",
+      "imagewidth": 261,
+      "imageheight": 165,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-at-3"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.077
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.179
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.139
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.962
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.071 0.145, 0.893 0.918 0.101, 0.918 0.943 0.139, 0.943 1 0.176"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 23
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 637,
+      "image": "art/props/car-sports-at-13.webp",
+      "imagewidth": 261,
+      "imageheight": 165,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-at-13"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.062
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.179
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.139
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.962
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.058 0.422, 0.466 0.513 0.12, 0.513 0.563 0.158, 0.563 0.617 0.195, 0.617 0.671 0.233, 0.671 0.726 0.271, 0.726 0.773 0.309, 0.773 0.921 0.347, 0.921 0.939 0.384, 0.939 0.949 0.422, 0.949 0.957 0.466, 0.957 1 0.504"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 53
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 638,
+      "image": "art/props/car-sports-at-20.webp",
+      "imagewidth": 242,
+      "imageheight": 174,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-at-20"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.074
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.148
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.169
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 1.001
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.031 0.115, 0.031 0.562 0.149, 0.904 0.938 0.098, 0.938 1 0.132"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 21
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 639,
+      "image": "art/props/car-sports-at-28.webp",
+      "imagewidth": 242,
+      "imageheight": 174,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-at-28"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.095
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.148
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.169
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 1.001
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.087 0.436, 0.087 0.091 0.281, 0.513 0.517 0.103, 0.517 0.566 0.143, 0.566 0.608 0.178, 0.608 0.645 0.212, 0.645 0.683 0.247, 0.683 0.721 0.281, 0.721 0.755 0.316, 0.755 0.792 0.35, 0.792 0.898 0.385, 0.898 0.921 0.419, 0.921 0.936 0.453, 0.936 0.947 0.488, 0.947 1 0.551"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 46
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 640,
+      "image": "art/props/car-truck-at-0.webp",
+      "imagewidth": 255,
+      "imageheight": 168,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-at-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.572
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.477
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 12
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 641,
+      "image": "art/props/car-truck-at-24.webp",
+      "imagewidth": 131,
+      "imageheight": 196,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-at-24"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.298
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.793
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 6
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "id": 642,
+      "image": "art/props/car-truck-at-3.webp",
+      "imagewidth": 270,
+      "imageheight": 223,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-at-3"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.012
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.416
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.044
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.686
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.099 0.347, 0.099 0.56 0.15, 0.857 0.883 0.118, 0.883 0.905 0.157, 0.905 0.93 0.196, 0.93 0.952 0.235, 0.952 1 0.275"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 18
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 643,
+      "image": "art/props/car-truck-at-13.webp",
+      "imagewidth": 270,
+      "imageheight": 223,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-at-13"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.032
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.416
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.044
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.686
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0.46 0.55 0.15, 0.55 0.604 0.19, 0.604 0.637 0.216, 0.637 0.68 0.255, 0.68 0.734 0.294, 0.734 0.788 0.334, 0.788 0.878 0.353, 0.878 0.899 0.392, 0.899 0.95 0.425, 0.95 1 0.491"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 67
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 644,
+      "image": "art/props/car-truck-at-20.webp",
+      "imagewidth": 257,
+      "imageheight": 206,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-at-20"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.038
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.276
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.052
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.808
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.237 0.3, 0.763 0.789 0.108, 0.789 0.823 0.144, 0.823 0.861 0.18, 0.861 0.91 0.216, 0.91 0.947 0.252, 0.947 1 0.288"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 18
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "id": 645,
+      "image": "art/props/car-truck-at-28.webp",
+      "imagewidth": 257,
+      "imageheight": 206,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-at-28"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.014
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.276
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.052
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.808
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0.477 0.488 0.12, 0.488 0.492 0.174, 0.492 0.569 0.186, 0.569 0.608 0.222, 0.608 0.646 0.258, 0.646 0.712 0.294, 0.712 0.746 0.348, 0.746 0.792 0.385, 0.792 0.877 0.439, 0.877 0.9 0.475, 0.9 0.915 0.511, 0.915 0.923 0.559, 0.923 1 0.613"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 33
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 646,
+      "image": "art/props/car-pickup-armored-at-0.webp",
+      "imagewidth": 266,
+      "imageheight": 131,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-at-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.003
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.463
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.994
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.598
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 16
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": 647,
+      "image": "art/props/car-pickup-armored-at-24.webp",
+      "imagewidth": 130,
+      "imageheight": 180,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-at-24"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.23
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.979
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.905
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 26
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 648,
+      "image": "art/props/car-pickup-armored-at-3.webp",
+      "imagewidth": 272,
+      "imageheight": 178,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-at-3"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.034
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.219
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.069
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.874
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.018 0.27, 0.018 0.032 0.308, 0.032 0.285 0.36, 0.285 0.601 0.186, 0.886 0.911 0.129, 0.911 0.932 0.167, 0.932 0.954 0.206, 0.954 1 0.244"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 44
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 649,
+      "image": "art/props/car-pickup-armored-at-13.webp",
+      "imagewidth": 273,
+      "imageheight": 178,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-at-13"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.03
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.219
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.065
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.874
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0.416 0.431 0.109, 0.431 0.452 0.18, 0.452 0.523 0.218, 0.523 0.573 0.257, 0.573 0.626 0.296, 0.626 0.676 0.334, 0.676 0.836 0.36, 0.836 0.858 0.398, 0.858 0.872 0.437, 0.872 0.886 0.508, 0.886 0.929 0.565, 0.929 1 0.604"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 5
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 650,
+      "image": "art/props/car-pickup-armored-at-20.webp",
+      "imagewidth": 255,
+      "imageheight": 173,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-at-20"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.041
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.2
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.086
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.986
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.106 0.205, 0.106 0.506 0.176, 0.849 0.887 0.106, 0.887 0.925 0.141, 0.925 1 0.176"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 6
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 651,
+      "image": "art/props/car-pickup-armored-at-28.webp",
+      "imagewidth": 254,
+      "imageheight": 173,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-pickup-armored-at-28"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.045
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.2
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.091
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.986
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0.532 0.536 0.117, 0.536 0.596 0.176, 0.596 0.634 0.211, 0.634 0.672 0.246, 0.672 0.706 0.281, 0.706 0.743 0.317, 0.743 0.781 0.352, 0.781 0.898 0.381, 0.898 0.917 0.416, 0.917 0.928 0.451, 0.928 0.936 0.487, 0.936 1 0.551"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 76
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 652,
+      "image": "art/props/car-sports-armored-at-0.webp",
+      "imagewidth": 273,
+      "imageheight": 125,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-at-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.002
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.385
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.996
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.699
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 28
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 653,
+      "image": "art/props/car-sports-armored-at-24.webp",
+      "imagewidth": 143,
+      "imageheight": 197,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-at-24"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.234
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.993
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.85
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 17
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": 654,
+      "image": "art/props/car-sports-armored-at-3.webp",
+      "imagewidth": 261,
+      "imageheight": 169,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-at-3"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.092
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.177
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.168
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.98
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.081 0.127, 0.894 0.919 0.097, 0.919 0.944 0.133, 0.944 1 0.169"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 23
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 655,
+      "image": "art/props/car-sports-armored-at-13.webp",
+      "imagewidth": 261,
+      "imageheight": 169,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-at-13"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.076
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.177
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.168
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.98
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.068 0.386, 0.471 0.514 0.109, 0.514 0.561 0.145, 0.561 0.614 0.181, 0.614 0.668 0.217, 0.668 0.718 0.254, 0.718 0.768 0.29, 0.768 0.811 0.326, 0.811 0.921 0.332, 0.921 0.939 0.368, 0.939 0.95 0.404, 0.95 0.957 0.447, 0.957 1 0.483"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 53
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 656,
+      "image": "art/props/car-sports-armored-at-20.webp",
+      "imagewidth": 242,
+      "imageheight": 183,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-at-20"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.094
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.173
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.209
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.984
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.03 0.094, 0.03 0.057 0.128, 0.057 0.568 0.144, 0.905 0.939 0.094, 0.939 1 0.128"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 21
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 657,
+      "image": "art/props/car-sports-armored-at-28.webp",
+      "imagewidth": 242,
+      "imageheight": 183,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-sports-armored-at-28"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.115
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.173
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.209
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.984
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.1 0.4, 0.1 0.104 0.272, 0.52 0.524 0.1, 0.524 0.572 0.139, 0.572 0.613 0.172, 0.613 0.651 0.205, 0.651 0.688 0.239, 0.688 0.725 0.272, 0.725 0.758 0.305, 0.758 0.796 0.339, 0.796 0.9 0.372, 0.9 0.922 0.405, 0.922 0.937 0.438, 0.937 0.948 0.472, 0.948 1 0.527"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 46
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": 658,
+      "image": "art/props/car-truck-armored-at-0.webp",
+      "imagewidth": 271,
+      "imageheight": 173,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-at-0"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.005
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.563
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.99
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.509
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 12
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 659,
+      "image": "art/props/car-truck-armored-at-24.webp",
+      "imagewidth": 145,
+      "imageheight": 206,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-at-24"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.007
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.286
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.986
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.802
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 14
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 660,
+      "image": "art/props/car-truck-armored-at-3.webp",
+      "imagewidth": 288,
+      "imageheight": 235,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-at-3"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.022
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.384
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.049
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.701
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.102 0.34, 0.102 0.531 0.206, 0.837 0.878 0.133, 0.878 0.915 0.2, 0.915 0.956 0.267, 0.956 1 0.34"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 19
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 661,
+      "image": "art/props/car-truck-armored-at-13.webp",
+      "imagewidth": 288,
+      "imageheight": 235,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-at-13"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.027
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.384
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.049
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.701
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0 0.071 0.334, 0.071 0.108 0.267, 0.108 0.146 0.2, 0.146 0.186 0.133, 0.434 0.454 0.103, 0.454 0.468 0.14, 0.468 0.492 0.164, 0.492 0.573 0.206, 0.573 0.624 0.243, 0.624 0.654 0.267, 0.654 0.712 0.303, 0.712 0.759 0.34, 0.759 0.864 0.376, 0.864 0.895 0.413, 0.895 0.908 0.449, 0.908 0.949 0.461, 0.949 1 0.528"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 6
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": 662,
+      "image": "art/props/car-truck-armored-at-20.webp",
+      "imagewidth": 273,
+      "imageheight": 211,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-at-20"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.036
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.246
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.064
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.848
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0.777 0.798 0.101, 0.798 0.83 0.134, 0.83 0.865 0.168, 0.865 0.915 0.201, 0.915 0.947 0.235, 0.947 1 0.268"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 17
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "id": 663,
+      "image": "art/props/car-truck-armored-at-28.webp",
+      "imagewidth": 273,
+      "imageheight": 210,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-truck-armored-at-28"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": -0.028
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.243
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 1.064
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.852
+        },
+        {
+          "name": "steps",
+          "type": "string",
+          "value": "0.454 0.464 0.101, 0.464 0.479 0.134, 0.479 0.525 0.157, 0.525 0.561 0.19, 0.561 0.596 0.224, 0.596 0.632 0.257, 0.632 0.679 0.291, 0.679 0.711 0.33, 0.711 0.75 0.363, 0.75 0.818 0.397, 0.818 0.846 0.431, 0.846 0.861 0.464, 0.861 0.868 0.498, 0.868 0.871 0.531, 0.871 0.896 0.537, 0.896 0.939 0.576, 0.939 0.943 0.609, 0.943 1 0.621"
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 37
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "id": 664,
+      "image": "art/props/car-pickup-at-0-shadow.webp",
+      "imagewidth": 259,
+      "imageheight": 124,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-at-0"
+        }
+      ]
+    },
+    {
+      "id": 665,
+      "image": "art/props/car-pickup-at-24-shadow.webp",
+      "imagewidth": 130,
+      "imageheight": 176,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-at-24"
+        }
+      ]
+    },
+    {
+      "id": 666,
+      "image": "art/props/car-pickup-at-3-shadow.webp",
+      "imagewidth": 247,
+      "imageheight": 171,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-at-3"
+        }
+      ]
+    },
+    {
+      "id": 667,
+      "image": "art/props/car-pickup-at-13-shadow.webp",
+      "imagewidth": 216,
+      "imageheight": 171,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-at-13"
+        }
+      ]
+    },
+    {
+      "id": 668,
+      "image": "art/props/car-pickup-at-20-shadow.webp",
+      "imagewidth": 255,
+      "imageheight": 170,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-at-20"
+        }
+      ]
+    },
+    {
+      "id": 669,
+      "image": "art/props/car-pickup-at-28-shadow.webp",
+      "imagewidth": 190,
+      "imageheight": 169,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-at-28"
+        }
+      ]
+    },
+    {
+      "id": 670,
+      "image": "art/props/car-sports-at-0-shadow.webp",
+      "imagewidth": 259,
+      "imageheight": 123,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-at-0"
+        }
+      ]
+    },
+    {
+      "id": 671,
+      "image": "art/props/car-sports-at-24-shadow.webp",
+      "imagewidth": 144,
+      "imageheight": 188,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-at-24"
+        }
+      ]
+    },
+    {
+      "id": 672,
+      "image": "art/props/car-sports-at-3-shadow.webp",
+      "imagewidth": 253,
+      "imageheight": 163,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-at-3"
+        }
+      ]
+    },
+    {
+      "id": 673,
+      "image": "art/props/car-sports-at-13-shadow.webp",
+      "imagewidth": 223,
+      "imageheight": 163,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-at-13"
+        }
+      ]
+    },
+    {
+      "id": 674,
+      "image": "art/props/car-sports-at-20-shadow.webp",
+      "imagewidth": 238,
+      "imageheight": 172,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-at-20"
+        }
+      ]
+    },
+    {
+      "id": 675,
+      "image": "art/props/car-sports-at-28-shadow.webp",
+      "imagewidth": 211,
+      "imageheight": 173,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-at-28"
+        }
+      ]
+    },
+    {
+      "id": 676,
+      "image": "art/props/car-truck-at-0-shadow.webp",
+      "imagewidth": 262,
+      "imageheight": 162,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-at-0"
+        }
+      ]
+    },
+    {
+      "id": 677,
+      "image": "art/props/car-truck-at-24-shadow.webp",
+      "imagewidth": 170,
+      "imageheight": 192,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-at-24"
+        }
+      ]
+    },
+    {
+      "id": 678,
+      "image": "art/props/car-truck-at-3-shadow.webp",
+      "imagewidth": 270,
+      "imageheight": 218,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-at-3"
+        }
+      ]
+    },
+    {
+      "id": 679,
+      "image": "art/props/car-truck-at-13-shadow.webp",
+      "imagewidth": 245,
+      "imageheight": 218,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-at-13"
+        }
+      ]
+    },
+    {
+      "id": 680,
+      "image": "art/props/car-truck-at-20-shadow.webp",
+      "imagewidth": 281,
+      "imageheight": 202,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-at-20"
+        }
+      ]
+    },
+    {
+      "id": 681,
+      "image": "art/props/car-truck-at-28-shadow.webp",
+      "imagewidth": 242,
+      "imageheight": 201,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-at-28"
+        }
+      ]
+    },
+    {
+      "id": 682,
+      "image": "art/props/car-pickup-armored-at-0-shadow.webp",
+      "imagewidth": 264,
+      "imageheight": 128,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-at-0"
+        }
+      ]
+    },
+    {
+      "id": 683,
+      "image": "art/props/car-pickup-armored-at-24-shadow.webp",
+      "imagewidth": 121,
+      "imageheight": 179,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-at-24"
+        }
+      ]
+    },
+    {
+      "id": 684,
+      "image": "art/props/car-pickup-armored-at-3-shadow.webp",
+      "imagewidth": 241,
+      "imageheight": 176,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-at-3"
+        }
+      ]
+    },
+    {
+      "id": 685,
+      "image": "art/props/car-pickup-armored-at-13-shadow.webp",
+      "imagewidth": 291,
+      "imageheight": 176,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-at-13"
+        }
+      ]
+    },
+    {
+      "id": 686,
+      "image": "art/props/car-pickup-armored-at-20-shadow.webp",
+      "imagewidth": 272,
+      "imageheight": 172,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-at-20"
+        }
+      ]
+    },
+    {
+      "id": 687,
+      "image": "art/props/car-pickup-armored-at-28-shadow.webp",
+      "imagewidth": 192,
+      "imageheight": 173,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-pickup-armored-at-28"
+        }
+      ]
+    },
+    {
+      "id": 688,
+      "image": "art/props/car-sports-armored-at-0-shadow.webp",
+      "imagewidth": 266,
+      "imageheight": 123,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-at-0"
+        }
+      ]
+    },
+    {
+      "id": 689,
+      "image": "art/props/car-sports-armored-at-24-shadow.webp",
+      "imagewidth": 144,
+      "imageheight": 197,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-at-24"
+        }
+      ]
+    },
+    {
+      "id": 690,
+      "image": "art/props/car-sports-armored-at-3-shadow.webp",
+      "imagewidth": 261,
+      "imageheight": 167,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-at-3"
+        }
+      ]
+    },
+    {
+      "id": 691,
+      "image": "art/props/car-sports-armored-at-13-shadow.webp",
+      "imagewidth": 230,
+      "imageheight": 167,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-at-13"
+        }
+      ]
+    },
+    {
+      "id": 692,
+      "image": "art/props/car-sports-armored-at-20-shadow.webp",
+      "imagewidth": 244,
+      "imageheight": 181,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-at-20"
+        }
+      ]
+    },
+    {
+      "id": 693,
+      "image": "art/props/car-sports-armored-at-28-shadow.webp",
+      "imagewidth": 219,
+      "imageheight": 181,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-sports-armored-at-28"
+        }
+      ]
+    },
+    {
+      "id": 694,
+      "image": "art/props/car-truck-armored-at-0-shadow.webp",
+      "imagewidth": 269,
+      "imageheight": 167,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-at-0"
+        }
+      ]
+    },
+    {
+      "id": 695,
+      "image": "art/props/car-truck-armored-at-24-shadow.webp",
+      "imagewidth": 170,
+      "imageheight": 201,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-at-24"
+        }
+      ]
+    },
+    {
+      "id": 696,
+      "image": "art/props/car-truck-armored-at-3-shadow.webp",
+      "imagewidth": 279,
+      "imageheight": 230,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-at-3"
+        }
+      ]
+    },
+    {
+      "id": 697,
+      "image": "art/props/car-truck-armored-at-13-shadow.webp",
+      "imagewidth": 324,
+      "imageheight": 231,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-at-13"
+        }
+      ]
+    },
+    {
+      "id": 698,
+      "image": "art/props/car-truck-armored-at-20-shadow.webp",
+      "imagewidth": 297,
+      "imageheight": 207,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-at-20"
+        }
+      ]
+    },
+    {
+      "id": 699,
+      "image": "art/props/car-truck-armored-at-28-shadow.webp",
+      "imagewidth": 247,
+      "imageheight": 206,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-truck-armored-at-28"
         }
       ]
     }

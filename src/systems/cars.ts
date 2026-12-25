@@ -35,7 +35,7 @@ import { shellHeight } from "../core/shot";
 import { toGround, UPRIGHT } from "../core/slant";
 import { boxAround, boxAroundAll, boxMiddle, circleTouchesBox, closest, closestInBox, distance, rotate } from "../core/vec";
 import { SETTINGS } from "../settings";
-import { CAR_PROPS, HEADINGS } from "../world/cars";
+import { CAR_PROPS } from "../world/cars";
 
 
 
@@ -89,6 +89,8 @@ interface TStanding {
   readonly car: TCar;
   /** Its health when whole */
   readonly most: number;
+  /** What it had left as it came with the town, or its wreck did if it was one already */
+  readonly came: Pick<TCarState, "health" | "wrecked">;
   /** How the town parked it, and the ground it took up there */
   readonly home: TCarPose;
   readonly parked: readonly TBox[];
@@ -264,7 +266,7 @@ export class Cars {
   }
 
   /**
-   * Takes in the cars among what the town grew by. Wrecks aren't: there's nothing left of them to blow up.
+   * Takes in the cars among what the town grew by. Wrecks that burn aren't: they do for as long as the town stands.
    *
    * @param props The new props
    * @param shown How they're drawn, by their id
@@ -272,7 +274,7 @@ export class Cars {
   add(props: readonly TAddedProp[], shown: ReadonlyMap<number, TShownProp>): void {
     const { tileSize } = SETTINGS;
 
-    for (const { id, spec, base, askew } of props) {
+    for (const { id, spec, base, ground: stands, askew, worn = 1 } of props) {
       const car = CAR_PROPS.get(spec.name);
       const parked = shown.get(id);
 
@@ -281,26 +283,30 @@ export class Cars {
       }
 
       const { health: most } = vehicleOf(car);
-      const faces = HEADINGS[car.lies];
-      const ground = (askew?.ground ?? [base]).map(part => inWorld(part, tileSize));
+      const { faces, burnt, model } = car;
+      const wrecked = worn === 0;
+      const health = most * (wrecked ? SETTINGS.cars.scrap : worn);
+      const ground = stands.map(part => inWorld(part, tileSize));
       const home = { at: boxMiddle(inWorld(base, tileSize)), heading: faces + (askew?.turn ?? 0) };
-      const looks = { model: car.model, faces, parked, whole: propSprite(spec.name), burnt: propSprite(car.burnt), own: id };
+      const looks = { model, faces, parked, whole: propSprite(spec.name), burnt: burnt === null ? null : propSprite(burnt), own: id };
+      const picture = new CarPicture(this.#stage, looks, home);
 
       const standing: TStanding = {
         id,
         car,
         most,
+        came: { health, wrecked },
         home,
         parked: ground,
-        picture: new CarPicture(this.#stage, looks, home),
+        picture,
         pose: home,
         ground,
         whole: boxAroundAll(ground),
         rests: true,
         ...hoodOf(car, home),
-        health: most,
+        health,
         holes: 0,
-        wrecked: false,
+        wrecked,
         gone: false,
         by: 0,
         fuse: SETTINGS.cars.fuse,
@@ -314,6 +320,15 @@ export class Cars {
       this.#cars.set(id, standing);
       ground.forEach(box => this.#ground.add(box, standing));
       slant(id, ground);
+
+      if (wrecked) {
+        picture.char(true);
+      }
+      else if (health < most) {
+        picture.wear(wearStage(health, most, WEAR_STAGES));
+        // It may smoke.
+        this.#lively.add(standing);
+      }
     }
   }
 
@@ -441,7 +456,8 @@ export class Cars {
       const car = this.#cars.get(Number(id));
 
       if (car) {
-        this.#make(car, { health: car.most, holes: 0, wrecked: false, by: car.by }, { fuse: SETTINGS.cars.fuse, embers: 0 });
+        this.#make(car, { ...car.came, holes: 0, by: car.by }, { fuse: SETTINGS.cars.fuse, embers: 0 });
+        this.#hurt.delete(car);
       }
     },
   });
@@ -737,6 +753,7 @@ export class Cars {
     car.health = health;
     car.shaking = SHAKE.seconds;
     this.#lively.add(car);
+    this.#hurt.add(car);
     this.#on.clawed(car.pose.at);
 
     if (broken) {
@@ -773,13 +790,13 @@ export class Cars {
    * @param health How much
    */
   #wear(car: TStanding, health: number): void {
-    const { most } = car;
+    const { most, came } = car;
 
     car.health = health;
     car.picture.wear(wearStage(health, most, WEAR_STAGES));
     this.#lively.add(car);
 
-    if (health < most) {
+    if (health !== came.health || came.wrecked) {
       this.#hurt.add(car);
     }
     else {

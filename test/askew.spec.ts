@@ -7,17 +7,15 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { addFragment, createLevel } from "../src/core/fragment";
-import { CELL_TILES, isSolid } from "../src/core/grid";
-import { createLevelState, moverGrid } from "../src/core/level";
 import { baseParts, propBase, propCatalog, SOLID_COVER, tileCover } from "../src/core/props";
 import { seedOf } from "../src/core/seed";
 import { boxesOverlap, boxMiddle, distance } from "../src/core/vec";
+import { Ways } from "../src/core/ways";
 import { leaveAskew } from "../src/world/askew";
 import { FragmentBuilder } from "../src/world/builder";
 import { CAR_PROPS } from "../src/world/cars";
-import { WORLD_CELLS } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
+import { isAslant } from "../src/world/stranded";
 
 
 
@@ -97,7 +95,6 @@ describe("cars parked in town", () => {
 
     // Half of what's between two of a car's pictures, so none seems to turn as it's driven off.
     expect(Math.max(...turns.map(Math.abs))).toBeLessThan(Math.PI / 32);
-    expect(Math.min(...turns.map(Math.abs))).toBeGreaterThan(0.025);
   });
 
   it("stand the same in a seed's town whichever way it's grown", () => {
@@ -131,26 +128,17 @@ describe("cars parked in town", () => {
     }
   });
 
-  it.each(TOWNS)("never close a way past them in %s", (_, town) => {
-    const size = WORLD_CELLS * CELL_TILES;
-    const growing = createLevel(size, size, 32);
+  it.each(TOWNS)("never close a way in %s when they're left badly, on foot or for a car", (_, town) => {
+    for (const fragment of town) {
+      const cells = fragment.ground.map(({ cell }) => cell);
 
-    town.forEach(fragment => addFragment(growing, fragment, catalog));
+      // Only those point aslant.
+      for (const car of carsIn([fragment]).filter(({ name }) => isAslant(CAR_PROPS.get(name)!.faces))) {
+        const others = fragment.props.filter(prop => prop !== car);
+        const sturdy = others.filter(prop => !specOf(prop).low);
 
-    const grid = moverGrid(growing.level, createLevelState(growing.level), "zombie");
-
-    for (const car of carsIn(town).filter(({ askew }) => askew)) {
-      const ground = groundOf(car);
-      const base = [propBase(specOf(car), car.image)!];
-      const middle = boxMiddle(base[0]!);
-      const around = Array.from({ length: 121 }, (__, index) => ({ x: Math.floor(middle.x) + (index % 11) - 5, y: Math.floor(middle.y) + Math.floor(index / 11) - 5 }));
-      // What it stands on now, but wouldn't straight.
-      const closed = around.filter(tile => tileCover(ground, tile) >= SOLID_COVER && tileCover(base, tile) === 0);
-
-      for (const { x, y } of closed) {
-        const shut = around.filter(tile => Math.abs(tile.x - x) <= 1 && Math.abs(tile.y - y) <= 1 && isSolid(grid, tile.x, tile.y) && tileCover(ground, tile) === 0);
-
-        expect(shut, `by ${car.name} at ${x}, ${y}`).toEqual([]);
+        expect(new Ways(cells, others.flatMap(groundOf), 1).leftOpen(groundOf(car)), JSON.stringify(cells[0])).toBe(true);
+        expect(new Ways(cells, sturdy.flatMap(groundOf), 2.5).leftOpen(groundOf(car)), JSON.stringify(cells[0])).toBe(true);
       }
     }
   });
@@ -170,10 +158,10 @@ describe("leaving a car askew", () => {
     lot.placeBase("car-pickup-1", 6, 7);
     add(lot);
 
-    return Array.from({ length: 60 }, (_, seed) => leaveAskew(lot.build(), catalog, seed).props.find(({ name }) => name === "car-pickup-1")!);
+    return Array.from({ length: 60 }, (_, seed) => carsIn([leaveAskew(lot.build(), catalog, seed)])[0]!);
   }
 
-  const { left, top, right, bottom } = propBase(catalog.get("car-pickup-1")!, leave()[0]!.image)!;
+  const { left, top, right, bottom } = propBase(catalog.get("car-pickup-1")!, new FragmentBuilder(catalog).placeBase("car-pickup-1", 6, 7).build().props[0]!.image)!;
   const row = (y: number): TTile[] => Array.from({ length: Math.ceil(right) - Math.floor(left) }, (_, index) => ({ x: Math.floor(left) + index, y }));
 
   it("turns it about its middle where there's room", () => {
@@ -198,6 +186,24 @@ describe("leaving a car askew", () => {
     }
 
     expect(between.filter(({ askew }) => askew)).toEqual([]);
+  });
+
+  it("shuts no tile zombies walked past its end, where that leaves them no way by", () => {
+    const wide = right - left;
+    const [end, rows] = [20, Array.from({ length: 12 }, (_, y) => ({ x: 22, y: y + 2 }))];
+    // It reaches a little into the tile it ends in, though not enough to shut it.
+    const lot = new FragmentBuilder(catalog, { x: 0, y: 0 });
+
+    [0, 1, 2, 3].forEach(y => [0, 1, 2, 3].forEach(x => lot.ground({ x, y }, 0)));
+    lot.placeBase("car-pickup-1", end + 0.28 - wide, 7).wall(rows);
+
+    const cars = Array.from({ length: 80 }, (_, seed) => carsIn([leaveAskew(lot.build(), catalog, seed)])[0]!);
+
+    expect(cars.filter(({ askew }) => askew).length).toBeGreaterThan(20);
+
+    for (const car of cars) {
+      expect(rows.some(({ y }) => tileCover(groundOf(car), { x: end, y }) >= SOLID_COVER)).toBe(false);
+    }
   });
 
   it("leaves wrecks and all that isn't a car as they were", () => {

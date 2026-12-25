@@ -24,15 +24,15 @@ import { WEAR_STAGES } from "./wear";
 
 /**
  * What a car is drawn with: its model's name, which its pictures pointing any way go by, how it looks as the town
- * parked it, whole and burned out, the way it points in that picture, which may be turned a little, and a number of its
- * own, which its dents and bullet holes go by.
+ * parked it, whole and burned out, or `null` for charred, the way it points in that picture, which may be turned a
+ * little, and a number of its own, which its dents and bullet holes go by.
  */
 export interface TCarLooks {
   readonly model: string;
   readonly faces: number;
   readonly parked: TShownProp;
   readonly whole: Sprite;
-  readonly burnt: Sprite;
+  readonly burnt: TNullable<Sprite>;
   readonly own: number;
 }
 
@@ -76,7 +76,7 @@ export class CarPicture {
   #pose: TNullable<TCarPose> = null;
   /** The bottom of the ground it takes up now */
   #foot = 0;
-  /** What chars a wreck that isn't where the town parked it */
+  /** What chars a wreck there's no burned out picture of, such as one that isn't where the town parked it */
   #charred: TNullable<Material> = null;
   #burnt = false;
   /** How battered it is, 0 for whole, and the holes shot through it */
@@ -160,10 +160,16 @@ export class CarPicture {
     const { parked, whole, burnt: charred } = this.#looks;
 
     this.#burnt = burnt;
-    parked.body.graphics.use(burnt ? charred : whole);
+
+    if (charred) {
+      parked.body.graphics.use(burnt ? charred : whole);
+    }
+    else {
+      this.#paint(parked.body);
+    }
 
     if (this.#driven) {
-      this.#paint(this.#driven);
+      this.#paint(this.#driven.body);
     }
   }
 
@@ -255,19 +261,19 @@ export class CarPicture {
     // It goes wherever it's driven, so it's never left out of the scene with the part of town it started in.
     this.#stage.add(driven.shade, true);
     this.#stage.add(driven.body, true);
-    this.#paint(driven);
+    this.#paint(driven.body);
 
     return driven;
   }
 
   /**
-   * Chars what shows it pointing any way, or not.
+   * Chars what shows it, or not.
    *
-   * @param driven What shows it
+   * @param body What shows it
    */
-  #paint(driven: TDriven): void {
+  #paint(body: Actor): void {
     this.#charred ??= this.#burnt ? shaderMaterial(this.#stage.scene, "charred") : null;
-    driven.body.graphics.material = this.#burnt ? this.#charred : null;
+    body.graphics.material = this.#burnt ? this.#charred : null;
   }
 
   /**

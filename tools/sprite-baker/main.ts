@@ -50,11 +50,12 @@ import { CAR_FACES } from "../../src/core/car-marks";
 import { writeSteps } from "../../src/core/props";
 import { CAMERA_ELEVATION, SLANT } from "../../src/core/slant";
 import { SETTINGS } from "../../src/settings";
+import { CAR_HEADINGS } from "../../src/world/cars";
 import { partModel } from "./boat-parts";
 import { findSpots } from "./car-spots";
 import { BAKE_JOBS, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { HELD, MADE, WEAPONS } from "./kit";
-import { CAR_HEADINGS, CAR_JOBS, GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
+import { CAR_JOBS, GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { dress, WORN } from "./outfits";
 import { outline } from "./outline";
 import { crownOf, tipOf } from "./reach";
@@ -1462,7 +1463,9 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
       footw: Math.abs(far.x - near.x) / prop.box.width,
       footh: Math.abs(far.y - near.y) / prop.box.height,
     };
-    const path = `${MAP_ART_FOLDER}/props/${job.name}.png`;
+    const kind = job.webp ? "webp" : "png";
+    const drawn = (image: HTMLCanvasElement): string => image.toDataURL(`image/${kind}`, IMAGE_QUALITY);
+    const path = `${MAP_ART_FOLDER}/props/${job.name}.${kind}`;
     const properties: { name: string; type: string; value: unknown }[] = [
       { name: "prop", type: "string", value: job.name },
       { name: "solid", type: "bool", value: job.solid },
@@ -1476,7 +1479,7 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
       properties.push({ name: "steps", type: "string", value: writeSteps(steps) });
     }
 
-    files.push({ folder: "maps", path, content: prop.image.toDataURL("image/png") });
+    files.push({ folder: "maps", path, content: drawn(prop.image) });
 
     // Its shadow alone: the model still casts it, but draws nothing itself.
     if (!job.flat) {
@@ -1486,9 +1489,9 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
       const shadow = renderCropped(scene, camera, pixels, false);
 
       if (shadow) {
-        const shadowPath = `${MAP_ART_FOLDER}/props/${job.name}-shadow.png`;
+        const shadowPath = `${MAP_ART_FOLDER}/props/${job.name}-shadow.${kind}`;
 
-        files.push({ folder: "maps", path: shadowPath, content: shadow.image.toDataURL("image/png") });
+        files.push({ folder: "maps", path: shadowPath, content: drawn(shadow.image) });
         shadows.push({ id: 0, image: shadowPath, imagewidth: shadow.box.width, imageheight: shadow.box.height, properties: [{ name: "shadowof", type: "string", value: job.name }] });
         properties.push(
           { name: "shadowx", type: "int", value: shadow.box.x - prop.box.x },

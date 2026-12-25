@@ -13,8 +13,8 @@ import { CELL_TILES } from "../core/grid";
 
 
 import { standMiddle } from "../core/level";
-import { ART_TILE_PIXELS, baseParts, inWorld } from "../core/props";
-import { boxAroundAll, boxMiddle } from "../core/vec";
+import { ART_TILE_PIXELS, inWorld } from "../core/props";
+import { boxMiddle } from "../core/vec";
 import { Art } from "../resources";
 import { PIECES, SOFT_PIECES } from "../world/pieces";
 import { paintCanvas } from "./canvas";
@@ -521,7 +521,7 @@ function paintedGround({ cell, piece, grass, shores }: TGround): Canvas {
  * @returns Its actor and shadow
  */
 function showProp(prop: TAddedProp, tileSize: number): TShownProp {
-  const { spec, image, base, askew } = prop;
+  const { spec, image, base, ground, askew } = prop;
   // Drawn over its box, which is the baked image at map scale unless a map stretched it.
   const stretch = ((image.right - image.left) * ART_TILE_PIXELS) / spec.width;
   const scale = artScale(tileSize) * stretch;
@@ -540,9 +540,9 @@ function showProp(prop: TAddedProp, tileSize: number): TShownProp {
 
   // A building with a stepped front is sorted by the part farthest back: whoever stands before any of
   // it is drawn over it, and no one stands anywhere else between its front and back.
-  const front = askew ? boxAroundAll(askew.ground).bottom : base && Math.min(...baseParts(spec, base).map(part => part.bottom));
+  const fronts = ground.map(({ bottom }) => bottom);
 
-  body.z = depthAt(isDefined(front) ? front * tileSize : body.pos.y);
+  body.z = depthAt(fronts.length > 0 ? (askew ? Math.max(...fronts) : Math.min(...fronts)) * tileSize : body.pos.y);
 
   const shadow = Art.shadow(spec.name);
 

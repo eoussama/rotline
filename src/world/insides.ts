@@ -3,7 +3,7 @@ import type { TFire } from "../core/fragment";
 import type { TTile } from "../core/grid";
 import type { TRandom } from "../core/random";
 import type { FragmentBuilder } from "./builder";
-import type { TCar } from "./cars";
+import type { TParkedCar } from "./cars";
 import type { TInside } from "./districts";
 import type { TLotLayout } from "./lots";
 
@@ -218,7 +218,7 @@ class Dresser {
    * @param top Where its base's top edge goes
    * @returns Whether it was put down
    */
-  burningCar({ prop, burnt, lies }: TCar, left: number, top: number): boolean {
+  burningCar({ prop, burnt, lies }: TParkedCar, left: number, top: number): boolean {
     const fire = this.#fireFrom(side => carFire(this.#builder, burnt, lies, left, top, side));
 
     return fire ? this.put(burnt, left, top, true) && this.#light(fire) : this.put(prop, left, top, true);
