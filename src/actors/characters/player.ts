@@ -313,8 +313,7 @@ export class Player extends Character {
     this.secondWind = false;
     this.spare = perkEffect("secondWind", 1);
     this.#guard = 0;
-    this.#push.x = 0;
-    this.#push.y = 0;
+    this.#halt();
     this.#dash = READY;
     this.#dashes = 1;
     this.#showGear();
@@ -373,6 +372,7 @@ export class Player extends Character {
    */
   ride(at: TVec, aim: TVec, seconds: number): void {
     this.#riding = true;
+    this.#halt();
     this.pos.setTo(at.x, at.y);
     this.#stand(ZERO, aim, seconds);
   }
@@ -500,6 +500,14 @@ export class Player extends Character {
     if (!this.untouchable && !this.#riding && !this.#on.told()) {
       this.#throw(direction, speed);
     }
+  }
+
+  /**
+   * Has nothing throw them any farther.
+   */
+  #halt(): void {
+    this.#push.x = 0;
+    this.#push.y = 0;
   }
 
   /**
@@ -696,8 +704,7 @@ export class Player extends Character {
     this.#chilled = 0;
     this.#stunned = 0;
     this.burning = false;
-    this.#push.x = 0;
-    this.#push.y = 0;
+    this.#halt();
     this.pose = "idle";
   }
 

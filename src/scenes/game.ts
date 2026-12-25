@@ -124,7 +124,7 @@ import { callFor, canCall, fadeCall, GRATEFUL, startCall } from "../core/team-ca
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
 import { MOST_SEATS, Turn } from "../core/turn";
-import { circleTouchesBox, closestInBox, distance, length, normalize, offset, sub, wayOf, ZERO } from "../core/vec";
+import { circleTouchesBox, closestInBox, distance, length, normalize, offset, scale, sub, wayOf, ZERO } from "../core/vec";
 import { blastHarm, createMatch, temper, waveHarm } from "../core/versus";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
@@ -319,6 +319,12 @@ const PLAYER_REACH = 64;
  * How far past the screen's edge what happens is still felt as if on it, with others in the run.
  */
 const NEARBY = 80;
+
+/**
+ * How far from a blast's very middle a player stands, in world units, for it to throw them away from there: any
+ * closer, there's no way to, so it throws them back the way they came.
+ */
+const RIGHT_ON = 1;
 
 /**
  * How much past a swing's reach a barrel's middle can be and still be caught: about
@@ -4446,7 +4452,7 @@ export class GameScene extends Scene {
         player.hurt(hurt);
 
         if (throws) {
-          player.shove(normalize(away), (radius - gap) * SETTINGS.knockback.player);
+          player.shove(gap > RIGHT_ON ? normalize(away) : scale(player.facingTo, -1), (radius - gap) * SETTINGS.knockback.player);
         }
       }
     }
