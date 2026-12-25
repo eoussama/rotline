@@ -77,6 +77,37 @@ interface THum {
 }
 
 /**
+ * An engine that runs on until it's hushed: the beat of its strokes and how bright it sounds, too.
+ */
+interface TEngine extends THum {
+  readonly beat: OscillatorNode;
+  readonly tone: BiquadFilterNode;
+}
+
+/**
+ * What rushes on until it's hushed, such as water: its noises, and how loud it is.
+ */
+interface TRush {
+  readonly tones: readonly AudioBufferSourceNode[];
+  readonly gain: GainNode;
+}
+
+/**
+ * The engines that can run at once: the boat's, that of the car the player is in, and the loudest of the others'.
+ */
+export type TEngineId = "boat" | "own" | "near";
+
+/**
+ * How an engine runs: how loud it is from here, from 0 to 1, how hard it runs, from 0, still, to 1, and how high it
+ * sounds next to others of its kind.
+ */
+export interface TEngineRun {
+  readonly loud: number;
+  readonly power: number;
+  readonly note?: number;
+}
+
+/**
  * A motor's tones, each by how its pitch compares to the first's: a rough one, one an octave up, and
  * a slow beat that chops them.
  */
@@ -114,10 +145,10 @@ export class Synth {
   #drive: Float32Array<ArrayBuffer> | undefined;
   /** A spinning gun's whir, for as long as its barrels turn */
   #whir: THum | undefined;
-  /** The boat's engine, for as long as it runs */
-  #engine: (THum & { readonly beat: OscillatorNode; readonly tone: BiquadFilterNode }) | undefined;
-  /** The water of a burst hydrant, for as long as it shoots out */
-  #gush: { readonly tones: readonly AudioBufferSourceNode[]; readonly gain: GainNode } | undefined;
+  /** The engines, each for as long as it runs */
+  readonly #engines = new Map<TEngineId, TEngine>();
+  /** The water of a burst hydrant, for as long as it shoots out, and the tires of cars, for as long as they slide */
+  readonly #rushes = new Map<"gush" | "squeal", TRush>();
   /** The chainsaw's motor, for as long as it runs */
   #motor: (THum & { cutting: boolean | null }) | undefined;
   /** When it last zapped, on the audio clock */
@@ -293,26 +324,30 @@ export class Synth {
   }
 
   /**
-   * Chugs along as a boat's old diesel does, faster and brighter the harder it runs, or falls silent.
+   * Has an engine run, faster and brighter the harder it does: a boat's old diesel, which chugs along, or a car's. Or
+   * has it fall silent.
    *
-   * @param loud How loud it is from here, from 0 to 1
-   * @param power How hard it runs, from 0, still, to 1
+   * @param id Whose engine
+   * @param kind What kind
+   * @param run How it runs, or `null` for not at all
    */
-  engine(loud: number, power: number): void {
-    const { level, pitch, beat, tone: open } = SETTINGS.audio.synth.engine;
+  engine(id: TEngineId, kind: keyof typeof SETTINGS.audio.synth.engines, run: TEngineRun | null): void {
+    const { level, pitch, beat, tone: open, lag } = SETTINGS.audio.synth.engines[kind];
+    const { loud, power, note = 1 } = run ?? { loud: 0, power: 0 };
     const context = this.#context;
     const now = context.currentTime;
+    let engine = this.#engines.get(id);
 
     if (power <= 0 || loud <= 0) {
-      this.#hush(this.#engine && { tones: [...this.#engine.tones, this.#engine.beat], gain: this.#engine.gain }, 0.15, 0.9);
-      this.#engine = undefined;
+      this.#hush(engine && { tones: [...engine.tones, engine.beat], gain: engine.gain }, 0.15, 0.9);
+      this.#engines.delete(id);
 
       return;
     }
 
-    const at = ([from, to]: readonly [number, number]): number => from + (to - from) * power;
+    const at = ([from, to]: readonly [number, number]): number => (from + (to - from) * power) * note;
 
-    if (!this.#engine) {
+    if (!engine) {
       const gain = new GainNode(context, { gain: 0 });
       const chop = new GainNode(context, { gain: 0.45 });
       const tone = new BiquadFilterNode(context, { type: "lowpass", frequency: at(open), Q: 1.1 });
@@ -325,13 +360,14 @@ export class Synth {
       chop.connect(tone).connect(gain).connect(this.#output);
       strokes.addEventListener("ended", () => gain.disconnect());
       [...tones, strokes].forEach(source => source.start(now));
-      this.#engine = { tones, beat: strokes, tone, gain };
+      engine = { tones, beat: strokes, tone, gain };
+      this.#engines.set(id, engine);
     }
 
-    this.#engine.gain.gain.setTargetAtTime(level * loud * (0.6 + 0.4 * power), now, 0.12);
-    this.#engine.tone.frequency.setTargetAtTime(at(open), now, 0.3);
-    this.#engine.beat.frequency.setTargetAtTime(at(beat), now, 0.3);
-    this.#engine.tones.forEach(source => source.frequency.setTargetAtTime(at(pitch), now, 0.3));
+    engine.gain.gain.setTargetAtTime(level * loud * (0.6 + 0.4 * power), now, 0.12);
+    engine.tone.frequency.setTargetAtTime(at(open), now, lag);
+    engine.beat.frequency.setTargetAtTime(at(beat), now, lag);
+    engine.tones.forEach(source => source.frequency.setTargetAtTime(at(pitch), now, lag));
   }
 
   /**
@@ -341,20 +377,47 @@ export class Synth {
    */
   gush(loud: number): void {
     const { level, rush, splash } = SETTINGS.audio.synth.gush;
+
+    // The rush up the pipe, and the splash of what comes down, each looping out of step with the other.
+    this.#rush("gush", loud * level, [[rush, 0.7, 0.9, 0.43], [splash, 0.5, 0.35, 0.79]], 0.25, 0.12);
+  }
+
+  /**
+   * Squeals as tires do as they slide over the street, or falls silent.
+   *
+   * @param loud How loud it is from here, from 0 to 1
+   */
+  squeal(loud: number): void {
+    const { level, low, high, scrub } = SETTINGS.audio.synth.squeal;
+
+    // Two narrow bands of rubber singing, over the scrub of it on the ground.
+    this.#rush("squeal", loud * level, [[low, 14, 1, 0.83], [high, 18, 0.6, 1.07], [scrub, 0.8, 0.22, 0.57]], 0.05, 0.04);
+  }
+
+  /**
+   * Has something rush on, or fall silent.
+   *
+   * @param id What
+   * @param loud How loud
+   * @param bands The bands of noise it's made of: where each is, in hertz, how narrow, how loud next to the others, and how fast it loops
+   * @param fade How quickly it fades once it's over, in seconds
+   * @param lag How quickly it gets louder and quieter as it goes, in seconds
+   */
+  #rush(id: "gush" | "squeal", loud: number, bands: readonly (readonly [frequency: number, Q: number, share: number, rate: number])[], fade: number, lag: number): void {
     const context = this.#context;
     const now = context.currentTime;
+    let voice = this.#rushes.get(id);
 
     if (loud <= 0) {
-      this.#hush(this.#gush, 0.25, 1.5);
-      this.#gush = undefined;
+      this.#hush(voice, fade, fade * 6);
+      this.#rushes.delete(id);
 
       return;
     }
 
-    if (!this.#gush) {
+    if (!voice) {
       const gain = new GainNode(context, { gain: 0 });
-      // The rush up the pipe, and the splash of what comes down, each looping out of step with the other.
-      const tones = ([[rush, 0.7, 0.9, 0.43], [splash, 0.5, 0.35, 0.79]] as const).map(([frequency, Q, share, rate]) => {
+      const tones = bands.map(([frequency, Q, share, rate]) => {
         const source = this.#noiseSource(rate);
 
         source.loop = true;
@@ -366,10 +429,11 @@ export class Synth {
 
       gain.connect(this.#output);
       tones[0]?.addEventListener("ended", () => gain.disconnect());
-      this.#gush = { tones, gain };
+      voice = { tones, gain };
+      this.#rushes.set(id, voice);
     }
 
-    this.#gush.gain.gain.setTargetAtTime(level * loud, now, 0.12);
+    voice.gain.gain.setTargetAtTime(loud, now, lag);
   }
 
   /**

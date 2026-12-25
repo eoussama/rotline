@@ -40,6 +40,8 @@ export interface TFrameInput {
   readonly fire: boolean;
   /** Whether the melee button is held, which keeps swinging like a held trigger keeps firing */
   readonly meleeHeld: boolean;
+  /** Whether the dash button is held, which is the handbrake at the wheel of a car */
+  readonly dashHeld: boolean;
   /** Whether use (interact) is held, for things used by holding, such as rebuilding a window */
   readonly using: boolean;
   /** The buttons pressed this frame */
@@ -270,6 +272,7 @@ export class PlayerInput {
     const shared = {
       pressed,
       meleeHeld: this.#rightDown || keyHeld("melee") || padHeld("melee"),
+      dashHeld: keyHeld("dash") || padHeld("dash"),
       using: keyHeld("interact") || padHeld("interact"),
       pick: firstPassing(PICK_KEYS.map(key => keyboard.wasPressed(key))),
       navigate: (keyPressed(Keys.Down, ...turned("down")) || padDown ? 1 : 0) - (keyPressed(Keys.Up, ...turned("up")) || padUp ? 1 : 0),

@@ -1,6 +1,8 @@
 import type { TCarBuild } from "../core/driving";
 import type { TBlast } from "./weapons";
 
+import { t } from "../core/words";
+
 
 
 /**
@@ -44,12 +46,17 @@ export interface TCarBody {
 }
 
 /**
- * A make of car: how much it takes, in pistol hits, the blast it goes up in, how it drives, and its body.
+ * A make of car: its name, what getting into it is offered as, at the wheel and to ride along, how much it takes, in
+ * pistol hits, the blast it goes up in, how it drives, how high its engine sounds next to others, and its body.
  */
 export interface TVehicle {
+  readonly name: string;
+  readonly drive: string;
+  readonly ride: string;
   readonly health: number;
   readonly blast: TBlast;
   readonly build: TCarBuild;
+  readonly note: number;
   readonly body: TCarBody;
 }
 
@@ -59,9 +66,13 @@ export interface TVehicle {
  */
 export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
   pickup: {
+    name: t("Pickup"),
+    drive: t("Drive the pickup"),
+    ride: t("Ride on the pickup"),
     health: 48,
     blast: { radius: 135, damage: 24, playerDamage: 50 },
     build: { size: { length: 124, width: 55 }, top: 390, reverse: 150, pull: 340, brake: 620, turn: 2.7, grip: 9 },
+    note: 1,
     body: {
       tops: [{ from: 28, to: 54, aside: 20, low: 33, high: 33 }, { from: -2, to: 18, aside: 16, low: 44, high: 44 }],
       side: { from: -52, to: 52, aside: 27, low: 12, high: 28 },
@@ -72,9 +83,13 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     },
   },
   sports: {
+    name: t("Sports car"),
+    drive: t("Drive the sports car"),
+    ride: t("Ride on the sports car"),
     health: 36,
     blast: { radius: 125, damage: 20, playerDamage: 45 },
     build: { size: { length: 136, width: 64 }, top: 500, reverse: 170, pull: 460, brake: 720, turn: 3, grip: 7.5 },
+    note: 1.24,
     body: {
       tops: [{ from: 28, to: 54, aside: 22, low: 29, high: 32 }, { from: -20, to: 4, aside: 16, low: 44, high: 44 }, { from: -56, to: -42, aside: 20, low: 31, high: 35 }],
       side: { from: -54, to: 54, aside: 31, low: 10, high: 26 },
@@ -85,9 +100,13 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     },
   },
   truck: {
+    name: t("Truck"),
+    drive: t("Drive the truck"),
+    ride: t("Ride on the truck"),
     health: 64,
     blast: { radius: 150, damage: 28, playerDamage: 55 },
     build: { size: { length: 126, width: 65 }, top: 320, reverse: 130, pull: 240, brake: 480, turn: 2.2, grip: 10 },
+    note: 0.76,
     body: {
       tops: [{ from: 26, to: 42, aside: 22, low: 54, high: 54 }, { from: -54, to: 14, aside: 24, low: 64, high: 64 }],
       side: { from: -56, to: 48, aside: 32, low: 14, high: 52 },

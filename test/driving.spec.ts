@@ -121,10 +121,12 @@ describe("driving a car", () => {
     expect(Math.abs(moves.at(-1)!.heading)).toBeLessThan(0.01);
   });
 
-  it("can't turn where it stands", () => {
-    const moves = run(still(), { move: { x: 0, y: 1 }, handbrake: false }, VEHICLES.pickup.build, 0.1);
+  it.each(BUILDS)("only comes round slowly in a %s that barely moves, and not at all with nothing asked of it", (_, build) => {
+    const across = { move: { x: 0, y: 1 }, handbrake: false };
+    const turned = (speed: number): number => Math.abs(run(going(speed), across, build, 0.15).at(-1)!.heading);
 
-    expect(Math.abs(moves.at(-1)!.heading)).toBeLessThan(0.1);
+    expect(turned(0)).toBeLessThan(turned(200) * 0.6);
+    expect(run(still(0.4), NOTHING, build, 1).at(-1)!.heading).toBe(0.4);
   });
 
   it("rolls to a stop with nothing asked of it", () => {
@@ -225,6 +227,14 @@ describe("a car running into things", () => {
 
     expect(slowest).toBeGreaterThan(build.top * 0.6);
     expect(moves.every(motion => tiles.every(tile => !isIn(motion, build, tile)))).toBe(true);
+  });
+
+  it.each(BUILDS)("swings a %s off a rock its nose is against, for it to go round", (_, build) => {
+    const rock = among([{ left: 100, top: -30, right: 160, bottom: 30 }]);
+    const stuck = run(still(), RIGHT, build, 1, rock).at(-1)!;
+    const out = run(stuck, { move: { x: 0.3, y: 1 }, handbrake: false }, build, 2.4, rock).at(-1)!;
+
+    expect(out.at.y).toBeGreaterThan(80);
   });
 
   it("gets out of a corner by backing up", () => {

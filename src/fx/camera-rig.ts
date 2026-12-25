@@ -51,6 +51,16 @@ export class CameraRig {
   }
 
   /**
+   * Sets what the camera follows this frame, and how far past it to look.
+   *
+   * @param position Where it is
+   * @param ahead How far past it, and which way
+   */
+  lead(position: TVec, ahead: TVec): void {
+    this.#target = add(position, ahead);
+  }
+
+  /**
    * Jumps the camera straight to what it follows, such as at the start of a run.
    */
   snap(): void {

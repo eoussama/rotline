@@ -18,7 +18,7 @@ import { loopback } from "./fixtures/loopback";
 
 function order(own = 1 / 60, more: Partial<TOrder["input"]> = {}, pressed: TOrder["pressed"] = new Set()): TOrder {
   return {
-    input: { move: { x: 0.6, y: -0.8 }, aim: { x: 0, y: 1 }, target: { x: 1234.56, y: -87.3 }, fire: true, meleeHeld: false, using: true, pressed, pick: null, navigate: 0, adjust: 0, zoom: 0, button: null, device: "touch", ...more },
+    input: { move: { x: 0.6, y: -0.8 }, aim: { x: 0, y: 1 }, target: { x: 1234.56, y: -87.3 }, fire: true, meleeHeld: false, dashHeld: true, using: true, pressed, pick: null, navigate: 0, adjust: 0, zoom: 0, button: null, device: "touch", ...more },
     pressed,
     own,
     seconds: own,

@@ -47,7 +47,7 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "build" | "mend" | "getaway" | "helpUp";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "build" | "mend" | "getaway" | "helpUp" | "ride";
 
 /**
  * Why a station can't be used right now: `"armory"` for what the player hasn't unlocked, which is
@@ -82,6 +82,18 @@ export interface TOffer {
   readonly color?: string;
 }
 
+
+/**
+ * Builds an offer of something that costs nothing.
+ *
+ * @param action What it does
+ * @param label What the prompt says
+ * @param blocked Why it can't be done, or `null`
+ * @returns The offer
+ */
+export function freeOffer(action: TOfferAction, label: string, blocked: TNullable<TBlockReason> = null): TOffer {
+  return { action, label, price: 0, scoreGate: 0, blocked };
+}
 
 /**
  * Builds an offer, blocking it while the points earned this run are short of its gate, then while

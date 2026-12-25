@@ -47,6 +47,7 @@ import type { TCardMove, TCardPlay, TInReach, TOrder, TProfile, TStint } from ".
 import type { TApart } from "../systems/together";
 import type { TToldStage } from "../systems/told";
 import type { TFall } from "../systems/versus";
+import type { TCarView } from "../ui/car-plate";
 import type { TMateView } from "../ui/crew-panel";
 import type { DevPanel } from "../ui/dev-panel";
 import type { TBanner, TBossBar, TEarlyStart, TFallen, TPicker, TPickerChoice, TTwist } from "../ui/hud";
@@ -80,6 +81,7 @@ import { survivorName, SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
 import { lookOf, tierAt, tierColor } from "../content/tiers";
 import { TIPS } from "../content/tips";
+import { VEHICLES } from "../content/vehicles";
 import { HEARD, MATCH, MATCH_CHARGE, MATCH_POINTS, MATCH_REGEN, RIVAL_HARM, USUAL_MATCH, VERSUS_RULES } from "../content/versus";
 import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
@@ -120,6 +122,7 @@ import { countEvent, statRows } from "../core/run-stats";
 import { earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
+import { fromGround, toGround } from "../core/slant";
 import { rerollPrice, useStation } from "../core/stations";
 import { callFor, canCall, fadeCall, GRATEFUL, startCall } from "../core/team-call";
 import { threatenedPlan } from "../core/threat";
@@ -480,6 +483,8 @@ export class GameScene extends Scene {
   readonly #bounds = new LimitCameraBoundsStrategy(new BoundingBox());
   /** The player's own zoom, from Ctrl and the wheel: where it's heading, where it is, how fast it moves, and the farthest out that still fits the map */
   readonly #zoom = { target: 1, current: 1, velocity: 0, least: 1 };
+  /** How far a car's speed has the camera stand back, as a share of its zoom */
+  readonly #stretch = { share: 1, velocity: 0 };
   #input!: PlayerInput;
   #hud!: Hud;
   #menu!: Menu;
@@ -1338,7 +1343,7 @@ export class GameScene extends Scene {
 
     // Zoomed out no farther than the town fills the screen, so its edge never shows.
     this.#zoom.least = Math.max(SETTINGS.camera.zoom.least, screen.width / (base * (bounds.right - bounds.left) * grid.tileSize), screen.height / (base * (bounds.bottom - bounds.top) * grid.tileSize));
-    this.camera.zoom = base * this.#zoom.current * this.#feedback.zoom;
+    this.camera.zoom = base * Math.max(this.#zoom.least, this.#zoom.current * this.#stretch.share) * this.#feedback.zoom;
 
     const now = performance.now();
     const real = Math.min((now - this.#lastFrame) / 1000, MAX_FRAME_SECONDS);
@@ -1351,6 +1356,7 @@ export class GameScene extends Scene {
     const pressed = new Set([...input.pressed, ...this.#hudPressed]);
 
     this.#zoomBy(input.zoom, real);
+    this.#standBack(real);
     const pick = this.#hudPick ?? input.pick;
     const pointed = this.#hudPoint;
 
@@ -1374,7 +1380,7 @@ export class GameScene extends Scene {
           this.#setPhase(engine, "paused");
         }
         else {
-          this.#simulate(engine, { ...input, using: input.using || this.#hud.promptHeld, meleeHeld: input.meleeHeld || this.#hud.meleeHeld }, pressed, seconds);
+          this.#simulate(engine, { ...input, using: input.using || this.#hud.promptHeld, meleeHeld: input.meleeHeld || this.#hud.meleeHeld, dashHeld: input.dashHeld || this.#hud.dashHeld }, pressed, seconds);
         }
         break;
 
@@ -1442,8 +1448,8 @@ export class GameScene extends Scene {
       paused: this.#phase === "paused" && !this.#running,
       still: !this.#going && this.#phase !== "title",
       device: input.device,
-      muzzle: playing && !this.#player.dead && !this.#player.swinging && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
-      sawing: playing && !this.#player.dead && this.#arsenal.sawing,
+      muzzle: playing && !this.#player.dead && !this.#player.swinging && !this.#player.inside && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
+      sawing: playing && !this.#player.dead && !this.#player.inside && this.#arsenal.sawing,
       spin: playing && !this.#player.dead ? this.#arsenal.spin : 0,
       mood: musicMood(this.#fighting),
       weather: this.#weather,
@@ -1464,6 +1470,7 @@ export class GameScene extends Scene {
       choking: this.#player.dead ? 0 : this.#effects.choking,
       fire: this.#world.fires.closest(seen.pos),
       engine: getaway && playing ? { power: getaway.power, at: getaway.at } : null,
+      traffic: { cars: playing ? this.#world.driving.going : [], own: this.#world.driving.aboard(this.#watched.id)?.ride.id ?? null, wet: this.#weather.rain > 0 },
       gushing: playing ? this.#effects.gushing : [],
     });
     this.#world.seeThrough.update(seen, real);
@@ -1727,6 +1734,8 @@ export class GameScene extends Scene {
 
     // Once the boat's off, all there is to do is shoot back at the pier.
     const aboard = this.#aboard;
+    const { driving } = this.#world;
+    const drives = driving.aboard()?.drives === true;
     const free = this.#free;
     const building = this.#hammer(pressed);
 
@@ -1761,7 +1770,7 @@ export class GameScene extends Scene {
       this.#call();
     }
 
-    if (pressed.has("ability") && !this.#player.dead && !aboard) {
+    if (pressed.has("ability") && !this.#player.dead && !this.#carried) {
       this.#useAbility();
     }
 
@@ -1785,8 +1794,17 @@ export class GameScene extends Scene {
       this.#building.swing(this.#player.pos, left > 0 ? direction : input.move, this.#others.map(({ player }) => player.pos), box => this.#horde.treads(box));
     }
 
+    if (drives) {
+      driving.drive({ move: input.move, handbrake: input.dashHeld }, own);
+    }
+
+    const seated = driving.aboard();
+
     if (aboard) {
       this.#player.ride(aboard.deck(), input.aim, own);
+    }
+    else if (seated) {
+      this.#player.ride({ x: seated.at.x, y: seated.at.y - seated.up }, input.aim, own, seated.drives);
     }
     else {
       this.#player.step(this.#level.grid("player"), input.move, input.aim, own, this.#blocksNear(this.#player.pos));
@@ -1802,7 +1820,7 @@ export class GameScene extends Scene {
       this.#scorch();
     }
 
-    if (!this.#player.dead && !aboard) {
+    if (!this.#player.dead && !aboard && !seated) {
       this.#walked(before);
     }
 
@@ -1814,9 +1832,7 @@ export class GameScene extends Scene {
     }
 
     if (this.#turn.mine) {
-      const { player, stint } = this.#watched;
-
-      this.#rig.track(player.pos, stint.aim);
+      this.#lookAfter(this.#watched);
       this.#feedback.hover(isDefined(input.target) ? this.#horde.bodyAt(input.target) : null);
     }
 
@@ -1840,21 +1856,40 @@ export class GameScene extends Scene {
 
     this.#seat.triggerSpent &&= input.fire;
 
-    // The dead don't fight, and full hands can't, nor hands busy building.
-    const armed = alive && !this.#handsFull && !building;
+    // The dead don't fight, and full hands can't, nor hands busy building or at a wheel.
+    const busy = !alive || this.#handsFull || building || drives;
+    const armed = !busy;
 
     this.#perks.update(own);
     this.#arsenal.fireRate = this.#perks.fireRate * this.#ability.fireRate;
     this.#arsenal.update(this.#player, this.#stint.aim, {
       trigger: input.fire && armed && !this.#seat.triggerSpent,
       target: input.target,
-      reload: pressed.has("reload") && alive && !this.#handsFull && !building,
+      reload: pressed.has("reload") && !busy,
       // The cards someone is dealt are for the gun in their hands.
-      swap: pressed.has("swap") && alive && !building && this.#stint.choices.length === 0,
+      swap: pressed.has("swap") && alive && !building && !drives && this.#stint.choices.length === 0,
       melee: (pressed.has("melee") || input.meleeHeld) && armed,
     }, own);
     this.#ability.update(own, this.#walkerHealth);
     this.#hold(seconds);
+  }
+
+  /**
+   * Has the camera follow a player: a little ahead of them the way they aim, or of the car they're in, the way it
+   * goes, farther the faster it does.
+   *
+   * @param seat Their seat
+   */
+  #lookAfter(seat: Seat): void {
+    const { id, player, stint } = seat;
+    const ride = this.#world.driving.aboard(id)?.ride;
+
+    if (ride) {
+      this.#rig.lead(ride.motion.at, scale(fromGround(ride.motion.velocity), SETTINGS.camera.drive.ahead));
+    }
+    else {
+      this.#rig.track(player.pos, stint.aim);
+    }
   }
 
   /**
@@ -1944,6 +1979,7 @@ export class GameScene extends Scene {
     }
 
     this.#world.fires.update(this.camera.viewport, seconds, this.#views);
+    this.#world.driving.update(seconds);
     this.#world.cars.update(this.camera.viewport, seconds);
     this.#effects.update({ horde: this.#horde, seats: this.#crew, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#feedback.menace(this.#horde.zombies, seconds);
@@ -2310,6 +2346,9 @@ export class GameScene extends Scene {
       case "carry":
         return isDefined(inReach.item.barrel) ? "barrel" : null;
 
+      case "ride":
+        return "car";
+
       // Only a window short of a board is worth stopping at.
       case "window":
         return isDefined(inReach.offer.blocked) ? null : "window";
@@ -2537,6 +2576,22 @@ export class GameScene extends Scene {
       return;
     }
 
+    // Nor from a car, but the street.
+    const { driving } = this.#world;
+
+    if (driving.aboard()) {
+      const out = driving.nearest(feet);
+
+      this.#seat.inReach = out && { kind: "ride", ...out };
+      this.#point(null, true, seconds);
+
+      if (pressed && !this.#turn.follows) {
+        this.#getOut();
+      }
+
+      return;
+    }
+
     // Nothing comes before a teammate who's down.
     const mate = this.#crowded && !this.#player.dead ? this.#downs.nearest(this.#crew, feet) : null;
 
@@ -2553,6 +2608,7 @@ export class GameScene extends Scene {
     const box = this.#world.box.nearest(feet, score, range, this.#arsenal.loadout);
     const trap = this.#world.traps.nearest(feet, score, range);
     const carry = this.#world.carrying.nearest(feet, range);
+    const ride = this.#canDrive ? driving.nearest(feet) : null;
     const others: TInReach[] = [
       ...(getaway ? [{ kind: "getaway" as const, ...getaway }] : []),
       ...(station ? [{ kind: "station" as const, ...station }] : []),
@@ -2560,6 +2616,7 @@ export class GameScene extends Scene {
       ...(box ? [{ kind: "box" as const, ...box }] : []),
       ...(trap ? [{ kind: "trap" as const, ...trap }] : []),
       ...(carry ? [{ kind: "carry" as const, ...carry }] : []),
+      ...(ride ? [{ kind: "ride" as const, ...ride }] : []),
       // The way out of an arena is no way at all.
       ...[this.#versus ? null : this.#world.barricades.nearest(feet, score, range, window => this.#occupied(window))].filter(isDefined),
     ];
@@ -2615,6 +2672,12 @@ export class GameScene extends Scene {
 
     if (inReach.kind === "getaway") {
       this.#getAway(inReach.target, feet);
+
+      return;
+    }
+
+    if (inReach.kind === "ride") {
+      this.#getIn(inReach.car);
 
       return;
     }
@@ -2685,6 +2748,57 @@ export class GameScene extends Scene {
 
       default:
         break;
+    }
+  }
+
+  /**
+   * Whether cars can be driven: for now only in dev mode, by someone playing alone.
+   *
+   * @returns Whether they can
+   */
+  get #canDrive(): boolean {
+    return DEV.on && !this.#crowded && !this.#versus;
+  }
+
+  /**
+   * Has the player get into a car.
+   *
+   * @param car The car's map object
+   */
+  #getIn(car: number): void {
+    if (this.#world.driving.board(car)) {
+      this.#cues.sound("doorOpen");
+      // A trigger already held as they get in doesn't fire from it.
+      this.#seat.triggerSpent = true;
+    }
+    else {
+      this.#refuse();
+    }
+  }
+
+  /**
+   * Has the player get out of the car they're in, or jump off it as it goes, which throws them on the way it went,
+   * and hurts the faster that was.
+   */
+  #getOut(): void {
+    const { jump } = SETTINGS.cars;
+    const way = this.#world.driving.leave();
+
+    if (!way) {
+      this.#refuse();
+
+      return;
+    }
+
+    const speed = length(toGround(way.going));
+
+    this.#player.alight(way.at, scale(way.going, jump.keeps));
+    this.#cues.sound("doorOpen");
+    this.#seat.triggerSpent = true;
+
+    if (speed > jump.safe) {
+      this.#cues.dash(way.at, Math.atan2(way.going.y, way.going.x));
+      this.#player.hurt((speed - jump.safe) * jump.harm);
     }
   }
 
@@ -2886,11 +3000,20 @@ export class GameScene extends Scene {
   /**
    * A car blew up: a blast bigger than a barrel's, and fire on the ground around the wreck, or only steam in the rain.
    *
+   * @param car The car's map object
    * @param center The car's middle
    * @param blast Its blast
    */
-  #onCarBlown(center: TVec, blast: TBlast): void {
+  #onCarBlown(car: number, center: TVec, blast: TBlast): void {
     this.#explode(center, blast, "car");
+
+    // No one who's still in it lives through it, but by what spares them any killing blow.
+    for (const { seat, at } of this.#world.driving.wreck(car)) {
+      this.#turn.as(seat, () => {
+        this.#player.alight(at, ZERO);
+        this.#player.hurt(this.#player.health.max * 2);
+      });
+    }
 
     if (!this.#effects.pour(center, { kind: "fire", ...SETTINGS.cars.fire })) {
       this.#cues.doused(center);
@@ -4010,12 +4133,21 @@ export class GameScene extends Scene {
 
   /**
    * Whether the player can do whatever takes both hands and their feet on the ground: they're alive,
-   * hold nothing up and are ashore.
+   * hold nothing up, and nothing carries them.
    *
    * @returns Whether they can
    */
   get #free(): boolean {
-    return !this.#player.dead && !this.#handsFull && !this.#aboard;
+    return !this.#player.dead && !this.#handsFull && !this.#carried;
+  }
+
+  /**
+   * Whether something carries the player along: the boat, or a car.
+   *
+   * @returns Whether it does
+   */
+  get #carried(): boolean {
+    return isDefined(this.#aboard) || isDefined(this.#world.driving.aboard());
   }
 
   /**
@@ -4920,6 +5052,21 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Has the camera stand back as the car the player is in, or whoever they watch, picks up speed.
+   *
+   * @param real The real time passed
+   */
+  #standBack(real: number): void {
+    const { out, smoothTime } = SETTINGS.camera.drive;
+    const ride = this.#phase === "title" ? null : this.#world.driving.aboard(this.#watched.id)?.ride;
+    const fast = ride ? Math.min(1, length(ride.motion.velocity) / VEHICLES[ride.make].build.top) : 0;
+    const eased = smoothDamp(this.#stretch.share, 1 - (1 - out) * fast, this.#stretch.velocity, smoothTime, real);
+
+    this.#stretch.share = eased.value;
+    this.#stretch.velocity = eased.velocity;
+  }
+
+  /**
    * Shows the crosshair at the mouse while playing with one, its gap as wide as shots can stray
    * at the mouse's distance from the player.
    *
@@ -4927,7 +5074,7 @@ export class GameScene extends Scene {
    * @param real The real time passed
    */
   #updateCrosshair(input: TFrameInput, real: number): void {
-    const visible = this.#phase === "playing" && input.device === "keyboard" && !this.#player.dead && isDefined(input.target);
+    const visible = this.#phase === "playing" && input.device === "keyboard" && !this.#player.dead && !this.#player.inside && isDefined(input.target);
     const spread = visible && isDefined(input.target) ? this.#pageDistance(this.#player.bodyCenter, input.target) * Math.tan(this.#arsenal.spread) : 0;
 
     this.#crosshair.update(real, visible, spread);
@@ -5011,11 +5158,30 @@ export class GameScene extends Scene {
       cooldowns: this.#player.dashReadiness,
       fps: this.#showFps ? this.#fps : null,
       device,
+      car: this.#carView,
       // The guide shows someone new around, a thing at a time.
       hint: this.#run.seconds < HINT_SECONDS && !this.#stint.learning,
       tip: playing ? this.#guide.up : null,
     });
     this.#hud.showPicker(this.#picker());
+  }
+
+  /**
+   * The car the player is in, for the HUD.
+   *
+   * @returns It, or `null` on foot
+   */
+  get #carView(): TNullable<TCarView> {
+    const aboard = this.#world.driving.aboard();
+    const car = aboard && this.#world.cars.find(aboard.ride.id);
+
+    if (!car) {
+      return null;
+    }
+
+    const share = car.health / car.most;
+
+    return { name: VEHICLES[aboard.ride.make].name, share, failing: share < SETTINGS.cars.burns, drives: aboard.drives };
   }
 
   /**
@@ -5143,9 +5309,13 @@ export class GameScene extends Scene {
         struck: at => this.#feedback.clanked(at),
         caught: (at, ground) => this.#feedback.caughtFire(at, ground),
         smoke: (at, thick) => this.#feedback.smoked(at, thick),
-        blew: (_, center, blast) => this.#onCarBlown(center, blast),
+        blew: (car, center, blast) => this.#onCarBlown(car, center, blast),
       },
       stock,
+      driving: {
+        may: () => this.#canDrive,
+        crashed: (_, { at, speed }) => this.#cues.crunched(at, Math.min(1, speed / SETTINGS.cars.crash.worst)),
+      },
       stocks: seat => this.#stockFor(seat),
       harbor: this.#choice.mode === "escape",
       arena: this.#versusMode ? { players: this.#players, place: this.#choice.match.place } : null,

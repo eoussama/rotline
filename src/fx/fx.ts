@@ -25,7 +25,7 @@ import { MELEE } from "../content/weapons";
 import { isBoss, ZOMBIES } from "../content/zombies";
 import { pickOne } from "../core/random";
 import { litAt } from "../core/shade";
-import { offset } from "../core/vec";
+import { length, offset, sub } from "../core/vec";
 import { Resources } from "../resources";
 import { SETTINGS } from "../settings";
 import { Blasts } from "./blasts";
@@ -171,6 +171,11 @@ const SHADOW = { most: 28, length: 34, opacity: 0.5, faintest: 0.06, width: 20 }
 const BARREL = { perPuff: 0.035, most: 1, smokes: 0.12, cooling: 0.55, rest: 0.12, every: 0.05 } as const;
 
 /**
+ * How wide the mark a tire leaves is, and how far each stretch of it runs into the next, in world units.
+ */
+const TREAD = { width: 6.5, lap: 2 } as const;
+
+/**
  * What the effects ask of the world, and tell it, for sounds.
  */
 export interface TFxListeners {
@@ -200,6 +205,8 @@ export class Fx {
   readonly #particles: Particles;
   readonly #debris = new DebrisField(SETTINGS.fx.debris, SETTINGS.fx.most.high.debris);
   readonly #decals = new Decals(SETTINGS.fx.most.high.decals);
+  /** The marks of sliding tires, kept apart so no blood makes way for them */
+  readonly #treads = new Decals(SETTINGS.fx.most.high.treads);
   readonly #gunfire = new Gunfire();
   readonly #blasts: Blasts;
   readonly #bodies: () => Iterable<{ readonly pos: TVec }>;
@@ -241,6 +248,7 @@ export class Fx {
     });
 
     scene.add(new DrawLayer(GROUND_DEPTH, (context) => {
+      this.#treads.draw(context);
       this.#decals.draw(context);
       this.#blasts.drawLights(context);
       this.#drawShadows(context, scene.camera.viewport);
@@ -266,6 +274,7 @@ export class Fx {
     this.#particles.quality = high ? 1 : SETTINGS.fx.lowParticles;
     this.#debris.most = most.debris;
     this.#decals.most = most.decals;
+    this.#treads.most = most.treads;
     this.#corpses.most = most.corpses;
   }
 
@@ -949,6 +958,60 @@ export class Fx {
   }
 
   /**
+   * A tire slid over the street, leaving its mark.
+   *
+   * @param from Where it was
+   * @param to Where it got to
+   * @param hard How hard it slid, from 0 to 1
+   */
+  tread(from: TVec, to: TVec, hard: number): void {
+    const { tread } = fxTextures();
+    const way = sub(to, from);
+    const scale = TREAD.width / tread.height;
+
+    // Each stretch runs a little into the next, so no gap shows as they turn.
+    this.#treads.add(tread, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, rotation: Math.atan2(way.y, way.x), scale, stretch: (length(way) + TREAD.lap) / (tread.width * scale), opacity: 0.22 + 0.4 * hard, life: SETTINGS.feel.treadLife });
+  }
+
+  /**
+   * A tire threw something up behind it: dust as it slid, or spray off a wet street.
+   *
+   * @param at Where it stands
+   * @param angle The way it's thrown, in radians
+   * @param wet Whether it's spray
+   */
+  kickedUp(at: TVec, angle: number, wet: boolean): void {
+    if (wet) {
+      this.#particles.burst("spray", at, 3, angle, 0.9);
+    }
+    else {
+      this.#particles.burst("tireDust", at, 2, angle, 1.2);
+    }
+  }
+
+  /**
+   * A car's exhaust puffed.
+   *
+   * @param at Where it comes out
+   * @param angle The way it's blown, in radians
+   */
+  exhaust(at: TVec, angle: number): void {
+    this.#particles.burst("exhaust", at, 2, angle, 0.7);
+  }
+
+  /**
+   * A car ran into something: sparks off its panels, bits of it knocked off, and dust.
+   *
+   * @param at Where they touched
+   * @param hard How hard, from 0 to 1
+   */
+  crunched(at: TVec, hard: number): void {
+    this.#particles.burst("sparks", at, Math.round(8 + 22 * hard));
+    this.#particles.burst("dust", at, Math.round(4 + 10 * hard));
+    this.#scatter(at, Math.round(2 + 6 * hard), TINTS.rubble, 0.5);
+  }
+
+  /**
    * A boat's engine puffs smoke, thicker the harder it works.
    *
    * @param at Where it comes out
@@ -1365,6 +1428,7 @@ export class Fx {
 
     this.#debris.update(seconds);
     this.#decals.update(seconds);
+    this.#treads.update(seconds);
     this.#gunfire.update(seconds);
     this.#blasts.update(seconds);
     this.#swipes.update(seconds);
@@ -1389,6 +1453,7 @@ export class Fx {
     this.#particles.reset();
     this.#debris.reset();
     this.#decals.reset();
+    this.#treads.reset();
     this.#gunfire.reset();
     this.#blasts.reset();
     this.#swipes.reset();

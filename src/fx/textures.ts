@@ -35,6 +35,8 @@ export interface TFxTextures {
   readonly cracks: readonly HTMLCanvasElement[];
   /** A short curl of foam, as the sea's own ripples are drawn, for a boat's wash */
   readonly foam: ImageSource;
+  /** A stretch of the mark a sliding tire leaves, soft at its sides, along x */
+  readonly tread: HTMLCanvasElement;
   /** A round saw blade in flight */
   readonly blade: HTMLCanvasElement;
   /** A rocket in flight, its nose to the right */
@@ -285,6 +287,16 @@ export function fxTextures(): TFxTextures {
       shape("#c08a34", [[27, -5], [30, -7], [30, 7], [27, 5]]);
       shape("#a8281e", [[30, -7], [36, -7], [45, 0], [36, 7], [30, 7]]);
       shape("#d3452f", [[30, -7], [36, -7], [45, 0], [30, -1]]);
+    }),
+    tread: paintCanvas(16, 12, (context) => {
+      const edge = context.createLinearGradient(0, 0, 0, 12);
+
+      for (const [at, solid] of [[0, 0], [0.22, 0.75], [0.42, 1], [0.5, 0.62], [0.58, 1], [0.78, 0.75], [1, 0]] as const) {
+        edge.addColorStop(at, `rgba(22, 19, 17, ${solid})`);
+      }
+
+      context.fillStyle = edge;
+      context.fillRect(0, 0, 16, 12);
     }),
     scorches: Resources.fx.scorches.map(scorch => scorch.image),
     cracks: [cracks(7), cracks(21), cracks(34)],

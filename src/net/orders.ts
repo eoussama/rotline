@@ -34,7 +34,7 @@ const DEVICES = ["keyboard", "gamepad", "touch"] as const satisfies readonly TDe
 /**
  * What else an order's first byte says: what's held, and what follows.
  */
-const HOLDS = { fire: 1, melee: 2, using: 4, aims: 8, target: 16, buttons: 32, card: 64 } as const;
+const HOLDS = { fire: 1, melee: 2, using: 4, aims: 8, target: 16, buttons: 32, card: 64, dash: 128 } as const;
 
 /**
  * What a card move that isn't a card's place is sent as.
@@ -93,7 +93,8 @@ function writeOrder(writer: Writer, sent: TSentOrder): void {
     + (aims ? HOLDS.aims : 0)
     + (isDefined(target) ? HOLDS.target : 0)
     + (buttons > 0 ? HOLDS.buttons : 0)
-    + (isDefined(card) ? HOLDS.card : 0),
+    + (isDefined(card) ? HOLDS.card : 0)
+    + (input.dashHeld ? HOLDS.dash : 0),
   );
   writer.u8(DEVICES.indexOf(input.device));
   writer.count(Math.round(own * PER_SECOND));
@@ -177,6 +178,7 @@ function readOrder(reader: Reader, seq: number, now: number): TSentOrder {
         target,
         fire: has(HOLDS.fire),
         meleeHeld: has(HOLDS.melee),
+        dashHeld: has(HOLDS.dash),
         using: has(HOLDS.using),
         pressed,
         pick: null,

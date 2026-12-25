@@ -15,7 +15,7 @@ import { dashLeft, dashReadiness, dashWorth, READY, startDash, stepDash, untouch
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, heal, isDead, isFatal, spare, tick } from "../../core/health";
 import { addPush, stepPush } from "../../core/knockback";
-import { add, scale, wayOf, ZERO } from "../../core/vec";
+import { add, length, scale, wayOf, ZERO } from "../../core/vec";
 import { DEV } from "../../dev";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
@@ -79,8 +79,9 @@ export class Player extends Character {
   haste = 1;
   /** Whether something is held overhead, which slows the player and raises their arms */
   #carrying = false;
-  /** Whether the player rides something out of the horde's reach, such as the boat */
+  /** Whether the player rides something out of the horde's reach, such as the boat, and whether they're inside it, out of sight */
   #riding = false;
+  #inside = false;
   /** Whether the next killing blow is spared, once, such as with a perk */
   secondWind = false;
   /** What a spared killing blow leaves: the share of health, and the seconds nothing can touch the player */
@@ -304,6 +305,7 @@ export class Player extends Character {
     this.grip = 1;
     this.#carrying = false;
     this.#riding = false;
+    this.#inside = false;
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;
@@ -333,6 +335,7 @@ export class Player extends Character {
    */
   step(grid: TGrid, move: TVec, aim: TVec, seconds: number, blockers: readonly TBox[] = []): void {
     this.#riding = false;
+    this.#inside = false;
 
     if (this.dead) {
       this.pose = "death";
@@ -369,12 +372,41 @@ export class Player extends Character {
    * @param at Where it has them
    * @param aim The aim direction, or zero to go on facing the way they do
    * @param seconds The frame time
+   * @param inside Whether they're inside it, such as at the wheel of a car, where no one sees them
    */
-  ride(at: TVec, aim: TVec, seconds: number): void {
+  ride(at: TVec, aim: TVec, seconds: number, inside = false): void {
     this.#riding = true;
+    this.#inside = inside;
     this.#halt();
     this.pos.setTo(at.x, at.y);
     this.#stand(ZERO, aim, seconds);
+  }
+
+  /**
+   * Gets off what carried them along, thrown on the way it had them going.
+   *
+   * @param at Where they get to
+   * @param going How fast it had them going, in the world
+   */
+  alight(at: TVec, going: TVec): void {
+    const speed = length(going);
+
+    this.#riding = false;
+    this.#inside = false;
+    this.pos.setTo(at.x, at.y);
+
+    if (speed > 0) {
+      this.#throw(scale(going, 1 / speed), speed);
+    }
+  }
+
+  /**
+   * Whether they're inside what they ride, where no one sees them.
+   *
+   * @returns Whether they are
+   */
+  get inside(): boolean {
+    return this.#inside;
   }
 
   /**
@@ -402,7 +434,7 @@ export class Player extends Character {
     this.#skin.settle(seconds);
     this.#showGear();
     // Half there while nothing can touch them, so the dodge reads.
-    this.graphics.opacity = this.#flash > 0 ? 0.4 : this.untouchable ? 0.55 : 1;
+    this.graphics.opacity = this.#inside ? 0 : this.#flash > 0 ? 0.4 : this.untouchable ? 0.55 : 1;
   }
 
   /**

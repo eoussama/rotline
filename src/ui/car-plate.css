@@ -1,0 +1,90 @@
+/* The car the player is in: its name over how much it still takes. At the wheel it stands in for the weapons, which
+   the driver's hands are too busy for, and over them for whoever rides along. */
+.car {
+  display: grid;
+  gap: 5px;
+  box-sizing: border-box;
+  width: var(--car, 196px);
+  padding: 2px 6px 5px;
+}
+
+.car[hidden] {
+  display: none;
+}
+
+.car__name {
+  font-family: var(--display);
+  font-size: calc(17px * var(--type));
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-align: end;
+  text-shadow: 0 1px 2px #000;
+  text-transform: uppercase;
+}
+
+.car__bar {
+  height: 10px;
+  border: 2px solid #0d0b0a;
+  border-radius: 3px;
+  background: rgb(0 0 0 / 55%);
+  overflow: hidden;
+}
+
+.car__fill {
+  width: calc(var(--left, 1) * 100%);
+  height: 100%;
+  background: linear-gradient(#e9c77a, #cf9b3a 55%, #97691c);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
+  transition: width 0.12s linear;
+}
+
+/* It's about to catch fire, or on fire already. */
+.car--failing .car__fill {
+  background: linear-gradient(#ff7b6b, #c42c22 55%, #7d140e);
+  animation: car-failing 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes car-failing {
+  to {
+    filter: brightness(1.5);
+  }
+}
+
+.hud[data-car="drives"] :is(.hud__slots, .hud__weapon-plate),
+.hud[data-device="touch"][data-car="drives"] .hud__touch:is(.hud__touch--reload, .hud__touch--swap, .hud__touch--melee, .hud__touch--grenade, .hud__touch--plant, .hud__touch--ability, .hud__touch--build) {
+  display: none;
+}
+
+/* The dash's button is the handbrake, where a thumb finds it first. */
+.hud[data-car="drives"] .hud__touch--dash {
+  --icon: url("../../assets/ui/icon-handbrake.svg");
+  --column: 0;
+  --row: 0;
+}
+
+/* A phone: what's left of it is what counts. */
+@media (max-height: 500px), (max-width: 500px) {
+  .car {
+    --car: 132px;
+    gap: 3px;
+    padding: 4px 8px 6px;
+    border-width: 0;
+    border-image-source: none;
+    border-radius: 5px;
+    background: var(--glass);
+  }
+
+  .car__name {
+    font-size: calc(12px * var(--type));
+  }
+
+  .car__bar {
+    height: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .car--failing .car__fill {
+    animation: none;
+  }
+}

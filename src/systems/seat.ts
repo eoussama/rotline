@@ -21,6 +21,7 @@ import type { TCarryInReach } from "./carrying";
 import type { Companion } from "./companion";
 import type { TDefenseInReach } from "./defenses";
 import type { TMateInReach } from "./downs";
+import type { TRideInReach } from "./driving";
 import type { TGetawayInReach } from "./getaway";
 import type { Goals } from "./goals";
 import type { TBoxInReach } from "./mystery-box";
@@ -51,6 +52,7 @@ export type TInReach
     | ({ readonly kind: "trap" } & TTrapInReach)
     | ({ readonly kind: "carry" } & TCarryInReach)
     | ({ readonly kind: "getaway" } & TGetawayInReach)
+    | ({ readonly kind: "ride" } & TRideInReach)
     | ({ readonly kind: "defense" } & TDefenseInReach)
     | ({ readonly kind: "mend" } & TMendInReach)
     | ({ readonly kind: "mate" } & TMateInReach)
@@ -92,7 +94,7 @@ export interface TCardPlay {
  * Nothing asked for at all.
  */
 export const STILL: TOrder = {
-  input: { move: ZERO, aim: ZERO, target: null, fire: false, meleeHeld: false, using: false, pressed: new Set(), pick: null, navigate: 0, adjust: 0, zoom: 0, button: null, device: "keyboard" },
+  input: { move: ZERO, aim: ZERO, target: null, fire: false, meleeHeld: false, dashHeld: false, using: false, pressed: new Set(), pick: null, navigate: 0, adjust: 0, zoom: 0, button: null, device: "keyboard" },
   pressed: new Set(),
   own: 0,
   seconds: 0,

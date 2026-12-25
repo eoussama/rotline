@@ -92,9 +92,10 @@ const BACK = { from: 2.2, keep: 1.4, straight: 2.7 } as const;
 
 /**
  * How a car turns: how eagerly toward the stick, how fast it takes the turn up, how fast it must go to turn as it
- * can, how much less it does at top speed, and how much more with the handbrake on.
+ * can, and how much of that it does barely moving, enough to swing its nose off what it ran into; how much less it
+ * does at top speed, and how much more with the handbrake on.
  */
-const TURN = { eager: 7, response: 11, way: 120, stiff: 0.32, handbrake: 1.45, most: 5 } as const;
+const TURN = { eager: 7, response: 11, way: 120, least: 0.42, stiff: 0.32, handbrake: 1.45, most: 5 } as const;
 
 /**
  * How fast a car loses its speed: rolling on its own, and with the handbrake on.
@@ -181,7 +182,7 @@ function drive(motion: TMotion, asked: TDriverAsks, build: TCarBuild, hold: numb
   // Backing up, its tail goes where the stick points.
   const toward = !back ? off : speed > STILL ? (Math.abs(off) > BACK.straight ? 0 : off) : shortestTurn(off + Math.PI);
   const pace = Math.abs(speed);
-  const most = turn * Math.min(1, pace / TURN.way) * (1 - TURN.stiff * Math.min(1, pace / top)) * (asked.handbrake ? TURN.handbrake : 1);
+  const most = turn * Math.max(pushed ? TURN.least * push : 0, Math.min(1, pace / TURN.way)) * (1 - TURN.stiff * Math.min(1, pace / top)) * (asked.handbrake ? TURN.handbrake : 1);
   const spin = fade(motion.spin, Math.max(-most, Math.min(most, toward * TURN.eager)), TURN.response, seconds);
   const slide = dot(velocity, aside);
   const holds = grip * hold * (asked.handbrake ? SLIP.handbrake : Math.abs(slide) > SLIP.from ? SLIP.sliding : 1);
@@ -192,8 +193,9 @@ function drive(motion: TMotion, asked: TDriverAsks, build: TCarBuild, hold: numb
 }
 
 /**
- * The circles that stand in for a car's outline, over the ground, from its middle: a row down either side. They
- * glance off corners and along rows of tiles where its own corners would catch.
+ * The circles that stand in for a car's outline, over the ground, from its middle: a row down either side, and one
+ * between those at its nose and its tail, or a post would sink into its bumper. They glance off corners and along rows
+ * of tiles where its own corners would catch.
  *
  * @param size How long and wide it is
  * @returns Their middles, and how wide each is
@@ -203,7 +205,9 @@ function hullOf(size: TCarBuild["size"]): { readonly radius: number; readonly mi
   const reach = size.length / 2 - radius;
   const count = Math.ceil((reach * 2) / (radius * HULL_GAP));
 
-  return { radius, middles: Array.from({ length: count + 1 }, (_, index) => -reach + (index / count) * reach * 2).flatMap(x => [{ x, y: -radius }, { x, y: radius }]) };
+  const sides = Array.from({ length: count + 1 }, (_, index) => -reach + (index / count) * reach * 2).flatMap(x => [{ x, y: -radius }, { x, y: radius }]);
+
+  return { radius, middles: [...sides, { x: -reach, y: 0 }, { x: reach, y: 0 }] };
 }
 
 /**

@@ -32,6 +32,7 @@ import { blastDamage } from "../core/hazards";
 import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
+import { freeOffer } from "../core/stations";
 import { MOST_SEATS, PerSeat } from "../core/turn";
 import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, moveBox, normalize, sub } from "../core/vec";
 import { waveHarm } from "../core/versus";
@@ -485,7 +486,7 @@ export class Carrying {
    * @returns The offer, or `null` with nothing carried
    */
   get heldOffer(): TNullable<TOffer> {
-    return this.#held ? { ...offer("setDown", t("Set down {name}", { name: this.#held.thing.name })), throws: true, turns: this.#turnable } : null;
+    return this.#held ? { ...freeOffer("setDown", t("Set down {name}", { name: this.#held.thing.name })), throws: true, turns: this.#turnable } : null;
   }
 
   /**
@@ -507,7 +508,7 @@ export class Carrying {
       const gap = distance(feet, boxMiddle(item.base));
 
       if (!item.thing.fixed && gap <= range && (!best || gap < best.distance)) {
-        best = { offer: offer("pickUp", t("Pick up {name}", { name: item.thing.name })), distance: gap, view: item.body, item };
+        best = { offer: freeOffer("pickUp", t("Pick up {name}", { name: item.thing.name })), distance: gap, view: item.body, item };
       }
     }
 
@@ -1307,15 +1308,4 @@ function show(item: TCarryable, middle: TVec, height: number): void {
   if (item.shadow && item.shadowOffset) {
     item.shadow.pos = vec(middle.x + item.shadowOffset.x, middle.y + item.shadowOffset.y);
   }
-}
-
-/**
- * Builds an offer for carrying, which costs nothing.
- *
- * @param action What it does
- * @param label What the prompt says
- * @returns The offer
- */
-function offer(action: "pickUp" | "setDown", label: string): TOffer {
-  return { action, label, price: 0, scoreGate: 0, blocked: null };
 }

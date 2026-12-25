@@ -36,6 +36,7 @@ import type { TTracer } from "../fx/gunfire";
 import type { TDevice } from "../input/player-input";
 import type { THit } from "./horde";
 import type { TWound } from "./rivals";
+import type { TTraffic } from "./wheels";
 
 import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
@@ -76,6 +77,7 @@ import { SETTINGS } from "../settings";
 import { Attacks } from "./attacks";
 import { Mixer } from "./mixer";
 import { Rumble } from "./rumble";
+import { Wheels } from "./wheels";
 
 
 
@@ -246,6 +248,11 @@ const GUSH_HEARD = 460;
 const CLANK_GAP = 0.07;
 
 /**
+ * How hard a car's crash hits at its worst: the thump under it, and how much it shakes the screen, at the least and most.
+ */
+const CRASH = { thump: 0.8, shape: { from: 120, to: 34, seconds: 0.28 }, trauma: { least: 0.14, most: 0.5 } } as const;
+
+/**
  * How dark smoke draws in round the player once it has all their breath, from 0 to 1.
  */
 const CHOKED = 0.55;
@@ -334,6 +341,8 @@ export interface TFeedbackScene {
   readonly fire: number;
   /** The boat's engine: how hard it runs, from 0 to 1, and where, or `null` without a boat */
   readonly engine: TNullable<{ readonly power: number; readonly at: TVec }>;
+  /** The cars on the go */
+  readonly traffic: TTraffic;
   /** The water shooting out of burst hydrants: how hard, from 0 to 1, and where */
   readonly gushing: readonly { readonly power: number; readonly at: TVec }[];
 }
@@ -347,6 +356,7 @@ export class Feedback {
   readonly #mixer: Mixer;
   readonly #fx: Fx;
   readonly #attacks: Attacks;
+  readonly #wheels: Wheels;
   readonly #hits: HitMarks;
   readonly #post: PostFx;
   #preferences: TPreferences;
@@ -448,6 +458,7 @@ export class Feedback {
       shake: trauma => this.#shake(trauma),
       random,
     });
+    this.#wheels = new Wheels({ fx: this.#fx, synth: () => this.#mixer.synth, heard: (at, reach) => this.#heard(at, reach), random });
     this.#hits = new HitMarks(scene);
     this.#post = new PostFx(engine);
     this.#preferences = preferences;
@@ -1014,6 +1025,23 @@ export class Feedback {
     if (this.#due("car", CLANK_GAP)) {
       this.#playAt("meleeHit", at, 0.55 + this.#random() * 0.1, 0.55);
     }
+  }
+
+  /**
+   * A car ran into something: a heavy crump of its panels, felt by whoever's at its wheel.
+   *
+   * @param at Where they touched
+   * @param hard How hard, from 0 to 1
+   */
+  crunched(at: TVec, hard: number): void {
+    const loud = 0.5 + 0.5 * hard;
+
+    this.#fx.crunched(at, hard);
+    this.#playAt("bodySlam", at, 0.62 + this.#random() * 0.08, loud);
+    this.#playAt("meleeHit", at, 0.42 + this.#random() * 0.06, loud);
+    this.#mixer.synth?.thump(CRASH.thump * hard * (this.#elsewhere ? 1 : this.#heard(at)), CRASH.shape);
+    this.#shake(CRASH.trauma.least + (CRASH.trauma.most - CRASH.trauma.least) * hard);
+    this.#punchIn(SETTINGS.feel.punch.blast * 0.5 * hard);
   }
 
   /**
@@ -2623,7 +2651,8 @@ export class Feedback {
     this.#mixer.synth?.whir(scene.spin);
     this.#mixer.synth?.motor(scene.sawing, this.#clock - this.#lastBite < BITE_SECONDS);
     this.#mixer.synth?.gush(Math.max(0, ...scene.gushing.map(({ power, at }) => power * this.#heard(at, GUSH_HEARD))));
-    this.#mixer.synth?.engine(scene.engine ? this.#heard(scene.engine.at, ENGINE_HEARD) : 0, scene.engine?.power ?? 0);
+    this.#mixer.synth?.engine("boat", "boat", scene.engine && { loud: this.#heard(scene.engine.at, ENGINE_HEARD), power: scene.engine.power });
+    this.#wheels.update(scene.traffic, scene.still ? 0 : game);
 
     this.#feed = stepFeed(this.#feed, real);
 
@@ -2801,6 +2830,7 @@ export class Feedback {
   reset(): void {
     this.#fx.reset();
     this.#attacks.reset();
+    this.#wheels.reset();
     this.#hits.clear();
     this.#post.reset();
     this.settle();

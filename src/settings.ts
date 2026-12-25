@@ -198,6 +198,14 @@ export const SETTINGS = {
     leap: { height: 16, seconds: 0.42 },
     fire: { radius: 78, life: 7 },
     embers: 9,
+    /** How close to a car's side to get in, in world units */
+    reach: 26,
+    /** How well its tires hold on a wet street, as a share of a dry one */
+    wetHold: 0.66,
+    /** How fast one runs into something, over the ground in world units a second, before it wears for it, how much, in pistol hits for each unit faster, and how fast it sounds and feels its worst */
+    crash: { from: 150, wear: 0.016, worst: 430 },
+    /** How fast one goes, over the ground, before jumping off hurts, how much for each unit faster, and how much of its speed whoever jumps keeps */
+    jump: { safe: 170, harm: 0.075, keeps: 0.85 },
   },
   powerUps: {
     /** The chance a kill drops one */
@@ -405,6 +413,8 @@ export const SETTINGS = {
     aimLead: 40,
     /** How far over the middle the survivor stands on an upright screen, as a share of its height, clear of the thumbs and buttons along the bottom */
     uprightLift: 0.07,
+    /** At the wheel: how many seconds ahead of the car the camera looks, how far out it zooms at top speed, and roughly how many seconds it takes to */
+    drive: { ahead: 0.36, out: 0.84, smoothTime: 0.6 },
     /** Zooming with Ctrl and the wheel: how much each pixel scrolled zooms, the limits either way, and roughly how many seconds the camera takes to get there */
     zoom: { perPixel: 0.0015, least: 0.75, most: 2, smoothTime: 0.12 },
     /** How far in tablets and phones start, so the survivor isn't tiny on a small screen: phones, the smallest, the closest */
@@ -555,6 +565,8 @@ export const SETTINGS = {
     maxNumbers: 48,
     /** Seconds a mark on the ground lasts before fading */
     decalLife: 30,
+    /** Seconds the marks tires leave last before they fade */
+    treadLife: 9,
     /** Trauma each drum beating a round in adds, at full strength */
     drumTrauma: 0.28,
   },
@@ -566,8 +578,8 @@ export const SETTINGS = {
     pickupHop: { gravity: 1100, bounce: 0.38, friction: 0.55, drag: 7, rest: 14 },
     /** The most of each kind of effect at once, on full and lighter effects */
     most: {
-      high: { debris: 260, decals: 220, corpses: 40 },
-      low: { debris: 80, decals: 90, corpses: 10 },
+      high: { debris: 260, decals: 220, treads: 420, corpses: 40 },
+      low: { debris: 80, decals: 90, treads: 140, corpses: 10 },
     },
     /** How many particles lighter effects draw, as a share of full */
     lowParticles: 0.45,
@@ -647,8 +659,13 @@ export const SETTINGS = {
       motor: { level: 0.13, idle: 62, cutting: 94 },
       /** A spinning gun's barrels: how loud at full speed, and their pitch as they start and at full speed, in hertz */
       whir: { level: 0.05, from: 70, to: 310 },
-      /** A boat's diesel: how loud up close, and from its first turns to full ahead, its pitch and its strokes, and how bright it sounds, in hertz */
-      engine: { level: 0.34, pitch: [44, 62], beat: [5.5, 12], tone: [260, 620] },
+      /** A boat's diesel, and a car's engine: how loud up close, from barely turning over to flat out, its pitch and its strokes, and how bright it sounds, in hertz, and how many seconds it takes to pick up */
+      engines: {
+        boat: { level: 0.34, pitch: [44, 62], beat: [5.5, 12], tone: [260, 620], lag: 0.3 },
+        car: { level: 0.24, pitch: [38, 132], beat: [12, 44], tone: [300, 1250], lag: 0.06 },
+      },
+      /** Tires sliding over the street: how loud up close, the two notes they sing, and the scrub under them, in hertz */
+      squeal: { level: 0.5, low: 880, high: 1340, scrub: 2100 },
       /** A burst hydrant's water: how loud up close, and its rush and its splash, in hertz */
       gush: { level: 0.3, rush: 520, splash: 2600 },
       /** The least time between two zaps, in seconds, so a held stream of lightning crackles rather than screams */

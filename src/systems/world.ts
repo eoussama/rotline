@@ -14,6 +14,7 @@ import type { THarbor } from "../world/harbor";
 import type { TNode } from "../world/lattice";
 import type { TCarryListeners } from "./carrying";
 import type { TCarListeners } from "./cars";
+import type { TDrivingNeeds } from "./driving";
 import type { TFireListeners } from "./fires";
 import type { Horde } from "./horde";
 import type { Level } from "./level";
@@ -25,6 +26,7 @@ import { Stage } from "../art/stage";
 import { addFragment, createLevel } from "../core/fragment";
 import { CELL_TILES } from "../core/grid";
 import { ledgerSection, sameValue } from "../core/ledger";
+import { boxesOverlap } from "../core/vec";
 import { SeeThrough } from "../fx/see-through";
 import { Art } from "../resources";
 import { SETTINGS } from "../settings";
@@ -34,6 +36,7 @@ import { Barrels } from "./barrels";
 import { Barricades } from "./barricades";
 import { Carrying } from "./carrying";
 import { Cars } from "./cars";
+import { Driving } from "./driving";
 import { Fires } from "./fires";
 import { MysteryBox } from "./mystery-box";
 import { PerkMachines } from "./perk-machines";
@@ -76,6 +79,8 @@ export interface TWorldNeeds {
   readonly wet: boolean;
   /** What to call as the cars about town are hit, burn and blow up */
   readonly cars: TCarListeners;
+  /** Who may drive what, and what to call as a car someone drives runs into something */
+  readonly driving: Pick<TDrivingNeeds, "may" | "crashed">;
   /** What the run can bring, and what each seat's player can have of it */
   readonly stock: TStock;
   readonly stocks: (seat: number) => TStock;
@@ -141,6 +146,7 @@ export class World {
   readonly barrels: Barrels;
   readonly fires: Fires;
   readonly cars: Cars;
+  readonly driving: Driving;
   readonly carrying: Carrying;
   readonly seeThrough: SeeThrough;
   readonly #stage: Stage;
@@ -183,6 +189,14 @@ export class World {
     this.barrels = new Barrels(this.#stage, level);
     this.fires = new Fires(this.#stage, needs.wet, needs.fires);
     this.cars = new Cars(this.#stage, level, turn, this.fires, needs.cars);
+    this.driving = new Driving({
+      cars: this.cars,
+      turn,
+      road: car => ({ hold: needs.wet ? SETTINGS.cars.wetHold : 1, blocks: area => [...level.roadblocks(area, car), ...this.fixtures.filter(box => boxesOverlap(box, area))] }),
+      fits: ground => level.groundClear(ground, this.fixtures),
+      open: (from, to) => level.openBetween(from, to),
+      ...needs.driving,
+    });
     this.carrying = new Carrying(this.#stage, level, horde, turn, carry);
     this.seeThrough = new SeeThrough();
     this.#plan = needs.arena
@@ -268,6 +282,7 @@ export class World {
       ["boards", this.#level.boards],
       ["props", this.carrying.ledger],
       ["barrels", this.barrels.ledger],
+      ["rides", this.driving.ledger],
       ["cars", this.cars.ledger],
       ["chests", this.stations.ledger],
       ["box", this.box.ledger],

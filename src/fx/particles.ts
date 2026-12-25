@@ -10,7 +10,7 @@ import { fxTextures } from "./textures";
 /**
  * The kinds of particle bursts.
  */
-export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "soot" | "embers" | "acid" | "venom" | "glue" | "water" | "splinters" | "frost" | "arc" | "void" | "mend" | "wash";
+export type TParticleKind = "muzzleSmoke" | "barrelSmoke" | "muzzleSparks" | "steam" | "sparks" | "dust" | "footDust" | "blood" | "fire" | "smoke" | "soot" | "embers" | "acid" | "venom" | "glue" | "water" | "splinters" | "frost" | "arc" | "void" | "mend" | "wash" | "tireDust" | "spray" | "exhaust";
 
 /**
  * How a kind of particle looks and moves. Sizes are in world units, lives in milliseconds.
@@ -107,6 +107,21 @@ const PRESETS: Readonly<Record<TParticleKind, () => TPreset>> = {
     max: 240,
     z: -0.72,
     radius: 13,
+  }),
+  // Off a sliding tire: pale and thick, close to the ground, under whoever stands there.
+  tireDust: () => ({
+    particle: { graphic: fxTextures().smoke.toSprite(), beginColor: Color.fromHex("#b9b1a6"), endColor: Color.fromHex("#8d867c"), fade: true, transform: ParticleTransform.Global, life: 760, startSize: 8, endSize: 34, minSpeed: 8, maxSpeed: 46, opacity: 0.42, randomRotation: true, angularVelocity: 1 },
+    max: 300,
+    z: -0.28,
+    radius: 3,
+  }),
+  // Thrown off a wet street by a tire.
+  spray: () => ({ particle: round("#d3dfe2", "#6f8893", { life: 340, startSize: 3.4, endSize: 7, minSpeed: 40, maxSpeed: 150, opacity: 0.4 }), max: 400, z: -0.28, radius: 4 }),
+  exhaust: () => ({
+    particle: { graphic: fxTextures().smoke.toSprite(), fade: true, transform: ParticleTransform.Global, life: 700, startSize: 4, endSize: 20, minSpeed: 12, maxSpeed: 40, opacity: 0.32, randomRotation: true, angularVelocity: 1 },
+    max: 200,
+    z: -0.27,
+    radius: 1,
   }),
   // Drops of acid in the air: out of a mouth, or off a glob in flight.
   venom: () => ({ particle: round("#e6ff9e", "#4c9a1c", { life: 380, startSize: 4.4, endSize: 1.2, minSpeed: 18, maxSpeed: 130 }), max: 400, z: 8.6, radius: 3 }),

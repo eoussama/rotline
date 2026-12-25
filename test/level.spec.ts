@@ -549,6 +549,40 @@ describe("explosive barrels", () => {
   });
 });
 
+describe("what stops a car", () => {
+  const ready = (): Level => new Level(parseTiledMap(sketch(ROOMS), 32));
+  const all = { left: 0, top: 0, right: 12 * 32, bottom: 8 * 32 };
+
+  it("is walls, windows and shut doors, whole rows of them at a time", () => {
+    const level = ready();
+    const rows = level.roadblocks(all, 1);
+
+    expect(rows).toContainEqual({ left: 0, top: 0, right: 12 * 32, bottom: 32 });
+    // The door, and the window lower down.
+    expect(rows).toContainEqual({ left: 5 * 32, top: 2 * 32, right: 6 * 32, bottom: 3 * 32 });
+    expect(rows).toContainEqual({ left: 5 * 32, top: 5 * 32, right: 6 * 32, bottom: 6 * 32 });
+    expect(level.roadblocks({ left: 40, top: 40, right: 60, bottom: 60 }, 1)).toEqual([]);
+
+    level.open(level.data.doors[0]!);
+    expect(level.roadblocks(all, 1)).not.toContainEqual({ left: 5 * 32, top: 2 * 32, right: 6 * 32, bottom: 3 * 32 });
+  });
+
+  it("is whatever the player built that stands shut, and other cars, but never the car itself", () => {
+    const level = ready();
+    const wall = { left: 2 * 32, right: 3 * 32, top: 2.5 * 32 - 5, bottom: 2.5 * 32 + 5 };
+    const [own, other] = [{ left: 40, top: 40, right: 90, bottom: 60 }, { left: 40, top: 120, right: 90, bottom: 150 }];
+    const area = { left: 33, top: 33, right: 5 * 32 - 1, bottom: 7 * 32 - 1 };
+
+    level.build({ tile: { x: 2, y: 2 }, boxes: [wall], solid: true, toll: 7 });
+    level.stand(1, { boxes: [own], toll: null });
+    level.stand(2, { boxes: [other], toll: null });
+
+    expect(level.roadblocks(area, 1)).toHaveLength(2);
+    expect(level.roadblocks(area, 1)).toEqual(expect.arrayContaining([wall, other]));
+    expect(level.roadblocks(area, 2)).toEqual(expect.arrayContaining([wall, own]));
+  });
+});
+
 describe("what the player builds", () => {
   const strip = { left: 2 * 32, right: 3 * 32, top: 2.5 * 32 - 5, bottom: 2.5 * 32 + 5 };
   const tile = { x: 2, y: 2 };

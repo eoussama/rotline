@@ -5,7 +5,7 @@ import type { Zombie } from "../actors/characters/zombie";
 import type { TDefenseId } from "../content/defenses";
 import type { TBlast } from "../content/weapons";
 import type { TLedgerSection } from "../core/ledger";
-import type { TBlockReason, TOffer } from "../core/stations";
+import type { TOffer } from "../core/stations";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Horde } from "./horde";
@@ -21,6 +21,7 @@ import { setDownSpots, SHAKE, shakeSway } from "../core/carry";
 import { footprint, pickTarget, spikesReach, thickest, wornStage } from "../core/defenses";
 import { blastDamage } from "../core/hazards";
 import { ledgerSection } from "../core/ledger";
+import { freeOffer } from "../core/stations";
 import { MOST_SEATS, PerSeat } from "../core/turn";
 import { boxesOverlap, distance, normalize, offset, sub } from "../core/vec";
 import { t } from "../core/words";
@@ -367,7 +368,7 @@ export class Defenses {
   get heldOffer(): TNullable<TOffer> {
     const held = this.#held;
 
-    return held ? { ...offer("setDown", t("Place {name}", { name: DEFENSES[held.id].name }), isDefined(held.spot) ? null : "noRoom"), turns: turns(held.id) } : null;
+    return held ? { ...freeOffer("setDown", t("Place {name}", { name: DEFENSES[held.id].name }), isDefined(held.spot) ? null : "noRoom"), turns: turns(held.id) } : null;
   }
 
   /**
@@ -419,7 +420,7 @@ export class Defenses {
       const gap = distance(feet, device.at);
 
       if (gap <= range && (!best || gap < best.distance)) {
-        best = { offer: offer("pickUp", t("Pick up {name}", { name: DEFENSES[device.id].name }), null), distance: gap, view: device.view.base, device };
+        best = { offer: freeOffer("pickUp", t("Pick up {name}", { name: DEFENSES[device.id].name }), null), distance: gap, view: device.view.base, device };
       }
     }
 
@@ -1072,16 +1073,4 @@ export class Defenses {
  */
 function lying(size: { readonly width: number; readonly depth: number }, turned: boolean): { readonly width: number; readonly depth: number } {
   return turned ? { width: size.depth, depth: size.width } : size;
-}
-
-/**
- * Builds an offer for handling a defense, which costs nothing.
- *
- * @param action What it does
- * @param label What the prompt says
- * @param blocked Why it can't be done, or `null`
- * @returns The offer
- */
-function offer(action: "pickUp" | "setDown", label: string, blocked: TNullable<TBlockReason>): TOffer {
-  return { action, label, price: 0, scoreGate: 0, blocked };
 }

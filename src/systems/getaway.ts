@@ -19,6 +19,7 @@ import { GETAWAY, PARTS } from "../content/getaway";
 import { fitPart, getOff, getOn, lastStand, MOORED, riderOf, sailedBy, startEngine, stepGetaway } from "../core/getaway";
 import { ledgerSection } from "../core/ledger";
 import { propFrame } from "../core/props";
+import { freeOffer } from "../core/stations";
 import { add, between, closestInBox, distance, nearestTo, scale } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -360,7 +361,7 @@ export class Getaway {
   heldOffer(feet: TVec): TNullable<TOffer> {
     const { held } = this;
 
-    return held ? offerOf(this.#atBoat(feet) ? t("Fit the {part}", { part: PARTS[held].name }) : t("Set down the {part}", { part: PARTS[held].name })) : null;
+    return held ? freeOffer("getaway", this.#atBoat(feet) ? t("Fit the {part}", { part: PARTS[held].name }) : t("Set down the {part}", { part: PARTS[held].name })) : null;
   }
 
   /**
@@ -384,13 +385,13 @@ export class Getaway {
     const { phase } = this.#state;
 
     if (this.carries()) {
-      return this.sailing ? null : { offer: offerOf(t("Step off the boat")), distance: 0, view: null, target: { kind: "ashore" } };
+      return this.sailing ? null : { offer: freeOffer("getaway", t("Step off the boat")), distance: 0, view: null, target: { kind: "ashore" } };
     }
 
     if ((phase === "ready" || phase === "boarding") && this.#atBoat(feet)) {
       const target = { kind: phase === "ready" ? "engine" : "board" } as const;
 
-      return { offer: offerOf(phase === "ready" ? t("Start the engine") : t("Get on board")), distance: 0, view: this.#boat, target };
+      return { offer: freeOffer("getaway", phase === "ready" ? t("Start the engine") : t("Get on board")), distance: 0, view: this.#boat, target };
     }
 
     const found = nearestTo(this.#parts.filter(({ where }) => where === "lying"), ({ at }) => at, feet, GETAWAY.reach);
@@ -401,7 +402,7 @@ export class Getaway {
 
     const { part, view } = found.item;
 
-    return { offer: offerOf(t("Pick up the {part}", { part: PARTS[part].name })), distance: found.distance, view, target: { kind: "part", part } };
+    return { offer: freeOffer("getaway", t("Pick up the {part}", { part: PARTS[part].name })), distance: found.distance, view, target: { kind: "part", part } };
   }
 
   /**
@@ -667,14 +668,4 @@ export class Getaway {
   #world(place: TVec): TVec {
     return { x: place.x * SETTINGS.tileSize, y: place.y * SETTINGS.tileSize };
   }
-}
-
-/**
- * Builds an offer that costs nothing.
- *
- * @param label What it says
- * @returns The offer
- */
-function offerOf(label: string): TOffer {
-  return { action: "getaway", label, price: 0, scoreGate: 0, blocked: null };
 }

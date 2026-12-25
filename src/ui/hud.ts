@@ -10,6 +10,7 @@ import type { TTips } from "../core/tips";
 import type { TAction, TDevice } from "../input/player-input";
 import type { TAbilityView } from "../systems/ability";
 import type { TGoalView } from "../systems/goals";
+import type { TCarView } from "./car-plate";
 import type { TMateView } from "./crew-panel";
 import type { THudMatch } from "./match-view";
 import type { TWaymark } from "./waymarks";
@@ -24,6 +25,7 @@ import { points } from "../core/format";
 import { fixed, GAP, inOrder, t } from "../core/words";
 import { moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
+import { CarPlate } from "./car-plate";
 import { CrewPanel } from "./crew-panel";
 import { button, chip, element, icon, playButton, replay, setHidden, setText, setTicking } from "./dom";
 import { KillFeed } from "./kill-feed";
@@ -605,6 +607,8 @@ export interface THudState {
     readonly reload: TNullable<number>;
   };
   readonly weapons: THudWeapons;
+  /** The car the player is in, or `null` on foot */
+  readonly car: TNullable<TCarView>;
   readonly ability: TAbilityView;
   /** What the round asks for, or `null` when it asks nothing */
   readonly contract: TNullable<TGoalView>;
@@ -749,6 +753,7 @@ export class Hud {
   /** Marks for where the run's mode wants the player next */
   readonly #waymarks = new Waymarks();
   readonly #crew: CrewPanel;
+  readonly #car = new CarPlate();
   /** The ability's charge last shown, so its ring is only repainted as it changes */
   #shownCharge = "";
   /** What the round asks for, and how far along it is */
@@ -815,6 +820,8 @@ export class Hud {
   /** What's in reach, over the room a prompt of two lines takes, which is only kept at times */
   readonly #reach = element("div", "hud__reach one-of");
   readonly #reachRoom = element("div", "hud__prompt plate--steel");
+  /** The dash's button, and at the wheel the handbrake's */
+  readonly #dash: HTMLButtonElement;
   readonly #prompt: HTMLButtonElement;
   /** What to know about what's going on, over the prompts, and what it shows now */
   readonly #tip: HTMLElement;
@@ -984,7 +991,7 @@ export class Hud {
     this.#ammoStatus = element("span", "hud__ammo-status");
     this.#reloadRow.append(this.#ammoStatus);
     plate.append(art, ammo, this.#rounds, name, this.#reloadRow);
-    weapon.append(slots, plate);
+    weapon.append(this.#car.root, slots, plate);
 
     this.#carried = {
       grenade: carriedButton("grenade", t("Throw a grenade"), () => onAction("grenade")),
@@ -997,6 +1004,7 @@ export class Hud {
       this.#carried[kind].picture.src = explosiveIcon(kind);
     }
 
+    this.#dash = playButton("hud__touch hud__touch--dash", t("Dash"), () => onAction("dash"));
     this.#prompt = playButton("hud__prompt plate--steel", t("Use"), () => onAction("interact"));
     // As tall as a prompt with a line under it.
     this.#reachRoom.toggleAttribute("data-spare", true);
@@ -1076,7 +1084,7 @@ export class Hud {
       playButton("hud__pause plate--steel", t("Pause"), () => onAction("pause")),
       weapon,
       playButton("hud__touch hud__touch--reload", t("Reload"), () => onAction("reload")),
-      playButton("hud__touch hud__touch--dash", t("Dash"), () => onAction("dash")),
+      this.#dash,
       ...Object.values(this.#carried).map(({ root }) => root),
       this.#build,
       this.#ability,
@@ -1141,6 +1149,15 @@ export class Hud {
   }
 
   /**
+   * Whether the dash's button is held down, which is a car's handbrake.
+   *
+   * @returns Whether it is
+   */
+  get dashHeld(): boolean {
+    return "held" in this.#dash.dataset;
+  }
+
+  /**
    * Shows this frame's numbers.
    *
    * @param state The numbers
@@ -1162,6 +1179,7 @@ export class Hud {
     this.#burn(state.comboLeft, state.heat);
 
     this.#showWeapons(state.weapons);
+    this.#showCar(state.car);
     this.#showAbility(state.ability);
     this.#showContract(state.contract);
     this.#showBuilding(state.building);
@@ -1232,6 +1250,30 @@ export class Hud {
     }
 
     this.#showSlotKeys(state.device);
+  }
+
+  /**
+   * Shows the car the player is in, whose handbrake the dash's button is at the wheel.
+   *
+   * @param car The car, or `null` on foot
+   */
+  #showCar(car: TNullable<TCarView>): void {
+    const seated = !car ? "" : car.drives ? "drives" : "rides";
+
+    this.#car.show(car);
+
+    if ((this.root.dataset.car ?? "") === seated) {
+      return;
+    }
+
+    if (car) {
+      this.root.dataset.car = seated;
+    }
+    else {
+      delete this.root.dataset.car;
+    }
+
+    this.#dash.ariaLabel = car?.drives ? t("Handbrake") : t("Dash");
   }
 
   /**
