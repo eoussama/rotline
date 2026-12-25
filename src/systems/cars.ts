@@ -142,7 +142,7 @@ interface TStanding {
 /**
  * A car as whoever would drive it sees it.
  */
-export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "health" | "most" | "pose" | "works">> {
+export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "health" | "most" | "pose" | "works" | "gone">> {
   /** How deep it's drawn where it stands */
   readonly depth: number;
   /** What shows it, to light up as someone may use it */
@@ -156,9 +156,9 @@ export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "heal
  * @returns It, as they see it
  */
 function sightOf(standing: TStanding): TCarSight {
-  const { id, car, health, most, pose, whole, picture, works } = standing;
+  const { id, car, health, most, pose, whole, picture, works, gone } = standing;
 
-  return { id, car, health, most, pose, works, depth: depthAt(whole.bottom), view: picture.body };
+  return { id, car, health, most, pose, works, gone, depth: depthAt(whole.bottom), view: picture.body };
 }
 
 /**
@@ -628,21 +628,20 @@ export class Cars {
   }
 
   /**
-   * Wears a car down by what it ran into, or what ran into it, which is heard and felt as more than a blow. A wreck
-   * falls apart by it.
+   * Wears a car down by what it ran into, or what ran into it, which is heard and felt as more than a blow. One it's
+   * too much for leaves whoever's in it a moment to get out before it goes up, and a wreck falls apart by it.
    *
    * @param id Its map object
    * @param amount How hard, in pistol hits
-   * @param wait Seconds until it goes up, should it be too much for it
    */
-  knock(id: number, amount: number, wait = 0): void {
+  knock(id: number, amount: number): void {
     const car = this.#cars.get(id);
 
     if (car?.wrecked) {
       this.#crumble(car, amount);
     }
     else if (car) {
-      this.#hit(car, amount, wait, true);
+      this.#hit(car, amount, SETTINGS.cars.crash.fuse, true);
     }
   }
 
@@ -799,7 +798,8 @@ export class Cars {
     if (!car.wrecked) {
       const { by } = car;
 
-      this.#hit(car, amount, 0, true);
+      // One that's about to go up already goes no sooner for it.
+      this.#hit(car, amount, car.health > 0 ? 0 : car.fuse, true);
       car.by = by;
 
       if (!quiet) {

@@ -35,8 +35,9 @@ interface TGarage {
   /** What was last said to be done to each car, and the ones made as good as new */
   readonly rigs: Map<number, TCarRig | null>;
   readonly mended: number[];
-  /** What each car wore, and how long it has should that be too much for it */
-  readonly knocks: { car: number; amount: number; wait: number }[];
+  /** What each car wore, and the ones that fall apart as they wear at all */
+  readonly knocks: { car: number; amount: number }[];
+  readonly frail: Set<number>;
   readonly crashes: { car: number; knock: TKnock }[];
   /** Whoever stands about, and what lies about, for cars to run into, and how each of them was, by whose doing */
   readonly people: TInTheWay[];
@@ -63,13 +64,15 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
   const people: TGarage["people"] = [];
   const hits: TGarage["hits"] = [];
   const things: TGarage["things"] = [];
+  const frail: TGarage["frail"] = new Set();
+  const gone = new Set<number>();
   const cars: TDrivingNeeds["cars"] = {
     find: (id) => {
       const car = home.get(id);
 
-      return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, pose: stood.get(id)?.pose ?? car.pose, works: id === 7 ? works : WHOLE_WORKS, depth: 0, view: new Actor() } : null;
+      return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, pose: stood.get(id)?.pose ?? car.pose, works: id === 7 ? works : WHOLE_WORKS, gone: gone.has(id), depth: 0, view: new Actor() } : null;
     },
-    around: area => [...home.keys()].map(id => cars.find(id)!).filter(({ car: { make }, pose }) => boxesOverlap(boxAroundAll(carGround(pose, VEHICLES[make].build.size)), area)),
+    around: area => [...home.keys()].filter(id => !gone.has(id)).map(id => cars.find(id)!).filter(({ car: { make }, pose }) => boxesOverlap(boxAroundAll(carGround(pose, VEHICLES[make].build.size)), area)),
     nearest: (at, reach, may = () => true) => [...home.keys()].map(id => cars.find(id)!).find(car => length(wayFromCar(car.pose, VEHICLES[car.car.make].build.size, at)) <= reach && may(car)) ?? null,
     stand: (id, pose, rests) => {
       stood.set(id, { pose: pose && { at: pose.at, heading: pose.heading }, rests });
@@ -80,9 +83,13 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     mend: (id) => {
       mended.push(id);
     },
-    knock: (car, amount, wait = 0) => {
+    knock: (car, amount) => {
       if (amount > 0) {
-        knocks.push({ car, amount, wait });
+        knocks.push({ car, amount });
+
+        if (frail.has(car)) {
+          gone.add(car);
+        }
       }
     },
   };
@@ -104,7 +111,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     },
   });
 
-  return { driving, turn, stood, rigs, mended, knocks, crashes, people, hits, things };
+  return { driving, turn, stood, rigs, mended, knocks, crashes, people, hits, things, frail };
 }
 
 /**
@@ -615,11 +622,11 @@ describe("a car that's run into", () => {
     expect(driving.going.map(({ id }) => id)).toEqual([7]);
   });
 
-  it("wears far more than the one that ran into it, once each, and leaves time to get away should that be too much for it", () => {
+  it("wears far more than the one that ran into it, once each", () => {
     const from = garage();
 
     ram(from);
-    expect(from.knocks).toEqual([{ car: 7, amount: expect.any(Number) as number, wait: SETTINGS.cars.ram.fuse }, { car: 8, amount: expect.any(Number) as number, wait: SETTINGS.cars.ram.fuse }]);
+    expect(from.knocks).toEqual([{ car: 7, amount: expect.any(Number) as number }, { car: 8, amount: expect.any(Number) as number }]);
 
     const [mine, theirs] = from.knocks;
 
@@ -682,6 +689,35 @@ describe("a car that's run into", () => {
 
     hold(driving, { move: { x: -1, y: 0 }, keys: false, handbrake: false }, 2);
     expect(stood.get(8)!.rests).toBe(true);
+  });
+
+  it("goes nowhere as a wreck that falls apart by it, and no farther as one that does on its way", () => {
+    const from = garage();
+
+    from.frail.add(8);
+    ram(from);
+    expect(from.knocks.map(({ car }) => car)).toEqual([7, 8]);
+    expect(from.driving.going.map(({ id }) => id)).toEqual([7]);
+    expect(from.stood.has(8)).toBe(false);
+
+    const later = garage([{ left: 2090, top: 200, right: 2110, bottom: 400 }]);
+
+    ram(later);
+    later.frail.add(8);
+
+    // On till it runs into the wall, where there's room between the two for it to stand.
+    for (let frame = 0; frame < 120 && later.knocks.filter(({ car }) => car === 8).length < 2; frame++) {
+      later.driving.drive({ ...RIGHT, move: { x: -1, y: 0 } }, 1 / 60);
+      later.driving.update(1 / 60);
+    }
+
+    const { at } = later.stood.get(8)!.pose!;
+
+    later.people.push({ who: {}, at, radius: 8, mass: 1 });
+    hold(later.driving, { ...RIGHT, move: { x: -1, y: 0 } }, 1);
+    expect(later.driving.going.map(({ id }) => id)).toEqual([7]);
+    expect(later.stood.get(8)!.pose!.at).toEqual(at);
+    expect(later.hits).toEqual([]);
   });
 });
 
@@ -767,6 +803,29 @@ describe("a car on another device than the one that runs the game", () => {
     }
 
     expect(x).toBeCloseTo(look!.motion.at.x, 0);
+  });
+
+  it("sets off from where it stood as someone else runs into it, once it's shown to and no sooner", () => {
+    const [here, there] = [garage(), follower(1)];
+
+    here.driving.board(7);
+    tell(here, there);
+
+    while (here.driving.going.length < 2) {
+      hold(here.driving, RIGHT, 1 / 60);
+    }
+
+    hold(here.driving, RIGHT, 0.1);
+    tell(here, there);
+
+    const { going: cars } = here.driving;
+
+    expect(there.stood.get(8)!.pose!.at.x).toBe(2000);
+    there.driving.follow(cars.filter(({ id }) => id === 7), 0.016);
+    expect(there.stood.get(8)!.pose!.at.x).toBe(2000);
+    there.driving.follow(cars, 0.016);
+    expect(there.stood.get(8)!.pose!.at.x).toBe(cars.find(({ id }) => id === 8)!.motion.at.x);
+    expect(there.stood.get(8)!.pose!.at.x).toBeGreaterThan(2005);
   });
 
   it("is shown on the go and then coming to rest even when the first word of it is that it did", () => {

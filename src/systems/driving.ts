@@ -320,8 +320,9 @@ export class Driving {
       const known = this.#kept.has(id);
       const ride = { ...this.#rideOf(car), places, fit, kit: soundKit(kit), changes };
 
-      // One that's known here goes on as it does: who's in it is so at once, but it's seen a moment after it was.
-      const kept = follows && known
+      // One that's known here goes on as it does, and one that was sent off sets off from where it stands: who's in it
+      // is so at once, but it's seen a moment after it was.
+      const kept = follows && (known || (!rests && !isDefined(places[0])))
         ? this.#place(ride, ride.motion, false)
         : this.#place(ride, rests ? { ...rests, velocity: ZERO, spin: 0 } : motion, rests !== null);
 
@@ -813,7 +814,14 @@ export class Driving {
    * @param seconds The frame time
    */
   #roll(kept: TKept, seconds: number): void {
-    const { turn } = this.#needs;
+    const { turn, cars } = this.#needs;
+
+    // Nothing's left to go on of a wreck that fell apart on its way.
+    if (cars.find(kept.ride.id)?.gone) {
+      this.#place(kept.ride, kept.ride.motion, true);
+
+      return;
+    }
 
     turn.as(kept.drove ?? turn.seat, () => this.#step(kept, kept.braked ? null : NOTHING, seconds));
   }
@@ -1015,9 +1023,9 @@ export class Driving {
   }
 
   /**
-   * Has a car that another ran into go off as that sent it, and both wear for it, with a moment to get out of one that
-   * was too much for. Whatever it runs into on its way is the doing of whoever's turn it is, unless someone's at its
-   * wheel. A device that follows another's game foresees that, but for one someone else drives.
+   * Has a car that another ran into go off as that sent it, and both wear for it. Whatever it runs into on its way is the
+   * doing of whoever's turn it is, unless someone's at its wheel. A device that follows another's game foresees that, but
+   * for one someone else drives.
    *
    * @param by The one that ran into it
    * @param how How the two met, and how it goes off
@@ -1025,7 +1033,7 @@ export class Driving {
   #shove(by: TRide, how: TShoved): void {
     const { cars, turn, crashed } = this.#needs;
     const { car, motion, knock, knock: { speed }, theirs } = how;
-    const { ram: { heard, fuse } } = SETTINGS.cars;
+    const { ram: { heard } } = SETTINGS.cars;
     const sight = cars.find(car);
     const ride = sight && this.#rideOf(sight);
 
@@ -1037,13 +1045,14 @@ export class Driving {
       return;
     }
 
-    cars.knock(by.id, ramWear(speed, 1 - theirs, by, ride), fuse);
-    cars.knock(car, ramWear(speed, theirs, ride, by), fuse);
+    cars.knock(by.id, ramWear(speed, 1 - theirs, by, ride));
+    cars.knock(car, ramWear(speed, theirs, ride, by));
 
     const { places: [driver], rests, motion: { at, heading, fuel } } = ride;
     const { velocity, spin } = motion;
 
-    if (turn.follows && isDefined(driver)) {
+    // A wreck that fell apart by it goes nowhere.
+    if ((turn.follows && isDefined(driver)) || cars.find(car)?.gone) {
       return;
     }
 
