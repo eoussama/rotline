@@ -31,7 +31,7 @@ import { keepAway, resolveCircle, slideCircle } from "../core/collision";
 import { findDetour } from "../core/detour";
 import { litShare } from "../core/feel";
 import { computeFlowField, flowDirection, flowDistance, stillFlows } from "../core/flow-field";
-import { nearestTiles, tileAt, tileCenter } from "../core/grid";
+import { isSolid, nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
 import { addPush, shove, stepPush } from "../core/knockback";
 import { boardedWindowAhead, inWindow } from "../core/level";
@@ -1124,11 +1124,17 @@ export class Horde {
     for (const chase of this.#chases) {
       const { player, field, path: was } = chase;
 
-      const { footing } = player;
+      const { footing, riding } = player;
+      const ground = footing && this.#level.groundNear(footing);
+      const under = ground && tileAt(path, ground);
 
       chase.hidden = null;
-      // Out at sea, a player is chased as far as where they left the ground.
-      chase.ground = footing ? this.#level.groundNear(footing) : chase.ground;
+
+      // Out at sea, a player is chased as far as where they left the ground, and in a car, as far as it last stood
+      // somewhere zombies get to.
+      if (ground && under && !(riding && isSolid(path, under.x, under.y))) {
+        chase.ground = ground;
+      }
 
       const goal = this.#level.wayTile(chase.ground);
       const holds = field && was && chase.tolls === tolls && field.target.x === goal.x && field.target.y === goal.y && (was === path || stillFlows(field, was, path));

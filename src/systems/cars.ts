@@ -395,7 +395,11 @@ export class Cars {
   near(point: TVec, reach: number): TBreakable[] {
     const left = this.#away.size === 0 ? [] : this.#within(point, reach).filter(car => this.#away.has(car));
 
-    return left.flatMap(car => car.ground.map(box => ({ base: box, blocks: box, placed: true, struck: blows => this.#batter(car, blows * SETTINGS.cars.clawed), whole: car })));
+    return left.flatMap((car) => {
+      const base = boxAroundAll(car.ground);
+
+      return car.ground.map(blocks => ({ base, blocks, placed: true, struck: blows => this.#batter(car, blows * SETTINGS.cars.clawed), whole: car }));
+    });
   }
 
   /**

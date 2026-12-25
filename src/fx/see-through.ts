@@ -101,9 +101,9 @@ export class SeeThrough {
       }
     }
 
-    // Whoever is inside one isn't hidden by it: it shows where they are.
+    // Whoever is in one isn't hidden by it: it shows where they are.
     for (const prop of roaming) {
-      this.#fade(prop, !player.inside && hides(drawnOf(prop), subject, LEAST_COVER), step);
+      this.#fade(prop, !player.riding && hides(drawnOf(prop), subject, LEAST_COVER), step);
     }
   }
 
