@@ -503,7 +503,7 @@
   display: flex;
   grid-column: 1 / -1;
   gap: 5px;
-  align-items: center;
+  align-items: baseline;
   justify-self: start;
   color: var(--ink);
   font-size: calc(12px * var(--type));
@@ -513,6 +513,7 @@
 
 .hud__contract::before {
   content: "";
+  align-self: center;
   box-sizing: border-box;
   width: 9px;
   height: 9px;
