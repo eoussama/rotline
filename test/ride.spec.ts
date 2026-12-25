@@ -806,7 +806,7 @@ describe("a car on another device than the one that runs the game", () => {
   });
 
   it("sets off from where it stood as someone else runs into it, once it's shown to and no sooner", () => {
-    const [here, there] = [garage(), follower(1)];
+    const [here, there, heir] = [garage(), follower(1), follower(1)];
 
     here.driving.board(7);
     tell(here, there);
@@ -826,6 +826,13 @@ describe("a car on another device than the one that runs the game", () => {
     there.driving.follow(cars, 0.016);
     expect(there.stood.get(8)!.pose!.at.x).toBe(cars.find(({ id }) => id === 8)!.motion.at.x);
     expect(there.stood.get(8)!.pose!.at.x).toBeGreaterThan(2005);
+
+    // Should whoever ran the game be gone before then, it goes off all the same.
+    tell(here, heir);
+    heir.turn.follows = false;
+    hold(heir.driving, RIGHT, 6);
+    expect(heir.stood.get(8)).toMatchObject({ rests: true });
+    expect(heir.stood.get(8)!.pose!.at.x).toBeGreaterThan(2050);
   });
 
   it("is shown on the go and then coming to rest even when the first word of it is that it did", () => {

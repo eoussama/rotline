@@ -320,11 +320,14 @@ export class Driving {
       const known = this.#kept.has(id);
       const ride = { ...this.#rideOf(car), places, fit, kit: soundKit(kit), changes };
 
+      const { at, heading } = ride.motion;
+      const sent = follows && !known && !rests && !isDefined(places[0]);
+
       // One that's known here goes on as it does, and one that was sent off sets off from where it stands: who's in it
       // is so at once, but it's seen a moment after it was.
-      const kept = follows && (known || (!rests && !isDefined(places[0])))
+      const kept = follows && known
         ? this.#place(ride, ride.motion, false)
-        : this.#place(ride, rests ? { ...rests, velocity: ZERO, spin: 0 } : motion, rests !== null);
+        : this.#place(ride, rests ? { ...rests, velocity: ZERO, spin: 0 } : { ...motion, ...(sent ? { at, heading } : {}) }, rests !== null);
 
       // Even one that's new here may yet be shown on the go, before it came to rest.
       kept.due = follows ? rests : null;
