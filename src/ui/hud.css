@@ -12,6 +12,8 @@
   --edge-bottom: max(30px, calc(env(safe-area-inset-bottom) + 20px));
   /* How wide the health bar and the dashes under it are. */
   --gauge: clamp(70px, 50vw - 190px - max(10px, env(safe-area-inset-left)), 230px);
+  /* How tall a prompt with a line under it is. */
+  --reach: 69px;
   /* The touch buttons: how big, how far apart, and how far from the screen's edge. */
   --knob: 58px;
   --knob-gap: 8px;
@@ -557,6 +559,7 @@
   display: flex;
   color: var(--ink-dim);
   font-size: calc(12px * var(--type));
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
@@ -590,7 +593,8 @@
 }
 
 /* The score is the money: it carries the coin. */
-/* The score plate: the coin, the score, and while a combo runs, its multiplier tagged on after. */
+/* The score plate: the coin, the score, and while a combo runs, its multiplier hung off its side, where it
+   pushes nothing about as it comes and goes. */
 .hud__score-plate {
   position: relative;
   display: inline-flex;
@@ -676,7 +680,12 @@
 .hud__multiplier {
   --heat: 0;
 
-  position: relative;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(100% + 6px);
+  height: fit-content;
+  margin-block: auto;
   padding: 2px 6px 1px;
   overflow: hidden;
   border-radius: 4px;
@@ -878,11 +887,11 @@
 }
 
 /* The plate: the gun's picture over a pool of its tier's color, the magazine large over each
-   round in it, and the gun's name and level under them. */
+   round in it, and the gun's name and level under them, or why it won't fire. */
 .hud__weapon-plate {
   --tier: #c9ced3;
   display: grid;
-  grid-template-areas: "art ammo" "art rounds" "art name" "reload reload";
+  grid-template-areas: "art ammo" "art rounds" "art name";
   grid-template-columns: auto auto;
   align-items: center;
   gap: 3px 12px;
@@ -1071,12 +1080,16 @@
   display: none;
 }
 
-/* Under the gun: why it won't fire, blinking until it's reloaded, or that it's reloading. */
+/* In the gun's name's place, for the plate to keep its size: why it won't fire, blinking until it's
+   reloaded, or that it's reloading. */
 .hud__reload-row {
   display: flex;
-  grid-area: reload;
+  grid-area: name;
   justify-content: flex-end;
-  margin: 0 0 1px;
+}
+
+.hud__gun:has(+ .hud__reload-row:not([hidden])) {
+  visibility: hidden;
 }
 
 .hud__reload-row[hidden] {
@@ -1336,6 +1349,15 @@
   display: none;
 }
 
+/* While the next round can be started, what's in reach keeps its room under that, for it to stay in its
+   place as things come in reach and go. Nothing is, for someone down. */
+.hud__prompt--early:not([hidden]) + .hud__fallen[hidden] + .hud__prompt--reach[hidden] {
+  display: flex;
+  min-height: var(--reach);
+  visibility: hidden;
+  animation: none;
+}
+
 .hud__prompt--blocked {
   cursor: var(--cursor);
 }
@@ -1506,6 +1528,16 @@
   animation: spent-rise 1s ease-out forwards;
 }
 
+@keyframes spent-fade {
+  55% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes spent-rise {
   from {
     scale: 1.4;
@@ -1564,6 +1596,7 @@
   background: var(--coin) var(--start) center / 14px no-repeat;
   color: var(--gold);
   font: calc(15px * var(--type))/1.2 var(--display);
+  font-variant-numeric: tabular-nums;
 }
 
 .hud__cost--short {
@@ -1613,9 +1646,13 @@
   .hud__prompt--success,
   .hud__prompt--fail,
   .hud__prompt--fail .hud__cost--short,
-  .hud__prompt--fail .hud__why,
-  .hud__spent {
+  .hud__prompt--fail .hud__why {
     animation: none;
+  }
+
+  /* It fades where it stands: it's gone once it has. */
+  .hud__spent {
+    animation-name: spent-fade;
   }
 }
 
@@ -2591,8 +2628,7 @@
   }
 }
 
-/* Narrow and upright screens: a slimmer weapon plate, with the gun's name under its picture too, and why
-   it won't fire in the name's place, so the plate keeps its height. */
+/* Narrow and upright screens: a slimmer weapon plate, with the gun's name under its picture too. */
 @media (max-width: 760px), (orientation: portrait) {
   .hud {
     --weapon-top: calc(126px + env(safe-area-inset-bottom));
@@ -2645,14 +2681,6 @@
 
   .hud__gun {
     white-space: nowrap;
-  }
-
-  .hud__reload-row {
-    grid-area: name;
-  }
-
-  .hud__gun:has(+ .hud__reload-row:not([hidden])) {
-    visibility: hidden;
   }
 
   /* A prompt too long for the screen goes on to more lines. */
@@ -2868,6 +2896,7 @@
     --beside: 176px;
     --pause: 40px;
     --edge-bottom: max(8px, env(safe-area-inset-bottom));
+    --reach: 46px;
     --knob: min(44px, 13.4vw);
     --knob-gap: min(8px, 1.6vw);
     --knob-edge: 10px;
@@ -3049,7 +3078,6 @@
   .hud__reload-row {
     grid-area: rounds;
     justify-content: flex-end;
-    margin: 0;
   }
 
   .hud__ammo-status {
@@ -3082,6 +3110,10 @@
     padding: 0 8px;
     border-width: 6px;
     border-image-width: 6px;
+  }
+
+  .hud__fallen {
+    padding-block: 2px 10px;
   }
 
   .hud__action {
@@ -3152,11 +3184,12 @@
     --weapon-top: calc(var(--edge-bottom) + min(17vh, 150px));
     --prompts: calc(var(--edge-bottom) + 92px);
     --prompt-gap: 10px;
-    --banner: max(16%, calc(var(--head) + 62px));
+    --banner: max(16%, calc(var(--head) + 90px));
   }
 
+  /* Under what the score gains, and the power-ups running out. */
   .hud__hint {
-    top: calc(var(--head) + 32px);
+    top: calc(var(--head) + 43px);
   }
 }
 

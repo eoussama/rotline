@@ -25,7 +25,7 @@ import { fixed, GAP, inOrder, t } from "../core/words";
 import { moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
 import { CrewPanel } from "./crew-panel";
-import { button, chip, element, icon, playButton, replay, setText } from "./dom";
+import { button, chip, element, icon, playButton, replay, setHidden, setText, setTicking } from "./dom";
 import { KillFeed } from "./kill-feed";
 import { Waymarks } from "./waymarks";
 
@@ -626,9 +626,9 @@ export interface THudState {
   /** The boss's health, while one is alive */
   readonly boss: TNullable<TBossBar>;
   /** The perks bought this run */
-  readonly perks: readonly { readonly name: string; readonly color: string }[];
+  readonly perks: readonly TChip[];
   /** The timed power-ups running, and the seconds each has left */
-  readonly buffs: readonly { readonly name: string; readonly color: string; readonly seconds: number }[];
+  readonly buffs: readonly TChip[];
   /** Whether nothing has come from the others for a while, in a run with them */
   readonly trouble: boolean;
   readonly alive: number;
@@ -648,29 +648,46 @@ export interface THudState {
 }
 
 /**
+ * A small colored label, such as a perk owned.
+ */
+interface TChip {
+  readonly name: string;
+  readonly color: string;
+  /** How long it lasts, for one that runs out */
+  readonly seconds?: number;
+}
+
+/**
  * Shows a row of small colored labels, such as the perks owned, touching the page only when they
  * change.
  *
  * @param row The row's element
  * @param chips The labels and their colors
  */
-function showChips(row: HTMLElement, chips: readonly { readonly text: string; readonly color: string }[]): void {
-  const key = chips.map(chip => `${chip.text}|${chip.color}`).join(",");
+function showChips(row: HTMLElement, chips: readonly TChip[]): void {
+  const key = chips.map(chip => `${chip.name}|${chip.color}`).join(",");
 
-  if (row.dataset.key === key) {
-    return;
+  if (row.dataset.key !== key) {
+    row.dataset.key = key;
+    row.replaceChildren(...chips.map((chip) => {
+      const label = element("span", isDefined(chip.seconds) ? "hud__chip ticking" : "hud__chip");
+
+      label.textContent = chip.name;
+      label.style.borderColor = chip.color;
+      label.style.color = chip.color;
+
+      return label;
+    }));
   }
 
-  row.dataset.key = key;
-  row.replaceChildren(...chips.map((chip) => {
-    const label = element("span", "hud__chip");
+  // One that runs out counts down in its place.
+  chips.forEach(({ name, seconds }, index) => {
+    const label = row.children[index];
 
-    label.textContent = chip.text;
-    label.style.borderColor = chip.color;
-    label.style.color = chip.color;
-
-    return label;
-  }));
+    if (isDefined(seconds) && label instanceof HTMLElement) {
+      setTicking(label, Math.ceil(seconds), left => `${name} ${left}`);
+    }
+  });
 }
 
 /**
@@ -699,7 +716,7 @@ function showPickerButton(target: HTMLButtonElement, name: string, key: string, 
  * @param url The picture's address, or `null` to hide the icon
  */
 function setIcon(target: HTMLImageElement, url: TNullable<string>): void {
-  target.hidden = !isDefined(url);
+  setHidden(target, !isDefined(url));
 
   if (isDefined(url) && target.dataset.url !== url) {
     target.dataset.url = url;
@@ -797,7 +814,6 @@ export class Hud {
   readonly #ammoStatus: HTMLElement;
   readonly #prompt: HTMLButtonElement;
   /** Where the prompts stand, which what was paid floats up from */
-  readonly #prompts: HTMLElement;
   /** What to know about what's going on, over the prompts, and what it shows now */
   readonly #tip: HTMLElement;
   #tipKey = "";
@@ -813,7 +829,7 @@ export class Hud {
   #fallenKey = "";
   readonly #early: HTMLButtonElement;
   /** What it counts down to, and what it pays */
-  readonly #earlyRound = chip("hud__detail", "");
+  readonly #earlyRound = chip("hud__detail ticking", "");
   readonly #earlyBonus = chip("hud__cost", "");
   readonly #earlyVotes = chip("hud__votes", "");
   /** The key the early start names, to skip rebuilding it when nothing changed */
@@ -979,7 +995,7 @@ export class Hud {
       this.#carried[kind].picture.src = explosiveIcon(kind);
     }
 
-    this.#prompt = playButton("hud__prompt plate--steel", t("Use"), () => onAction("interact"));
+    this.#prompt = playButton("hud__prompt hud__prompt--reach plate--steel", t("Use"), () => onAction("interact"));
 
     this.#banner = element("div", "hud__banner");
     this.#bannerTitle = element("div", "hud__banner-title stencil");
@@ -989,11 +1005,10 @@ export class Hud {
     this.#bannerTwist.append(this.#bannerTwistName);
     this.#banner.append(this.#bannerTitle, this.#bannerSubtitle, this.#bannerTwist);
     // Starting the next round early is offered with the other prompts, over the station's.
-    this.#early = playButton("hud__prompt plate--steel", t("Start the next round now"), () => onAction("nextRound"));
+    this.#early = playButton("hud__prompt hud__prompt--early plate--steel", t("Start the next round now"), () => onAction("nextRound"));
 
     const prompts = element("div", "hud__prompts");
 
-    this.#prompts = prompts;
     this.#tip = element("div", "hud__tip legible");
     this.#tip.role = "status";
     this.#tip.hidden = true;
@@ -1164,12 +1179,7 @@ export class Hud {
     this.#showRounds(magazine, capacity, reload);
 
     // The reload row only shows while reloading or out of ammo.
-    const idle = status === "";
-
-    if (this.#reloadRow.hidden !== idle) {
-      this.#reloadRow.hidden = idle;
-    }
-
+    setHidden(this.#reloadRow, status === "");
     this.#reloadRow.classList.toggle("hud__reload-row--reloading", isDefined(reload));
 
     this.#showPrompt(state.prompt, state.device, state.score, state.earned);
@@ -1177,15 +1187,15 @@ export class Hud {
     this.#crew.show(state.mates, state.device);
     this.#showFallen(state.fallen, state.device);
 
-    showChips(this.#perks, state.perks.map(perk => ({ text: perk.name, color: perk.color })));
-    showChips(this.#buffs, state.buffs.map(buff => ({ text: `${buff.name} ${Math.ceil(buff.seconds)}`, color: buff.color })));
+    showChips(this.#perks, state.perks);
+    showChips(this.#buffs, state.buffs);
 
-    this.#trouble.hidden = !state.trouble;
-    this.#boss.hidden = !isDefined(state.boss);
+    setHidden(this.#trouble, !state.trouble);
+    setHidden(this.#boss, !isDefined(state.boss));
     setText(this.#bossName, state.boss?.name ?? "");
     this.#bossFill.style.width = `${(state.boss?.health ?? 0) * 100}%`;
 
-    this.#banner.hidden = !isDefined(state.banner);
+    setHidden(this.#banner, !isDefined(state.banner));
     setText(this.#bannerTitle, state.banner?.title ?? "");
     setText(this.#bannerSubtitle, state.banner?.subtitle ?? "");
     this.#showTwist(this.#bannerTwist, this.#bannerTwistName, state.banner?.twist ?? null);
@@ -1195,7 +1205,7 @@ export class Hud {
     setText(this.#kills, state.match ? `${t("Kills")} ${points(state.match.kills)}` : t("{count} kills", { count: points(state.kills) }));
     setText(this.#alive, state.match ? `${t("Deaths")} ${points(state.match.deaths)}` : t("{count} alive", { count: points(state.alive) }));
     this.#showCooldowns(state.cooldowns);
-    this.#stats.hidden = !isDefined(state.fps);
+    setHidden(this.#stats, !isDefined(state.fps));
     setText(this.#stats, isDefined(state.fps) ? `${Math.round(state.fps)} FPS` : "");
 
     this.#hint.classList.toggle("hud__hint--shown", state.hint);
@@ -1247,7 +1257,7 @@ export class Hud {
   showPicker(picker: TNullable<TPicker>): void {
     if (!isDefined(picker)) {
       if (!this.#pickerClosing) {
-        this.#picker.hidden = true;
+        setHidden(this.#picker, true);
         this.#pickerKey = "";
       }
 
@@ -1357,8 +1367,8 @@ export class Hud {
     setIcon(this.#carried.other.picture, weapons.other);
     setIcon(this.#carried.melee.picture, IconUrls[weapons.melee]);
     this.#showFuel(weapons.fuel);
-    this.#other.slot.hidden = !isDefined(weapons.other);
-    this.#carried.other.root.hidden = !isDefined(weapons.other);
+    setHidden(this.#other.slot, !isDefined(weapons.other));
+    setHidden(this.#carried.other.root, !isDefined(weapons.other));
 
     for (const kind of EXPLOSIVE_KINDS) {
       const { slot, count } = this.#explosives[kind];
@@ -1367,9 +1377,9 @@ export class Hud {
 
       setText(count, String(carried));
       setText(left, String(carried));
-      slot.hidden = weapons.pouch[kind] === 0;
+      setHidden(slot, weapons.pouch[kind] === 0);
       slot.classList.toggle("hud__explosive--empty", carried === 0);
-      root.hidden = carried === 0;
+      setHidden(root, carried === 0);
 
       // One filling up pops.
       if (isDefined(this.#shownExplosives) && carried > this.#shownExplosives[kind]) {
@@ -1387,7 +1397,7 @@ export class Hud {
     }
     setText(this.#gunName, weapons.gunName);
     setText(this.#gunLevel, weapons.level > 0 ? t("Lv {level}", { level: weapons.level }) : "");
-    this.#gunLevel.hidden = weapons.level === 0;
+    setHidden(this.#gunLevel, weapons.level === 0);
 
     if (this.#weaponPlate.style.getPropertyValue("--tier") !== weapons.tierColor) {
       this.#weaponPlate.style.setProperty("--tier", weapons.tierColor);
@@ -1529,9 +1539,7 @@ export class Hud {
    * @param contract The goal, or `null` for none
    */
   #showContract(contract: TNullable<TGoalView>): void {
-    if (this.#contract.hidden !== !isDefined(contract)) {
-      this.#contract.hidden = !isDefined(contract);
-    }
+    setHidden(this.#contract, !isDefined(contract));
 
     if (!isDefined(contract)) {
       return;
@@ -1557,7 +1565,7 @@ export class Hud {
    * @param call The call, or `null` to hide it
    */
   #showCall(call: TNullable<TCallout>): void {
-    this.#call.hidden = !isDefined(call);
+    setHidden(this.#call, !isDefined(call));
 
     if (!isDefined(call)) {
       this.#shownCall = 0;
@@ -1624,18 +1632,18 @@ export class Hud {
   react(reaction: TPromptReaction): void {
     replay(this.#prompt, `hud__prompt--${reaction}`, PROMPT_REACTIONS);
 
-    // What was paid floats up from over the price and fades. It stands beside the prompt rather
-    // than in it, as the prompt is rebuilt once what it offers changes.
+    // What was paid floats up from over the price and fades. It stands on the HUD rather than with the
+    // prompts, as those are rebuilt, move and go once what they offer changes.
     if (reaction === "success" && this.#promptPrice > 0) {
       const spent = chip("hud__spent", `-${points(this.#promptPrice)}`);
       const price = (this.#prompt.querySelector(".hud__cost") ?? this.#prompt).getBoundingClientRect();
       const top = this.#prompt.getBoundingClientRect().top;
-      const box = this.#prompts.getBoundingClientRect();
+      const box = this.root.getBoundingClientRect();
 
       spent.style.left = `${price.left - box.left}px`;
       spent.style.top = `${top - box.top - SPENT_RISE}px`;
       spent.addEventListener("animationend", () => spent.remove());
-      this.#prompts.append(spent);
+      this.root.append(spent);
     }
   }
 
@@ -1726,9 +1734,7 @@ export class Hud {
    * @param twist The modifier, or `null` to hide it
    */
   #showTwist(box: HTMLElement, name: HTMLElement, twist: TNullable<TTwist>): void {
-    if (box.hidden !== !isDefined(twist)) {
-      box.hidden = !isDefined(twist);
-    }
+    setHidden(box, !isDefined(twist));
 
     if (!isDefined(twist)) {
       return;
@@ -1745,7 +1751,7 @@ export class Hud {
    * @param device The device used last, which names the button to press
    */
   #showEarly(early: TNullable<TEarlyStart>, device: TDevice): void {
-    this.#early.hidden = !isDefined(early);
+    setHidden(this.#early, !isDefined(early));
 
     if (!isDefined(early)) {
       return;
@@ -1763,7 +1769,7 @@ export class Hud {
       fillPrompt(this.#early, device === "touch" ? null : key, mine ? t("Ready: waiting for the others") : t("Start now"), [this.#earlyVotes, this.#earlyRound, this.#earlyBonus]);
     }
 
-    this.#earlyVotes.hidden = !isDefined(votes);
+    setHidden(this.#earlyVotes, !isDefined(votes));
 
     if (votes) {
       const count = t("{ready} of {all} ready", { ready: votes.ready, all: votes.of });
@@ -1781,7 +1787,7 @@ export class Hud {
       this.#early.setAttribute("aria-label", t("{key}: start the next round now, for {points} points", { key, points: points(early.bonus) }));
     }
 
-    setText(this.#earlyRound, t("{round} in {seconds}", { round: early.round, seconds: early.seconds }));
+    setTicking(this.#earlyRound, early.seconds, seconds => t("{round} in {seconds}", { round: early.round, seconds }));
     setText(this.#earlyBonus, bonus);
   }
 
@@ -1802,7 +1808,7 @@ export class Hud {
    * @param device The device used last, which names the buttons to press
    */
   #showFallen(fallen: TNullable<TFallen>, device: TDevice): void {
-    this.#fallen.hidden = !fallen;
+    setHidden(this.#fallen, !fallen);
 
     if (!fallen) {
       this.#fallenKey = "";
@@ -1835,7 +1841,7 @@ export class Hud {
    * @param earned The points earned this run, to show how near a locked station is to opening
    */
   #showPrompt(offer: TNullable<TOffer>, device: TDevice, score: number, earned: number): void {
-    this.#prompt.hidden = !isDefined(offer);
+    setHidden(this.#prompt, !isDefined(offer));
 
     if (!isDefined(offer)) {
       // Shown again later, it pops in afresh.

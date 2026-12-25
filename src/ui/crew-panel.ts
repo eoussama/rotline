@@ -4,7 +4,7 @@ import type { TPlayerView } from "./scoreboard";
 
 import { t } from "../core/words";
 import { pressFor } from "../input/controls";
-import { chip, element, icon, playButton, replay, setText } from "./dom";
+import { chip, element, icon, playButton, replay, setHidden, setText } from "./dom";
 import "./crew-panel.css";
 
 
@@ -66,7 +66,7 @@ export class CrewPanel {
   show(mates: readonly TMateView[], device: TNullable<TDevice>): void {
     const who = mates.map(({ seat, name, picture, color }) => `${seat}|${name}|${picture}|${color}`).join();
 
-    this.root.hidden = mates.length === 0;
+    setHidden(this.root, mates.length === 0);
 
     if (mates.length === 0) {
       return;

@@ -169,6 +169,32 @@ html {
   display: none;
 }
 
+/* One of several, all in the same place, where the largest has room: only the one picked is seen. */
+.one-of {
+  display: grid;
+}
+
+.one-of > * {
+  grid-area: 1 / 1;
+}
+
+.one-of > [data-spare] {
+  visibility: hidden;
+}
+
+/* A text with a clock running down in it: every digit as wide as the next, in room for two of them. */
+.ticking {
+  font-variant-numeric: tabular-nums;
+}
+
+.ticking::after {
+  content: attr(data-room);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 /* Hazard tape: a strip of yellow and black stripes. */
 .tape {
   height: 10px;

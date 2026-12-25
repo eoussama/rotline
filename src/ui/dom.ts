@@ -145,6 +145,46 @@ export function setParts(target: HTMLElement, parts: readonly HTMLElement[]): vo
 }
 
 /**
+ * Shows one of several parts, in room for the largest of them, so nothing around it moves from one to the next.
+ *
+ * @param target What holds them, on the `one-of` class
+ * @param parts The parts
+ * @param picked Which one shows
+ */
+export function setOneOf(target: HTMLElement, parts: readonly HTMLElement[], picked: number): void {
+  parts.forEach((part, index) => part.toggleAttribute("data-spare", index !== picked));
+  setParts(target, parts);
+}
+
+/**
+ * Sets a text a clock runs down in, in room for two digits, so nothing around it moves as ten turns to nine.
+ *
+ * @param target The element, on the `ticking` class
+ * @param seconds What's left on the clock
+ * @param say Words it
+ */
+export function setTicking(target: HTMLElement, seconds: number, say: (seconds: number) => string): void {
+  const text = say(seconds);
+
+  if (target.textContent !== text) {
+    target.textContent = text;
+    target.dataset.room = say(Math.max(seconds, 10));
+  }
+}
+
+/**
+ * Hides an element or shows it, only when that changes, to avoid needless page work every frame.
+ *
+ * @param target The element
+ * @param hidden Whether it's hidden
+ */
+export function setHidden(target: HTMLElement, hidden: boolean): void {
+  if (target.hidden !== hidden) {
+    target.hidden = hidden;
+  }
+}
+
+/**
  * Plays a class's animation from the start, even if it's still playing.
  *
  * @param target The element
@@ -153,7 +193,8 @@ export function setParts(target: HTMLElement, parts: readonly HTMLElement[]): vo
  */
 export function replay(target: HTMLElement, className: string, others: readonly string[] = []): void {
   target.classList.remove(className, ...others);
-  // Reading the layout makes the browser notice the class came off, so putting it back restarts.
-  void target.offsetWidth;
+  // Reading its style makes the browser notice the class came off, so putting it back restarts. Reading where
+  // it stands would too, but have everything on the page laid out for it, several times over in a busy frame.
+  void getComputedStyle(target).animationName;
   target.classList.add(className);
 }
