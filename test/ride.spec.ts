@@ -5,7 +5,7 @@ import type { TBox, TVec } from "../src/core/vec";
 import type { TDrivingNeeds, TInTheWay, TRide, TRunDown } from "../src/systems/driving";
 
 import { Actor } from "excalibur";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { VEHICLE_IDS, VEHICLES } from "../src/content/vehicles";
 import { WHOLE_WORKS } from "../src/core/car-parts";
@@ -29,6 +29,8 @@ interface TGarage {
   readonly turn: Turn;
   /** How each car was last stood, and whether it came to rest */
   readonly stood: Map<number, { pose: TCarPose | null; rests: boolean }>;
+  /** Whether each car was last told its engine is gone */
+  readonly bays: Map<number, boolean | null>;
   readonly knocks: { car: number; amount: number }[];
   readonly crashes: { car: number; knock: TKnock }[];
   /** Whoever stands about, and what lies about, for cars to run into, and how each of them was, by whose doing */
@@ -49,6 +51,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
   const turn = new Turn();
   const home: ReadonlyMap<number, { make: TVehicleId; pose: TCarPose }> = new Map([[7, { make: "pickup", pose: { at: { x: 400, y: 300 }, heading: 0 } }], [8, { make: "sports", pose: { at: { x: 2000, y: 300 }, heading: 0 } }]]);
   const stood: TGarage["stood"] = new Map();
+  const bays: TGarage["bays"] = new Map();
   const knocks: TGarage["knocks"] = [];
   const crashes: TGarage["crashes"] = [];
   const people: TGarage["people"] = [];
@@ -63,6 +66,9 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     nearest: (at, reach, may = () => true) => [...home.keys()].map(id => cars.find(id)!).find(car => length(wayFromCar(car.pose, VEHICLES[car.car.make].build.size, at)) <= reach && may(car)) ?? null,
     stand: (id, pose, rests) => {
       stood.set(id, { pose, rests });
+    },
+    gut: (id, gutted) => {
+      bays.set(id, gutted);
     },
     knock: (car, amount) => {
       knocks.push({ car, amount });
@@ -80,12 +86,13 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     fits: ground => !walls.some(wall => boxesOverlap(wall, ground)),
     open: () => true,
     may: make => may(turn.seat, make),
+    driven: make => [0, 1, 2, 3].some(seat => may(seat, make)),
     crashed: (car, knock) => {
       crashes.push({ car, knock });
     },
   });
 
-  return { driving, turn, stood, knocks, crashes, people, hits, things };
+  return { driving, turn, stood, bays, knocks, crashes, people, hits, things };
 }
 
 /**
@@ -234,6 +241,26 @@ describe("driving", () => {
     expect(rideOf(driving).motion.fuel).toBeGreaterThan(fuel);
   });
 
+  it("takes a part from anyone, as long as someone in the run may drive its make", () => {
+    const works = { flats: 0, engine: false, fuel: 0.5 };
+    const engine = { part: "engine", count: 1 } as const;
+    const { driving, turn, bays } = garage([], seat => seat === 0, works);
+    const locked = garage([], () => false, works);
+
+    turn.as(1, () => {
+      expect(driving.taking(BESIDE, engine)).toMatchObject({ car: 7, offer: { label: "Fit the engine", throws: true } });
+      expect(driving.fit(7, engine)).toBe(true);
+      expect(driving.nearest(BESIDE)?.offer.blocked).toBe("armory");
+    });
+    expect(driving.nearest(BESIDE)?.offer.blocked).toBeNull();
+    // It no longer looks as if there's none in there.
+    expect(bays.get(7)).toBe(false);
+
+    expect(locked.driving.taking(BESIDE, engine)).toBeNull();
+    // That comes before what it's missing: it would do them no good.
+    expect(locked.driving.nearest(BESIDE)?.offer.blocked).toBe("armory");
+  });
+
   it("rolls to a stop once it's out of gas, and takes no one new to its wheel", () => {
     const { driving } = garage([], () => true, { flats: 0, engine: true, fuel: 0.02 });
 
@@ -274,12 +301,13 @@ describe("driving", () => {
     const { driving, turn } = garage([], seat => seat === 0);
 
     turn.as(1, () => {
-      expect(driving.nearest(BESIDE)).toBeNull();
+      expect(driving.nearest(BESIDE)?.offer).toMatchObject({ label: "Drive the pickup", blocked: "armory" });
       expect(driving.board(7)).toBe(false);
     });
 
     driving.board(7);
     turn.as(1, () => {
+      expect(driving.nearest(BESIDE)?.offer).toMatchObject({ label: "Ride on the pickup", blocked: null });
       expect(driving.board(7)).toBe(true);
     });
     expect(driving.riders(7)).toEqual([0, 1]);
@@ -376,6 +404,8 @@ describe("driving", () => {
 
     there.driving.ledger.drop("7");
     expect(there.driving.nearest(BESIDE)).toMatchObject({ offer: { needs: "Needs two tires and gas" } });
+    // It looks as it did when the town parked it.
+    expect(there.bays.get(7)).toBeNull();
   });
 
   it("strikes whoever is in its way once, and them again only a while after", () => {
@@ -595,7 +625,9 @@ describe("a car on another device than the one that runs the game", () => {
     expect(rideOf(driving).motion.at.x).toBeGreaterThan(600);
   });
 
-  it("leaves whoever rode along where they saw themselves, for the shots they fired then", async () => {
+  it("leaves whoever rode along where they saw themselves, for the shots they fired then", () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+
     const { driving, turn } = garage();
 
     driving.board(7);
@@ -605,12 +637,13 @@ describe("a car on another device than the one that runs the game", () => {
 
     const then = driving.aboard(1)!.at.x;
 
-    await new Promise(resolve => setTimeout(resolve, 80));
+    vi.advanceTimersByTime(80);
     hold(driving, RIGHT, 0.5);
 
     expect(driving.aboard(1)!.at.x).toBeGreaterThan(then + 20);
     expect(driving.aboard(1, 40)!.at.x).toBeCloseTo(then);
     // The driver is always right there.
     expect(driving.aboard(0, 40)!.at).toEqual(driving.aboard(0)!.at);
+    vi.useRealTimers();
   });
 });

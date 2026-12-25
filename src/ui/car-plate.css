@@ -1,4 +1,4 @@
-/* The car the player is in: its name over how much it still takes. At the wheel it stands in for the weapons, which
+/* The car the player is in: its name over how much it still takes and how much gas it has. At the wheel it stands in for the weapons, which
    the driver's hands are too busy for, and over them for whoever rides along. */
 .car {
   display: grid;
@@ -38,8 +38,38 @@
   transition: width 0.12s linear;
 }
 
+/* What's left in its tank, by the pump a dashboard marks it with. */
+.car__tank {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  align-items: center;
+  gap: 5px;
+}
+
+.car__pump {
+  height: 14px;
+  background: url("../../assets/ui/icon-gas.svg") center / contain no-repeat;
+}
+
+.car__bar--fuel {
+  height: 6px;
+}
+
+.car__bar--fuel .car__fill {
+  background: linear-gradient(#a9cfe0, #6ea3bd 55%, #3f6c84);
+}
+
+/* It won't go much farther on what it has. */
+.car--low .car__bar--fuel .car__fill {
+  background: linear-gradient(#ffb25e, #d97a1e 55%, #92490c);
+}
+
+.car--low .car__pump {
+  animation: hud-pulse 0.7s ease-in-out infinite alternate;
+}
+
 /* It's about to catch fire, or on fire already. */
-.car--failing .car__fill {
+.car--failing .car__bar--health .car__fill {
   background: linear-gradient(#ff7b6b, #c42c22 55%, #7d140e);
   animation: hud-pulse 0.5s ease-in-out infinite alternate;
 }
@@ -75,10 +105,24 @@
   .car__bar {
     height: 8px;
   }
+
+  .car__bar--fuel {
+    height: 5px;
+  }
+
+  .car__tank {
+    grid-template-columns: 11px 1fr;
+    gap: 4px;
+  }
+
+  .car__pump {
+    height: 11px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .car--failing .car__fill {
+  .car--failing .car__bar--health .car__fill,
+  .car--low .car__pump {
     animation: none;
   }
 }

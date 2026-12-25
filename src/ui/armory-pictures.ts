@@ -27,7 +27,7 @@ const painted = new Map<TArmoryKey, string>();
 
 /**
  * Finds the picture of something in the armory: a survivor's or companion's portrait, a weapon's icon,
- * a perk's machine, the bench, an explosive, a defense or a wall as it stands, or a mod's or street
+ * a perk's machine, the bench, an explosive, a car, a defense or a wall as it stands, or a mod's or street
  * trap's or threat's emblem.
  *
  * @param item What to picture
@@ -54,6 +54,9 @@ export function armoryPicture({ key, kind, id }: TArmoryItem): string {
 
     case "station":
       return Art.url(id);
+
+    case "vehicle":
+      return Art.url(`car-${id}-1`);
 
     case "threat":
       return threatEmblem;

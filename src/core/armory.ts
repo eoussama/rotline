@@ -6,6 +6,7 @@ import type { TProgress } from "./progress";
 
 import { ARMORY } from "../content/armory";
 import { COMPANIONS } from "../content/companions";
+import { VEHICLE_IDS } from "../content/vehicles";
 
 
 
@@ -84,6 +85,17 @@ export function pooled(stocks: readonly TStock[]): TStock {
 }
 
 /**
+ * Opens everything of a kind, whatever a player unlocked.
+ *
+ * @param stock The stock
+ * @param kind The kind
+ * @returns The stock with all of it
+ */
+export function withAll(stock: TStock, kind: TArmoryKind): TStock {
+  return { ...stock, locked: new Set([...stock.locked].filter(key => !key.startsWith(`${kind}:`))) };
+}
+
+/**
  * Checks whether a run can bring something.
  *
  * @param stock The stock
@@ -93,6 +105,16 @@ export function pooled(stocks: readonly TStock[]): TStock {
  */
 export function inStock(stock: TStock, kind: TArmoryKind, id: string): boolean {
   return !stock.locked.has(`${kind}:${id}`);
+}
+
+/**
+ * Checks whether any car can be driven on a run.
+ *
+ * @param stock What the run can bring
+ * @returns Whether one can
+ */
+export function drivesAny(stock: TStock): boolean {
+  return VEHICLE_IDS.some(make => inStock(stock, "vehicle", make));
 }
 
 /**

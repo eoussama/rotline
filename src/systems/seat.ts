@@ -53,6 +53,7 @@ export type TInReach
     | ({ readonly kind: "carry" } & TCarryInReach)
     | ({ readonly kind: "getaway" } & TGetawayInReach)
     | ({ readonly kind: "ride" } & TRideInReach)
+    | ({ readonly kind: "fit" } & TRideInReach)
     | ({ readonly kind: "defense" } & TDefenseInReach)
     | ({ readonly kind: "mend" } & TMendInReach)
     | ({ readonly kind: "mate" } & TMateInReach)

@@ -15,6 +15,7 @@ import type { TWeatherSpec } from "../content/weather";
 import type { TZombieKind } from "../content/zombies";
 import type { TStock } from "../core/armory";
 import type { TBulletIn } from "../core/car-marks";
+import type { TCarSupply } from "../core/car-parts";
 import type { TDropKind } from "../core/drops";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
@@ -26,7 +27,7 @@ import type { TRansom } from "../core/revive";
 import type { TRoundPlan } from "../core/rounds";
 import type { TRunEvent } from "../core/run-stats";
 import type { TSeed } from "../core/seed";
-import type { TPlacedStation } from "../core/stations";
+import type { TOffer, TPlacedStation } from "../core/stations";
 import type { TBox, TVec } from "../core/vec";
 import type { TMatchEvent } from "../core/versus";
 import type { TCrewTag } from "../fx/crew-tags";
@@ -89,7 +90,7 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
-import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, stockOf } from "../core/armory";
+import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, stockOf, withAll } from "../core/armory";
 import { takePrize } from "../core/box";
 import { carTrouble } from "../core/cars";
 import { rollSupplies } from "../core/chest";
@@ -1805,7 +1806,7 @@ export class GameScene extends Scene {
     }
 
     this.#player.carry(this.#handsFull);
-    this.#player.burden = this.#arsenal.burden;
+    this.#player.burden = this.#arsenal.burden * this.#world.carrying.burden;
     this.#player.haste = this.#ability.haste;
 
     if (!this.#player.dead) {
@@ -2400,7 +2401,7 @@ export class GameScene extends Scene {
         return isDefined(inReach.item.barrel) ? "barrel" : null;
 
       case "ride":
-        return "car";
+        return inReach.offer.blocked === "parts" ? "parts" : "car";
 
       // Only a window short of a board is worth stopping at.
       case "window":
@@ -2413,6 +2414,8 @@ export class GameScene extends Scene {
       case "mend":
 
       case "mate":
+
+      case "fit":
 
       case "ransom":
         return null;
@@ -2593,13 +2596,16 @@ export class GameScene extends Scene {
 
     this.#seat.helping = null;
 
-    // Full hands can only set down what they carry.
+    // Full hands can only set down what they carry, or put it into a car that's missing it.
     if (this.#handsFull) {
-      this.#seat.inReach = null;
-      this.#stint.rebuilding = 0;
-      this.#point(null, true, seconds);
+      const { carrying: { supply }, driving } = this.#world;
+      const short = supply && driving.taking(feet, supply);
 
-      if (pressed && !this.#turn.follows && !this.#setDown(feet)) {
+      this.#seat.inReach = short && { kind: "fit", ...short };
+      this.#stint.rebuilding = 0;
+      this.#point(short?.view ?? null, true, seconds);
+
+      if (pressed && !this.#turn.follows && !(short && supply ? this.#fit(short.car, supply) : this.#setDown(feet))) {
         this.#refuse();
       }
 
@@ -2661,24 +2667,33 @@ export class GameScene extends Scene {
     const box = this.#world.box.nearest(feet, score, range, this.#arsenal.loadout);
     const trap = this.#world.traps.nearest(feet, score, range);
     const carry = this.#world.carrying.nearest(feet, range);
-    const ride = this.#canDrive ? driving.nearest(feet) : null;
-    const others: TInReach[] = [
+    const things: TInReach[] = [
       ...(getaway ? [{ kind: "getaway" as const, ...getaway }] : []),
       ...(station ? [{ kind: "station" as const, ...station }] : []),
       ...(perk ? [{ kind: "perk" as const, ...perk }] : []),
       ...(box ? [{ kind: "box" as const, ...box }] : []),
       ...(trap ? [{ kind: "trap" as const, ...trap }] : []),
       ...(carry ? [{ kind: "carry" as const, ...carry }] : []),
-      ...(ride ? [{ kind: "ride" as const, ...ride }] : []),
       // The way out of an arena is no way at all.
       ...[this.#versus ? null : this.#world.barricades.nearest(feet, score, range, window => this.#occupied(window))].filter(isDefined),
     ];
+    // No one drives in a match, nor gets into a car with something else to use right there, such as a window to board up.
+    const car = this.#versus || things.some(({ kind, offer }) => kind !== "carry" && !isDefined(offer.blocked)) ? null : driving.nearest(feet);
+    const shut = isDefined(car?.offer.blocked);
+    const others: TInReach[] = car && !shut ? [...things, { kind: "ride", ...car }] : things;
     // A defense set down is picked up again only with nothing else in reach, so one laid by a
     // window never takes its boards' place.
     const defense = others.length === 0 ? this.#defenses.nearest(feet, range) : null;
     // A battered wall is mended with nothing else at all to use.
     const mend = others.length === 0 && !defense ? this.#building.nearest(feet, score.score, this.#arsenal.loadout.defenseDiscount) : null;
-    const candidates: TInReach[] = [...others, ...(defense ? [{ kind: "defense" as const, ...defense }] : []), ...(mend ? [{ kind: "mend" as const, ...mend }] : [])];
+    // What keeps them from driving a car is only said once they stop by it.
+    const idle = car && shut && others.length === 0 && !defense && !mend && this.#player.idles ? car : null;
+    const candidates: TInReach[] = [
+      ...others,
+      ...(defense ? [{ kind: "defense" as const, ...defense }] : []),
+      ...(mend ? [{ kind: "mend" as const, ...mend }] : []),
+      ...(idle ? [{ kind: "ride" as const, ...idle }] : []),
+    ];
     // The closest thing in reach is the one the prompt offers.
     const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
 
@@ -2805,12 +2820,26 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Whether cars can be driven: for now only in dev mode, and never in a match.
+   * Puts what the player carries into a car that's missing it.
    *
-   * @returns Whether they can
+   * @param car The car's map object
+   * @param supply What they carry
+   * @returns Whether it went in
    */
-  get #canDrive(): boolean {
-    return DEV.on && !this.#versus;
+  #fit(car: number, supply: TCarSupply): boolean {
+    const { cars, driving, carrying } = this.#world;
+    const at = cars.find(car)?.pose.at;
+
+    if (!at || !driving.fit(car, supply)) {
+      return false;
+    }
+
+    carrying.useUp();
+    this.#cues.serviced(at, supply.part);
+    // A trigger already held as it went in doesn't fire.
+    this.#seat.triggerSpent = true;
+
+    return true;
   }
 
   /**
@@ -5253,7 +5282,7 @@ export class GameScene extends Scene {
       waymarks: this.#phase === "playing" ? [...this.#boatMarks(), ...this.#mateMarks()] : [],
       mates: this.#mates(),
       fallen: playing ? this.#fallen() : null,
-      prompt: playing ? (this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? this.#seat.inReach?.offer ?? null) : null,
+      prompt: playing ? (this.#fitting ?? this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? this.#seat.inReach?.offer ?? null) : null,
       banner: playing ? this.#banner() : null,
       early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,
@@ -5278,6 +5307,17 @@ export class GameScene extends Scene {
   }
 
   /**
+   * What the player carries can do for the car they stand by, for the prompt.
+   *
+   * @returns It, or `null` with nothing
+   */
+  get #fitting(): TNullable<TOffer> {
+    const { inReach } = this.#seat;
+
+    return inReach?.kind === "fit" ? inReach.offer : null;
+  }
+
+  /**
    * The car the player is in, for the HUD.
    *
    * @returns It, or `null` on foot
@@ -5291,9 +5331,17 @@ export class GameScene extends Scene {
     }
 
     const { health, most } = car;
+    const { drives, ride, ride: { motion: { fuel } } } = riding;
 
-    // In the rain nothing burns, but it's no less close to its end.
-    return { name: vehicleOf(riding.ride).name, share: health / most, failing: carTrouble(health, most, false, SETTINGS.cars) === "fire", drives: riding.drives };
+    return {
+      name: vehicleOf(ride).name,
+      share: health / most,
+      // In the rain nothing burns, but it's no less close to its end.
+      failing: carTrouble(health, most, false, SETTINGS.cars) === "fire",
+      fuel,
+      low: fuel < SETTINGS.cars.low,
+      drives,
+    };
   }
 
   /**
@@ -5392,7 +5440,9 @@ export class GameScene extends Scene {
     this.#stock = stockOf(this.#progress);
     this.#stocked = this.#live ? "" : this.#stockKey;
 
-    const stock = this.#company?.live ? this.#company.pool : this.#stock;
+    const pool = this.#company?.live ? this.#company.pool : this.#stock;
+    // In dev mode any car may be driven at any time.
+    const stock = DEV.on ? withAll(pool, "vehicle") : pool;
     const world = new World({
       scene: this,
       seed: this.#seed.value,
@@ -5427,7 +5477,7 @@ export class GameScene extends Scene {
       },
       stock,
       driving: {
-        may: () => this.#canDrive,
+        may: make => DEV.options.drive || inStock(this.#seat.profile.stock, "vehicle", make),
         crashed: (_, { at, speed }) => this.#cues.crunched(at, Math.min(1, speed / SETTINGS.cars.crash.worst)),
         walkers: (at, reach) => this.#inTheWay(at, reach),
         ranInto: (who, blow) => this.#onRunOver(who, blow),

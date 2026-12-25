@@ -68,7 +68,7 @@ const TRIES = 7;
  * How many rows above a wall its containers hide, which a barrel that bursts keeps out of, so it's
  * always in sight.
  */
-const HIDDEN_ROWS = 3;
+export const HIDDEN_ROWS = 3;
 
 /**
  * How likely a lot that isn't a garden holds a barrel that bursts, then a second one, and so on.

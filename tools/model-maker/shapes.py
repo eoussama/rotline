@@ -52,6 +52,7 @@ CLOTHES = {
     "FireRed": "#c5281c",
     "FireRedDark": "#8f1a12",
     "Gold": "#e0ac2b",
+    "GoldDark": "#a8761b",
     "Navy": "#24324a",
     "NavyDark": "#141d2e",
     "Visor": "#9cc4d8",

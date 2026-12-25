@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { ExcaliburGraphicsContext, Material, Sprite } from "excalibur";
+import type { TCarBody } from "../content/vehicles";
 import type { TCarMark, TMarkShown, TWearMark } from "../core/car-marks";
 import type { TCarPose } from "../core/driving";
 import type { TBox, TVec } from "../core/vec";
@@ -14,6 +15,7 @@ import { pictureFor } from "../core/slant";
 import { rotate } from "../core/vec";
 import { stamp } from "../fx/draw-layer";
 import { shaderMaterial } from "../fx/materials";
+import { drawBay } from "./car-bay";
 import { markPicture } from "./car-dents";
 import { carSheet } from "./car-sheets";
 import { depthAt } from "./depth";
@@ -25,7 +27,7 @@ import { WEAR_STAGES } from "./wear";
 /**
  * What a car is drawn with: its model's name, which its pictures pointing any way go by, how it looks as the town
  * parked it, whole and burned out, or `null` for charred, the way it points in that picture, which may be turned a
- * little, and a number of its own, which its dents and bullet holes go by.
+ * little, what its body is like, and a number of its own, which its dents and bullet holes go by.
  */
 export interface TCarLooks {
   readonly model: string;
@@ -33,6 +35,7 @@ export interface TCarLooks {
   readonly parked: TShownProp;
   readonly whole: Sprite;
   readonly burnt: TNullable<Sprite>;
+  readonly shape: TCarBody;
   readonly own: number;
 }
 
@@ -79,6 +82,8 @@ export class CarPicture {
   /** What chars a wreck there's no burned out picture of, such as one that isn't where the town parked it */
   #charred: TNullable<Material> = null;
   #burnt = false;
+  /** Whether its engine is gone, which leaves its hood open on nothing */
+  #gutted = false;
   /** How battered it is, 0 for whole, and the holes shot through it */
   #worn = 0;
   #shot = 0;
@@ -149,6 +154,15 @@ export class CarPicture {
   pierce(holes: number): void {
     this.#shot = holes;
     this.#shown = null;
+  }
+
+  /**
+   * Has it look as if its engine is gone, or in there.
+   *
+   * @param gutted Whether it's gone
+   */
+  gut(gutted: boolean): void {
+    this.#gutted = gutted;
   }
 
   /**
@@ -312,14 +326,14 @@ export class CarPicture {
   }
 
   /**
-   * Draws its marks over it, unless it's burned black.
+   * Draws what's missing from it and its marks over it, unless it's burned black.
    *
    * @param context The graphics context, moved to what shows it
    * @param scale How large what shows it is drawn
    * @param corner Where it's drawn from, from the car's middle on the ground
    */
   #mark(context: ExcaliburGraphicsContext, scale: number, corner: TVec): void {
-    if ((this.#worn === 0 && this.#shot === 0) || this.#burnt) {
+    if ((this.#worn === 0 && this.#shot === 0 && !this.#gutted) || this.#burnt) {
       return;
     }
 
@@ -331,6 +345,10 @@ export class CarPicture {
     context.z += NEARER;
     context.scale(1 / scale, 1 / scale);
     context.translate(-corner.x, -corner.y);
+
+    if (this.#gutted) {
+      drawBay(context, this.#looks.shape, this.#heading);
+    }
 
     for (const { mark: { kind, reach, shape }, shown } of this.#drawn) {
       const { image, scale: size } = markPicture(kind, shape);

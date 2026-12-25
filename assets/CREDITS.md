@@ -31,6 +31,7 @@ The Zombie Apocalypse Kit's `License.txt` is headed "Ultimate Platformer Pack", 
 | `fonts/NotoSansJP-ja.woff2` | [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP), the display face's Japanese letters, at its heaviest and cut down the same way | Adobe | [SIL Open Font License 1.1](fonts/NotoSansJP-OFL.txt) |
 | `fonts/NotoSansSC-zh.woff2` | [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC), the display face's Chinese letters, at its heaviest and cut down the same way | Adobe | [SIL Open Font License 1.1](fonts/NotoSansSC-OFL.txt) |
 | `fonts/NotoSansKR-ko.woff2` | [Noto Sans KR](https://fonts.google.com/noto/specimen/Noto+Sans+KR), the display face's Korean letters, at its heaviest and cut down the same way | Adobe | [SIL Open Font License 1.1](fonts/NotoSansKR-OFL.txt) |
+| `../public/maps/art/props/gas-can*.png`, `car-engine*.png` | The gas cans and car engines lying about town, modeled for this game in Blender by `tools/model-maker/make-props.py`, in the kit's style | Rotline | MIT, with the rest of the project |
 | `ui/*.svg` | The steel, rust, green and blue plates, hazard tape, coin, touch-button icons, mod, street trap and threat emblems, and mouse cursors, drawn for this game | Rotline | MIT, with the rest of the project |
 
 ## Sound and music

@@ -1,3 +1,4 @@
+import type { TArmoryItem } from "../src/content/armory";
 import type { modActiveGun } from "../src/core/loadout";
 import type { TEarnings, TProgress } from "../src/core/progress";
 
@@ -15,13 +16,14 @@ import { PERKS, TRAP_PERKS } from "../src/content/perks";
 import { SURVIVORS } from "../src/content/survivors";
 import { TRAPS } from "../src/content/traps";
 import { GUNS, MELEE } from "../src/content/weapons";
-import { buyItem, fillIn, freshFirst, FULL_STOCK, inStock, isFresh, neededFor, nextItem, stockOf, unlockedOf } from "../src/core/armory";
+import { BARE_STOCK, buyItem, drivesAny, fillIn, freshFirst, FULL_STOCK, inStock, isFresh, neededFor, nextItem, stockOf, unlockedOf, withAll } from "../src/core/armory";
 import { DAILY_BONUS, dailySeed, dayOf } from "../src/core/daily";
 import { createLoadout, newGun, refillAll, rollBench, stockExplosive, upgradeActiveGun } from "../src/core/loadout";
 import { bankRun, NO_PROGRESS, owed, readProgress } from "../src/core/progress";
 import { propCatalog } from "../src/core/props";
 import { seededRandom } from "../src/core/random";
 import { seedOf } from "../src/core/seed";
+import { matchStock } from "../src/world/arena";
 import { ringOf } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
 import { startFragment } from "../src/world/start";
@@ -189,6 +191,22 @@ describe("the armory", () => {
     expect(neededFor(unlockedOf(rich), frost)!.key).toBe("station:bench");
     expect(buyItem(bench, frost)!.bought).toEqual(["station:bench", "mod:frost"]);
     expect(neededFor(unlockedOf(bench), frost)).toBeNull();
+  });
+
+  it("sells cars one after another, and has none to drive until then, nor ever in a match", () => {
+    const [pickup, sports, truck] = ["pickup", "sports", "truck"].map(make => ARMORY.find(({ key }) => key === `vehicle:${make}`)!) as [TArmoryItem, TArmoryItem, TArmoryItem];
+    const first = having("vehicle:pickup");
+
+    expect(drivesAny(stockOf(NO_PROGRESS))).toBe(false);
+    expect(buyItem(rich, sports)).toBeNull();
+    expect(buyItem(first, truck)).toBeNull();
+    expect(pickup.price < sports.price && sports.price < truck.price).toBe(true);
+    expect(drivesAny(stockOf(first))).toBe(true);
+    expect(inStock(stockOf(first), "vehicle", "sports")).toBe(false);
+    expect(inStock(stockOf(having("vehicle:pickup", "vehicle:sports")), "vehicle", "sports")).toBe(true);
+    expect(drivesAny(matchStock(FULL_STOCK))).toBe(false);
+    expect(drivesAny(withAll(BARE_STOCK, "vehicle"))).toBe(true);
+    expect(withAll(BARE_STOCK, "vehicle").locked.size).toBe(BARE_STOCK.locked.size - 3);
   });
 
   it("starts a run with only the explosives unlocked, and never gives any of the others", () => {

@@ -31,13 +31,14 @@ export interface TCarPanel {
 }
 
 /**
- * What a car's body is like: the flat panels on top of it and down its sides, which hide what's behind them, where its
- * engine is, which smokes and burns, where its exhaust comes out, and where whoever rides on it stands, with an animal
+ * What a car's body is like: the flat panels on top of it and down its sides, which hide what's behind them, the hood
+ * its engine is under, where that is, which smokes and burns, where its exhaust comes out, and where whoever rides on it stands, with an animal
  * by them.
  */
 export interface TCarBody {
   readonly tops: readonly TCarPanel[];
   readonly side: TCarPanel;
+  readonly hood: TCarPanel;
   readonly engine: TCarSpot;
   readonly exhaust: TCarSpot;
   readonly deck: readonly TCarSpot[];
@@ -75,6 +76,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     body: {
       tops: [{ from: 28, to: 54, aside: 20, high: 33 }, { from: -2, to: 18, aside: 16, high: 44 }],
       side: { from: -52, to: 52, aside: 27, high: 28 },
+      hood: { from: 28, to: 54, aside: 20, high: 33 },
       engine: { x: 32, y: 0, up: 26 },
       exhaust: { x: -62, y: 16, up: 6 },
       deck: [{ x: -26, y: -10, up: 17 }, { x: -40, y: 11, up: 17 }, { x: -48, y: -10, up: 17 }],
@@ -92,6 +94,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     body: {
       tops: [{ from: 28, to: 54, aside: 22, high: 32 }, { from: -20, to: 4, aside: 16, high: 44 }, { from: -56, to: -42, aside: 20, high: 35 }],
       side: { from: -54, to: 54, aside: 31, high: 26 },
+      hood: { from: 28, to: 54, aside: 22, high: 32 },
       engine: { x: 36, y: 0, up: 25 },
       exhaust: { x: -66, y: 18, up: 5 },
       deck: [{ x: -14, y: 0, up: 44 }],
@@ -109,6 +112,7 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     body: {
       tops: [{ from: 26, to: 42, aside: 22, high: 54 }, { from: -54, to: 14, aside: 24, high: 64 }],
       side: { from: -56, to: 48, aside: 32, high: 52 },
+      hood: { from: 46, to: 60, aside: 21, high: 33 },
       engine: { x: 48, y: 0, up: 34 },
       exhaust: { x: -63, y: 20, up: 6 },
       deck: [{ x: 4, y: -12, up: 64 }, { x: -18, y: 12, up: 64 }, { x: -40, y: -12, up: 64 }],

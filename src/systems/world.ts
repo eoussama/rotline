@@ -23,6 +23,7 @@ import type { TTrapListeners } from "./traps";
 
 import { paintNextGround, showFragment } from "../art/map-art";
 import { Stage } from "../art/stage";
+import { inStock } from "../core/armory";
 import { addFragment, createLevel } from "../core/fragment";
 import { CELL_TILES } from "../core/grid";
 import { ledgerSection, sameValue } from "../core/ledger";
@@ -79,7 +80,7 @@ export interface TWorldNeeds {
   readonly wet: boolean;
   /** What to call as the cars about town are hit, burn and blow up */
   readonly cars: TCarListeners;
-  /** Who may drive what, who's in a car's way, and what to call as one runs into something */
+  /** Whether a player may drive a make, who's in a car's way, and what to call as one runs into something */
   readonly driving: Pick<TDrivingNeeds, "may" | "walkers" | "ranInto" | "crashed">;
   /** What the run can bring, and what each seat's player can have of it */
   readonly stock: TStock;
@@ -195,6 +196,7 @@ export class World {
       road: car => roadFor(car, level, this.fixtures, this.fires.wet, area => this.carrying.giving(area)),
       fits: ground => level.groundClear(ground, this.fixtures),
       open: (from, to) => level.openBetween(from, to),
+      driven: make => inStock(needs.stock, "vehicle", make),
       ...needs.driving,
     });
     this.carrying = new Carrying(this.#stage, level, horde, turn, carry);

@@ -12,6 +12,7 @@ import { WALLS } from "../content/building";
 import { COMPANIONS } from "../content/companions";
 import { DEFENSES } from "../content/defenses";
 import { PERKS, TRAP_PERKS } from "../content/perks";
+import { VEHICLE_IDS } from "../content/vehicles";
 import { IDLE_PERKS } from "../content/versus";
 import { inStock } from "../core/armory";
 import { shuffled } from "../core/random";
@@ -256,8 +257,8 @@ export function standRing(seed: number, at: TTile): number {
 }
 
 /**
- * Leaves out of what a town can hold all that has no place in a match: walls and defenses to build, companions,
- * and the perks that only help with those or with staying alive in a run.
+ * Leaves out of what a town can hold all that has no place in a match: walls and defenses to build, companions, cars
+ * to drive, and the perks that only help with those or with staying alive in a run.
  *
  * @param stock What the players have between them
  * @returns What a match can hold
@@ -267,6 +268,7 @@ export function matchStock(stock: TStock): TStock {
     ...Object.keys(WALLS).map(wall => `wall:${wall}`),
     ...Object.keys(DEFENSES).map(defense => `defense:${defense}`),
     ...Object.keys(COMPANIONS).map(companion => `companion:${companion}`),
+    ...VEHICLE_IDS.map(make => `vehicle:${make}`),
     ...[...IDLE_PERKS, ...Object.values(TRAP_PERKS)].map(perk => `perk:${perk}`),
   ];
 

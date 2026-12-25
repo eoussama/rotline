@@ -3,6 +3,7 @@ import type { Vector } from "excalibur";
 import type { TPlacedPiece, TShownProp } from "../art/map-art";
 import type { Stage } from "../art/stage";
 import type { TBarrelId } from "../content/barrels";
+import type { TCarSupply } from "../core/car-parts";
 import type { TDebris } from "../core/debris";
 import type { TGiving } from "../core/driving";
 import type { TTile } from "../core/grid";
@@ -92,6 +93,10 @@ interface TCarriedThing {
   readonly fixed?: boolean;
   /** How it takes a car running into it: how fast one must go for it to give, what that costs the car, and whether it breaks there and then rather than flying off */
   readonly rammed: Pick<TGiving, "costs" | "holds"> & { readonly crumbles?: boolean };
+  /** What a car that's missing it can do with it */
+  readonly supplies?: TCarSupply;
+  /** How much slower than anything else whoever carries it goes, as a share */
+  readonly burden?: number;
 }
 
 /**
@@ -301,8 +306,8 @@ export class Carrying {
       const base = this.#level.barrelBase(index);
 
       if (base) {
-        const { name, chips, fixed } = BARRELS[this.#level.barrelKind(index)];
-        const item: TCarryable = carryable(this.#count++, { ...(fixed ? SETTINGS.hydrants.wear : carry.barrel), name, chips, fixed }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
+        const { name, chips, fixed, supplies } = BARRELS[this.#level.barrelKind(index)];
+        const item: TCarryable = carryable(this.#count++, { ...(fixed ? SETTINGS.hydrants.wear : carry.barrel), name, chips, fixed, supplies }, piece.body, piece.shadow, null, index, base, { ...base, top: piece.top }, amount => this.hit(item, amount));
 
         added.push(item);
       }
@@ -398,15 +403,7 @@ export class Carrying {
 
     if (as === "gone") {
       this.#letGo(item);
-
-      if (item.prop) {
-        this.#level.liftProp(item.prop.id);
-      }
-      else if (isDefined(item.barrel)) {
-        this.#level.dropBarrel(item.barrel);
-      }
-
-      this.#discard(item);
+      this.#leave(item);
 
       return;
     }
@@ -499,6 +496,42 @@ export class Carrying {
    */
   get carrying(): boolean {
     return isDefined(this.#held);
+  }
+
+  /**
+   * What the player carries for a car that's missing it.
+   *
+   * @returns It, or `null` with nothing a car could do with
+   */
+  get supply(): TNullable<TCarSupply> {
+    return this.#held?.thing.supplies ?? null;
+  }
+
+  /**
+   * How much slower the player goes for the weight of what they carry, besides having their hands full.
+   *
+   * @returns What their pace is multiplied by
+   */
+  get burden(): number {
+    return this.#held?.thing.burden ?? 1;
+  }
+
+  /**
+   * Takes what the player carries out of their hands and out of the town: it went into something.
+   */
+  useUp(): void {
+    const item = this.#held;
+
+    if (!item) {
+      return;
+    }
+
+    this.#letGo(item);
+    this.#leave(item);
+
+    if (this.#turn.mine) {
+      this.#hideMarks();
+    }
   }
 
   /**
@@ -1181,7 +1214,23 @@ export class Carrying {
   }
 
   /**
-   * Takes a thing out of the town for the rest of the run.
+   * Takes a thing out of the town for the rest of the run, wherever it stands.
+   *
+   * @param item The thing
+   */
+  #leave(item: TCarryable): void {
+    if (item.prop) {
+      this.#level.liftProp(item.prop.id);
+    }
+    else if (isDefined(item.barrel)) {
+      this.#level.dropBarrel(item.barrel);
+    }
+
+    this.#discard(item);
+  }
+
+  /**
+   * Forgets a thing for the rest of the run.
    *
    * @param item The thing
    */

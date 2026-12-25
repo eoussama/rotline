@@ -199,6 +199,8 @@ export const SETTINGS = {
     embers: 9,
     /** How close to a car's side to get in, in world units */
     reach: 26,
+    /** How empty its tank is once the HUD warns of it, from 0 to 1 */
+    low: 0.15,
     /** How well its tires hold on a wet street, as a share of a dry one */
     wetHold: 0.66,
     /** How fast one runs into something, over the ground in world units a second, before it wears for it, how much, in pistol hits for each unit faster, and how fast it sounds and feels its worst */
@@ -320,8 +322,9 @@ export const SETTINGS = {
     things: {
       "cone-short": { name: t("cone"), damage: 0.2, knockback: 220, health: 1.5, chips: "#e0662e", rammed: { holds: 0, costs: 0.015 } },
       "cone": { name: t("cone"), damage: 0.4, knockback: 280, health: 2, chips: "#e0662e", rammed: { holds: 0, costs: 0.02 } },
-      "wheel": { name: t("tire"), damage: 0.8, knockback: 340, health: 3, chips: "#2b2622", rammed: { holds: 0, costs: 0.04 } },
-      "wheels": { name: t("tires"), damage: 1.5, knockback: 400, health: 6, chips: "#2b2622", rammed: { holds: 0, costs: 0.1 } },
+      "wheel": { name: t("tire"), damage: 0.8, knockback: 340, health: 3, chips: "#2b2622", rammed: { holds: 0, costs: 0.04 }, supplies: { part: "tire", count: 1 } },
+      "wheels": { name: t("tires"), damage: 1.5, knockback: 400, health: 6, chips: "#2b2622", rammed: { holds: 0, costs: 0.1 }, supplies: { part: "tire", count: 2 } },
+      "car-engine": { name: t("engine"), damage: 3, knockback: 440, health: 14, chips: "#565a5e", rammed: { holds: 90, costs: 0.18 }, supplies: { part: "engine", count: 1 }, burden: 0.72 },
       "barrel-plain": { name: t("empty barrel"), damage: 2, knockback: 420, health: 8, chips: "#8b8884", rammed: { holds: 0, costs: 0.08 } },
       // Building blocks: light plastic barriers, and cinder blocks that hold a wall a long while.
       "barrier-plastic-0": { name: t("barrier"), damage: 0.6, knockback: 320, health: 6, chips: "#d8d0c4", rammed: { holds: 0, costs: 0.06 } },

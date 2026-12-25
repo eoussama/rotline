@@ -14,7 +14,7 @@ export type TDeed = TAction | "move" | "shoot";
 /**
  * Something within the player's reach that a tip can be about.
  */
-export type TNearby = TStation["kind"] | "perk" | "box" | "trap" | "door" | "window" | "barrel" | "hydrant" | "car" | "getaway";
+export type TNearby = TStation["kind"] | "perk" | "box" | "trap" | "door" | "window" | "barrel" | "hydrant" | "car" | "parts" | "getaway";
 
 /**
  * What goes on around the player, as far as tips care.
@@ -51,7 +51,7 @@ export interface TTipScene {
 /**
  * Every tip.
  */
-export type TTipId = "move" | "shoot" | "reload" | "melee" | "dash" | "points" | "wounded" | "window" | "door" | "bench" | "stand" | "explosives" | "perk" | "box" | "trap" | "chest" | "crate" | "placing" | "barrel" | "hydrant" | "car" | "drive" | "throwing" | "ability" | "grenade" | "mine" | "swap" | "goal" | "early" | "build" | "getaway";
+export type TTipId = "move" | "shoot" | "reload" | "melee" | "dash" | "points" | "wounded" | "window" | "door" | "bench" | "stand" | "explosives" | "perk" | "box" | "trap" | "chest" | "crate" | "placing" | "barrel" | "hydrant" | "car" | "parts" | "drive" | "throwing" | "ability" | "grenade" | "mine" | "swap" | "goal" | "early" | "build" | "getaway";
 
 /**
  * A tip: when it matters, and what it says.
@@ -117,6 +117,7 @@ export const TIPS: readonly TTipSpec[] = [
   { id: "door", nearby: true, when: at("door"), until: "interact", text: t("Pay to clear the way: there's more to buy behind it") },
   { id: "barrel", nearby: true, when: at("barrel"), text: t("Shoot a barrel to set it off: red and orange ones blow up, others spill. {use} picks it up"), touch: t("Shoot a barrel to set it off: red and orange ones blow up, others spill. Tap to pick it up") },
   { id: "hydrant", nearby: true, when: at("hydrant"), text: t("Shoot or hit a hydrant until it bursts: its water holds them back until it runs dry") },
+  { id: "parts", nearby: true, when: at("parts"), text: t("This one won't go as it is. Gas cans, tires and engines lie about town: carry one here and {use} puts it in"), touch: t("This one won't go as it is. Gas cans, tires and engines lie about town: carry one here and tap the prompt") },
   { id: "car", nearby: true, when: at("car"), text: t("Shoot a car and it smokes, then burns, then blows up. Get clear before it does") },
   { id: "ability", when: ({ charged, close }) => charged && close >= 1, until: "ability", text: t("Your ability is ready: {ability} uses it, and kills charge it again"), touch: t("Your ability is ready: tap the glowing button. Kills charge it again") },
   { id: "grenade", when: ({ grenades, close }) => grenades > 0 && close >= 4, until: "grenade", text: t("{grenade} throws a grenade where you aim"), touch: t("The grenade button throws one where you aim") },

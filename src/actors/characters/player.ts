@@ -373,6 +373,15 @@ export class Player extends Character {
   }
 
   /**
+   * Whether the player stands where they are, doing nothing.
+   *
+   * @returns Whether they do
+   */
+  get idles(): boolean {
+    return this.pose === "idle";
+  }
+
+  /**
    * Whether something carries the player along, such as a boat, where nothing reaches them.
    *
    * @returns Whether it does

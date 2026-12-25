@@ -56,6 +56,8 @@ export interface TDevOptions {
   readonly hold: TNullable<TDefenseId>;
   /** Whether every make of wall is open to build with, whatever the player unlocked */
   readonly build: boolean;
+  /** Whether every make of car is open to drive, whatever the player unlocked */
+  readonly drive: boolean;
   /** The round runs start at, such as 10 for the first boss */
   readonly round: number;
   /** Whether zombies are kept up for ever, with no rounds */
@@ -102,6 +104,7 @@ export const AS_USUAL: TDevOptions = {
   defenses: [],
   hold: null,
   build: false,
+  drive: false,
   round: 1,
   endless: false,
   zombies: 100,
@@ -184,6 +187,7 @@ export function readDevOptions(kept: unknown): TDevOptions {
     defenses: some(kept.defenses, DEFENSES),
     hold: one(kept.hold, DEFENSES),
     build: flag("build"),
+    drive: flag("drive"),
     round: Math.round(number("round")),
     endless: flag("endless"),
     zombies: Math.round(number("zombies")),

@@ -173,7 +173,7 @@ function worksOf(ride: TRide): TCarWorks {
  * What driving needs from the rest of the game.
  */
 export interface TDrivingNeeds {
-  readonly cars: Pick<Cars, "find" | "knock" | "nearest" | "stand">;
+  readonly cars: Pick<Cars, "find" | "gut" | "knock" | "nearest" | "stand">;
   readonly turn: Turn;
   /** What a car drives over and into */
   readonly road: (car: number) => TRoad;
@@ -184,8 +184,9 @@ export interface TDrivingNeeds {
   /** Whether nothing's in the way of someone standing at a spot, or going there from another */
   readonly fits: (ground: TBox) => boolean;
   readonly open: (from: TVec, to: TVec) => boolean;
-  /** Whether whoever's turn it is may drive a make */
+  /** Whether whoever's turn it is may drive a make, and whether anyone in the run may */
   readonly may: (make: TVehicleId) => boolean;
+  readonly driven: (make: TVehicleId) => boolean;
   /** A car ran into something */
   readonly crashed: (car: number, knock: TKnock) => void;
 }
@@ -267,6 +268,7 @@ export class Driving {
     drop: (id) => {
       this.#kept.delete(Number(id));
       this.#needs.cars.stand(Number(id), null, true);
+      this.#needs.cars.gut(Number(id), null);
     },
   });
 
@@ -377,33 +379,42 @@ export class Driving {
       return { offer: freeOffer("ride", length(motion.velocity) > SETTINGS.cars.jump.safe ? t("Jump out") : t("Get out")), distance: 0, view: null, car: id };
     }
 
-    const car = this.#needs.cars.nearest(feet, SETTINGS.cars.reach);
-    const ride = car && this.#rideOf(car);
-    const places = ride && takePlace(ride.places, this.#needs.turn.seat, this.#needs.may(ride.make));
+    const { cars, turn: { seat }, may } = this.#needs;
+    const car = cars.nearest(feet, SETTINGS.cars.reach);
 
-    if (!car || !places) {
+    if (!car) {
       return null;
     }
 
+    const ride = this.#rideOf(car);
     const { drive, ride: along } = vehicleOf(ride);
-    const drives = places[0] === this.#needs.turn.seat;
-    const needs = drives ? lackText(worksOf(ride)) : null;
+    const wheel = !isDefined(ride.places[0]);
 
-    return this.#inReach(car, feet, { ...freeOffer("ride", drives ? drive : along), ...(needs !== null && { blocked: "parts", needs }) });
+    if (wheel && !may(ride.make)) {
+      return this.#inReach(car, feet, freeOffer("ride", drive, "armory"));
+    }
+
+    if (!takePlace(ride.places, seat, true)) {
+      return null;
+    }
+
+    const needs = wheel ? lackText(worksOf(ride)) : null;
+
+    return this.#inReach(car, feet, { ...freeOffer("ride", wheel ? drive : along), ...(needs !== null && { blocked: "parts", needs }) });
   }
 
   /**
-   * Finds the car the player can put something into where they stand.
+   * Finds the car the player can put something into where they stand, of a make someone in the run may drive.
    *
    * @param feet Where they stand
    * @param supply What they have for it
    * @returns It, or `null` with none that's short of it
    */
   taking(feet: TVec, supply: TCarSupply): TNullable<TRideInReach> {
-    const { cars, may } = this.#needs;
-    const car = cars.nearest(feet, SETTINGS.cars.reach, sight => may(sight.car.make) && fitted(worksOf(this.#rideOf(sight)), supply) !== null);
+    const { cars, driven } = this.#needs;
+    const car = cars.nearest(feet, SETTINGS.cars.reach, sight => driven(sight.car.make) && fitted(worksOf(this.#rideOf(sight)), supply) !== null);
 
-    return car && this.#inReach(car, feet, freeOffer("fit", supplyText(supply)));
+    return car && this.#inReach(car, feet, { ...freeOffer("fit", supplyText(supply)), throws: true });
   }
 
   /**
@@ -812,6 +823,7 @@ export class Driving {
     kept.ride = placed;
     this.#kept.set(ride.id, kept);
     this.#needs.cars.stand(ride.id, motion, rests);
+    this.#needs.cars.gut(ride.id, !ride.fit.engine);
 
     return kept;
   }

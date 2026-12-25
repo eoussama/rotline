@@ -876,6 +876,8 @@ export class Fx {
         break;
 
       case "fuel":
+
+      case "gas":
         this.#particles.burst("fire", at, 30);
         this.#particles.burst("embers", at, 22);
         this.#particles.burst("smoke", at, 6);

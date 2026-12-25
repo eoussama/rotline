@@ -20,6 +20,7 @@ import type { TGunId, TMeleeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
 import type { TProjectile, TZombieKind } from "../content/zombies";
 import type { TCall, TCallKind } from "../core/callouts";
+import type { TCarPart } from "../core/car-parts";
 import type { TDropKind, THealKind } from "../core/drops";
 import type { TBurst, TCallout } from "../core/feel";
 import type { TFeedLine } from "../core/kill-feed";
@@ -981,6 +982,8 @@ export class Feedback {
 
     switch (kind) {
       case "fuel":
+
+      case "gas":
         this.impact("pulse");
         this.#playAt("pop", at, 0.55, 1.6);
         this.#playAt("flamethrower", at, 0.7, 2);
@@ -2148,6 +2151,22 @@ export class Feedback {
    */
   clink(at: TVec): void {
     this.#playAt("casing", at);
+  }
+
+  /**
+   * Someone put something into a car: gas glugs down into its tank, and all else goes in with a wrench.
+   *
+   * @param at The car's middle
+   * @param part What went in
+   */
+  serviced(at: TVec, part: TCarPart): void {
+    if (part === "fuel") {
+      this.#mixer.synth?.gurgle(0.8 * (this.#elsewhere ? 1 : this.#heard(at)), 0.75, 0.62);
+    }
+    else {
+      this.#mixer.synth?.clang(this.#elsewhere ? 1 : this.#heard(at));
+      this.#playAt("board", at, part === "engine" ? 0.6 : 0.8);
+    }
   }
 
   /**

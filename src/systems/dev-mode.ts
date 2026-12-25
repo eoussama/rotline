@@ -463,6 +463,7 @@ export class DevMode {
       }),
       { kind: "text", label: "Seed", hint: "Such as rot", action: "Build", use: restart },
       this.#toggle("build", "Every wall and gate", "Open to build with", walls),
+      this.#toggle("drive", "Every car", "Open to drive"),
       this.#toggle("tips", "Every tip", "Shown again, as to a new player", tips),
       this.#chips("defenses", "Defenses around you", DEFENSES, (id) => {
         if (live()) {

@@ -99,6 +99,7 @@ export const CUES = {
   scorch: "each",
   scream: "all",
   sentry: "all",
+  serviced: "all",
   shatter: "all",
   shattered: "all",
   shot: "each",

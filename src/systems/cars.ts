@@ -292,7 +292,7 @@ export class Cars {
       const health = most * (wrecked ? SETTINGS.cars.scrap : worn);
       const ground = stands.map(part => inWorld(part, tileSize));
       const home = { at: boxMiddle(inWorld(base, tileSize)), heading: faces + (askew?.turn ?? 0) };
-      const looks = { model, faces, parked, whole: propSprite(spec.name), burnt: burnt === null ? null : propSprite(burnt), own: id };
+      const looks = { model, faces, parked, whole: propSprite(spec.name), burnt: burnt === null ? null : propSprite(burnt), shape: vehicleOf(car).body, own: id };
       const picture = new CarPicture(this.#stage, looks, home);
 
       const standing: TStanding = {
@@ -325,6 +325,7 @@ export class Cars {
       this.#cars.set(id, standing);
       ground.forEach(box => this.#ground.add(box, standing));
       slant(id, ground);
+      picture.gut(!works.engine);
 
       if (wrecked) {
         picture.char(true);
@@ -405,6 +406,18 @@ export class Cars {
       this.#away.delete(car);
       this.#lively.add(car);
     }
+  }
+
+  /**
+   * Has a car look as if its engine is gone, or in there.
+   *
+   * @param id Its map object
+   * @param gutted Whether it's gone, or `null` for as the town parked it
+   */
+  gut(id: number, gutted: TNullable<boolean>): void {
+    const car = this.#cars.get(id);
+
+    car?.picture.gut(gutted ?? !car.works.engine);
   }
 
   /**

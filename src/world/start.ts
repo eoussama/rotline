@@ -8,7 +8,7 @@ import type { TWall } from "./builder";
 import type { TBlock } from "./lattice";
 import type { TLotLayout, TOpening } from "./lots";
 
-import { fillIn, FULL_STOCK, inStock } from "../core/armory";
+import { drivesAny, fillIn, FULL_STOCK, inStock } from "../core/armory";
 import { CELL_TILES } from "../core/grid";
 import { t } from "../core/words";
 import { FragmentBuilder } from "./builder";
@@ -169,6 +169,11 @@ export function startFragment(seed: number, catalog: TPropCatalog, stock: TStock
 
   if (inStock(stock, "perk", START_PERK)) {
     builder.perk(START_PERK, at(12, 19));
+  }
+
+  // A can of gas, for a car nearby that has run out.
+  if (drivesAny(stock) && !kept.has(keyOf(at(18, 20)))) {
+    builder.barrel(at(18, 20), "gas");
   }
 
   builder

@@ -556,4 +556,7 @@ export const PROP_JOBS: readonly TPropJob[] = [
   ...burntCars(true),
   // Every car the other ways they're left in town, just as they're drawn once they're driven.
   ...CAR_JOBS.flatMap(({ name, model }) => LEFT_FACING.map(view => ({ ...prop(`${name}-at-${view}`, model, "solid")[0]!, turns: (view / CAR_HEADINGS) * 4 - 1, webp: true }))),
+  // What a car may be missing, besides the kit's own wheels.
+  ...prop("gas-can", `${MADE}/gasCan.glb`, "low"),
+  ...prop("car-engine", `${MADE}/engine.glb`, "low"),
 ];

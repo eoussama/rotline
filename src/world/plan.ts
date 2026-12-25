@@ -15,7 +15,7 @@ import type { TBlockLayout, TLotLayout, TOpening } from "./lots";
 
 import { DEFENSES } from "../content/defenses";
 import { PERKS, TRAP_PERKS } from "../content/perks";
-import { BARE_STOCK, fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
+import { BARE_STOCK, drivesAny, fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
 import { CELL_TILES } from "../core/grid";
 import { pickOne, shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
@@ -24,6 +24,7 @@ import { arenaFinds, arenaMiddle, arenaNodes, arenasOf, AROUND, blockIn, findsDi
 import { leaveAskew } from "./askew";
 import { FragmentBuilder } from "./builder";
 import { buildingsFragment } from "./buildings";
+import { leaveSupplies } from "./car-supplies";
 import { byWeight, DISTRICTS } from "./districts";
 import { meanGrowth, overgrowthOf } from "./greenery";
 import { harborOf, inWake, pierFragment } from "./harbor";
@@ -52,6 +53,8 @@ const SECTOR_SALT = 6;
 const WATER_SALT = 8;
 const WOOD_SALT = 9;
 const STRANDED_SALT = 17;
+const LOT_SUPPLY_SALT = 20;
+const ROAD_SUPPLY_SALT = 21;
 
 /**
  * How many cells across and down each crossing builds the sea over: its own and those up to the next.
@@ -566,7 +569,7 @@ export class TownPlan {
 
       this.#blocks.add(keyOf(block));
 
-      return this.#fragmentOf(layout, random);
+      return this.#supplied(this.#parked(this.#fragmentOf(layout, random), []), layout.district, LOT_SUPPLY_SALT, block);
     });
 
     const reserved = this.#reservedAt(node);
@@ -587,10 +590,35 @@ export class TownPlan {
     const pier = this.harbor && keyOf(this.harbor.node) === keyOf(node) ? [pierFragment(this.harbor, this.#catalog)] : [];
 
     // A match's streets are kept as they are, the same for everyone from wherever they come.
-    const crossing = this.arena ? fragment : leaveBadly(fragment, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), room);
-    const cars = [...blocks, crossing].map(built => wearCars(leaveAskew(this.#overgrown(built), this.#catalog, this.seed, reserved), this.seed));
+    const left = this.arena ? fragment : leaveBadly(fragment, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), room);
+    const crossing = this.#supplied(this.#parked(left, reserved), this.streets.district(node), ROAD_SUPPLY_SALT, node, room.kept);
 
-    return [...cars, ...waters, ...pier];
+    return [...blocks, crossing, ...waters, ...pier];
+  }
+
+  /**
+   * Lets greenery into a piece of town, and has its cars stand a little askew, each as worn as it's been left.
+   *
+   * @param built The piece of town
+   * @param reserved Tiles no car stands on
+   * @returns It, so
+   */
+  #parked(built: TFragment, reserved: readonly TTile[]): TFragment {
+    return wearCars(leaveAskew(this.#overgrown(built), this.#catalog, this.seed, reserved), this.seed);
+  }
+
+  /**
+   * Leaves gas and engines in a piece of town for its cars, in a town where anyone can drive one.
+   *
+   * @param built The piece of town
+   * @param district What part of town it's in
+   * @param salt What tells its dice from any others
+   * @param at Where it is among others of its kind
+   * @param kept Tiles to leave clear, by their keys
+   * @returns It, so
+   */
+  #supplied(built: TFragment, district: TDistrict, salt: number, at: TTile, kept?: ReadonlySet<string>): TFragment {
+    return drivesAny(this.#stock) ? leaveSupplies(built, this.#catalog, district, diceFor(this.seed, salt, at.x, at.y), kept) : built;
   }
 
   /**

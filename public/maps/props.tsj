@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 592,
+  "tilecount": 596,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -21864,6 +21864,148 @@
           "name": "shadowof",
           "type": "string",
           "value": "car-truck-armored-at-28"
+        }
+      ]
+    },
+    {
+      "id": 700,
+      "image": "art/props/gas-can.png",
+      "imagewidth": 41,
+      "imageheight": 42,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "gas-can"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.01
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.681
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.981
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.318
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 701,
+      "image": "art/props/car-engine.png",
+      "imagewidth": 50,
+      "imageheight": 42,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "car-engine"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.009
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.504
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.982
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.643
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": 2
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": 702,
+      "image": "art/props/gas-can-shadow.png",
+      "imagewidth": 55,
+      "imageheight": 42,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "gas-can"
+        }
+      ]
+    },
+    {
+      "id": 703,
+      "image": "art/props/car-engine-shadow.png",
+      "imagewidth": 59,
+      "imageheight": 42,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "car-engine"
         }
       ]
     }

@@ -318,7 +318,7 @@ const SHELVES: readonly TShelf[] = [
   { name: t("Survivors"), kinds: ["survivor", "companion"] },
   { name: t("Guns"), kinds: ["gun"] },
   { name: t("Melee"), kinds: ["melee"] },
-  { name: t("Gear"), kinds: ["station", "explosive", "wall", "trap", "defense"] },
+  { name: t("Gear"), kinds: ["station", "explosive", "vehicle", "wall", "trap", "defense"] },
   { name: t("Perks"), kinds: ["perk"] },
   { name: t("Mods"), kinds: ["mod"] },
   { name: t("Threat"), kinds: ["threat"] },

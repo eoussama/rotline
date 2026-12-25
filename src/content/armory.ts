@@ -8,6 +8,7 @@ import type { TPerkId } from "./perks";
 import type { TSurvivorId } from "./survivors";
 import type { TThreatId } from "./threat";
 import type { TTrapKind } from "./traps";
+import type { TVehicleId } from "./vehicles";
 import type { TGunId, TMeleeId } from "./weapons";
 
 import { percent } from "../core/format";
@@ -21,6 +22,7 @@ import { PERKS, TRAP_PERKS } from "./perks";
 import { SURVIVORS } from "./survivors";
 import { THREAT_EFFECTS, THREAT_IDS, THREAT_PRICES } from "./threat";
 import { TRAPS } from "./traps";
+import { VEHICLE_IDS, VEHICLES } from "./vehicles";
 import { GUNS, MELEE } from "./weapons";
 
 
@@ -39,6 +41,7 @@ interface TArmoryIds {
   readonly trap: TTrapKind;
   readonly defense: TDefenseId;
   readonly wall: TWallTier;
+  readonly vehicle: TVehicleId;
   readonly mod: TModId;
   readonly threat: TThreatId;
 }
@@ -209,6 +212,21 @@ function wall(id: TWallTier, price: number): TArmoryItem {
 }
 
 /**
+ * Builds the item of a make of car, which opens its driver's door. They come one after another, from the easiest to
+ * drive.
+ *
+ * @param id The make
+ * @param price The banked points it costs
+ * @param description What it's about, in a line
+ * @returns The item
+ */
+function vehicle(id: TVehicleId, price: number, description: string): TArmoryItem {
+  const before = VEHICLE_IDS[VEHICLE_IDS.indexOf(id) - 1];
+
+  return item("vehicle", id, price, { name: VEHICLES[id].name, description, color: "#8fb7d6", note: t("Parked about town, most of them out of gas or short of a part"), needs: before ? `vehicle:${before}` : null });
+}
+
+/**
  * Builds a mod's item. Only the bench fits mods, so it comes first.
  *
  * @param id The mod
@@ -301,6 +319,9 @@ export const ARMORY: readonly TArmoryItem[] = [
   wall("wood", 6000),
   wall("steel", 25_000),
   wall("concrete", 60_000),
+  vehicle("pickup", 21_000, t("Easy to drive, with room for three on its bed")),
+  vehicle("sports", 58_000, t("The fastest there is, if you can hold it")),
+  vehicle("truck", 95_000, t("Slow to get going, and little stops it")),
   perk("quickHands", 4000),
   perk("heavyHitter", 5500),
   perk("lifeline", 7000),
