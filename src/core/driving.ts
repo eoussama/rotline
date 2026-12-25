@@ -652,13 +652,15 @@ function pushed(motion: TMotion, build: TOtherCar["build"], arm: TVec, push: TVe
  * @param motion How it moves
  * @param build How it drives
  * @param cars The others around it
- * @returns How it moves then, and those that it shoved
+ * @param shoved Those it shoved already, by their map objects, for it to add to, each with the hardest knock it took
+ * @returns How it moves then
  */
-function shove(motion: TMotion, build: TCarBuild, cars: readonly TOtherCar[]): Pick<TDriven, "motion" | "shoved"> {
-  const shoved: TShoved[] = [];
+function shove(motion: TMotion, build: TCarBuild, cars: readonly TOtherCar[], shoved: Map<number, TShoved>): TMotion {
   let going = motion;
 
-  for (const { id, motion: other, build: its } of cars) {
+  for (const { id, motion: stood, build: its } of cars) {
+    const before = shoved.get(id);
+    const other = before?.motion ?? stood;
     const [long, wide] = [its.size.length / 2, its.size.width / 2];
     // Seen from the other one, which stands straight then.
     const met = deepest({ at: fromGround(offCar(other, going.at)), heading: going.heading - other.heading }, build.size, [{ left: -long, top: -wide, right: long, bottom: wide }]);
@@ -676,7 +678,8 @@ function shove(motion: TMotion, build: TCarBuild, cars: readonly TOtherCar[]): P
     }
 
     const arm = toGround(sub(touch, going.at));
-    const [mine, theirs] = [-dot(goingAt(going, arm), out), dot(goingAt(other, itsArm), out)];
+    const [way, itsWay] = [goingAt(going, arm), goingAt(other, itsArm)];
+    const [mine, theirs] = [-dot(way, out), dot(itsWay, out)];
     const speed = mine + theirs;
 
     if (speed < CRASH.least) {
@@ -685,14 +688,20 @@ function shove(motion: TMotion, build: TCarBuild, cars: readonly TOtherCar[]): P
 
     const along = { x: -out.y, y: out.x };
     const hard = (speed * (1 + CRASH.bounce)) / (yielding(build, arm, out) + yielding(its, itsArm, out));
-    const slip = dot(sub(goingAt(other, itsArm), goingAt(going, arm)), along) / (yielding(build, arm, along) + yielding(its, itsArm, along));
+    const slip = dot(sub(itsWay, way), along) / (yielding(build, arm, along) + yielding(its, itsArm, along));
     const push = add(scale(out, hard), scale(along, Math.max(-hard * CRASH.rub, Math.min(hard * CRASH.rub, slip))));
 
     going = pushed(going, build, arm, push);
-    shoved.push({ car: id, motion: pushed(other, its, itsArm, scale(push, -1)), knock: { at: touch, speed }, theirs: Math.max(0, theirs) / (Math.max(0, mine) + Math.max(0, theirs)) });
+    shoved.set(id, {
+      car: id,
+      motion: pushed(other, its, itsArm, scale(push, -1)),
+      ...(before && before.knock.speed > speed
+        ? { knock: before.knock, theirs: before.theirs }
+        : { knock: { at: touch, speed }, theirs: Math.max(0, theirs) / (Math.max(0, mine) + Math.max(0, theirs)) }),
+    });
   }
 
-  return { motion: going, shoved };
+  return going;
 }
 
 /**
@@ -726,14 +735,7 @@ export function driveCar(motion: TMotion, asked: TNullable<TDriverAsks>, build: 
     rammed.push(...gone);
     standing = standing.filter(thing => !gone.some(({ thing: given }) => given === thing));
 
-    const { motion: past, shoved: met } = shove(through, build, cars.map(car => ({ ...car, motion: shoved.get(car.id)?.motion ?? car.motion })));
-
-    for (const one of met) {
-      const before = shoved.get(one.car);
-
-      shoved.set(one.car, before && before.knock.speed > one.knock.speed ? { ...before, motion: one.motion } : one);
-    }
-
+    const past = shove(through, build, cars, shoved);
     // Too slow for it, a car stops at it as at anything else.
     const { motion: to, knock } = glance(going, past, size, [...boxes, ...standing.map(({ box }) => box)]);
 
@@ -787,9 +789,7 @@ export function partOf(off: TCarPose, share: number): TCarPose {
  * @returns How fast, over the ground, to either side
  */
 export function slideOf(motion: TMotion): number {
-  const { x, y } = wayOf(motion.heading);
-
-  return Math.abs(dot(motion.velocity, { x: -y, y: x }));
+  return Math.abs(cross(wayOf(motion.heading), motion.velocity));
 }
 
 /**

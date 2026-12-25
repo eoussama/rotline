@@ -10,12 +10,11 @@ import { imageForBase, inWorld, propBase } from "../src/core/props";
 import { fromGround, SLANT, toGround } from "../src/core/slant";
 import { boxAroundAll, boxesOverlap, boxMiddle, dot, inBox, length, shortestTurn, wayOf } from "../src/core/vec";
 import { CARS } from "../src/world/cars";
-import { CATALOG } from "./open-ground";
+import { CATALOG, ROAD } from "./open-ground";
 
 
 
 const FRAME = 1 / 60;
-const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [], cars: [] }) };
 const RIGHT: TDriverAsks = { move: { x: 1, y: 0 }, keys: false, handbrake: false };
 const NOTHING: TDriverAsks = { move: { x: 0, y: 0 }, keys: false, handbrake: false };
 const BUILDS = VEHICLE_IDS.map(id => [id, VEHICLES[id].build] as const);
@@ -49,14 +48,14 @@ function going(speed: number, heading = 0, at: TVec = { x: 0, y: 0 }): TMotion {
  * Drives a car for a while, a frame at a time.
  *
  * @param from How it moves at first
- * @param asked What its driver asks all along
+ * @param asked What its driver asks all along, or `null` for one left standing with its brakes on
  * @param build How it drives
  * @param seconds How long
  * @param road What it drives over and into
  * @param frame How long each frame is
  * @returns How it moves after each frame
  */
-function run(from: TMotion, asked: TDriverAsks, build: TCarBuild, seconds: number, road = OPEN, frame = FRAME): TMotion[] {
+function run(from: TMotion, asked: TDriverAsks | null, build: TCarBuild, seconds: number, road = ROAD, frame = FRAME): TMotion[] {
   const moves = [from];
 
   for (let index = 0; index < Math.round(seconds / frame); index++) {
@@ -87,7 +86,7 @@ function isIn(motion: TMotion, build: TCarBuild, box: TBox): boolean {
  * @returns The road
  */
 function among(boxes: readonly TBox[]): TRoad {
-  return { ...OPEN, around: area => ({ blocks: boxes.filter(box => boxesOverlap(box, area)), gives: [], cars: [] }) };
+  return { ...ROAD, around: area => ({ blocks: boxes.filter(box => boxesOverlap(box, area)), gives: [], cars: [] }) };
 }
 
 describe("driving a car", () => {
@@ -167,7 +166,7 @@ describe("driving a car", () => {
       let most = 0;
 
       for (let frame = 0; frame < 40; frame++) {
-        motion = driveCar(motion, asked, build, { ...OPEN, hold }, FRAME).motion;
+        motion = driveCar(motion, asked, build, { ...ROAD, hold }, FRAME).motion;
         most = Math.max(most, slideOf(motion));
       }
 
@@ -186,7 +185,7 @@ describe("driving a car", () => {
   it("goes much the same however long the frames are, and just the same for the same ones", () => {
     const { build } = VEHICLES.pickup;
     const asked = { move: { x: 0.6, y: 0.8 }, keys: false, handbrake: false };
-    const [fast, slow, again] = [1 / 120, 0.1, 0.1].map(frame => run(going(200), asked, build, 2, OPEN, frame).at(-1)!);
+    const [fast, slow, again] = [1 / 120, 0.1, 0.1].map(frame => run(going(200), asked, build, 2, ROAD, frame).at(-1)!);
 
     expect(length({ x: fast!.at.x - slow!.at.x, y: fast!.at.y - slow!.at.y })).toBeLessThan(12);
     expect(Math.abs(shortestTurn(fast!.heading - slow!.heading))).toBeLessThan(0.05);
@@ -375,7 +374,7 @@ describe("a car running into what gives", () => {
   function drive(from: TMotion, like: { readonly holds?: number; readonly costs?: number }, build = VEHICLES.pickup.build): { readonly end: TMotion; readonly gave: readonly TRammed[] } {
     const gave: TRammed[] = [];
     const thing: TGiving = { what: {}, box: { left: 95, top: -6, right: 107, bottom: 6 }, holds: 0, costs: 0.02, give: () => {}, ...like };
-    const road: TRoad = { ...OPEN, around: () => ({ blocks: [], gives: gave.length > 0 ? [] : [thing], cars: [] }) };
+    const road: TRoad = { ...ROAD, around: () => ({ blocks: [], gives: gave.length > 0 ? [] : [thing], cars: [] }) };
     let end = from;
 
     for (let time = 0; time < 1; time += FRAME) {
@@ -416,7 +415,7 @@ describe("a car running into what gives", () => {
   it("sends things off with its tail as it swings round", () => {
     const { size } = VEHICLES.pickup.build;
     const box = { left: -size.length / 2 - 2, top: fromGround({ x: 0, y: size.width / 2 + 1 }).y, right: -size.length / 2 + 10, bottom: fromGround({ x: 0, y: size.width / 2 + 13 }).y };
-    const { rammed: [met] } = driveCar({ ...still(), spin: -3 }, NOTHING, VEHICLES.pickup.build, { ...OPEN, around: () => ({ blocks: [], gives: [{ what: {}, box, holds: 0, costs: 0, give: () => {} }], cars: [] }) }, 0.1);
+    const { rammed: [met] } = driveCar({ ...still(), spin: -3 }, NOTHING, VEHICLES.pickup.build, { ...ROAD, around: () => ({ blocks: [], gives: [{ what: {}, box, holds: 0, costs: 0, give: () => {} }], cars: [] }) }, 0.1);
 
     expect(met!.sent.y).toBeGreaterThan(100);
   });
@@ -524,14 +523,9 @@ describe("running into other cars", () => {
 
   it.each(BUILDS)("brings one a %s rammed to a stop within a few lengths of where it stood, farther in the wet", (make, build) => {
     const slid = (hold: number): number => {
-      let motion = still(0, { x: 150, y: 0 });
-      const ram = driveCar(going(build.top, 0, { x: 16, y: 0 }), NOTHING, build, { hold, around: () => ({ blocks: [], gives: [], cars: [{ id: 1, motion, build: VEHICLES.pickup.build }] }) }, 0.1);
-
-      ({ motion } = ram.shoved[0]!);
-
-      for (let time = 0; time < 3; time += FRAME) {
-        ({ motion } = driveCar(motion, null, VEHICLES.pickup.build, { ...OPEN, hold }, FRAME));
-      }
+      const { build: struck } = VEHICLES.pickup;
+      const ram = driveCar(going(build.top, 0, { x: 16, y: 0 }), NOTHING, build, { hold, around: () => ({ blocks: [], gives: [], cars: [{ id: 1, motion: still(0, { x: 150, y: 0 }), build: struck }] }) }, 0.1);
+      const motion = run(ram.shoved[0]!.motion, null, struck, 3, { ...ROAD, hold }).at(-1)!;
 
       expect(length(motion.velocity)).toBe(0);
 

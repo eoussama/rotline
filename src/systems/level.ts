@@ -570,21 +570,10 @@ export class Level {
     const { tileSize } = grid;
     const { bulks, shared } = this.#data;
     const rows: TBox[] = [];
-    // The ground the cars take up, and the tiles those the town parked fill.
-    const [taken, filled] = [new Set<TBox>(), new Set<number>()];
-
-    for (const id of cars) {
-      const loose = this.#loose.get(id);
-      const { [this.#bulkOf.get(id) ?? -1]: home } = bulks;
-
-      (loose ?? home)?.boxes.forEach(box => taken.add(box));
-
-      for (const index of loose ? [] : home?.ground ?? []) {
-        if (!shared.has(index)) {
-          filled.add(index);
-        }
-      }
-    }
+    // The ground the cars take up, and the tiles that only those the town parked fill.
+    const taken = new Set(cars.flatMap(id => this.#bigs.get(id)?.boxes ?? []));
+    const parked = cars.filter(id => !this.#loose.has(id)).flatMap(id => [...bulks[this.#bulkOf.get(id) ?? -1]?.ground ?? []]);
+    const filled = new Set(parked.filter(index => !shared.has(index)));
 
     for (let y = Math.floor(area.top / tileSize); y * tileSize < area.bottom; y++) {
       for (let x = Math.floor(area.left / tileSize); x * tileSize < area.right; x++) {

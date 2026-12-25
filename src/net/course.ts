@@ -15,12 +15,10 @@ const EASE = 12;
 const LEAP = 240;
 
 /**
- * What an order had the car its driver steers do on their own device, before the host had its say.
+ * How an order left a car on the device of whoever gave it, before the host had its say.
  */
 interface TNote {
   readonly order: number;
-  /** The car's map object */
-  readonly car: number;
   readonly motion: TMotion;
 }
 
@@ -42,8 +40,8 @@ function paced(motion: TMotion, from: TMotion, to: TMotion): TMotion {
 }
 
 /**
- * Keeps a car whose driver steers it ahead of the host's word true to it, as `Reckoning` does with someone on foot.
- * Their own device drives it at once, and notes how each order left it. The host's word on an order comes a moment
+ * Keeps a car that a player's own device moves ahead of the host's word true to it, as `Reckoning` does with someone on
+ * foot: the one they drive, and any they run into. Their device has it go at once, and notes how each order left it. The host's word on an order comes a moment
  * later, and how far that is from the note is made up on the car as it goes now: how fast it goes and turns at once, or
  * it would only drift off again, and where it is and the way it points a little each frame.
  */
@@ -64,31 +62,29 @@ export class CarReckoning {
    * Remembers how an order left the car.
    *
    * @param order The order's number
-   * @param car The car's map object
    * @param motion How it moves after it
    */
-  note(order: number, car: number, motion: TMotion): void {
-    this.#notes.add({ order, car, motion });
+  note(order: number, motion: TMotion): void {
+    this.#notes.add({ order, motion });
   }
 
   /**
    * Hears how an order left the car on the host.
    *
    * @param order The newest order the host played
-   * @param car The car they drove with it there
-   * @param motion How that moved after it
-   * @param now How the car moves here by now
+   * @param motion How it moved after it there
+   * @param now How it moves here by now
    * @returns How it moves here with its pace put right, or `null` when there's nothing to go by, as with an order
-   * from before they were at its wheel here
+   * from before it went ahead here
    */
-  hear(order: number, car: number, motion: TMotion, now: TMotion): TNullable<TMotion> {
+  hear(order: number, motion: TMotion, now: TMotion): TNullable<TMotion> {
     if (this.#notes.late(order)) {
       return null;
     }
 
     const note = this.#notes.hear(order);
 
-    if (note?.car !== car) {
+    if (!note) {
       this.#owed = NONE;
 
       return null;
@@ -115,13 +111,5 @@ export class CarReckoning {
     this.#notes.change(note => ({ ...note, motion: shifted(note.motion, by) }));
 
     return shifted(now, by);
-  }
-
-  /**
-   * Forgets all of it, once they're not at the wheel anymore.
-   */
-  forget(): void {
-    this.#notes.clear();
-    this.#owed = NONE;
   }
 }

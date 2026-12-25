@@ -1,3 +1,4 @@
+import type { TRoad } from "../src/core/driving";
 import type { TPropPlacement } from "../src/core/fragment";
 import type { TTilesetTile } from "../src/core/props";
 
@@ -13,6 +14,11 @@ import { Level } from "../src/systems/level";
  * Every baked prop, by name.
  */
 export const CATALOG = propCatalog((JSON.parse(readFileSync("public/maps/props.tsj", "utf8")) as { tiles: TTilesetTile[] }).tiles);
+
+/**
+ * A dry road with nothing on it.
+ */
+export const ROAD: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [], cars: [] }) };
 
 /**
  * Stands props in the open, 20 tiles by 20, with one wall at 2, 2.

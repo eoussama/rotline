@@ -15,6 +15,7 @@ import { carGround, wayFromCar } from "../src/core/driving";
 import { hasStopped, leavePlace, placesOf, takePlace, waysOut } from "../src/core/ride";
 import { Turn } from "../src/core/turn";
 import { boxAround, boxAroundAll, boxesOverlap, inBox, length } from "../src/core/vec";
+import { LedgerKeeper, LedgerTeller } from "../src/net/ledger";
 import { SETTINGS } from "../src/settings";
 import { Driving } from "../src/systems/driving";
 
@@ -839,10 +840,11 @@ describe("a car on another device than the one that runs the game", () => {
     const [here, there] = [garage(), follower(1)];
     const seen: { here: number; there: number }[] = [];
     const [orders, words]: [(() => void)[], (() => void)[]] = [[], []];
-    let known = "";
+    const teller = new LedgerTeller(new Map([["cars", here.driving.ledger]]));
+    const keeper = new LedgerKeeper(new Map([["cars", there.driving.ledger]]));
 
     here.turn.as(1, () => here.driving.board(7));
-    tell(here, there);
+    keeper.take(teller.news());
 
     for (let frame = 0; frame < seconds * 60; frame++) {
       // Off it again once they've met.
@@ -857,14 +859,11 @@ describe("a car on another device than the one that runs the game", () => {
         here.turn.as(1, () => here.driving.drive(hears ? asked : { ...RIGHT, move: { x: 0, y: 0 } }, 1 / 60));
         here.driving.update(1 / 60);
 
-        const cars = here.driving.going;
-        const told = [...here.driving.ledger.list()];
-        const state = JSON.stringify(told.map(([id, what]) => [id, what]));
-        const list = state === known ? [] : told;
+        const { going: cars } = here.driving;
+        const news = teller.news();
 
-        known = state;
         words[frame + late * 2] = (): void => {
-          list.forEach(([id, what, when]) => there.driving.ledger.put(id, what, when));
+          keeper.take(news);
           there.driving.follow(cars, 1 / 60);
         };
       };
@@ -888,7 +887,7 @@ describe("a car on another device than the one that runs the game", () => {
     expect(there.stood.get(8)).toMatchObject({ rests: true });
     expect(seen.at(-1)!.there).toBeGreaterThan(2050);
     expect(seen.at(-1)!.there).toBeCloseTo(seen.at(-1)!.here, 0);
-    expect(there.driving.foreseen).toEqual([]);
+    expect(there.driving.led.map(({ id }) => id)).toEqual([7]);
   });
 
   it("puts one they ran into only there back where it stood, as if nothing had been", () => {
@@ -897,6 +896,33 @@ describe("a car on another device than the one that runs the game", () => {
     expect(Math.max(...seen.map(({ there: x }) => x))).toBeGreaterThan(2050);
     expect(there.stood.get(8)).toEqual({ pose: null, rests: true });
     expect([...there.driving.ledger.list()].map(([id]) => id)).toEqual([7]);
+  });
+
+  it.each([["had it too", true], ["never had it", false]])("has one they ran into slide on to a stop, should they come to run the game as it does and whoever ran it %s", (_, hears) => {
+    // About when it's still on its way.
+    const seconds = rams(9).seen.findIndex(({ there: x }) => x > 2020) / 60;
+    const { there: { driving, stood, turn } } = rams(9, hears, seconds);
+    const car = (): TRide => driving.going.find(({ id }) => id === 8)!;
+    const speed = length(car().motion.velocity);
+    let at = stood.get(8)!.pose!.at.x;
+
+    expect(speed).toBeGreaterThan(20);
+    turn.follows = false;
+
+    for (let frame = 0; frame < 240; frame++) {
+      driving.drive({ ...RIGHT, move: { x: -1, y: 0 } }, 1 / 60);
+      driving.update(1 / 60);
+
+      const { x } = stood.get(8)!.pose!.at;
+
+      expect(x).toBeGreaterThanOrEqual(at);
+      expect(x - at).toBeLessThan(speed / 60 + 0.01);
+      at = x;
+    }
+
+    expect(stood.get(8)).toMatchObject({ rests: true });
+    expect(at).toBeGreaterThan(2030);
+    expect([...driving.ledger.list()].find(([id]) => id === 8)![1]).toMatchObject({ rests: { at: { x: at } } });
   });
 
   it("leaves one someone else drives to whoever drives it", () => {
@@ -913,7 +939,7 @@ describe("a car on another device than the one that runs the game", () => {
 
     expect(there.crashes).toHaveLength(1);
     expect(there.driving.riding(0)!.ride.motion.velocity).toEqual({ x: 0, y: 0 });
-    expect(there.driving.foreseen).toEqual([]);
+    expect(there.driving.led.map(({ id }) => id)).toEqual([7]);
   });
 
   it("runs into something that gives only once, for want of word that it did", () => {

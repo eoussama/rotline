@@ -1,4 +1,4 @@
-import type { TDriverAsks, TMotion, TRoad } from "../src/core/driving";
+import type { TDriverAsks, TMotion } from "../src/core/driving";
 
 import { describe, expect, it } from "vitest";
 
@@ -6,15 +6,14 @@ import { VEHICLE_IDS, VEHICLES } from "../src/content/vehicles";
 import { driveCar, slowDown } from "../src/core/driving";
 import { distance, shortestTurn } from "../src/core/vec";
 import { CarReckoning } from "../src/net/course";
+import { ROAD } from "./open-ground";
 
 
 
 const FRAME = 1 / 60;
-const CAR = 7;
 /** How many orders the host's word on one is behind, and how often it comes, in orders */
 const BEHIND = 9;
 const EVERY = 3;
-const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [], cars: [] }) };
 const STILL: TMotion = { at: { x: 0, y: 0 }, heading: 0, velocity: { x: 0, y: 0 }, spin: 0, fuel: 1 };
 
 /**
@@ -41,7 +40,7 @@ function asks(order: number): TDriverAsks {
  */
 function drive(make: typeof VEHICLE_IDS[number], differs: (order: number, before: TMotion, after: TMotion) => TMotion, count = 360, from = STILL): { readonly off: readonly number[]; readonly turned: readonly number[]; readonly jumped: number } {
   const { build } = VEHICLES[make];
-  const step = (motion: TMotion, order: number): TMotion => driveCar(motion, asks(order), build, OPEN, FRAME).motion;
+  const step = (motion: TMotion, order: number): TMotion => driveCar(motion, asks(order), build, ROAD, FRAME).motion;
   const host = Array.from({ length: count }).reduce<TMotion[]>((all, _, order) => [...all, differs(order, all.at(-1)!, step(all.at(-1)!, order))], [from]).slice(1);
   const reckoning = new CarReckoning();
   const [off, turned]: [number[], number[]] = [[], []];
@@ -52,14 +51,14 @@ function drive(make: typeof VEHICLE_IDS[number], differs: (order: number, before
     const { [order - BEHIND]: told } = host;
 
     if (told && order % EVERY === 0) {
-      now = reckoning.hear(order - BEHIND, CAR, told, now) ?? now;
+      now = reckoning.hear(order - BEHIND, told, now) ?? now;
     }
 
     const eased = reckoning.ease(now, FRAME);
 
     jumped = Math.max(jumped, distance(now.at, eased.at));
     now = step(eased, order);
-    reckoning.note(order, CAR, now);
+    reckoning.note(order, now);
     off.push(distance(now.at, host[order]!.at));
     turned.push(Math.abs(shortestTurn(now.heading - host[order]!.heading)));
   }
@@ -107,8 +106,8 @@ describe("keeping a car true to the host's word", () => {
   it("puts a car at once where the host has it when that's far off", () => {
     const reckoning = new CarReckoning();
 
-    reckoning.note(1, CAR, STILL);
-    reckoning.hear(1, CAR, { ...STILL, at: { x: 900, y: 0 }, heading: 2 }, STILL);
+    reckoning.note(1, STILL);
+    reckoning.hear(1, { ...STILL, at: { x: 900, y: 0 }, heading: 2 }, STILL);
 
     expect(reckoning.ease(STILL, FRAME)).toEqual({ ...STILL, at: { x: 900, y: 0 }, heading: 2 });
     expect(reckoning.owed).toEqual({ at: { x: 0, y: 0 }, heading: 0 });
@@ -118,26 +117,24 @@ describe("keeping a car true to the host's word", () => {
     const reckoning = new CarReckoning();
     const [here, there] = [{ ...STILL, heading: 3.1 }, { ...STILL, heading: -3.1 }];
 
-    reckoning.note(1, CAR, here);
-    reckoning.hear(1, CAR, there, here);
+    reckoning.note(1, here);
+    reckoning.hear(1, there, here);
 
     expect(reckoning.owed.heading).toBeCloseTo(Math.PI * 2 - 6.2);
   });
 
-  it("goes by nothing but what was noted of the same car, and heeds no word that comes late", () => {
+  it("goes by nothing but what was noted, and heeds no word that comes late", () => {
     const reckoning = new CarReckoning();
     const there = { ...STILL, at: { x: 40, y: 0 } };
 
-    expect(reckoning.hear(1, CAR, there, STILL)).toBeNull();
-    reckoning.note(2, CAR, STILL);
-    expect(reckoning.hear(2, CAR + 1, there, STILL)).toBeNull();
+    expect(reckoning.hear(1, there, STILL)).toBeNull();
     expect(reckoning.owed.at).toEqual({ x: 0, y: 0 });
-    reckoning.note(3, CAR, STILL);
-    reckoning.note(4, CAR, STILL);
-    expect(reckoning.hear(4, CAR, there, STILL)).not.toBeNull();
-    expect(reckoning.hear(3, CAR, STILL, STILL)).toBeNull();
+    reckoning.note(3, STILL);
+    reckoning.note(4, STILL);
+    expect(reckoning.hear(4, there, STILL)).not.toBeNull();
+    expect(reckoning.hear(3, STILL, STILL)).toBeNull();
     expect(reckoning.owed.at).toEqual({ x: 40, y: 0 });
-    reckoning.forget();
+    expect(reckoning.hear(5, there, STILL)).toBeNull();
     expect(reckoning.owed.at).toEqual({ x: 0, y: 0 });
     expect(reckoning.ease(STILL, FRAME)).toEqual(STILL);
   });

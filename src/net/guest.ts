@@ -98,9 +98,8 @@ export class GuestParty implements TGuestParty {
   readonly #playout = new Playout();
   readonly #mirror = new Mirror();
   readonly #reckoning = new Reckoning();
-  readonly #course = new CarReckoning();
-  /** The same for each car they ran into, by its map object */
-  readonly #shoved = new Map<number, CarReckoning>();
+  /** The same for each car they move ahead of the host's word, by its map object: the one they drive, and those they ran into */
+  #courses: ReadonlyMap<number, CarReckoning> = new Map();
   readonly #writer = new Writer();
   #stage: TStage | null = null;
   #keeper: LedgerKeeper | null = null;
@@ -450,25 +449,19 @@ export class GuestParty implements TGuestParty {
       return;
     }
 
-    this.#track(driving);
+    this.#track(driving.led);
 
     if (head) {
       this.#hear(stage, seat, head);
       this.#head = null;
     }
 
-    for (const { id, motion } of driving.foreseen) {
-      driving.lead(id, this.#shoved.get(id)?.ease(motion, own) ?? motion);
+    for (const { id, motion } of driving.led) {
+      driving.lead(id, this.#courses.get(id)?.ease(motion, own) ?? motion);
     }
 
-    const riding = driving.riding(this.here);
-
     // In a car they're wherever that is.
-    if (riding) {
-      if (riding.drives) {
-        driving.lead(riding.ride.id, this.#course.ease(riding.ride.motion, own));
-      }
-
+    if (driving.riding(this.here)) {
       return;
     }
 
@@ -489,26 +482,21 @@ export class GuestParty implements TGuestParty {
   }
 
   /**
-   * Notes where the cars this player ran into have got to since their last order: a frame on from it, as they are on
-   * the host by the time it tells of them.
+   * Notes where the cars this player moves ahead of the host's word have got to since their last order. Those they ran
+   * into are a frame on from it, as they are on the host by the time it tells of them.
    *
-   * @param driving The cars
+   * @param cars The cars
    */
-  #track(driving: TStage["driving"]): void {
-    const cars = driving.foreseen;
+  #track(cars: TStage["driving"]["led"]): void {
+    const courses = this.#courses;
 
-    for (const id of this.#shoved.keys()) {
-      if (!cars.some(car => car.id === id)) {
-        this.#shoved.delete(id);
-      }
-    }
+    this.#courses = new Map(cars.map(({ id, motion }) => {
+      const course = courses.get(id) ?? new CarReckoning();
 
-    for (const { id, motion } of cars) {
-      const course = this.#shoved.get(id) ?? new CarReckoning();
+      course.note(this.#seq, motion);
 
-      course.note(this.#seq, id, motion);
-      this.#shoved.set(id, course);
-    }
+      return [id, course];
+    }));
   }
 
   /**
@@ -522,19 +510,14 @@ export class GuestParty implements TGuestParty {
     const { ack, core, aboard, spent, players, cars } = head;
     const look = players.find(player => player.seat === this.here);
     const off = this.#reckoning.hear(ack, aboard ? null : core.at, spent.rev === seat.rev ? spent.counts : null);
-    const { motion = null } = stage.driving.core(this.here) ?? {};
-    const driven = aboard?.motion && motion && this.#course.hear(ack, aboard.car, aboard.motion, motion);
 
-    if (aboard && driven) {
-      stage.driving.lead(aboard.car, driven);
-    }
+    for (const { id, places: [driver], motion } of stage.driving.led) {
+      // Theirs is told of to the last digit.
+      const told = driver === this.here ? aboard?.car === id && aboard.motion : cars.find(car => car.id === id)?.motion;
+      const right = told && this.#courses.get(id)?.hear(ack, told, motion);
 
-    for (const { id, motion: here } of stage.driving.foreseen) {
-      const told = cars.find(car => car.id === id);
-      const shoved = told && this.#shoved.get(id)?.hear(ack, id, told.motion, here);
-
-      if (shoved) {
-        stage.driving.lead(id, shoved);
+      if (right) {
+        stage.driving.lead(id, right);
       }
     }
 
@@ -588,16 +571,7 @@ export class GuestParty implements TGuestParty {
       return;
     }
 
-    const aboard = stage.driving.core(this.here);
-
-    this.#reckoning.note(this.#seq, aboard ? null : seat.player.pos, countsOf(seat));
-
-    if (aboard?.motion) {
-      this.#course.note(this.#seq, aboard.car, aboard.motion);
-    }
-    else {
-      this.#course.forget();
-    }
+    this.#reckoning.note(this.#seq, stage.driving.riding(this.here) ? null : seat.player.pos, countsOf(seat));
 
     if (now < this.#sentAt + RULES.orders) {
       return;

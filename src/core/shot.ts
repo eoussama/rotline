@@ -5,7 +5,7 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { hitsWall } from "./collision";
-import { closest, distance, dot, length, normalize, rotate, sub, wayOf } from "./vec";
+import { closest, cross, distance, dot, length, normalize, rotate, sub, wayOf } from "./vec";
 
 
 
@@ -431,7 +431,7 @@ export function chainTargets<T extends { readonly bodyCenter: TVec }>(from: TVec
  * @returns The way it flies on
  */
 export function bendToward(direction: TVec, toward: TVec, most: number): TVec {
-  const turn = Math.atan2(direction.x * toward.y - direction.y * toward.x, dot(direction, toward));
+  const turn = Math.atan2(cross(direction, toward), dot(direction, toward));
 
   return Math.abs(turn) <= most ? toward : rotate(direction, Math.sign(turn) * most);
 }

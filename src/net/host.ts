@@ -11,7 +11,7 @@ import type { Line } from "./line";
 import type { TSpare, TSpares } from "./spares";
 import type { TTongue } from "./values";
 
-import { deferred } from "@eoussama/core";
+import { deferred, isDefined } from "@eoussama/core";
 
 import { Player } from "../actors/characters/player";
 import { Zombie } from "../actors/characters/zombie";
@@ -820,7 +820,8 @@ export class HostParty implements THostParty {
   #show(stage: TStage, now: number): void {
     const { seats, horde, driving, turn } = stage;
     const players = this.#there(seats).map(lookOf);
-    const { going: cars } = driving;
+    // Should there be more than can be told of, those with someone at the wheel come first.
+    const cars = driving.going.toSorted((one, other) => Number(isDefined(other.places[0])) - Number(isDefined(one.places[0])));
     // Nothing moves until everyone's back.
     const speed = this.#awaited.size > 0 ? 0 : stage.speed();
 

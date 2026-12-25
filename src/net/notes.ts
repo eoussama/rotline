@@ -71,11 +71,4 @@ export class Notes<T extends { readonly order: number }> {
   change(change: (note: T) => T): void {
     this.#kept = this.#kept.map(change);
   }
-
-  /**
-   * Forgets them all.
-   */
-  clear(): void {
-    this.#kept = [];
-  }
 }
