@@ -204,6 +204,19 @@ export class CarPicture {
   }
 
   /**
+   * Shows none of it, until it's next drawn.
+   */
+  hide(): void {
+    const { parked } = this.#looks;
+
+    for (const actor of [parked.body, parked.shadow, this.#driven?.body, this.#driven?.shade]) {
+      if (actor) {
+        actor.graphics.isVisible = false;
+      }
+    }
+  }
+
+  /**
    * Readies what shows it pointing any way.
    *
    * @returns The car and its shadow

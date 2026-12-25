@@ -193,6 +193,9 @@ export const SETTINGS = {
     /** What a boss's slam and a bloater's death do to one right by them, in pistol hits */
     slamWear: 12,
     bloaterWear: 8,
+    /** What a walker's blow does to one in its way, in pistol hits, and how much of what a car takes its wreck does before it falls apart */
+    clawed: 0.6,
+    scrap: 0.35,
     /** Seconds a blast takes to set off a car it was too much for, and more for each world unit between them */
     chain: { least: 0.12, perUnit: 0.0016 },
     leap: { height: 16, seconds: 0.42 },

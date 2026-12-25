@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { SheetFrames } from "../../art/sheet-frames";
 import type { SurvivorSkin, TGear } from "../../art/survivor-skin";
 import type { TGunId } from "../../content/weapons";
@@ -21,6 +22,16 @@ import { SETTINGS } from "../../settings";
 import { Character } from "./character";
 
 
+
+/**
+ * What has a player ride along.
+ */
+export interface TMount {
+  /** Whether they're inside it, such as at the wheel of a car, where no one sees them */
+  readonly inside: boolean;
+  /** The ground it has them over, where whoever is after them gets at it, or `null` with none, such as out at sea */
+  readonly ground: TNullable<TVec>;
+}
 
 /**
  * Seconds the player flashes after being hit.
@@ -79,9 +90,8 @@ export class Player extends Character {
   haste = 1;
   /** Whether something is held overhead, which slows the player and raises their arms */
   #carrying = false;
-  /** Whether the player rides something out of the horde's reach, such as the boat, and whether they're inside it, out of sight */
-  #riding = false;
-  #inside = false;
+  /** What has the player ride along, out of the horde's reach, or `null` on foot */
+  #mount: TNullable<TMount> = null;
   /** Whether the next killing blow is spared, once, such as with a perk */
   secondWind = false;
   /** What a spared killing blow leaves: the share of health, and the seconds nothing can touch the player */
@@ -304,8 +314,7 @@ export class Player extends Character {
     this.haste = 1;
     this.grip = 1;
     this.#carrying = false;
-    this.#riding = false;
-    this.#inside = false;
+    this.#mount = null;
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;
@@ -334,8 +343,7 @@ export class Player extends Character {
    * @param blockers Other ground that blocks, such as the bases of stands
    */
   step(grid: TGrid, move: TVec, aim: TVec, seconds: number, blockers: readonly TBox[] = []): void {
-    this.#riding = false;
-    this.#inside = false;
+    this.#mount = null;
 
     if (this.dead) {
       this.pose = "death";
@@ -362,7 +370,16 @@ export class Player extends Character {
    * @returns Whether it does
    */
   get riding(): boolean {
-    return this.#riding;
+    return this.#mount !== null;
+  }
+
+  /**
+   * Where on the ground whoever is after them gets at them: where they stand, or what they ride.
+   *
+   * @returns Where, or `null` while there's no getting at them, such as out at sea
+   */
+  get footing(): TNullable<TVec> {
+    return this.#mount ? this.#mount.ground : this.pos;
   }
 
   /**
@@ -372,11 +389,10 @@ export class Player extends Character {
    * @param at Where it has them
    * @param aim The aim direction, or zero to go on facing the way they do
    * @param seconds The frame time
-   * @param inside Whether they're inside it, such as at the wheel of a car, where no one sees them
+   * @param mount What it is to them
    */
-  ride(at: TVec, aim: TVec, seconds: number, inside = false): void {
-    this.#riding = true;
-    this.#inside = inside;
+  ride(at: TVec, aim: TVec, seconds: number, mount: TMount): void {
+    this.#mount = mount;
     this.#halt();
     this.pos.setTo(at.x, at.y);
     this.#stand(ZERO, aim, seconds);
@@ -391,8 +407,7 @@ export class Player extends Character {
   alight(at: TVec, going: TVec): void {
     const speed = length(going);
 
-    this.#riding = false;
-    this.#inside = false;
+    this.#mount = null;
     this.pos.setTo(at.x, at.y);
 
     if (speed > 0) {
@@ -406,7 +421,7 @@ export class Player extends Character {
    * @returns Whether they are
    */
   get inside(): boolean {
-    return this.#inside;
+    return this.#mount?.inside === true;
   }
 
   /**
@@ -434,7 +449,7 @@ export class Player extends Character {
     this.#skin.settle(seconds);
     this.#showGear();
     // Half there while nothing can touch them, so the dodge reads.
-    this.graphics.opacity = this.#inside ? 0 : this.#flash > 0 ? 0.4 : this.untouchable ? 0.55 : 1;
+    this.graphics.opacity = this.inside ? 0 : this.#flash > 0 ? 0.4 : this.untouchable ? 0.55 : 1;
   }
 
   /**
@@ -494,7 +509,7 @@ export class Player extends Character {
    * @returns From 1, just started, to 0 when not dashing, and the way
    */
   get dashing(): { readonly left: number; readonly direction: TVec } {
-    return { left: this.dead || this.#riding ? 0 : dashLeft(this.#dash, SETTINGS.dash), direction: this.#dash.direction };
+    return { left: this.dead || this.riding ? 0 : dashLeft(this.#dash, SETTINGS.dash), direction: this.#dash.direction };
   }
 
   /**
@@ -529,7 +544,7 @@ export class Player extends Character {
    * @param speed How hard, in world units per second
    */
   shove(direction: TVec, speed: number): void {
-    if (!this.untouchable && !this.#riding && !this.#on.told()) {
+    if (!this.untouchable && !this.riding && !this.#on.told()) {
       this.#throw(direction, speed);
     }
   }
@@ -693,7 +708,7 @@ export class Player extends Character {
    */
   hurt(amount: number, fire = false): void {
     // In dev mode, or early in a dash, nothing may touch the player: no wound, flinch, flash or shake.
-    if (this.#on.told() || DEV.options.invincible || this.#riding || this.untouchable || (fire && this.#fireproof)) {
+    if (this.#on.told() || DEV.options.invincible || this.riding || this.untouchable || (fire && this.#fireproof)) {
       return;
     }
 

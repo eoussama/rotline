@@ -1474,7 +1474,7 @@ export class GameScene extends Scene {
       traffic: { cars: playing ? this.#world.driving.going : [], own: this.#world.driving.aboard(this.#watched.id)?.ride.id ?? null, wet: this.#effects.wet },
       gushing: playing ? this.#effects.gushing : [],
     });
-    this.#world.seeThrough.update(seen, real);
+    this.#world.seeThrough.update(seen, real, this.#world.cars.roaming);
 
     // The town grows a piece a frame past the screen's edges and after a door opens, and the
     // camera's reach with it.
@@ -1802,10 +1802,10 @@ export class GameScene extends Scene {
     const seated = driving.aboard();
 
     if (aboard) {
-      this.#player.ride(aboard.deck(), input.aim, own);
+      this.#player.ride(aboard.deck(), input.aim, own, { inside: false, ground: null });
     }
     else if (seated) {
-      this.#player.ride({ x: seated.at.x, y: seated.at.y - seated.up }, input.aim, own, seated.drives);
+      this.#player.ride({ x: seated.at.x, y: seated.at.y - seated.up }, input.aim, own, { inside: seated.drives, ground: seated.ride.motion.at });
     }
     else {
       this.#player.step(this.#level.grid("player"), input.move, input.aim, own, this.#blocksNear(this.#player.pos));
@@ -2505,16 +2505,17 @@ export class GameScene extends Scene {
   }
 
   /**
-   * What zombies break through when it's in their way: what the player built, and props they set down.
+   * What zombies break through when it's in their way: what the player built, cars they left there, and props they
+   * set down.
    *
    * @returns It
    */
   get #breakables(): TBreakables {
-    const { carrying } = this.#world;
+    const { cars, carrying } = this.#world;
 
     return {
-      blocking: (position, heading, reach) => this.#building.blocking(position, heading, reach) ?? carrying.blocking(position, heading, reach),
-      near: (point, reach) => [...this.#building.near(point, reach), ...carrying.near(point, reach)],
+      blocking: (position, heading, reach) => this.#building.blocking(position, heading, reach) ?? cars.blocking(position, heading, reach) ?? carrying.blocking(position, heading, reach),
+      near: (point, reach) => [...this.#building.near(point, reach), ...cars.near(point, reach), ...carrying.near(point, reach)],
     };
   }
 
@@ -5311,6 +5312,7 @@ export class GameScene extends Scene {
         caught: (at, ground) => this.#feedback.caughtFire(at, ground),
         smoke: (at, thick) => this.#feedback.smoked(at, thick),
         blew: (car, center, blast) => this.#onCarBlown(car, center, blast),
+        fell: at => this.#cues.worn(at),
       },
       stock,
       driving: {

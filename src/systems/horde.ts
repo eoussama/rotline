@@ -103,6 +103,8 @@ export interface TBreakable {
   readonly placed: boolean;
   /** Lands a zombie's blow on it: how much it takes, in a walker's blows */
   readonly struck: (amount: number) => void;
+  /** What it's only a part of, such as a car, which a charge runs into once and not part by part */
+  readonly whole?: object;
 }
 
 /**
@@ -1122,9 +1124,11 @@ export class Horde {
     for (const chase of this.#chases) {
       const { player, field, path: was } = chase;
 
+      const { footing } = player;
+
       chase.hidden = null;
       // Out at sea, a player is chased as far as where they left the ground.
-      chase.ground = player.riding ? chase.ground : this.#level.groundNear(player.pos);
+      chase.ground = footing ? this.#level.groundNear(footing) : chase.ground;
 
       const goal = this.#level.wayTile(chase.ground);
       const holds = field && was && chase.tolls === tolls && field.target.x === goal.x && field.target.y === goal.y && (was === path || stillFlows(field, was, path));
@@ -1857,8 +1861,8 @@ export class Horde {
     // So is a wall or a prop set down that it runs into, which stops it unless that breaks it.
     const wall = moved < dash ? breakables.blocking(zombie.pos, direction, radius + SETTINGS.zombie.smash.reach) : null;
 
-    if (wall && !zombie.trampled.has(wall)) {
-      zombie.trampled.add(wall);
+    if (wall && !zombie.trampled.has(wall.whole ?? wall)) {
+      zombie.trampled.add(wall.whole ?? wall);
       wall.struck(damage * SETTINGS.zombie.batter.chargeBlows);
 
       return true;
@@ -2254,8 +2258,14 @@ export class Horde {
    * @returns Whether it is
    */
   #touches(zombie: Zombie, chase: TChase): boolean {
-    const { ground, player: { pos: target } } = chase;
+    const { ground, player: { pos: target, riding } } = chase;
     const { radius } = ZOMBIES[zombie.kind];
+
+    // What they ride takes its blows.
+    if (riding) {
+      return false;
+    }
+
     const past = distance(target, zombie.pos) - radius - SETTINGS.player.radius - STRIKE_REACH;
 
     if (past <= 0) {

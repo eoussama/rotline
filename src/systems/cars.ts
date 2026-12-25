@@ -10,6 +10,7 @@ import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { TCar } from "../world/cars";
 import type { Blaze, Fires } from "./fires";
+import type { TBreakable } from "./horde";
 import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
@@ -20,7 +21,7 @@ import { propSprite } from "../art/map-art";
 import { WEAR_STAGES } from "../art/wear";
 import { ARMOR, VEHICLES } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
-import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
+import { blockingAhead, SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
 import { carCover, carGround, onCar } from "../core/driving";
 import { blastDamage } from "../core/hazards";
@@ -89,9 +90,12 @@ interface TStanding {
   /** The ground its flames burn over, and where they start */
   hood: TVec;
   flames: TVec;
+  /** How much more it takes, or its wreck does once it blew up */
   health: number;
   /** Whether it blew up */
   wrecked: boolean;
+  /** Whether its wreck was beaten apart too, which leaves nothing of it */
+  gone: boolean;
   /** The seat of whoever last hurt it, whose doing it is once it blows up */
   by: number;
   /** Seconds until it blows up, counted down as it burns, or once it has nothing left */
@@ -183,12 +187,15 @@ export interface TCarListeners {
   readonly smoke: (at: TVec, thick: boolean) => void;
   /** One blew up, in the turn of whoever did it */
   readonly blew: (id: number, center: TVec, blast: TBlast) => void;
+  /** A wreck fell apart */
+  readonly fell: (at: TVec) => void;
 }
 
 /**
  * The cars standing about town. Shots, blades and blasts wear one down: it cracks and darkens, then smokes, then
  * catches fire, and a few seconds later, or at once if it's shot on, it blows up and leaves a wreck. In the rain it
- * never catches fire, but still blows up once there's nothing left of it.
+ * never catches fire, but still blows up once there's nothing left of it. One left in the zombies' way they beat on
+ * till it blows up, and then till its wreck falls apart.
  */
 export class Cars {
   readonly #stage: Stage;
@@ -259,6 +266,7 @@ export class Cars {
         ...hoodOf(car, home),
         health: most,
         wrecked: false,
+        gone: false,
         by: 0,
         fuse: SETTINGS.cars.fuse,
         shaking: 0,
@@ -307,18 +315,19 @@ export class Cars {
    */
   stand(id: number, pose: TNullable<TCarPose>, rests: boolean): void {
     const car = this.#cars.get(id);
-
     const away = pose !== null;
 
-    if (!car || (!away && !this.#away.has(car))) {
+    if (!car) {
       return;
     }
 
-    for (const box of car.ground) {
-      this.#ground.remove(box);
+    this.#clear(car);
+    car.pose = pose ?? car.home;
+
+    if (car.gone) {
+      return;
     }
 
-    car.pose = pose ?? car.home;
     car.ground = pose ? carGround(pose, VEHICLES[car.car.make].build.size) : [car.base];
     Object.assign(car, hoodOf(car.car, car.pose));
 
@@ -340,6 +349,53 @@ export class Cars {
       this.#away.delete(car);
       this.#lively.add(car);
     }
+  }
+
+  /**
+   * Takes a car off the ground it's filed by.
+   *
+   * @param car The car
+   */
+  #clear(car: TStanding): void {
+    for (const box of car.ground) {
+      this.#ground.remove(box);
+    }
+
+    car.ground = [];
+  }
+
+  /**
+   * What shows the cars that were driven somewhere.
+   *
+   * @returns The actors
+   */
+  get roaming(): readonly Actor[] {
+    return Array.from(this.#away, ({ picture }) => picture.body);
+  }
+
+  /**
+   * Finds the car left in a walker's way, to break through.
+   *
+   * @param position The walker's middle
+   * @param heading The way it heads, a unit vector
+   * @param reach How far from its middle a car can be, to its nearest side
+   * @returns The strip of it in the way, or `null`
+   */
+  blocking(position: TVec, heading: TVec, reach: number): TNullable<TBreakable> {
+    return this.#away.size === 0 ? null : blockingAhead(position, heading, reach, this.near(position, reach), part => part.blocks);
+  }
+
+  /**
+   * Lists the cars left around a point, by the strips of ground they block.
+   *
+   * @param point The point
+   * @param reach How far around it to look
+   * @returns The strips, which may lie a little farther
+   */
+  near(point: TVec, reach: number): TBreakable[] {
+    const left = this.#away.size === 0 ? [] : this.#within(point, reach).filter(car => this.#away.has(car));
+
+    return left.flatMap(car => car.ground.map(box => ({ base: box, blocks: box, placed: true, struck: blows => this.#batter(car, blows * SETTINGS.cars.clawed), whole: car })));
   }
 
   /**
@@ -379,6 +435,12 @@ export class Cars {
     car.by = by;
     car.fuse = times.fuse;
 
+    // It fell apart here, but not there.
+    if (car.gone && (!wrecked || health > 0)) {
+      car.gone = false;
+      this.stand(car.id, car.pose === car.home ? null : car.pose, true);
+    }
+
     if (wrecked) {
       if (!car.wrecked) {
         this.#wreck(car);
@@ -388,6 +450,12 @@ export class Cars {
         if (embers - times.embers > leap.seconds) {
           car.leaping = 0;
         }
+      }
+
+      car.health = health;
+
+      if (health <= 0) {
+        this.#scrap(car);
       }
 
       return;
@@ -572,6 +640,57 @@ export class Cars {
   }
 
   /**
+   * Lands a zombie's blow on a car in its way, or on what's left of one that blew up, till that falls apart.
+   *
+   * @param car The car
+   * @param amount How hard, in pistol hits
+   */
+  #batter(car: TStanding, amount: number): void {
+    if (!car.wrecked) {
+      this.#hit(car, amount);
+
+      return;
+    }
+
+    if (car.gone) {
+      return;
+    }
+
+    const { health, broken } = wearOf(car.health, amount);
+
+    car.health = health;
+    car.shaking = SHAKE.seconds;
+    this.#lively.add(car);
+    this.#on.struck(car.pose.at);
+
+    if (broken) {
+      this.#on.fell(car.flames);
+      this.#scrap(car);
+    }
+  }
+
+  /**
+   * Clears what's left of a wreck away.
+   *
+   * @param car The car
+   */
+  #scrap(car: TStanding): void {
+    if (car.gone) {
+      return;
+    }
+
+    car.gone = true;
+    car.health = 0;
+    this.#clear(car);
+    this.#level.move(car.id, { boxes: [], cover: boxAround(car.pose.at, 0), toll: null });
+    slant(car.id, null);
+    car.picture.hide();
+    this.#burn(car, false);
+    this.#away.delete(car);
+    this.#lively.delete(car);
+  }
+
+  /**
    * Sets how much a car has left, and shows it.
    *
    * @param car The car
@@ -602,7 +721,7 @@ export class Cars {
     const { embers, leap } = SETTINGS.cars;
 
     car.wrecked = true;
-    car.health = 0;
+    car.health = car.most * SETTINGS.cars.scrap;
     car.embers = embers;
     car.leaping = leap.seconds;
     car.shaking = 0;

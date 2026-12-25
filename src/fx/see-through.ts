@@ -1,5 +1,5 @@
 import type { Actor } from "excalibur";
-import type { Character } from "../actors/characters/character";
+import type { Player } from "../actors/characters/player";
 import type { TDrawn } from "../core/see-through";
 
 import { BoxIndex } from "../core/box-index";
@@ -79,8 +79,9 @@ export class SeeThrough {
    *
    * @param player The player
    * @param seconds The frame time
+   * @param roaming What else can hide them that doesn't stay put, such as the cars that were driven
    */
-  update(player: Character, seconds: number): void {
+  update(player: Player, seconds: number, roaming: readonly Actor[]): void {
     for (const prop of this.#added.splice(0)) {
       const drawn = drawnOf(prop);
 
@@ -92,19 +93,36 @@ export class SeeThrough {
     const step = FADE_RATE * seconds;
 
     for (const entry of new Set([...this.#props.itemsNear(subject.box), ...this.#faded])) {
-      const { graphics } = entry.prop;
-      const target = hides(entry.drawn, subject, LEAST_COVER) ? BEHIND_OPACITY : 1;
-
-      if (graphics.opacity !== target) {
-        graphics.opacity = fadeToward(graphics.opacity, target, step);
-      }
-
-      if (graphics.opacity < 1) {
+      if (this.#fade(entry.prop, hides(entry.drawn, subject, LEAST_COVER), step) < 1) {
         this.#faded.add(entry);
       }
       else {
         this.#faded.delete(entry);
       }
     }
+
+    // Whoever is inside one isn't hidden by it: it shows where they are.
+    for (const prop of roaming) {
+      this.#fade(prop, !player.inside && hides(drawnOf(prop), subject, LEAST_COVER), step);
+    }
+  }
+
+  /**
+   * Fades a prop a step toward see-through, or back.
+   *
+   * @param prop The prop
+   * @param hiding Whether it hides the player
+   * @param step The most its opacity changes
+   * @returns Its opacity now
+   */
+  #fade(prop: Actor, hiding: boolean, step: number): number {
+    const { graphics } = prop;
+    const target = hiding ? BEHIND_OPACITY : 1;
+
+    if (graphics.opacity !== target) {
+      graphics.opacity = fadeToward(graphics.opacity, target, step);
+    }
+
+    return graphics.opacity;
   }
 }

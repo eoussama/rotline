@@ -58,6 +58,24 @@ function groundOf(place: Pick<ReturnType<typeof openGround>, "level">): unknown 
 }
 
 describe("moving a bigger prop off its ground", () => {
+  it("leaves nothing of it anywhere once it has no ground left, till it stands somewhere again", () => {
+    const { level, id, base } = parked();
+    const box = moveBox(base, { x: 40, y: 24 });
+
+    level.move(id, loose(box, TOLL));
+    level.move(id, { boxes: [], cover: { left: 0, top: 0, right: 0, bottom: 0 }, toll: null });
+
+    for (const at of [boxMiddle(box), boxMiddle(base)]) {
+      expect(level.solidAt(at)).toBe(false);
+      expect(level.stoppedBy(at, new Set())).toBeNull();
+      expect(level.blockersNear(at, 10)).toEqual([]);
+    }
+
+    expect(level.tolls.size).toBe(0);
+    level.move(id, loose(box));
+    expect(level.blockersNear(boxMiddle(box), 10)).toEqual([box]);
+  });
+
   it("opens all of the ground it stood on, to everyone and everything", () => {
     const { level, id, base } = parked();
 
