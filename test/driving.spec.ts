@@ -4,10 +4,10 @@ import type { TBox, TVec } from "../src/core/vec";
 import { describe, expect, it } from "vitest";
 
 import { VEHICLE_IDS, VEHICLES } from "../src/content/vehicles";
-import { carGround, driveCar, onCar, shortestTurn, wayFromCar } from "../src/core/driving";
+import { carGround, driveCar, onCar, wayFromCar } from "../src/core/driving";
 import { imageForBase, inWorld, propBase } from "../src/core/props";
 import { fromGround, SLANT, toGround } from "../src/core/slant";
-import { boxesOverlap, boxMiddle, inBox, length, wayOf } from "../src/core/vec";
+import { boxesOverlap, boxMiddle, inBox, length, shortestTurn, wayOf } from "../src/core/vec";
 import { CARS } from "../src/world/cars";
 import { CATALOG } from "./open-ground";
 

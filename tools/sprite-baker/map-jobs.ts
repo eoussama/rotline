@@ -383,6 +383,29 @@ function buildings(pack: string, kind: string, letters: string, variation: TNull
 }
 
 /**
+ * How many ways a car that's driven is drawn pointing: enough that turning a picture the little there is between two
+ * of them, for it to point exactly where it goes, never shows.
+ */
+export const CAR_HEADINGS = 32;
+
+/**
+ * A make of car as it's driven, drawn pointing every way.
+ */
+export interface TCarJob {
+  /** The file name, saved in `assets/baked` */
+  readonly name: string;
+  readonly model: string;
+}
+
+/**
+ * Every make of car there is to drive, plain and armored.
+ */
+export const CAR_JOBS: readonly TCarJob[] = ["", "-armored"].flatMap(kind => ["Pickup", "Sports", "Truck"].map(make => ({
+  name: `car-${make.toLowerCase()}${kind}`,
+  model: `${VEHICLES}/Vehicle_${make}${kind === "" ? "" : "_Armored"}.gltf`,
+})));
+
+/**
  * Lists every car burned black.
  *
  * @param make Which make of them, as their models are named: the plain ones, or the armored ones

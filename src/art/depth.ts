@@ -1,4 +1,8 @@
+import type { TNullable } from "@eoussama/core";
+import type { TBox, TVec } from "../core/vec";
+
 import { CELL_TILES } from "../core/grid";
+import { boxAroundAll } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { WORLD_CELLS } from "../world/lattice";
 
@@ -38,4 +42,59 @@ export function depthWithin(y: number, band: { readonly from: number; readonly t
  */
 export function depthAt(y: number): number {
   return depthWithin(y, STANDING);
+}
+
+/**
+ * How much nearer the viewer whoever stands in front of something slanting is drawn than it is, for each world unit
+ * they stand lower: far less than anything else there is apart by.
+ */
+const IN_FRONT = 0.00001;
+
+/**
+ * What stands slanting across the ground, such as a car someone drove, by its own number: the ground it takes up, as
+ * a stack of slices, and all around it.
+ */
+const slanting = new Map<number, { readonly slices: readonly TBox[]; readonly whole: TBox }>();
+
+/**
+ * Has something stand slanting across the ground, or no longer. It's drawn as deep as its lowest corner, so whoever
+ * stands beside its far end, higher up the screen than that, would be drawn behind it.
+ *
+ * @param id Its own number
+ * @param slices The ground it takes up, or `null` once it's gone
+ */
+export function slant(id: number, slices: TNullable<readonly TBox[]>): void {
+  if (slices && slices.length > 1) {
+    slanting.set(id, { slices, whole: boxAroundAll(slices) });
+  }
+  else {
+    slanting.delete(id);
+  }
+}
+
+/**
+ * Gets the draw order for someone standing at a point: as low as they stand, but never behind something slanting that
+ * they stand in front of.
+ *
+ * @param at Where they stand
+ * @param reach How far to either side of it they reach
+ * @returns Their z
+ */
+export function depthOf(at: TVec, reach: number): number {
+  let depth = depthAt(at.y);
+
+  for (const { slices, whole } of slanting.values()) {
+    if (at.y < whole.top || at.y > whole.bottom || at.x < whole.left - reach || at.x > whole.right + reach) {
+      continue;
+    }
+
+    const x = Math.max(whole.left + 1, Math.min(at.x, whole.right - 1));
+    const front = slices.reduce((lowest, { left, right, bottom }) => (x >= left && x <= right ? Math.max(lowest, bottom) : lowest), whole.top);
+
+    if (at.y >= front) {
+      depth = Math.max(depth, depthAt(whole.bottom) + (at.y - whole.top) * IN_FRONT);
+    }
+  }
+
+  return depth;
 }

@@ -236,9 +236,27 @@ void main() {
 `;
 
 /**
+ * Something burned out: charred, with a little of its color left, as the town's own wrecks are baked. Each step is a
+ * filter those are drawn with: most of its gray, some sepia, far darker, a little more contrast.
+ */
+const CHARRED = `${HEADER}${GRAPHIC}
+void main() {
+  vec4 color = graphicAt(v_uv);
+  vec3 burnt = color.rgb / max(color.a, 0.001);
+
+  burnt = clamp(mix(vec3(dot(burnt, vec3(0.2126, 0.7152, 0.0722))), burnt, 0.25), 0.0, 1.0);
+  burnt = clamp(mix(burnt, vec3(dot(burnt, vec3(0.393, 0.769, 0.189)), dot(burnt, vec3(0.349, 0.686, 0.168)), dot(burnt, vec3(0.272, 0.534, 0.131))), 0.35), 0.0, 1.0);
+  burnt = clamp((burnt * 0.42 - 0.5) * 1.15 + 0.5, 0.0, 1.0);
+
+  // Colors arrive premultiplied, and leave so.
+  fragColor = vec4(burnt * color.a, color.a) * u_opacity;
+}
+`;
+
+/**
  * Every shader, by name.
  */
-const SHADERS = { ...GROUND_SHADERS, hazard: HAZARD, electric: ELECTRIC, glow: GLOW, shockwave: SHOCKWAVE, outline: OUTLINE, hitFlash: HIT_FLASH, chroma: CHROMA } as const;
+const SHADERS = { ...GROUND_SHADERS, hazard: HAZARD, electric: ELECTRIC, glow: GLOW, shockwave: SHOCKWAVE, outline: OUTLINE, hitFlash: HIT_FLASH, chroma: CHROMA, charred: CHARRED } as const;
 
 /**
  * The shaders the effects draw with.
@@ -248,7 +266,7 @@ export type TShader = keyof typeof SHADERS;
 /**
  * Room around the graphic, in its own pixels, for shaders that paint past its edge or soften it.
  */
-const ROOM: Partial<Readonly<Record<TShader, number>>> = { outline: 6, chroma: 12, hitFlash: 1 };
+const ROOM: Partial<Readonly<Record<TShader, number>>> = { outline: 6, chroma: 12, hitFlash: 1, charred: 1 };
 
 /**
  * Builds a shader material for a scene's engine, or nothing without WebGL. Each actor whose look

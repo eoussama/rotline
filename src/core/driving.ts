@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TBox, TVec } from "./vec";
 
 import { fromGround, SLANT, toGround } from "./slant";
-import { add, closestInBox, dot, length, rotate, scale, sub, wayOf } from "./vec";
+import { add, closestInBox, dot, length, rotate, scale, shortestTurn, sub, wayOf } from "./vec";
 
 
 
@@ -22,12 +22,18 @@ export interface TCarBuild {
 }
 
 /**
- * How a car moves: where the middle of its base is, in the world, and over the ground, the way it points, in
- * radians, how fast it goes, whichever way that is, and how fast it turns. It's all that its next step depends on.
+ * How a car stands: where the middle of its base is, in the world, and the way it points over the ground, in radians.
  */
-export interface TMotion {
+export interface TCarPose {
   readonly at: TVec;
   readonly heading: number;
+}
+
+/**
+ * How a car moves: where it is, and over the ground, how fast it goes, whichever way that is, and how fast it turns,
+ * in radians. It's all that its next step depends on.
+ */
+export interface TMotion extends TCarPose {
   readonly velocity: TVec;
   readonly spin: number;
 }
@@ -116,16 +122,6 @@ const HULL_GAP = 1.6;
  * How high each slice of the ground a car takes up is, and how near to straight it stands to need no slices.
  */
 const SLICE = { height: 6, straight: 0.02 } as const;
-
-/**
- * Finds the shortest turn that comes to the same.
- *
- * @param angle The turn, in radians
- * @returns It, from half a turn one way to half a turn the other
- */
-export function shortestTurn(angle: number): number {
-  return Math.atan2(Math.sin(angle), Math.cos(angle));
-}
 
 /**
  * Fades something toward where it's headed, the same however the time is cut up.
@@ -218,7 +214,7 @@ function hullOf(size: TCarBuild["size"]): { readonly radius: number; readonly mi
  * @param boxes What stops it, over the ground
  * @returns How deep, the way out, and where they touch, or `null` when it's clear of everything
  */
-function deepest(motion: Pick<TMotion, "at" | "heading">, size: TCarBuild["size"], boxes: readonly TBox[]): TNullable<{ readonly depth: number; readonly out: TVec; readonly touch: TVec }> {
+function deepest(motion: TCarPose, size: TCarBuild["size"], boxes: readonly TBox[]): TNullable<{ readonly depth: number; readonly out: TVec; readonly touch: TVec }> {
   const { radius, middles } = hullOf(size);
   const at = toGround(motion.at);
   let worst: ReturnType<typeof deepest> = null;
@@ -342,7 +338,7 @@ function slideOf(motion: TMotion): number {
  * @param spot The spot, over the ground from its middle, with its front along x
  * @returns Where that is
  */
-export function onCar(pose: Pick<TMotion, "at" | "heading">, spot: TVec): TVec {
+export function onCar(pose: TCarPose, spot: TVec): TVec {
   return add(pose.at, fromGround(rotate(spot, pose.heading)));
 }
 
@@ -354,7 +350,7 @@ export function onCar(pose: Pick<TMotion, "at" | "heading">, spot: TVec): TVec {
  * @param point The point, in the world
  * @returns The way from the nearest spot on it, over the ground: none when it's under the car
  */
-export function wayFromCar(pose: Pick<TMotion, "at" | "heading">, size: TCarBuild["size"], point: TVec): TVec {
+export function wayFromCar(pose: TCarPose, size: TCarBuild["size"], point: TVec): TVec {
   const own = rotate(toGround(sub(point, pose.at)), -pose.heading);
   const near = { x: Math.max(-size.length / 2, Math.min(own.x, size.length / 2)), y: Math.max(-size.width / 2, Math.min(own.y, size.width / 2)) };
 
@@ -369,7 +365,7 @@ export function wayFromCar(pose: Pick<TMotion, "at" | "heading">, size: TCarBuil
  * @param size How long and wide it is
  * @returns The boxes, in the world
  */
-export function carGround(pose: Pick<TMotion, "at" | "heading">, size: TCarBuild["size"]): TBox[] {
+export function carGround(pose: TCarPose, size: TCarBuild["size"]): TBox[] {
   const [long, wide] = [size.length / 2, size.width / 2];
   const corners = [[long, wide], [-long, wide], [-long, -wide], [long, -wide]].map(([x = 0, y = 0]) => onCar(pose, { x, y }));
   const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];

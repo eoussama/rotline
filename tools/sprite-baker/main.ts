@@ -6,6 +6,7 @@ import type { TFramePoint, TSheetData, TSheetFrame } from "../../src/art/sheet";
 import type { TFrontStep } from "../../src/core/props";
 import type { TBakeJob, TClipSpec, TDefenseJob, TIconJob, TPortraitJob } from "./jobs";
 import type { THeldArt } from "./kit";
+import type { TCarJob } from "./map-jobs";
 import type { TCrop } from "./reach";
 import type { TPieceBuilder } from "./set-pieces";
 
@@ -40,16 +41,18 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
+import { CHARACTER_SCALE } from "../../src/art/wardrobe";
 import { WALL_TIERS } from "../../src/content/building";
 import { PART_IDS } from "../../src/content/getaway";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
 import { EDGES } from "../../src/core/building";
 import { writeSteps } from "../../src/core/props";
 import { CAMERA_ELEVATION, SLANT } from "../../src/core/slant";
+import { SETTINGS } from "../../src/settings";
 import { partModel } from "./boat-parts";
 import { BAKE_JOBS, DEFENSE_JOBS, GORE_MODELS, GORE_PIXELS_PER_UNIT, GORE_TURNS, ICON_JOBS, OUTLINE, PIXELS_PER_UNIT, PORTRAITS } from "./jobs";
 import { HELD, MADE, WEAPONS } from "./kit";
-import { GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
+import { CAR_HEADINGS, CAR_JOBS, GROUND_PIECES, MAP_ART_FOLDER, MAP_PIXELS_PER_UNIT, MAP_TILE_PIXELS, PROP_JOBS, STREET_TILES } from "./map-jobs";
 import { dress, WORN } from "./outfits";
 import { outline } from "./outline";
 import { crownOf, tipOf } from "./reach";
@@ -873,9 +876,10 @@ function drawWall({ body, shade, joined }: TWallModel, name: string, shaded = tr
  *
  * @param name The file name
  * @param drawn Every frame, in order, by the look it belongs to
+ * @param detail How many times the characters' detail they're drawn at
  * @returns When the sheet is saved
  */
-async function saveLooks(name: string, drawn: readonly { readonly look: string; readonly crop: ImageData; readonly frame: Omit<TLookFrame, "x" | "y"> }[]): Promise<void> {
+async function saveLooks(name: string, drawn: readonly { readonly look: string; readonly crop: ImageData; readonly frame: Omit<TLookFrame, "x" | "y"> }[], detail = GORE_PIXELS_PER_UNIT / PIXELS_PER_UNIT): Promise<void> {
   const packed = packFrames(drawn.map(({ crop }) => crop), MAX_SHEET_SIZE / 2, FRAME_PADDING);
   const atlas = document.createElement("canvas");
 
@@ -897,7 +901,7 @@ async function saveLooks(name: string, drawn: readonly { readonly look: string; 
 
   await save(name, atlas, [
     { path: `${name}.webp`, content: atlas.toDataURL("image/webp", IMAGE_QUALITY) },
-    { path: `${name}.json`, content: `${JSON.stringify({ detail: GORE_PIXELS_PER_UNIT / PIXELS_PER_UNIT, looks }, null, 2)}\n` },
+    { path: `${name}.json`, content: `${JSON.stringify({ detail, looks }, null, 2)}\n` },
   ]);
 }
 
@@ -938,6 +942,21 @@ async function bakeWalls(): Promise<void> {
  */
 async function bakeParts(): Promise<void> {
   await saveLooks("parts", PART_IDS.flatMap(part => [true, false].map(shaded => ({ look: part, ...drawWall(partModel(part), part, shaded) }))));
+}
+
+/**
+ * Has a model cast its shadow, but draw nothing itself.
+ *
+ * @param holder The model
+ */
+function castOnly(holder: Object3D): void {
+  holder.traverse((object) => {
+    if (object instanceof Mesh) {
+      const hide = (material: Material): Material => Object.assign(material.clone(), { colorWrite: false });
+
+      object.material = Array.isArray(object.material) ? object.material.map(hide) : hide(object.material);
+    }
+  });
 }
 
 /**
@@ -1446,13 +1465,7 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
     // Its shadow alone: the model still casts it, but draws nothing itself.
     if (!job.flat) {
       ground.visible = true;
-      holder.traverse((object) => {
-        if (object instanceof Mesh) {
-          const hide = (material: Material): Material => Object.assign(material.clone(), { colorWrite: false });
-
-          object.material = Array.isArray(object.material) ? object.material.map(hide) : hide(object.material);
-        }
-      });
+      castOnly(holder);
 
       const shadow = renderCropped(scene, camera, pixels, false);
 
@@ -1509,6 +1522,61 @@ async function bakeProps(picked: (name: string) => boolean): Promise<void> {
 }
 
 /**
+ * Bakes a car pointing every way it can be driven, evenly round over the ground, into a sheet: the car itself, and
+ * the shadow it casts, which the sun keeps to one side whichever way it points.
+ *
+ * @param job The car
+ * @returns When the sheet is saved
+ */
+async function bakeCar(job: TCarJob): Promise<void> {
+  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
+  const drawn: { look: string; crop: ImageData; frame: Omit<TLookFrame, "x" | "y"> }[] = [];
+
+  for (let heading = 0; heading < CAR_HEADINGS; heading++) {
+    // Its model faces the viewer, a quarter turn on from pointing right.
+    const { holder, size } = await placeModel(job.model, (heading / CAR_HEADINGS) * 4 - 1);
+    const half = Math.hypot(size.x, size.z) / 2 + size.y * SHADOW_LENGTH + 0.5;
+    const scene = createScene(true, half * 2);
+    const ground = scene.getObjectByName(SHADOW_GROUND);
+    const pixels = Math.ceil(half * 2 * MAP_PIXELS_PER_UNIT);
+    const camera = new OrthographicCamera(-half, half, half, -half, 0.1, 100);
+
+    invariant(ground, "The car scene has no shadow ground");
+    camera.position.set(0, size.y / 2 + Math.sin(elevation) * 20, Math.cos(elevation) * 20);
+    camera.lookAt(0, size.y / 2, 0);
+    camera.updateMatrixWorld();
+    scene.add(holder);
+    holder.updateMatrixWorld(true);
+
+    const middle = new Vector3().project(camera);
+
+    for (const look of ["body", "shade"] as const) {
+      ground.visible = look === "shade";
+
+      if (look === "shade") {
+        castOnly(holder);
+      }
+
+      const crop = renderCropped(scene, camera, pixels, look === "body");
+
+      invariant(crop, `${job.name}: its ${look} doesn't show`);
+      drawn.push({
+        look,
+        crop: crop.image.getContext("2d")!.getImageData(0, 0, crop.box.width, crop.box.height),
+        frame: {
+          width: crop.box.width,
+          height: crop.box.height,
+          left: Math.round(crop.box.x - ((middle.x + 1) / 2) * pixels),
+          top: Math.round(crop.box.y - ((1 - middle.y) / 2) * pixels),
+        },
+      });
+    }
+  }
+
+  await saveLooks(job.name, drawn, (CHARACTER_SCALE * MAP_TILE_PIXELS) / SETTINGS.tileSize);
+}
+
+/**
  * Lists every job's animation clips, to map them in `jobs.ts`.
  *
  * @returns When every model is listed
@@ -1557,6 +1625,15 @@ document.getElementById("walls")?.addEventListener("click", run(async () => {
 }));
 document.getElementById("parts")?.addEventListener("click", run(async () => {
   await bakeParts();
+  write("Done.");
+}));
+document.getElementById("cars")?.addEventListener("click", run(async () => {
+  const picked = pickedByAddress();
+
+  for (const job of CAR_JOBS.filter(job => picked(job.name))) {
+    await bakeCar(job);
+  }
+
   write("Done.");
 }));
 document.getElementById("map-art")?.addEventListener("click", run(async () => {

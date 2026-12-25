@@ -5143,7 +5143,7 @@ export class GameScene extends Scene {
         struck: at => this.#feedback.clanked(at),
         caught: (at, ground) => this.#feedback.caughtFire(at, ground),
         smoke: (at, thick) => this.#feedback.smoked(at, thick),
-        blew: (center, blast) => this.#onCarBlown(center, blast),
+        blew: (_, center, blast) => this.#onCarBlown(center, blast),
       },
       stock,
       stocks: seat => this.#stockFor(seat),

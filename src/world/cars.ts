@@ -14,6 +14,8 @@ export type TLie = "down" | "across";
  */
 export interface TCar {
   readonly make: TVehicleId;
+  /** What it's called among the baked models, however it lies */
+  readonly model: string;
   /** Whether it's armored, which no fire about town has got to yet */
   readonly armored: boolean;
   readonly prop: string;
@@ -28,6 +30,11 @@ export interface TCar {
 const VIEWS: Readonly<Record<TLie, number>> = { down: 0, across: 1 };
 
 /**
+ * The way a car points as it's left in town, over the ground, by the way it lies.
+ */
+export const HEADINGS: Readonly<Record<TLie, number>> = { down: Math.PI / 2, across: Math.PI };
+
+/**
  * Lists every make lying one way.
  *
  * @param lies Which way
@@ -38,7 +45,7 @@ function makesOf(lies: TLie, armored = false): readonly TCar[] {
   return VEHICLE_IDS.map((make) => {
     const model = `car-${make}${armored ? "-armored" : ""}`;
 
-    return { make, armored, prop: `${model}-${VIEWS[lies]}`, burnt: `${model}-burnt-${VIEWS[lies]}`, lies };
+    return { make, model, armored, prop: `${model}-${VIEWS[lies]}`, burnt: `${model}-burnt-${VIEWS[lies]}`, lies };
   });
 }
 

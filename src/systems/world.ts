@@ -182,7 +182,7 @@ export class World {
     this.barricades = new Barricades(this.#stage, level);
     this.barrels = new Barrels(this.#stage, level);
     this.fires = new Fires(this.#stage, needs.wet, needs.fires);
-    this.cars = new Cars(this.#stage, turn, this.fires, needs.cars);
+    this.cars = new Cars(this.#stage, level, turn, this.fires, needs.cars);
     this.carrying = new Carrying(this.#stage, level, horde, turn, carry);
     this.seeThrough = new SeeThrough();
     this.#plan = needs.arena

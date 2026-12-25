@@ -31,8 +31,12 @@ import { Afloat, SeaSurface } from "./water";
  * props sort with the characters.
  */
 const GROUND_DEPTH = -1;
-const SHADOW_DEPTH = -0.75;
 const FLAT_DEPTH = -0.5;
+
+/**
+ * Where the shadow of whatever stands in the town draws, over the ground and under all else.
+ */
+export const SHADOW_DEPTH = -0.75;
 
 /**
  * The seed each cell's ground wear is painted from, mixed with the cell, so the same cell always

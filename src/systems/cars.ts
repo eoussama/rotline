@@ -1,32 +1,37 @@
 import type { TNullable } from "@eoussama/core";
-import type { Actor, Sprite } from "excalibur";
+import type { Actor } from "excalibur";
 import type { TShownProp } from "../art/map-art";
 import type { Stage } from "../art/stage";
 import type { TBlast } from "../content/weapons";
+import type { TCarPose } from "../core/driving";
 import type { TAddedProp } from "../core/fragment";
 import type { TLedgerSection } from "../core/ledger";
 import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { TCar } from "../world/cars";
 import type { Blaze, Fires } from "./fires";
+import type { Level } from "./level";
 
 import { isDefined } from "@eoussama/core";
 
+import { CarPicture } from "../art/car-picture";
+import { depthAt, slant } from "../art/depth";
 import { propSprite } from "../art/map-art";
-import { dentedSprite, WEAR_STAGES } from "../art/wear";
+import { WEAR_STAGES } from "../art/wear";
 import { ARMOR, VEHICLES } from "../content/vehicles";
 import { BoxIndex } from "../core/box-index";
 import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
+import { carGround, onCar } from "../core/driving";
 import { blastDamage } from "../core/hazards";
 import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
 import { inWorld } from "../core/props";
 import { shellHeight } from "../core/shot";
-import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance } from "../core/vec";
+import { UPRIGHT } from "../core/slant";
+import { boxAround, boxAroundAll, boxMiddle, circleTouchesBox, closest, closestInBox, distance } from "../core/vec";
 import { SETTINGS } from "../settings";
-import { hoodOf } from "../world/burning";
-import { CAR_PROPS } from "../world/cars";
+import { CAR_PROPS, HEADINGS } from "../world/cars";
 
 
 
@@ -51,9 +56,19 @@ const PUFF_EVERY = { smoke: 0.24, fire: 0.11 } as const;
 const FLAMES = { least: 0.45, most: 1.15 } as const;
 
 /**
+ * How much nearer the viewer a car's flames are drawn than it is.
+ */
+const OVER = 0.001;
+
+/**
  * How a car trembles as it's about to blow up: for how many seconds, how far either way, in world units, and how fast.
  */
 const TREMBLE = { seconds: 1.4, distance: 1.1, rate: 58 } as const;
+
+/**
+ * How long a way round a car left in the way zombies would rather walk than beat their way through it, in tiles.
+ */
+const TOLL = 14;
 
 /**
  * A car standing about town.
@@ -64,19 +79,20 @@ interface TStanding {
   readonly car: TCar;
   /** Its health when whole */
   readonly most: number;
+  /** How the town parked it, and the ground it took up there */
+  readonly home: TCarPose;
   readonly base: TBox;
-  readonly middle: TVec;
+  readonly picture: CarPicture;
+  /** How it stands now, the ground it takes up, and all around that */
+  pose: TCarPose;
+  ground: readonly TBox[];
+  whole: TBox;
+  /** Whether it stands elsewhere than the town parked it */
+  away: boolean;
   /** The ground its flames burn over, and where they start */
-  readonly hood: TVec;
-  readonly flames: TVec;
-  readonly body: Actor;
-  /** Where its actor is as it stands still */
-  readonly home: TVec;
-  /** Its sprite whole, which its battered looks are painted from */
-  readonly look: Sprite;
+  hood: TVec;
+  flames: TVec;
   health: number;
-  /** How battered it looks now, 0 for whole */
-  stage: number;
   /** Whether it blew up */
   wrecked: boolean;
   /** The seat of whoever last hurt it, whose doing it is once it blows up */
@@ -91,6 +107,53 @@ interface TStanding {
   puffed: number;
   /** Its flames, while it's on fire */
   fire: TNullable<Blaze>;
+}
+
+/**
+ * A car as whoever would drive it sees it.
+ */
+export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "health" | "most" | "pose" | "wrecked">> {
+  /** What shows it, to light up as someone may use it */
+  readonly view: Actor;
+}
+
+/**
+ * Shows a car to whoever would drive it.
+ *
+ * @param standing The car
+ * @returns It, as they see it
+ */
+function sightOf(standing: TStanding): TCarSight {
+  const { id, car, health, most, pose, wrecked, picture } = standing;
+
+  return { id, car, health, most, pose, wrecked, view: picture.body };
+}
+
+/**
+ * Finds where a car's flames burn: over its engine.
+ *
+ * @param car The car
+ * @param car.make Its make
+ * @param pose How it stands
+ * @returns The ground they burn over, and where they start
+ */
+function hoodOf({ make }: TCar, pose: TCarPose): Pick<TStanding, "hood" | "flames"> {
+  const { engine } = VEHICLES[make].body;
+  const { x, y } = onCar(pose, engine);
+
+  return { hood: { x, y }, flames: { x, y: y - engine.up * UPRIGHT } };
+}
+
+/**
+ * Finds the spot on a car's sides nearest a point.
+ *
+ * @param car The car
+ * @param car.ground The ground it takes up
+ * @param at The point
+ * @returns The spot, or the point itself when it's in there
+ */
+function nearestOn({ ground }: TStanding, at: TVec): TVec {
+  return closest(ground.map(box => closestInBox(at, box)), spot => distance(at, spot), Infinity)?.item ?? at;
 }
 
 /**
@@ -122,7 +185,7 @@ export interface TCarListeners {
   /** One smokes, thick and black once it's on fire */
   readonly smoke: (at: TVec, thick: boolean) => void;
   /** One blew up, in the turn of whoever did it */
-  readonly blew: (center: TVec, blast: TBlast) => void;
+  readonly blew: (id: number, center: TVec, blast: TBlast) => void;
 }
 
 /**
@@ -132,6 +195,7 @@ export interface TCarListeners {
  */
 export class Cars {
   readonly #stage: Stage;
+  readonly #level: Level;
   readonly #turn: Turn;
   readonly #fires: Fires;
   readonly #on: TCarListeners;
@@ -142,20 +206,21 @@ export class Cars {
   readonly #hurt = new Set<TStanding>();
   /** Those with something still going on: they shake, smoke or burn */
   readonly #lively = new Set<TStanding>();
-  /** The battered looks still to paint, one a frame, ahead of the first blow to a car that looks so */
-  readonly #unpainted: (readonly [look: Sprite, stage: number])[] = [];
-  readonly #painted = new Set<string>();
+  /** Those that stand elsewhere than the town parked them */
+  readonly #away = new Set<TStanding>();
 
   /**
    * Starts without cars; the town adds them as it's built.
    *
    * @param stage The town's stage
+   * @param level The level they stand in
    * @param turn Whose turn it is
    * @param fires What burns about town, whose flames a car's look like
    * @param on What to call as they're hit, burn and blow up
    */
-  constructor(stage: Stage, turn: Turn, fires: Fires, on: TCarListeners) {
+  constructor(stage: Stage, level: Level, turn: Turn, fires: Fires, on: TCarListeners) {
     this.#stage = stage;
+    this.#level = level;
     this.#turn = turn;
     this.#fires = fires;
     this.#on = on;
@@ -172,30 +237,31 @@ export class Cars {
 
     for (const { id, spec, base } of props) {
       const car = CAR_PROPS.get(spec.name);
-      const body = shown.get(id)?.body;
+      const parked = shown.get(id);
 
-      if (!car || !base || !body) {
+      if (!car || !base || !parked) {
         continue;
       }
 
-      const { x, y, up } = hoodOf(car.lies, base);
-      const most = VEHICLES[car.make].health * (car.armored ? ARMOR : 1);
+      const make = VEHICLES[car.make];
+      const most = make.health * (car.armored ? ARMOR : 1);
       const ground = inWorld(base, tileSize);
-      const look = propSprite(spec.name);
+      const home = { at: boxMiddle(ground), heading: HEADINGS[car.lies] };
+      const looks = { make, model: car.model, parked, whole: propSprite(spec.name), burnt: propSprite(car.burnt), own: id };
 
       const standing: TStanding = {
         id,
         car,
         most,
+        home,
         base: ground,
-        middle: boxMiddle(ground),
-        hood: { x: x * tileSize, y: y * tileSize },
-        flames: { x: x * tileSize, y: (y - up) * tileSize },
-        body,
-        home: { x: body.pos.x, y: body.pos.y },
-        look,
+        picture: new CarPicture(this.#stage, looks, home),
+        pose: home,
+        ground: [ground],
+        whole: ground,
+        away: false,
+        ...hoodOf(car, home),
         health: most,
-        stage: 0,
         wrecked: false,
         by: 0,
         fuse: SETTINGS.cars.fuse,
@@ -208,14 +274,74 @@ export class Cars {
 
       this.#cars.set(id, standing);
       this.#ground.add(ground, standing);
+    }
+  }
 
-      if (!this.#painted.has(spec.name)) {
-        this.#painted.add(spec.name);
+  /**
+   * Finds how a car is, for whoever would drive it.
+   *
+   * @param id Its map object
+   * @returns It, or `null` when there's no such car
+   */
+  find(id: number): TNullable<TCarSight> {
+    const car = this.#cars.get(id);
 
-        for (let stage = 1; stage <= WEAR_STAGES; stage++) {
-          this.#unpainted.push([look, stage]);
-        }
-      }
+    return car ? sightOf(car) : null;
+  }
+
+  /**
+   * Finds the nearest car within reach of a point that can still be driven, however it's doing otherwise.
+   *
+   * @param at The point
+   * @param reach How far
+   * @returns It, or `null` with none near
+   */
+  nearest(at: TVec, reach: number): TNullable<TCarSight> {
+    const found = closest(this.#within(at, reach).filter(({ wrecked }) => !wrecked), car => distance(at, nearestOn(car, at)), reach);
+
+    return found && sightOf(found.item);
+  }
+
+  /**
+   * Stands a car somewhere else, or back where the town parked it. The ground it stood on opens up.
+   *
+   * @param id Its map object
+   * @param pose How it stands now, or `null` for as the town parked it
+   * @param rests Whether it comes to rest there, for zombies to walk round it
+   */
+  stand(id: number, pose: TNullable<TCarPose>, rests: boolean): void {
+    const car = this.#cars.get(id);
+
+    if (!car || (!pose && !car.away)) {
+      return;
+    }
+
+    for (const box of car.ground) {
+      this.#ground.remove(box);
+    }
+
+    car.away = pose !== null;
+    car.pose = pose ?? car.home;
+    car.ground = pose ? carGround(pose, VEHICLES[car.car.make].build.size) : [car.base];
+    car.whole = boxAroundAll(car.ground);
+    Object.assign(car, hoodOf(car.car, car.pose));
+
+    for (const box of car.ground) {
+      this.#ground.add(box, car);
+    }
+
+    this.#level.lift(id, car.away);
+    this.#level.stand(id, car.away ? { boxes: car.ground, toll: rests ? TOLL : null } : null);
+    slant(id, car.away ? car.ground : null);
+    car.picture.stand(pose, car.whole);
+    car.fire?.move(car.flames, car.hood, depthAt(car.whole.bottom) + OVER);
+
+    if (car.away) {
+      this.#away.add(car);
+    }
+    else {
+      this.#away.delete(car);
+      this.#lively.add(car);
     }
   }
 
@@ -274,8 +400,7 @@ export class Cars {
       car.wrecked = false;
       car.embers = 0;
       car.leaping = 0;
-      car.stage = 0;
-      car.body.graphics.use(car.look);
+      car.picture.char(false);
     }
 
     if (health < car.health) {
@@ -311,6 +436,20 @@ export class Cars {
   }
 
   /**
+   * Wears a car down by what it ran into, which is heard and felt as more than a blow.
+   *
+   * @param id Its map object
+   * @param amount How hard, in pistol hits
+   */
+  knock(id: number, amount: number): void {
+    const car = this.#cars.get(id);
+
+    if (car) {
+      this.#hit(car, amount, 0, true);
+    }
+  }
+
+  /**
    * Swings a melee weapon at the cars in its reach and arc.
    *
    * @param feet Where whoever swings stands
@@ -321,7 +460,7 @@ export class Cars {
    */
   swingAt(feet: TVec, aim: TVec, reach: number, arc: number, amount: number): void {
     for (const car of this.#within(feet, reach)) {
-      if (inSwing(feet, aim, closestInBox(feet, car.base), reach, arc)) {
+      if (inSwing(feet, aim, nearestOn(car, feet), reach, arc)) {
         this.#hit(car, amount);
       }
     }
@@ -339,25 +478,19 @@ export class Cars {
     const { chain } = SETTINGS.cars;
 
     for (const car of this.#within(center, radius)) {
-      const gap = distance(center, closestInBox(center, car.base));
+      const gap = distance(center, nearestOn(car, center));
 
       this.#hit(car, blastDamage(gap, radius, amount), chain.least + gap * chain.perUnit);
     }
   }
 
   /**
-   * Lets the cars that took damage shake, smoke, burn and blow up.
+   * Lets the cars that took damage shake, smoke, burn and blow up, and shows those that were driven where they are.
    *
    * @param view What the camera shows, in world units
    * @param seconds The frame time
    */
   update(view: TBox, seconds: number): void {
-    const [next] = this.#unpainted.splice(0, 1);
-
-    if (next) {
-      dentedSprite(...next);
-    }
-
     for (const car of this.#lively) {
       const { health, most, wrecked } = car;
       const trouble = wrecked ? (car.embers > 0 && !this.#fires.wet ? "fire" : "none") : carTrouble(health, most, this.#fires.wet, SETTINGS.cars);
@@ -370,13 +503,13 @@ export class Cars {
         // Whether it's time is for whoever runs the game to say.
         if (car.fuse === 0 && !this.#turn.follows) {
           this.#wreck(car);
-          this.#turn.as(car.by, () => this.#on.blew(car.middle, VEHICLES[car.car.make].blast));
+          this.#turn.as(car.by, () => this.#on.blew(car.id, car.pose.at, VEHICLES[car.car.make].blast));
 
           continue;
         }
       }
 
-      this.#move(car, seconds);
+      this.#shake(car, seconds, view);
       this.#burn(car, trouble === "fire");
 
       if (trouble !== "none" && circleTouchesBox(car.hood, NEAR, view)) {
@@ -385,6 +518,12 @@ export class Cars {
 
       if (trouble === "none" && car.shaking <= 0 && car.leaping <= 0) {
         this.#lively.delete(car);
+      }
+    }
+
+    for (const car of this.#away) {
+      if (!this.#lively.has(car)) {
+        car.picture.draw(0, 0, circleTouchesBox(car.pose.at, NEAR, view));
       }
     }
   }
@@ -397,7 +536,7 @@ export class Cars {
    * @returns The cars
    */
   #within(at: TVec, reach: number): TStanding[] {
-    return this.#ground.itemsNear(boxAround(at, reach)).filter(({ base }) => circleTouchesBox(at, reach, base));
+    return this.#ground.itemsNear(boxAround(at, reach)).filter(({ ground }) => ground.some(box => circleTouchesBox(at, reach, box)));
   }
 
   /**
@@ -406,8 +545,9 @@ export class Cars {
    * @param car The car
    * @param amount How hard, in pistol hits
    * @param wait Seconds until it goes up, should it be too much for it
+   * @param quiet Whether it's heard some other way
    */
-  #hit(car: TStanding, amount: number, wait = 0): void {
+  #hit(car: TStanding, amount: number, wait = 0, quiet = wait > 0): void {
     if (car.wrecked || amount <= 0) {
       return;
     }
@@ -415,8 +555,8 @@ export class Cars {
     car.shaking = SHAKE.seconds;
     this.#lively.add(car);
 
-    if (wait === 0) {
-      this.#on.struck(car.middle);
+    if (!quiet) {
+      this.#on.struck(car.pose.at);
     }
 
     // How much it takes is for whoever runs the game to say; everyone sees it shake at once.
@@ -441,10 +581,10 @@ export class Cars {
    * @param health How much
    */
   #wear(car: TStanding, health: number): void {
-    const { look, most } = car;
-    const stage = wearStage(health, most, WEAR_STAGES);
+    const { most } = car;
 
     car.health = health;
+    car.picture.wear(wearStage(health, most, WEAR_STAGES));
     this.#lively.add(car);
 
     if (health < most) {
@@ -453,21 +593,6 @@ export class Cars {
     else {
       this.#hurt.delete(car);
     }
-
-    if (stage === car.stage) {
-      return;
-    }
-
-    car.stage = stage;
-
-    const sprite = dentedSprite(look, stage);
-
-    void sprite.image.ready.then(() => {
-      // Hit again or blown up meanwhile, it looks another way by now.
-      if (car.stage === stage && !car.wrecked) {
-        car.body.graphics.use(sprite);
-      }
-    });
   }
 
   /**
@@ -484,19 +609,20 @@ export class Cars {
     car.embers = embers;
     car.leaping = leap.seconds;
     car.shaking = 0;
-    car.body.graphics.use(propSprite(car.car.burnt));
+    car.picture.char(true);
     this.#hurt.add(car);
     this.#lively.add(car);
   }
 
   /**
-   * Moves a car as it shakes from a blow, trembles before it blows up, and leaps as it does.
+   * Shows a car where it is as it shakes from a blow, trembles before it blows up, and leaps as it does.
    *
    * @param car The car
    * @param seconds The frame time
+   * @param view What the camera shows
    */
-  #move(car: TStanding, seconds: number): void {
-    const { body, home, fuse, wrecked } = car;
+  #shake(car: TStanding, seconds: number, view: TBox): void {
+    const { picture, pose, fuse, wrecked } = car;
     const { leap } = SETTINGS.cars;
 
     car.shaking = Math.max(0, car.shaking - seconds);
@@ -504,7 +630,7 @@ export class Cars {
 
     const tremble = !wrecked && fuse < TREMBLE.seconds ? Math.sin(fuse * TREMBLE.rate) * TREMBLE.distance * (1 - fuse / TREMBLE.seconds) : 0;
 
-    body.pos.setTo(home.x + shakeSway(car.shaking) + tremble, home.y - shellHeight(car.leaping / leap.seconds, leap.height));
+    picture.draw(shakeSway(car.shaking) + tremble, shellHeight(car.leaping / leap.seconds, leap.height), circleTouchesBox(pose.at, NEAR, view));
   }
 
   /**
@@ -514,7 +640,7 @@ export class Cars {
    * @param burns Whether it's on fire
    */
   #burn(car: TStanding, burns: boolean): void {
-    const { flames, hood, body, id, wrecked } = car;
+    const { flames, hood, picture, id, wrecked } = car;
 
     if (!burns) {
       if (car.fire) {
@@ -526,7 +652,7 @@ export class Cars {
     }
 
     if (!car.fire) {
-      car.fire = this.#fires.light(flames, hood, body.z + 0.001, id);
+      car.fire = this.#fires.light(flames, hood, picture.depth + OVER, id);
 
       if (!wrecked) {
         this.#on.caught(flames, hood);

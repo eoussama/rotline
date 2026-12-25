@@ -499,6 +499,43 @@ export class Level {
   }
 
   /**
+   * Lists what stops a car in some ground: walls, windows and closed doors, a row of their tiles at a time so it
+   * slides along them, and whatever stops the player there, all but the car itself.
+   *
+   * @param area The ground
+   * @param own The car's map object
+   * @returns The ground each takes up
+   */
+  roadblocks(area: TBox, own: number): TBox[] {
+    this.#settle();
+
+    const grid = this.grid("player");
+    const { tileSize } = grid;
+    const self = new Set(this.#loose.get(own)?.boxes);
+    const rows: TBox[] = [];
+
+    for (let y = Math.floor(area.top / tileSize); y * tileSize < area.bottom; y++) {
+      for (let x = Math.floor(area.left / tileSize); x * tileSize < area.right; x++) {
+        const row = rows.at(-1);
+        const [left, top] = [x * tileSize, y * tileSize];
+
+        if (!isSolid(grid, x, y)) {
+          continue;
+        }
+
+        if (row?.right === left && row.top === top) {
+          rows[rows.length - 1] = { ...row, right: left + tileSize };
+        }
+        else {
+          rows.push({ left, top, right: left + tileSize, bottom: top + tileSize });
+        }
+      }
+    }
+
+    return [...rows, ...new Set([...this.#propsNear(area), ...this.#bases.near(area)])].filter(box => !self.has(box));
+  }
+
+  /**
    * Finds the props smaller than a tile, standing barrels and solid pieces the player built in some
    * ground.
    *

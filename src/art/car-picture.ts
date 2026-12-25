@@ -1,0 +1,295 @@
+import type { TNullable } from "@eoussama/core";
+import type { ExcaliburGraphicsContext, Material, Sprite } from "excalibur";
+import type { TVehicle } from "../content/vehicles";
+import type { TCarMark, TMarkShown } from "../core/car-marks";
+import type { TCarPose } from "../core/driving";
+import type { TBox, TVec } from "../core/vec";
+import type { TShownProp } from "./map-art";
+import type { Stage } from "./stage";
+
+import { Actor } from "excalibur";
+
+import { carMarks, showMark } from "../core/car-marks";
+import { pictureFor } from "../core/slant";
+import { shaderMaterial } from "../fx/materials";
+import { markPicture } from "./car-dents";
+import { carSheet } from "./car-sheets";
+import { depthAt } from "./depth";
+import { SHADOW_DEPTH } from "./map-art";
+import { WEAR_STAGES } from "./wear";
+
+
+
+/**
+ * What a car is drawn with: its make, its model's name, which its pictures pointing any way go by, how it looks as the
+ * town parked it, whole and burned out, and a number of its own, which its dents and bullet holes go by.
+ */
+export interface TCarLooks {
+  readonly make: TVehicle;
+  readonly model: string;
+  readonly parked: TShownProp;
+  readonly whole: Sprite;
+  readonly burnt: Sprite;
+  readonly own: number;
+}
+
+/**
+ * A mark as it's drawn: which, and where it shows.
+ */
+interface TDrawnMark {
+  readonly mark: TCarMark;
+  readonly shown: TMarkShown;
+}
+
+/**
+ * What shows a car once someone has driven it: the car, and its shadow.
+ */
+interface TDriven {
+  readonly body: Actor;
+  readonly shade: Actor;
+}
+
+/**
+ * How a car looks: as the town parked it until someone drives it, and from then on pointing any way, out of a sheet
+ * of it turned all the way round. Its dents, soot and bullet holes are drawn over either, so they stay where they
+ * are on it as it turns.
+ */
+export class CarPicture {
+  readonly #stage: Stage;
+  readonly #looks: TCarLooks;
+  /** How it stands as the town parked it, and from there to the corner its picture hangs from */
+  readonly #home: TCarPose;
+  readonly #corner: TVec;
+  /** What shows it once it's driven */
+  #driven: TNullable<TDriven> = null;
+  /** Where it stands now, or `null` where the town parked it */
+  #pose: TNullable<TCarPose> = null;
+  /** The bottom of the ground it takes up now */
+  #foot = 0;
+  /** What chars a wreck that isn't where the town parked it */
+  #charred: TNullable<Material> = null;
+  #burnt = false;
+  /** How battered it is, 0 for whole */
+  #worn = 0;
+  /** Every mark it gets as it wears, worked out with the first */
+  #marks: TNullable<readonly TCarMark[]> = null;
+  /** The way it's drawn pointing, and the marks that show so, picked again as either changes */
+  #heading: number;
+  #shown: TNullable<readonly TDrawnMark[]> = null;
+
+  /**
+   * Shows a car the town just parked.
+   *
+   * @param stage The town's stage
+   * @param looks What it's drawn with
+   * @param home How it stands
+   */
+  constructor(stage: Stage, looks: TCarLooks, home: TCarPose) {
+    const { body } = looks.parked;
+
+    this.#stage = stage;
+    this.#looks = looks;
+    this.#home = home;
+    this.#heading = home.heading;
+    this.#corner = { x: body.pos.x - home.at.x, y: body.pos.y - home.at.y };
+    body.graphics.onPostDraw = context => this.#mark(context, body.scale.x, this.#corner);
+  }
+
+  /**
+   * What shows it now, to light up as someone may use it.
+   *
+   * @returns The actor
+   */
+  get body(): Actor {
+    return this.#pose && this.#driven?.body.graphics.isVisible ? this.#driven.body : this.#looks.parked.body;
+  }
+
+  /**
+   * How far forward it's drawn.
+   *
+   * @returns Its draw order
+   */
+  get depth(): number {
+    return this.body.z;
+  }
+
+  /**
+   * Has it look as battered as a stage.
+   *
+   * @param stage How battered, 0 for whole
+   */
+  wear(stage: number): void {
+    this.#worn = stage;
+    this.#shown = null;
+  }
+
+  /**
+   * Has it look burned out, or as it did before.
+   *
+   * @param burnt Whether it's burned out
+   */
+  char(burnt: boolean): void {
+    const { parked, whole, burnt: charred } = this.#looks;
+
+    this.#burnt = burnt;
+    parked.body.graphics.use(burnt ? charred : whole);
+
+    if (this.#driven) {
+      this.#paint(this.#driven);
+    }
+  }
+
+  /**
+   * Stands it somewhere, or back where the town parked it.
+   *
+   * @param pose Where it is and the way it points, or `null` for where the town parked it
+   * @param ground The ground it takes up there
+   */
+  stand(pose: TNullable<TCarPose>, ground: TBox): void {
+    this.#pose = pose;
+    this.#foot = ground.bottom;
+  }
+
+  /**
+   * Draws it where it is, or a little beside it as it shakes or leaps.
+   *
+   * @param sway How far to the right of it
+   * @param height How far off the ground
+   * @param near Whether it's in view or about to be: what shows it pointing any way only loads by then
+   */
+  draw(sway: number, height: number, near: boolean): void {
+    const { model, parked: { body, shadow } } = this.#looks;
+    const { at, heading } = this.#pose ?? this.#home;
+    const sheet = this.#pose && (near || this.#driven) ? carSheet(model) : null;
+
+    body.graphics.isVisible = !sheet;
+
+    if (shadow) {
+      shadow.graphics.isVisible = !this.#pose;
+    }
+
+    if (this.#driven && !sheet) {
+      this.#driven.body.graphics.isVisible = false;
+      this.#driven.shade.graphics.isVisible = false;
+    }
+
+    if (!sheet) {
+      this.#look(this.#home.heading);
+      body.pos.setTo(at.x + this.#corner.x + sway, at.y + this.#corner.y - height);
+
+      // Until its sheet is there, it's drawn as it was parked, wherever it goes.
+      if (this.#pose) {
+        body.z = depthAt(this.#foot);
+        this.#stage.moved(body);
+      }
+
+      return;
+    }
+
+    const driven = this.#driven ??= this.#roll();
+    const picture = pictureFor(heading, sheet.count("body"));
+
+    this.#look(picture.heading);
+
+    for (const [actor, look] of [[driven.shade, "shade"], [driven.body, "body"]] as const) {
+      sheet.draw(actor, look, 0, picture.index);
+      actor.rotation = picture.turn;
+      actor.graphics.isVisible = true;
+    }
+
+    driven.shade.pos.setTo(at.x, at.y);
+    driven.body.pos.setTo(at.x + sway, at.y - height);
+    driven.body.z = depthAt(this.#foot);
+  }
+
+  /**
+   * Readies what shows it pointing any way.
+   *
+   * @returns The car and its shadow
+   */
+  #roll(): TDriven {
+    const driven: TDriven = { body: new Actor(), shade: new Actor({ z: SHADOW_DEPTH }) };
+
+    driven.body.graphics.onPostDraw = context => this.#mark(context, 1, { x: 0, y: 0 });
+    // It goes wherever it's driven, so it's never left out of the scene with the part of town it started in.
+    this.#stage.add(driven.shade, true);
+    this.#stage.add(driven.body, true);
+    this.#paint(driven);
+
+    return driven;
+  }
+
+  /**
+   * Chars what shows it pointing any way, or not.
+   *
+   * @param driven What shows it
+   */
+  #paint(driven: TDriven): void {
+    this.#charred ??= this.#burnt ? shaderMaterial(this.#stage.scene, "charred") : null;
+    driven.body.graphics.material = this.#burnt ? this.#charred : null;
+  }
+
+  /**
+   * Notes the way it's drawn pointing.
+   *
+   * @param heading The way, in radians
+   */
+  #look(heading: number): void {
+    if (heading !== this.#heading) {
+      this.#heading = heading;
+      this.#shown = null;
+    }
+  }
+
+  /**
+   * Lists the marks that show on it now.
+   *
+   * @returns The marks
+   */
+  get #drawn(): readonly TDrawnMark[] {
+    const { make, own } = this.#looks;
+
+    this.#marks ??= carMarks(make.body, make.build.size, WEAR_STAGES, own);
+    this.#shown ??= this.#marks.filter(({ stage }) => stage <= this.#worn).flatMap((mark) => {
+      const shown = showMark(mark, this.#heading);
+
+      return shown ? [{ mark, shown }] : [];
+    });
+
+    return this.#shown;
+  }
+
+  /**
+   * Draws its marks over it, unless it's burned black.
+   *
+   * @param context The graphics context, moved to what shows it
+   * @param scale How large what shows it is drawn
+   * @param corner Where it's drawn from, from the car's middle on the ground
+   */
+  #mark(context: ExcaliburGraphicsContext, scale: number, corner: TVec): void {
+    if (this.#worn === 0 || this.#burnt) {
+      return;
+    }
+
+    const { opacity } = context;
+
+    context.save();
+    // An outline around the car is none around its dents.
+    context.material = null;
+    context.scale(1 / scale, 1 / scale);
+    context.translate(-corner.x, -corner.y);
+
+    for (const { mark: { kind, reach, shape }, shown } of this.#drawn) {
+      const { image, scale: size } = markPicture(kind, shape);
+
+      context.save();
+      context.translate(shown.at.x, shown.at.y);
+      context.scale(reach * size * shown.width, reach * size);
+      context.opacity = opacity * shown.opacity;
+      context.drawImage(image, -image.width / 2, -image.height / 2);
+      context.restore();
+    }
+
+    context.restore();
+  }
+}

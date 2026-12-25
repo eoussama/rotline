@@ -194,6 +194,16 @@ export function wayOf(angle: number): TVec {
 }
 
 /**
+ * Finds the shortest turn that comes to the same.
+ *
+ * @param angle The turn, in radians
+ * @returns It, from half a turn one way to half a turn the other
+ */
+export function shortestTurn(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+/**
  * Finds the point some way off from another.
  *
  * @param from The point

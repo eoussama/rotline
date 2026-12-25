@@ -6,17 +6,24 @@ import type { TPetLook } from "../../systems/looks";
 
 import { Actor, vec } from "excalibur";
 
-import { depthAt } from "../../art/depth";
+import { depthOf } from "../../art/depth";
 import { squash } from "../../core/feel";
 import { SETTINGS } from "../../settings";
 
 
 
 /**
+ * How far to either side of where it stands a character is drawn, in world units.
+ */
+const SHOULDERS = 10;
+
+/**
  * A character: an actor drawn by a {@link TCharacterSkin}. Subclasses set
  * {@link pose} and {@link facing}; the skin shows the matching graphic after every update.
  */
 export class Character extends Actor {
+  /** How deep it's drawn while it stands on something that carries it, such as a car */
+  mounted: TNullable<number> = null;
   protected pose: TPose = "idle";
   protected facing: TVec = { x: 0, y: 1 };
 
@@ -102,7 +109,7 @@ export class Character extends Actor {
    */
   override onPostUpdate(_engine: Engine, elapsed: number): void {
     this.#skin.show(this, this.pose, this.facing);
-    this.z = depthAt(this.pos.y);
+    this.z = this.mounted ?? depthOf(this.pos, SHOULDERS);
     this.#spring(elapsed / 1000);
   }
 

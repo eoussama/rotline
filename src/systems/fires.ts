@@ -67,8 +67,8 @@ interface TBurning {
  * Flames lit on something that caught fire, such as a car, for whoever lit them to tend.
  */
 export class Blaze {
-  readonly flames: TVec;
-  readonly ground: TVec;
+  flames: TVec;
+  ground: TVec;
   /** What shows them, or `null` where shaders don't run */
   readonly view: TNullable<Actor>;
 
@@ -83,6 +83,23 @@ export class Blaze {
     this.flames = flames;
     this.ground = ground;
     this.view = view;
+  }
+
+  /**
+   * Has them burn somewhere else, as what's on fire is driven along.
+   *
+   * @param flames Where they start
+   * @param ground The ground they burn over
+   * @param depth Their draw order
+   */
+  move(flames: TVec, ground: TVec, depth: number): void {
+    this.flames = flames;
+    this.ground = ground;
+
+    if (this.view) {
+      this.view.pos.setTo(flames.x, flames.y + FLAME_FOOT);
+      this.view.z = depth;
+    }
   }
 
   /**
