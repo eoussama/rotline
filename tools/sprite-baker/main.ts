@@ -43,10 +43,10 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { directionAngle, FRAME_PADDING, layoutAnimations, MAX_SHEET_SIZE, packFrames, sheetFrame } from "../../src/art/sheet";
 import { CHARACTER_SCALE } from "../../src/art/wardrobe";
 import { WALL_TIERS } from "../../src/content/building";
-import { CAR_FACES } from "../../src/content/car-spots";
 import { PART_IDS } from "../../src/content/getaway";
 import { GORE_POSES, goreNames } from "../../src/content/gore";
 import { EDGES } from "../../src/core/building";
+import { CAR_FACES } from "../../src/core/car-marks";
 import { writeSteps } from "../../src/core/props";
 import { CAMERA_ELEVATION, SLANT } from "../../src/core/slant";
 import { SETTINGS } from "../../src/settings";
@@ -1601,7 +1601,7 @@ async function bakeCarSpots(): Promise<void> {
     lines.push(`  ${JSON.stringify(job.name)}: ${JSON.stringify(spots)}`);
   }
 
-  await save("car-spots", preview, [{ path: "car-spots.json", content: `{\n${lines.join(",\n")}\n}\n` }]);
+  await save("car-spots", preview, [{ path: "mark-spots.json", content: `{\n${lines.join(",\n")}\n}\n` }]);
 }
 
 /**

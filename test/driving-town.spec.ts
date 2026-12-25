@@ -4,13 +4,12 @@ import type { TBox } from "../src/core/vec";
 import { describe, expect, it } from "vitest";
 
 import { VEHICLE_IDS, vehicleOf } from "../src/content/vehicles";
-import { carGround, driveCar } from "../src/core/driving";
+import { carGround, driveCar, offCar } from "../src/core/driving";
 import { addFragment, createLevel } from "../src/core/fragment";
 import { CELL_TILES } from "../src/core/grid";
 import { seededRandom } from "../src/core/random";
 import { seedOf } from "../src/core/seed";
-import { toGround } from "../src/core/slant";
-import { boxAround, boxesOverlap, boxMiddle, length, rotate, sub, wayOf } from "../src/core/vec";
+import { boxAround, boxesOverlap, boxMiddle, length, sub, wayOf } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { Level } from "../src/systems/level";
 import { roadFor } from "../src/systems/road";
@@ -62,7 +61,7 @@ function sunk(pose: TCarPose, size: TCarBuild["size"], box: TBox): number {
   ];
 
   return Math.max(0, ...edge.map((point) => {
-    const { x, y } = rotate(toGround(sub(point, pose.at)), -pose.heading);
+    const { x, y } = offCar(pose, point);
 
     return Math.min(size.length / 2 - Math.abs(x), size.width / 2 - Math.abs(y));
   }));

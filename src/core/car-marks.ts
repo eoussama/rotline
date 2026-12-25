@@ -1,15 +1,37 @@
 import type { TNullable } from "@eoussama/core";
-import type { TCarFace, TMarkSpot } from "../content/car-spots";
+import type { TCarSpot } from "../content/vehicles";
 import type { TCarBuild } from "./driving";
 import type { TRandom } from "./random";
 import type { TVec } from "./vec";
 
-import { CAR_FACES } from "../content/car-spots";
 import { pickOne, seededRandom } from "./random";
 import { fromGround, UPRIGHT } from "./slant";
 import { closest, distance, rotate } from "./vec";
 
 
+
+/**
+ * The sides of a car, its top among them, as whoever sits at its wheel has them.
+ */
+export const CAR_FACES = ["top", "right", "left", "front", "back"] as const;
+
+/**
+ * A side of a car.
+ */
+export type TCarFace = typeof CAR_FACES[number];
+
+/**
+ * A spot on a car's outside that a mark can go on, in world units, and how far one there may reach from its middle.
+ */
+export interface TMarkSpot extends TCarSpot {
+  readonly face: TCarFace;
+  readonly room: number;
+}
+
+/**
+ * A spot as the sprite baker saves it: which side it's on, where, and how much room there is.
+ */
+export type TSpotRow = [face: number, x: number, y: number, up: number, room: number];
 
 /**
  * What a car is marked with, in the order it's drawn: panels stove in and soot as it wears, whatever wears it, and a
@@ -51,14 +73,13 @@ export interface TMarkShown {
 }
 
 /**
- * How many marks of each kind every stage of wear adds to each side of a car, those drawn first ahead. Soot only
- * spreads from the second stage on.
+ * How many marks of each kind every stage of wear from some stage on adds to each side of a car, those drawn first
+ * ahead. Soot only spreads from the second on.
  */
-const EACH: Readonly<Record<"dent" | "soot", Readonly<Record<TCarFace, number>>>> = {
-  dent: { top: 3, right: 2, left: 2, front: 1, back: 1 },
-  soot: { top: 2, right: 1, left: 1, front: 1, back: 1 },
-};
-const SOOT_FROM = 2;
+const EACH: readonly { readonly kind: "dent" | "soot"; readonly from: number; readonly sides: Readonly<Record<TCarFace, number>> }[] = [
+  { kind: "dent", from: 1, sides: { top: 3, right: 2, left: 2, front: 1, back: 1 } },
+  { kind: "soot", from: 2, sides: { top: 2, right: 1, left: 1, front: 1, back: 1 } },
+];
 
 /**
  * How far a mark of each kind reaches from its middle, in world units, and how much flatter than wide it's drawn.
@@ -124,15 +145,25 @@ function markOn(spot: TMarkSpot, kind: TMarkKind, random: TRandom, strays = Infi
 export function wearMarks(spots: readonly TMarkSpot[], stages: number, seed: number): TWearMark[] {
   const random = seededRandom(seed);
 
-  return (["dent", "soot"] as const).flatMap((kind) => {
-    const { least } = MARK_REACH[kind];
+  const marks: TWearMark[] = [];
 
-    return Array.from({ length: stages }, (_, index) => index + 1).filter(stage => kind !== "soot" || stage >= SOOT_FROM).flatMap(stage => CAR_FACES.flatMap((face) => {
-      const fit = spots.filter(spot => spot.face === face && spot.room >= least);
+  for (const { kind, from, sides } of EACH) {
+    for (let stage = from; stage <= stages; stage++) {
+      for (const face of CAR_FACES) {
+        const fit = spots.filter(spot => spot.face === face && spot.room >= MARK_REACH[kind].least);
 
-      return Array.from({ length: EACH[kind][face] }, () => pickOne(fit, random)).flatMap(spot => spot ? [{ ...markOn(spot, kind, random), stage }] : []);
-    }));
-  });
+        for (let count = 0; count < sides[face]; count++) {
+          const spot = pickOne(fit, random);
+
+          if (spot) {
+            marks.push({ ...markOn(spot, kind, random), stage });
+          }
+        }
+      }
+    }
+  }
+
+  return marks;
 }
 
 /**

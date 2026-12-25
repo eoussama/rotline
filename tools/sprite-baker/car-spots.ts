@@ -1,12 +1,11 @@
 import type { TNullable } from "@eoussama/core";
 import type { Mesh, Object3D } from "three";
-import type { TCarFace, TSpotRow } from "../../src/content/car-spots";
+import type { TCarFace, TSpotRow } from "../../src/core/car-marks";
 
 import { Raycaster, Vector3 } from "three";
 
-import { CAR_FACES } from "../../src/content/car-spots";
-import { MARK_REACH, showMark } from "../../src/core/car-marks";
-import { CAMERA_ELEVATION } from "../../src/core/slant";
+import { CAR_FACES, MARK_REACH, showMark } from "../../src/core/car-marks";
+import { SLANT, UPRIGHT } from "../../src/core/slant";
 
 
 
@@ -130,8 +129,6 @@ function lookAround(car: Object3D, far: number, unit: number): TLook[] {
     }
   });
 
-  const elevation = (CAMERA_ELEVATION * Math.PI) / 180;
-  const [high, low] = [Math.sin(elevation), Math.cos(elevation)];
   const across = Math.ceil(far * unit * 1.5 * FINE);
 
   return Array.from({ length: LOOKS }, (_, index) => {
@@ -140,8 +137,8 @@ function lookAround(car: Object3D, far: number, unit: number): TLook[] {
     const look: TLook = {
       heading,
       right: new Vector3(cos, 0, -sin),
-      up: new Vector3(-high * sin, low, -high * cos),
-      toward: new Vector3(low * sin, high, low * cos),
+      up: new Vector3(-SLANT * sin, UPRIGHT, -SLANT * cos),
+      toward: new Vector3(UPRIGHT * sin, SLANT, UPRIGHT * cos),
       across,
       near: new Float32Array(across * across).fill(-Infinity),
       body: new Uint8Array(across * across),
@@ -219,14 +216,8 @@ export function findSpots(car: Object3D, far: number, unit: number): TSpotRow[] 
   };
 
   // How large a mark there may be, to be drawn over the body alone whichever way the car points, or 0.
-  const roomAt = ({ at, normal }: NonNullable<TPoint["on"]>, face: TCarFace): number => {
-    const { out } = SIDES[face];
+  const roomAt = ({ at, normal }: NonNullable<TPoint["on"]>, shows: readonly { readonly look: TLook; readonly wide: number }[]): number => {
     const spot = at.clone().multiplyScalar(unit);
-    const shows = looks.flatMap((look) => {
-      const shown = showMark({ kind: "hole", at: { x: 0, y: 0 }, up: 0, out: face === "top" ? null : { x: out.x, y: out.z }, reach: 0, shape: 0 }, look.heading);
-
-      return shown ? [{ look, wide: shown.width }] : [];
-    });
 
     return ROOM.tried.find((reach) => {
       const flat = reach < ROOM.dent ? MARK_REACH.hole.flat : MARK_REACH.dent.flat;
@@ -247,6 +238,12 @@ export function findSpots(car: Object3D, far: number, unit: number): TSpotRow[] 
   return CAR_FACES.flatMap((face, side) => {
     const { out, along, across } = SIDES[face];
     const points: TPoint[] = [];
+    // The looks that side shows in, and how much of a mark's width there is left there.
+    const shows = looks.flatMap((look) => {
+      const shown = showMark({ kind: "hole", at: { x: 0, y: 0 }, up: 0, out: face === "top" ? null : { x: out.x, y: out.z }, reach: 0, shape: 0 }, look.heading);
+
+      return shown ? [{ look, wide: shown.width }] : [];
+    });
 
     for (let u = -far / 2; u <= far / 2; u += step) {
       for (let v = face === "top" ? -far / 2 : 0; v <= far / 2; v += step) {
@@ -259,7 +256,7 @@ export function findSpots(car: Object3D, far: number, unit: number): TSpotRow[] 
     // Points whose panel goes on flat around them, with room for a mark.
     const flat = points.flatMap(({ u, v, on }) => {
       const ends = !on || points.some(other => Math.hypot(other.u - u, other.v - v) * unit <= FLAT.around && (!other.on || Math.abs(other.on.at.clone().sub(on.at).dot(on.normal)) * unit > FLAT.off));
-      const room = ends ? 0 : roomAt(on, face);
+      const room = ends ? 0 : roomAt(on, shows);
 
       return on && room > 0 ? [{ u, v, at: on.at, room }] : [];
     });

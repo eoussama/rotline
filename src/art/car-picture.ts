@@ -120,8 +120,11 @@ export class CarPicture {
    * @param stage How battered, 0 for whole
    */
   wear(stage: number): void {
-    this.#worn = stage;
-    this.#shown = null;
+    // Most blows leave it at the stage it was.
+    if (stage !== this.#worn) {
+      this.#worn = stage;
+      this.#shown = null;
+    }
   }
 
   /**

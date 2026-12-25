@@ -244,13 +244,12 @@ function byKeys(move: TVec, speed: number): THandling {
  * Finds what a car is to do for its driver.
  *
  * @param asked What they ask
- * @param motion How it moves
+ * @param heading The way it points
+ * @param speed How fast it goes that way
  * @returns What it's to do
  */
-export function handling(asked: TDriverAsks, motion: Pick<TMotion, "heading" | "velocity">): THandling {
+export function handling(asked: TDriverAsks, heading: number, speed: number): THandling {
   const { move, keys } = asked;
-  const { heading, velocity } = motion;
-  const speed = dot(velocity, wayOf(heading));
 
   return keys ? byKeys(move, speed) : byStick(move, heading, speed);
 }
@@ -271,7 +270,7 @@ function drive(motion: TMotion, asked: TDriverAsks, build: TCarBuild, hold: numb
   const ahead = wayOf(heading);
   const aside = { x: -ahead.y, y: ahead.x };
   const speed = dot(velocity, ahead);
-  const { gas, turn, response } = handling(asked, motion);
+  const { gas, turn, response } = handling(asked, heading, speed);
   let along = speed;
 
   if (gas === 0) {
@@ -577,6 +576,17 @@ export function onCar(pose: TCarPose, spot: TVec): TVec {
 }
 
 /**
+ * Finds where on a car a point in the world is.
+ *
+ * @param pose Where it is and the way it points
+ * @param point The point
+ * @returns The spot, over the ground from its middle, with its front along x
+ */
+export function offCar(pose: TCarPose, point: TVec): TVec {
+  return rotate(toGround(sub(point, pose.at)), -pose.heading);
+}
+
+/**
  * Finds how far a point is from a car's sides, over the ground.
  *
  * @param pose Where the car is and the way it points
@@ -585,7 +595,7 @@ export function onCar(pose: TCarPose, spot: TVec): TVec {
  * @returns The way from the nearest spot on it, over the ground: none when it's under the car
  */
 export function wayFromCar(pose: TCarPose, size: TCarBuild["size"], point: TVec): TVec {
-  const own = rotate(toGround(sub(point, pose.at)), -pose.heading);
+  const own = offCar(pose, point);
   const near = closestInBox(own, { left: -size.length / 2, top: -size.width / 2, right: size.length / 2, bottom: size.width / 2 });
 
   return rotate(sub(own, near), pose.heading);

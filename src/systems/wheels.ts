@@ -132,21 +132,23 @@ export class Wheels {
         continue;
       }
 
+      const { asked, motion: { heading, velocity } } = car;
+      const speed = dot(velocity, wayOf(heading));
+      const { gas } = handling(asked, heading, speed);
       const { rolling, revs } = this.#rev(car);
-      const skid = this.#skid(car);
+      const skid = this.#skid(car, gas * Math.sign(speed));
 
       if (seconds > 0) {
         this.#mark(car, rolling, skid);
         this.#throwUp(car, skid, traffic.wet, seconds);
-        this.#smoke(car, rolling, seconds);
+        this.#smoke(car, rolling, gas !== 0, seconds);
       }
 
       squeal = Math.max(squeal, skid * loud * (traffic.wet ? 0.4 : 1));
 
       // One no one drives anymore rolls on in silence.
       if (isDefined(car.places[0])) {
-        const pulls = Math.abs(handling(car.asked, car.motion).gas);
-        const engine = { loud: loud * (COASTING + (1 - COASTING) * pulls), power: revs, note: vehicleOf(car).note };
+        const engine = { loud: loud * (COASTING + (1 - COASTING) * Math.abs(gas)), power: revs, note: vehicleOf(car).note };
 
         if (car.id === traffic.own) {
           own = engine;
@@ -190,20 +192,18 @@ export class Wheels {
    * Works out how hard a car's tires skid: as they slide, and with its wheels held as it goes.
    *
    * @param car The car
+   * @param pushed How hard its engine pushes it on, or less than 0 for against the way it goes
    * @returns How hard, from 0 to 1
    */
-  #skid(car: TRide): number {
-    const { motion, motion: { velocity, heading }, asked } = car;
-    const speed = length(velocity);
+  #skid(car: TRide, pushed: number): number {
+    const { motion, asked } = car;
     const sideways = Math.min(1, Math.max(0, slideOf(motion) - SKID.from) / SKID.over);
 
-    if (speed < LOCKED.from) {
+    if (length(motion.velocity) < LOCKED.from) {
       return sideways;
     }
 
-    const against = handling(asked, motion).gas * Math.sign(dot(velocity, wayOf(heading))) < -LOCKED.pushed;
-
-    return Math.max(sideways, asked.handbrake ? LOCKED.handbrake : 0, against ? LOCKED.brakes : 0);
+    return Math.max(sideways, asked.handbrake ? LOCKED.handbrake : 0, pushed < -LOCKED.pushed ? LOCKED.brakes : 0);
   }
 
   /**
@@ -264,10 +264,11 @@ export class Wheels {
    *
    * @param car The car
    * @param rolling What it's at
+   * @param pulls Whether its driver steps on it
    * @param seconds The frame time
    */
-  #smoke(car: TRide, rolling: TRolling, seconds: number): void {
-    const { motion, asked: { move }, places: [driver] } = car;
+  #smoke(car: TRide, rolling: TRolling, pulls: boolean, seconds: number): void {
+    const { motion, places: [driver] } = car;
 
     if (!isDefined(driver)) {
       return;
@@ -280,7 +281,7 @@ export class Wheels {
       const { x, y } = onCar(motion, exhaust);
       const back = fromGround(wayOf(motion.heading + Math.PI));
 
-      rolling.puff = length(move) > 0 && rolling.gear === 0 ? PUFFS.pulling : PUFFS.idle;
+      rolling.puff = pulls && rolling.gear === 0 ? PUFFS.pulling : PUFFS.idle;
       this.#stage.fx.exhaust({ x, y: y - exhaust.up * UPRIGHT }, Math.atan2(back.y, back.x));
     }
   }

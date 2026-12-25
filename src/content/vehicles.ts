@@ -21,13 +21,12 @@ export interface TCarSpot {
 
 /**
  * A part of a car's outside, in world units: how far along it goes, from its middle toward its front, how far to
- * either side, and how high it is, from its lowest to its highest.
+ * either side, and how high it is at most.
  */
 export interface TCarPanel {
   readonly from: number;
   readonly to: number;
   readonly aside: number;
-  readonly low: number;
   readonly high: number;
 }
 
@@ -74,8 +73,8 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     build: { size: { length: 124, width: 55 }, top: 390, reverse: 150, pull: 340, brake: 620, turn: 2.7, grip: 9, heft: 1 },
     note: 1,
     body: {
-      tops: [{ from: 28, to: 54, aside: 20, low: 33, high: 33 }, { from: -2, to: 18, aside: 16, low: 44, high: 44 }],
-      side: { from: -52, to: 52, aside: 27, low: 12, high: 28 },
+      tops: [{ from: 28, to: 54, aside: 20, high: 33 }, { from: -2, to: 18, aside: 16, high: 44 }],
+      side: { from: -52, to: 52, aside: 27, high: 28 },
       engine: { x: 32, y: 0, up: 26 },
       exhaust: { x: -62, y: 16, up: 6 },
       deck: [{ x: -26, y: -10, up: 17 }, { x: -40, y: 11, up: 17 }, { x: -48, y: -10, up: 17 }],
@@ -91,8 +90,8 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     build: { size: { length: 136, width: 64 }, top: 500, reverse: 170, pull: 460, brake: 720, turn: 3, grip: 7.5, heft: 0.8 },
     note: 1.24,
     body: {
-      tops: [{ from: 28, to: 54, aside: 22, low: 29, high: 32 }, { from: -20, to: 4, aside: 16, low: 44, high: 44 }, { from: -56, to: -42, aside: 20, low: 31, high: 35 }],
-      side: { from: -54, to: 54, aside: 31, low: 10, high: 26 },
+      tops: [{ from: 28, to: 54, aside: 22, high: 32 }, { from: -20, to: 4, aside: 16, high: 44 }, { from: -56, to: -42, aside: 20, high: 35 }],
+      side: { from: -54, to: 54, aside: 31, high: 26 },
       engine: { x: 36, y: 0, up: 25 },
       exhaust: { x: -66, y: 18, up: 5 },
       deck: [{ x: -14, y: 0, up: 44 }],
@@ -108,8 +107,8 @@ export const VEHICLES: Readonly<Record<TVehicleId, TVehicle>> = {
     build: { size: { length: 126, width: 65 }, top: 320, reverse: 130, pull: 240, brake: 480, turn: 2.2, grip: 10, heft: 1.6 },
     note: 0.76,
     body: {
-      tops: [{ from: 26, to: 42, aside: 22, low: 54, high: 54 }, { from: -54, to: 14, aside: 24, low: 64, high: 64 }],
-      side: { from: -56, to: 48, aside: 32, low: 14, high: 52 },
+      tops: [{ from: 26, to: 42, aside: 22, high: 54 }, { from: -54, to: 14, aside: 24, high: 64 }],
+      side: { from: -56, to: 48, aside: 32, high: 52 },
       engine: { x: 48, y: 0, up: 34 },
       exhaust: { x: -63, y: 20, up: 6 },
       deck: [{ x: 4, y: -12, up: 64 }, { x: -18, y: 12, up: 64 }, { x: -40, y: -12, up: 64 }],

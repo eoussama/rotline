@@ -25,14 +25,14 @@ import { BoxIndex } from "../core/box-index";
 import { shotThrough } from "../core/car-marks";
 import { SHAKE, shakeSway, wearOf, wearStage } from "../core/carry";
 import { carTrouble } from "../core/cars";
-import { carCovers, carGround, offBy, onCar } from "../core/driving";
+import { carCovers, carGround, offBy, offCar, onCar } from "../core/driving";
 import { blastDamage } from "../core/hazards";
 import { ledgerSection } from "../core/ledger";
 import { inSwing } from "../core/melee";
 import { inWorld } from "../core/props";
 import { shellHeight } from "../core/shot";
-import { toGround, UPRIGHT } from "../core/slant";
-import { boxAround, boxAroundAll, boxMiddle, circleTouchesBox, closest, closestInBox, distance, rotate, sub } from "../core/vec";
+import { UPRIGHT } from "../core/slant";
+import { boxAround, boxAroundAll, boxMiddle, circleTouchesBox, closest, closestInBox, distance } from "../core/vec";
 import { SETTINGS } from "../settings";
 import { CAR_PROPS, HEADINGS } from "../world/cars";
 
@@ -525,9 +525,9 @@ export class Cars {
 
     // Which hole it leaves is for whoever runs the game to say, too, as everyone sees the same ones.
     if (into && !car.wrecked && !this.#turn.follows) {
-      const { pose: { at, heading }, car: { model } } = car;
+      const { pose: { heading }, car: { model } } = car;
 
-      this.#pierce(car, shotThrough(CAR_SPOTS.get(model) ?? [], car.holes, rotate(toGround(sub(into, at)), -heading), vehicleOf(car.car).build.size, heading));
+      this.#pierce(car, shotThrough(CAR_SPOTS.get(model) ?? [], car.holes, offCar(car.pose, into), vehicleOf(car.car).build.size, heading));
     }
 
     this.#hit(car, amount);
