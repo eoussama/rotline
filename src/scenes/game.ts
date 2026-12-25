@@ -795,7 +795,7 @@ export class GameScene extends Scene {
       step: zombie => this.#feedback.zombieStep(zombie),
       broke: (zombie, into) => this.#cues.burst(zombie, into === "crawler"),
       // A charge hits harder than even a hydrant takes.
-      rammed: barrel => this.#detonate(barrel),
+      rammed: barrel => this.#detonate(barrel, this.#crew),
       burning: zombie => this.#cues.burning(zombie),
       struck: zombie => this.#cues.bite(zombie),
       hurl: (zombie, targets) => this.#hurl(zombie, targets),
@@ -2858,13 +2858,14 @@ export class GameScene extends Scene {
    * Bursts a barrel where it stands. That's for the device that runs the game to say, whoever hit it.
    *
    * @param barrel The barrel's index
+   * @param hurts Whom it can hurt, if it's the dead's doing, or `null` for whoever set it off and their rivals
    */
-  #detonate(barrel: number): void {
+  #detonate(barrel: number, hurts: TNullable<readonly Seat[]> = null): void {
     this.#turn.decide(() => {
       const center = this.#world.barrels.center(barrel);
 
       this.#world.barrels.burst(barrel);
-      this.#burst(center, this.#level.barrelKind(barrel));
+      this.#burst(center, this.#level.barrelKind(barrel), hurts);
     });
   }
 
@@ -2901,12 +2902,13 @@ export class GameScene extends Scene {
    *
    * @param center Where the blast is
    * @param radius How far it reaches
+   * @param hurts Whom they can hurt, if it's the dead's doing, or `null` for whoever set them off and their rivals
    */
-  #setOffBarrels(center: TVec, radius: number): void {
+  #setOffBarrels(center: TVec, radius: number, hurts: TNullable<readonly Seat[]> = null): void {
     for (const barrel of this.#level.barrelsWithin(center, radius)) {
       // A barrel an earlier one in the chain already set off is gone by now.
       if (this.#touchy(barrel)) {
-        this.#detonate(barrel);
+        this.#detonate(barrel, hurts);
       }
     }
   }
@@ -2918,12 +2920,13 @@ export class GameScene extends Scene {
    *
    * @param center Where it bursts
    * @param kind What's in it
+   * @param hurts Whom it can hurt, if it's the dead's doing, or `null` for whoever set it off and their rivals
    */
-  #burst(center: TVec, kind: TBarrelId): void {
+  #burst(center: TVec, kind: TBarrelId, hurts: TNullable<readonly Seat[]> = null): void {
     const { blast, spill } = BARRELS[kind];
 
     if (blast) {
-      this.#explode(center, blast);
+      this.#explode(center, blast, "barrel", hurts);
     }
 
     if (!spill) {
@@ -2973,7 +2976,7 @@ export class GameScene extends Scene {
     // What it sets off is no order of theirs anymore: bomblets, and explosives in reach, which go up with it.
     this.#turn.decide(() => {
       this.#cluster(center, blast);
-      this.#setOffBarrels(center, radius);
+      this.#setOffBarrels(center, radius, hurts);
       this.#explosives.setOff(center, radius);
     });
   }
@@ -3016,7 +3019,7 @@ export class GameScene extends Scene {
       return;
     }
 
-    this.#hurtAround(at, blast.radius, blast.playerDamage, this.#crew);
+    this.#hurtAround(at, blast.radius, blast.playerDamage, this.#crew, kind === "acid" ? 0 : undefined);
     this.#batter(at, blast.radius, blast.playerDamage);
 
     if (kind === "acid") {
@@ -4434,8 +4437,9 @@ export class GameScene extends Scene {
    * @param radius How far it reaches
    * @param damage Its damage at its middle
    * @param hurts Whom it can hurt
+   * @param push How hard it throws them at its middle, for how far it reaches
    */
-  #hurtAround(position: TVec, radius: number, damage: number, hurts: readonly Seat[]): void {
+  #hurtAround(position: TVec, radius: number, damage: number, hurts: readonly Seat[], push: number = SETTINGS.knockback.player): void {
     for (const { player } of hurts) {
       const away = sub(player.pos, position);
       const gap = length(away);
@@ -4445,8 +4449,8 @@ export class GameScene extends Scene {
         player.hurt(hurt);
 
         // Whoever it brought down lies where they fell.
-        if (gap > 0 && !player.dead) {
-          player.shove(normalize(away), blastDamage(gap, radius, SETTINGS.knockback.player));
+        if (gap > 0 && push > 0 && !player.dead) {
+          player.shove(normalize(away), blastDamage(gap, radius, radius * push));
         }
       }
     }
