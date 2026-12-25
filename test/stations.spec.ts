@@ -12,7 +12,7 @@ import { activeGun, createLoadout, levelOf, refillGun, takeGun, updateActiveGun,
 import { inSwing } from "../src/core/melee";
 import { NO_PROGRESS } from "../src/core/progress";
 import { createScore } from "../src/core/scoring";
-import { standSpot, stationOffer, useStation } from "../src/core/stations";
+import { bayOf, standSpot, stationOffer, useStation } from "../src/core/stations";
 import { SETTINGS } from "../src/settings";
 import { TEST_ROOM } from "./fixtures/test-room";
 
@@ -97,6 +97,20 @@ describe("stationOffer", () => {
     }
 
     expect(stationOffer({ kind: "bench" }, high, wallet(0, RICH ** 2))).toMatchObject({ action: "upgrade", price: upgradePrice(30), blocked: null });
+  });
+});
+
+describe("a repair station", () => {
+  it("does nothing for anyone on foot, and says what it takes", () => {
+    const garage = { kind: "garage" } as const;
+
+    expect(stationOffer(garage, createLoadout(), wallet(RICH, RICH))).toMatchObject({ action: "service", price: 0, blocked: "parts", needs: "Pull up in its bay with a car" });
+    expect(stationOffer(garage, createLoadout(), wallet(RICH, RICH), stockOf(NO_PROGRESS)).blocked).toBe("armory");
+    expect(useStation(garage, createLoadout(), wallet(RICH, RICH))).toBeNull();
+  });
+
+  it("has its bay on the street, past the sidewalk it stands on", () => {
+    expect(bayOf({ tile: { x: 4, y: 5 } }, 32)).toEqual({ x: 144, y: 256 });
   });
 });
 

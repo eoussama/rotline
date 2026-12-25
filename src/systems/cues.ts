@@ -125,6 +125,7 @@ export const CUES = {
   vent: "all",
   volley: "each",
   went: "each",
+  worked: "all",
   worn: "all",
   wound: "each",
 } as const satisfies Partial<Record<keyof Feedback, TAudience>>;

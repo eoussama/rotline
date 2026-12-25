@@ -12,6 +12,7 @@ import { handling, onCar, slideOf } from "../core/driving";
 import { revsAt } from "../core/gears";
 import { fromGround, UPRIGHT } from "../core/slant";
 import { distance, dot, length, wayOf } from "../core/vec";
+import { buildOf } from "./driving";
 
 
 
@@ -180,7 +181,7 @@ export class Wheels {
   #rev(car: TRide): { readonly rolling: TRolling; readonly revs: number } {
     const { id, motion: { velocity } } = car;
     const rolling = this.#rolling.get(id) ?? { gear: 0, treads: null, puff: 0 };
-    const { gear, revs } = revsAt(length(velocity) / vehicleOf(car).build.top, rolling.gear);
+    const { gear, revs } = revsAt(length(velocity) / buildOf(car).top, rolling.gear);
 
     rolling.gear = gear;
     this.#rolling.set(id, rolling);
@@ -243,7 +244,7 @@ export class Wheels {
   #throwUp(car: TRide, skid: number, wet: boolean, seconds: number): void {
     const { fx, random } = this.#stage;
     const { motion: { velocity } } = car;
-    const fast = Math.max(0, length(velocity) / vehicleOf(car).build.top - THROWN.from);
+    const fast = Math.max(0, length(velocity) / buildOf(car).top - THROWN.from);
     const share = wet ? Math.max(skid, fast) : skid;
 
     if (share <= 0) {

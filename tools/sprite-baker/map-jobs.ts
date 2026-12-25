@@ -15,7 +15,7 @@ import { CAR_HEADINGS, LEFT_FACING } from "../../src/world/cars";
 import { WEAPON_ART } from "./jobs";
 import { MADE } from "./kit";
 
-import { alongWindowPiece, ammoPiece, bayLinePiece, benchPiece, bollardPiece, buoyPiece, clippedHedgePiece, coinPiece, cranePiece, fountainPiece, hedgePiece, jettyPiece, lowWallPiece, medkitPiece, parkBenchPiece, perkPiece, rackPiece, rowboatPiece, sinkingPiece, supplyPiece, syringePiece, terminalPiece, tokenPiece, trawlerPiece, turnedPiece, windowPiece } from "./set-pieces";
+import { alongWindowPiece, ammoPiece, bayLinePiece, benchPiece, bollardPiece, buoyPiece, clippedHedgePiece, coinPiece, cranePiece, fountainPiece, garageBayPiece, garagePiece, hedgePiece, jettyPiece, lowWallPiece, medkitPiece, parkBenchPiece, perkPiece, rackPiece, rowboatPiece, sinkingPiece, supplyPiece, syringePiece, terminalPiece, tokenPiece, trawlerPiece, turnedPiece, windowPiece } from "./set-pieces";
 
 
 
@@ -559,4 +559,7 @@ export const PROP_JOBS: readonly TPropJob[] = [
   // What a car may be missing, besides the kit's own wheels.
   ...prop("gas-can", `${MADE}/gasCan.glb`, "low"),
   ...prop("car-engine", `${MADE}/engine.glb`, "low"),
+  // The repair station, and the bay on the street before it.
+  setPiece("garage", garagePiece()),
+  setPiece("garage-bay", garageBayPiece(), true),
 ];

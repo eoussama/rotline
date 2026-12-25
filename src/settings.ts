@@ -257,6 +257,8 @@ export const SETTINGS = {
   stations: {
     /** How close the player's feet must be to a station's tile center to use it */
     range: 40,
+    /** How near the middle of a repair station's bay a car's side must be, over the ground, and how slow the car, to be worked on */
+    bay: { reach: 14, speed: 40 },
   },
   labels: {
     /** Labels over stations, machines and the box show fully this close to the player */

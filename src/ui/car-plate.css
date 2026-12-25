@@ -75,7 +75,8 @@
 }
 
 .hud[data-car="drives"] :is(.hud__slots, .hud__weapon-plate),
-.hud[data-device="touch"][data-car="drives"] .hud__touch:is(.hud__touch--reload, .hud__touch--swap, .hud__touch--melee, .hud__touch--grenade, .hud__touch--plant, .hud__touch--ability, .hud__touch--build) {
+.hud[data-device="touch"][data-car="drives"]:not([data-bay]) .hud__touch--reload,
+.hud[data-device="touch"][data-car="drives"] .hud__touch:is(.hud__touch--swap, .hud__touch--melee, .hud__touch--grenade, .hud__touch--plant, .hud__touch--ability, .hud__touch--build) {
   display: none;
 }
 
@@ -84,6 +85,15 @@
   --icon: url("../../assets/ui/icon-handbrake.svg");
   --column: 0;
   --row: 0;
+}
+
+/* In a repair station's bay, the reload's button is a wrench beside it, lit up to be seen. */
+.hud[data-car="drives"][data-bay] .hud__touch--reload {
+  --icon: url("../../assets/ui/icon-wrench.svg");
+  --column: 1;
+  --row: 0;
+  background: radial-gradient(circle at 35% 30%, #4fa596, #1f5f55);
+  animation: slot-pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1);
 }
 
 /* A phone: what's left of it is what counts. */

@@ -36,7 +36,7 @@ import { areaCells, blocksAround, insideWorld, keyOf, nodeCell, nodesAround, rin
 import { blockRing, findSpots, generatedLot, lotFragment, spacedSpots } from "./lots";
 import { PIECES, SOFT_PIECES } from "./pieces";
 import { plazaFragment } from "./plazas";
-import { crossingFragment, roomFor } from "./roads";
+import { crossingFragment, hasBay, roomFor } from "./roads";
 import { START_LOTS, START_NODE, START_PERK, startFragment, startLot } from "./start";
 import { leaveBadly } from "./stranded";
 import { isStartBlock, Streets } from "./streets";
@@ -58,6 +58,7 @@ const WOOD_SALT = 9;
 const STRANDED_SALT = 17;
 const LOT_SUPPLY_SALT = 20;
 const ROAD_SUPPLY_SALT = 21;
+const GARAGE_SALT = 23;
 
 /**
  * How many cells across and down each crossing builds the sea over: its own and those up to the next.
@@ -85,7 +86,17 @@ const SECTOR = 3;
  * How likely each of a sector's finds is each kind: a perk machine, an upgrade bench, a spot for
  * the box, a weapon stand, a supply crate, or a supply chest.
  */
-const SECTOR_FINDS: Readonly<Record<Exclude<TLandmark["kind"], "melee">, number>> = { perk: 0.3, bench: 0.22, box: 0.2, stand: 0.13, defense: 0.15, chest: 0.12 };
+const SECTOR_FINDS: Readonly<Record<Exclude<TLandmark["kind"], "garage" | "melee">, number>> = { perk: 0.3, bench: 0.22, box: 0.2, stand: 0.13, defense: 0.15, chest: 0.12 };
+
+/**
+ * A repair station.
+ */
+const GARAGE: TLandmark = { kind: "garage" };
+
+/**
+ * How often a repair station takes a find's place, of those by a street with room for its bay.
+ */
+const SECTOR_GARAGES = 0.3;
 
 /**
  * The perk machines the seed places around the start; the start keeps the last one.
@@ -180,8 +191,10 @@ function placerOf(room: TFindRoom, stock: TStock, takes: (block: TBlock) => bool
         return null;
       }
 
+      const bay = landmark.kind === "garage";
+
       for (const nodes of choices) {
-        const node = nodes.find(found => roomAt(found) > 0);
+        const node = nodes.find(found => roomAt(found) > 0 && (!bay || room.bay(found)));
 
         if (node) {
           left.set(keyOf(node), roomAt(node) - 1);
@@ -191,8 +204,8 @@ function placerOf(room: TFindRoom, stock: TStock, takes: (block: TBlock) => bool
         }
 
         // The box keeps to the streets: it starts on the first spot built, and a crossing's lots are built
-        // before its streets.
-        const block = landmark.kind === "box" ? undefined : nodes.flatMap(blocksAround).find(found => takes(found) && heldIn(found).length < Math.min(mostInside, room.lot(found)));
+        // before its streets. So does a repair station, as nothing drives into every lot.
+        const block = landmark.kind === "box" || bay ? undefined : nodes.flatMap(blocksAround).find(found => takes(found) && heldIn(found).length < Math.min(mostInside, room.lot(found)));
 
         if (block) {
           byBlock.set(keyOf(block), [...heldIn(block), landmark]);
@@ -240,7 +253,8 @@ function arenaLandmarks(seed: number, arena: TArena, room: TFindRoom, stock: TSt
  * of blade traps, tesla coils and mortars, a bench and a stand. A supply chest stands as
  * near the start as there's room for, and another farther out. The machine of the perk that makes a
  * defense better stands near its crate. Where a ring's crossings run out of walls, the rest go inside
- * the lots beside them, and where those are full too, a ring farther out. What the player hasn't
+ * the lots beside them, and where those are full too, a ring farther out. A repair station stands two rings out and
+ * another past it, wherever there's a street with room left for its bay. What the player hasn't
  * unlocked isn't there; a perk of theirs takes a locked one's place near the start.
  *
  * @param seed The run's seed
@@ -287,6 +301,9 @@ function landmarksOf(seed: number, room: TFindRoom, stock: TStock): TLandmarks {
   place({ kind: "chest" }, corners, far, farther);
   place({ kind: "box" }, far, farther);
   place({ kind: "box" }, far, farther);
+  // Few streets have room for a car to pull up by a wall, and no lot does, so these come before all that fits in one.
+  place(GARAGE, far, farther);
+  place(GARAGE, farther);
   // A cheap defense near the start, and a turret a ring farther out.
   crate("spikes", corners, far);
   crate("turret", far, farther);
@@ -361,8 +378,9 @@ export interface TSectorFind {
  * What finds have room for.
  */
 export interface TFindRoom {
-  /** How many things a crossing has room for against walls */
+  /** How many things a crossing has room for against walls, and whether one can be a repair station with its bay */
   readonly crossing: (node: TNode) => number;
+  readonly bay: (node: TNode) => boolean;
   /** How many finds a block has room for inside, none if it isn't a lot */
   readonly lot: (block: TBlock) => number;
 }
@@ -424,7 +442,10 @@ export function sectorFinds(seed: number, sector: TTile, room: TFindRoom, stock:
   // Only the blocks around crossings that are built are ever laid out.
   const beside = (node: TNode): TBlock[] => (open(node) ? blocksAround(node) : []);
   const rolled = ends.map(end => ({ end, landmark: rollFind(random, stock) }));
-  const finds: TSectorFind[] = rolled.filter(({ end }) => room.crossing(end) > 0).map(({ end, landmark }) => ({ landmark, place: { kind: "crossing", node: end } }));
+  // On dice of their own, so unlocking repair stations moves nothing else.
+  const garages = diceFor(seed, GARAGE_SALT, sector.x, sector.y);
+  const fitting = (end: TNode, landmark: TLandmark): TLandmark => (isOpen(GARAGE, stock) && garages() < SECTOR_GARAGES && room.bay(end) ? GARAGE : landmark);
+  const finds: TSectorFind[] = rolled.filter(({ end }) => room.crossing(end) > 0).map(({ end, landmark }) => ({ landmark: fitting(end, landmark), place: { kind: "crossing", node: end } }));
   // A lot is free for a find while no other find stands in it or at one of its corners.
   const free = (block: TBlock): boolean => !finds.some(({ place }) => (place.kind === "lot" ? keyOf(place.block) === keyOf(block) : blocksAround(place.node).some(found => keyOf(found) === keyOf(block))));
 
@@ -466,7 +487,7 @@ export class TownPlan {
   /** What each crossing and lot has room for, worked out once: placing finds asks over and over */
   readonly #crossingRoom = new Map<string, number>();
   readonly #lotRoom = new Map<string, number>();
-  readonly #room: TFindRoom = { crossing: node => this.#roomAt(node), lot: block => this.#roomIn(block) };
+  readonly #room: TFindRoom = { crossing: node => this.#roomAt(node), bay: node => this.#hasBay(node), lot: block => this.#roomIn(block) };
 
   /**
    * Plans a town.
@@ -766,6 +787,16 @@ export class TownPlan {
     }
 
     return room;
+  }
+
+  /**
+   * Checks whether a crossing has room for a repair station and its bay.
+   *
+   * @param node The crossing
+   * @returns Whether it does
+   */
+  #hasBay(node: TNode): boolean {
+    return this.#roomAt(node) > 0 && hasBay(node, this.#streetsOf(node), cell => this.lotAt(cell));
   }
 
   /**

@@ -174,8 +174,9 @@ describe("the armory", () => {
 
   it("points at the cheapest thing left, until there's nothing", () => {
     // What came along with something else is unlocked already, and threat is only for those who've held out long enough.
+    // Some come before what they need, so it takes a second look.
     const seasoned: TProgress = { ...rich, milestones: ["round10"], bank: 1e9 };
-    const all = ARMORY.reduce((progress, item) => buyItem(progress, item) ?? progress, seasoned);
+    const all = [...ARMORY, ...ARMORY].reduce((progress, item) => buyItem(progress, item) ?? progress, seasoned);
 
     expect(nextItem(NO_PROGRESS)!.price).toBe(Math.min(...ARMORY.map(item => item.price)));
     expect(ARMORY.filter(item => !unlockedOf(all).has(item.key))).toEqual([]);

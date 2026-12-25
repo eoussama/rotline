@@ -17,6 +17,7 @@ import type { TStock } from "../core/armory";
 import type { TBulletIn } from "../core/car-marks";
 import type { TCarSupply } from "../core/car-parts";
 import type { TDropKind } from "../core/drops";
+import type { TGarageCar, TGaragePick } from "../core/garage";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TBenchPick, TOwnedGun } from "../core/loadout";
@@ -84,6 +85,7 @@ import { survivorName, SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
 import { lookOf, tierAt, tierColor } from "../content/tiers";
 import { TIPS } from "../content/tips";
+import { SERVICES, TUNE_RANKS, TUNES } from "../content/tunes";
 import { vehicleOf } from "../content/vehicles";
 import { HEARD, MATCH, MATCH_CHARGE, MATCH_POINTS, MATCH_REGEN, RIVAL_HARM, USUAL_MATCH, VERSUS_RULES } from "../content/versus";
 import { MELEE, UPGRADES } from "../content/weapons";
@@ -103,6 +105,7 @@ import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { clock, points } from "../core/format";
 import { createLevel } from "../core/fragment";
+import { garageChange, garagePicks, isGaragePick, rankIn } from "../core/garage";
 import { getawayGoal } from "../core/getaway";
 import { isSolid, nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
@@ -147,7 +150,7 @@ import { readLayout, useBindings } from "../input/controls";
 import { PlayerInput } from "../input/player-input";
 import { touchScreen } from "../input/touch-screen";
 import { TouchSticks } from "../input/touch-sticks";
-import { BoatIconUrl, CompanionArt, fetchRunner, gunIconUrl, loadLate, loadRun, loadRunner, PortraitUrls } from "../resources";
+import { Art, BoatIconUrl, CompanionArt, fetchRunner, gunIconUrl, loadLate, loadRun, loadRunner, PortraitUrls } from "../resources";
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
@@ -339,6 +342,11 @@ const RIGHT_ON = 1;
  * half a barrel, since the swing only needs to touch it.
  */
 const BARREL_REACH = 10;
+
+/**
+ * How many of the zombies a car's shock hull reaches it's seen to arc to.
+ */
+const SHOCKED = 6;
 
 /**
  * How far from a teammate whoever comes back, or comes in late, turns up, in world units.
@@ -1805,6 +1813,11 @@ export class GameScene extends Scene {
       });
     }
 
+    // At the wheel, it's how a repair station is asked for what it can do.
+    if (pressed.has("reload") && drives && this.#stint.choices.length === 0) {
+      this.#turn.decide(() => this.#openGarage());
+    }
+
     this.#player.carry(this.#handsFull);
     this.#player.burden = this.#arsenal.burden * this.#world.carrying.burden;
     this.#player.haste = this.#ability.haste;
@@ -2043,6 +2056,34 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Zombies beat on a car, which sets off its shock hull if it has one, as whoever's at the wheel would have it.
+   *
+   * @param car The car's map object
+   */
+  #shock(car: number): void {
+    const { cars, driving } = this.#world;
+    const [seat] = driving.riders(car);
+    const at = cars.find(car)?.pose.at;
+
+    if (!isDefined(seat) || !at) {
+      return;
+    }
+
+    const shock = driving.discharge(car);
+
+    if (!shock) {
+      return;
+    }
+
+    const { radius, damage, push } = shock;
+
+    this.#turn.as(seat, () => {
+      this.#horde.bodiesWithin(at, radius).slice(0, SHOCKED).forEach(zombie => this.#cues.arc(at, zombie.bodyCenter));
+      this.#shockwave(at, radius, damage, push);
+    });
+  }
+
+  /**
    * Has everyone in a car be where that has them, with whoever came along with them, on every device alike.
    *
    * @param seconds The frame time
@@ -2091,6 +2132,11 @@ export class GameScene extends Scene {
 
     if (this.#turn.mine) {
       this.#teach(input, pressed, own);
+    }
+
+    // With others in the run, the car may blow up while its driver looks at what can be done for it.
+    if (!this.#turn.follows && this.#services.length > 0 && !this.#bayed) {
+      this.#fold(engine, null);
     }
 
     if (this.#crowded && this.#seat.standing.state !== "up") {
@@ -2394,14 +2440,15 @@ export class GameScene extends Scene {
     }
 
     switch (inReach.kind) {
+      // What it's for is said right there, and how to use it once they've pulled up.
       case "station":
-        return inReach.placed.station.kind;
+        return inReach.placed.station.kind === "garage" ? null : inReach.placed.station.kind;
 
       case "carry":
         return isDefined(inReach.item.barrel) ? "barrel" : null;
 
       case "ride":
-        return inReach.offer.blocked === "parts" ? "parts" : "car";
+        return isDefined(inReach.offer.switches) ? "garage" : inReach.offer.blocked === "parts" ? "parts" : "car";
 
       // Only a window short of a board is worth stopping at.
       case "window":
@@ -2640,8 +2687,9 @@ export class GameScene extends Scene {
 
     if (driving.riding()) {
       const out = driving.nearest(feet);
+      const bayed = this.#bayed;
 
-      this.#seat.inReach = out && { kind: "ride", ...out };
+      this.#seat.inReach = out && { kind: "ride", ...out, offer: bayed ? { ...out.offer, switches: t("Repair station") } : out.offer };
       this.#point(null, true, seconds);
 
       if (pressed && !this.#turn.follows) {
@@ -2687,12 +2735,16 @@ export class GameScene extends Scene {
     // A battered wall is mended with nothing else at all to use.
     const mend = others.length === 0 && !defense ? this.#building.nearest(feet, score.score, this.#arsenal.loadout.defenseDiscount) : null;
     // What keeps them from driving a car is only said once they stop by it.
-    const idle = car && shut && others.length === 0 && !defense && !mend && this.#player.idles ? car : null;
+    const free = others.length === 0 && !defense && !mend && this.#player.idles;
+    const idle = car && shut && free ? car : null;
+    // Nor what a repair station is for, which is nothing to anyone on foot.
+    const garage = free && !idle ? this.#world.stations.nearest(this.#arsenal.loadout, score, feet, stock, true) : null;
     const candidates: TInReach[] = [
       ...others,
       ...(defense ? [{ kind: "defense" as const, ...defense }] : []),
       ...(mend ? [{ kind: "mend" as const, ...mend }] : []),
       ...(idle ? [{ kind: "ride" as const, ...idle }] : []),
+      ...(garage ? [{ kind: "station" as const, ...garage }] : []),
     ];
     // The closest thing in reach is the one the prompt offers.
     const inReach: TNullable<TInReach> = candidates.reduce<TNullable<TInReach>>((best, candidate) => (!best || candidate.distance < best.distance ? candidate : best), null);
@@ -4001,6 +4053,103 @@ export class GameScene extends Scene {
   }
 
   /**
+   * The car the player is at the wheel of, as a repair station sees it, once they've pulled up in the bay of one.
+   *
+   * @returns It, or `null` anywhere else, or when they've yet to unlock repair stations
+   */
+  get #bayed(): TNullable<TGarageCar> {
+    const { driving, cars, stations } = this.#world;
+    const riding = driving.riding();
+    const car = riding?.drives && inStock(this.#seat.profile.stock, "station", "garage") ? cars.find(riding.ride.id) : null;
+
+    if (!riding || !car) {
+      return null;
+    }
+
+    const { ride: { id, kit, motion } } = riding;
+    const parked = length(motion.velocity) <= SETTINGS.stations.bay.speed && stations.inBay(motion, vehicleOf(riding.ride).build.size);
+
+    return parked ? { id, health: car.health, most: car.most, fuel: motion.fuel, kit } : null;
+  }
+
+  /**
+   * What the repair station can do for the car the player is in, of the cards they were dealt.
+   *
+   * @returns The cards, none while they pick something else, or nothing
+   */
+  get #services(): readonly TGaragePick[] {
+    return this.#stint.choices.filter(isGaragePick);
+  }
+
+  /**
+   * Deals what a repair station can do for the car the player has pulled up in the bay of one.
+   */
+  #openGarage(): void {
+    const { stint } = this.#seat;
+    const car = this.#bayed;
+    const cards = car ? garagePicks(car) : [];
+
+    if (!car) {
+      return;
+    }
+
+    if (cards.length === 0) {
+      this.#refuse();
+
+      return;
+    }
+
+    stint.hand += 1;
+    stint.choices = cards;
+    stint.rerolls = 0;
+    stint.highlighted = 0;
+    stint.pickPrice = 0;
+    this.#cues.sound("menuConfirm");
+    this.#show(this.engine, "picking");
+  }
+
+  /**
+   * Puts away the cards about the player's car.
+   *
+   * @param engine The engine object
+   * @param taken The card taken, or `null` for none
+   */
+  #fold(engine: Engine, taken: TNullable<number>): void {
+    this.#stint.choices = [];
+
+    if (this.#turn.mine) {
+      this.#hud.closePicker(taken);
+    }
+
+    this.#show(engine, "playing");
+  }
+
+  /**
+   * Has the repair station do what the player picked for their car, and takes its price.
+   *
+   * @param engine The engine object
+   * @param pick What they picked, or `null` to leave it
+   * @param picked Its place among the cards
+   */
+  #serve(engine: Engine, pick: TNullable<TGaragePick>, picked: TNullable<number>): void {
+    const { cars, driving } = this.#world;
+    const car = this.#bayed;
+    const at = car && cars.find(car.id)?.pose.at;
+
+    if (!pick || !car || !at || !driving.service(car.id, pick)) {
+      this.#fold(engine, null);
+      this.#cues.sound("menuConfirm");
+
+      return;
+    }
+
+    this.#fold(engine, picked);
+    this.#spend(pick.price);
+    this.#paid();
+    this.#cues.worked(at, pick.kind);
+  }
+
+  /**
    * Turns the player's own screen to something else, unless they're in the menu, which it waits behind.
    * Whoever else's turn it is has a screen of their own.
    *
@@ -4046,6 +4195,11 @@ export class GameScene extends Scene {
     }
     else {
       this.#pickUpgrade(this.engine, move === "back" ? null : move, 0, move === "back");
+
+      // It was more than they have by now, which is as much of an answer.
+      if (this.#stint.choices.length > 0) {
+        this.#stint.hand += 1;
+      }
     }
   }
 
@@ -4082,12 +4236,21 @@ export class GameScene extends Scene {
   }
 
   /**
+   * What the bench can do for the gun in hand, of the cards the player was dealt.
+   *
+   * @returns The cards, none while they pick something else, or nothing
+   */
+  get #benched(): readonly TBenchPick[] {
+    return this.#stint.choices.filter(card => !isGaragePick(card));
+  }
+
+  /**
    * Whether rolling the bench's cards again could bring anything else.
    *
    * @returns Whether it could
    */
   get #canReroll(): boolean {
-    return canReroll(this.#arsenal.gun, this.#stint.choices, this.#seat.profile.stock);
+    return this.#services.length === 0 && canReroll(this.#arsenal.gun, this.#benched, this.#seat.profile.stock);
   }
 
   /**
@@ -4114,7 +4277,7 @@ export class GameScene extends Scene {
 
     this.#spend(price);
     this.#stint.rerolls += 1;
-    this.#stint.choices = this.#arsenal.rollBench(this.#world.perks.owned, this.#seat.profile.stock, this.#stint.choices);
+    this.#stint.choices = this.#arsenal.rollBench(this.#world.perks.owned, this.#seat.profile.stock, this.#benched);
     this.#stint.highlighted = 0;
     this.#cues.sound("buy");
   }
@@ -4367,7 +4530,8 @@ export class GameScene extends Scene {
 
   /**
    * Moves the picker's highlight, and applies an upgrade once one is picked. A pick paid for at
-   * the bench can be cancelled, giving back what it took; a cache's free pick can't.
+   * the bench can be cancelled, giving back what it took; a cache's free pick can't. A repair station
+   * is paid once something is picked.
    *
    * @param engine The engine object
    * @param picked The index picked this frame, or `null`
@@ -4383,6 +4547,17 @@ export class GameScene extends Scene {
       this.#feedback.sound("menuMove");
     }
 
+    const service = pick && isGaragePick(pick) ? pick : null;
+
+    // Too dear for them, it stays there to pick once they have the points.
+    if (service && this.#stint.score.score < service.price) {
+      if (this.#turn.mine) {
+        this.#feedback.sound("denied");
+      }
+
+      return;
+    }
+
     const done = isDefined(pick) || (cancel && isDefined(pickPrice));
 
     // The cards are dealt on another device, which hears of it with the player's orders.
@@ -4395,11 +4570,17 @@ export class GameScene extends Scene {
       return;
     }
 
+    if (done && this.#services.length > 0) {
+      this.#serve(engine, service, picked);
+
+      return;
+    }
+
     if (this.#live && done) {
       this.#player.unshield(SETTINGS.crew.cards.after);
     }
 
-    if (isDefined(pick)) {
+    if (isDefined(pick) && !isGaragePick(pick)) {
       const was = this.#arsenal.gun;
 
       if (this.#turn.mine) {
@@ -5124,6 +5305,12 @@ export class GameScene extends Scene {
       return null;
     }
 
+    const services = this.#services;
+
+    if (services.length > 0) {
+      return this.#carPicker(services);
+    }
+
     const gun = this.#arsenal.gun;
     const level = levelOf(gun) + 1;
     const tier = lookOf(level, gun.evolved);
@@ -5134,6 +5321,7 @@ export class GameScene extends Scene {
     const tierUp = !gun.evolved && tierAt(level) > tierAt(level - 1);
 
     return {
+      kind: "gun",
       gun: gunName(gun),
       // As it looks once upgraded, so a new tier shows what it turns into.
       picture: gunIconUrl(gun.id, level, gun.evolved),
@@ -5142,12 +5330,52 @@ export class GameScene extends Scene {
       reroll: isDefined(again) ? { price: again, short: this.#stint.score.score < again } : null,
       level,
       tier: { name: tier.name, color: tierColor(tier), up: tierUp, brings: tierUp ? levelBrings(gun, level, gun.evolved) : null },
-      choices: this.#stint.choices.map(choice => this.#offered(choice, gun, ranks)),
+      choices: this.#benched.map(choice => this.#offered(choice, gun, ranks)),
       mods: gun.mods.map(mod => MODS[mod].name),
       // What the gun can become, and what it still needs, until it has.
       evolution: gun.evolved
         ? null
         : { name: evolution.name, needs: [{ name: MODS[evolution.mod].name, owned: gun.mods.includes(evolution.mod) }, { name: PERKS[evolution.perk].name, owned: owned.has(evolution.perk) }] },
+      highlighted: this.#stint.highlighted,
+    };
+  }
+
+  /**
+   * Gets what the picker shows at a repair station.
+   *
+   * @param services What it can do for the car the player is in
+   * @returns The picker, or `null` once they're in none
+   */
+  #carPicker(services: readonly TGaragePick[]): TNullable<TPicker> {
+    const { driving, cars } = this.#world;
+    const ride = driving.riding()?.ride;
+    const sight = ride && cars.find(ride.id);
+
+    if (!ride || !sight) {
+      return null;
+    }
+
+    const { score } = this.#stint.score;
+    const { make, armored, kit, motion: { fuel } } = ride;
+    const car = { id: ride.id, health: sight.health, most: sight.most, fuel, kit };
+
+    return {
+      kind: "car",
+      car: vehicleOf(ride).name,
+      picture: Art.url(`car-${make}${armored ? "-armored" : ""}-1`),
+      free: false,
+      safe: null,
+      reroll: null,
+      points: score,
+      choices: services.map((pick): TPickerChoice => {
+        const { price } = pick;
+        const cost = { price, short: score < price };
+        const stat = garageChange(pick, car);
+
+        return pick.kind === "tune"
+          ? { kind: "tune", name: TUNES[pick.id].name, description: TUNES[pick.id].description, rank: rankIn(kit, pick.id) + 1, cap: TUNE_RANKS, stat, cost }
+          : { kind: "service", ...SERVICES[pick.kind], stat, cost };
+      }),
       highlighted: this.#stint.highlighted,
     };
   }
@@ -5341,6 +5569,7 @@ export class GameScene extends Scene {
       fuel,
       low: fuel < SETTINGS.cars.low,
       drives,
+      bayed: this.#seat.inReach?.kind === "ride" && isDefined(this.#seat.inReach.offer.switches),
     };
   }
 
@@ -5470,6 +5699,7 @@ export class GameScene extends Scene {
       cars: {
         struck: at => this.#feedback.clanked(at),
         clawed: at => this.#cues.clanked(at),
+        beaten: car => this.#shock(car),
         caught: (at, ground) => this.#feedback.caughtFire(at, ground),
         smoke: (at, thick) => this.#feedback.smoked(at, thick),
         blew: (car, center, blast) => this.#onCarBlown(car, center, blast),

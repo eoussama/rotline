@@ -23,7 +23,7 @@ import { burnHeap, carFire, fireTiles, smokeTile } from "./burning";
 import { ARMORED, CARS } from "./cars";
 import { byWeight, DISTRICTS, treeFor } from "./districts";
 import { approachesTo, ROAD_NAMES, windowsFrom, windowsIn } from "./gates";
-import { placeLandmark } from "./landmarks";
+import { bayTiles, placeLandmark } from "./landmarks";
 import { areaCells, barricadesOf, beside, isLaid, keyOf, nodeCell, ringOf, runsDown, WAY_LIST } from "./lattice";
 import { beforeOpenings, columnsOf, coveredBy, openingsOf, wallTiles } from "./lots";
 import { PIECES } from "./pieces";
@@ -321,9 +321,9 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
   }
 
   // Landmarks take spots apart, so each crossing fits all it was given.
-  const takeSlot = (spaced = false): TTile | null => {
-    const spots = spotsOn(ground);
-    const slot = pickOne(spaced ? apart(spots) : spots, random);
+  const takeSlot = (spaced = false, bay = false): TTile | null => {
+    const spots = bay ? baysOn(ground) : spotsOn(ground);
+    const slot = pickOne(spaced && !bay ? apart(spots) : spots, random);
 
     if (slot) {
       for (const dx of [-1, 0, 1]) {
@@ -334,21 +334,31 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
 
     return slot;
   };
-
-  // Few streets have room for a trap, so it's laid first, where the landmarks still fit beside it.
-  const traps = trapsOf(stock);
-
-  if (traps.length > 0 && random() < (isFresh(stock, "trap", traps[0] ?? "") ? 1 : CHANCES.trap)) {
-    layTrap(builder, traps, roads.filter(road => road.kind === "across"), random, (x, y) => !standing.has(keyOf({ x, y })), keep, spotsOn(ground), landmarks.length);
-  }
-
-  for (const landmark of landmarks) {
-    const slot = takeSlot(true);
+  const put = (landmark: TLandmark): void => {
+    const bay = landmark.kind === "garage";
+    const slot = takeSlot(true, bay);
 
     if (slot) {
       placeLandmark(builder, landmark, slot, ring, random, stock);
     }
+
+    if (slot && bay) {
+      bayTiles(slot).forEach(({ x, y }) => stand(x, y));
+    }
+  };
+
+  // A repair station's bay takes up half the street, so it comes before even the traps.
+  landmarks.filter(({ kind }) => kind === "garage").forEach(put);
+
+  const others = landmarks.filter(({ kind }) => kind !== "garage");
+  // Few streets have room for a trap, so it's laid first, where the landmarks still fit beside it.
+  const traps = trapsOf(stock);
+
+  if (traps.length > 0 && random() < (isFresh(stock, "trap", traps[0] ?? "") ? 1 : CHANCES.trap)) {
+    layTrap(builder, traps, roads.filter(road => road.kind === "across"), random, (x, y) => !standing.has(keyOf({ x, y })), keep, spotsOn(ground), others.length);
   }
+
+  others.forEach(put);
 
   if (random() < CHANCES.extraBox && ring >= 3 && hasBox(stock)) {
     const slot = takeSlot();
@@ -401,6 +411,31 @@ export function crossingFragment(site: TSite, catalog: TPropCatalog, stock: TSto
  */
 export function roomFor(node: TNode, streets: TStreets, lotAt: (cell: TTile) => TLotLayout | null): number {
   return apart(spotsOn(groundOf(node, streets, lotAt))).length;
+}
+
+/**
+ * Checks whether a crossing has room for a repair station and its bay.
+ *
+ * @param node The crossing
+ * @param streets How its streets run
+ * @param lotAt Gets the lot on a cell, if any
+ * @returns Whether it does
+ */
+export function hasBay(node: TNode, streets: TStreets, lotAt: (cell: TTile) => TLotLayout | null): boolean {
+  return baysOn(groundOf(node, streets, lotAt)).length > 0;
+}
+
+/**
+ * Lists the spots on a crossing's walls a repair station can stand at, each leaving the others free, with nothing in
+ * its bay on the street before it.
+ *
+ * @param ground The crossing's ground
+ * @returns The spots
+ */
+function baysOn(ground: TGround): TTile[] {
+  const cells = new Set(ground.roads.map(({ cell }) => keyOf(cell)));
+
+  return apart(spotsOn(ground)).filter(spot => bayTiles(spot).every(({ x, y }) => cells.has(keyOf({ x: Math.floor(x / CELL_TILES), y: Math.floor(y / CELL_TILES) })) && !ground.standing.has(keyOf({ x, y }))));
 }
 
 /**

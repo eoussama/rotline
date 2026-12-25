@@ -36,7 +36,7 @@ interface TArmoryIds {
   readonly gun: TGunId;
   readonly melee: TMeleeId;
   readonly perk: TPerkId;
-  readonly station: "bench" | "chest";
+  readonly station: "bench" | "chest" | "garage";
   readonly explosive: TExplosive;
   readonly trap: TTrapKind;
   readonly defense: TDefenseId;
@@ -304,6 +304,7 @@ export const ARMORY: readonly TArmoryItem[] = [
   melee("katana", 75_000, t("Wide, fast and often critical")),
   item("station", "bench", 1000, { name: t("Upgrade bench"), description: t("Levels up the gun in hand, a card at a time"), color: "#ffd24a", note: t("By the start, and all over town") }),
   item("station", "chest", 6000, { name: t("Supply chests"), description: t("Points, ammo and healing, free to take"), color: "#9fd46a", note: t("Behind the barricades, each opens once a run") }),
+  item("station", "garage", 45_000, { name: t("Repair station"), description: t("Fixes and fills the car you pull up in, and builds things into it"), color: "#7fd0c0", note: t("A few about town, by the curb"), needs: "vehicle:pickup" }),
   explosive("grenade", 4000, t("Thrown at your aim, for a crowd")),
   explosive("mine", 7000, t("Set at your feet, for what's coming")),
   trap("wires", 7000, t("Shocks all who cross the street")),

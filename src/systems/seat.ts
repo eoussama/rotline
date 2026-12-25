@@ -6,6 +6,7 @@ import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
 import type { TStock } from "../core/armory";
 import type { TStanding } from "../core/downs";
+import type { TGaragePick } from "../core/garage";
 import type { TBenchPick, TLoadout } from "../core/loadout";
 import type { TTally } from "../core/progress";
 import type { TRunStats } from "../core/run-stats";
@@ -77,6 +78,11 @@ export interface TOrder {
 }
 
 /**
+ * A card a player is dealt: what the bench can do for their gun, or a repair station for their car.
+ */
+export type TCard = TBenchPick | TGaragePick;
+
+/**
  * What a player does about the bench's cards: takes one, by its place, has them dealt again, or turns them
  * down.
  */
@@ -120,11 +126,14 @@ export interface TStint {
   aim: TVec;
   /** The score, which is also what everything is bought with */
   score: TScore;
-  /** What the bench rolled, while picking one */
-  choices: TBenchPick[];
+  /** What the bench rolled, or a repair station can do for the car they're in, while picking one */
+  choices: TCard[];
   /** The choice a gamepad or the arrow keys would pick */
   highlighted: number;
-  /** What the bench took for the pick being made, given back if it's cancelled, or `null` for a cache's free pick, which can't be */
+  /**
+   * What the bench took for the pick being made, given back if it's cancelled, or `null` for a cache's free pick, which
+   * can't be. A repair station takes nothing until something's picked
+   */
   pickPrice: TNullable<number>;
   /** How many times the pick being made was rolled again */
   rerolls: number;

@@ -31,6 +31,9 @@ interface TGarage {
   readonly stood: Map<number, { pose: TCarPose | null; rests: boolean }>;
   /** Whether each car was last told its engine is gone */
   readonly bays: Map<number, boolean | null>;
+  /** How much of what hits each car still wears it, and the ones made as good as new */
+  readonly braced: Map<number, number>;
+  readonly mended: number[];
   readonly knocks: { car: number; amount: number }[];
   readonly crashes: { car: number; knock: TKnock }[];
   /** Whoever stands about, and what lies about, for cars to run into, and how each of them was, by whose doing */
@@ -52,6 +55,8 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
   const home: ReadonlyMap<number, { make: TVehicleId; pose: TCarPose }> = new Map([[7, { make: "pickup", pose: { at: { x: 400, y: 300 }, heading: 0 } }], [8, { make: "sports", pose: { at: { x: 2000, y: 300 }, heading: 0 } }]]);
   const stood: TGarage["stood"] = new Map();
   const bays: TGarage["bays"] = new Map();
+  const braced: TGarage["braced"] = new Map();
+  const mended: TGarage["mended"] = [];
   const knocks: TGarage["knocks"] = [];
   const crashes: TGarage["crashes"] = [];
   const people: TGarage["people"] = [];
@@ -69,6 +74,12 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     },
     gut: (id, gutted) => {
       bays.set(id, gutted);
+    },
+    brace: (id, share) => {
+      braced.set(id, share);
+    },
+    mend: (id) => {
+      mended.push(id);
     },
     knock: (car, amount) => {
       knocks.push({ car, amount });
@@ -92,7 +103,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     },
   });
 
-  return { driving, turn, stood, bays, knocks, crashes, people, hits, things };
+  return { driving, turn, stood, bays, braced, mended, knocks, crashes, people, hits, things };
 }
 
 /**
@@ -406,6 +417,87 @@ describe("driving", () => {
     expect(there.driving.nearest(BESIDE)).toMatchObject({ offer: { needs: "Needs two tires and gas" } });
     // It looks as it did when the town parked it.
     expect(there.bays.get(7)).toBeNull();
+  });
+
+  it("goes faster and farther, and wears less, with what a repair station built into it", () => {
+    const [plain, tuned] = [garage(), garage()];
+
+    for (const id of ["engine", "tank", "plating"] as const) {
+      expect(tuned.driving.service(7, { kind: "tune", id, price: 0 })).toBe(true);
+    }
+
+    expect(tuned.driving.service(99, { kind: "fix", price: 0 })).toBe(false);
+    expect(tuned.braced.get(7)).toBeLessThan(1);
+
+    for (const { driving } of [plain, tuned]) {
+      driving.board(7);
+      hold(driving, RIGHT, 6);
+    }
+
+    const [before, after] = [rideOf(plain.driving).motion, rideOf(tuned.driving).motion];
+
+    expect(after.velocity.x).toBeGreaterThan(before.velocity.x * 1.05);
+    expect(after.fuel).toBeGreaterThan(before.fuel);
+  });
+
+  it("is fixed and filled at a repair station, wherever it goes ahead of where it's shown too", () => {
+    const { driving, turn, mended } = garage([], () => true, { flats: 0, engine: true, fuel: 0.3 });
+
+    turn.as(1, () => driving.board(7));
+
+    for (let frame = 0; frame < 60; frame++) {
+      turn.as(1, () => driving.drive(RIGHT, 1 / 60));
+      driving.update(1 / 60);
+    }
+
+    driving.service(7, { kind: "fix", price: 0 });
+    expect(mended).toEqual([7]);
+    expect(rideOf(driving, 1).motion.fuel).toBeLessThan(0.3);
+
+    driving.service(7, { kind: "fill", price: 0 });
+    expect(rideOf(driving, 1).motion.fuel).toBe(1);
+    expect(driving.core(1)!.motion!.fuel).toBe(1);
+    expect(rideOf(driving, 1).kit).toMatchObject({ fixes: 1, fills: 1 });
+  });
+
+  it("sets its shock hull off only once it's charged again", () => {
+    const { driving } = garage();
+
+    driving.board(7);
+    expect(driving.discharge(7)).toBeNull();
+
+    driving.service(7, { kind: "tune", id: "shock", price: 0 });
+
+    const shock = driving.discharge(7)!;
+
+    expect(shock.damage).toBeGreaterThan(0);
+    expect(driving.discharge(7)).toBeNull();
+
+    hold(driving, { ...RIGHT, move: { x: 0, y: 0 } }, shock.every * 0.9);
+    expect(driving.discharge(7)).toBeNull();
+    hold(driving, { ...RIGHT, move: { x: 0, y: 0 } }, shock.every * 0.2);
+    expect(driving.discharge(7)).toEqual(shock);
+  });
+
+  it("tells whoever joins what was built into it, as far as that can be so", () => {
+    const [here, there] = [garage(), garage()];
+
+    here.driving.service(7, { kind: "tune", id: "plating", price: 0 });
+    tell(here, there);
+    expect(there.braced.get(7)).toBe(here.braced.get(7));
+
+    const [[id, what, when]] = [...here.driving.ledger.list()] as [[string, object, never]];
+
+    there.driving.ledger.put(id, { ...what, kit: { tunes: { plating: 500 } } } as never, when);
+    expect(there.braced.get(7)).toBeGreaterThan(0.5);
+
+    // Without a word of it, it's as it came.
+    there.driving.ledger.put(id, { ...what, kit: undefined } as never, when);
+    expect(there.braced.get(7)).toBe(1);
+
+    there.driving.ledger.put(id, what as never, when);
+    there.driving.ledger.drop(id);
+    expect(there.braced.get(7)).toBe(1);
   });
 
   it("strikes whoever is in its way once, and them again only a while after", () => {

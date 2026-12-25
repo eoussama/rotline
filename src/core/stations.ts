@@ -22,8 +22,8 @@ import { inSentence, t } from "./words";
 
 /**
  * Something the player can use on a wall: a gun for sale, a melee weapon for sale, grenades or
- * sensor bombs for sale, the upgrade bench, a supply crate selling a defense, or a supply chest that
- * opens once, for free.
+ * sensor bombs for sale, the upgrade bench, a supply crate selling a defense, a supply chest that
+ * opens once, for free, or a repair station, which works on a car pulled up in its bay.
  */
 export type TStation
   = | { readonly kind: "gun"; readonly gun: TGunId }
@@ -31,6 +31,7 @@ export type TStation
     | { readonly kind: "explosive"; readonly explosive: TExplosive }
     | { readonly kind: "bench" }
     | { readonly kind: "chest" }
+    | { readonly kind: "garage" }
     | { readonly kind: "defense"; readonly defense: TDefenseId };
 
 /**
@@ -47,7 +48,7 @@ export interface TPlacedStation {
 /**
  * What using a station, door or window would do.
  */
-export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "build" | "mend" | "getaway" | "helpUp" | "ride" | "fit";
+export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "upgrade" | "buyDefense" | "openChest" | "openDoor" | "rebuild" | "buyPerk" | "rollBox" | "takePrize" | "trap" | "pickUp" | "setDown" | "build" | "mend" | "getaway" | "helpUp" | "ride" | "fit" | "service";
 
 /**
  * Why a station can't be used right now: `"armory"` for what the player hasn't unlocked, which is
@@ -140,6 +141,8 @@ function unlocked(station: TStation, loadout: TLoadout, stock: TStock): boolean 
     case "bench":
 
     case "chest":
+
+    case "garage":
       return inStock(stock, "station", station.kind);
   }
 }
@@ -191,6 +194,10 @@ function openOffer(station: TStation, loadout: TLoadout, score: TScore): TOffer 
 
     case "chest":
       return offer({ action: "openChest", label: t("Open the supply chest"), price: 0, scoreGate: 0 }, score);
+
+    // There's nothing it does for anyone on foot.
+    case "garage":
+      return { ...freeOffer("service", t("Repair station"), "parts"), needs: t("Pull up in its bay with a car") };
 
     case "defense": {
       const { name, scoreGate } = DEFENSES[station.defense];
@@ -282,7 +289,29 @@ export function useStation(station: TStation, loadout: TLoadout, score: TScore, 
 
     case "defense":
       return { loadout: countDefense(loadout, station.defense), price, pick: false, deploy: station.defense };
+
+    case "garage":
+      return null;
   }
+}
+
+/**
+ * How far below the wall a repair station stands against the middle of its bay is, in tiles: on the street, past the
+ * sidewalk it stands on.
+ */
+const BAY = 3;
+
+/**
+ * Finds the middle of a repair station's bay, where a car pulls up along the curb.
+ *
+ * @param placed The station
+ * @param tileSize The size of a tile, in world units
+ * @returns The spot, in the world
+ */
+export function bayOf(placed: Pick<TPlacedStation, "tile">, tileSize: number): TVec {
+  const { x, y } = placed.tile;
+
+  return { x: (x + 0.5) * tileSize, y: (y + BAY) * tileSize };
 }
 
 /**

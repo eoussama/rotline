@@ -18,6 +18,8 @@ export interface TCarView {
   readonly low: boolean;
   /** Whether the player is at its wheel, rather than riding along */
   readonly drives: boolean;
+  /** Whether they've pulled up in a repair station's bay */
+  readonly bayed: boolean;
 }
 
 /**

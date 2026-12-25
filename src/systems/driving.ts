@@ -2,7 +2,8 @@ import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
 import type { TCarSpot, TVehicleId } from "../content/vehicles";
 import type { TCarFit, TCarSupply, TCarWorks } from "../core/car-parts";
-import type { TCarPose, TDriverAsks, TKnock, TMotion, TRoad } from "../core/driving";
+import type { TCarBuild, TCarPose, TDriverAsks, TKnock, TMotion, TRoad } from "../core/driving";
+import type { TCarKit, TGaragePick } from "../core/garage";
 import type { TLedgerSection } from "../core/ledger";
 import type { TPlaces } from "../core/ride";
 import type { TBody } from "../core/run-over";
@@ -17,6 +18,7 @@ import { isDefined } from "@eoussama/core";
 import { vehicleOf } from "../content/vehicles";
 import { fitted, lackText, supplyText } from "../core/car-parts";
 import { driveCar, fade, offBy, onCar, partOf, shifted, wayFromCar } from "../core/driving";
+import { PLAIN_KIT, ramShare, shockOf, soundKit, tunedBuild, wearShare, worked } from "../core/garage";
 import { ledgerSection } from "../core/ledger";
 import { Moments } from "../core/past";
 import { hasStopped, leavePlace, placesOf, takePlace, waysOut } from "../core/ride";
@@ -67,6 +69,8 @@ export interface TRide extends TRideLook {
   readonly places: TPlaces;
   /** What's fitted to it of all it takes to go, besides the gas it has left */
   readonly fit: TCarFit;
+  /** What repair stations did to it */
+  readonly kit: TCarKit;
   /** How many times anyone got into it or out of it, which tells newer word of who's in it from older */
   readonly changes: number;
   /** Whether it stands still with no one at the wheel */
@@ -95,13 +99,15 @@ interface TKept {
   led: boolean;
   /** How far off where that has it one let go of here still is */
   parted: TNullable<TCarPose>;
+  /** Seconds until its shock hull is charged again */
+  charging: number;
 }
 
 /**
- * What's true of a car someone has got into, or put something in: who's in it, what's fitted to it, and how it stands
- * once it's at rest.
+ * What's true of a car someone has got into, or put something in: who's in it, what's fitted to it, what was done to
+ * it, and how it stands once it's at rest.
  */
-interface TRideState extends Pick<TRide, "changes" | "fit" | "places"> {
+interface TRideState extends Pick<TRide, "changes" | "fit" | "kit" | "places"> {
   readonly rests: TNullable<TAtRest>;
 }
 
@@ -170,10 +176,20 @@ function worksOf(ride: TRide): TCarWorks {
 }
 
 /**
+ * Works out how a car drives, with all that's built into it.
+ *
+ * @param ride The car
+ * @returns How
+ */
+export function buildOf(ride: TRide): TCarBuild {
+  return tunedBuild(vehicleOf(ride).build, ride.kit);
+}
+
+/**
  * What driving needs from the rest of the game.
  */
 export interface TDrivingNeeds {
-  readonly cars: Pick<Cars, "find" | "gut" | "knock" | "nearest" | "stand">;
+  readonly cars: Pick<Cars, "brace" | "find" | "gut" | "knock" | "mend" | "nearest" | "stand">;
   readonly turn: Turn;
   /** What a car drives over and into */
   readonly road: (car: number) => TRoad;
@@ -242,8 +258,8 @@ export class Driving {
    * how it moves.
    */
   readonly ledger: TLedgerSection = ledgerSection<TRideState, TMotion>({
-    list: () => Array.from(this.#kept.values(), ({ ride: { id, places, fit, changes, rests, motion } }) => [id, { places, fit, changes, rests: rests ? { at: motion.at, heading: motion.heading, fuel: motion.fuel } : null }, motion] as const),
-    put: (key, { places, fit, changes, rests }, motion) => {
+    list: () => Array.from(this.#kept.values(), ({ ride: { id, places, fit, kit, changes, rests, motion } }) => [id, { places, fit, kit, changes, rests: rests ? { at: motion.at, heading: motion.heading, fuel: motion.fuel } : null }, motion] as const),
+    put: (key, { places, fit, kit, changes, rests }, motion) => {
       const { cars, turn: { follows } } = this.#needs;
       const id = Number(key);
       const car = cars.find(id);
@@ -253,7 +269,7 @@ export class Driving {
       }
 
       const known = this.#kept.has(id);
-      const ride = { ...this.#rideOf(car), places, fit, changes };
+      const ride = { ...this.#rideOf(car), places, fit, kit: soundKit(kit), changes };
 
       // One that's known here goes on as it does: who's in it is so at once, but it's seen a moment after it was.
       const kept = follows && known
@@ -269,6 +285,7 @@ export class Driving {
       this.#kept.delete(Number(id));
       this.#needs.cars.stand(Number(id), null, true);
       this.#needs.cars.gut(Number(id), null);
+      this.#needs.cars.brace(Number(id), 1);
     },
   });
 
@@ -446,13 +463,71 @@ export class Driving {
     }
 
     const { flats, engine, fuel } = works;
-    const kept = this.#place({ ...ride, fit: { flats, engine } }, { ...ride.motion, fuel }, ride.rests);
 
-    if (kept.ahead) {
-      kept.ahead = { ...kept.ahead, motion: { ...kept.ahead.motion, fuel } };
+    this.#fill(this.#place({ ...ride, fit: { flats, engine } }, ride.motion, ride.rests), fuel);
+
+    return true;
+  }
+
+  /**
+   * Has a repair station do something for a car: fix it, fill its tank, or build something into it.
+   *
+   * @param id The car's map object
+   * @param pick What it does
+   * @returns Whether there's such a car to do it for
+   */
+  service(id: number, pick: TGaragePick): boolean {
+    const { cars } = this.#needs;
+    const car = cars.find(id);
+    const ride = car && this.#rideOf(car);
+
+    if (!ride) {
+      return false;
+    }
+
+    const kept = this.#place({ ...ride, kit: worked(ride.kit, pick) }, ride.motion, ride.rests);
+
+    if (pick.kind === "fill") {
+      this.#fill(kept, 1);
+    }
+    else if (pick.kind === "fix") {
+      cars.mend(id);
     }
 
     return true;
+  }
+
+  /**
+   * Has a car's tank hold as much as it was filled to, on its way ahead of where it's shown too.
+   *
+   * @param kept The car
+   * @param fuel How full it is, from 0 to 1
+   */
+  #fill(kept: TKept, fuel: number): void {
+    const { ride, ahead } = kept;
+
+    kept.ride = { ...ride, motion: { ...ride.motion, fuel } };
+
+    if (ahead) {
+      kept.ahead = { ...ahead, motion: { ...ahead.motion, fuel } };
+    }
+  }
+
+  /**
+   * Sets off a car's shock hull, if it has one that's charged.
+   *
+   * @param id The car's map object
+   * @returns How that hits, or `null` when there's none, or it isn't ready
+   */
+  discharge(id: number): ReturnType<typeof shockOf> {
+    const kept = this.#kept.get(id);
+    const shock = kept && kept.charging <= 0 ? shockOf(kept.ride.kit) : null;
+
+    if (kept && shock) {
+      kept.charging = shock.every;
+    }
+
+    return shock;
   }
 
   /**
@@ -600,6 +675,8 @@ export class Driving {
 
       const { ride: { places: [driver], rests }, drove, ahead } = kept;
 
+      kept.charging = Math.max(0, kept.charging - seconds);
+
       if (!rests && !isDefined(driver)) {
         turn.as(drove ?? turn.seat, () => this.#step(kept, NOTHING, seconds));
       }
@@ -723,7 +800,8 @@ export class Driving {
     this.#settle(kept, seconds);
 
     const { ride, ride: { id }, met, ahead } = kept;
-    const { build } = vehicleOf(ride);
+    const build = buildOf(ride);
+    const share = ramShare(ride.kit);
     const { crash: { from, wear }, felt, runOver: { again, fells, wear: each } } = SETTINGS.cars;
     const { hold, around } = road(id);
 
@@ -748,7 +826,7 @@ export class Driving {
     }
 
     if (knock && knock.speed > from) {
-      cars.knock(id, (knock.speed - from) * wear);
+      cars.knock(id, (knock.speed - from) * wear * share);
       crashed(id, knock);
     }
 
@@ -761,14 +839,14 @@ export class Driving {
       thing.give(sent, id);
 
       if (lost > felt) {
-        cars.knock(id, lost * wear);
+        cars.knock(id, lost * wear * share);
         crashed(id, { at, speed: lost });
       }
     }
 
     for (const { body: { who, mass }, speed, way } of struck) {
       met.set(who, again);
-      cars.knock(id, mass * Math.min(1, speed / fells) * each);
+      cars.knock(id, mass * Math.min(1, speed / fells) * each * share);
       ranInto(who, { harm: build.heft * (speed / fells) ** 2, way, speed });
     }
   }
@@ -818,12 +896,13 @@ export class Driving {
    */
   #place(ride: TRide, motion: TMotion, rests: boolean): TKept {
     const placed = { ...ride, motion: rests ? { ...motion, velocity: ZERO, spin: 0 } : motion, rests };
-    const kept = this.#kept.get(ride.id) ?? { ride: placed, met: new Map(), drove: null, ahead: null, due: null, led: false, parted: null };
+    const kept = this.#kept.get(ride.id) ?? { ride: placed, met: new Map(), drove: null, ahead: null, due: null, led: false, parted: null, charging: 0 };
 
     kept.ride = placed;
     this.#kept.set(ride.id, kept);
     this.#needs.cars.stand(ride.id, motion, rests);
     this.#needs.cars.gut(ride.id, !ride.fit.engine);
+    this.#needs.cars.brace(ride.id, wearShare(ride.kit));
 
     return kept;
   }
@@ -843,6 +922,7 @@ export class Driving {
       armored,
       places: placesOf(vehicleOf(car.car).body),
       fit: { flats, engine },
+      kit: PLAIN_KIT,
       changes: 0,
       motion: { at, heading, velocity: ZERO, spin: 0, fuel },
       rests: true,

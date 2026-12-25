@@ -23,6 +23,7 @@ import type { TCall, TCallKind } from "../core/callouts";
 import type { TCarPart } from "../core/car-parts";
 import type { TDropKind, THealKind } from "../core/drops";
 import type { TBurst, TCallout } from "../core/feel";
+import type { TGaragePick } from "../core/garage";
 import type { TFeedLine } from "../core/kill-feed";
 import type { TBenchPick, TOwnedGun } from "../core/loadout";
 import type { TMood } from "../core/mix";
@@ -153,6 +154,11 @@ const SUPPLY_GREEN = Color.fromHex("#9fd46a");
  * The color of what's collected without a tint of its own, such as ammo: warm white.
  */
 const COLLECT_GLINT = Color.fromHex("#fff2c8");
+
+/**
+ * The ring round a car a repair station did something for, as its light.
+ */
+const GARAGE_GLOW = Color.fromHex("#7fd0c0");
 
 /**
  * The color of a worn-out defense's bits: dark steel.
@@ -2167,6 +2173,19 @@ export class Feedback {
       this.#mixer.synth?.clang(this.#elsewhere ? 1 : this.#heard(at));
       this.#playAt("board", at, part === "engine" ? 0.6 : 0.8);
     }
+  }
+
+  /**
+   * A repair station did something for a car: gas glugs down into its tank, and all else is hammered into shape, with
+   * a ring round the car.
+   *
+   * @param at The car's middle
+   * @param kind What it did
+   */
+  worked(at: TVec, kind: TGaragePick["kind"]): void {
+    this.serviced(at, kind === "fill" ? "fuel" : "engine");
+    this.#playAt("upgrade", at);
+    this.#fx.upgrade(at, GARAGE_GLOW);
   }
 
   /**

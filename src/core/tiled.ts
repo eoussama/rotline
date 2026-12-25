@@ -153,7 +153,7 @@ function readPerk(object: TTiledObject): TPerkId {
 }
 
 /**
- * Reads a station from its object's properties: `kind` (gun, melee, bench, chest or defense) and `item`.
+ * Reads a station from its object's properties: `kind` (gun, melee, bench, chest, garage or defense) and `item`.
  *
  * @param object The station object
  * @returns The station
@@ -176,6 +176,8 @@ function readStation(object: TTiledObject): TStation {
     case "bench":
 
     case "chest":
+
+    case "garage":
       return { kind };
 
     case "defense":

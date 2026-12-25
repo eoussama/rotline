@@ -14,14 +14,15 @@ import { hangStand } from "./stands";
 
 /**
  * Something a seed puts at a chosen crossing or inside a lot: a perk machine, a spot the mystery
- * box stands on, an upgrade bench, a supply chest, a stand with whatever weapon suits it or one
- * melee weapon, or a supply crate selling a defense.
+ * box stands on, an upgrade bench, a supply chest, a repair station, a stand with whatever weapon suits
+ * it or one melee weapon, or a supply crate selling a defense.
  */
 export type TLandmark
   = | { readonly kind: "perk"; readonly perk: TPerkId }
     | { readonly kind: "box" }
     | { readonly kind: "bench" }
     | { readonly kind: "chest" }
+    | { readonly kind: "garage" }
     | { readonly kind: "stand" }
     | { readonly kind: "melee"; readonly melee: TMeleeId }
     | { readonly kind: "defense"; readonly defense: TDefenseId };
@@ -51,6 +52,8 @@ export function isOpen(landmark: TLandmark, stock: TStock): boolean {
     case "bench":
 
     case "chest":
+
+    case "garage":
       return inStock(stock, "station", landmark.kind);
 
     default:
@@ -59,8 +62,42 @@ export function isOpen(landmark: TLandmark, stock: TStock): boolean {
 }
 
 /**
+ * What a repair station's bay is painted with.
+ */
+const BAY_LINES = "garage-bay";
+
+/**
+ * How far a repair station's bay reaches along the curb, either way from its middle, and over how many rows of the
+ * street, in tiles.
+ */
+const BAY_SIZE = { aside: 2, rows: 2 } as const;
+
+/**
+ * Finds the middle of a repair station's bay, on the street past the sidewalk.
+ *
+ * @param slot The station's spot
+ * @returns The bay's middle, in tiles
+ */
+function bayAt(slot: TTile): TTile {
+  return { x: slot.x + 0.5, y: slot.y + 1 + BAY_SIZE.rows / 2 };
+}
+
+/**
+ * Lists the tiles a repair station's bay takes up.
+ *
+ * @param slot The station's spot
+ * @returns The tiles
+ */
+export function bayTiles(slot: TTile): TTile[] {
+  const { aside, rows } = BAY_SIZE;
+
+  return Array.from({ length: rows }, (_, row) => slot.y + 1 + row).flatMap(y => Array.from({ length: aside * 2 + 1 }, (_, index) => ({ x: slot.x - aside + index, y })));
+}
+
+/**
  * Puts a landmark on its spot before a lot's wall: a perk machine or the box's spot on the ground,
- * a bench, a chest, a stand or a supply crate on the wall behind.
+ * a bench, a chest, a stand or a supply crate on the wall behind, or a repair station there with its bay
+ * painted along the curb.
  *
  * @param builder The fragment
  * @param landmark The landmark
@@ -86,6 +123,14 @@ export function placeLandmark(builder: FragmentBuilder, landmark: TLandmark, slo
     case "chest":
       builder.station({ kind: landmark.kind }, wall);
       break;
+
+    case "garage": {
+      const { x, y } = bayAt(slot);
+      const { width, depth } = builder.baseOf(BAY_LINES);
+
+      builder.station({ kind: "garage" }, wall).placeBase(BAY_LINES, x - width / 2, y - depth / 2);
+      break;
+    }
 
     case "stand":
       hangStand(builder, wall, ring, random, stock);

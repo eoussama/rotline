@@ -9,7 +9,7 @@
   "tilewidth": 856,
   "tileheight": 532,
   "columns": 0,
-  "tilecount": 596,
+  "tilecount": 599,
   "grid": {
     "orientation": "orthogonal",
     "width": 1,
@@ -22006,6 +22006,125 @@
           "name": "shadowof",
           "type": "string",
           "value": "car-engine"
+        }
+      ]
+    },
+    {
+      "id": 704,
+      "image": "art/props/garage.png",
+      "imagewidth": 122,
+      "imageheight": 113,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "garage"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.006
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.792
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.989
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.204
+        },
+        {
+          "name": "shadowx",
+          "type": "int",
+          "value": -1
+        },
+        {
+          "name": "shadowy",
+          "type": "int",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "id": 705,
+      "image": "art/props/garage-bay.png",
+      "imagewidth": 304,
+      "imageheight": 78,
+      "properties": [
+        {
+          "name": "prop",
+          "type": "string",
+          "value": "garage-bay"
+        },
+        {
+          "name": "solid",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "flat",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "name": "low",
+          "type": "bool",
+          "value": false
+        },
+        {
+          "name": "footx",
+          "type": "float",
+          "value": 0.004
+        },
+        {
+          "name": "footy",
+          "type": "float",
+          "value": 0.012
+        },
+        {
+          "name": "footw",
+          "type": "float",
+          "value": 0.991
+        },
+        {
+          "name": "footh",
+          "type": "float",
+          "value": 0.982
+        }
+      ]
+    },
+    {
+      "id": 706,
+      "image": "art/props/garage-shadow.png",
+      "imagewidth": 138,
+      "imageheight": 108,
+      "properties": [
+        {
+          "name": "shadowof",
+          "type": "string",
+          "value": "garage"
         }
       ]
     }

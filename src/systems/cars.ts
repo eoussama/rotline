@@ -110,6 +110,8 @@ interface TStanding {
   flames: TVec;
   /** How much more it takes, or its wreck does once it blew up */
   health: number;
+  /** How much of all that hits it wears it, from 0 to 1 */
+  braced: number;
   /** The holes shot through it */
   holes: number;
   /** Whether it blew up */
@@ -219,6 +221,8 @@ export interface TCarListeners {
   readonly struck: (at: TVec) => void;
   /** Zombies beat on one in their way, or on what's left of it */
   readonly clawed: (at: TVec) => void;
+  /** Zombies beat on one, or on whoever's in it, and it held */
+  readonly beaten: (id: number) => void;
   /** One caught fire: where its flames start, and the ground they burn over */
   readonly caught: (at: TVec, ground: TVec) => void;
   /** One smokes, thick and black once it's on fire */
@@ -310,6 +314,7 @@ export class Cars {
         rests: true,
         ...hoodOf(car, home),
         health,
+        braced: 1,
         holes: 0,
         wrecked,
         gone: false,
@@ -418,6 +423,37 @@ export class Cars {
     const car = this.#cars.get(id);
 
     car?.picture.gut(gutted ?? !car.works.engine);
+  }
+
+  /**
+   * Has less of all that hits a car wear it, or as much as ever.
+   *
+   * @param id Its map object
+   * @param share How much of it does, from 0 to 1
+   */
+  brace(id: number, share: number): void {
+    const car = this.#cars.get(id);
+
+    if (car) {
+      car.braced = share;
+    }
+  }
+
+  /**
+   * Makes a car as good as new, putting it out if it's on fire. There's nothing to be done for a wreck.
+   *
+   * @param id Its map object
+   */
+  mend(id: number): void {
+    const car = this.#cars.get(id);
+
+    if (!car || car.wrecked) {
+      return;
+    }
+
+    car.fuse = SETTINGS.cars.fuse;
+    this.#pierce(car, 0);
+    this.#wear(car, car.most);
   }
 
   /**
@@ -727,7 +763,7 @@ export class Cars {
       return;
     }
 
-    const { health, broken } = wearOf(car.health, amount);
+    const { health, broken } = wearOf(car.health, amount * car.braced);
 
     car.by = this.#turn.seat;
     this.#wear(car, health);
@@ -756,6 +792,10 @@ export class Cars {
 
       if (!quiet) {
         this.#on.clawed(car.pose.at);
+      }
+
+      if (car.health > 0) {
+        this.#on.beaten(car.id);
       }
 
       return;

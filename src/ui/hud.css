@@ -1993,6 +1993,26 @@
   font-weight: 500;
 }
 
+/* What a repair station does for a car is paid for once it's picked, so its price is at the foot of its card. */
+.picker__panel--car {
+  --accent: #7fd0c0;
+}
+
+.picker__choice--priced {
+  display: flex;
+  flex-direction: column;
+}
+
+.picker__choice--priced .hud__cost {
+  align-self: flex-start;
+  margin-block-start: auto;
+  font-size: calc(18px * var(--type));
+}
+
+.picker__choice--priced .picker__text {
+  align-self: auto;
+}
+
 /* A mod changes how the gun plays: its card glows in the tier's color, badged. */
 .picker__choice--mod {
   box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 40%, transparent);
@@ -2232,8 +2252,13 @@
     padding: 6px 8px;
   }
 
+  .picker__choice--priced {
+    display: grid;
+  }
+
   .picker__stat,
-  .picker__text {
+  .picker__text,
+  .picker__choice--priced .hud__cost {
     grid-column: 1 / -1;
   }
 }

@@ -1248,6 +1248,185 @@ export function bayLinePiece(): TPieceBuilder {
 }
 
 /**
+ * A repair station's own colors, besides the rest.
+ */
+const GARAGE_COLORS = {
+  pump: "#a5392d",
+  pumpDark: "#7c2a22",
+  chest: "#3f6470",
+  chestDark: "#2f4b55",
+  rubber: "#2b2a29",
+  sign: "#d8a93a",
+  ink: "#231d16",
+  paint: "#c8a044",
+} as const;
+
+/**
+ * Traces a wrench standing up, its jaw at the top, around its middle.
+ *
+ * @param size How tall it is
+ * @returns Its outline
+ */
+function wrenchShape(size: number): Shape {
+  const outline: readonly (readonly [number, number])[] = [
+    [-0.09, -0.36],
+    [-0.09, 0.14],
+    [-0.24, 0.27],
+    [-0.24, 0.5],
+    [-0.09, 0.4],
+    [-0.09, 0.28],
+    [0.09, 0.28],
+    [0.09, 0.4],
+    [0.24, 0.5],
+    [0.24, 0.27],
+    [0.09, 0.14],
+    [0.09, -0.36],
+    [0.16, -0.44],
+    [0.09, -0.52],
+    [-0.09, -0.52],
+    [-0.16, -0.44],
+  ];
+  const shape = new Shape();
+
+  outline.forEach(([x, y], index) => (index === 0 ? shape.moveTo(x * size, y * size) : shape.lineTo(x * size, y * size)));
+  shape.closePath();
+
+  return shape;
+}
+
+/**
+ * Cuts a wrench out of a flat sheet, lying in the plane facing the viewer.
+ *
+ * @param size How tall it is
+ * @param thick How thick the sheet is
+ * @param color Its color
+ * @returns The wrench
+ */
+function wrench(size: number, thick: number, color: string): Mesh {
+  const mesh = new Mesh(new ExtrudeGeometry(wrenchShape(size), { depth: thick, bevelEnabled: false }), new MeshStandardMaterial({ color, roughness: 0.85, flatShading: true }));
+
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  return mesh;
+}
+
+/**
+ * Builds a repair station: a gas pump with its hose, a chest of drawers full of tools, a stack of spare tires, and a
+ * sign with a wrench over them, to be seen from down the street.
+ *
+ * @returns The builder
+ */
+export function garagePiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const { pump, pumpDark, chest, chestDark, rubber, sign, ink } = GARAGE_COLORS;
+
+    group.add(box([2.5, 0.08, 0.78], COLORS.concreteDark, [0, 0.04, 0]));
+
+    // The pump: its dials behind glass, and the hose from its side back up to the nozzle.
+    group.add(box([0.62, 1.2, 0.46], pump, [-0.82, 0.68, -0.04]));
+    group.add(box([0.68, 0.1, 0.52], pumpDark, [-0.82, 1.32, -0.04]));
+    group.add(box([0.62, 0.16, 0.47], COLORS.nail, [-0.82, 0.52, -0.035]));
+    group.add(box([0.42, 0.3, 0.02], COLORS.frame, [-0.82, 1.02, 0.2]));
+    group.add(box([0.36, 0.09, 0.02], COLORS.nail, [-0.82, 1.08, 0.21]));
+    group.add(box([0.36, 0.09, 0.02], COLORS.nail, [-0.82, 0.95, 0.21]));
+
+    const hose = new CatmullRomCurve3([[-0.5, 0.42, 0.02], [-0.36, 0.3, 0.1], [-0.3, 0.55, 0.14], [-0.4, 0.86, 0.12]].map(([x = 0, y = 0, z = 0]) => new Vector3(x, y, z)));
+    const line = new Mesh(new TubeGeometry(hose, 16, 0.035, 5), new MeshStandardMaterial({ color: rubber, roughness: 0.9 }));
+
+    line.castShadow = true;
+    group.add(line);
+    group.add(box([0.08, 0.2, 0.09], COLORS.steel, [-0.44, 0.92, 0.1], 0.35));
+
+    // The chest, drawer over drawer, with a tray of tools left open on top of it.
+    group.add(box([0.92, 0.94, 0.5], chest, [0.12, 0.55, -0.06]));
+    group.add(box([0.98, 0.06, 0.54], chestDark, [0.12, 1.04, -0.06]));
+
+    for (const [index, high] of [0.2, 0.2, 0.14, 0.14].entries()) {
+      const y = [0.24, 0.48, 0.69, 0.87][index] ?? 0;
+
+      group.add(box([0.82, high, 0.02], chestDark, [0.12, y, 0.2]));
+      group.add(box([0.36, 0.035, 0.04], COLORS.steel, [0.12, y + high * 0.2, 0.22]));
+    }
+
+    group.add(box([0.34, 0.12, 0.24], COLORS.toolbox, [-0.12, 1.13, -0.08]));
+    group.add(box([0.2, 0.03, 0.04], COLORS.leg, [-0.12, 1.21, -0.08]));
+
+    const spanner = wrench(0.36, 0.03, COLORS.steel);
+
+    spanner.rotation.set(-Math.PI / 2, 0, -0.9);
+    spanner.position.set(0.32, 1.075, -0.02);
+    group.add(spanner);
+
+    // Spare tires, a little out of line.
+    for (const [x, y, z] of [[0.94, 0.17, 0.02], [0.97, 0.35, 0.05], [0.92, 0.53, 0]] as const) {
+      group.add(drum(0.29, 0.17, 12, rubber, [x, y, z]));
+      group.add(drum(0.13, 0.18, 8, COLORS.steel, [x, y, z]));
+    }
+
+    // The sign, on a post behind.
+    group.add(box([0.09, 2.3, 0.09], COLORS.post, [0.12, 1.15, -0.34]));
+    group.add(box([0.94, 0.72, 0.07], ink, [0.12, 2.02, -0.3]));
+    group.add(box([0.84, 0.62, 0.02], sign, [0.12, 2.02, -0.255]));
+
+    const mark = wrench(0.62, 0.02, ink);
+
+    mark.rotation.z = -Math.PI / 4;
+    mark.position.set(0.12, 2.03, -0.24);
+    group.add(mark);
+
+    return group;
+  };
+}
+
+/**
+ * Builds the bay painted on the street before a repair station: a worn yellow outline as long as a car, with hatched
+ * ends and a wrench in the middle.
+ *
+ * @returns The builder
+ */
+export function garageBayPiece(): TPieceBuilder {
+  return async () => {
+    const group = new Group();
+    const { paint } = GARAGE_COLORS;
+    const [long, deep, wide] = [tile() * 4.7, tile() * 1.94, 0.13];
+    const [right, near] = [(long - wide) / 2, (deep - wide) / 2];
+    const line = (length: number, x: number, z: number, along = true): void => {
+      group.add(box(along ? [length, 0.01, wide] : [wide, 0.01, length], paint, [x, 0.005, z]));
+    };
+
+    // Its paint has worn off here and there.
+    for (const [from, to] of [[0, 0.31], [0.34, 0.62], [0.63, 1]] as const) {
+      line(long * (to - from), long * ((from + to) / 2 - 0.5), -near);
+    }
+
+    for (const [from, to] of [[0, 0.18], [0.2, 0.55], [0.6, 0.83], [0.84, 1]] as const) {
+      line(long * (to - from), long * ((from + to) / 2 - 0.5), near);
+    }
+
+    for (const side of [-1, 1]) {
+      line(deep - wide * 2, side * right, 0, false);
+
+      // Hatching across the end.
+      for (const step of [0, 1, 2, 3]) {
+        const stripe = box([wide * 0.8, 0.01, 0.5], paint, [side * (right - 0.3), 0.005, (step - 1.5) * 0.56]);
+
+        stripe.rotation.y = -Math.PI / 4;
+        group.add(stripe);
+      }
+    }
+
+    const mark = wrench(1.3, 0.01, paint);
+
+    mark.rotation.set(-Math.PI / 2, 0, -Math.PI / 4);
+    group.add(mark);
+
+    return group;
+  };
+}
+
+/**
  * Paints a high-voltage warning: a yellow triangle with a black bolt, on the cabinet's gray.
  *
  * @returns The texture

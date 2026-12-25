@@ -339,17 +339,53 @@ const MOST_ROUNDS_SHOWN = 40;
 const LOW_AMMO = 0.25;
 
 /**
- * The upgrade picker's contents.
+ * What the picker shows whatever it's about.
  */
-export interface TPicker {
-  /** The gun's name */
-  readonly gun: string;
-  /** The address of the gun's icon, as it looks once upgraded */
+interface TPickerCards {
+  /** The address of the picture of what's worked on: a gun as it looks once upgraded, or a car */
   readonly picture: string;
   /** Whether the pick is free, so it can't be cancelled */
   readonly free: boolean;
   /** How long the player is still out of harm's way, and what share of it is left, or `null` with nobody else playing on meanwhile */
   readonly safe: TNullable<{ readonly seconds: number; readonly share: number }>;
+  /** What rolling the cards again costs, and whether that's more than the player has; `null` with nothing else to roll */
+  readonly reroll: TNullable<TPickerCost>;
+  readonly choices: readonly TPickerChoice[];
+  /** The choice a gamepad or the arrow keys would pick */
+  readonly highlighted: number;
+}
+
+/**
+ * What something in the picker costs, and whether that's more than the player has.
+ */
+interface TPickerCost {
+  readonly price: number;
+  readonly short: boolean;
+}
+
+/**
+ * The picker's contents: what the bench can do for a gun, or a repair station for a car.
+ */
+export type TPicker = TGunPicker | TCarPicker;
+
+/**
+ * What a repair station can do for a car, each card with a price of its own.
+ */
+interface TCarPicker extends TPickerCards {
+  readonly kind: "car";
+  /** The car's name */
+  readonly car: string;
+  /** The points the player has to spend */
+  readonly points: number;
+}
+
+/**
+ * What the bench can do for a gun.
+ */
+interface TGunPicker extends TPickerCards {
+  readonly kind: "gun";
+  /** The gun's name */
+  readonly gun: string;
   /** The level the gun reaches with the pick */
   readonly level: number;
   /**
@@ -357,11 +393,6 @@ export interface TPicker {
    * if it is
    */
   readonly tier: { readonly name: string; readonly color: string; readonly up: boolean; readonly brings: TNullable<string> };
-  /** What rolling the cards again costs, and whether that's more than the player has; `null` with nothing else to roll */
-  readonly reroll: TNullable<{ readonly price: number; readonly short: boolean }>;
-  readonly choices: readonly TPickerChoice[];
-  /** The choice a gamepad or the arrow keys would pick */
-  readonly highlighted: number;
   /** The names of the mods the gun has already */
   readonly mods: readonly string[];
   /** What the gun can evolve into, and what that needs, or `null` once it has evolved */
@@ -369,9 +400,26 @@ export interface TPicker {
 }
 
 /**
- * What the picker offers: a rank of a stat upgrade, or a mod, a rule the gun's shots follow.
+ * What the picker offers: a rank of a stat upgrade, or a mod, a rule the gun's shots follow, and at a repair station,
+ * to fix or fill a car, or a rank of something built into it.
  */
-export type TPickerChoice = TPickerUpgrade | TPickerMod | TPickerEvolution;
+export type TPickerChoice = TPickerUpgrade | TPickerMod | TPickerEvolution | TPickerService | TPickerTune;
+
+/**
+ * Something a repair station does for a car.
+ */
+export interface TPickerService extends Pick<TPickerUpgrade, "description" | "name" | "stat"> {
+  readonly kind: "service";
+  readonly cost: TPickerCost;
+}
+
+/**
+ * Something a repair station builds into a car.
+ */
+export interface TPickerTune extends Pick<TPickerUpgrade, "cap" | "description" | "name" | "rank" | "stat"> {
+  readonly kind: "tune";
+  readonly cost: TPickerCost;
+}
 
 /**
  * A stat upgrade the picker offers.
@@ -461,7 +509,7 @@ const PICKER_CLOSE_MS = 420;
  * @param choice The upgrade offered
  * @returns The rank's element
  */
-function rankOf(choice: TPickerUpgrade): HTMLElement {
+function rankOf(choice: Pick<TPickerUpgrade, "cap" | "rank">): HTMLElement {
   const rank = element("span", "picker__rank");
 
   if (choice.cap === null) {
@@ -505,7 +553,7 @@ function statOf(stat: TStatChange): HTMLElement {
  * @param evolution.needs The mod and the perk it needs, and whether each is had
  * @returns The line's element
  */
-function evolutionOf(evolution: NonNullable<TPicker["evolution"]>): HTMLElement {
+function evolutionOf(evolution: NonNullable<TGunPicker["evolution"]>): HTMLElement {
   const line = element("span", "picker__evolution");
 
   line.append(chip("picker__extra-label", t("Evolves into {name}", { name: evolution.name })), ...evolution.needs.map(need => chip(need.owned ? "picker__need picker__need--owned" : "picker__need", need.name)));
@@ -514,8 +562,44 @@ function evolutionOf(evolution: NonNullable<TPicker["evolution"]>): HTMLElement 
 }
 
 /**
- * Builds a card the picker deals: its key and name, its rank or badge, the stat it changes, and
- * what it does.
+ * Shows what something costs, in red when the player is short.
+ *
+ * @param cost What it costs
+ * @returns Its element
+ */
+function costOf(cost: TPickerCost): HTMLElement {
+  const { price, short } = cost;
+
+  return chip(short ? "hud__cost hud__cost--short" : "hud__cost", points(price));
+}
+
+/**
+ * Lists what a card shows between its name and what it does: its rank and the stat it changes, or for a mod or an
+ * evolution, which change how the gun plays, what it is.
+ *
+ * @param choice What it offers
+ * @returns Its parts
+ */
+function partsOf(choice: TPickerChoice): HTMLElement[] {
+  switch (choice.kind) {
+    case "upgrade":
+
+    case "tune":
+      return [rankOf(choice), statOf(choice.stat)];
+
+    case "service":
+      return [statOf(choice.stat)];
+
+    case "mod":
+
+    case "evolution":
+      return [chip("picker__badge", PICK_BADGES[choice.kind].text)];
+  }
+}
+
+/**
+ * Builds a card the picker deals: its key and name, its rank or badge, the stat it changes, what it does, and its price
+ * if it has one of its own.
  *
  * @param choice What it offers
  * @param index Its place among the cards
@@ -523,10 +607,8 @@ function evolutionOf(evolution: NonNullable<TPicker["evolution"]>): HTMLElement 
  * @returns The card
  */
 function cardOf(choice: TPickerChoice, index: number, on: TPickerListeners): HTMLButtonElement {
-  // A mod or an evolution changes how the gun plays, so its card says what it does rather than a
-  // stat.
-  const badge = choice.kind === "upgrade" ? null : PICK_BADGES[choice.kind];
-  const card = button(`picker__choice plate--steel ${badge?.modifier ?? ""}`.trim(), choice.name, () => on.take(index));
+  const modifier = choice.kind === "mod" || choice.kind === "evolution" ? PICK_BADGES[choice.kind].modifier : "cost" in choice ? "picker__choice--priced" : "";
+  const card = button(`picker__choice plate--steel ${modifier}`.trim(), choice.name, () => on.take(index));
   const head = element("span", "picker__card-head");
 
   // The mouse and the keys share one highlight: pointing at a card moves it there.
@@ -538,8 +620,9 @@ function cardOf(choice: TPickerChoice, index: number, on: TPickerListeners): HTM
   head.append(chip("hud__key picker__key", String(index + 1)), chip("picker__name", choice.name));
   card.append(
     head,
-    ...(choice.kind === "upgrade" ? [rankOf(choice), statOf(choice.stat)] : [chip("picker__badge", badge?.text ?? "")]),
+    ...partsOf(choice),
     chip("picker__text", choice.description),
+    ...("cost" in choice ? [costOf(choice.cost)] : []),
   );
 
   return card;
@@ -823,6 +906,7 @@ export class Hud {
   readonly #reachRoom = element("div", "hud__prompt plate--steel");
   /** The dash's button, and at the wheel the handbrake's */
   readonly #dash: HTMLButtonElement;
+  readonly #reload: HTMLButtonElement;
   readonly #prompt: HTMLButtonElement;
   /** What to know about what's going on, over the prompts, and what it shows now */
   readonly #tip: HTMLElement;
@@ -1006,6 +1090,7 @@ export class Hud {
     }
 
     this.#dash = playButton("hud__touch hud__touch--dash", t("Dash"), () => onAction("dash"));
+    this.#reload = playButton("hud__touch hud__touch--reload", t("Reload"), () => onAction("reload"));
     this.#prompt = playButton("hud__prompt plate--steel", t("Use"), () => onAction("interact"));
     // As tall as a prompt with a line under it.
     this.#reachRoom.toggleAttribute("data-spare", true);
@@ -1084,7 +1169,7 @@ export class Hud {
       left,
       playButton("hud__pause plate--steel", t("Pause"), () => onAction("pause")),
       weapon,
-      playButton("hud__touch hud__touch--reload", t("Reload"), () => onAction("reload")),
+      this.#reload,
       this.#dash,
       ...Object.values(this.#carried).map(({ root }) => root),
       this.#build,
@@ -1263,6 +1348,11 @@ export class Hud {
 
     this.#car.show(car);
 
+    if (("bay" in this.root.dataset) !== (car?.bayed === true)) {
+      this.root.toggleAttribute("data-bay", car?.bayed === true);
+      this.#reload.ariaLabel = car?.bayed ? t("Repair station") : t("Reload");
+    }
+
     if ((this.root.dataset.car ?? "") === seated) {
       return;
     }
@@ -1323,7 +1413,10 @@ export class Hud {
 
     setHidden(this.#picker, false);
 
-    const key = `${picker.gun}|${picker.level}|${picker.choices.map(choice => choice.name).join("|")}|${picker.evolution?.needs.map(need => need.owned).join() ?? ""}`;
+    const about = picker.kind === "gun"
+      ? [picker.gun, picker.level, ...picker.evolution?.needs.map(need => need.owned) ?? []]
+      : [picker.car, picker.points, ...picker.choices.map(choice => ("stat" in choice ? choice.stat.before : ""))];
+    const key = [...about, ...picker.choices.map(choice => choice.name)].join("|");
 
     if (key !== this.#pickerKey) {
       this.#pickerKey = key;
@@ -1384,18 +1477,41 @@ export class Hud {
   }
 
   /**
-   * Fills the picker for what it offers: the gun's picture, name and level in its tier's color,
-   * what a new tier brings, its mods and what it can evolve into, and the cards.
+   * Fills the picker for what it offers: the picture and name of what's worked on, what else there is to know of it,
+   * and the cards.
    *
    * @param picker What it offers
    */
   #fillPicker(picker: TPicker): void {
+    this.#pickerGun.src = picker.picture;
+    this.#pickerPanel.classList.toggle("picker__panel--car", picker.kind === "car");
+
+    if (picker.kind === "gun") {
+      this.#fillForGun(picker);
+    }
+    else {
+      setText(this.#pickerTitle, picker.car);
+      this.#pickerPanel.style.removeProperty("--tier");
+      this.#pickerLevel.replaceChildren(chip("hud__cost", points(picker.points)));
+      this.#pickerRibbon.hidden = true;
+      this.#pickerExtras.hidden = true;
+    }
+
+    this.#pickerChoices.replaceChildren(...picker.choices.map((choice, index) => cardOf(choice, index, this.#picking)));
+  }
+
+  /**
+   * Fills in what the picker shows of a gun over its cards: its name and level in its tier's color, what a new tier
+   * brings, its mods and what it can evolve into.
+   *
+   * @param picker What it offers
+   */
+  #fillForGun(picker: TGunPicker): void {
     const kinds = new Set(picker.choices.map(choice => choice.kind));
     const { gun } = picker;
     const title = kinds.has("evolution") ? t("Evolve {gun}", { gun }) : kinds.size === 1 && kinds.has("mod") ? t("Mod {gun}", { gun }) : t("Upgrade {gun}", { gun });
 
     this.#pickerPanel.style.setProperty("--tier", picker.tier.color);
-    this.#pickerGun.src = picker.picture;
     setText(this.#pickerTitle, title);
     this.#pickerLevel.replaceChildren(chip("picker__lv", t("Lv {level}", { level: picker.level - 1 })), chip("picker__lv-arrow", "→"), chip("picker__lv picker__lv--next", t("Lv {level}", { level: picker.level })), chip("picker__tier", picker.tier.name));
     this.#pickerRibbon.hidden = !picker.tier.up;
@@ -1405,7 +1521,6 @@ export class Hud {
 
     this.#pickerExtras.replaceChildren(...mods, ...(isDefined(picker.evolution) ? [evolutionOf(picker.evolution)] : []));
     this.#pickerExtras.hidden = this.#pickerExtras.childElementCount === 0;
-    this.#pickerChoices.replaceChildren(...picker.choices.map((choice, index) => cardOf(choice, index, this.#picking)));
   }
 
   /**

@@ -31,6 +31,7 @@ const ACCENTS = {
   stand: "#ff7a3d",
   bench: "#ffd84a",
   chest: "#9fd46a",
+  garage: "#7fd0c0",
   defense: "#9fd46a",
   locked: "#6d655d",
 } as const;
@@ -51,6 +52,10 @@ function caption(offer: TOffer): { text: string; color: string } {
 
     case "owned":
       return { text: t("OWNED"), color: PLAQUE_INK.dim };
+
+    // What a repair station does is priced by the car.
+    case "parts":
+      return { text: t("REPAIRS"), color: PLAQUE_INK.gold };
 
     default:
       return { text: offer.price > 0 ? points(offer.price) : t("FREE"), color: PLAQUE_INK.gold };
@@ -135,7 +140,7 @@ export class StationView extends Actor implements TLabel {
     }
 
     const { kind } = this.#station;
-    const accent = offer.blocked === "locked" || offer.blocked === "armory" ? ACCENTS.locked : ACCENTS[kind === "bench" || kind === "chest" || kind === "defense" ? kind : "stand"];
+    const accent = offer.blocked === "locked" || offer.blocked === "armory" ? ACCENTS.locked : ACCENTS[kind === "bench" || kind === "chest" || kind === "defense" || kind === "garage" ? kind : "stand"];
     const { text, color } = caption(offer);
 
     paintPlaque(context, WIDTH, HEIGHT, accent);

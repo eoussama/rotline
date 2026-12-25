@@ -132,6 +132,16 @@ export function supplyText(supply: TCarSupply): string {
 }
 
 /**
+ * Checks whether a tank has room for more gas.
+ *
+ * @param fuel How full it is, from 0 to 1
+ * @returns Whether it does
+ */
+export function hasRoom(fuel: number): boolean {
+  return fuel < FULL;
+}
+
+/**
  * Puts something into a car.
  *
  * @param works What it has
@@ -149,6 +159,6 @@ export function fitted(works: TCarWorks, supply: TCarSupply): TNullable<TCarWork
       return works.flats > 0 ? { ...works, flats: Math.max(0, works.flats - count) } : null;
 
     case "fuel":
-      return works.fuel < FULL ? { ...works, fuel: Math.min(1, works.fuel + CAN * count) } : null;
+      return hasRoom(works.fuel) ? { ...works, fuel: Math.min(1, works.fuel + CAN * count) } : null;
   }
 }

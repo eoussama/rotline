@@ -65,7 +65,13 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
   });
 
   it("finds every kind out there: perk machines, benches, box spots, stands, supply crates and chests", () => {
-    expect(new Set(finds.map(({ landmark }) => landmark.kind))).toEqual(new Set(["perk", "bench", "box", "stand", "defense", "chest"]));
+    const kinds = new Set(finds.map(({ landmark }) => landmark.kind));
+
+    // Few streets out there have room for a repair station, so not every town has one that far.
+    kinds.delete("garage");
+    expect(kinds).toEqual(new Set(["perk", "bench", "box", "stand", "defense", "chest"]));
+    // Those stand by a street, for cars to pull up at, never in a lot.
+    expect(finds.every(({ landmark, place }) => landmark.kind !== "garage" || place.kind === "crossing")).toBe(true);
   });
 
   it("sells perks that change how you fight out there, the start's own perks being near it", () => {
@@ -96,6 +102,7 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
       bench: lot.stations.filter(({ station }) => station.kind === "bench").length,
       chest: lot.stations.filter(({ station }) => station.kind === "chest").length,
       defense: lot.stations.filter(({ station }) => station.kind === "defense").length,
+      garage: lot.stations.filter(({ station }) => station.kind === "garage").length,
       stand: lot.stations.filter(({ station }) => station.kind === "gun" || station.kind === "melee").length,
       melee: lot.stations.filter(({ station }) => station.kind === "melee").length,
     };
@@ -112,7 +119,7 @@ describe.each(SEEDS)("the finds of seed %s", (text) => {
 });
 
 describe("sectorFinds", () => {
-  const room = (crossing: number, lot: number) => ({ crossing: () => crossing, lot: () => lot });
+  const room = (crossing: number, lot: number, bay = true) => ({ crossing: () => crossing, bay: () => bay, lot: () => lot });
   const kinds = (finds: readonly TSectorFind[]): string[] => finds.map(({ place }) => place.kind);
 
   it("finds nothing in the start's sector, which the start's own landmarks fill", () => {
@@ -123,6 +130,17 @@ describe("sectorFinds", () => {
     expect(kinds(sectorFinds(1, { x: 3, y: 2 }, room(1, 1)))).toEqual(["crossing", "crossing"]);
     expect(kinds(sectorFinds(1, { x: 3, y: 2 }, room(0, 1)))).toEqual(["lot", "lot"]);
     expect(sectorFinds(1, { x: 3, y: 2 }, room(0, 0))).toEqual([]);
+  });
+
+  it("finds a repair station here and there in place of something else, only where a street has room for its bay", () => {
+    const found = (bay: boolean): string[] => Array.from({ length: 60 }, (_, seed) => sectorFinds(seed, { x: 3, y: 2 }, room(1, 1, bay))).flatMap(finds => finds.map(({ landmark }) => landmark.kind));
+
+    const [without, among] = [found(false), found(true)];
+
+    expect(without).not.toContain("garage");
+    expect(among.map((kind, index) => (kind === "garage" ? without[index] : kind))).toEqual(without);
+    expect(among.filter(kind => kind === "garage").length / among.length).toBeGreaterThan(0.15);
+    expect(among.filter(kind => kind === "garage").length / among.length).toBeLessThan(0.45);
   });
 
   it("never puts two finds in one lot", () => {
