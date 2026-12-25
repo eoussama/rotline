@@ -8,7 +8,7 @@ import type { Synth, TEngineRun } from "./synth";
 import { isDefined } from "@eoussama/core";
 
 import { VEHICLES } from "../content/vehicles";
-import { onCar, slideOf } from "../core/driving";
+import { handling, onCar, slideOf } from "../core/driving";
 import { revsAt } from "../core/gears";
 import { fromGround, UPRIGHT } from "../core/slant";
 import { distance, dot, length, wayOf } from "../core/vec";
@@ -53,9 +53,10 @@ const REAR = { x: -0.62, y: 0.78 } as const;
 const SKID = { from: 62, over: 210 } as const;
 
 /**
- * How hard they skid with the handbrake on, or braking hard, from 0 to 1, and how fast a car goes for either.
+ * How hard they skid with the handbrake on, or braking hard, from 0 to 1, how fast a car goes for either, and how far
+ * down the brakes are for it.
  */
-const LOCKED = { handbrake: 0.6, brakes: 0.42, from: 90 } as const;
+const LOCKED = { handbrake: 0.6, brakes: 0.42, from: 90, pushed: 0.6 } as const;
 
 /**
  * How far a wheel rolls between two marks, in world units.
@@ -144,7 +145,7 @@ export class Wheels {
 
       // One no one drives anymore rolls on in silence.
       if (isDefined(car.places[0])) {
-        const pulls = length(car.asked.move);
+        const pulls = Math.abs(handling(car.asked, car.motion).gas);
         const engine = { loud: loud * (COASTING + (1 - COASTING) * pulls), power: revs, note: VEHICLES[car.make].note };
 
         if (car.id === traffic.own) {
@@ -192,18 +193,17 @@ export class Wheels {
    * @returns How hard, from 0 to 1
    */
   #skid(car: TRide): number {
-    const { motion: { velocity, heading }, asked: { move, handbrake } } = car;
+    const { motion, motion: { velocity, heading }, asked } = car;
     const speed = length(velocity);
-    const sideways = Math.min(1, Math.max(0, slideOf(car.motion) - SKID.from) / SKID.over);
+    const sideways = Math.min(1, Math.max(0, slideOf(motion) - SKID.from) / SKID.over);
 
     if (speed < LOCKED.from) {
       return sideways;
     }
 
-    const ahead = wayOf(heading);
-    const against = dot(move, ahead) * Math.sign(dot(velocity, ahead)) < -0.6;
+    const against = handling(asked, motion).gas * Math.sign(dot(velocity, wayOf(heading))) < -LOCKED.pushed;
 
-    return Math.max(sideways, handbrake ? LOCKED.handbrake : 0, against ? LOCKED.brakes : 0);
+    return Math.max(sideways, asked.handbrake ? LOCKED.handbrake : 0, against ? LOCKED.brakes : 0);
   }
 
   /**

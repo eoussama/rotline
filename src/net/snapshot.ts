@@ -90,6 +90,11 @@ const CENTI = 100;
 const CARS = { speed: 4000, spin: 20, turn: 0x10000, spinFine: 1000, most: 8 } as const;
 
 /**
+ * What else a car's driver asks of it, in one byte: the handbrake, and whether they drive with keys.
+ */
+const HANDS = { handbrake: 1, keys: 2 } as const;
+
+/**
  * The most bytes a piece takes, which goes through any network in one packet, and what one starts with.
  */
 export const PIECE_SIZE = 1100;
@@ -351,7 +356,7 @@ function readPlayer(reader: Reader, from: TVec): TPlayerLook {
  * @param from The spot places are told from
  */
 function writeCar(writer: Writer, car: TRideLook, from: TVec): void {
-  const { id, motion: { at, heading, velocity, spin }, asked: { move, handbrake } } = car;
+  const { id, motion: { at, heading, velocity, spin }, asked: { move, keys, handbrake } } = car;
 
   writer.count(id);
   writeFar(writer, at, from);
@@ -360,7 +365,7 @@ function writeCar(writer: Writer, car: TRideLook, from: TVec): void {
   writer.i16(velocity.y * FINE);
   writer.i16(spin * CARS.spinFine);
   writer.stick(move);
-  writer.u8(handbrake ? 1 : 0);
+  writer.u8((handbrake ? HANDS.handbrake : 0) + (keys ? HANDS.keys : 0));
 }
 
 /**
@@ -371,16 +376,17 @@ function writeCar(writer: Writer, car: TRideLook, from: TVec): void {
  * @returns The car
  */
 function readCar(reader: Reader, from: TVec): TRideLook {
-  return {
-    id: reader.count(),
-    motion: {
-      at: readFar(reader, from),
-      heading: (reader.u16() / CARS.turn) * Math.PI * 2,
-      velocity: { x: reader.i16() / FINE, y: reader.i16() / FINE },
-      spin: reader.i16() / CARS.spinFine,
-    },
-    asked: { move: reader.stick(), handbrake: reader.u8() === 1 },
+  const id = reader.count();
+  const motion = {
+    at: readFar(reader, from),
+    heading: (reader.u16() / CARS.turn) * Math.PI * 2,
+    velocity: { x: reader.i16() / FINE, y: reader.i16() / FINE },
+    spin: reader.i16() / CARS.spinFine,
   };
+  const move = reader.stick();
+  const hands = reader.u8();
+
+  return { id, motion, asked: { move, keys: (hands & HANDS.keys) !== 0, handbrake: (hands & HANDS.handbrake) !== 0 } };
 }
 
 /**

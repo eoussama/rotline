@@ -94,7 +94,7 @@ describe("a car driven about a town", () => {
       for (const frame of [1 / 60, 0.1]) {
         const { data: { playerSpawn: start } } = level;
         let motion: TMotion = { at: start, heading: 0, velocity: { x: 0, y: 0 }, spin: 0 };
-        let asked: TDriverAsks = { move: { x: 1, y: 0 }, handbrake: false };
+        let asked: TDriverAsks = { move: { x: 1, y: 0 }, keys: false, handbrake: false };
 
         // Out of the start's yard, onto the street.
         for (let tries = 0; carGround(motion, { length: build.size.length + 30, width: build.size.width + 30 }).some(box => road.around(box).blocks.some(block => boxesOverlap(block, box))); tries++) {
@@ -105,7 +105,7 @@ describe("a car driven about a town", () => {
 
         for (let time = 0; time < 16; time += frame) {
           if (random() < frame * 1.2) {
-            asked = { move: wayOf(random() * Math.PI * 2), handbrake: random() < 0.25 };
+            asked = { move: wayOf(random() * Math.PI * 2), keys: random() < 0.5, handbrake: random() < 0.25 };
           }
 
           const { motion: next, rammed } = driveCar(motion, asked, build, road, frame);

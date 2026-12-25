@@ -37,7 +37,7 @@ const OVER = { car: 0.0005, below: 0.00001 } as const;
 /**
  * What a car no one drives is asked: nothing, so it rolls to a stop.
  */
-const NOTHING: TDriverAsks = { move: ZERO, handbrake: false };
+const NOTHING: TDriverAsks = { move: ZERO, keys: false, handbrake: false };
 
 /**
  * Where a car's driver is, for all that looks for them: its middle.

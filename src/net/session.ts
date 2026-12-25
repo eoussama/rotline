@@ -43,7 +43,7 @@ const RULES = { fromGuest: 0x40000, fromHost: 0x400000, greeting: 10_000, who: 6
  * How the game is told of between devices, which goes up whenever that changes, so none that tell of it differently
  * play together.
  */
-const TOLD = 2;
+const TOLD = 3;
 
 /**
  * How everyone keeps in touch, in milliseconds. How often a session looks after itself, and a host says

@@ -7,7 +7,7 @@ import { VEHICLE_IDS, VEHICLES } from "../src/content/vehicles";
 import { carCovers, carGround, driveCar, onCar, slideOf, wayFromCar } from "../src/core/driving";
 import { imageForBase, inWorld, propBase } from "../src/core/props";
 import { fromGround, SLANT, toGround } from "../src/core/slant";
-import { boxAroundAll, boxesOverlap, boxMiddle, inBox, length, shortestTurn, wayOf } from "../src/core/vec";
+import { boxAroundAll, boxesOverlap, boxMiddle, dot, inBox, length, shortestTurn, wayOf } from "../src/core/vec";
 import { CARS } from "../src/world/cars";
 import { CATALOG } from "./open-ground";
 
@@ -15,8 +15,8 @@ import { CATALOG } from "./open-ground";
 
 const FRAME = 1 / 60;
 const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [] }) };
-const RIGHT: TDriverAsks = { move: { x: 1, y: 0 }, handbrake: false };
-const NOTHING: TDriverAsks = { move: { x: 0, y: 0 }, handbrake: false };
+const RIGHT: TDriverAsks = { move: { x: 1, y: 0 }, keys: false, handbrake: false };
+const NOTHING: TDriverAsks = { move: { x: 0, y: 0 }, keys: false, handbrake: false };
 const BUILDS = VEHICLE_IDS.map(id => [id, VEHICLES[id].build] as const);
 
 /**
@@ -102,7 +102,7 @@ describe("driving a car", () => {
     for (let way = 0; way < 16; way++) {
       const angle = (way / 16) * Math.PI * 2;
       const move = wayOf(angle);
-      const end = run(still(0.3), { move, handbrake: false }, build, 7).at(-1)!;
+      const end = run(still(0.3), { move, keys: false, handbrake: false }, build, 7).at(-1)!;
       const { x, y } = fromGround(end.velocity);
 
       expect(Math.abs(shortestTurn(Math.atan2(y, x) - angle)), `${way}`).toBeLessThan(0.05);
@@ -111,7 +111,7 @@ describe("driving a car", () => {
 
   it("brakes before it backs up, and backs up slower than it goes", () => {
     const { build } = VEHICLES.pickup;
-    const moves = run(going(300), { move: { x: -1, y: 0 }, handbrake: false }, build, 3);
+    const moves = run(going(300), { move: { x: -1, y: 0 }, keys: false, handbrake: false }, build, 3);
     const speeds = moves.map(({ velocity }) => velocity.x);
 
     expect(speeds[15]).toBeGreaterThan(0);
@@ -122,7 +122,7 @@ describe("driving a car", () => {
   });
 
   it.each(BUILDS)("only comes round slowly in a %s that barely moves, and not at all with nothing asked of it", (_, build) => {
-    const across = { move: { x: 0, y: 1 }, handbrake: false };
+    const across = { move: { x: 0, y: 1 }, keys: false, handbrake: false };
     const turned = (speed: number): number => Math.abs(run(going(speed), across, build, 0.15).at(-1)!.heading);
 
     expect(turned(0)).toBeLessThan(turned(200) * 0.6);
@@ -138,7 +138,7 @@ describe("driving a car", () => {
 
   it("slides with the handbrake on, more in the wet, and holds again without", () => {
     const { build } = VEHICLES.sports;
-    const turning = { move: { x: 0, y: 1 }, handbrake: false };
+    const turning = { move: { x: 0, y: 1 }, keys: false, handbrake: false };
     const slides = (asked: TDriverAsks, hold: number): number => {
       let motion = going(420);
       let most = 0;
@@ -162,12 +162,84 @@ describe("driving a car", () => {
 
   it("goes much the same however long the frames are, and just the same for the same ones", () => {
     const { build } = VEHICLES.pickup;
-    const asked = { move: { x: 0.6, y: 0.8 }, handbrake: false };
+    const asked = { move: { x: 0.6, y: 0.8 }, keys: false, handbrake: false };
     const [fast, slow, again] = [1 / 120, 0.1, 0.1].map(frame => run(going(200), asked, build, 2, OPEN, frame).at(-1)!);
 
     expect(length({ x: fast!.at.x - slow!.at.x, y: fast!.at.y - slow!.at.y })).toBeLessThan(12);
     expect(Math.abs(shortestTurn(fast!.heading - slow!.heading))).toBeLessThan(0.05);
     expect(again).toEqual(slow);
+  });
+});
+
+describe("driving a car with keys", () => {
+  const HEADINGS = Array.from({ length: 16 }, (_, way) => shortestTurn((way / 16) * Math.PI * 2));
+  const DIAGONAL = Math.SQRT1_2;
+  const keys = (x: number, y: number, handbrake = false): TDriverAsks => ({ move: { x, y }, keys: true, handbrake });
+  const [GAS, BRAKE] = [keys(0, -1), keys(0, 1)];
+  // How fast it goes the way it points.
+  const speedOf = ({ velocity, heading }: TMotion): number => dot(velocity, wayOf(heading));
+
+  it.each(BUILDS)("always has the same key do the same in a %s, whichever way it points", (_, build) => {
+    for (const heading of HEADINGS) {
+      const ways = [GAS, BRAKE].map(asked => run(still(heading), asked, build, 1.5).at(-1)!);
+      const turns = [keys(-DIAGONAL, -DIAGONAL), keys(DIAGONAL, -DIAGONAL)].map(asked => shortestTurn(run(still(heading), asked, build, 0.8).at(-1)!.heading - heading));
+
+      expect(speedOf(ways[0]!), `gas at ${heading}`).toBeGreaterThan(build.top * 0.4);
+      expect(speedOf(ways[1]!), `brake at ${heading}`).toBeLessThan(-build.reverse * 0.5);
+      ways.forEach(({ heading: end }) => expect(shortestTurn(end - heading)).toBeCloseTo(0));
+      // To the left of whoever sits at the wheel, and to their right.
+      expect(turns[0]).toBeLessThan(-0.3);
+      expect(turns[1]).toBeCloseTo(-turns[0]!);
+    }
+  });
+
+  it("gives all its gas while it's steered too, though two keys at once go no farther than one", () => {
+    const { build } = VEHICLES.pickup;
+
+    expect(run(still(), keys(DIAGONAL, -DIAGONAL), build, 1)).toEqual(run(still(), keys(1, -1), build, 1));
+  });
+
+  it("brakes to a stop before it backs up, and goes round the way its wheel is turned as it does", () => {
+    const { build } = VEHICLES.pickup;
+    const braking = run(going(300), BRAKE, build, 3).map(speedOf);
+
+    expect(braking[15]).toBeGreaterThan(0);
+    expect(braking[15]).toBeLessThan(200);
+    expect(braking.at(-1)).toBeLessThan(-build.reverse * 0.8);
+
+    const back = run(going(-build.reverse), keys(-DIAGONAL, DIAGONAL), build, 1).at(-1)!;
+
+    // Pointing right and backing up to the left, its left is up the screen: its tail swings there, and its nose the other way.
+    expect(back.at.y).toBeLessThan(-10);
+    expect(back.heading).toBeGreaterThan(0.3);
+  });
+
+  it("never turns where it stands, and straightens out as the wheel's let go of", () => {
+    const { build } = VEHICLES.sports;
+
+    expect(run(still(0.4), keys(1, 0), build, 1).at(-1)!.heading).toBeCloseTo(0.4);
+
+    const turning = run(going(300), keys(DIAGONAL, -DIAGONAL), build, 0.6).at(-1)!;
+
+    expect(turning.spin).toBeGreaterThan(1);
+    expect(Math.abs(run(turning, GAS, build, 0.35).at(-1)!.spin)).toBeLessThan(0.05);
+  });
+
+  it("only nudges it with a tap, and brings it round a corner when held", () => {
+    const { build } = VEHICLES.pickup;
+    const turned = (seconds: number): number => run(run(going(300), keys(DIAGONAL, -DIAGONAL), build, seconds).at(-1)!, GAS, build, 0.5).at(-1)!.heading;
+
+    expect(turned(0.08)).toBeGreaterThan(0.02);
+    expect(turned(0.08)).toBeLessThan(0.17);
+    expect(turned(1)).toBeGreaterThan(Math.PI / 2 - 0.1);
+  });
+
+  it("slides round a corner with the handbrake on, and turns in tighter for it", () => {
+    const { build } = VEHICLES.pickup;
+    const [plain, slid] = [false, true].map(handbrake => run(going(360), keys(DIAGONAL, -DIAGONAL, handbrake), build, 0.7).at(-1)!);
+
+    expect(slid!.heading).toBeGreaterThan(plain!.heading * 1.2);
+    expect(slideOf(slid!)).toBeGreaterThan(slideOf(plain!) * 1.5);
   });
 });
 
@@ -182,7 +254,7 @@ describe("a car running into things", () => {
       const side = Math.sign(Math.abs(x) > Math.abs(y) ? middle.x : middle.y);
 
       for (const frame of [FRAME, 0.1]) {
-        for (const motion of run(going(build.top, heading), { move: { x, y }, handbrake: false }, build, 1.5, among([box]), frame)) {
+        for (const motion of run(going(build.top, heading), { move: { x, y }, keys: false, handbrake: false }, build, 1.5, among([box]), frame)) {
           expect(isIn(motion, build, box), `${way} at ${frame}`).toBe(false);
           expect((Math.abs(x) > Math.abs(y) ? motion.at.x - middle.x : motion.at.y - middle.y) * side).toBeLessThan(0);
         }
@@ -220,7 +292,7 @@ describe("a car running into things", () => {
     const tiles = Array.from({ length: 60 }, (__, index) => ({ left: index * 32, top: 0, right: (index + 1) * 32, bottom: 32 }));
     const heading = 0.15;
     const from = going(build.top * 0.8, heading, { x: 120, y: -build.size.width * SLANT });
-    const moves = run(from, { move: { x: 1, y: 0.1 }, handbrake: false }, build, 1.6, among(tiles));
+    const moves = run(from, { move: { x: 1, y: 0.1 }, keys: false, handbrake: false }, build, 1.6, among(tiles));
     const slowest = Math.min(...moves.slice(1).map(({ velocity }) => velocity.x));
 
     expect(slowest).toBeGreaterThan(build.top * 0.6);
@@ -230,7 +302,7 @@ describe("a car running into things", () => {
   it.each(BUILDS)("swings a %s off a rock its nose is against, for it to go round", (_, build) => {
     const rock = among([{ left: 100, top: -30, right: 160, bottom: 30 }]);
     const stuck = run(still(), RIGHT, build, 1, rock).at(-1)!;
-    const out = run(stuck, { move: { x: 0.3, y: 1 }, handbrake: false }, build, 2.4, rock).at(-1)!;
+    const out = run(stuck, { move: { x: 0.3, y: 1 }, keys: false, handbrake: false }, build, 2.4, rock).at(-1)!;
 
     expect(out.at.y).toBeGreaterThan(80);
   });
@@ -238,11 +310,11 @@ describe("a car running into things", () => {
   it("gets out of a corner by backing up", () => {
     const { build } = VEHICLES.truck;
     const corner = among([{ left: 100, top: -300, right: 132, bottom: 300 }, { left: -300, top: 60, right: 100, bottom: 92 }]);
-    const stuck = run(going(250, 0.4), { move: { x: 1, y: 0.5 }, handbrake: false }, build, 2, corner).at(-1)!;
+    const stuck = run(going(250, 0.4), { move: { x: 1, y: 0.5 }, keys: false, handbrake: false }, build, 2, corner).at(-1)!;
 
     expect(length(stuck.velocity)).toBeLessThan(80);
 
-    const out = run(stuck, { move: { x: -1, y: -0.4 }, handbrake: false }, build, 3, corner).at(-1)!;
+    const out = run(stuck, { move: { x: -1, y: -0.4 }, keys: false, handbrake: false }, build, 3, corner).at(-1)!;
 
     expect(out.at.x).toBeLessThan(stuck.at.x - 100);
   });

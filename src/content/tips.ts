@@ -44,12 +44,14 @@ export interface TTipScene {
   readonly charged: boolean;
   readonly builds: boolean;
   readonly goal: boolean;
+  /** Whether they're at the wheel of a car */
+  readonly drives: boolean;
 }
 
 /**
  * Every tip.
  */
-export type TTipId = "move" | "shoot" | "reload" | "melee" | "dash" | "points" | "wounded" | "window" | "door" | "bench" | "stand" | "explosives" | "perk" | "box" | "trap" | "chest" | "crate" | "placing" | "barrel" | "hydrant" | "car" | "throwing" | "ability" | "grenade" | "mine" | "swap" | "goal" | "early" | "build" | "getaway";
+export type TTipId = "move" | "shoot" | "reload" | "melee" | "dash" | "points" | "wounded" | "window" | "door" | "bench" | "stand" | "explosives" | "perk" | "box" | "trap" | "chest" | "crate" | "placing" | "barrel" | "hydrant" | "car" | "drive" | "throwing" | "ability" | "grenade" | "mine" | "swap" | "goal" | "early" | "build" | "getaway";
 
 /**
  * A tip: when it matters, and what it says.
@@ -77,7 +79,7 @@ export interface TTipSpec {
  * The gaps in tips that name a key or a button, and what each stands for. `{move}` and `{fire}` are the
  * mouse's and the sticks' too, so they're named on their own.
  */
-export const TIP_KEYS: Readonly<Record<string, TBindable>> = { reload: "reload", melee: "melee", dash: "dash", use: "interact", ability: "ability", grenade: "grenade", mine: "plant", swap: "swap", next: "nextRound", build: "build" };
+export const TIP_KEYS: Readonly<Record<string, TBindable>> = { reload: "reload", melee: "melee", dash: "dash", use: "interact", ability: "ability", grenade: "grenade", mine: "plant", swap: "swap", next: "nextRound", build: "build", up: "up", down: "down", left: "left", right: "right" };
 
 /**
  * Checks for something in reach.
@@ -95,6 +97,7 @@ function at(...kinds: readonly TNearby[]): (scene: TTipScene) => boolean {
 export const TIPS: readonly TTipSpec[] = [
   { id: "move", basic: true, when: ({ seconds }) => seconds > 0.6, until: "move", text: t("Move with {move}"), pad: t("Move with the left stick"), touch: t("Drag on the left side to move") },
   { id: "shoot", basic: true, when: ({ seconds }) => seconds > 1.5, until: "shoot", text: t("Aim with the mouse, and {fire} to shoot"), pad: t("Aim with the right stick, and shoot with {fire}"), touch: t("Drag on the right side to aim, and farther out to shoot") },
+  { id: "drive", nearby: true, urgent: true, when: ({ drives }) => drives, text: t("{up} is the gas, {down} brakes and backs up, {left} and {right} steer. {dash} is the handbrake, to slide round corners"), pad: t("Point the left stick where to drive. {dash} is the handbrake, to slide round corners"), touch: t("Drag on the left side to where you want to drive. The handbrake button slides you round corners") },
   { id: "wounded", when: ({ health }) => health < 0.4, urgent: true, text: t("Badly hurt? Keep moving: zombies drop healing more often now") },
   { id: "dash", when: ({ close, health }) => close >= 3 || health < 0.7, until: "dash", urgent: true, text: t("{dash} dashes you out of trouble, and nothing hurts you as it starts"), touch: t("The arrow button dashes you out of trouble, and nothing hurts you as it starts") },
   { id: "reload", when: ({ magazine, spare }) => magazine <= 0.35 && spare, until: "reload", urgent: true, text: t("{reload} reloads. Do it before you run dry"), touch: t("The round arrow button reloads. Do it before you run dry") },

@@ -27,7 +27,7 @@ function asks(order: number): TDriverAsks {
   const time = order * FRAME;
   const way = time < 1 ? 0 : time < 2 ? 0.9 : time < 2.6 ? 1.6 : time < 4 ? 0.2 : Math.sin(time * 1.7) * 1.2;
 
-  return { move: { x: Math.cos(way), y: Math.sin(way) }, handbrake: time > 2.1 && time < 2.5 };
+  return { move: { x: Math.cos(way), y: Math.sin(way) }, keys: false, handbrake: time > 2.1 && time < 2.5 };
 }
 
 /**

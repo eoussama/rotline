@@ -41,10 +41,13 @@ export interface TMotion extends TCarPose {
 }
 
 /**
- * What a driver asks of a car: the way to go, in the world, at most of length 1, and whether the handbrake is on.
+ * What a driver asks of a car, at most of length 1, and whether the handbrake is on. With a stick, it's the way to go,
+ * in the world. With keys, which always do the same whichever way the car points, it's the pedals and the wheel: up is
+ * the gas, down brakes and then backs up, and left and right turn the wheel as whoever sits behind it sees them.
  */
 export interface TDriverAsks {
   readonly move: TVec;
+  readonly keys: boolean;
   readonly handbrake: boolean;
 }
 
@@ -136,6 +139,12 @@ const BACK = { from: 2.2, keep: 1.4, straight: 2.7 } as const;
 const TURN = { eager: 7, response: 11, way: 120, least: 0.42, stiff: 0.32, handbrake: 1.45, most: 5 } as const;
 
 /**
+ * How a car takes the wheel turned by keys, which are all or nothing: how fast it turns in, a little at a time so that
+ * a tap only nudges it, and how much faster it straightens out once they're let go of.
+ */
+const WHEEL = { turns: 7, straightens: 14 } as const;
+
+/**
  * How fast a car loses its speed: rolling on its own, and with the handbrake on.
  */
 const DRAG = { rolling: 0.9, handbrake: 1.1 } as const;
@@ -182,7 +191,72 @@ export function fade(from: number, to: number, rate: number, seconds: number): n
 }
 
 /**
- * Takes a car on for a moment by its engine, wheels and tires alone: toward the stick, braking before it backs up.
+ * What a car is to do for its driver: how far down the gas is, from 0 to 1, or below nothing to brake and then back up,
+ * and how fast to turn, in radians a second, though it may not be able to, and how eagerly it takes that up.
+ */
+interface THandling {
+  readonly gas: number;
+  readonly turn: number;
+  readonly response: number;
+}
+
+/**
+ * Finds what a car is to do for a stick that points where to go.
+ *
+ * @param move Which way, in the world, and how far it's pushed
+ * @param heading The way the car points
+ * @param speed How fast it goes the way it points
+ * @returns What it's to do
+ */
+function byStick(move: TVec, heading: number, speed: number): THandling {
+  const push = Math.min(1, length(move));
+
+  if (push <= DEAD) {
+    return { gas: 0, turn: 0, response: TURN.response };
+  }
+
+  const stick = toGround(move);
+  const off = shortestTurn(Math.atan2(stick.y, stick.x) - heading);
+  const back = Math.abs(off) > (speed < -STILL ? BACK.keep : BACK.from);
+  // Backing up, its tail goes where the stick points.
+  const turn = !back ? off : speed > STILL ? (Math.abs(off) > BACK.straight ? 0 : off) : shortestTurn(off + Math.PI);
+
+  return { gas: back ? -push : push, turn: turn * TURN.eager, response: TURN.response };
+}
+
+/**
+ * Finds what a car is to do for its pedals and its wheel. Each key is all or nothing, two at once too. Backing up, it
+ * goes round the way the wheel is turned, as any car does, so its nose swings the other way.
+ *
+ * @param move The pedals, up and down, and the wheel, left and right
+ * @param speed How fast it goes the way it points
+ * @returns What it's to do
+ */
+function byKeys(move: TVec, speed: number): THandling {
+  const pressed = (way: number): number => Math.abs(way) > DEAD ? Math.sign(way) : 0;
+  const [wheel, gas] = [pressed(move.x), pressed(-move.y)];
+  const backs = Math.abs(speed) > STILL ? speed < 0 : gas < 0;
+
+  return { gas, turn: (backs ? -wheel : wheel) * TURN.most, response: wheel === 0 ? WHEEL.straightens : WHEEL.turns };
+}
+
+/**
+ * Finds what a car is to do for its driver.
+ *
+ * @param asked What they ask
+ * @param motion How it moves
+ * @returns What it's to do
+ */
+export function handling(asked: TDriverAsks, motion: Pick<TMotion, "heading" | "velocity">): THandling {
+  const { move, keys } = asked;
+  const { heading, velocity } = motion;
+  const speed = dot(velocity, wayOf(heading));
+
+  return keys ? byKeys(move, speed) : byStick(move, heading, speed);
+}
+
+/**
+ * Takes a car on for a moment by its engine, wheels and tires alone, braking before it backs up.
  *
  * @param motion How it moves
  * @param asked What its driver asks
@@ -193,41 +267,35 @@ export function fade(from: number, to: number, rate: number, seconds: number): n
  */
 function drive(motion: TMotion, asked: TDriverAsks, build: TCarBuild, hold: number, seconds: number): TMotion {
   const { heading, velocity } = motion;
-  const { top, reverse, pull, brake, turn, grip } = build;
+  const { top, reverse, pull, brake, grip } = build;
   const ahead = wayOf(heading);
   const aside = { x: -ahead.y, y: ahead.x };
   const speed = dot(velocity, ahead);
-  const push = Math.min(1, length(asked.move));
-  const pushed = push > DEAD;
-  const stick = toGround(asked.move);
-  const off = pushed ? shortestTurn(Math.atan2(stick.y, stick.x) - heading) : 0;
-  const back = pushed && Math.abs(off) > (speed < -STILL ? BACK.keep : BACK.from);
+  const { gas, turn, response } = handling(asked, motion);
   let along = speed;
 
-  if (!pushed) {
+  if (gas === 0) {
     along = fade(speed, 0, DRAG.rolling, seconds);
   }
-  else if (back && speed > STILL) {
+  else if (gas < 0 && speed > STILL) {
     along = Math.max(0, speed - brake * seconds);
   }
-  else if (!back && speed < -STILL) {
+  else if (gas > 0 && speed < -STILL) {
     along = Math.min(0, speed + brake * seconds);
   }
   else {
-    const most = back ? reverse : top;
+    const most = gas < 0 ? reverse : top;
 
-    along = fade(speed, (back ? -most : most) * push, pull / most, seconds);
+    along = fade(speed, most * gas, pull / most, seconds);
   }
 
   if (asked.handbrake) {
     along = fade(along, 0, DRAG.handbrake, seconds);
   }
 
-  // Backing up, its tail goes where the stick points.
-  const toward = !back ? off : speed > STILL ? (Math.abs(off) > BACK.straight ? 0 : off) : shortestTurn(off + Math.PI);
   const pace = Math.abs(speed);
-  const most = turn * Math.max(pushed ? TURN.least * push : 0, Math.min(1, pace / TURN.way)) * (1 - TURN.stiff * Math.min(1, pace / top)) * (asked.handbrake ? TURN.handbrake : 1);
-  const spin = fade(motion.spin, Math.max(-most, Math.min(most, toward * TURN.eager)), TURN.response, seconds);
+  const most = build.turn * Math.max(TURN.least * Math.abs(gas), Math.min(1, pace / TURN.way)) * (1 - TURN.stiff * Math.min(1, pace / top)) * (asked.handbrake ? TURN.handbrake : 1);
+  const spin = fade(motion.spin, Math.max(-most, Math.min(most, turn)), response, seconds);
   const slide = dot(velocity, aside);
   const holds = grip * hold * (asked.handbrake ? SLIP.handbrake : Math.abs(slide) > SLIP.from ? SLIP.sliding : 1);
   const across = fade(slide, 0, holds, seconds);

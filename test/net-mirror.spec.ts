@@ -19,7 +19,7 @@ function player(seat: number, x: number, more: Partial<TPlayerLook> = {}): TPlay
 }
 
 function car(id: number, x: number, more: Partial<TRideLook["motion"]> = {}): TRideLook {
-  return { id, motion: { at: { x, y: 2500 }, heading: 0, velocity: { x: 400, y: 0 }, spin: 0, ...more }, asked: { move: { x: 1, y: 0 }, handbrake: false } };
+  return { id, motion: { at: { x, y: 2500 }, heading: 0, velocity: { x: 400, y: 0 }, spin: 0, ...more }, asked: { move: { x: 1, y: 0 }, keys: true, handbrake: false } };
 }
 
 function snapshot(time: number, bodies: readonly TBodyLook[], players: readonly TPlayerLook[] = [player(0, 5000)], cars: readonly TRideLook[] = []): TSnapshot {
@@ -73,7 +73,7 @@ describe("snapshots", () => {
     const [told] = piece?.head?.cars ?? [];
 
     expect(piece?.head?.aboard).toEqual({ car: 70_000, motion });
-    expect(told).toMatchObject({ id: 70_000, asked: { move: { x: 1, y: 0 }, handbrake: false }, motion: { velocity: { x: -300.5, y: 12 }, spin: -2.345 } });
+    expect(told).toMatchObject({ id: 70_000, asked: { move: { x: 1, y: 0 }, keys: true, handbrake: false }, motion: { velocity: { x: -300.5, y: 12 }, spin: -2.345 } });
     expect(told?.motion.at.x).toBeCloseTo(9000.2, 0);
     expect(Math.cos((told?.motion.heading ?? 0) + 1.2)).toBeCloseTo(1, 6);
     expect(piece?.bodies).toHaveLength(1);

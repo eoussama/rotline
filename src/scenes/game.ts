@@ -1815,7 +1815,7 @@ export class GameScene extends Scene {
     }
 
     if (drives) {
-      driving.drive({ move: input.move, handbrake: input.dashHeld }, own);
+      driving.drive({ move: input.move, keys: input.device === "keyboard", handbrake: input.dashHeld }, own);
     }
 
     if (aboard) {
@@ -2367,6 +2367,7 @@ export class GameScene extends Scene {
       charged: this.#ability.view.charge >= 1,
       builds: this.#building.unlocked,
       goal: this.#seat.goals.view?.state === "open",
+      drives: this.#world.driving.riding()?.drives === true,
     }, did, seconds, { taken: isDefined(this.#banner()) || isDefined(this.#feedback.call), hot: this.#feedback.heat >= SETTINGS.calls.hot });
   }
 

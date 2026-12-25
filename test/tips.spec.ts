@@ -9,7 +9,7 @@ import { NO_TIPS, readingTime, stepTips } from "../src/core/tips";
 
 
 
-const QUIET: TTipScene = { seconds: 60, round: 0, onBreak: false, nearby: null, holding: null, magazine: 1, spare: true, health: 1, close: 0, kills: 0, grenades: 0, mines: 0, spareGun: false, charged: false, builds: false, goal: false };
+const QUIET: TTipScene = { seconds: 60, round: 0, onBreak: false, nearby: null, holding: null, magazine: 1, spare: true, health: 1, close: 0, kills: 0, grenades: 0, mines: 0, spareGun: false, charged: false, builds: false, goal: false, drives: false };
 const CLEAR = { taken: false, hot: false };
 const HOT = { taken: false, hot: true };
 const NOTHING = new Set<TDeed>();

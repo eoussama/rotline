@@ -16,7 +16,7 @@ import { Driving } from "../src/systems/driving";
 
 
 
-const RIGHT: TDriverAsks = { move: { x: 1, y: 0 }, handbrake: false };
+const RIGHT: TDriverAsks = { move: { x: 1, y: 0 }, keys: false, handbrake: false };
 const BESIDE: TVec = { x: 400, y: 325 };
 
 /**
