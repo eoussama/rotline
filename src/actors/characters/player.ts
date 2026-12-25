@@ -322,7 +322,7 @@ export class Player extends Character {
     this.haste = 1;
     this.grip = 1;
     this.#carrying = false;
-    this.#mount = null;
+    this.#dismount();
     this.#flash = 0;
     this.#swing = 0;
     this.#reel = 0;

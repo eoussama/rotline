@@ -64,8 +64,8 @@ export type TShootables = Pick<Carrying, "bodyAt" | "hit" | "near">;
  * What the bullet system reports as bullets fly.
  */
 export interface TBulletListeners {
-  /** A shot set off: from where, which way, what it carries, and where whoever fired it stands */
-  readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec) => void;
+  /** A shot set off: from where, which way, what it carries, and where whoever fired it stands and what they ride */
+  readonly fired: (from: TVec, direction: TVec, shot: TShot, feet: TVec, ridden: TNullable<number>) => void;
   /** A bullet struck a wall: where, just inside it, and the way it flew */
   readonly wall: (position: TVec, direction: TVec) => void;
   /** A shot of any kind, a beam or a lick of flame too, was stopped by a bigger prop: which, what it carries, and how hard it hit */
@@ -103,7 +103,6 @@ export class Bullets {
   readonly #on: TBulletListeners;
   readonly #bullets: ActorPool<Bullet>;
   readonly #things: () => TShootables;
-  readonly #rides: () => TNullable<number>;
 
   /**
    * Creates the bullet system.
@@ -113,14 +112,12 @@ export class Bullets {
    * @param turn Whose turn it is
    * @param on What to call as bullets strike walls and stop, in the turn of whoever fired them
    * @param things Gets the breakable things bullets strike, in the town as it is now
-   * @param rides Gets the big prop whoever's turn it is rides, such as a car, which their shots fly past
    */
-  constructor(scene: Scene, level: Level, turn: Turn, on: TBulletListeners, things: () => TShootables, rides: () => TNullable<number>) {
+  constructor(scene: Scene, level: Level, turn: Turn, on: TBulletListeners, things: () => TShootables) {
     this.#level = level;
     this.#turn = turn;
     this.#on = on;
     this.#things = things;
-    this.#rides = rides;
     this.#bullets = new ActorPool<Bullet>(scene, () => new Bullet());
   }
 
@@ -131,9 +128,10 @@ export class Bullets {
    * @param direction Its unit direction
    * @param shot What it carries
    * @param feet Where whoever fires it stands
+   * @param ridden The big prop they ride, such as a car, which it flies past, or `null`
    * @param skip Zombies it passes without striking
    */
-  fire(position: TVec, direction: TVec, shot: TShot, feet: TVec = below(position), skip: Iterable<unknown> = []): void {
+  fire(position: TVec, direction: TVec, shot: TShot, feet: TVec = below(position), ridden: TNullable<number> = null, skip: Iterable<unknown> = []): void {
     // One standing right at breakable things, such as a wall of them, shoots over them.
     const over = [position, below(position)].flatMap(point => this.#things().near(point, SETTINGS.carry.shootOver));
 
@@ -141,8 +139,8 @@ export class Bullets {
 
     bullet.owner = this.#turn.seat;
     bullet.foretold = this.#turn.foretold;
-    bullet.launch(position, direction, shot, this.#path(position, feet), over, skip);
-    this.#on.fired(position, direction, shot, feet);
+    bullet.launch(position, direction, shot, this.#path(position, feet, ridden), over, skip);
+    this.#on.fired(position, direction, shot, feet, ridden);
   }
 
   /**
@@ -154,10 +152,10 @@ export class Bullets {
    * @param shot What it carries
    * @param horde The horde it strikes
    * @param feet Where whoever fires it stands
+   * @param ridden The big prop they ride, which it passes, or `null`
    * @returns Where it ended
    */
-  beam(from: TVec, direction: TVec, reach: number, shot: TShot, horde: Horde, feet: TVec): TVec {
-    const ridden = this.#rides();
+  beam(from: TVec, direction: TVec, reach: number, shot: TShot, horde: Horde, feet: TVec, ridden: TNullable<number>): TVec {
     const path = new ShotPath(from, feet, position => this.#level.solidToShots(position, ridden), undefined, ridden);
     const { end, stop, hits } = traceBeam(from, direction, reach, MAX_STEP, position => this.#bodiesAt(position, horde), position => path.reach(position));
 
@@ -185,13 +183,13 @@ export class Bullets {
    * @param shot What it carries
    * @param horde The horde it strikes
    * @param feet Where whoever fires it stands
+   * @param ridden The big prop they ride, which it passes, or `null`
    */
-  bolt(from: TVec, direction: TVec, reach: number, cone: number, shot: TShot, horde: Horde, feet: TVec): void {
+  bolt(from: TVec, direction: TVec, reach: number, cone: number, shot: TShot, horde: Horde, feet: TVec, ridden: TNullable<number>): void {
     // Aimed from the shooter's body, not the end of the barrel, which reaches past a zombie up close.
     const hip = sub(from, scale(direction, distance(from, feet)));
     const far = reach + distance(from, feet);
     const ahead = [...horde.bodiesWithin(hip, far), ...this.rivals?.bodiesWithin(hip, far) ?? []].filter(({ bodyCenter }) => dot(normalize(sub(bodyCenter, hip)), direction) >= Math.cos(cone));
-    const ridden = this.#rides();
     const target = pickTarget(from, ahead, ({ bodyCenter }) => this.#level.clearShot(from, feet, bodyCenter, ridden));
 
     if (!target) {
@@ -298,10 +296,10 @@ export class Bullets {
    *
    * @param from Where it's fired from
    * @param feet Where whoever fires it stands
+   * @param ridden The big prop they ride, or `null`
    * @returns Its path
    */
-  #path(from: TVec, feet: TVec): ShotPath {
-    const ridden = this.#rides();
+  #path(from: TVec, feet: TVec, ridden: TNullable<number>): ShotPath {
     const behind = new Set([from, below(from), feet].flatMap(point => this.#level.coversAt(point)));
 
     if (isDefined(ridden)) {
@@ -558,7 +556,7 @@ export class Bullets {
     const shot = { ...bullet.shot, damage: bullet.damage * SPLINTER.damage, life: bullet.shot.life * SPLINTER.life, pierce: 0, split: 0 };
 
     for (let index = 0; index < split; index++) {
-      this.fire(at, rotate(bullet.direction, (index - (split - 1) / 2) * SPLINTER.gap), shot, undefined, [body]);
+      this.fire(at, rotate(bullet.direction, (index - (split - 1) / 2) * SPLINTER.gap), shot, undefined, bullet.flight?.ridden, [body]);
     }
   }
 }

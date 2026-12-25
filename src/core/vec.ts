@@ -140,6 +140,21 @@ export function between(from: TVec, to: TVec, share: number): TVec {
 }
 
 /**
+ * Finds where someone hopping from one spot to another is drawn: on the way there, and up in the air.
+ *
+ * @param from Where they jumped off
+ * @param to Where they land
+ * @param share How far along they are, from 0 to 1
+ * @param high How high they get
+ * @returns The point
+ */
+export function hopping(from: TVec, to: TVec, share: number, high: number): TVec {
+  const { x, y } = between(from, to, share);
+
+  return { x, y: y - Math.sin(share * Math.PI) * high };
+}
+
+/**
  * Builds a vector.
  *
  * @param x The horizontal component

@@ -3,7 +3,7 @@ import type { TCarBody } from "../content/vehicles";
 import type { TBox, TVec } from "./vec";
 
 import { fromGround, SLANT, toGround, UPRIGHT } from "./slant";
-import { add, closestInBox, dot, length, rotate, scale, shortestTurn, sub, wayOf } from "./vec";
+import { add, boxAround, closestInBox, dot, length, rotate, scale, shortestTurn, sub, wayOf } from "./vec";
 
 
 
@@ -68,10 +68,16 @@ export interface TGiving {
  */
 export interface TRoad {
   readonly hold: number;
-  /** Lists what stops it in some ground, in the world */
-  readonly blocks: (area: TBox) => readonly TBox[];
-  /** Lists what gives in some ground, none of which is among what stops it */
-  readonly gives: (area: TBox) => readonly TGiving[];
+  /** Lists what's in the way in some ground, in the world */
+  readonly around: (area: TBox) => TObstacles;
+}
+
+/**
+ * What's in a car's way: the ground that stops it, and apart from that, what gives.
+ */
+export interface TObstacles {
+  readonly blocks: readonly TBox[];
+  readonly gives: readonly TGiving[];
 }
 
 /**
@@ -255,14 +261,22 @@ function hullOf(size: TCarBuild["size"]): { readonly radius: number; readonly mi
  * @returns How deep, the way out, and where they touch, or `null` when it's clear of everything
  */
 function deepest(motion: TCarPose, size: TCarBuild["size"], boxes: readonly TBox[]): TNullable<{ readonly depth: number; readonly out: TVec; readonly touch: TVec }> {
-  const { radius, middles } = hullOf(size);
   const at = toGround(motion.at);
+  const reach = Math.hypot(size.length, size.width) / 2;
+  // Most of what's around is out of reach however the car is turned.
+  const close = boxes.filter(box => length(sub(at, closestInBox(at, box))) <= reach);
+
+  if (close.length === 0) {
+    return null;
+  }
+
+  const { radius, middles } = hullOf(size);
   let worst: ReturnType<typeof deepest> = null;
 
   for (const middle of middles) {
     const spot = add(at, rotate(middle, motion.heading));
 
-    for (const box of boxes) {
+    for (const box of close) {
       const touch = closestInBox(spot, box);
       const gap = sub(spot, touch);
       const far = length(gap);
@@ -340,36 +354,58 @@ function flat(box: TBox): TBox {
 }
 
 /**
+ * Finds how fast a spot on a car goes, over the ground: as fast as the car, and as its turning swings it.
+ *
+ * @param motion How the car moves
+ * @param arm The way there from the car's middle, over the ground
+ * @returns The speed
+ */
+export function goingAt(motion: TMotion, arm: TVec): TVec {
+  const { velocity, spin } = motion;
+
+  return add(velocity, { x: -arm.y * spin, y: arm.x * spin });
+}
+
+/**
+ * Has something a car went into take some of its speed, its turning too.
+ *
+ * @param motion How it moves
+ * @param share The share of its speed that takes
+ * @returns How it moves then
+ */
+export function slowDown(motion: TMotion, share: number): TMotion {
+  return { ...motion, velocity: scale(motion.velocity, 1 - share), spin: motion.spin * (1 - share) };
+}
+
+/**
  * Has a car knock aside whatever it touches that gives at the speed it goes, or its tail swings, losing some of its
  * speed to each.
  *
  * @param motion How it moves
  * @param build How it drives
- * @param things What gives, and the ground each stands on
+ * @param things What gives, where each stands over the ground
  * @returns How it moves then, and what gave
  */
-function ram(motion: TMotion, build: TCarBuild, things: readonly { readonly thing: TGiving; readonly box: TBox }[]): Pick<TDriven, "motion" | "rammed"> {
+function ram(motion: TMotion, build: TCarBuild, things: readonly TGiving[]): Pick<TDriven, "motion" | "rammed"> {
   const rammed: TRammed[] = [];
-  let { velocity, spin } = motion;
+  let slowed = motion;
 
-  for (const { thing, box } of things) {
-    const met = deepest(motion, build.size, [box]);
+  for (const thing of things) {
+    const met = deepest(motion, build.size, [thing.box]);
 
     if (met) {
-      const arm = sub(met.touch, toGround(motion.at));
-      const going = add(velocity, { x: -arm.y * spin, y: arm.x * spin });
+      const going = goingAt(slowed, sub(met.touch, toGround(motion.at)));
 
       if (thing.holds === 0 || -dot(going, met.out) * build.heft >= thing.holds) {
         const cost = Math.min(RAM.most, thing.costs / build.heft);
 
-        rammed.push({ thing, at: fromGround(met.touch), sent: fromGround(sub(going, scale(met.out, RAM.ahead))), lost: length(velocity) * cost });
-        velocity = scale(velocity, 1 - cost);
-        spin *= 1 - cost;
+        rammed.push({ thing, at: fromGround(met.touch), sent: fromGround(sub(going, scale(met.out, RAM.ahead))), lost: length(slowed.velocity) * cost });
+        slowed = slowDown(slowed, cost);
       }
     }
   }
 
-  return { motion: rammed.length > 0 ? { ...motion, velocity, spin } : motion, rammed };
+  return { motion: slowed, rammed };
 }
 
 /**
@@ -388,27 +424,30 @@ export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, 
   const fastest = Math.max(top, length(motion.velocity));
   const steps = Math.max(1, Math.ceil(seconds / STEP.seconds - 0.001), Math.ceil((fastest * seconds) / STEP.far));
   const reach = Math.hypot(size.length, size.width) / 2 + fastest * seconds;
-  const { x, y } = motion.at;
-  const area = { left: x - reach, top: y - reach, right: x + reach, bottom: y + reach };
-  const boxes = road.blocks(area).map(flat);
-  let giving = road.gives(area).map(thing => ({ thing, box: flat(thing.box) }));
-  let driven: TDriven = { motion, knock: null, rammed: [] };
+  const { blocks, gives } = road.around(boxAround(motion.at, reach));
+  const boxes = blocks.map(flat);
+  const rammed: TRammed[] = [];
+  let standing = gives.map(thing => ({ ...thing, box: flat(thing.box) }));
+  let going = motion;
+  let hardest: TNullable<TKnock> = null;
 
   for (let step = 0; step < steps; step++) {
-    const { motion: from, knock: harder, rammed: before } = driven;
-    const { motion: through, rammed } = ram(drive(from, asked, build, road.hold, seconds / steps), build, giving);
+    const { motion: through, rammed: gone } = ram(drive(going, asked, build, road.hold, seconds / steps), build, standing);
 
-    if (rammed.length > 0) {
-      giving = giving.filter(({ thing }) => !rammed.some(gone => gone.thing === thing));
-    }
+    rammed.push(...gone);
+    standing = standing.filter(thing => !gone.some(({ thing: given }) => given === thing));
 
     // Too slow for it, a car stops at it as at anything else.
-    const { motion: to, knock } = glance(from, through, size, [...boxes, ...giving.map(({ box }) => box)]);
+    const { motion: to, knock } = glance(going, through, size, [...boxes, ...standing.map(({ box }) => box)]);
 
-    driven = { motion: to, knock: knock && knock.speed > (harder?.speed ?? 0) ? knock : harder, rammed: [...before, ...rammed] };
+    going = to;
+
+    if (knock && (!hardest || knock.speed > hardest.speed)) {
+      hardest = knock;
+    }
   }
 
-  return driven;
+  return { motion: going, knock: hardest, rammed };
 }
 
 /**

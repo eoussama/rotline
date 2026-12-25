@@ -534,7 +534,7 @@ export class Effects {
     const { damage, every } = SETTINGS.fires.smoke;
     const breath = this.#breaths.of(seat);
 
-    breath.left = breathe(breath.left, !player.dead && !player.inside && isDefined(poolAt(smoke, player.pos)), seconds, SETTINGS.fires.smoke);
+    breath.left = breathe(breath.left, !player.dead && !player.riding && isDefined(poolAt(smoke, player.pos)), seconds, SETTINGS.fires.smoke);
     breath.sinceCough += seconds;
 
     if (breath.left <= 0 && breath.sinceCough >= every) {

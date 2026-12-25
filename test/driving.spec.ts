@@ -14,7 +14,7 @@ import { CATALOG } from "./open-ground";
 
 
 const FRAME = 1 / 60;
-const OPEN: TRoad = { hold: 1, blocks: () => [], gives: () => [] };
+const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [] }) };
 const RIGHT: TDriverAsks = { move: { x: 1, y: 0 }, handbrake: false };
 const NOTHING: TDriverAsks = { move: { x: 0, y: 0 }, handbrake: false };
 const BUILDS = VEHICLE_IDS.map(id => [id, VEHICLES[id].build] as const);
@@ -86,7 +86,7 @@ function isIn(motion: TMotion, build: TCarBuild, box: TBox): boolean {
  * @returns The road
  */
 function among(boxes: readonly TBox[]): TRoad {
-  return { ...OPEN, blocks: area => boxes.filter(box => boxesOverlap(box, area)) };
+  return { ...OPEN, around: area => ({ blocks: boxes.filter(box => boxesOverlap(box, area)), gives: [] }) };
 }
 
 describe("driving a car", () => {
@@ -271,7 +271,7 @@ describe("a car running into what gives", () => {
   function drive(from: TMotion, like: { readonly holds?: number; readonly costs?: number }, build = VEHICLES.pickup.build): { readonly end: TMotion; readonly gave: readonly TRammed[] } {
     const gave: TRammed[] = [];
     const thing: TGiving = { box: { left: 95, top: -6, right: 107, bottom: 6 }, holds: 0, costs: 0.02, give: () => {}, ...like };
-    const road: TRoad = { ...OPEN, gives: () => gave.length > 0 ? [] : [thing] };
+    const road: TRoad = { ...OPEN, around: () => ({ blocks: [], gives: gave.length > 0 ? [] : [thing] }) };
     let end = from;
 
     for (let time = 0; time < 1; time += FRAME) {
@@ -312,7 +312,7 @@ describe("a car running into what gives", () => {
   it("sends things off with its tail as it swings round", () => {
     const { size } = VEHICLES.pickup.build;
     const box = { left: -size.length / 2 - 2, top: fromGround({ x: 0, y: size.width / 2 + 1 }).y, right: -size.length / 2 + 10, bottom: fromGround({ x: 0, y: size.width / 2 + 13 }).y };
-    const { rammed: [met] } = driveCar({ ...still(), spin: -3 }, NOTHING, VEHICLES.pickup.build, { ...OPEN, gives: () => [{ box, holds: 0, costs: 0, give: () => {} }] }, 0.1);
+    const { rammed: [met] } = driveCar({ ...still(), spin: -3 }, NOTHING, VEHICLES.pickup.build, { ...OPEN, around: () => ({ blocks: [], gives: [{ box, holds: 0, costs: 0, give: () => {} }] }) }, 0.1);
 
     expect(met!.sent.y).toBeGreaterThan(100);
   });

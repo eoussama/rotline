@@ -1,7 +1,7 @@
 import type { TCarBuild, TMotion } from "./driving";
 import type { TVec } from "./vec";
 
-import { wayFromCar } from "./driving";
+import { goingAt, slowDown, wayFromCar } from "./driving";
 import { fromGround, toGround } from "./slant";
 import { add, dot, length, normalize, scale, sub } from "./vec";
 
@@ -59,7 +59,7 @@ const TOUCH = 1.5;
  */
 export function runOver<T extends TBody>(motion: TMotion, build: TCarBuild, bodies: readonly T[], seconds: number): TRunOver<T> {
   const struck: TStruck<T>[] = [];
-  let { velocity, spin } = motion;
+  let slowed = motion;
   let pushing = 0;
 
   for (const body of bodies) {
@@ -69,15 +69,12 @@ export function runOver<T extends TBody>(motion: TMotion, build: TCarBuild, bodi
     if (far <= body.radius + TOUCH) {
       const arm = toGround(sub(body.at, motion.at));
       const out = normalize(far > 0 ? gap : arm);
-      const going = add(velocity, { x: -arm.y * spin, y: arm.x * spin });
+      const going = goingAt(slowed, arm);
       const speed = dot(going, out);
 
       if (speed >= RUN.least && body.fresh) {
-        const kept = 1 - Math.min(RUN.most, (body.mass * RUN.costs) / build.heft);
-
         struck.push({ body, speed, way: normalize(fromGround(add(normalize(going), scale(out, RUN.aside)))) });
-        velocity = scale(velocity, kept);
-        spin *= kept;
+        slowed = slowDown(slowed, Math.min(RUN.most, (body.mass * RUN.costs) / build.heft));
       }
       else if (speed > 0) {
         pushing += body.mass;
@@ -86,8 +83,8 @@ export function runOver<T extends TBody>(motion: TMotion, build: TCarBuild, bodi
   }
 
   if (pushing > 0) {
-    velocity = scale(velocity, Math.exp((-pushing * RUN.drag * seconds) / build.heft));
+    slowed = { ...slowed, velocity: scale(slowed.velocity, Math.exp((-pushing * RUN.drag * seconds) / build.heft)) };
   }
 
-  return { motion: struck.length > 0 || pushing > 0 ? { ...motion, velocity, spin } : motion, struck };
+  return { motion: slowed, struck };
 }

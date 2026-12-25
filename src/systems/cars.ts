@@ -84,9 +84,10 @@ interface TStanding {
   readonly home: TCarPose;
   readonly base: TBox;
   readonly picture: CarPicture;
-  /** How it stands now, and the ground it takes up */
+  /** How it stands now, the ground it takes up, and the box around that */
   pose: TCarPose;
   ground: readonly TBox[];
+  whole: TBox;
   /** The ground its flames burn over, and where they start */
   hood: TVec;
   flames: TVec;
@@ -263,6 +264,7 @@ export class Cars {
         picture: new CarPicture(this.#stage, looks, home),
         pose: home,
         ground: [ground],
+        whole: ground,
         ...hoodOf(car, home),
         health: most,
         wrecked: false,
@@ -329,18 +331,17 @@ export class Cars {
     }
 
     car.ground = pose ? carGround(pose, VEHICLES[car.car.make].build.size) : [car.base];
+    car.whole = boxAroundAll(car.ground);
     Object.assign(car, hoodOf(car.car, car.pose));
 
     for (const box of car.ground) {
       this.#ground.add(box, car);
     }
 
-    const whole = boxAroundAll(car.ground);
-
     this.#level.move(id, away ? { boxes: car.ground, covers: carCovers(car.pose, VEHICLES[car.car.make].body), toll: rests ? TOLL : null } : null);
     slant(id, away ? car.ground : null);
-    car.picture.stand(pose, whole);
-    car.fire?.move(car.flames, car.hood, depthAt(whole.bottom) + OVER);
+    car.picture.stand(pose, car.whole);
+    car.fire?.move(car.flames, car.hood, depthAt(car.whole.bottom) + OVER);
 
     if (away) {
       this.#away.add(car);
@@ -383,11 +384,7 @@ export class Cars {
   near(point: TVec, reach: number): TBreakable[] {
     const left = this.#away.size === 0 ? [] : this.#within(point, reach).filter(car => this.#away.has(car));
 
-    return left.flatMap((car) => {
-      const base = boxAroundAll(car.ground);
-
-      return car.ground.map(blocks => ({ base, blocks, placed: true, struck: blows => this.#batter(car, blows * SETTINGS.cars.clawed), whole: car }));
-    });
+    return left.flatMap(car => car.ground.map(blocks => ({ base: car.whole, blocks, struck: blows => this.#batter(car, blows), whole: car })));
   }
 
   /**
@@ -503,6 +500,20 @@ export class Cars {
 
     if (car) {
       this.#hit(car, amount, 0, true);
+    }
+  }
+
+  /**
+   * Wears a car down by what zombies would have hurt whoever rides it with.
+   *
+   * @param id Its map object
+   * @param blows How hard, in a walker's blows
+   */
+  shield(id: number, blows: number): void {
+    const car = this.#cars.get(id);
+
+    if (car) {
+      this.#batter(car, blows, true);
     }
   }
 
@@ -636,13 +647,16 @@ export class Cars {
    * it blows up, it's still the doing of whoever last hurt it.
    *
    * @param car The car
-   * @param amount How hard, in pistol hits
+   * @param blows How hard, in a walker's blows
+   * @param quiet Whether it isn't heard, such as when it goes on and on
    */
-  #batter(car: TStanding, amount: number): void {
+  #batter(car: TStanding, blows: number, quiet = false): void {
+    const amount = blows * SETTINGS.cars.clawed;
+
     if (!car.wrecked) {
       const { by } = car;
 
-      this.#hit(car, amount);
+      this.#hit(car, amount, 0, quiet);
       car.by = by;
 
       return;

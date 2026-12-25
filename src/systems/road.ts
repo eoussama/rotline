@@ -21,11 +21,11 @@ import { SETTINGS } from "../settings";
 export function roadFor(car: number, level: Pick<Level, "roadblocks">, fixtures: readonly TBox[], wet: boolean, gives: (area: TBox) => readonly TGiving[]): TRoad {
   return {
     hold: wet ? SETTINGS.cars.wetHold : 1,
-    blocks: (area) => {
-      const giving = new Set(gives(area).map(({ box }) => box));
+    around: (area) => {
+      const giving = gives(area);
+      const loose = new Set(giving.map(({ box }) => box));
 
-      return [...level.roadblocks(area, car).filter(box => !giving.has(box)), ...fixtures.filter(box => boxesOverlap(box, area))];
+      return { gives: giving, blocks: [...level.roadblocks(area, car).filter(box => !loose.has(box)), ...fixtures.filter(box => boxesOverlap(box, area))] };
     },
-    gives,
   };
 }

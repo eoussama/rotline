@@ -50,7 +50,7 @@ function press(build: TCarBuild, count: number): number {
     const { at } = motion;
     const crowd = Array.from({ length: count }, (_, index) => ({ ...body({ x: build.size.length / 2 + 4, y: (index - count / 2) * 5 }), at: { x: at.x + build.size.length / 2 + 4, y: at.y + (index - count / 2) * 5 } }));
 
-    motion = runOver(driveCar(motion, { move: { x: 1, y: 0 }, handbrake: false }, build, { hold: 1, blocks: () => [], gives: () => [] }, FRAME).motion, build, crowd, FRAME).motion;
+    motion = runOver(driveCar(motion, { move: { x: 1, y: 0 }, handbrake: false }, build, { hold: 1, around: () => ({ blocks: [], gives: [] }) }, FRAME).motion, build, crowd, FRAME).motion;
   }
 
   return length(motion.velocity);

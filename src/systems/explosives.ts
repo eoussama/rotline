@@ -74,8 +74,8 @@ type TMineState = Pick<TCharge, "armed" | "chained" | "owner" | "blast"> & { rea
 export interface TExplosivesListeners {
   /** What a zombie threw is in the air: whether it's acid, where it is, and the frame time */
   readonly flying: (acid: boolean, at: TVec, seconds: number) => void;
-  /** Something was lobbed: what, from where, to where, how many seconds it flies, how high, and where whoever threw it stands */
-  readonly lobbed: (kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, feet: TVec) => void;
+  /** Something was lobbed: what, from where, to where, how many seconds it flies, how high, and where whoever threw it stands and what they ride */
+  readonly lobbed: (kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, feet: TVec, ridden: TNullable<number>) => void;
   /** Something blew up or splashed down: where, its burst, and what it was */
   readonly burst: (at: TVec, blast: TBlast, kind: TChargeKind) => void;
   /** A grenade or sensor bomb came to rest on the ground */
@@ -115,7 +115,6 @@ export class Explosives {
   readonly #scene: Scene;
   readonly #level: Level;
   readonly #turn: Turn;
-  readonly #rides: () => TNullable<number>;
   readonly #on: TExplosivesListeners;
   #charges: TCharge[] = [];
 
@@ -131,14 +130,12 @@ export class Explosives {
    * @param scene The scene explosives are drawn in
    * @param level The level, whose walls stop them in flight
    * @param turn Whose turn it is
-   * @param rides Gets the big prop whoever's turn it is rides, such as a car, which what they throw flies past
    * @param on What to call as they land, arm and blow up, in the turn of whoever they're from
    */
-  constructor(scene: Scene, level: Level, turn: Turn, rides: () => TNullable<number>, on: TExplosivesListeners) {
+  constructor(scene: Scene, level: Level, turn: Turn, on: TExplosivesListeners) {
     this.#scene = scene;
     this.#level = level;
     this.#turn = turn;
-    this.#rides = rides;
     this.#on = on;
     paintExplosives();
   }
@@ -155,12 +152,13 @@ export class Explosives {
    * @param blast Its burst
    * @param feet Where whoever throws it stands: right up against a car or a wall, their hands are
    * drawn over it, so it flies from the ground under them instead of from inside it
+   * @param ridden The big prop they ride, such as a car, which doesn't stop it, or `null`
    */
-  lob(kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast, feet: TVec = from): void {
-    const raised = this.#level.solidToShots(from, this.#rides()) ? Math.max(0, feet.y - from.y) : 0;
+  lob(kind: TLobbed, from: TVec, to: TVec, seconds: number, peak: number, blast: TBlast, feet: TVec = from, ridden: TNullable<number> = null): void {
+    const raised = this.#level.solidToShots(from, ridden) ? Math.max(0, feet.y - from.y) : 0;
 
-    this.#add({ kind, blast, from: { x: from.x, y: from.y + raised }, to, raised, flight: seconds, peak, elapsed: 0, fuse: kind === "grenade" ? GRENADE_THROW.fuse : 0, armed: false, chained: false });
-    this.#on.lobbed(kind, from, to, seconds, peak, feet);
+    this.#add({ kind, blast, ridden, from: { x: from.x, y: from.y + raised }, to, raised, flight: seconds, peak, elapsed: 0, fuse: kind === "grenade" ? GRENADE_THROW.fuse : 0, armed: false, chained: false });
+    this.#on.lobbed(kind, from, to, seconds, peak, feet, ridden);
   }
 
   /**
@@ -213,7 +211,7 @@ export class Explosives {
    * @returns The bomb
    */
   #lay(key: number, at: TVec, blast: TBlast): TCharge {
-    const mine = this.#add({ kind: "mine", blast, from: at, to: at, raised: 0, flight: 0, peak: 0, elapsed: 0, fuse: MINE_SENSOR.arm, armed: false, chained: false }, key);
+    const mine = this.#add({ kind: "mine", blast, ridden: null, from: at, to: at, raised: 0, flight: 0, peak: 0, elapsed: 0, fuse: MINE_SENSOR.arm, armed: false, chained: false }, key);
 
     this.#count = Math.max(this.#count, key + 1);
     this.#on.landed(at);
@@ -268,7 +266,7 @@ export class Explosives {
    * @param key What tells it from the others, for a sensor bomb
    * @returns The charge
    */
-  #add(charge: Omit<TCharge, "owner" | "key" | "foretold" | "ridden" | "body" | "shadow">, key = 0): TCharge {
+  #add(charge: Omit<TCharge, "owner" | "key" | "foretold" | "body" | "shadow">, key = 0): TCharge {
     const body = new Actor({ pos: vec(charge.from.x, charge.from.y) });
     const shadow = new Actor({ pos: vec(charge.from.x, charge.from.y), z: -0.4 });
 
@@ -277,7 +275,7 @@ export class Explosives {
     this.#scene.add(shadow);
     this.#scene.add(body);
 
-    const added = { ...charge, owner: this.#turn.seat, key, foretold: this.#turn.foretold, ridden: this.#rides(), body, shadow };
+    const added = { ...charge, owner: this.#turn.seat, key, foretold: this.#turn.foretold, body, shadow };
 
     this.#charges.push(added);
     this.#show(added);

@@ -16,7 +16,7 @@ import { COMPANIONS } from "../content/companions";
 import { ZOMBIES } from "../content/zombies";
 import { slideCircle } from "../core/collision";
 import { errandOf, paceOf } from "../core/companion";
-import { add, distance, length, normalize, offset, scale, sub } from "../core/vec";
+import { add, distance, hopping, length, normalize, offset, scale, sub } from "../core/vec";
 
 
 
@@ -290,11 +290,10 @@ export class Companion {
 
     const { from, spent } = this.#hop;
     const share = Math.min(1, (spent + seconds) / HOP.seconds);
-    const { x, y } = add(scale(from, 1 - share), scale(at, share));
 
     this.#hop.spent = share * HOP.seconds;
     body.mounted = depth;
-    body.step({ x, y: y - Math.sin(share * Math.PI) * HOP.high }, share < 1 ? "rush" : "idle", seconds);
+    body.step(hopping(from, at, share, HOP.high), share < 1 ? "rush" : "idle", seconds);
   }
 
   /**

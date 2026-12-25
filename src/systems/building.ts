@@ -1124,7 +1124,7 @@ export class Building {
    * @param piece The piece
    */
   #stand(piece: TPiece): void {
-    piece.parts = this.#groundsOf(piece.tile, piece).map(ground => ({ base: ground, blocks: ground, placed: true, struck: (amount: number) => this.#strike(piece, amount * this.might) }));
+    piece.parts = this.#groundsOf(piece.tile, piece).map(ground => ({ base: ground, blocks: ground, struck: (amount: number) => this.#strike(piece, amount * this.might) }));
     this.#draw(piece);
   }
 

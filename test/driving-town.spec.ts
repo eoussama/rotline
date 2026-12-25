@@ -96,7 +96,7 @@ describe("a car driven about a town", () => {
         let asked: TDriverAsks = { move: { x: 1, y: 0 }, handbrake: false };
 
         // Out of the start's yard, onto the street.
-        for (let tries = 0; carGround(motion, { length: build.size.length + 30, width: build.size.width + 30 }).some(box => road.blocks(box).some(block => boxesOverlap(block, box))); tries++) {
+        for (let tries = 0; carGround(motion, { length: build.size.length + 30, width: build.size.width + 30 }).some(box => road.around(box).blocks.some(block => boxesOverlap(block, box))); tries++) {
           const way = wayOf(random() * Math.PI * 2);
 
           motion = { ...motion, at: { x: start.x + way.x * (tries * 4), y: start.y + way.y * (tries * 4) } };
@@ -111,7 +111,7 @@ describe("a car driven about a town", () => {
 
           rammed.forEach(({ thing, sent }) => thing.give(sent));
 
-          const near = road.blocks(boxAround(next.at, build.size.length));
+          const near = road.around(boxAround(next.at, build.size.length)).blocks;
 
           deepest = Math.max(deepest, ...near.map(block => sunk(next, build.size, block)));
 
@@ -137,7 +137,7 @@ describe("a car driven about a town", () => {
     const at = boxMiddle(cone.box);
     const road = roadFor(-1, level, [], false, () => [{ box: cone.box, ...SETTINGS.carry.things.cone.rammed, give: () => level.liftProp(cone.id) }]);
 
-    expect(road.blocks(boxAround(at, 4))).toEqual([]);
-    expect(roadFor(-1, level, [], false, () => []).blocks(boxAround(at, 4))).toEqual([cone.box]);
+    expect(road.around(boxAround(at, 4)).blocks).toEqual([]);
+    expect(roadFor(-1, level, [], false, () => []).around(boxAround(at, 4)).blocks).toEqual([cone.box]);
   });
 });

@@ -864,8 +864,8 @@ export class GameScene extends Scene {
       arc: (from, to) => this.#cues.arc(from, to),
       chilled: at => this.#cues.chilled(at),
       refund: gun => this.#arsenal.refund(gun),
-    }, () => this.#world.carrying, () => this.#player.rides);
-    this.#explosives = new Explosives(this, this.#level, this.#turn, () => this.#player.rides, {
+    }, () => this.#world.carrying);
+    this.#explosives = new Explosives(this, this.#level, this.#turn, {
       flying: (acid, at, seconds) => this.#feedback.flying(acid, at, seconds),
       lobbed: (...about) => this.#pass("lobbed", about),
       burst: (at, blast, kind) => this.#landed(at, blast, kind),
@@ -1089,7 +1089,7 @@ export class GameScene extends Scene {
       },
       arc: (from, to) => this.#cues.arc(from, to),
       sawed: (tip, angle, bit) => this.#onSawed(tip, angle, bit),
-      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast, this.#player.pos),
+      lob: (from, to, flight, peak, blast) => this.#explosives.lob("shell", from, to, flight, peak, blast, this.#player.pos, this.#player.rides),
       beam: (from, to, color) => this.#cues.beam(from, to, color),
       charging: (muzzle, share) => this.#cues.charging(muzzle, share),
     });
@@ -1815,7 +1815,7 @@ export class GameScene extends Scene {
         ground: seated.ride.motion.at,
         depth: seated.depth,
         // What reaches several of them wears it once.
-        takes: driving.riders(seated.ride.id)[0] === this.#turn.seat ? harm => this.#world.cars.knock(seated.ride.id, (harm / SETTINGS.zombie.damage) * SETTINGS.cars.clawed) : null,
+        takes: driving.riders(seated.ride.id)[0] === this.#turn.seat ? harm => this.#world.cars.shield(seated.ride.id, harm / SETTINGS.zombie.damage) : null,
         edge: seated.edge,
       });
     }
@@ -2518,7 +2518,7 @@ export class GameScene extends Scene {
 
   /**
    * What zombies break through when it's in their way: what the player built, cars they left there, and props they
-   * set down.
+   * set down. What lies about the town is left be, since zombies find their way around it.
    *
    * @returns It
    */
@@ -2526,7 +2526,7 @@ export class GameScene extends Scene {
     const { cars, carrying } = this.#world;
 
     return {
-      near: (point, reach) => [...this.#building.near(point, reach), ...cars.near(point, reach), ...carrying.near(point, reach)],
+      near: (point, reach) => [...this.#building.near(point, reach), ...cars.near(point, reach), ...carrying.near(point, reach).filter(({ placed }) => placed)],
     };
   }
 
@@ -3509,7 +3509,7 @@ export class GameScene extends Scene {
     const flight = shellFlight(from, this.#stint.aim, input.target, range, speed);
 
     this.#arsenal.loadout = spent;
-    this.#explosives.lob("grenade", from, flight.to, flight.seconds, peak, EXPLOSIVES.grenade.blast, this.#player.pos);
+    this.#explosives.lob("grenade", from, flight.to, flight.seconds, peak, EXPLOSIVES.grenade.blast, this.#player.pos, this.#player.rides);
     this.#cues.toss(from);
     this.#count({ kind: "explosive", explosive: "grenade" });
   }
@@ -4622,8 +4622,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Lands a blast on players, and the props and cars around: all take more the closer they stand. Whoever rides a car
-   * that it wears is spared it.
+   * Lands a blast on players, and the props and cars around: all take more the closer they stand. Whoever is in a car
+   * is spared it, since the car takes it for them, unless it spares cars.
    *
    * @param position The blast's center
    * @param radius How far it reaches
@@ -4632,7 +4632,7 @@ export class GameScene extends Scene {
    * @param hurts Whom it can hurt
    */
   #blastAround(position: TVec, radius: number, damage: number, wear: number, hurts: readonly Seat[]): void {
-    this.#hurtAround(position, radius, damage, wear > 0 ? hurts.filter(({ player }) => !player.riding) : hurts, true);
+    this.#hurtAround(position, radius, damage, hurts.filter(({ player }) => !player.riding), true);
     this.#world.carrying.blast(position, radius);
 
     if (wear > 0) {

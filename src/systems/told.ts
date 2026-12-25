@@ -1,9 +1,8 @@
 import type { TCallId } from "../content/calls";
 import type { TBlast } from "../content/weapons";
-import type { TVec } from "../core/vec";
 import type { Bullets } from "./bullets";
 import type { TCue, TCueStage, TFlight } from "./cues";
-import type { Explosives } from "./explosives";
+import type { Explosives, TExplosivesListeners } from "./explosives";
 import type { Horde, THit } from "./horde";
 import type { Pickups } from "./pickups";
 import type { Seat } from "./seat";
@@ -119,9 +118,9 @@ export function playTold(stage: TToldStage, told: TCue | TFlight): void {
       return;
 
     case "lobbed": {
-      const [kind, from, to, seconds, peak, feet] = about as readonly [Parameters<Explosives["lob"]>[0], TVec, TVec, number, number, TVec];
+      const [kind, from, to, seconds, peak, feet, ridden] = about as Parameters<TExplosivesListeners["lobbed"]>;
 
-      turn.as(seat, () => explosives.lob(kind, from, to, seconds, peak, HARMLESS, feet));
+      turn.as(seat, () => explosives.lob(kind, from, to, seconds, peak, HARMLESS, feet, ridden));
 
       return;
     }

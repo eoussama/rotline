@@ -384,7 +384,7 @@ export class Ability {
 
       // Each ring is turned half a gap, so its bullets fly between the last one's.
       for (const way of ringOfWays(effect.bullets, (left % 2) * (Math.PI / effect.bullets))) {
-        bullets.fire(from, way, shot, player.pos);
+        bullets.fire(from, way, shot, player.pos, player.rides);
       }
 
       this.#on.volley(from);

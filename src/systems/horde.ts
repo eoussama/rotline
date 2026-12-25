@@ -28,11 +28,11 @@ import { isBoss, ZOMBIES } from "../content/zombies";
 import { breakDown } from "../core/breakdown";
 import { ignite, stepBurn, UNBURNT } from "../core/burn";
 import { blockingAhead } from "../core/carry";
-import { keepAway, resolveCircle, slideCircle } from "../core/collision";
+import { hitsWall, keepAway, resolveCircle, slideCircle } from "../core/collision";
 import { findDetour } from "../core/detour";
 import { litShare } from "../core/feel";
 import { computeFlowField, flowDirection, flowDistance, stillFlows } from "../core/flow-field";
-import { isSolid, nearestTiles, tileAt, tileCenter } from "../core/grid";
+import { nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
 import { addPush, shove, stepPush } from "../core/knockback";
 import { boardedWindowAhead, inWindow } from "../core/level";
@@ -100,8 +100,6 @@ export interface TBreakable {
   /** Where its base lies, and the ground it blocks */
   readonly base: TBox;
   readonly blocks: TBox;
-  /** Whether the player put it there: what lies about the town is walked round, not broken through */
-  readonly placed: boolean;
   /** Lands a zombie's blow on it: how much it takes, in a walker's blows */
   readonly struck: (amount: number) => void;
   /** What it's only a part of, such as a car, which a charge runs into once and not part by part */
@@ -157,8 +155,7 @@ const RAM_REACH = 10;
 const STALLED = 0.5;
 
 /**
- * Finds what someone put in a walker's way, to break through: whatever is nearest ahead of it. What lies about the
- * town is left be, since walkers find their way around it.
+ * Finds what someone put in a walker's way, to break through: whatever is nearest ahead of it.
  *
  * @param position The walker's middle
  * @param heading The way it heads, a unit vector
@@ -167,7 +164,7 @@ const STALLED = 0.5;
  * @returns The thing, or `null`
  */
 function inTheWay(position: TVec, heading: TVec, reach: number, breakables: TBreakables): TNullable<TBreakable> {
-  return blockingAhead(position, heading, reach, breakables.near(position, reach).filter(({ placed }) => placed), ({ blocks }) => blocks);
+  return blockingAhead(position, heading, reach, breakables.near(position, reach), ({ blocks }) => blocks);
 }
 
 /**
@@ -1167,13 +1164,12 @@ export class Horde {
 
       const { footing, riding } = player;
       const ground = footing && this.#level.groundNear(footing);
-      const under = ground && tileAt(path, ground);
 
       chase.hidden = null;
 
       // Out at sea, a player is chased as far as where they left the ground, and in a car, as far as it last stood
       // somewhere zombies get to.
-      if (ground && under && !(riding && isSolid(path, under.x, under.y))) {
+      if (ground && !(riding && hitsWall(path, ground))) {
         chase.ground = ground;
       }
 
@@ -1723,8 +1719,7 @@ export class Horde {
 
   /**
    * Sees the player the way a big zombie does: only along a line it could run, so never through a
-   * boarded window or a closed door. Someone in a car, which stands in the way itself, is seen by whatever
-   * they could shoot from it.
+   * boarded window or a closed door.
    *
    * @param zombie The zombie
    * @param player The player
@@ -1739,11 +1734,6 @@ export class Horde {
     }
 
     const direction = normalize(gap);
-
-    if (player.riding) {
-      return this.#level.clearShot(player.bodyCenter, player.pos, zombie.bodyCenter, player.rides) ? { direction, distance: span } : null;
-    }
-
     const grid = this.#level.grid("zombie");
     const { blocked, position } = traceShot(grid, zombie.pos, direction, span, SIGHT_STEP, () => null);
     const reached = tileAt(grid, position);
@@ -2250,7 +2240,7 @@ export class Horde {
 
     const reach = Math.max(...looks.map(look => look.reach)) + radius;
     const around = this.#level.blockersNear(zombie.pos, reach);
-    const placed = new Set(breakables.near(zombie.pos, reach).filter(item => item.placed).map(item => item.blocks));
+    const placed = new Set(breakables.near(zombie.pos, reach).map(item => item.blocks));
     const standing = around.filter(box => !placed.has(box));
 
     this.#sought = true;
