@@ -48,7 +48,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     find: (id) => {
       const car = home.get(id);
 
-      return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, pose: stood.get(id)?.pose ?? car.pose, view: new Actor() } : null;
+      return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, pose: stood.get(id)?.pose ?? car.pose, depth: 0, view: new Actor() } : null;
     },
     nearest: (at, reach) => [...home.keys()].map(id => cars.find(id)!).find(({ pose, car: { make } }) => length(wayFromCar(pose, VEHICLES[make].build.size, at)) <= reach) ?? null,
     stand: (id, pose, rests) => {

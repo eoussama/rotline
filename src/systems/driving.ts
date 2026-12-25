@@ -217,7 +217,7 @@ export class Driving {
     const { at } = ride.motion;
     const { x, y } = onCar(ride.motion, spot);
 
-    return { at: { x, y: y - spot.up * UPRIGHT }, depth: (this.#needs.cars.find(ride.id)?.view.z ?? 0) + OVER.car + (y - at.y) * OVER.below };
+    return { at: { x, y: y - spot.up * UPRIGHT }, depth: (this.#needs.cars.find(ride.id)?.depth ?? 0) + OVER.car + (y - at.y) * OVER.below };
   }
 
   /**
@@ -395,7 +395,7 @@ export class Driving {
     }
 
     for (const { thing, at, sent, lost } of rammed) {
-      thing.give(sent);
+      thing.give(sent, id);
 
       if (lost > felt) {
         cars.knock(id, lost * wear);

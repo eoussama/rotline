@@ -115,6 +115,8 @@ interface TStanding {
  * A car as whoever would drive it sees it.
  */
 export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "health" | "most" | "pose">> {
+  /** How deep it's drawn where it stands */
+  readonly depth: number;
   /** What shows it, to light up as someone may use it */
   readonly view: Actor;
 }
@@ -126,9 +128,9 @@ export interface TCarSight extends Readonly<Pick<TStanding, "id" | "car" | "heal
  * @returns It, as they see it
  */
 function sightOf(standing: TStanding): TCarSight {
-  const { id, car, health, most, pose, picture } = standing;
+  const { id, car, health, most, pose, whole, picture } = standing;
 
-  return { id, car, health, most, pose, view: picture.body };
+  return { id, car, health, most, pose, depth: depthAt(whole.bottom), view: picture.body };
 }
 
 /**

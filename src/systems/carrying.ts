@@ -35,7 +35,7 @@ import { inSwing } from "../core/melee";
 import { propFrame, turnedProp } from "../core/props";
 import { freeOffer } from "../core/stations";
 import { MOST_SEATS, PerSeat } from "../core/turn";
-import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, length, moveBox, normalize, sub } from "../core/vec";
+import { boxAround, boxMiddle, circleTouchesBox, closestInBox, distance, inBox, length, moveBox, normalize, rotate, sub } from "../core/vec";
 import { waveHarm } from "../core/versus";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
@@ -147,6 +147,8 @@ interface TFlying {
   readonly debris: TDebris;
   readonly hit: Set<unknown>;
   readonly wear: number;
+  /** The car that sent it off, by its map object, which may well catch up with it, or `null` when someone threw it */
+  readonly car: TNullable<number>;
 }
 
 /**
@@ -158,8 +160,9 @@ interface TCarryState {
   readonly at?: TVec;
   /** Whether it was set down as part of a wall */
   readonly placed?: boolean;
-  /** The seat of whoever holds it or threw it */
+  /** The seat of whoever holds it or threw it, and the car that sent it off, if one did */
   readonly by?: number;
+  readonly car?: number;
   /** For a small prop, which way it's turned */
   readonly prop?: string;
   readonly health?: number;
@@ -350,8 +353,8 @@ export class Carrying {
       yield [id, { as: "gone" }];
     }
 
-    for (const { item, owner, debris } of this.#flying) {
-      yield [item.id, { as: "air", by: owner, prop: item.prop?.prop, health: item.health }, { ...debris }];
+    for (const { item, owner, debris, car } of this.#flying) {
+      yield [item.id, { as: "air", by: owner, ...(isDefined(car) && { car }), prop: item.prop?.prop, health: item.health }, { ...debris }];
     }
 
     for (let seat = 0; seat < MOST_SEATS; seat++) {
@@ -378,7 +381,7 @@ export class Carrying {
    * @param debris How it flies, if it's in the air
    */
   #make(item: TCarryable, state: TCarryState, debris: TNullable<TDebris>): void {
-    const { as, at, by = 0, prop, health = item.health } = state;
+    const { as, at, by = 0, car = null, prop, health = item.health } = state;
     const inHands = this.#hands.of(by)?.item === item;
 
     if (as === "gone") {
@@ -422,7 +425,7 @@ export class Carrying {
       }
 
       this.#letGo(item);
-      this.#flying = [...this.#flying, { item, owner: by, debris: { ...debris, height: debris.height || lift }, hit: new Set(), wear: 0 }];
+      this.#flying = [...this.#flying, { item, owner: by, debris: { ...debris, height: debris.height || lift }, hit: new Set(), wear: 0, car }];
     }
     else if (as === "down" && at) {
       const { grid } = this.#level.data;
@@ -540,7 +543,7 @@ export class Carrying {
   giving(area: TBox): TGiving[] {
     return this.#within(area)
       .filter(item => !item.placed || isDefined(item.barrel))
-      .map(item => ({ box: item.blocks, holds: item.thing.rammed.holds, costs: item.thing.rammed.costs, give: sent => this.#rammed(item, sent) }));
+      .map(item => ({ box: item.blocks, holds: item.thing.rammed.holds, costs: item.thing.rammed.costs, give: (sent, car) => this.#rammed(item, sent, car) }));
   }
 
   /**
@@ -739,8 +742,9 @@ export class Carrying {
    *
    * @param item The thing
    * @param sent How it's sent off, in the world
+   * @param car The car's map object
    */
-  #rammed(item: TCarryable, sent: TVec): void {
+  #rammed(item: TCarryable, sent: TVec, car: number): void {
     const { rammedLift: { least, perSpeed, most }, rammedSpin, wear } = SETTINGS.carry;
 
     if (item.thing.rammed.crumbles || this.#turn.follows) {
@@ -754,7 +758,7 @@ export class Carrying {
 
     this.#on.struck({ x, y }, false);
     this.#lift(item);
-    this.#send(item, launch(x, y, Math.atan2(sent.y, sent.x), speed, Math.min(most, least + speed * perSpeed), Math.sign(sent.x || 1) * speed * rammedSpin), wear);
+    this.#send(item, launch(x, y, Math.atan2(sent.y, sent.x), speed, Math.min(most, least + speed * perSpeed), Math.sign(sent.x || 1) * speed * rammedSpin), wear, car);
   }
 
   /**
@@ -1037,9 +1041,14 @@ export class Carrying {
     const { item, debris } = flying;
 
     // Walls and bigger props stop it, and it drops back off them.
-    flyStep(debris, seconds, SETTINGS.fx.debris, point => this.#walled(point, others), WALL_BOUNCE);
-    show(item, debris, debris.height);
+    flyStep(debris, seconds, SETTINGS.fx.debris, point => this.#walled(point, others, flying.car), WALL_BOUNCE);
     item.body.rotation = debris.rotation;
+    show(item, debris, debris.height);
+
+    // It lies under the car that caught up with it, doing nothing more, till that has gone on.
+    if (debris.resting && isDefined(flying.car) && this.#level.standsOn(flying.car, baseAt(item, debris))) {
+      return;
+    }
 
     // It strikes the first zombie standing in its path along the ground: seen from above, its
     // arc passes through whatever it crosses.
@@ -1186,9 +1195,10 @@ export class Carrying {
    * @param item The thing
    * @param debris How it flies
    * @param wear How much it wears down once it lands
+   * @param car The car that sends it off, or `null` for whoever throws it
    */
-  #send(item: TCarryable, debris: TDebris, wear: number): void {
-    this.#flying = [...this.#flying, { item, owner: this.#turn.seat, debris, hit: new Set(), wear }];
+  #send(item: TCarryable, debris: TDebris, wear: number, car: TNullable<number> = null): void {
+    this.#flying = [...this.#flying, { item, owner: this.#turn.seat, debris, hit: new Set(), wear, car }];
   }
 
   /**
@@ -1225,8 +1235,8 @@ export class Carrying {
    * @param middle Where its base's middle goes
    */
   #put(item: TCarryable, middle: TVec): void {
-    show(item, middle, 0);
     item.body.rotation = 0;
+    show(item, middle, 0);
     this.#moved = true;
     this.#stage.moved(item.body);
 
@@ -1270,10 +1280,11 @@ export class Carrying {
    *
    * @param point The point
    * @param others Other ground that stops it
+   * @param car The car that sent it off, which doesn't, or `null`
    * @returns Whether it is
    */
-  #walled(point: TVec, others: readonly TBox[]): boolean {
-    return this.#level.solidAt(point) || others.some(box => inBox(point, box));
+  #walled(point: TVec, others: readonly TBox[], car: TNullable<number> = null): boolean {
+    return this.#level.solidAt(point, car) || others.some(box => inBox(point, box));
   }
 
   /**
@@ -1358,8 +1369,11 @@ function baseAt(item: TCarryable, middle: TVec): TBox {
  */
 function show(item: TCarryable, middle: TVec, height: number): void {
   item.body.pos = vec(middle.x + item.bodyOffset.x, middle.y + item.bodyOffset.y) as Vector;
-  // The offset is drawn at the actor's scale times the sprite's own.
-  item.body.graphics.offset = vec(0, -height / (item.body.scale.y * (item.body.graphics.current?.scale.y ?? 1)));
+
+  // The offset is drawn at the actor's scale times the sprite's own, and turned with it as it tumbles.
+  const { x, y } = rotate({ x: 0, y: -height / (item.body.scale.y * (item.body.graphics.current?.scale.y ?? 1)) }, -item.body.rotation);
+
+  item.body.graphics.offset = vec(x, y);
   item.body.z = depthAt(middle.y + (item.base.bottom - item.base.top) / 2);
 
   if (item.shadow && item.shadowOffset) {

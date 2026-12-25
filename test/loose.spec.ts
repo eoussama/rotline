@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { computeFlowField, flowDistance } from "../src/core/flow-field";
 import { isSolid } from "../src/core/grid";
 import { imageForBase, inWorld } from "../src/core/props";
-import { boxMiddle, moveBox } from "../src/core/vec";
+import { boxAround, boxMiddle, moveBox } from "../src/core/vec";
 import { CATALOG, openGround } from "./open-ground";
 
 
@@ -139,6 +139,8 @@ describe("standing something big free of the town's ground", () => {
 
     expect(level.solidAt(boxMiddle(base))).toBe(false);
     expect(level.solidAt(boxMiddle(box))).toBe(true);
+    expect(level.standsOn(id, boxAround(boxMiddle(box), 2))).toBe(true);
+    expect(level.standsOn(id, boxAround(boxMiddle(base), 2))).toBe(false);
     expect(level.solidToShots(boxMiddle(box))).toBe(true);
     expect(level.shadeAt(boxMiddle(box))).toBe("solid");
     expect(level.stoppedBy(boxMiddle(box), new Set())).toBe(id);

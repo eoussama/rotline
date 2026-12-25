@@ -135,6 +135,7 @@ export class Companion {
   join(id: TNullable<TCompanionId>, owner: TVec): void {
     if (this.#along) {
       this.#along.body.graphics.isVisible = false;
+      this.#along.body.mounted = null;
     }
 
     this.#along = null;

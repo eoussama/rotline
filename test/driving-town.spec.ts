@@ -109,7 +109,7 @@ describe("a car driven about a town", () => {
 
           const { motion: next, rammed } = driveCar(motion, asked, build, road, frame);
 
-          rammed.forEach(({ thing, sent }) => thing.give(sent));
+          rammed.forEach(({ thing, sent }) => thing.give(sent, -1));
 
           const near = road.around(boxAround(next.at, build.size.length)).blocks;
 

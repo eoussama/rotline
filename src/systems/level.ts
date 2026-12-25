@@ -640,10 +640,22 @@ export class Level {
    * bigger prop's base.
    *
    * @param point The point
+   * @param past A bigger prop left out, such as a car over something, or `null`
    * @returns Whether it is
    */
-  solidAt(point: TVec): boolean {
-    return hitsWall(this.grid("player"), point) || this.#bases.holds(point);
+  solidAt(point: TVec, past: TNullable<number> = null): boolean {
+    return (hitsWall(this.grid("player"), point) || this.#bases.holds(point)) && !(isDefined(past) && this.#standsAt(past, point));
+  }
+
+  /**
+   * Checks whether a bigger prop stands on any of some ground.
+   *
+   * @param id Its map object
+   * @param area The ground
+   * @returns Whether it does
+   */
+  standsOn(id: number, area: TBox): boolean {
+    return this.#bigs.get(id)?.spread.some(box => boxesOverlap(area, box)) === true;
   }
 
   /**

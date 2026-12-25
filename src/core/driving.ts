@@ -58,8 +58,8 @@ export interface TGiving {
   readonly holds: number;
   /** What share of its speed that costs the car, less for a heavier one */
   readonly costs: number;
-  /** Has it give: how it's sent flying, in the world */
-  readonly give: (sent: TVec) => void;
+  /** Has it give to a car: how it's sent flying, in the world, and the car's map object */
+  readonly give: (sent: TVec, car: number) => void;
 }
 
 /**
