@@ -415,7 +415,7 @@ describe("the world's edge", () => {
     const grid = moverGrid(level, state, "player");
     const boxes = new BoxIndex<number>(64);
 
-    [...level.blockers.map(blocker => blocker.box), ...level.bases].forEach((box, index) => boxes.add(box, index));
+    [...level.blockers.map(blocker => blocker.box), ...level.bases.map(({ box }) => box)].forEach((box, index) => boxes.add(box, index));
 
     const step = 4;
     const radius = SETTINGS.player.radius;

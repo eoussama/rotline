@@ -93,7 +93,7 @@ export interface TLevel extends TParsedMap {
    */
   readonly blockers: readonly TBlocker[];
   /** The bases of the bigger solid props, in world units, which the player walks right up to */
-  readonly bases: readonly TBox[];
+  readonly bases: readonly TBase[];
   /** The bigger props that stop bullets: all but the low ones */
   readonly bulks: readonly TBulk[];
   /** Tiles more than one thing stands on, by index: lifting one of them out doesn't open those */
@@ -120,6 +120,15 @@ export interface TLevel extends TParsedMap {
 }
 
 /**
+ * A box a bigger prop stands on, and all the ground around it that's the same thing: the box itself, or for something
+ * askew, whose ground is made of many, the one around them all.
+ */
+export interface TBase {
+  readonly box: TBox;
+  readonly whole: TBox;
+}
+
+/**
  * A bigger prop that stops shots: its base, in world units, every tile it stands on, by index, and those of them it
  * stops shots all over.
  */
@@ -127,6 +136,8 @@ export interface TBulk {
   /** The prop's map object */
   readonly id: number;
   readonly boxes: readonly TBox[];
+  /** The one box around them all when it stands askew, or `null` */
+  readonly whole: TNullable<TBox>;
   /**
    * The ground its image is drawn over above its base, in world units: what a container hides behind it. Shots
    * can't cross it, unless fired from behind that same prop.

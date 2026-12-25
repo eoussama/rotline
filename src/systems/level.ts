@@ -32,11 +32,6 @@ const MOVERS: readonly TMover[] = ["player", "zombie", "path", "bullet"];
 const BUCKET = 64;
 
 /**
- * A box no lookup ever reaches, filed when a list comes up short.
- */
-const NOWHERE: TBox = { left: -1, top: -1, right: -1, bottom: -1 };
-
-/**
  * How far inside a box's right and bottom edges to look for the tiles under it, so a box that ends
  * right on a tile's edge doesn't count the tile past it.
  */
@@ -271,7 +266,7 @@ export class Level {
     else {
       this.#loose.delete(id);
       this.#file(id, this.#homeOf(home));
-      home.boxes.forEach(box => this.#bases.add(box, box));
+      home.boxes.forEach(box => this.#bases.add(box, home.whole ?? box));
     }
 
     // Only as it leaves the ground the town stood it on, or comes back to it, does that change.
@@ -1068,9 +1063,9 @@ export class Level {
     const { bases, bulks } = this.#data;
 
     for (; this.#filed.bases < bases.length; this.#filed.bases++) {
-      const base = bases[this.#filed.bases] ?? NOWHERE;
+      const { box, whole } = bases[this.#filed.bases]!;
 
-      this.#bases.add(base, base);
+      this.#bases.add(box, whole);
     }
 
     for (const bulk of bulks.slice(this.#filed.bulks)) {

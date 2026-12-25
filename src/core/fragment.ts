@@ -2,11 +2,10 @@ import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TTrapKind } from "../content/traps";
 import type { TTile } from "./grid";
-import type { TBarrelSpot, TBlocker, TBulk, TDoor, TLevel, TWindow } from "./level";
+import type { TBarrelSpot, TBase, TBlocker, TBulk, TDoor, TLevel, TWindow } from "./level";
 import type { TPropCatalog, TPropSpec, TTileRect } from "./props";
 import type { TPlacedStation, TStation } from "./stations";
 import type { TTrap } from "./traps";
-import type { TBox } from "./vec";
 
 import { invariant, isDefined } from "@eoussama/core";
 
@@ -168,7 +167,7 @@ type TDraft = { -readonly [K in keyof TLevel]: TLevel[K] } & {
   readonly margins: Set<number>;
   readonly edges: Set<number>;
   readonly blockers: TBlocker[];
-  readonly bases: TBox[];
+  readonly bases: TBase[];
   readonly bulks: TBulk[];
   readonly stations: TPlacedStation[];
   readonly doors: TDoor[];
@@ -306,13 +305,15 @@ export function addFragment(growing: TGrowingLevel, fragment: TFragment, catalog
 
     if (base) {
       const boxes = parts.map(part => inWorld(part, tileSize));
+      // What stands askew is one thing, however many boxes its ground is made of.
+      const whole = askew ? boxAroundAll(boxes) : null;
 
-      level.bases.push(...boxes);
+      level.bases.push(...boxes.map(box => ({ box, whole: whole ?? box })));
 
       if (!spec.low) {
         const covers = askew?.covers ?? [{ ...image, bottom: base.top }];
 
-        level.bulks.push({ id, boxes, covers: covers.map(cover => inWorld(cover, tileSize)), ground, tiles: stopping });
+        level.bulks.push({ id, boxes, whole, covers: covers.map(cover => inWorld(cover, tileSize)), ground, tiles: stopping });
       }
     }
 

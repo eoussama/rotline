@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { computeFlowField, flowDistance } from "../src/core/flow-field";
 import { isSolid } from "../src/core/grid";
-import { imageForBase, inWorld } from "../src/core/props";
+import { imageForBase, inWorld, propBase } from "../src/core/props";
 import { boxAround, boxMiddle, moveBox } from "../src/core/vec";
 import { CATALOG, openGround } from "./open-ground";
 
@@ -116,6 +116,22 @@ describe("moving a bigger prop off its ground", () => {
     expect(level.stoppedBy(boxMiddle(other), new Set())).toBe(second!.id);
     level.move(second!.id, loose(FAR));
     expect(isSolid(level.grid("path"), 9, 9)).toBe(false);
+  });
+
+  it("is one thing to the light over it, however many boxes it stands on askew, before it's moved and once it's back", () => {
+    const image = imageForBase(PICKUP, 8, 8);
+    const { left, top, right, bottom } = propBase(PICKUP, image)!;
+    const middle = (top + bottom) / 2;
+    const ground = [{ left, top, right: right - 0.1, bottom: middle }, { left: left + 0.1, top: middle, right, bottom }];
+    const { level, added: [car] } = openGround([{ name: PICKUP.name, image, askew: { turn: 0.05, shown: 0.05, ground, covers: [{ ...image, bottom: top }] } }]);
+    const at = boxMiddle(inWorld(ground[0]!, 32));
+    const whole = inWorld({ left, top, right, bottom }, 32);
+
+    expect(level.baseAt(at)).toEqual(whole);
+    level.move(car!.id, loose(FAR));
+    expect(level.baseAt(at)).toBeNull();
+    level.move(car!.id, null);
+    expect(level.baseAt(at)).toEqual(whole);
   });
 
   it("knows nothing of what isn't there", () => {

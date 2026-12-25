@@ -171,7 +171,7 @@ describe.each(SEEDS)("the ground of seed %s", (text) => {
     const columns = (grid.width * TILE) / step;
     const seen = new Uint8Array(columns * columns);
 
-    [...level.blockers.map(({ box }) => box), ...level.bases].forEach((box, index) => boxes.add(box, index));
+    [...level.blockers.map(({ box }) => box), ...level.bases.map(({ box }) => box)].forEach((box, index) => boxes.add(box, index));
 
     const free = (column: number, row: number): boolean => {
       const at = { x: (column + 0.5) * step, y: (row + 0.5) * step };
