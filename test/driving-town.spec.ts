@@ -1,4 +1,4 @@
-import type { TCarBuild, TCarPose, TDriverAsks, TGiving, TMotion } from "../src/core/driving";
+import type { TCarBuild, TCarPose, TDriverAsks, TGiving, TMotion, TRoad } from "../src/core/driving";
 import type { TBox } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { seedOf } from "../src/core/seed";
 import { boxAround, boxesOverlap, boxMiddle, length, sub, wayOf } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { Level } from "../src/systems/level";
-import { roadFor } from "../src/systems/road";
+import { streetOf } from "../src/systems/road";
 import { WORLD_CELLS } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
 import { CATALOG } from "./open-ground";
@@ -74,7 +74,7 @@ describe("a car driven about a town", () => {
     const things: Readonly<Record<string, { readonly rammed: Pick<TGiving, "costs" | "holds"> }>> = SETTINGS.carry.things;
     const loose = [...level.props].filter(({ prop }) => prop in things);
     const flown = new Set<number>();
-    const road = roadFor(-1, level, [], false, area => loose
+    const { hold, around } = streetOf(level, [], false, area => loose
       .filter(({ id, box }) => !flown.has(id) && boxesOverlap(box, area))
       .map(({ id, prop, box }) => ({
         what: box,
@@ -85,6 +85,9 @@ describe("a car driven about a town", () => {
           level.liftProp(id);
         },
       })));
+
+    // Cars that stay where the town parked them stop it as walls do.
+    const road: TRoad = { hold, around: area => ({ ...around(area, []), cars: [] }) };
     let [went, deepest] = [0, 0];
 
     for (const id of VEHICLE_IDS) {
@@ -134,9 +137,9 @@ describe("a car driven about a town", () => {
     const level = town("rot");
     const cone = [...level.props].find(({ prop }) => prop === "cone")!;
     const at = boxMiddle(cone.box);
-    const road = roadFor(-1, level, [], false, () => [{ what: cone, box: cone.box, ...SETTINGS.carry.things.cone.rammed, give: () => level.liftProp(cone.id) }]);
+    const street = streetOf(level, [], false, () => [{ what: cone, box: cone.box, ...SETTINGS.carry.things.cone.rammed, give: () => level.liftProp(cone.id) }]);
 
-    expect(road.around(boxAround(at, 4)).blocks).toEqual([]);
-    expect(roadFor(-1, level, [], false, () => []).around(boxAround(at, 4)).blocks).toEqual([cone.box]);
+    expect(street.around(boxAround(at, 4), []).blocks).toEqual([]);
+    expect(streetOf(level, [], false, () => []).around(boxAround(at, 4), []).blocks).toEqual([cone.box]);
   });
 });

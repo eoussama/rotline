@@ -557,26 +557,41 @@ export class Level {
 
   /**
    * Lists what stops a car in some ground: walls, windows and closed doors, a row of their tiles at a time so it
-   * slides along them, and whatever stops the player there, all but the car itself.
+   * slides along them, and whatever stops the player there, all but the cars.
    *
    * @param area The ground
-   * @param own The car's map object
+   * @param cars The cars there, itself too, by their map objects
    * @returns The ground each takes up
    */
-  roadblocks(area: TBox, own: number): TBox[] {
+  roadblocks(area: TBox, cars: readonly number[]): TBox[] {
     this.#settle();
 
     const grid = this.grid("player");
     const { tileSize } = grid;
-    const self = this.#loose.get(own)?.boxes;
+    const { bulks, shared } = this.#data;
     const rows: TBox[] = [];
+    // The ground the cars take up, and the tiles those the town parked fill.
+    const [taken, filled] = [new Set<TBox>(), new Set<number>()];
+
+    for (const id of cars) {
+      const loose = this.#loose.get(id);
+      const { [this.#bulkOf.get(id) ?? -1]: home } = bulks;
+
+      (loose ?? home)?.boxes.forEach(box => taken.add(box));
+
+      for (const index of loose ? [] : home?.ground ?? []) {
+        if (!shared.has(index)) {
+          filled.add(index);
+        }
+      }
+    }
 
     for (let y = Math.floor(area.top / tileSize); y * tileSize < area.bottom; y++) {
       for (let x = Math.floor(area.left / tileSize); x * tileSize < area.right; x++) {
         const row = rows.at(-1);
         const [left, top] = [x * tileSize, y * tileSize];
 
-        if (!isSolid(grid, x, y)) {
+        if (!isSolid(grid, x, y) || filled.has(this.#indexOf({ x, y }))) {
           continue;
         }
 
@@ -589,7 +604,7 @@ export class Level {
       }
     }
 
-    return [...rows, ...this.#propsNear(area), ...this.#bases.near(area).filter(box => self?.includes(box) !== true)];
+    return [...rows, ...this.#propsNear(area), ...this.#bases.near(area).filter(box => !taken.has(box))];
   }
 
   /**

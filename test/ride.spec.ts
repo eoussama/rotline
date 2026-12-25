@@ -1,9 +1,10 @@
 import type { TVehicleId } from "../src/content/vehicles";
 import type { TCarWorks } from "../src/core/car-parts";
-import type { TCarPose, TDriverAsks, TGiving, TKnock, TRoad } from "../src/core/driving";
+import type { TCarPose, TDriverAsks, TGiving, TKnock } from "../src/core/driving";
 import type { TBox, TVec } from "../src/core/vec";
 import type { TCarRig } from "../src/systems/cars";
 import type { TDrivingNeeds, TInTheWay, TRide, TRunDown } from "../src/systems/driving";
+import type { TStreet } from "../src/systems/road";
 
 import { Actor } from "excalibur";
 import { describe, expect, it, vi } from "vitest";
@@ -13,7 +14,7 @@ import { WHOLE_WORKS } from "../src/core/car-parts";
 import { carGround, wayFromCar } from "../src/core/driving";
 import { hasStopped, leavePlace, placesOf, takePlace, waysOut } from "../src/core/ride";
 import { Turn } from "../src/core/turn";
-import { boxAround, boxesOverlap, inBox, length } from "../src/core/vec";
+import { boxAround, boxAroundAll, boxesOverlap, inBox, length } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { Driving } from "../src/systems/driving";
 
@@ -33,7 +34,8 @@ interface TGarage {
   /** What was last said to be done to each car, and the ones made as good as new */
   readonly rigs: Map<number, TCarRig | null>;
   readonly mended: number[];
-  readonly knocks: { car: number; amount: number }[];
+  /** What each car wore, and how long it has should that be too much for it */
+  readonly knocks: { car: number; amount: number; wait: number }[];
   readonly crashes: { car: number; knock: TKnock }[];
   /** Whoever stands about, and what lies about, for cars to run into, and how each of them was, by whose doing */
   readonly people: TInTheWay[];
@@ -66,6 +68,7 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
 
       return car ? { id, car: { ...car, armored: false } as never, health: 40, most: 48, pose: stood.get(id)?.pose ?? car.pose, works: id === 7 ? works : WHOLE_WORKS, depth: 0, view: new Actor() } : null;
     },
+    around: area => [...home.keys()].map(id => cars.find(id)!).filter(({ car: { make }, pose }) => boxesOverlap(boxAroundAll(carGround(pose, VEHICLES[make].build.size)), area)),
     nearest: (at, reach, may = () => true) => [...home.keys()].map(id => cars.find(id)!).find(car => length(wayFromCar(car.pose, VEHICLES[car.car.make].build.size, at)) <= reach && may(car)) ?? null,
     stand: (id, pose, rests) => {
       stood.set(id, { pose, rests });
@@ -76,15 +79,17 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     mend: (id) => {
       mended.push(id);
     },
-    knock: (car, amount) => {
-      knocks.push({ car, amount });
+    knock: (car, amount, wait = 0) => {
+      if (amount > 0) {
+        knocks.push({ car, amount, wait });
+      }
     },
   };
-  const road: TRoad = { hold: 1, around: area => ({ blocks: walls.filter(wall => boxesOverlap(wall, area)), gives: things.filter(({ box }) => boxesOverlap(box, area)) }) };
+  const street: TStreet = { hold: 1, around: area => ({ blocks: walls.filter(wall => boxesOverlap(wall, area)), gives: things.filter(({ box }) => boxesOverlap(box, area)) }) };
   const driving = new Driving({
     cars,
     turn,
-    road: () => road,
+    street: () => street,
     walkers: () => people,
     ranInto: (who, blow) => {
       hits.push({ who, blow, seat: turn.seat });
@@ -570,6 +575,112 @@ describe("driving", () => {
     hold(driving, RIGHT, 3);
 
     expect(new Set(hits.map(({ seat }) => seat))).toEqual(new Set([2]));
+  });
+});
+
+describe("a car that's run into", () => {
+  /**
+   * Has someone drive the pickup (7) into the sports car (8), then keep off the gas till both stand.
+   *
+   * @param from The garage
+   * @param seat Their seat
+   */
+  function ram(from: TGarage, seat = 0): void {
+    const { driving, turn } = from;
+
+    turn.as(seat, () => driving.board(7));
+
+    for (let frame = 0; frame < 60 * 8 && from.knocks.length === 0; frame++) {
+      turn.as(seat, () => driving.drive(RIGHT, 1 / 60));
+      driving.update(1 / 60);
+    }
+  }
+
+  it("goes off as it's struck, then comes to rest farther on, with its brakes on all the way", () => {
+    const from = garage();
+
+    ram(from);
+
+    const { driving, stood } = from;
+    const [, struck] = driving.going;
+
+    expect(struck).toMatchObject({ id: 8, rests: false, asked: { handbrake: true }, places: [null, null] });
+    expect(struck!.motion.velocity.x).toBeGreaterThan(150);
+
+    hold(driving, { ...RIGHT, move: { x: 0, y: 0 }, handbrake: true }, 3);
+    expect(stood.get(8)).toMatchObject({ rests: true });
+    expect(stood.get(8)!.pose!.at.x).toBeGreaterThan(2050);
+    expect(stood.get(8)!.pose!.at.x).toBeLessThan(2400);
+    expect(driving.going.map(({ id }) => id)).toEqual([7]);
+  });
+
+  it("wears far more than the one that ran into it, once each, and leaves time to get away should that be too much for it", () => {
+    const from = garage();
+
+    ram(from);
+    expect(from.knocks).toEqual([{ car: 7, amount: expect.any(Number) as number, wait: SETTINGS.cars.ram.fuse }, { car: 8, amount: expect.any(Number) as number, wait: SETTINGS.cars.ram.fuse }]);
+
+    const [mine, theirs] = from.knocks;
+
+    expect(mine!.amount).toBeGreaterThan(0.5);
+    expect(theirs!.amount).toBeGreaterThan(mine!.amount * 3);
+    // A few of those are too much for it, not one.
+    expect(theirs!.amount).toBeGreaterThan(VEHICLES.sports.health / 7);
+    expect(theirs!.amount).toBeLessThan(VEHICLES.sports.health / 2.5);
+    expect(from.crashes.filter(({ knock }) => knock.speed > 200)).toHaveLength(1);
+  });
+
+  it("is moved by whoever ran into it, for all it runs over on its way", () => {
+    const from = garage();
+
+    ram(from, 2);
+    from.people.push({ who: {}, at: { x: from.driving.going[1]!.motion.at.x + 90, y: 300 }, radius: 8, mass: 1 });
+    hold(from.driving, RIGHT, 2);
+
+    expect(from.hits.length).toBeGreaterThan(0);
+    expect(from.hits.every(({ seat }) => seat === 2)).toBe(true);
+  });
+
+  it("goes on by its own driver's hand when it has one, on their device or another", () => {
+    for (const seat of [0, 1]) {
+      const from = garage();
+      const { driving, turn } = from;
+
+      turn.as(seat, () => driving.board(8));
+      ram(from, 2);
+      expect(driving.core(seat)!.motion!.velocity.x).toBeGreaterThan(150);
+
+      // They step on the brakes, and it stands a lot sooner than it would have rolled on.
+      for (let frame = 0; frame < 60; frame++) {
+        turn.as(seat, () => driving.drive({ move: { x: 0, y: 1 }, keys: true, handbrake: false }, 1 / 60));
+        driving.update(1 / 60);
+      }
+
+      expect(driving.riding(seat)).toMatchObject({ drives: true, ride: { id: 8 } });
+      expect(driving.core(seat)!.motion!.velocity.x).toBeLessThan(20);
+    }
+  });
+
+  it("is pushed along without ever coming to rest, and rests once it's let be", () => {
+    const from = garage();
+    const { driving, stood } = from;
+
+    ram(from);
+    hold(driving, { move: { x: 0, y: 0 }, keys: false, handbrake: true }, 3);
+
+    let rested = 0;
+
+    // Up to it again, then steadily on.
+    for (let frame = 0; frame < 60 * 4; frame++) {
+      hold(driving, RIGHT, 1 / 60);
+      rested += frame > 60 * 2 && stood.get(8)!.rests ? 1 : 0;
+    }
+
+    expect(rested).toBe(0);
+    expect(length(driving.going.find(({ id }) => id === 8)!.motion.velocity)).toBeGreaterThan(20);
+
+    hold(driving, { move: { x: -1, y: 0 }, keys: false, handbrake: false }, 2);
+    expect(stood.get(8)!.rests).toBe(true);
   });
 });
 

@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { Actor } from "excalibur";
 import type { TCarSpot, TVehicleId } from "../content/vehicles";
 import type { TCarFit, TCarSupply, TCarWorks } from "../core/car-parts";
-import type { TCarBuild, TCarPose, TDriverAsks, TKnock, TMotion, TRoad } from "../core/driving";
+import type { TCarBuild, TCarPose, TDriverAsks, TKnock, TMotion, TOtherCar, TRoad, TShoved } from "../core/driving";
 import type { TCarKit, TGaragePick } from "../core/garage";
 import type { TLedgerSection } from "../core/ledger";
 import type { TPlaces } from "../core/ride";
@@ -12,6 +12,7 @@ import type { Turn } from "../core/turn";
 import type { TBox, TVec } from "../core/vec";
 import type { Cars, TCarSight } from "./cars";
 import type { TCarCore, TRideLook } from "./looks";
+import type { TStreet } from "./road";
 
 import { isDefined } from "@eoussama/core";
 
@@ -39,9 +40,16 @@ import { SETTINGS } from "../settings";
 const OVER = { car: 0.0005, below: 0.00001 } as const;
 
 /**
- * What a car no one drives is asked: nothing, so it rolls to a stop.
+ * What a car no one drives is asked: nothing, so it rolls to a stop. One left standing has its brakes on.
  */
 const NOTHING: TDriverAsks = { move: ZERO, keys: false, handbrake: false };
+const BRAKED: TDriverAsks = { ...NOTHING, handbrake: true };
+
+/**
+ * How long a car that was shoved is on the go, however little it moves, in seconds: one that's pushed along slowly
+ * doesn't come to rest between two pushes.
+ */
+const SHOVED = 0.25;
 
 /**
  * Where a car's driver is, for all that looks for them: its middle.
@@ -89,8 +97,11 @@ interface TKept {
   ride: TRide;
   /** What it ran into lately, and for how many seconds of its driver's time it leaves that be */
   readonly met: Map<object, number>;
-  /** Who last drove it, whose doing it is what that runs into on its own */
+  /** Who last drove it or shoved it, whose doing it is what that runs into on its own */
   drove: TNullable<number>;
+  /** Whether it was left standing with its brakes on, so that it slides when it's shoved, and how long that's still going on, in seconds */
+  braked: boolean;
+  shoved: number;
   /** How it moves, driven from another device, on the one that runs the game */
   ahead: TNullable<TAhead>;
   /** Where it comes to rest, moved by another device, once it's shown to have got there */
@@ -186,13 +197,30 @@ export function buildOf(ride: TRide): TCarBuild {
 }
 
 /**
+ * Works out how much one of two cars that ran into each other wears for it, in pistol hits: more the heavier the other
+ * is, and far more for one that was run into than for one that did it nose first.
+ *
+ * @param speed How fast the two met
+ * @param doing How much of that was its own doing, from 0 to 1
+ * @param ride The car
+ * @param other How heavy the other is
+ * @returns How much
+ */
+function wearOf(speed: number, doing: number, ride: TRide, other: number): number {
+  const { crash: { from, wear }, ram } = SETTINGS.cars;
+  const { heft } = buildOf(ride);
+
+  return Math.max(0, speed - from) * wear * ((2 * other) / (heft + other)) * (ram.doing * ramShare(ride.kit) * doing + ram.done * (1 - doing));
+}
+
+/**
  * What driving needs from the rest of the game.
  */
 export interface TDrivingNeeds {
-  readonly cars: Pick<Cars, "find" | "knock" | "mend" | "nearest" | "rig" | "stand">;
+  readonly cars: Pick<Cars, "around" | "find" | "knock" | "mend" | "nearest" | "rig" | "stand">;
   readonly turn: Turn;
-  /** What a car drives over and into */
-  readonly road: (car: number) => TRoad;
+  /** What cars drive over and into, besides each other */
+  readonly street: () => TStreet;
   /** Lists whoever is on their feet around a point, and how far off */
   readonly walkers: (at: TVec, reach: number) => readonly TInTheWay[];
   /** A car ran into one of them */
@@ -690,7 +718,7 @@ export class Driving {
       kept.charging = Math.max(0, kept.charging - seconds);
 
       if (!rests && !isDefined(driver)) {
-        turn.as(drove ?? turn.seat, () => this.#step(kept, NOTHING, seconds));
+        turn.as(drove ?? turn.seat, () => this.#step(kept, kept.braked ? null : NOTHING, seconds));
       }
       else if (ahead) {
         const { motion, by } = ahead;
@@ -799,43 +827,47 @@ export class Driving {
    * Takes a car on for a while.
    *
    * @param kept The car
-   * @param asked What's asked of it
+   * @param asked What's asked of it, or `null` for one left standing with its brakes on
    * @param seconds How long
    */
-  #step(kept: TKept, asked: TDriverAsks, seconds: number): void {
-    const { road, walkers, ranInto, cars, crashed, turn } = this.#needs;
+  #step(kept: TKept, asked: TNullable<TDriverAsks>, seconds: number): void {
+    const { street, walkers, ranInto, cars, crashed, turn } = this.#needs;
 
     if (seconds <= 0) {
       return;
     }
 
     this.#settle(kept, seconds);
+    kept.shoved = Math.max(0, kept.shoved - seconds);
 
-    const { ride, ride: { id }, met, ahead } = kept;
+    const { ride, ride: { id, places: [driver] }, met, ahead } = kept;
     const build = buildOf(ride);
     const share = ramShare(ride.kit);
     const { crash: { from, wear }, felt, runOver: { again, fells, wear: each } } = SETTINGS.cars;
-    const { hold, around } = road(id);
+    const { hold, around } = street();
 
-    const clear: TRoad = {
+    const road: TRoad = {
       hold,
       around: (area) => {
-        const { blocks, gives } = around(area);
+        const others = this.#others(id, area);
+        const { blocks, gives } = around(area, [id, ...others.map(other => other.id)]);
 
-        return { blocks, gives: gives.filter(({ what }) => !met.has(what)) };
+        return { blocks, gives: gives.filter(({ what }) => !met.has(what)), cars: others };
       },
     };
 
-    const { motion: driven, knock, rammed } = driveCar(ahead?.motion ?? ride.motion, asked, build, clear, seconds);
+    const { motion: driven, knock, rammed, shoved } = driveCar(ahead?.motion ?? ride.motion, asked, build, road, seconds);
     const { motion, struck } = runOver(driven, build, walkers(driven.at, build.size.length / 2), ({ who }) => !met.has(who), seconds);
 
-    if (!turn.follows && isDefined(ride.places[0]) && !turn.mine) {
-      kept.ride = { ...ride, asked };
+    if (!turn.follows && isDefined(driver) && !turn.mine) {
+      kept.ride = { ...ride, asked: asked ?? BRAKED };
       kept.ahead = { motion, by: (ahead?.by ?? BEHIND.even) + seconds };
     }
     else {
-      this.#place({ ...ride, asked }, motion, !isDefined(ride.places[0]) && hasStopped(motion));
+      this.#place({ ...ride, asked: asked ?? BRAKED }, motion, !isDefined(driver) && kept.shoved === 0 && hasStopped(motion));
     }
+
+    shoved.forEach(one => this.#shove(kept, one));
 
     if (knock && knock.speed > from) {
       cars.knock(id, (knock.speed - from) * wear * share);
@@ -861,6 +893,62 @@ export class Driving {
       cars.knock(id, mass * Math.min(1, speed / fells) * each * share);
       ranInto(who, { harm: build.heft * (speed / fells) ** 2, way, speed });
     }
+  }
+
+  /**
+   * Lists the other cars in some ground, for one to run into, each where it really is by now.
+   *
+   * @param id The one car's map object
+   * @param area The ground
+   * @returns The others
+   */
+  #others(id: number, area: TBox): TOtherCar[] {
+    return this.#needs.cars.around(area).filter(car => car.id !== id).map((car) => {
+      const ride = this.#rideOf(car);
+
+      return { id: car.id, motion: this.#kept.get(car.id)?.ahead?.motion ?? ride.motion, build: buildOf(ride) };
+    });
+  }
+
+  /**
+   * Has a car that another ran into go off as that sent it, and both wear for it, with a moment to get out of one that
+   * was too much for. Whatever it runs into on its way is the doing of whoever's turn it is, unless someone's at its
+   * wheel. On a device that follows another's game, it goes nowhere before that says so.
+   *
+   * @param by The one that ran into it
+   * @param by.ride That one as someone got into it
+   * @param how How the two met, and how it goes off
+   */
+  #shove({ ride: by }: TKept, how: TShoved): void {
+    const { cars, turn, crashed } = this.#needs;
+    const { car, motion, knock, knock: { speed }, theirs } = how;
+    const { ram: { heard, fuse } } = SETTINGS.cars;
+    const sight = cars.find(car);
+    const ride = sight && this.#rideOf(sight);
+
+    if (speed > heard) {
+      crashed(by.id, knock);
+    }
+
+    if (!ride || turn.follows) {
+      return;
+    }
+
+    const { velocity, spin } = motion;
+    const kept = this.#place(ride, { ...ride.motion, velocity, spin }, false);
+
+    kept.shoved = SHOVED;
+
+    if (kept.ahead) {
+      kept.ahead = { ...kept.ahead, motion };
+    }
+
+    if (!isDefined(ride.places[0])) {
+      kept.drove = turn.seat;
+    }
+
+    cars.knock(by.id, wearOf(speed, 1 - theirs, by, buildOf(ride).heft), fuse);
+    cars.knock(car, wearOf(speed, theirs, ride, buildOf(by).heft), fuse);
   }
 
   /**
@@ -908,9 +996,11 @@ export class Driving {
    */
   #place(ride: TRide, motion: TMotion, rests: boolean): TKept {
     const placed = { ...ride, motion: rests ? { ...motion, velocity: ZERO, spin: 0 } : motion, rests };
-    const kept = this.#kept.get(ride.id) ?? { ride: placed, met: new Map(), drove: null, ahead: null, due: null, led: false, parted: null, charging: 0 };
+    const kept = this.#kept.get(ride.id) ?? { ride: placed, met: new Map(), drove: null, braked: true, shoved: 0, ahead: null, due: null, led: false, parted: null, charging: 0 };
 
     kept.ride = placed;
+    // Whoever's at its wheel lets the brakes off, and it rolls on without them once they've jumped out, till it stands.
+    kept.braked = isDefined(ride.places[0]) ? false : rests || kept.braked;
     this.#kept.set(ride.id, kept);
     this.#needs.cars.stand(ride.id, motion, rests);
     this.#needs.cars.rig(ride.id, { gutted: !ride.fit.engine, braced: wearShare(ride.kit) });

@@ -575,19 +575,19 @@ describe("what stops a car", () => {
 
   it("is walls, windows and shut doors, whole rows of them at a time", () => {
     const level = ready();
-    const rows = level.roadblocks(all, 1);
+    const rows = level.roadblocks(all, []);
 
     expect(rows).toContainEqual({ left: 0, top: 0, right: 12 * 32, bottom: 32 });
     // The door, and the window lower down.
     expect(rows).toContainEqual({ left: 5 * 32, top: 2 * 32, right: 6 * 32, bottom: 3 * 32 });
     expect(rows).toContainEqual({ left: 5 * 32, top: 5 * 32, right: 6 * 32, bottom: 6 * 32 });
-    expect(level.roadblocks({ left: 40, top: 40, right: 60, bottom: 60 }, 1)).toEqual([]);
+    expect(level.roadblocks({ left: 40, top: 40, right: 60, bottom: 60 }, [])).toEqual([]);
 
     level.open(level.data.doors[0]!);
-    expect(level.roadblocks(all, 1)).not.toContainEqual({ left: 5 * 32, top: 2 * 32, right: 6 * 32, bottom: 3 * 32 });
+    expect(level.roadblocks(all, [])).not.toContainEqual({ left: 5 * 32, top: 2 * 32, right: 6 * 32, bottom: 3 * 32 });
   });
 
-  it("is whatever the player built that stands shut, and other cars, but never the car itself", () => {
+  it("is whatever the player built that stands shut, but no car it's asked to leave out, wherever that stands", () => {
     const pickup = CATALOG.get("car-pickup-1")!;
     const { level, added: [mine, theirs] } = openGround([6, 12].map(top => ({ name: pickup.name, image: imageForBase(pickup, 8, top) })));
     const wall = { left: 9 * 32, right: 10 * 32, top: 10.5 * 32 - 5, bottom: 10.5 * 32 + 5 };
@@ -595,12 +595,21 @@ describe("what stops a car", () => {
     const area = { left: 8 * 32, top: 6 * 32, right: 12 * 32, bottom: 15 * 32 };
 
     level.build({ tile: { x: 9, y: 10 }, boxes: [wall], solid: true, toll: 7 });
+
+    const parked = level.roadblocks(area, [mine!.id]);
+
+    // Where the town parked them, they take up whole tiles too.
+    expect(parked.length).toBeGreaterThan(1);
+    expect(level.roadblocks(area, [mine!.id, theirs!.id])).toEqual([wall]);
+    expect(level.roadblocks(area, []).length).toBeGreaterThan(parked.length);
+
     level.move(mine!.id, { boxes: [own], covers: [own], toll: null });
     level.move(theirs!.id, { boxes: [other], covers: [other], toll: null });
 
-    expect(level.roadblocks(area, mine!.id)).toHaveLength(2);
-    expect(level.roadblocks(area, mine!.id)).toEqual(expect.arrayContaining([wall, other]));
-    expect(level.roadblocks(area, theirs!.id)).toEqual(expect.arrayContaining([wall, own]));
+    expect(level.roadblocks(area, [mine!.id])).toHaveLength(2);
+    expect(level.roadblocks(area, [mine!.id])).toEqual(expect.arrayContaining([wall, other]));
+    expect(level.roadblocks(area, [theirs!.id])).toEqual(expect.arrayContaining([wall, own]));
+    expect(level.roadblocks(area, [mine!.id, theirs!.id])).toEqual([wall]);
   });
 });
 

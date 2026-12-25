@@ -266,6 +266,17 @@ export function dot(a: TVec, b: TVec): number {
 }
 
 /**
+ * Gets the cross product of two vectors: how hard a push the way of the second turns what's held where the first ends.
+ *
+ * @param a The first vector
+ * @param b The second vector
+ * @returns The cross product
+ */
+export function cross(a: TVec, b: TVec): number {
+  return a.x * b.y - a.y * b.x;
+}
+
+/**
  * Scales a vector to length 1, keeping the zero vector as is.
  *
  * @param a The vector

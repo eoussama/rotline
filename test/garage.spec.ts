@@ -15,7 +15,7 @@ import { seedOf } from "../src/core/seed";
 import { bayOf } from "../src/core/stations";
 import { boxesOverlap } from "../src/core/vec";
 import { Level } from "../src/systems/level";
-import { roadFor } from "../src/systems/road";
+import { streetOf } from "../src/systems/road";
 import { ringOf, WORLD_CELLS } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
 import { CATALOG } from "./open-ground";
@@ -198,12 +198,12 @@ describe.each(SEEDS)("the repair stations in the town grown from seed %s", (text
       // Whoever drives this far has paid their way through.
       growing.level.doors.forEach(door => level.open(door));
 
-      const road = roadFor(-1, level, [], false, () => []);
+      const street = streetOf(level, [], false, () => []);
       const bay = bayOf(growing.level.stations.find(({ station }) => station.kind === "garage")!, TILE);
 
       for (const make of VEHICLE_IDS) {
         const { build: { size } } = vehicleOf({ make, armored: true });
-        const fits = (at: TVec, heading: number): boolean => !carGround({ at, heading }, size).some(box => road.around(box).blocks.some(block => boxesOverlap(block, box)));
+        const fits = (at: TVec, heading: number): boolean => !carGround({ at, heading }, size).some(box => street.around(box, []).blocks.some(block => boxesOverlap(block, box)));
 
         expect(fits(bay, 0), `${make} at ${node.x}, ${node.y}`).toBe(true);
         expect(getsAway(bay, fits), `${make} from ${node.x}, ${node.y}`).toBe(true);

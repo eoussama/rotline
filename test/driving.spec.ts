@@ -1,4 +1,5 @@
-import type { TCarBuild, TDriverAsks, TGiving, TMotion, TRammed, TRoad } from "../src/core/driving";
+import type { TVehicleId } from "../src/content/vehicles";
+import type { TCarBuild, TDriverAsks, TGiving, TKnock, TMotion, TRammed, TRoad } from "../src/core/driving";
 import type { TBox, TVec } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
@@ -14,7 +15,7 @@ import { CATALOG } from "./open-ground";
 
 
 const FRAME = 1 / 60;
-const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [] }) };
+const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [], cars: [] }) };
 const RIGHT: TDriverAsks = { move: { x: 1, y: 0 }, keys: false, handbrake: false };
 const NOTHING: TDriverAsks = { move: { x: 0, y: 0 }, keys: false, handbrake: false };
 const BUILDS = VEHICLE_IDS.map(id => [id, VEHICLES[id].build] as const);
@@ -86,7 +87,7 @@ function isIn(motion: TMotion, build: TCarBuild, box: TBox): boolean {
  * @returns The road
  */
 function among(boxes: readonly TBox[]): TRoad {
-  return { ...OPEN, around: area => ({ blocks: boxes.filter(box => boxesOverlap(box, area)), gives: [] }) };
+  return { ...OPEN, around: area => ({ blocks: boxes.filter(box => boxesOverlap(box, area)), gives: [], cars: [] }) };
 }
 
 describe("driving a car", () => {
@@ -374,7 +375,7 @@ describe("a car running into what gives", () => {
   function drive(from: TMotion, like: { readonly holds?: number; readonly costs?: number }, build = VEHICLES.pickup.build): { readonly end: TMotion; readonly gave: readonly TRammed[] } {
     const gave: TRammed[] = [];
     const thing: TGiving = { what: {}, box: { left: 95, top: -6, right: 107, bottom: 6 }, holds: 0, costs: 0.02, give: () => {}, ...like };
-    const road: TRoad = { ...OPEN, around: () => ({ blocks: [], gives: gave.length > 0 ? [] : [thing] }) };
+    const road: TRoad = { ...OPEN, around: () => ({ blocks: [], gives: gave.length > 0 ? [] : [thing], cars: [] }) };
     let end = from;
 
     for (let time = 0; time < 1; time += FRAME) {
@@ -415,9 +416,191 @@ describe("a car running into what gives", () => {
   it("sends things off with its tail as it swings round", () => {
     const { size } = VEHICLES.pickup.build;
     const box = { left: -size.length / 2 - 2, top: fromGround({ x: 0, y: size.width / 2 + 1 }).y, right: -size.length / 2 + 10, bottom: fromGround({ x: 0, y: size.width / 2 + 13 }).y };
-    const { rammed: [met] } = driveCar({ ...still(), spin: -3 }, NOTHING, VEHICLES.pickup.build, { ...OPEN, around: () => ({ blocks: [], gives: [{ what: {}, box, holds: 0, costs: 0, give: () => {} }] }) }, 0.1);
+    const { rammed: [met] } = driveCar({ ...still(), spin: -3 }, NOTHING, VEHICLES.pickup.build, { ...OPEN, around: () => ({ blocks: [], gives: [{ what: {}, box, holds: 0, costs: 0, give: () => {} }], cars: [] }) }, 0.1);
 
     expect(met!.sent.y).toBeGreaterThan(100);
+  });
+});
+
+/**
+ * A car among others: how it moves, how it drives, and what's asked of it, or `null` with no one in it.
+ */
+interface TAmong {
+  readonly motion: TMotion;
+  readonly build: TCarBuild;
+  readonly asked: TDriverAsks | null;
+}
+
+/**
+ * Has several cars go on for a while, each in the others' way.
+ *
+ * @param from The cars at first
+ * @param seconds How long
+ * @param walls What stops them all
+ * @param frame How long each frame is
+ * @returns The cars after each frame, and every knock two of them took
+ */
+function traffic(from: readonly TAmong[], seconds: number, walls: readonly TBox[] = [], frame = FRAME): { readonly frames: TAmong[][]; readonly knocks: { readonly by: number; readonly car: number; readonly knock: TKnock; readonly theirs: number }[] } {
+  const frames = [[...from]];
+  const knocks: ReturnType<typeof traffic>["knocks"] = [];
+
+  for (let time = 0; time < Math.round(seconds / frame); time++) {
+    const cars = [...frames.at(-1)!];
+
+    for (const [by, { build, asked }] of cars.entries()) {
+      const others = cars.map((car, id) => ({ id, ...car })).filter(({ id }) => id !== by);
+      const { motion, shoved } = driveCar(cars[by]!.motion, asked, build, { hold: 1, around: area => ({ ...among(walls).around(area), cars: others }) }, frame);
+
+      cars[by] = { build, asked, motion };
+
+      for (const { car, motion: sent, knock, theirs } of shoved) {
+        cars[car] = { ...cars[car]!, motion: sent };
+        knocks.push({ by, car, knock, theirs });
+      }
+    }
+
+    frames.push(cars);
+  }
+
+  return { frames, knocks };
+}
+
+/**
+ * Leaves a car standing.
+ *
+ * @param x How far to the right
+ * @param make Its make
+ * @param heading The way it points
+ * @param y How far down
+ * @returns It
+ */
+function left(x: number, make: TVehicleId = "pickup", heading = 0, y = 0): TAmong {
+  return { motion: still(heading, { x, y }), build: VEHICLES[make].build, asked: null };
+}
+
+/**
+ * Has someone at the wheel of a car go right.
+ *
+ * @param speed How fast
+ * @param make Its make
+ * @param asked What they ask of it
+ * @param y How far down it is
+ * @returns It
+ */
+function driven(speed: number, make: TVehicleId = "pickup", asked = RIGHT, y = 0): TAmong {
+  return { motion: going(speed, 0, { x: 0, y }), build: VEHICLES[make].build, asked };
+}
+
+describe("running into other cars", () => {
+  it("sends one that stood off, by how heavy each is, and loses what that takes", () => {
+    const after = (make: TVehicleId): readonly [number, number] => {
+      const { frames, knocks } = traffic([driven(390, "pickup", NOTHING), left(150, make)], 0.2);
+      const [mine, theirs] = frames.at(-1)!;
+
+      expect(knocks[0]).toMatchObject({ by: 0, car: 1, theirs: 0 });
+      expect(knocks[0]!.knock.speed).toBeGreaterThan(340);
+
+      return [mine!.motion.velocity.x, theirs!.motion.velocity.x];
+    };
+
+    const [[, light], [behind, same], [stopped, heavy]] = [after("sports"), after("pickup"), after("truck")];
+
+    expect(light).toBeGreaterThan(same);
+    expect(same).toBeGreaterThan(heavy);
+    expect(same).toBeGreaterThan(behind);
+    expect(behind).toBeGreaterThan(stopped);
+    expect(heavy).toBeGreaterThan(80);
+  });
+
+  it("neither makes speed out of nothing nor loses any, but to the ground", () => {
+    const cars = [driven(300, "truck"), { ...left(140, "sports", 0.7, 14), motion: { ...still(0.7, { x: 140, y: 14 }), velocity: { x: -40, y: 25 }, spin: 1 } }];
+    const { shoved: [met], motion } = driveCar(cars[0]!.motion, null, cars[0]!.build, { hold: 0, around: () => ({ blocks: [], gives: [], cars: [{ id: 1, ...cars[1]! }] }) }, 0.12);
+    const total = (one: TMotion, other: TMotion): number[] => (["x", "y"] as const).map(axis => one.velocity[axis] * cars[0]!.build.heft + other.velocity[axis] * cars[1]!.build.heft);
+
+    expect(met).toBeDefined();
+    expect(met!.motion.velocity.x).toBeGreaterThan(0);
+    total(motion, met!.motion).forEach((much, axis) => expect(much).toBeCloseTo(total(cars[0]!.motion, cars[1]!.motion)[axis]!, 5));
+  });
+
+  it.each(BUILDS)("brings one a %s rammed to a stop within a few lengths of where it stood, farther in the wet", (make, build) => {
+    const slid = (hold: number): number => {
+      let motion = still(0, { x: 150, y: 0 });
+      const ram = driveCar(going(build.top, 0, { x: 16, y: 0 }), NOTHING, build, { hold, around: () => ({ blocks: [], gives: [], cars: [{ id: 1, motion, build: VEHICLES.pickup.build }] }) }, 0.1);
+
+      ({ motion } = ram.shoved[0]!);
+
+      for (let time = 0; time < 3; time += FRAME) {
+        ({ motion } = driveCar(motion, null, VEHICLES.pickup.build, { ...OPEN, hold }, FRAME));
+      }
+
+      expect(length(motion.velocity)).toBe(0);
+
+      return motion.at.x - 150;
+    };
+
+    expect(slid(1), make).toBeGreaterThan(50);
+    expect(slid(1), make).toBeLessThan(330);
+    expect(slid(0.66), make).toBeGreaterThan(slid(1) * 1.3);
+  });
+
+  it("turns one it clips off its middle, and not one it meets head on", () => {
+    const across = Math.PI / 2;
+    const turned = (y: number): number => shortestTurn(traffic([driven(390, "pickup", NOTHING), left(130, "pickup", across, y)], 2).frames.at(-1)![1]!.motion.heading - across);
+
+    expect(Math.abs(turned(0))).toBeLessThan(0.02);
+    // Struck by its nose, down the screen of its middle, that's carried off to the right, and by its tail the other way.
+    expect(turned(-24)).toBeLessThan(-0.3);
+    expect(turned(24)).toBeGreaterThan(0.3);
+  });
+
+  it("sends the next one off too, and never lets any into another", () => {
+    const { frames, knocks } = traffic([driven(500, "sports"), left(160), left(300, "truck"), left(452, "sports", 0.4, 10)], 2.5);
+
+    expect(new Set(knocks.map(({ by, car }) => `${by}${car}`))).toEqual(new Set(["01", "12", "23", ...knocks.map(({ by, car }) => `${by}${car}`)]));
+
+    for (const cars of frames) {
+      for (const [id, { motion, build }] of cars.entries()) {
+        for (const other of cars.slice(id + 1)) {
+          const { length: long, width: wide } = other.build.size;
+          const corners = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, y]) => onCar(other.motion, { x: x! * (long / 2 - 11), y: y! * (wide / 2 - 11) }));
+
+          expect(corners.every(corner => length(wayFromCar(motion, build.size, corner)) > 0)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("holds one against a wall, and gets no farther itself", () => {
+    const wall = { left: 260, top: -200, right: 300, bottom: 200 };
+
+    for (const heading of [0, 0.5, Math.PI / 2]) {
+      for (const frame of [FRAME, 0.05]) {
+        const { frames } = traffic([driven(390), left(160, "pickup", heading)], 4, [wall], frame);
+
+        for (const cars of frames) {
+          expect(cars.some(({ motion, build }) => isIn(motion, build, wall))).toBe(false);
+          expect(cars[0]!.motion.at.x).toBeLessThan(cars[1]!.motion.at.x);
+        }
+
+        expect(length(frames.at(-1)![0]!.motion.velocity)).toBeLessThan(40);
+      }
+    }
+  });
+
+  it("pushes one along that's no heavier, slower than it goes by itself, but can't start a heavy one", () => {
+    const pushes = (make: TVehicleId, other: TVehicleId): number => traffic([driven(0, make), left(VEHICLES[make].build.size.length / 2 + VEHICLES[other].build.size.length / 2 + 1, other)], 3).frames.at(-1)![0]!.motion.velocity.x;
+
+    expect(pushes("pickup", "pickup")).toBeGreaterThan(40);
+    expect(pushes("pickup", "pickup")).toBeLessThan(VEHICLES.pickup.build.top * 0.5);
+    expect(pushes("truck", "sports")).toBeGreaterThan(pushes("pickup", "sports") * 0.8);
+    expect(pushes("sports", "truck")).toBeLessThan(25);
+  });
+
+  it("goes much the same however long the frames are", () => {
+    const [quick, slow] = [1 / 120, 1 / 30].map(frame => traffic([driven(390, "pickup", NOTHING), left(150, "pickup", 0.3, 6)], 2, [], frame).frames.at(-1)![1]!.motion);
+
+    expect(length(fromGround({ x: quick!.at.x - slow!.at.x, y: quick!.at.y - slow!.at.y }))).toBeLessThan(14);
+    expect(Math.abs(shortestTurn(quick!.heading - slow!.heading))).toBeLessThan(0.12);
   });
 });
 

@@ -40,7 +40,7 @@ import { Driving } from "./driving";
 import { Fires } from "./fires";
 import { MysteryBox } from "./mystery-box";
 import { PerkMachines } from "./perk-machines";
-import { roadFor } from "./road";
+import { streetOf } from "./road";
 import { Stations } from "./stations";
 import { Traps } from "./traps";
 
@@ -193,7 +193,7 @@ export class World {
     this.driving = new Driving({
       cars: this.cars,
       turn,
-      road: car => roadFor(car, level, this.fixtures, this.fires.wet, area => this.carrying.giving(area)),
+      street: () => streetOf(level, this.fixtures, this.fires.wet, area => this.carrying.giving(area)),
       fits: ground => level.groundClear(ground, this.fixtures),
       open: (from, to) => level.openBetween(from, to),
       driven: make => inStock(needs.stock, "vehicle", make),

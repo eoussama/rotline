@@ -361,6 +361,16 @@ export class Cars {
   }
 
   /**
+   * Lists the cars that stand in some ground, wrecks too, for another to run into.
+   *
+   * @param area The ground
+   * @returns The cars
+   */
+  around(area: TBox): TCarSight[] {
+    return this.#ground.itemsNear(area).map(sightOf);
+  }
+
+  /**
    * Finds the nearest car within reach of a point that isn't a wreck yet, however it's doing otherwise.
    *
    * @param at The point
@@ -618,16 +628,21 @@ export class Cars {
   }
 
   /**
-   * Wears a car down by what it ran into, which is heard and felt as more than a blow.
+   * Wears a car down by what it ran into, or what ran into it, which is heard and felt as more than a blow. A wreck
+   * falls apart by it.
    *
    * @param id Its map object
    * @param amount How hard, in pistol hits
+   * @param wait Seconds until it goes up, should it be too much for it
    */
-  knock(id: number, amount: number): void {
+  knock(id: number, amount: number, wait = 0): void {
     const car = this.#cars.get(id);
 
-    if (car) {
-      this.#hit(car, amount, 0, true);
+    if (car?.wrecked) {
+      this.#crumble(car, amount);
+    }
+    else if (car) {
+      this.#hit(car, amount, wait, true);
     }
   }
 
@@ -798,17 +813,35 @@ export class Cars {
       return;
     }
 
-    if (car.gone) {
+    if (!car.gone) {
+      this.#on.clawed(car.pose.at);
+      this.#crumble(car, amount);
+    }
+  }
+
+  /**
+   * Wears down what's left of a car that blew up, till that falls apart. How much it takes is for whoever runs the
+   * game to say.
+   *
+   * @param car The wreck
+   * @param amount How hard it's hit, in pistol hits
+   */
+  #crumble(car: TStanding, amount: number): void {
+    if (car.gone || amount <= 0) {
+      return;
+    }
+
+    car.shaking = SHAKE.seconds;
+    this.#lively.add(car);
+
+    if (this.#turn.follows) {
       return;
     }
 
     const { health, broken } = wearOf(car.health, amount);
 
     car.health = health;
-    car.shaking = SHAKE.seconds;
-    this.#lively.add(car);
     this.#hurt.add(car);
-    this.#on.clawed(car.pose.at);
 
     if (broken) {
       this.#on.fell(car.flames);

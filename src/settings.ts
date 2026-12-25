@@ -205,6 +205,12 @@ export const SETTINGS = {
     wetHold: 0.66,
     /** How fast one runs into something, over the ground in world units a second, before it wears for it, how much, in pistol hits for each unit faster, and how fast it sounds and feels its worst */
     crash: { from: 150, wear: 0.016, worst: 430 },
+    /**
+     * Two cars that run into each other: how fast they must meet to be heard, how much each wears for its own doing and
+     * for the other's, as a share of what a wall would do to it, for two as heavy as each other, and seconds before one
+     * that was too much for goes up, for whoever's in or by it to get away
+     */
+    ram: { heard: 70, doing: 0.6, done: 3, fuse: 1.1 },
     /** How much speed it loses at once to what gives in its way before that wears it, and is felt */
     felt: 24,
     /**

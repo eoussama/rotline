@@ -14,7 +14,7 @@ const CAR = 7;
 /** How many orders the host's word on one is behind, and how often it comes, in orders */
 const BEHIND = 9;
 const EVERY = 3;
-const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [] }) };
+const OPEN: TRoad = { hold: 1, around: () => ({ blocks: [], gives: [], cars: [] }) };
 const STILL: TMotion = { at: { x: 0, y: 0 }, heading: 0, velocity: { x: 0, y: 0 }, spin: 0, fuel: 1 };
 
 /**

@@ -3,7 +3,7 @@ import type { TCarBody } from "../content/vehicles";
 import type { TBox, TVec } from "./vec";
 
 import { fromGround, SLANT, toGround, UPRIGHT } from "./slant";
-import { add, boxAround, closestInBox, dot, length, rotate, scale, shortestTurn, sub, wayOf } from "./vec";
+import { add, boxAround, closestInBox, cross, dot, length, rotate, scale, shortestTurn, sub, wayOf, ZERO } from "./vec";
 
 
 
@@ -71,6 +71,16 @@ export interface TGiving {
 }
 
 /**
+ * Another car in a car's way, which is shoved off rather than stopping it like a wall: its map object, how it moves, and
+ * how large and heavy it is.
+ */
+export interface TOtherCar {
+  readonly id: number;
+  readonly motion: TMotion;
+  readonly build: Pick<TCarBuild, "heft" | "size">;
+}
+
+/**
  * What a car drives over and into: how well the ground holds, as a share of dry asphalt, all that stops it, and all
  * that gives.
  */
@@ -81,11 +91,12 @@ export interface TRoad {
 }
 
 /**
- * What's in a car's way: the ground that stops it, and apart from that, what gives.
+ * What's in a car's way: the ground that stops it, and apart from that, what gives, and other cars.
  */
 export interface TObstacles {
   readonly blocks: readonly TBox[];
   readonly gives: readonly TGiving[];
+  readonly cars: readonly TOtherCar[];
 }
 
 /**
@@ -108,12 +119,25 @@ export interface TRammed {
 }
 
 /**
- * What came of a step: how the car moves now, the hardest knock it took, and what gave.
+ * Another car a car ran into, or that ran into it: how that one moves since, how hard the two met, and how much of that
+ * was the other one's own doing, from 0 to 1.
+ */
+export interface TShoved {
+  readonly car: number;
+  readonly motion: TMotion;
+  readonly knock: TKnock;
+  readonly theirs: number;
+}
+
+/**
+ * What came of a step: how the car moves now, the hardest knock it took from what doesn't give, what gave, and the
+ * other cars it shoved.
  */
 export interface TDriven {
   readonly motion: TMotion;
   readonly knock: TNullable<TKnock>;
   readonly rammed: readonly TRammed[];
+  readonly shoved: readonly TShoved[];
 }
 
 /**
@@ -171,9 +195,28 @@ const KNOCK = { bounce: 0.18, rub: 0.3, twist: 0.00012, passes: 6, slack: 0.05 }
 const RAM = { ahead: 90, most: 0.7 } as const;
 
 /**
+ * How two cars that run into each other part: how much of how fast they met they bounce back with, how much they drag
+ * along each other's sides, as a share of how hard they push each other off, how much harder they are to turn than a
+ * plain block as large and heavy, so that a clip swings one round rather than spinning it like a top, and how fast they
+ * must meet for it to be more than standing side by side.
+ */
+const CRASH = { bounce: 0.2, rub: 0.25, sturdy: 1.7, least: 1 } as const;
+
+/**
+ * How a car no one drives slides with its brakes on: how much of its speed it loses in a second, over the ground in
+ * world units a second, and of its turning, in radians a second, on dry asphalt.
+ */
+const SKID = { slows: 230, steadies: 5 } as const;
+
+/**
  * How far apart the circles are that stand in for a car's outline, as a share of their own radius.
  */
 const HULL_GAP = 1.6;
+
+/**
+ * How near to the same way out of something two of them must point for the car to lie flat against it there.
+ */
+const FLAT = 0.98;
 
 /**
  * How high each slice of the ground a car takes up is, and how near to straight it stands to need no slices.
@@ -313,6 +356,23 @@ function drive(motion: TMotion, asked: TDriverAsks, build: TCarBuild, hold: numb
 }
 
 /**
+ * Has a car no one drives slide on for a moment, with its brakes on, which slow it the same whichever way it goes.
+ *
+ * @param motion How it moves
+ * @param hold How well the ground holds
+ * @param seconds How long
+ * @returns How it moves then
+ */
+function skid(motion: TMotion, hold: number, seconds: number): TMotion {
+  const { at, heading, velocity, spin } = motion;
+  const speed = length(velocity);
+  const going = scale(velocity, Math.max(0, speed - SKID.slows * hold * seconds) / Math.max(speed, 1));
+  const turning = Math.sign(spin) * Math.max(0, Math.abs(spin) - SKID.steadies * hold * seconds);
+
+  return { ...motion, at: add(at, scale(fromGround(going), seconds)), heading: shortestTurn(heading + turning * seconds), velocity: going, spin: turning };
+}
+
+/**
  * The circles that stand in for a car's outline, over the ground, from its middle: a row down either side, and one
  * between those at its nose and its tail, or a post would sink into its bumper. They glance off corners and along rows
  * of tiles where its own corners would catch.
@@ -331,14 +391,38 @@ function hullOf(size: TCarBuild["size"]): { readonly radius: number; readonly mi
 }
 
 /**
+ * How a car stands in something: how deep, the way out, and where they touch, all over the ground.
+ */
+interface TMet {
+  readonly depth: number;
+  readonly out: TVec;
+  readonly touch: TVec;
+}
+
+/**
+ * Finds the middle of where a car touches something: with all of its nose flat against a wall, that's in front of it,
+ * not at one end.
+ *
+ * @param worst Where it's deepest
+ * @param met Everywhere it touches something
+ * @returns The spot, over the ground
+ */
+function touching(worst: TMet, met: readonly TMet[]): TVec {
+  const flat = met.filter(({ out }) => dot(out, worst.out) > FLAT);
+  const deep = flat.reduce((sum, { depth }) => sum + depth, 0);
+
+  return flat.reduce((sum, { depth, touch }) => add(sum, scale(touch, depth / deep)), ZERO);
+}
+
+/**
  * Finds where a car is deepest in something.
  *
  * @param motion Where it is
  * @param size How long and wide it is
  * @param boxes What stops it, over the ground
- * @returns How deep, the way out, and where they touch, or `null` when it's clear of everything
+ * @returns How, touching in the middle of all of it that's in there the same way, or `null` when it's clear of everything
  */
-function deepest(motion: TCarPose, size: TCarBuild["size"], boxes: readonly TBox[]): TNullable<{ readonly depth: number; readonly out: TVec; readonly touch: TVec }> {
+function deepest(motion: TCarPose, size: TCarBuild["size"], boxes: readonly TBox[]): TNullable<TMet> {
   const at = toGround(motion.at);
   const reach = Math.hypot(size.length, size.width) / 2;
   // Most of what's around is out of reach however the car is turned.
@@ -349,29 +433,66 @@ function deepest(motion: TCarPose, size: TCarBuild["size"], boxes: readonly TBox
   }
 
   const { radius, middles } = hullOf(size);
-  let worst: ReturnType<typeof deepest> = null;
+  const spots = middles.map(middle => add(at, rotate(middle, motion.heading)));
+  const met: TMet[] = [];
+  let worst: TNullable<TMet> = null;
 
-  for (const middle of middles) {
-    const spot = add(at, rotate(middle, motion.heading));
-
-    for (const box of close) {
+  for (const box of close) {
+    for (const spot of spots) {
       const touch = closestInBox(spot, box);
       const gap = sub(spot, touch);
       const far = length(gap);
 
-      if (far > 0 && radius - far > (worst?.depth ?? 0)) {
-        worst = { depth: radius - far, out: scale(gap, 1 / far), touch };
+      if (far >= radius) {
+        continue;
       }
-      // Its middle is in there, so it goes out the way the car's own is.
-      else if (far === 0 && radius > (worst?.depth ?? 0)) {
-        const away = sub(at, touch);
 
-        worst = { depth: radius, out: length(away) > 0 ? scale(away, 1 / length(away)) : { x: 0, y: 1 }, touch };
+      // With its middle in there, it goes out the way the car's own is.
+      const away = far > 0 ? gap : sub(at, touch);
+      const long = length(away);
+      const one: TMet = { depth: radius - far, out: long > 0 ? scale(away, 1 / long) : { x: 0, y: 1 }, touch };
+
+      met.push(one);
+
+      if (!worst || one.depth > worst.depth) {
+        worst = one;
       }
     }
   }
 
-  return worst;
+  return worst && { ...worst, touch: touching(worst, met) };
+}
+
+/**
+ * Finds a spot on a car in the world.
+ *
+ * @param pose Where it is and the way it points
+ * @param spot The spot, over the ground from its middle, with its front along x
+ * @returns Where that is
+ */
+export function onCar(pose: TCarPose, spot: TVec): TVec {
+  return add(pose.at, fromGround(rotate(spot, pose.heading)));
+}
+
+/**
+ * Finds where on a car a point in the world is.
+ *
+ * @param pose Where it is and the way it points
+ * @param point The point
+ * @returns The spot, over the ground from its middle, with its front along x
+ */
+export function offCar(pose: TCarPose, point: TVec): TVec {
+  return rotate(toGround(sub(point, pose.at)), -pose.heading);
+}
+
+/**
+ * Keeps how fast a car turns to what one ever does.
+ *
+ * @param spin How fast it would turn
+ * @returns How fast it does
+ */
+function turningAt(spin: number): number {
+  return Math.max(-TURN.most, Math.min(TURN.most, spin));
 }
 
 /**
@@ -400,7 +521,7 @@ function glance(before: TMotion, motion: TMotion, size: TCarBuild["size"], boxes
       const kept = Math.max(0, 1 - (into * KNOCK.rub) / Math.max(length(along), 1));
 
       velocity = add(scale(along, kept), scale(out, into * KNOCK.bounce));
-      spin = Math.max(-TURN.most, Math.min(TURN.most, spin + (arm.x * out.y - arm.y * out.x) * into * KNOCK.twist));
+      spin = turningAt(spin + cross(arm, out) * into * KNOCK.twist);
 
       if (!knock || into >= knock.speed) {
         knock = { at: fromGround(touch), speed: into };
@@ -487,36 +608,134 @@ function ram(motion: TMotion, build: TCarBuild, things: readonly TGiving[]): Pic
 }
 
 /**
+ * Finds how hard a car is to turn, next to how heavy it is.
+ *
+ * @param size How long and wide it is
+ * @returns How hard
+ */
+function swingOf(size: TCarBuild["size"]): number {
+  return (CRASH.sturdy * (size.length ** 2 + size.width ** 2)) / 12;
+}
+
+/**
+ * Finds how much a car gives to a push at a spot on it: all the more the lighter it is, and the farther off its middle
+ * it's pushed, as that turns it too.
+ *
+ * @param build How large and heavy it is
+ * @param arm The way there from its middle, over the ground
+ * @param way Which way it's pushed
+ * @returns How much
+ */
+function yielding(build: TOtherCar["build"], arm: TVec, way: TVec): number {
+  return (1 + cross(arm, way) ** 2 / swingOf(build.size)) / build.heft;
+}
+
+/**
+ * Pushes a car at a spot on it.
+ *
+ * @param motion How it moves
+ * @param build How large and heavy it is
+ * @param arm The way there from its middle, over the ground
+ * @param push How hard, for a car as heavy as a pickup, and which way
+ * @returns How it moves then
+ */
+function pushed(motion: TMotion, build: TOtherCar["build"], arm: TVec, push: TVec): TMotion {
+  const { heft, size } = build;
+
+  return { ...motion, velocity: add(motion.velocity, scale(push, 1 / heft)), spin: turningAt(motion.spin + cross(arm, push) / (heft * swingOf(size))) };
+}
+
+/**
+ * Has a car run into the others it touches. Each two part by how heavy they are, how fast they met and where: one that
+ * stood is sent off, turning if it's struck off its middle, and the one that struck it loses what that took.
+ *
+ * @param motion How it moves
+ * @param build How it drives
+ * @param cars The others around it
+ * @returns How it moves then, and those that it shoved
+ */
+function shove(motion: TMotion, build: TCarBuild, cars: readonly TOtherCar[]): Pick<TDriven, "motion" | "shoved"> {
+  const shoved: TShoved[] = [];
+  let going = motion;
+
+  for (const { id, motion: other, build: its } of cars) {
+    const [long, wide] = [its.size.length / 2, its.size.width / 2];
+    // Seen from the other one, which stands straight then.
+    const met = deepest({ at: fromGround(offCar(other, going.at)), heading: going.heading - other.heading }, build.size, [{ left: -long, top: -wide, right: long, bottom: wide }]);
+
+    if (!met) {
+      continue;
+    }
+
+    const out = rotate(met.out, other.heading);
+    const itsArm = rotate(met.touch, other.heading);
+    const touch = onCar(other, met.touch);
+
+    if (met.depth > KNOCK.slack) {
+      going = { ...going, at: add(going.at, fromGround(scale(out, met.depth))) };
+    }
+
+    const arm = toGround(sub(touch, going.at));
+    const [mine, theirs] = [-dot(goingAt(going, arm), out), dot(goingAt(other, itsArm), out)];
+    const speed = mine + theirs;
+
+    if (speed < CRASH.least) {
+      continue;
+    }
+
+    const along = { x: -out.y, y: out.x };
+    const hard = (speed * (1 + CRASH.bounce)) / (yielding(build, arm, out) + yielding(its, itsArm, out));
+    const slip = dot(sub(goingAt(other, itsArm), goingAt(going, arm)), along) / (yielding(build, arm, along) + yielding(its, itsArm, along));
+    const push = add(scale(out, hard), scale(along, Math.max(-hard * CRASH.rub, Math.min(hard * CRASH.rub, slip))));
+
+    going = pushed(going, build, arm, push);
+    shoved.push({ car: id, motion: pushed(other, its, itsArm, scale(push, -1)), knock: { at: touch, speed }, theirs: Math.max(0, theirs) / (Math.max(0, mine) + Math.max(0, theirs)) });
+  }
+
+  return { motion: going, shoved };
+}
+
+/**
  * Drives a car on for a while. The same car asked the same on the same ground always ends up the same, so a
  * driver's own device can run ahead of whoever runs the game, and go over it again from what it's told.
  *
  * @param motion How it moves
- * @param asked What its driver asks
+ * @param asked What its driver asks, or `null` for one left standing with its brakes on
  * @param build How it drives
  * @param road What it drives over and into
  * @param seconds How long
- * @returns How it moves then, what it ran into, and what gave
+ * @returns How it moves then, what it ran into, what gave, and the cars it shoved
  */
-export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, road: TRoad, seconds: number): TDriven {
+export function driveCar(motion: TMotion, asked: TNullable<TDriverAsks>, build: TCarBuild, road: TRoad, seconds: number): TDriven {
   const { size, top } = build;
   const fastest = Math.max(top, length(motion.velocity));
   const steps = Math.max(1, Math.ceil(seconds / STEP.seconds - 0.001), Math.ceil((fastest * seconds) / STEP.far));
   const reach = Math.hypot(size.length, size.width) / 2 + fastest * seconds;
-  const { blocks, gives } = road.around(boxAround(motion.at, reach));
+  const { blocks, gives, cars } = road.around(boxAround(motion.at, reach));
   const boxes = blocks.map(flat);
   const rammed: TRammed[] = [];
+  const shoved = new Map<number, TShoved>();
   let standing = gives.map(thing => ({ ...thing, box: flat(thing.box) }));
   let going = motion;
   let hardest: TNullable<TKnock> = null;
 
   for (let step = 0; step < steps; step++) {
-    const { motion: through, rammed: gone } = ram(drive(going, asked, build, road.hold, seconds / steps), build, standing);
+    const rolled = asked ? drive(going, asked, build, road.hold, seconds / steps) : skid(going, road.hold, seconds / steps);
+    const { motion: through, rammed: gone } = ram(rolled, build, standing);
 
     rammed.push(...gone);
     standing = standing.filter(thing => !gone.some(({ thing: given }) => given === thing));
 
+    const { motion: past, shoved: met } = shove(through, build, cars.map(car => ({ ...car, motion: shoved.get(car.id)?.motion ?? car.motion })));
+
+    for (const one of met) {
+      const before = shoved.get(one.car);
+
+      shoved.set(one.car, before && before.knock.speed > one.knock.speed ? { ...before, motion: one.motion } : one);
+    }
+
     // Too slow for it, a car stops at it as at anything else.
-    const { motion: to, knock } = glance(going, through, size, [...boxes, ...standing.map(({ box }) => box)]);
+    const { motion: to, knock } = glance(going, past, size, [...boxes, ...standing.map(({ box }) => box)]);
 
     going = to;
 
@@ -525,7 +744,7 @@ export function driveCar(motion: TMotion, asked: TDriverAsks, build: TCarBuild, 
     }
   }
 
-  return { motion: going, knock: hardest, rammed };
+  return { motion: going, knock: hardest, rammed, shoved: [...shoved.values()] };
 }
 
 /**
@@ -571,28 +790,6 @@ export function slideOf(motion: TMotion): number {
   const { x, y } = wayOf(motion.heading);
 
   return Math.abs(dot(motion.velocity, { x: -y, y: x }));
-}
-
-/**
- * Finds a spot on a car in the world.
- *
- * @param pose Where it is and the way it points
- * @param spot The spot, over the ground from its middle, with its front along x
- * @returns Where that is
- */
-export function onCar(pose: TCarPose, spot: TVec): TVec {
-  return add(pose.at, fromGround(rotate(spot, pose.heading)));
-}
-
-/**
- * Finds where on a car a point in the world is.
- *
- * @param pose Where it is and the way it points
- * @param point The point
- * @returns The spot, over the ground from its middle, with its front along x
- */
-export function offCar(pose: TCarPose, point: TVec): TVec {
-  return rotate(toGround(sub(point, pose.at)), -pose.heading);
 }
 
 /**
