@@ -37,6 +37,13 @@ export interface TCarLooks {
 }
 
 /**
+ * How much nearer the viewer a car's marks are drawn than the car: next to nothing, so whatever stands in front of it
+ * still covers them. Of all that's drawn just as near, plain pictures come before any with a material on, so with an
+ * outline around it a car would cover its own marks.
+ */
+const NEARER = 0.000001;
+
+/**
  * A mark as it's drawn: which, and where it shows.
  */
 interface TDrawnMark {
@@ -315,6 +322,7 @@ export class CarPicture {
     context.save();
     // An outline around the car is none around its dents.
     context.material = null;
+    context.z += NEARER;
     context.scale(1 / scale, 1 / scale);
     context.translate(-corner.x, -corner.y);
 
