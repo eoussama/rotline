@@ -1,7 +1,11 @@
+import type { TFlowField } from "../src/core/flow-field";
+import type { TGrid, TTile } from "../src/core/grid";
+
 import { describe, expect, it } from "vitest";
 
-import { computeFlowField, flowDirection, flowDistance } from "../src/core/flow-field";
-import { parseMap } from "../src/core/grid";
+import { computeFlowField, flowDirection, flowDistance, stillFlows } from "../src/core/flow-field";
+import { isSolid, parseMap } from "../src/core/grid";
+import { seededRandom } from "../src/core/random";
 import { TEST_ROOM } from "./fixtures/test-room";
 
 
@@ -136,5 +140,105 @@ describe("computeFlowField", () => {
     expect([...reused.distance]).toEqual([...fresh.distance]);
     expect([...reused.directionX]).toEqual([...fresh.directionX]);
     expect([...reused.directionY]).toEqual([...fresh.directionY]);
+  });
+});
+
+describe("the shortest walk", () => {
+  /**
+   * Works out how far every tile is from one the slow way: over and over, till nothing gets any closer.
+   *
+   * @param grid The grid
+   * @param target The tile
+   * @param tolls What crossing some tiles costs on top, in tiles
+   * @returns How far each is, in tiles
+   */
+  function plainly(grid: TGrid, target: TTile, tolls: ReadonlyMap<number, number>): number[] {
+    const far = grid.solid.map(() => Infinity);
+    const steps = [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => ({ dx, dy }))).filter(({ dx, dy }) => dx !== 0 || dy !== 0);
+
+    far[target.y * grid.width + target.x] = 0;
+
+    for (let closer = true; closer;) {
+      closer = false;
+
+      for (const [index, from] of far.entries()) {
+        const [x, y] = [index % grid.width, Math.floor(index / grid.width)];
+
+        for (const { dx, dy } of from === Infinity ? [] : steps) {
+          const diagonal = dx !== 0 && dy !== 0;
+          const past = [[x, y], [x + dx, y], [x, y + dy], [x + dx, y + dy]] as const;
+          const next = (y + dy) * grid.width + x + dx;
+          const walk = from + (tolls.get(index) ?? 0) + (diagonal ? 1.4 : 1);
+          const open = diagonal ? past.every(([column, row]) => !isSolid(grid, column, row) && !tolls.has(row * grid.width + column)) : !isSolid(grid, x + dx, y + dy);
+
+          if (open && walk < far[next]! - 1e-9) {
+            far[next] = walk;
+            closer = true;
+          }
+        }
+      }
+    }
+
+    return far;
+  }
+
+  it("is what it finds from everywhere, whatever stands in the way and wherever it takes breaking through", () => {
+    const random = seededRandom(7);
+    let reuse: TFlowField | undefined;
+
+    for (let round = 0; round < 12; round++) {
+      const grid: TGrid = { width: 24, height: 18, tileSize: 32, solid: Array.from({ length: 24 * 18 }, (_, index) => index !== 200 && random() < 0.3) };
+      const tolls = new Map(Array.from({ length: round * 5 }, () => [Math.floor(random() * 24 * 18), 0.5 + random() * 20] as const));
+      const target = { x: 200 % 24, y: Math.floor(200 / 24) };
+
+      reuse = computeFlowField(grid, target, reuse, undefined, tolls);
+
+      for (const [index, far] of plainly(grid, target, tolls).entries()) {
+        expect(flowDistance(grid, reuse, { x: index % 24, y: Math.floor(index / 24) }), `${round}: ${index}`).toBeCloseTo(far, 6);
+      }
+    }
+  });
+});
+
+describe("stillFlows", () => {
+  const ROOM = [
+    "###########",
+    "#P..#....S#",
+    "#...#.....#",
+    "#...#.....#",
+    "###########",
+  ];
+
+  /**
+   * Checks whether the way to the player still holds once some tiles changed.
+   *
+   * @param rows The map as it became
+   * @param reach How long a walk the way covers, in tiles
+   * @returns Whether it does
+   */
+  function holds(rows: readonly string[], reach?: number): boolean {
+    const { grid, playerSpawn } = parseMap(ROOM, 32);
+
+    return stillFlows(computeFlowField(grid, playerSpawn, undefined, reach), grid, parseMap(rows, 32).grid);
+  }
+
+  it("holds where only ground the way never led to changed", () => {
+    expect(holds(ROOM)).toBe(true);
+    expect(holds(ROOM.map((row, y) => y === 2 ? "#...#.##..#" : row))).toBe(true);
+    expect(holds(ROOM.map((row, y) => y === 3 ? "#..##.....#" : row), 1)).toBe(true);
+  });
+
+  it("doesn't once ground on the way is blocked, or a wall beside it opens", () => {
+    expect(holds(ROOM.map((row, y) => y === 2 ? "#.#.#.....#" : row))).toBe(false);
+    expect(holds(ROOM.map((row, y) => y === 2 ? "#.........#" : row))).toBe(false);
+  });
+
+  it("doesn't for someone who stood where nothing gets, once something does", () => {
+    const { grid } = parseMap(ROOM, 32);
+    const field = computeFlowField(grid, { x: 4, y: 2 });
+
+    expect(field.touched).toEqual([]);
+    expect(stillFlows(field, grid, grid)).toBe(true);
+    expect(stillFlows(field, grid, parseMap(ROOM.map((row, y) => y === 2 ? "#.........#" : row), 32).grid)).toBe(false);
   });
 });

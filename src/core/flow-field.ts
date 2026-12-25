@@ -13,7 +13,7 @@ const STRAIGHT = 10;
 const DIAGONAL = 14;
 
 /**
- * The eight neighbor offsets, with their step cost.
+ * The eight neighbor offsets, with their step cost: straight ones first, each diagonal one after both it goes between.
  */
 const NEIGHBORS: readonly (readonly [number, number, number])[] = [
   [1, 0, STRAIGHT],
@@ -27,6 +27,16 @@ const NEIGHBORS: readonly (readonly [number, number, number])[] = [
 ];
 
 /**
+ * The way each of those steps goes, a unit long.
+ */
+const WAYS: readonly TVec[] = NEIGHBORS.map(([x, y]) => normalize({ x, y }));
+
+/**
+ * What marks a tile whose steps were looked at, beside a bit for each of the eight it allows.
+ */
+const LOOKED = 1 << NEIGHBORS.length;
+
+/**
  * Distances from every tile to a target, and the direction to walk from each tile to get closer.
  */
 export interface TFlowField {
@@ -34,6 +44,8 @@ export interface TFlowField {
   readonly distance: Float64Array;
   readonly directionX: Float32Array;
   readonly directionY: Float32Array;
+  /** The steps each tile allows, a bit for each neighbor, on every tile worked out */
+  readonly steps: Uint16Array;
   /**
    * The tiles worked out, by index: those that reach the target, and the blocked rim around them,
    * which points back out onto them. Every other tile has no distance and no direction.
@@ -53,146 +65,40 @@ export type TTolls = ReadonlyMap<number, number>;
 const FREE: TTolls = new Map();
 
 /**
- * Checks whether a step between neighbors is allowed. Diagonal steps may not cut wall corners.
+ * Finds which neighbors a tile can be left for. Diagonal steps may not cut wall corners, nor lead onto, off or past
+ * tiles that take breaking through.
  *
  * @param grid The grid
- * @param x The tile column
- * @param y The tile row
- * @param dx The column step
- * @param dy The row step
- * @param tolls The tiles that take breaking through, which no diagonal step leads onto, off or past
- * @returns Whether the step is open
+ * @param index The tile's index
+ * @param tolls The tiles that take breaking through
+ * @returns A bit for each neighbor that's open, and the one that marks it as looked at
  */
-function canStep(grid: TGrid, x: number, y: number, dx: number, dy: number, tolls: TTolls): boolean {
-  if (isSolid(grid, x + dx, y + dy)) {
-    return false;
-  }
+function stepsFrom(grid: TGrid, index: number, tolls: TTolls): number {
+  const { width, height, solid } = grid;
+  const x = index % width;
+  const free = tolls.size === 0;
+  let right = x + 1 < width && !solid[index + 1];
+  let left = x > 0 && !solid[index - 1];
+  let down = index + width < width * height && !solid[index + width];
+  let up = index >= width && !solid[index - width];
+  const straight = LOOKED | (right ? 1 : 0) | (left ? 2 : 0) | (down ? 4 : 0) | (up ? 8 : 0);
 
-  if (dx === 0 || dy === 0) {
-    return true;
-  }
-
-  if (isSolid(grid, x + dx, y) || isSolid(grid, x, y + dy)) {
-    return false;
-  }
-
-  if (tolls.size === 0) {
-    return true;
-  }
-
-  const tolled = (column: number, row: number): boolean => tolls.has(row * grid.width + column);
-
-  return !(tolled(x, y) || tolled(x + dx, y + dy) || tolled(x + dx, y) || tolled(x, y + dy));
-}
-
-/**
- * A minimal binary heap of tile indices, ordered by distance.
- */
-class TileHeap {
-  readonly #items: number[] = [];
-  readonly #distance: Float64Array;
-
-  /**
-   * Creates a heap that orders tiles by the given distances.
-   *
-   * @param distance The distance of each tile, read when ordering
-   */
-  constructor(distance: Float64Array) {
-    this.#distance = distance;
-  }
-
-  /**
-   * Whether the heap has no tiles left.
-   *
-   * @returns Whether it is empty
-   */
-  get empty(): boolean {
-    return this.#items.length === 0;
-  }
-
-  /**
-   * Adds a tile.
-   *
-   * @param index The tile index
-   */
-  push(index: number): void {
-    const items = this.#items;
-    let child = items.push(index) - 1;
-
-    while (child > 0) {
-      const parent = (child - 1) >> 1;
-
-      if (this.#weight(parent) <= this.#weight(child)) {
-        break;
-      }
-
-      this.#swap(parent, child);
-      child = parent;
-    }
-  }
-
-  /**
-   * Removes and returns the closest tile.
-   *
-   * @returns The tile index
-   */
-  pop(): number {
-    const items = this.#items;
-    const top = items[0] ?? -1;
-    const last = items.pop();
-
-    if (items.length > 0 && last !== undefined) {
-      items[0] = last;
-      let parent = 0;
-
-      for (;;) {
-        const left = parent * 2 + 1;
-        const right = left + 1;
-        let smallest = parent;
-
-        if (left < items.length && this.#weight(left) < this.#weight(smallest)) {
-          smallest = left;
-        }
-
-        if (right < items.length && this.#weight(right) < this.#weight(smallest)) {
-          smallest = right;
-        }
-
-        if (smallest === parent) {
-          break;
-        }
-
-        this.#swap(parent, smallest);
-        parent = smallest;
-      }
+  if (!free) {
+    if (tolls.has(index)) {
+      return straight;
     }
 
-    return top;
+    right &&= !tolls.has(index + 1);
+    left &&= !tolls.has(index - 1);
+    down &&= !tolls.has(index + width);
+    up &&= !tolls.has(index - width);
   }
 
-  /**
-   * Gets the distance of the tile at a heap position.
-   *
-   * @param position The heap position
-   * @returns The distance
-   */
-  #weight(position: number): number {
-    return this.#distance[this.#items[position] ?? 0] ?? Infinity;
-  }
-
-  /**
-   * Swaps two heap positions.
-   *
-   * @param a The first position
-   * @param b The second position
-   */
-  #swap(a: number, b: number): void {
-    const items = this.#items;
-    const held = items[a] ?? 0;
-
-    items[a] = items[b] ?? 0;
-    items[b] = held;
-  }
+  return straight
+    | (right && down && !solid[index + width + 1] && (free || !tolls.has(index + width + 1)) ? 16 : 0)
+    | (right && up && !solid[index - width + 1] && (free || !tolls.has(index - width + 1)) ? 32 : 0)
+    | (left && down && !solid[index + width - 1] && (free || !tolls.has(index + width - 1)) ? 64 : 0)
+    | (left && up && !solid[index - width - 1] && (free || !tolls.has(index - width - 1)) ? 128 : 0);
 }
 
 /**
@@ -209,107 +115,144 @@ class TileHeap {
  * @returns The flow field
  */
 export function computeFlowField(grid: TGrid, target: TTile, reuse?: TFlowField, reach = Infinity, tolls: TTolls = FREE): TFlowField {
-  const size = grid.width * grid.height;
+  const { width } = grid;
+  const size = width * grid.height;
   const fits = reuse?.distance.length === size;
   const distance = fits ? reuse.distance : new Float64Array(size).fill(Infinity);
   const directionX = fits ? reuse.directionX : new Float32Array(size);
   const directionY = fits ? reuse.directionY : new Float32Array(size);
-  const reached: number[] = [];
+  const steps = fits ? reuse.steps : new Uint16Array(size);
+  const touched: number[] = [];
 
   // Only what the last field touched needs clearing.
   for (const index of fits ? reuse.touched : []) {
     distance[index] = Infinity;
     directionX[index] = 0;
     directionY[index] = 0;
+    steps[index] = 0;
   }
 
   if (isSolid(grid, target.x, target.y)) {
-    return { target, distance, directionX, directionY, touched: reached };
+    return { target, distance, directionX, directionY, steps, touched };
   }
 
-  const heap = new TileHeap(distance);
-  const start = target.y * grid.width + target.x;
+  // Tiles wait by how many straight steps away they are. No step is shorter than that, so none of those that wait
+  // together lead anywhere sooner than another, and they need no sorting.
+  const furthest = Math.max(0, ...tolls.values()) * STRAIGHT + DIAGONAL;
+  const waiting: number[][] = Array.from({ length: Math.ceil(furthest / STRAIGHT) + 2 }, () => []);
+  const offsets = NEIGHBORS.map(([dx, dy]) => dy * width + dx);
+  const start = target.y * width + target.x;
   // The tolls paid on the way to each tile that took any, so the reach only counts the walk.
   const paid = new Map<number, number>();
+  let left = 1;
 
   distance[start] = 0;
-  reached.push(start);
-  heap.push(start);
+  touched.push(start);
+  waiting[0]!.push(start);
 
-  while (!heap.empty) {
-    const index = heap.pop();
-    const x = index % grid.width;
-    const y = (index - x) / grid.width;
-    const base = distance[index] ?? Infinity;
-    // Paid on leaving the tile, as the field is worked out from the target back.
-    const toll = (tolls.get(index) ?? 0) * STRAIGHT;
-    const tolled = (paid.get(index) ?? 0) + toll;
+  for (let round = 0; left > 0; round++) {
+    const { [round % waiting.length]: ring } = waiting;
 
-    for (const [dx, dy, cost] of NEIGHBORS) {
-      if (!canStep(grid, x, y, dx, dy, tolls)) {
+    left -= ring!.length;
+
+    for (const index of ring!) {
+      const base = distance[index]!;
+
+      // It was reached by a shorter way since, or as short a one.
+      if (steps[index] !== 0 || base < round * STRAIGHT) {
         continue;
       }
 
-      const next = (y + dy) * grid.width + x + dx;
-      const before = distance[next] ?? Infinity;
-      const walk = base + toll + cost;
+      const open = stepsFrom(grid, index, tolls);
+      // Paid on leaving the tile, as the field is worked out from the target back.
+      const toll = tolls.size > 0 ? (tolls.get(index) ?? 0) * STRAIGHT : 0;
+      const tolled = toll + (paid.size > 0 ? (paid.get(index) ?? 0) : 0);
 
-      if (walk < before && walk - tolled <= reach * STRAIGHT) {
-        if (before === Infinity) {
-          reached.push(next);
+      steps[index] = open;
+
+      for (let step = 0; step < NEIGHBORS.length; step++) {
+        if ((open & (1 << step)) === 0) {
+          continue;
         }
 
-        if (tolled > 0 || paid.has(next)) {
-          paid.set(next, tolled);
-        }
+        const next = index + offsets[step]!;
+        const before = distance[next]!;
+        const walk = base + toll + NEIGHBORS[step]![2];
 
-        distance[next] = walk;
-        heap.push(next);
+        if (walk < before && walk - tolled <= reach * STRAIGHT) {
+          if (before === Infinity) {
+            touched.push(next);
+          }
+
+          if (tolled > 0 || paid.has(next)) {
+            paid.set(next, tolled);
+          }
+
+          distance[next] = walk;
+          waiting[Math.floor(walk / STRAIGHT) % waiting.length]!.push(next);
+          left++;
+        }
       }
     }
+
+    ring!.length = 0;
   }
 
   // Blocked tiles beside reached ones point back out, for anything nudged into a wall.
-  const rim = new Set<number>();
+  for (let at = 0, reached = touched.length; at < reached; at++) {
+    const index = touched[at]!;
+    const x = index % width;
+    const y = (index - x) / width;
 
-  for (const index of reached) {
-    const x = index % grid.width;
-    const y = (index - x) / grid.width;
+    for (let step = 0; step < NEIGHBORS.length; step++) {
+      const next = index + offsets[step]!;
 
-    for (const [dx, dy] of NEIGHBORS) {
-      const next = (y + dy) * grid.width + x + dx;
-
-      if (inBounds(grid, x + dx, y + dy) && (distance[next] ?? Infinity) === Infinity) {
-        rim.add(next);
+      if (steps[next] === 0 && inBounds(grid, x + NEIGHBORS[step]![0], y + NEIGHBORS[step]![1])) {
+        steps[next] = stepsFrom(grid, next, tolls);
+        touched.push(next);
       }
     }
   }
-
-  const touched = [...reached, ...rim];
 
   for (const index of touched) {
-    const x = index % grid.width;
-    const y = (index - x) / grid.width;
-    let best = distance[index] ?? Infinity;
-    let step: TVec = ZERO;
+    const open = steps[index]!;
+    let best = distance[index]!;
+    let way: TVec = ZERO;
 
-    for (const [dx, dy] of NEIGHBORS) {
-      const next = (y + dy) * grid.width + x + dx;
-      const value = inBounds(grid, x + dx, y + dy) ? (distance[next] ?? Infinity) + (tolls.get(next) ?? 0) * STRAIGHT : Infinity;
+    for (let step = 0; step < NEIGHBORS.length; step++) {
+      if ((open & (1 << step)) === 0) {
+        continue;
+      }
 
-      if (value < best && canStep(grid, x, y, dx, dy, tolls)) {
+      const next = index + offsets[step]!;
+      const value = distance[next]! + (tolls.size > 0 ? (tolls.get(next) ?? 0) * STRAIGHT : 0);
+
+      if (value < best) {
         best = value;
-        step = { x: dx, y: dy };
+        way = WAYS[step]!;
       }
     }
 
-    const direction = normalize(step);
-
-    directionX[index] = direction.x;
-    directionY[index] = direction.y;
+    directionX[index] = way.x;
+    directionY[index] = way.y;
   }
 
-  return { target, distance, directionX, directionY, touched };
+  return { target, distance, directionX, directionY, steps, touched };
+}
+
+/**
+ * Checks whether a field still leads the same ways on a grid that changed, such as far off where the town grew: none of
+ * the tiles it was worked out from did.
+ *
+ * @param field The flow field
+ * @param was The grid it was computed on
+ * @param now The grid as it is, of the same size
+ * @returns Whether it does
+ */
+export function stillFlows(field: TFlowField, was: TGrid, now: TGrid): boolean {
+  const { target, touched } = field;
+
+  return isSolid(was, target.x, target.y) === isSolid(now, target.x, target.y) && touched.every(index => was.solid[index] === now.solid[index]);
 }
 
 /**
