@@ -83,6 +83,17 @@ describe("values", () => {
     expect(through(value)).toEqual(value);
   });
 
+  it("carries places on a grid just as they are, those one from the middle too, and ways near enough", () => {
+    const places = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }, { x: -1, y: 1 }, { x: 0, y: -2 }];
+
+    expect(through(places)).toEqual(places);
+
+    const way = through({ x: 0.6, y: -0.8 }) as { readonly x: number; readonly y: number };
+
+    expect(way.x).toBeCloseTo(0.6, 3);
+    expect(way.y).toBeCloseTo(-0.8, 3);
+  });
+
   it("finds the game's own things on the other end, and leaves out what isn't set", () => {
     expect(through([new Beast(7), new Beast(8)])).toEqual([beasts.get(7), null]);
     expect(through({ a: undefined, b: 1 })).toEqual({ b: 1 });

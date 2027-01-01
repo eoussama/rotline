@@ -135,6 +135,17 @@ function isBareSpot(value: object): value is TVec {
 }
 
 /**
+ * Checks whether a spot is a way something goes, which crosses in two bytes, near enough: it's as long as a way is,
+ * and not a place on a grid, which has to come out just as it went in.
+ *
+ * @param spot The spot
+ * @returns Whether it is
+ */
+function isWay(spot: TVec): boolean {
+  return Math.abs(Math.hypot(spot.x, spot.y) - 1) < UNIT && !(Number.isInteger(spot.x) && Number.isInteger(spot.y));
+}
+
+/**
  * Writes any plain value: nothing, yes or no, a number, text, a spot, a list, or fields by name, however deep, and
  * the game's own things its tongue knows. Spots keep a fraction to a 256th, and other numbers are kept as they are.
  *
@@ -186,7 +197,7 @@ export function writeValue(writer: Writer, tongue: TTongue, value: unknown): voi
     writer.count(value.length);
     value.forEach(item => writeValue(writer, tongue, item));
   }
-  else if (isBareSpot(value) && Math.abs(Math.hypot(value.x, value.y) - 1) < UNIT) {
+  else if (isBareSpot(value) && isWay(value)) {
     writer.u8(TAGS.way);
     writer.way(value);
   }
