@@ -50,7 +50,7 @@ function growsPack(rank: number): boolean {
 export function perkOffer(perk: TPerkId, ranks: TPerkRanks, score: TScore, stock: TStock = FULL_STOCK, wiped = false): TOffer {
   const rank = Math.min((ranks.get(perk) ?? 0) + 1, perkRanks(perk));
   const { description, price } = perkRank(perk, rank);
-  const blocked = !inStock(stock, "perk", perk) ? "armory" : (ranks.get(perk) ?? 0) >= perkRanks(perk) ? "owned" : score.score < price ? "points" : perk === PACK_PERK && wiped && !growsPack(rank) ? "fallen" : null;
+  const blocked = !inStock(stock, "perk", perk) ? "armory" : (ranks.get(perk) ?? 0) >= perkRanks(perk) ? "owned" : perk === PACK_PERK && wiped && !growsPack(rank) ? "fallen" : score.score < price ? "points" : null;
 
   return { action: "buyPerk", label: perkName(perk, rank), detail: description, price, color: PERKS[perk].color, scoreGate: 0, blocked };
 }

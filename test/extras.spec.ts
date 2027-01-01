@@ -55,7 +55,9 @@ describe("perks", () => {
 
     expect([0, 1, 2, 3, 4, 5].map(rank => blocked(rank, true))).toEqual([null, null, null, null, "fallen", "owned"]);
     expect([0, 1, 2, 3, 4, 5].map(rank => blocked(rank, false))).toEqual([null, null, null, null, null, "owned"]);
-    expect(blocked(4, true, 10)).toBe("points");
+    // No one is left to save up for what won't be sold to them.
+    expect(blocked(4, true, 10)).toBe("fallen");
+    expect(blocked(3, true, 10)).toBe("points");
     expect(perkOffer("quickHands", new Map(), points(99_999), FULL_STOCK, true).blocked).toBeNull();
   });
 
