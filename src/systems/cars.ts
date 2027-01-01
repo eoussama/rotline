@@ -238,6 +238,8 @@ export interface TCarListeners {
   readonly blew: (id: number, center: TVec, blast: TBlast) => void;
   /** A wreck fell apart */
   readonly fell: (at: TVec) => void;
+  /** Whether one comes to no harm, whatever hits it, as with someone in it who's done with their race */
+  readonly spared: (id: number) => boolean;
 }
 
 /**
@@ -777,7 +779,7 @@ export class Cars {
     }
 
     // How much it takes is for whoever runs the game to say; everyone sees it shake at once.
-    if (this.#turn.follows) {
+    if (this.#turn.follows || this.#on.spared(car.id)) {
       return;
     }
 

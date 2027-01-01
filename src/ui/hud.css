@@ -31,7 +31,7 @@
 }
 
 .hud--race {
-  --strip: calc(38px * var(--type));
+  --strip: calc(50px * var(--type));
 }
 
 /* What they say goes the way the language is read. */

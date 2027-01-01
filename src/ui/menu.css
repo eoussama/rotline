@@ -707,6 +707,13 @@
   gap: 6px;
 }
 
+/* Where all of it stands in the middle of the screen, room for the line only a race has. */
+@media (min-height: 720px) {
+  .menu__list[data-spare] {
+    padding-block-end: calc(97px * var(--type));
+  }
+}
+
 .menu__item {
   display: flex;
   align-items: center;

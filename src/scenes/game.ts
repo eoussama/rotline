@@ -205,7 +205,7 @@ import { Hud } from "../ui/hud";
 import { LookAround } from "../ui/look-around";
 import { inPlace, matchBanner, matchEnd, matchHud, matchTable } from "../ui/match-view";
 import { Menu } from "../ui/menu";
-import { raceBanner, raceHud } from "../ui/race-view";
+import { raceBanner, raceEnd, raceHud, raceTable } from "../ui/race-view";
 import { markRoom, readLink, readRoom } from "../ui/share";
 
 
@@ -1188,8 +1188,12 @@ export class GameScene extends Scene {
       came: at => this.#cues.companion("came", at),
       winced: pet => this.#feedback.petHurt(pet),
       fell: at => this.#cues.companion("fell", at),
-      // Whatever hurt it was nobody's doing, and whoever it's with is the one to know.
-      down: (companion, count) => this.#turn.as(id, () => this.#cues.packDown(companion, count)),
+      // Whatever hurt it was nobody's doing, and whoever it's with is the one to know. In a race it's back as soon as they are.
+      down: (companion, count) => {
+        if (!this.#race) {
+          this.#turn.as(id, () => this.#cues.packDown(companion, count));
+        }
+      },
     });
     const ability = new Ability({ player, arsenal, bullets: this.#bullets, horde: this.#horde, random: this.#random }, {
       ready: () => this.#cues.abilityReady(),
@@ -2900,7 +2904,7 @@ export class GameScene extends Scene {
 
     // No one leaves their car in a race: there's the last checkpoint to go back to, whatever they got it into.
     if (riding && this.#race) {
-      this.#seat.stalled = length(toGround(riding.ride.motion.velocity)) < RACE.back.slow ? this.#seat.stalled + seconds : 0;
+      this.#seat.stalled = this.#race?.holds === false && length(toGround(riding.ride.motion.velocity)) < RACE.back.slow ? this.#seat.stalled + seconds : 0;
       this.#seat.inReach = this.#wayBack;
       this.#point(null, true, seconds);
       this.#goBack(held, seconds);
@@ -5463,8 +5467,12 @@ export class GameScene extends Scene {
       return matchTable(this.#versus, this.#lineup);
     }
 
-    return !this.#crowded
-      ? null
+    if (!this.#crowded) {
+      return null;
+    }
+
+    return this.#race
+      ? raceTable(this.#race, this.#crew.map(seat => ({ ...this.#viewOf(seat), score: seat.stint.score.earned })))
       : {
           heads: [t("Score"), t("Kills"), t("Helped up")],
           lines: this.#crew.toSorted((one, other) => other.stint.score.earned - one.stint.score.earned).map((seat) => {
@@ -6060,6 +6068,7 @@ export class GameScene extends Scene {
         cut: this.#cut,
         crew: this.#standings(),
         match: this.#versus && matchEnd(this.#versus, this.#everyone),
+        placed: this.#race && raceEnd(this.#race, this.#turn.here),
         day: this.#daily,
         threat: this.#threat,
         streak: this.#stint.streak,
@@ -6128,6 +6137,7 @@ export class GameScene extends Scene {
         smoke: (at, thick) => this.#feedback.smoked(at, thick),
         blew: (car, center, blast) => this.#onCarBlown(car, center, blast),
         fell: at => this.#cues.worn(at),
+        spared: car => this.#race !== null && this.#world.driving.riders(car).some(seat => this.#race?.isHome(seat)),
       },
       stock,
       driving: {
@@ -6644,8 +6654,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has a racer have what getting through a checkpoint brings them: its points, a car as good as new with its tank full, and some of
-   * their health.
+   * Has a racer have what getting through a checkpoint brings them: its points, a car as good as new with its tank full, some of
+   * their health, and those that came along with them on their feet.
    *
    * @param passed How many that makes
    * @param gained The seconds it put on the clock
@@ -6657,6 +6667,7 @@ export class GameScene extends Scene {
 
     this.#gain(pay);
     this.#heal(this.#player.health.max * RACE.heal);
+    this.#seat.pack.muster(this.#player.pos);
 
     if (riding) {
       driving.overhaul(riding.ride.id);
@@ -6671,7 +6682,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has a racer who's back at a checkpoint on their feet again, if they were down, with whatever's about thrown back.
+   * Has a racer who's back at a checkpoint on their feet again, if they were down, as those that came along with them are, with
+   * whatever's about thrown back.
    *
    * @param guard How long nothing harms them, in seconds
    */
@@ -6689,6 +6701,7 @@ export class GameScene extends Scene {
       player.shield(guard);
     }
 
+    this.#seat.pack.muster(at);
     this.#shockwave({ x: at.x, y: at.y }, radius, damage, push);
     this.#cues.returned({ x: at.x, y: at.y });
   }
@@ -6703,7 +6716,7 @@ export class GameScene extends Scene {
     const { state: { phase, timer } } = race;
     const was = this.#second;
 
-    if (race.racer(this.#turn.here).passed === RACE.legs) {
+    if (race.isHome(this.#turn.here)) {
       this.#stint.homeAt ??= this.#run.seconds;
     }
 

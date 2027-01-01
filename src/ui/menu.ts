@@ -21,6 +21,7 @@ import type { TApart } from "../systems/together";
 import type { TDistrict } from "../world/districts";
 import type { TRoomView } from "./lobby";
 import type { TMatchEnd } from "./match-view";
+import type { TRaceEnd } from "./race-view";
 import type { TScoreboard } from "./scoreboard";
 import type { TShareable, TShared } from "./share";
 
@@ -60,6 +61,7 @@ import { canRumble } from "../systems/rumble";
 import { armoryPicture } from "./armory-pictures";
 import { button, chip, element, icon, replay, setOneOf, setParts, setText } from "./dom";
 import { APART, lobbyBoard, lobbyLine, lobbySign } from "./lobby";
+import { checkpointsOf } from "./race-view";
 import { scoreTable } from "./scoreboard";
 import { roomLink, share, shareLink, shareText } from "./share";
 import { TITLE_BUTTONS } from "./title";
@@ -208,6 +210,8 @@ export interface TRunSummary extends TShareable {
   readonly crew: TNullable<TScoreboard>;
   /** How the match went, for one against other players, which has no score of its own, or `null` */
   readonly match: TNullable<TMatchEnd>;
+  /** What to say of how it ended, for a race with others that any of them finished, or `null` */
+  readonly placed: TNullable<TRaceEnd>;
   /** The days in a row it made, each paid for, or `null` when it wasn't the day's first run */
   readonly streak: TNullable<number>;
   /** The day's tasks it finished */
@@ -382,6 +386,11 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
   finished: { title: t("You made it"), tagline: t("All the way across town.") },
   late: { title: t("Out of time"), tagline: t("The finish was still ahead.") },
 };
+
+/**
+ * The ways a run ends that there's cause to cheer for.
+ */
+const WON: ReadonlySet<TOutcome> = new Set<TOutcome>(["held", "escaped", "finished"]);
 
 /**
  * What the button that shares a run says after each way that went.
@@ -598,12 +607,13 @@ function placeLine(place: number, summary: TRunSummary): string {
  */
 function recordLine(record: TRecord, place: number): HTMLElement {
   const line = element("li", "menu__record");
+  const raced = record.mode === "race";
   const when = new Date(record.at).toLocaleDateString(locale(), { month: "short", day: "numeric" });
 
   line.append(
     chip("menu__record-place stencil", String(place)),
     chip("menu__record-score stencil", points(record.score)),
-    chip("menu__record-detail", [reached(record.mode === "race", record.round, record.seconds), ...(isShared(record) ? [t("{count} players", { count: record.crew })] : []), ...(record.threat > 0 ? [t("Threat {tier}", { tier: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
+    chip("menu__record-detail", [raced && record.round > RACE.legs ? clock(record.seconds) : reached(raced, record.round, record.seconds), ...(isShared(record) ? [t("{count} players", { count: record.crew })] : []), ...(record.threat > 0 ? [t("Threat {tier}", { tier: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
   );
 
   return line;
@@ -768,7 +778,7 @@ function summaryRows(summary: TRunSummary): readonly (readonly [string, string])
   const { round, raced, score, kills, bestCombo, seconds } = summary;
 
   return [
-    ...(isDefined(round) ? [raced ? [t("Checkpoints"), inOrder(`${Math.min(round, RACE.legs) - 1}/${RACE.legs - 1}`)] as const : [t("Round"), String(round)] as const] : []),
+    ...(isDefined(round) ? [raced ? [t("Checkpoints"), checkpointsOf(round - 1)] as const : [t("Round"), String(round)] as const] : []),
     [t("Score"), points(score)],
     [t("Kills"), points(kills)],
     [t("Best combo"), inOrder(`×${bestCombo}`)],
@@ -1108,6 +1118,8 @@ export class Menu {
 
     this.#list.dataset.picks = String(picks);
     this.#list.toggleAttribute("data-long", picks > MANY_PICKS);
+    // A race takes one line more to set up, whose room is there already, so none of the others move as it's picked.
+    this.#list.toggleAttribute("data-spare", screen === "setup" && this.#choice.mode !== "race");
     // And how many buttons, as strangers have no one to invite.
     this.#list.dataset.ways = String(this.#items.length - picks);
   }
@@ -1184,7 +1196,7 @@ export class Menu {
    */
   showSummary(summary: TRunSummary): void {
     const { banked, match } = summary;
-    const ending = match ?? ENDINGS[summary.outcome];
+    const ending = match ?? summary.placed ?? ENDINGS[summary.outcome];
 
     // Shown again on the way back from the armory, it was seen already.
     if (summary !== this.#ended) {
@@ -1193,7 +1205,7 @@ export class Menu {
 
     this.#ended = summary;
     this.#shared = null;
-    this.#root.toggleAttribute("data-won", match ? match.won : summary.outcome === "held" || summary.outcome === "escaped");
+    this.#root.toggleAttribute("data-won", match ? match.won : WON.has(summary.outcome));
     this.#showBanked(summary);
     fillPairs(this.#summary, match?.rows ?? summaryRows(summary), match?.rows[0]?.[0] ?? t("Score"));
     fillPairs(this.#details, summary.details);

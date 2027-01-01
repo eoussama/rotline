@@ -39,13 +39,10 @@ export class RaceStrip {
    * Builds the strip.
    */
   constructor() {
-    const time = element("span", "race__time");
-
     this.root.hidden = true;
     this.#gained.hidden = true;
-    time.append(this.#clock, this.#gained);
-    this.#way.append(this.#done);
-    this.root.append(time, this.#way);
+    this.#way.append(this.#done, this.#gained);
+    this.root.append(this.#clock, this.#way);
   }
 
   /**

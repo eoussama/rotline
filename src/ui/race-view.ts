@@ -1,11 +1,11 @@
 import type { TNullable } from "@eoussama/core";
 import type { Race } from "../systems/race";
 import type { TBanner } from "./hud";
-import type { TPlayerView } from "./scoreboard";
+import type { TPlayerView, TScoreboard } from "./scoreboard";
 
 import { RACE } from "../content/race";
-import { ordinal } from "../core/format";
-import { t } from "../core/words";
+import { ordinal, points } from "../core/format";
+import { inOrder, t } from "../core/words";
 
 
 
@@ -27,6 +27,21 @@ export interface TRacerView extends TPlayerView {
 }
 
 /**
+ * One of those in a race, and the points they have.
+ */
+export interface TScorer extends TPlayerView {
+  readonly score: number;
+}
+
+/**
+ * What the end screen says of how a race with others ended.
+ */
+export interface TRaceEnd {
+  readonly title: string;
+  readonly tagline: string;
+}
+
+/**
  * How a race stands, for the HUD to show.
  */
 export interface THudRace {
@@ -39,6 +54,18 @@ export interface THudRace {
   /** How far along the way each checkpoint is, from 0 to 1 */
   readonly checkpoints: readonly number[];
   readonly racers: readonly TRacerView[];
+}
+
+/**
+ * Writes how many checkpoints someone got through, of those on the way: the finish isn't one.
+ *
+ * @param passed How many they got through, the finish too
+ * @returns It, such as `8/9`
+ */
+export function checkpointsOf(passed: number): string {
+  const most = RACE.legs - 1;
+
+  return inOrder(`${Math.min(passed, most)}/${most}`);
 }
 
 /**
@@ -89,4 +116,44 @@ export function raceBanner(race: Race, here: number, since: number): TNullable<T
   }
 
   return since < OFF ? { title: t("Go!") } : null;
+}
+
+/**
+ * Lists everyone in a race, whoever's ahead first.
+ *
+ * @param race The race
+ * @param players Them
+ * @returns The table: their place, how many checkpoints they got through and their points
+ */
+export function raceTable(race: Race, players: readonly TScorer[]): TScoreboard {
+  const ahead = ({ seat }: TScorer): number => race.order.indexOf(seat);
+
+  return {
+    heads: [t("Place"), t("Checkpoints"), t("Score")],
+    lines: players.toSorted((one, other) => ahead(one) - ahead(other)).map((player, index) => ({
+      ...player,
+      figures: [ordinal(index + 1), checkpointsOf(race.racer(player.seat).passed), points(player.score)],
+    })),
+  };
+}
+
+/**
+ * Says how a race with others ended for the player.
+ *
+ * @param race The race
+ * @param here Their seat
+ * @returns It, or `null` when no one got home, or there was no one else in it
+ */
+export function raceEnd(race: Race, here: number): TNullable<TRaceEnd> {
+  const { order, state: { home } } = race;
+  const nth = order.indexOf(here) + 1;
+
+  if (home.length === 0 || order.length < 2) {
+    return null;
+  }
+
+  return {
+    title: nth === 1 ? t("You won") : home.includes(here) ? t("You made it") : t("Out of time"),
+    tagline: nth === 1 ? t("First all the way across town.") : t("You came in {nth} of {all}.", { nth: ordinal(nth), all: order.length }),
+  };
 }

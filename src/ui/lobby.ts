@@ -10,6 +10,7 @@ import { FEATURES } from "../content/features";
 import { isVersus, MODES } from "../content/modes";
 import { seatColor } from "../content/seats";
 import { SURVIVORS } from "../content/survivors";
+import { VEHICLES } from "../content/vehicles";
 import { inPlay } from "../core/features";
 import { clock } from "../core/format";
 import { lacksRivals, sidesIn } from "../core/room";
@@ -78,6 +79,23 @@ function placeOf(seat: number, member: TMember | undefined, room: Pick<TGatherin
 }
 
 /**
+ * Tells what goes for a room's next run besides its mode: how even a match is and where it's played, how hard a run is, and the
+ * car a race is run in.
+ *
+ * @param setup What was picked for it
+ * @returns Each, in words
+ */
+function termsOf(setup: TGathering["setup"]): readonly string[] {
+  const { mode, threat, car, match: { even, place } } = setup;
+
+  if (isVersus(mode)) {
+    return [even ? t("Equal footing") : t("Own progress"), ...(place ? [ARENAS[place].name] : [])];
+  }
+
+  return [...(mode === "race" ? [VEHICLES[car].name] : []), ...(threat > 0 ? [t("Threat {tier}", { tier: threat })] : [])];
+}
+
+/**
  * Builds what a room shows: the code that lets others in, who's there, and for those who didn't open it, what's up
  * next.
  *
@@ -89,7 +107,8 @@ export function lobbyBoard(gathering: TNullable<TGathering>): readonly HTMLEleme
     return [];
   }
 
-  const { hosting, strangers, startsIn, members, setup: { mode, threat, match, off } } = gathering;
+  const { hosting, strangers, startsIn, members, setup } = gathering;
+  const { mode, match, off } = setup;
   const sides = mode === "teams" ? sidesIn(members, match.pairing) : null;
   const room = element("section", "menu__board-part lobby");
   const seats = element("ul", "lobby__seats");
@@ -104,11 +123,10 @@ export function lobbyBoard(gathering: TNullable<TGathering>): readonly HTMLEleme
   if (!hosting || strangers) {
     const next = element("div", "lobby__next");
     const without = inPlay(off, mode).map(id => FEATURES[id].name);
-    const terms = isVersus(mode) ? [match.even ? t("Equal footing") : t("Own progress"), ...(match.place ? [ARENAS[match.place].name] : [])] : threat > 0 ? [t("Threat {tier}", { tier: threat })] : [];
 
     next.append(
       chip("menu__heading stencil", t("Up next")),
-      chip("lobby__mode stencil", [MODES[mode].name, ...terms].join(" · ")),
+      chip("lobby__mode stencil", [MODES[mode].name, ...termsOf(setup)].join(" · ")),
       chip("lobby__about", MODES[mode].description),
       ...(without.length > 0 ? [chip("lobby__about lobby__without", t("Off: {names}", { names: without.join(", ") }))] : []),
     );

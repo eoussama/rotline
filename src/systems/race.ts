@@ -227,6 +227,16 @@ export class Race implements THordeRoad {
   }
 
   /**
+   * Checks whether a racer got all the way, and only waits for the others.
+   *
+   * @param seat Their seat
+   * @returns Whether they did
+   */
+  isHome(seat: number): boolean {
+    return this.racer(seat).passed === RACE.legs;
+  }
+
+  /**
    * Everyone in it, whoever's ahead first.
    *
    * @returns Their seats
@@ -242,9 +252,7 @@ export class Race implements THordeRoad {
    * @returns The share, from 0 to 1
    */
   share(seat: number): number {
-    const { passed } = this.racer(seat);
-
-    return passed === RACE.legs ? 1 : (this.#along.get(seat) ?? 0) / (this.#track.marks.at(-1) ?? 1);
+    return this.isHome(seat) ? 1 : (this.#along.get(seat) ?? 0) / (this.#track.marks.at(-1) ?? 1);
   }
 
   /**
@@ -311,7 +319,7 @@ export class Race implements THordeRoad {
    * @returns The offer, or `null` before they're off, and for whoever's home
    */
   get offer(): TNullable<TOffer> {
-    return this.#race.phase === "on" && this.racer().passed < RACE.legs ? { ...freeOffer("ride", t("Back to the last checkpoint")), hold: true } : null;
+    return this.#race.phase === "on" && !this.isHome(this.#needs.turn.seat) ? { ...freeOffer("ride", t("Back to the last checkpoint")), hold: true } : null;
   }
 
   /**
@@ -365,7 +373,7 @@ export class Race implements THordeRoad {
    */
   summons(alive: number, seconds: number): boolean {
     const { most, more, all, every } = RACE.swarm;
-    const racing = this.#needs.seats().filter(({ id }) => this.racer(id).passed < RACE.legs).length;
+    const racing = this.#needs.seats().filter(({ id }) => !this.isHome(id)).length;
 
     this.#summon = Math.max(0, this.#summon - seconds);
 
@@ -391,7 +399,7 @@ export class Race implements THordeRoad {
     const from = (this.#along.get(seat) ?? 0) + ahead;
     const most = this.#track.marks.at(-1) ?? 0;
 
-    if (this.racer(seat).passed === RACE.legs) {
+    if (this.isHome(seat)) {
       return null;
     }
 
