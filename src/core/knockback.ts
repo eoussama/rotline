@@ -47,6 +47,27 @@ export function addPush(push: TPush, direction: TVec, speed: number, most: numbe
 }
 
 /**
+ * Adds to how someone's being thrown, such as by a blast, which a weaker push never holds back.
+ *
+ * @param push The push now, changed in place
+ * @param direction The way they're thrown, a unit vector
+ * @param speed How hard, in world units per second
+ */
+export function addThrow(push: TPush, direction: TVec, speed: number): void {
+  addPush(push, direction, speed, Math.max(speed, Math.hypot(push.x, push.y)));
+}
+
+/**
+ * Has a push go no farther.
+ *
+ * @param push The push, changed in place
+ */
+export function haltPush(push: TPush): void {
+  push.x = 0;
+  push.y = 0;
+}
+
+/**
  * Moves a pushed zombie for one frame and lets the push die down.
  *
  * @param push The push now, changed in place

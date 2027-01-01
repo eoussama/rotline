@@ -63,10 +63,9 @@ describe("the pug's errands", () => {
   });
 
   it("keeps to its own place by the player, each of a pack to another", () => {
-    const owner = { x: 100, y: 100 };
-    const posts = [0, 1, 2, 3, 4].map(slot => postOf(slot, owner));
+    const posts = [0, 1, 2, 3, 4].map(postOf);
 
-    expect(posts[0]).toEqual(owner);
+    expect(posts[0]).toEqual({ x: 0, y: 0 });
 
     for (const [slot, post] of posts.entries()) {
       for (const other of posts.slice(slot + 1)) {

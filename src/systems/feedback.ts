@@ -177,7 +177,7 @@ const COIN_LADDER = { step: 1, most: 12, gap: 0.45 } as const;
 /**
  * What an animal that came along can be heard doing, and with which sound.
  */
-const COMPANION_SOUNDS = { bit: "pugBite", came: "pugBark", fell: "pugDeath", fetched: "pugBark", hurt: "pugHit" } as const satisfies Record<string, TSoundId>;
+const COMPANION_SOUNDS = { bit: "pugBite", came: "pugBark", fell: "pugDeath", fetched: "pugBark" } as const satisfies Record<string, TSoundId>;
 
 /**
  * What an animal that came along can be heard doing.
@@ -1879,11 +1879,12 @@ export class Feedback {
   }
 
   /**
-   * Shows how much an animal that came along has left, as something hurts it.
+   * An animal that came along yelps as something hurts it, and how much it has left shows.
    *
    * @param pet It
    */
   petHurt(pet: Follower): void {
+    this.#playAt("pugHit", pet.pos);
     this.#fx.petHurt(pet);
   }
 

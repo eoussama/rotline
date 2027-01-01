@@ -31,8 +31,9 @@ interface TKennel {
   readonly zombies: Zombie[];
   readonly drops: Pickup[];
   readonly bad: { at: (at: TVec) => boolean };
-  /** What whoever they're with makes of them */
+  /** What whoever they're with makes of them, and whether another device runs the game and tells how they fare */
   makeup: TPackMakeup;
+  follows: boolean;
   /** The bites that landed, and how many of them were in the scene at once */
   readonly bites: { zombie: Zombie; damage: number }[];
   readonly scene: Set<unknown>;
@@ -53,7 +54,7 @@ function kennel(): TKennel {
   const zombies: Zombie[] = [];
   const drops: Pickup[] = [];
   const bad: TKennel["bad"] = { at: () => false };
-  const kept: { makeup: TPackMakeup } = { makeup: { pugs: 1, health: 1, bite: 1 } };
+  const kept: { makeup: TPackMakeup; follows: boolean } = { makeup: { pugs: 1, health: 1, bite: 1 }, follows: false };
   const world: TPackWorld = {
     level,
     horde: {
@@ -80,13 +81,13 @@ function kennel(): TKennel {
     fixtures: () => [],
     skin: () => SKIN,
     makeup: () => kept.makeup,
+    told: () => kept.follows,
   };
   const pack = new Pack({ add: (thing: unknown) => scene.add(thing), remove: (thing: unknown) => scene.delete(thing) } as never, world, {
     fetched: () => told.push("fetched"),
     bit: () => told.push("bit"),
     came: () => told.push("came"),
     winced: () => told.push("winced"),
-    hurt: () => told.push("hurt"),
     fell: () => told.push("fell"),
     down: (id, count) => told.push(`down ${id} ${count}`),
   });
@@ -106,6 +107,12 @@ function kennel(): TKennel {
     },
     set makeup(makeup) {
       kept.makeup = makeup;
+    },
+    get follows() {
+      return kept.follows;
+    },
+    set follows(follows) {
+      kept.follows = follows;
     },
     pass: (seconds, owner = HOME, { hurt = false, dead = false } = {}) => {
       for (let left = seconds; left > 0; left -= FRAME) {
@@ -154,11 +161,11 @@ describe("a player's pack", () => {
 
     den.pass(1);
     body!.hurt(pug.health / 2);
-    expect(den.told).toEqual(["winced", "hurt"]);
+    expect(den.told).toEqual(["winced"]);
     body!.hurt(pug.health);
     // What falls takes no more.
     body!.hurt(pug.health);
-    expect(den.told).toEqual(["winced", "hurt", "fell", "down pug 1"]);
+    expect(den.told).toEqual(["winced", "fell", "down pug 1"]);
     expect(den.pack.afoot).toEqual([]);
     den.pass(1);
     expect(den.pack.seen).toMatchObject([{ pose: "death", health: 0 }]);
@@ -287,9 +294,16 @@ describe("a player's pack", () => {
     expect(den.pack.afoot).toHaveLength(3);
     expect(den.pack.seen.every(({ inside }) => !inside)).toBe(true);
 
-    // Whoever was in a car that blew up fell with it.
-    den.pack.perish();
+    // Whoever was in a car that blew up fell with it, each thrown somewhere else.
+    den.pack.ride({ x: 330, y: 330 }, 5, 1);
+    den.pack.perish({ x: 400, y: 330 });
+    den.pass(1);
     expect(den.pack.afoot).toEqual([]);
+
+    const lie = den.pack.seen.map(({ at }) => at);
+
+    expect(lie).toHaveLength(3);
+    expect(Math.min(distance(lie[0]!, lie[1]!), distance(lie[1]!, lie[2]!), distance(lie[0]!, lie[2]!))).toBeGreaterThan(pug.radius);
   });
 
   it("starts the next run as one again, and leaves nothing behind once its player is gone for good", () => {
@@ -318,6 +332,7 @@ describe("a player's pack", () => {
 
     here.makeup = PERK_EFFECTS.packLeader[0];
     there.makeup = here.makeup;
+    there.follows = true;
     here.pass(1);
     tell();
     expect(there.pack.seen).toHaveLength(2);
@@ -327,6 +342,10 @@ describe("a player's pack", () => {
     tell();
     expect(there.pack.seen[1]!.health).toBeCloseTo(here.pack.seen[1]!.health, 6);
     expect(there.told).toEqual(["winced"]);
+
+    // What happens here doesn't count till it's told of.
+    there.pack.afoot[1]!.hurt(1e6);
+    expect(there.pack.afoot).toHaveLength(2);
 
     // One that falls is seen to, and gone once it's told of no more.
     here.pack.afoot[1]!.hurt(1e6);
@@ -345,6 +364,27 @@ describe("a player's pack", () => {
     expect(there.pack.afoot).toHaveLength(2);
   });
 
+  it("yelps on another device as fire eats at it, however little that takes of one that takes a lot", () => {
+    const here = kennel();
+    const there = kennel();
+
+    here.makeup = { ...PERK_EFFECTS.packLeader[4], pugs: 1 };
+    there.makeup = here.makeup;
+    there.follows = true;
+    here.pass(1);
+
+    for (let frame = 0; frame < 120; frame++) {
+      here.pack.afoot[0]!.hurt(14 * FRAME);
+      here.pass(FRAME);
+      there.pack.mimic(here.pack.seen, false, FRAME);
+    }
+
+    const [yelps, heard] = [here, there].map(({ told }) => told.filter(what => what === "winced").length);
+
+    expect(yelps).toBeGreaterThan(2);
+    expect(Math.abs(yelps! - heard!)).toBeLessThanOrEqual(1);
+  });
+
   it("goes on as told by whoever ran the game, for whoever runs it next", () => {
     const here = kennel();
     const next = kennel();
@@ -357,7 +397,9 @@ describe("a player's pack", () => {
     // By now the one that fell is gone.
     here.pass(6);
     here.pack.afoot[0]!.hurt(30);
+    next.follows = true;
     next.pack.mimic(here.pack.seen, false, FRAME);
+    next.follows = false;
     next.pass(FRAME);
 
     // The one that fell stays down, and the other is hurt still.
@@ -366,5 +408,20 @@ describe("a player's pack", () => {
     expect(next.told).not.toContain("came");
     next.pack.muster(HOME);
     expect(next.pack.afoot).toHaveLength(2);
+  });
+
+  it("tells of those who fall in a car that whoever's in it came to run the game in", () => {
+    const here = kennel();
+    const next = kennel();
+
+    here.pass(1);
+    next.follows = true;
+    next.pack.mimic(here.pack.seen, false, FRAME);
+    next.pack.ride(HOME, 5, 1);
+    next.pack.mimic(here.pack.seen, true, FRAME);
+    next.follows = false;
+    next.pack.ride(HOME, 5, FRAME);
+    next.pack.perish(HOME);
+    expect(next.told).toEqual(["fell", "down pug 1"]);
   });
 });

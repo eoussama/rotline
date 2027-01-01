@@ -103,15 +103,27 @@ export function survivorBody(survivor: TSurvivorId): SheetFrames {
 }
 
 /**
- * Creates a companion's skin, once their sheet has loaded.
+ * The companions' skins made so far, shared by every one of a kind.
+ */
+const companions = new Map<TCompanionId, TCharacterSkin>();
+
+/**
+ * Gets the skin a companion wears, once their sheet has loaded.
  *
  * @param id The companion
  * @returns The skin
  */
 export function companionSkin(id: TCompanionId): TCharacterSkin {
-  const { image, sheet } = CompanionArt[id];
+  let skin = companions.get(id);
 
-  return new BakedSkin(image, sheet, CHARACTER_SCALE);
+  if (!skin) {
+    const { image, sheet } = CompanionArt[id];
+
+    skin = new BakedSkin(image, sheet, CHARACTER_SCALE);
+    companions.set(id, skin);
+  }
+
+  return skin;
 }
 
 /**

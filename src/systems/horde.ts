@@ -44,7 +44,7 @@ import { pickOne } from "../core/random";
 import { armoredDamage } from "../core/roster";
 import { chainTargets, traceShot } from "../core/shot";
 import { SpatialHash } from "../core/spatial-hash";
-import { add, boxMiddle, circleTouchesBox, closest, distance, dot, inBox, length, normalize, rotate, scale, sub, wayOf, ZERO } from "../core/vec";
+import { add, boxMiddle, circleTouchesBox, closest, distance, distanceSquared, dot, inBox, length, normalize, rotate, scale, sub, wayOf, ZERO } from "../core/vec";
 import { shaderMaterial } from "../fx/materials";
 import { SETTINGS } from "../settings";
 import { ActorPool } from "./actor-pool";
@@ -367,7 +367,7 @@ export class Horde {
   #arrivals: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly at: TVec; readonly raised: boolean }[] = [];
   /** Whether a zombie looked for a way round this frame: one does at a time, so a crowd held up at once never slows a frame */
   #sought = false;
-  /** How many zombies turned on each machine this frame */
+  /** How many zombies turned on each machine and each animal this frame */
   readonly #attackers = new Map<TDevice | TPet, number>();
   /** The animals about, for this frame */
   #pets: readonly TPet[] = [];
@@ -628,7 +628,7 @@ export class Horde {
       const { lure, kind, pos } = zombie;
       const taken = lure !== null && lure.device !== device && distance(lure.device.at, pos) < distance(device.at, pos);
 
-      if (taken || isBoss(kind) || isDefined(ZOMBIES[kind].keepAway)) {
+      if (taken || singleMinded(kind)) {
         continue;
       }
 
@@ -1792,7 +1792,7 @@ export class Horde {
   #machineFor(zombie: Zombie, player: Player, machines: TMachines): TNullable<TDevice> {
     const { reach, attackers } = SETTINGS.zombie.batter;
 
-    if (isBoss(zombie.kind) || isDefined(ZOMBIES[zombie.kind].keepAway)) {
+    if (singleMinded(zombie.kind)) {
       return null;
     }
 
@@ -1808,9 +1808,19 @@ export class Horde {
       return null;
     }
 
-    this.#attackers.set(nearest, (this.#attackers.get(nearest) ?? 0) + 1);
+    return this.#claim(nearest);
+  }
 
-    return nearest;
+  /**
+   * Counts one more zombie at what it turned on, so not too many are at it.
+   *
+   * @param target The machine or the animal
+   * @returns It
+   */
+  #claim<T extends TDevice | TPet>(target: T): T {
+    this.#attackers.set(target, (this.#attackers.get(target) ?? 0) + 1);
+
+    return target;
   }
 
   /**
@@ -1833,25 +1843,25 @@ export class Horde {
    * @returns The animal, or `null`
    */
   #petFor(zombie: Zombie, player: Player): TNullable<TPet> {
-    if (this.#pets.length === 0 || isBoss(zombie.kind) || isDefined(ZOMBIES[zombie.kind].keepAway)) {
+    if (this.#pets.length === 0 || singleMinded(zombie.kind)) {
       return null;
     }
 
     const { grudge } = zombie;
-    const near = Math.min(ZOMBIES[zombie.kind].radius + PET_REACH, distance(zombie.pos, player.pos));
-    const nearest = closest(this.#pets, (pet) => {
+    const reach = ZOMBIES[zombie.kind].radius + PET_REACH;
+    const free = this.#pets.filter(({ pos, girth }) => grudge !== null || distanceSquared(pos, zombie.pos) <= (reach + girth) ** 2)
+      .filter(pet => (this.#attackers.get(pet) ?? 0) < PET_ATTACKERS);
+    const nearest = free.length > 0 && closest(free, (pet) => {
       const gap = distance(pet.pos, zombie.pos);
 
       return grudge && pet === grudge.pet && gap <= grudge.reach ? 0 : gap - pet.girth;
-    }, near)?.item;
+    }, Math.min(reach, distance(zombie.pos, player.pos)))?.item;
 
-    if (!nearest || (this.#attackers.get(nearest) ?? 0) >= PET_ATTACKERS || !this.#level.clearBetween(zombie.pos, nearest.pos)) {
+    if (!nearest || !this.#level.clearBetween(zombie.pos, nearest.pos)) {
       return null;
     }
 
-    this.#attackers.set(nearest, (this.#attackers.get(nearest) ?? 0) + 1);
-
-    return nearest;
+    return this.#claim(nearest);
   }
 
   /**
@@ -1863,23 +1873,37 @@ export class Horde {
    * @returns Whether it's close enough to
    */
   #maul(zombie: Zombie, pet: TPet, seconds: number): boolean {
-    const { radius, damage } = ZOMBIES[zombie.kind];
     const way = sub(pet.pos, zombie.pos);
 
-    if (length(way) > radius + pet.girth + STRIKE_REACH) {
+    if (length(way) > ZOMBIES[zombie.kind].radius + pet.girth + STRIKE_REACH) {
       return false;
     }
 
     zombie.stalled = 0;
-    zombie.strike(length(way) > 0 ? normalize(way) : zombie.facingTo);
-    zombie.attackCooldown -= seconds;
-
-    if (zombie.attackCooldown <= 0) {
-      zombie.attackCooldown = SETTINGS.zombie.attackCooldown;
-      pet.hurt(SETTINGS.zombie.damage * damage * this.might);
-    }
+    pet.hurt(this.#blow(zombie, way, seconds));
 
     return true;
+  }
+
+  /**
+   * Has a zombie strike at someone it's close enough to, a blow at a time once it's wound up.
+   *
+   * @param zombie The zombie
+   * @param way The way to them
+   * @param seconds The frame time
+   * @returns How hard the blow that lands this frame is, or 0 with none
+   */
+  #blow(zombie: Zombie, way: TVec, seconds: number): number {
+    zombie.strike(normalize(way));
+    zombie.attackCooldown -= seconds;
+
+    if (zombie.attackCooldown > 0) {
+      return 0;
+    }
+
+    zombie.attackCooldown = SETTINGS.zombie.attackCooldown;
+
+    return SETTINGS.zombie.damage * ZOMBIES[zombie.kind].damage * this.might;
   }
 
   /**
@@ -2108,33 +2132,28 @@ export class Horde {
 
       case "leap": {
         const { damage, radius } = ZOMBIES[zombie.kind];
-        // Where they stand as it comes down, before it throws them.
-        const under = this.#chases.map(({ player: hit }) => ({ hit, away: sub(hit.nearest(zombie.pos), zombie.pos) }));
+        const boss = isBoss(zombie.kind);
+        // Where they stand as it comes down, before it throws them. A boss comes down like a slam, which has already
+        // hurt whoever's under it, and sees to the animals altogether.
+        const under = [
+          ...this.#chases.map(({ player: hit }) => ({ hit, away: sub(hit.nearest(zombie.pos), zombie.pos), body: SETTINGS.player.radius })),
+          ...(boss ? [] : this.#pets).map(hit => ({ hit, away: sub(hit.pos, zombie.pos), body: hit.girth })),
+        ];
 
         zombie.leap = null;
         zombie.hop(0);
         this.#on.landed(zombie);
 
-        for (const { hit, away } of under) {
-          if (length(away) > radius + SETTINGS.player.radius + LEAP.reach) {
+        for (const { hit, away, body } of under) {
+          if (length(away) > radius + body + LEAP.reach) {
             continue;
           }
 
-          // A boss comes down like a slam, which has already hurt whoever's under it.
-          if (!isBoss(zombie.kind)) {
+          if (!boss) {
             hit.hurt(SETTINGS.zombie.damage * damage * LEAP.damage * this.might);
           }
 
           hit.shove(length(away) > 0 ? normalize(away) : zombie.facingTo, LEAP.shove);
-        }
-
-        for (const pet of this.#pets) {
-          const away = sub(pet.pos, zombie.pos);
-
-          if (!isBoss(zombie.kind) && length(away) <= radius + pet.girth + LEAP.reach) {
-            pet.hurt(SETTINGS.zombie.damage * damage * LEAP.damage * this.might);
-            pet.shove(length(away) > 0 ? normalize(away) : zombie.facingTo, LEAP.shove);
-          }
         }
         break;
       }
@@ -2145,18 +2164,18 @@ export class Horde {
   }
 
   /**
-   * Walks a zombie toward the player, or the machine it turned on, pushed apart from its neighbors
+   * Walks a zombie toward the player, or what else it turned on, pushed apart from its neighbors
    * and out of walls. A zombie whose path leads into a boarded window stops there and tears the
    * boards off one by one, and one held up against a prop strikes it until it breaks, or finds a way
    * round it.
    *
    * @param zombie The zombie
    * @param chase The way to the player
-   * @param machine Where the machine it turned on is, or `null`
+   * @param quarry Where the machine or the animal it turned on is, or `null`
    * @param seconds The frame time
    * @param breakables The props it can break through
    */
-  #move(zombie: Zombie, chase: TChase, machine: TNullable<TVec>, seconds: number, breakables: TBreakables): void {
+  #move(zombie: Zombie, chase: TChase, quarry: TNullable<TVec>, seconds: number, breakables: TBreakables): void {
     const { field } = chase;
 
     if (!field) {
@@ -2187,7 +2206,7 @@ export class Horde {
     // A reeling zombie staggers forward slower, a chilled one drags its feet, and a frenzied one
     // rushes.
     const step = zombie.speed * zombie.grip * seconds * (zombie.flinch > 0 ? SETTINGS.zombie.flinchSpeed : 1) * (zombie.chill > 0 ? zombie.slow : 1) * (zombie.rage > 0 ? SCREAM.haste : 1);
-    const goal = this.#nextTurn(zombie, step) ?? machine ?? (flowDistance(path, field, tile) <= DIRECT_CHASE_TILES ? chase.ground : null);
+    const goal = this.#nextTurn(zombie, step) ?? quarry ?? (flowDistance(path, field, tile) <= DIRECT_CHASE_TILES ? chase.ground : null);
     const heading = goal ? normalize(sub(goal, position)) : route;
 
     // Held by water, it walks on the spot: nothing else is in its way.
@@ -2195,7 +2214,7 @@ export class Horde {
       zombie.stalled = 0;
     }
 
-    if (this.#smash(zombie, heading, chase, machine, field, breakables, seconds)) {
+    if (this.#smash(zombie, heading, chase, quarry, field, breakables, seconds)) {
       return;
     }
 
@@ -2270,13 +2289,13 @@ export class Horde {
    * @param zombie The zombie
    * @param heading The way it heads, a unit vector
    * @param chase The way to the player
-   * @param machine The machine it turned on instead, or `null`: no route leads there, so it breaks what's between
+   * @param quarry What it turned on instead, or `null`: no route leads there, so it breaks what's between
    * @param field The flow field toward the player
    * @param breakables The props it can break through
    * @param seconds The frame time
    * @returns Whether it's striking a prop
    */
-  #smash(zombie: Zombie, heading: TVec, chase: TChase, machine: TNullable<TVec>, field: TFlowField, breakables: TBreakables, seconds: number): boolean {
+  #smash(zombie: Zombie, heading: TVec, chase: TChase, quarry: TNullable<TVec>, field: TFlowField, breakables: TBreakables, seconds: number): boolean {
     const { stallSeconds, reach, blowSeconds } = SETTINGS.zombie.smash;
 
     if (zombie.stalled < stallSeconds) {
@@ -2286,7 +2305,7 @@ export class Horde {
     const { radius, damage } = ZOMBIES[zombie.kind];
     const prop = inTheWay(zombie.pos, heading, radius + reach, breakables);
 
-    if (!prop || (!machine && this.#passing(zombie, prop, field))) {
+    if (!prop || (!quarry && this.#passing(zombie, prop, field))) {
       if (this.#touches(zombie, chase)) {
         zombie.stalled = 0;
       }
@@ -2488,17 +2507,23 @@ export class Horde {
       return;
     }
 
-    zombie.strike(normalize(sub(player.pos, zombie.pos)));
-    zombie.attackCooldown -= seconds;
+    const blow = this.#blow(zombie, sub(player.pos, zombie.pos), seconds);
 
-    if (zombie.attackCooldown > 0) {
-      return;
+    if (blow > 0) {
+      player.hurt(blow);
+      this.#on.struck(zombie);
     }
-
-    player.hurt(SETTINGS.zombie.damage * ZOMBIES[zombie.kind].damage * this.might);
-    this.#on.struck(zombie);
-    zombie.attackCooldown = SETTINGS.zombie.attackCooldown;
   }
+}
+
+/**
+ * Whether a kind of zombie goes after no one but the players: bosses, and those that fight from afar.
+ *
+ * @param kind The kind
+ * @returns Whether it does
+ */
+function singleMinded(kind: TZombieKind): boolean {
+  return isBoss(kind) || isDefined(ZOMBIES[kind].keepAway);
 }
 
 /**

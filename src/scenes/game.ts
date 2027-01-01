@@ -685,12 +685,12 @@ export class GameScene extends Scene {
   }
 
   /**
-   * The animals that came along with anyone and are up and about, which the device that runs the game sees to.
+   * The animals that came along with anyone and are up and about.
    *
    * @returns Them
    */
   get #pets(): readonly Follower[] {
-    return this.#turn.follows ? [] : this.#crew.flatMap(({ pack }) => pack.afoot);
+    return this.#crew.flatMap(({ pack }) => pack.afoot);
   }
 
   /**
@@ -1131,11 +1131,11 @@ export class GameScene extends Scene {
       fixtures: () => this.#world.fixtures,
       skin: companionSkin,
       makeup: () => perks.pack,
+      told: () => this.#turn.follows,
     }, {
       fetched: at => this.#cues.companion("fetched", at),
       bit: zombie => this.#cues.companion("bit", zombie.pos),
       came: at => this.#cues.companion("came", at),
-      hurt: at => this.#cues.companion("hurt", at),
       winced: pet => this.#feedback.petHurt(pet),
       fell: at => this.#cues.companion("fell", at),
       // Whatever hurt it was nobody's doing, and whoever it's with is the one to know.
@@ -2035,17 +2035,19 @@ export class GameScene extends Scene {
       this.#spawn(seconds);
     }
 
+    const pets = this.#pets;
+
     this.#horde.sight = this.#sight;
 
     if (!this.#turn.follows) {
-      this.#horde.update(this.#hunted, seconds, this.#views, this.#breakables, this.#defenses, this.#pets);
+      this.#horde.update(this.#hunted, seconds, this.#views, this.#breakables, this.#defenses, pets);
     }
 
     this.#world.fires.update(this.camera.viewport, seconds, this.#views);
     this.#world.cars.update(this.camera.viewport, seconds);
-    this.#effects.update({ horde: this.#horde, seats: this.#crew, pets: this.#pets, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
+    this.#effects.update({ horde: this.#horde, seats: this.#crew, pets, walkerHealth, burning: this.#world.fires.pools, smoke: this.#world.fires.smoke }, seconds);
     this.#feedback.menace(this.#horde.zombies, seconds);
-    this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), this.#pets, seconds, walkerHealth);
+    this.#world.traps.update(this.#horde, this.#crew.map(({ player }) => player), pets, seconds, walkerHealth);
     this.#world.box.round = this.#roundNumber;
     this.#world.box.update(seconds);
     this.#powerUps.update(this.#present.map(({ id, player }) => ({ seat: id, at: player.pos, reach: this.#turn.as(id, () => this.#pickups.reach) })), seconds);
@@ -3207,7 +3209,7 @@ export class GameScene extends Scene {
       this.#turn.as(seat, () => {
         this.#alight(way);
         this.#player.hurt(this.#player.health.max * 2);
-        this.#seat.pack.perish();
+        this.#seat.pack.perish(this.#player.pos);
       });
     }
 
@@ -5003,8 +5005,7 @@ export class GameScene extends Scene {
     // Whoever left by the time it went off isn't there for it to hurt.
     for (const { player, pack } of hurts.filter(seat => !seat.away)) {
       land(player.nearest(position), player);
-      // How the animals fare is for the device that runs the game to say.
-      (this.#turn.follows ? [] : pack.afoot).forEach(pet => land(pet.pos, pet));
+      pack.afoot.forEach(pet => land(pet.pos, pet));
     }
   }
 

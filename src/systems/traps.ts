@@ -583,15 +583,26 @@ export class Traps {
   }
 
   /**
+   * Checks whether a trap lies under a position.
+   *
+   * @param trap The trap
+   * @param at Where
+   * @returns Whether it does
+   */
+  #covers(trap: TTrap, at: TVec): boolean {
+    const { x, y } = tileAt(this.#level.grid, at);
+
+    return trap.tiles.some(tile => tile.x === x && tile.y === y);
+  }
+
+  /**
    * Checks whether a running trap would hurt whoever steps somewhere.
    *
    * @param at Where
    * @returns Whether one would
    */
   hurts(at: TVec): boolean {
-    const { x, y } = tileAt(this.#level.grid, at);
-
-    return this.#traps.some(({ index, trap: { kind, tiles } }) => this.#states[index]?.phase === "on" && TRAPS[kind].playerDamage > 0 && tiles.some(tile => tile.x === x && tile.y === y));
+    return this.#traps.some(({ index, trap }) => this.#states[index]?.phase === "on" && TRAPS[trap.kind].playerDamage > 0 && this.#covers(trap, at));
   }
 
   /**
@@ -606,7 +617,6 @@ export class Traps {
    */
   update(horde: Horde, players: readonly Player[], pets: readonly TPet[], seconds: number, walkerHealth: number): void {
     const { shock } = SETTINGS.traps;
-    const { grid } = this.#level;
     const stock = this.#stocks(this.#turn.here);
 
     this.#states = this.#states.map(state => stepTrap(state, SETTINGS.traps, seconds));
@@ -624,11 +634,6 @@ export class Traps {
       const { kind } = trap;
       const { name, color, damage, playerDamage, burn, chill } = TRAPS[kind];
       const open = inStock(stock, "trap", kind);
-      const covers = (position: TVec): boolean => {
-        const tile = tileAt(grid, position);
-
-        return trap.tiles.some(covered => covered.x === tile.x && covered.y === tile.y);
-      };
 
       floor.show(on);
       terminal.show(state.phase);
@@ -658,7 +663,7 @@ export class Traps {
         this.#sinceShock[index] = (this.#sinceShock[index] ?? 0) - shock;
 
         this.#turn.as(owner, () => {
-          for (const zombie of horde.zombies.filter(found => covers(found.pos))) {
+          for (const zombie of horde.zombies.filter(found => this.#covers(trap, found.pos))) {
             if (burn) {
               horde.ignite(zombie, { seconds: burn.seconds, perSecond: burn.perSecond * walkerHealth });
             }
@@ -672,7 +677,7 @@ export class Traps {
         });
       }
 
-      for (const player of players.filter(({ footing }) => footing && covers(footing))) {
+      for (const player of players.filter(({ footing }) => footing && this.#covers(trap, footing))) {
         if (playerDamage > 0) {
           const { current: before } = player.health;
 
@@ -686,7 +691,7 @@ export class Traps {
       }
 
       for (const pet of playerDamage > 0 ? pets : []) {
-        if (covers(pet.pos)) {
+        if (this.#covers(trap, pet.pos)) {
           pet.hurt(playerDamage * seconds);
         }
       }

@@ -15,11 +15,11 @@ import { slideCircle } from "../../core/collision";
 import { dashLeft, dashReadiness, dashWorth, READY, startDash, stepDash, untouchable, withDashes } from "../../core/dash";
 import { tileCenter } from "../../core/grid";
 import { createHealth, damage, heal, isDead, isFatal, spare, tick } from "../../core/health";
-import { addPush, stepPush } from "../../core/knockback";
+import { addThrow, haltPush, stepPush } from "../../core/knockback";
 import { add, length, scale, wayOf, ZERO } from "../../core/vec";
 import { DEV } from "../../dev";
 import { SETTINGS } from "../../settings";
-import { Character } from "./character";
+import { Character, HURT_FLASH } from "./character";
 
 
 
@@ -40,11 +40,6 @@ export interface TMount {
   /** Finds where it comes nearest to a point, or `null` with no more to it than where they are */
   readonly edge: TNullable<(point: TVec) => TVec>;
 }
-
-/**
- * Seconds the player flashes after being hit.
- */
-const HURT_FLASH = 0.15;
 
 /**
  * What the game hears from the player.
@@ -332,7 +327,7 @@ export class Player extends Character {
     this.secondWind = false;
     this.spare = perkEffect("secondWind", 1);
     this.#guard = 0;
-    this.#halt();
+    haltPush(this.#push);
     this.#dash = READY;
     this.#dashes = 1;
     this.#showGear();
@@ -428,7 +423,7 @@ export class Player extends Character {
   ride(at: TVec, mount: TMount): void {
     this.#mount = mount;
     this.mounted = mount.depth;
-    this.#halt();
+    haltPush(this.#push);
     this.pos.setTo(at.x, at.y);
 
     if (mount.inside) {
@@ -459,7 +454,7 @@ export class Player extends Character {
     this.pos.setTo(at.x, at.y);
 
     if (speed > 0) {
-      this.#throw(scale(going, 1 / speed), speed);
+      addThrow(this.#push, scale(going, 1 / speed), speed);
     }
   }
 
@@ -505,7 +500,7 @@ export class Player extends Character {
     this.#skin.settle(seconds);
     this.#showGear();
     // Half there while nothing can touch them, so the dodge reads.
-    this.graphics.opacity = this.inside ? 0 : this.#flash > 0 ? 0.4 : this.untouchable ? 0.55 : 1;
+    this.graphics.opacity = this.inside ? 0 : this.#flash > 0 ? HURT_FLASH.shown : this.untouchable ? 0.55 : 1;
   }
 
   /**
@@ -588,7 +583,7 @@ export class Player extends Character {
     this.#skin.kick(angle, back);
 
     if (shove > 0) {
-      this.#throw({ x: -Math.cos(angle), y: -Math.sin(angle) }, shove);
+      addThrow(this.#push, { x: -Math.cos(angle), y: -Math.sin(angle) }, shove);
     }
   }
 
@@ -601,26 +596,8 @@ export class Player extends Character {
    */
   shove(direction: TVec, speed: number): void {
     if (!this.untouchable && !this.riding && !this.#on.told()) {
-      this.#throw(direction, speed);
+      addThrow(this.#push, direction, speed);
     }
-  }
-
-  /**
-   * Has nothing throw them any farther.
-   */
-  #halt(): void {
-    this.#push.x = 0;
-    this.#push.y = 0;
-  }
-
-  /**
-   * Adds to how they're being thrown, which a weaker push never holds back.
-   *
-   * @param direction The way they're thrown, a unit vector
-   * @param speed How hard, in world units per second
-   */
-  #throw(direction: TVec, speed: number): void {
-    addPush(this.#push, direction, speed, Math.max(speed, Math.hypot(this.#push.x, this.#push.y)));
   }
 
   /**
@@ -724,7 +701,7 @@ export class Player extends Character {
 
     this.#skin.settle(seconds);
     this.#showGear();
-    this.graphics.opacity = this.dead ? 1 : this.inside ? 0 : this.#flash > 0 ? 0.4 : guarded ? 0.55 : 1;
+    this.graphics.opacity = this.dead ? 1 : this.inside ? 0 : this.#flash > 0 ? HURT_FLASH.shown : guarded ? 0.55 : 1;
   }
 
   /**
@@ -753,7 +730,7 @@ export class Player extends Character {
    * Shows that something hurt them, as word came that it did.
    */
   wince(): void {
-    this.#flash = HURT_FLASH;
+    this.#flash = HURT_FLASH.seconds;
   }
 
   /**
@@ -785,7 +762,7 @@ export class Player extends Character {
       this.secondWind = false;
       this.#health = spare(this.#health, keep);
       this.#guard = guard;
-      this.#flash = HURT_FLASH;
+      this.#flash = HURT_FLASH.seconds;
       this.#on.spared();
 
       return;
@@ -794,7 +771,7 @@ export class Player extends Character {
     const before = this.#health.current;
 
     this.#health = damage(this.#health, amount);
-    this.#flash = HURT_FLASH;
+    this.#flash = HURT_FLASH.seconds;
 
     if (amount >= SETTINGS.player.reelDamage && !this.swinging) {
       this.#reel = SETTINGS.player.reelSeconds;
@@ -812,12 +789,12 @@ export class Player extends Character {
   revive(share: number, guard: number): void {
     this.#health = spare(this.#health, share);
     this.#guard = guard;
-    this.#flash = HURT_FLASH;
+    this.#flash = HURT_FLASH.seconds;
     this.#reel = 0;
     this.#chilled = 0;
     this.#stunned = 0;
     this.burning = false;
-    this.#halt();
+    haltPush(this.#push);
     this.pose = "idle";
   }
 

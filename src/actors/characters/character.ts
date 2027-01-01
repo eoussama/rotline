@@ -13,6 +13,11 @@ import { SETTINGS } from "../../settings";
 
 
 /**
+ * How a player or an animal flashes as something hurts them: for how many seconds, and how much of them shows meanwhile.
+ */
+export const HURT_FLASH = { seconds: 0.15, shown: 0.4 } as const;
+
+/**
  * A character: an actor drawn by a {@link TCharacterSkin}. Subclasses set
  * {@link pose} and {@link facing}; the skin shows the matching graphic after every update.
  */

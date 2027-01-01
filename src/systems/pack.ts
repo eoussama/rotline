@@ -11,7 +11,7 @@ import type { TPetLook } from "./looks";
 import { Follower } from "../actors/characters/follower";
 import { COMPANIONS } from "../content/companions";
 import { createHealth } from "../core/health";
-import { ZERO } from "../core/vec";
+import { distance, ZERO } from "../core/vec";
 import { Companion } from "./companion";
 
 
@@ -33,6 +33,8 @@ export interface TPackWorld extends TCompanionWorld {
   readonly skin: (id: TCompanionId) => TCharacterSkin;
   /** What whoever they're with makes of them by now */
   readonly makeup: () => TPackMakeup;
+  /** Whether whoever runs the game tells how they fare, which is then not for this device to say */
+  readonly told: () => boolean;
 }
 
 /**
@@ -41,9 +43,8 @@ export interface TPackWorld extends TCompanionWorld {
 export interface TPackListeners extends TCompanionListeners {
   /** One of them turned up, to join the pack or back after it fell */
   readonly came: (at: TVec) => void;
-  /** Something hurt one of them, as seen here, and as it really is where the game is run */
+  /** Something hurt one of them, which every device sees for itself */
   readonly winced: (body: Follower) => void;
-  readonly hurt: (at: TVec) => void;
   /** One of them fell where the game is run, and whether that was the last one standing of how many */
   readonly fell: (at: TVec) => void;
   readonly down: (id: TCompanionId, count: number) => void;
@@ -62,8 +63,6 @@ export class Pack {
   /** Who's along on this run: which companion, and each of them, by their place in the pack */
   #along: TNullable<TCompanionId> = null;
   #members: readonly Companion[] = [];
-  /** Whether whoever runs the game tells of them, on a device that follows it */
-  #told = false;
 
   /**
    * Starts with no one along.
@@ -112,7 +111,7 @@ export class Pack {
     this.#members = [];
 
     if (id) {
-      this.#enlist(1, owner);
+      this.#enlist(id, 1, owner);
     }
   }
 
@@ -141,17 +140,16 @@ export class Pack {
       return;
     }
 
-    const { pugs, bite } = this.#world.makeup();
-    const { damage, guard } = COMPANIONS[this.#along].bite;
+    const { pugs, health, bite } = this.#world.makeup();
+    const { fetch, bite: { damage, guard } } = COMPANIONS[this.#along];
 
-    this.#told = false;
-
-    for (const { body } of this.#enlist(pugs, owner.pos)) {
+    for (const { body } of this.#enlist(this.#along, pugs, owner.pos)) {
       this.#on.came(body.pos);
     }
 
-    this.#toughen();
+    this.#toughen(this.#along, health);
 
+    const fixtures = this.#world.fixtures();
     // What's around is looked at once for all of them, and only as one of them needs it.
     let zombies: TNullable<readonly Zombie[]> = null;
     let drops: TNullable<readonly Pickup[]> = null;
@@ -161,8 +159,9 @@ export class Pack {
       const taken = (thing: Pickup | Zombie): boolean => others.some(({ after }) => after === thing);
       const around: TAround = {
         zombies: () => (zombies ??= this.#world.horde.bodiesWithin(owner.pos, guard).filter(zombie => !zombie.leap)).filter(zombie => !taken(zombie)),
-        drops: () => (drops ??= this.#world.pickups.waiting(owner.pos, owner.hurt).filter(({ pos }) => !this.#world.perilous(pos))).filter(drop => !taken(drop)),
+        drops: () => (drops ??= this.#world.pickups.waiting(owner.pos, owner.hurt).filter(({ pos }) => distance(pos, owner.pos) <= fetch && !this.#world.perilous(pos))).filter(drop => !taken(drop)),
         others: others.map(({ body }) => body.pos),
+        fixtures,
         bite: damage * bite * walkerHealth,
       };
 
@@ -182,10 +181,11 @@ export class Pack {
       return;
     }
 
-    this.#told = true;
+    const { pugs, health } = this.#world.makeup();
+
     // One that's gone already counts too, or it'd turn up again once this device is the one to run the game.
-    this.#enlist(Math.max(this.#world.makeup().pugs, ...looks.map(({ slot }) => slot + 1)), looks[0]?.at ?? ZERO);
-    this.#toughen();
+    this.#enlist(this.#along, Math.max(pugs, ...looks.map(({ slot }) => slot + 1)), looks[0]?.at ?? ZERO);
+    this.#toughen(this.#along, health);
 
     for (const [slot, member] of this.#members.entries()) {
       const look = looks.find(told => told.slot === slot);
@@ -194,7 +194,7 @@ export class Pack {
         member.body.vanish();
       }
       else if (riding) {
-        member.body.told(look);
+        member.body.told(look.health);
       }
       else {
         member.mimic(look, seconds);
@@ -236,29 +236,32 @@ export class Pack {
   }
 
   /**
-   * Has none of them live through something, such as the car they were in blowing up.
+   * Has none of them live through the car they were in blowing up, which throws them out of it.
+   *
+   * @param owner Where the player was thrown
    */
-  perish(): void {
-    for (const { body } of this.#members) {
-      body.hurt(body.health.max);
+  perish(owner: TVec): void {
+    for (const member of this.#members.filter(({ body }) => !body.fallen)) {
+      member.settle(owner);
+      member.body.hurt(member.body.health.max);
     }
   }
 
   /**
    * Has as many of them along as there should be.
    *
+   * @param id Which companion
    * @param count How many
    * @param owner Where the player stands
    * @returns Those who only just joined
    */
-  #enlist(count: number, owner: TVec): readonly Companion[] {
+  #enlist(id: TCompanionId, count: number, owner: TVec): readonly Companion[] {
     const { length: before } = this.#members;
 
-    if (!this.#along || count <= before) {
+    if (count <= before) {
       return [];
     }
 
-    const id = this.#along;
     const joined = Array.from({ length: count - before }, (_, index) => this.#recruit(id, before + index, owner));
 
     this.#members = [...this.#members, ...joined];
@@ -280,6 +283,7 @@ export class Pack {
     const body = this.#bodies.get(key) ?? new Follower(this.#world.skin(id), companion.radius, createHealth(companion.health, companion.regen), {
       hurt: hurt => this.#wince(hurt),
       fell: fallen => this.#fall(fallen),
+      told: this.#world.told,
     });
 
     if (!this.#bodies.has(key)) {
@@ -297,13 +301,12 @@ export class Pack {
 
   /**
    * Has each of them take as much as whoever they're with makes of them.
+   *
+   * @param id Which companion
+   * @param factor How much more than one by itself
    */
-  #toughen(): void {
-    if (this.#along) {
-      const most = COMPANIONS[this.#along].health * this.#world.makeup().health;
-
-      this.#members.forEach(({ body }) => body.toughen(most));
-    }
+  #toughen(id: TCompanionId, factor: number): void {
+    this.#members.forEach(({ body }) => body.toughen(COMPANIONS[id].health * factor));
   }
 
   /**
@@ -313,11 +316,7 @@ export class Pack {
    */
   #wince(body: Follower): void {
     this.#on.winced(body);
-
-    if (!this.#told) {
-      this.#members.find(member => member.body === body)?.shy();
-      this.#on.hurt(body.pos);
-    }
+    this.#members.find(member => member.body === body)?.shy();
   }
 
   /**
@@ -326,7 +325,7 @@ export class Pack {
    * @param body It
    */
   #fall(body: Follower): void {
-    if (this.#told) {
+    if (this.#world.told()) {
       return;
     }
 

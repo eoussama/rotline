@@ -92,14 +92,23 @@ export function errandOf<Z extends TPlaced, D extends TPlaced>(companion: TCompa
 const POST = { gap: 34, turn: Math.PI * 0.62, from: Math.PI * 0.8 } as const;
 
 /**
+ * Finds the side of its owner one of a pack is on.
+ *
+ * @param slot Which it is, from 0
+ * @returns The way there from them, in radians
+ */
+export function sideOf(slot: number): number {
+  return POST.from + slot * POST.turn;
+}
+
+/**
  * Finds where one of a pack has its place by its owner: the first one right by them, the rest around them.
  *
  * @param slot Which it is, from 0
- * @param owner Where its owner is
- * @returns The spot
+ * @returns How far off them, and which way
  */
-export function postOf(slot: number, owner: TVec): TVec {
-  return slot === 0 ? owner : offset(owner, POST.from + slot * POST.turn, POST.gap);
+export function postOf(slot: number): TVec {
+  return slot === 0 ? ZERO : offset(ZERO, sideOf(slot), POST.gap);
 }
 
 /**

@@ -83,7 +83,7 @@ export interface TPlayerLook {
   readonly bleed: number;
   /** How far along a teammate is helping them up, from 0 to 1 */
   readonly helped: number;
-  /** The animals that came along with them, but for those that fell */
+  /** The animals that came along with them, but for those gone from where they fell */
   readonly pets: readonly TPetLook[];
 }
 

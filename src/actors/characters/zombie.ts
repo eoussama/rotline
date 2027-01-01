@@ -69,7 +69,7 @@ export class Zombie extends Character {
   readonly foothold: { x: number; y: number } = { x: 0, y: 0 };
   /** The way it's taking round what held it up: where it turns next, and on to where it ends */
   detour: TVec[] = [];
-  /** The machines its charge has already run over */
+  /** The machines, walls and animals its charge has already run into */
   readonly trampled = new Set<unknown>();
   /** How it's burning, if at all, and the seat of whoever set it alight last, whose kill it is if that fells it */
   burn: TBurn = UNBURNT;

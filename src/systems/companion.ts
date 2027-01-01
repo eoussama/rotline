@@ -12,8 +12,8 @@ import type { Pickups } from "./pickups";
 
 import { ZOMBIES } from "../content/zombies";
 import { slideCircle } from "../core/collision";
-import { errandOf, isWary, makeRoom, paceOf, postOf } from "../core/companion";
-import { add, distance, hopping, length, normalize, offset, scale, sub } from "../core/vec";
+import { errandOf, isWary, makeRoom, paceOf, postOf, sideOf } from "../core/companion";
+import { add, circleTouchesBox, distance, hopping, length, normalize, offset, scale, sub, ZERO } from "../core/vec";
 
 
 
@@ -28,7 +28,7 @@ export interface TCompanionWorld {
   readonly grip: (at: TVec) => number;
   /** Whether what lies on the ground somewhere hurts whoever steps there */
   readonly perilous: (at: TVec) => boolean;
-  /** The ground machines and stands take up near a position */
+  /** The ground machines and stands take up all over town */
   readonly fixtures: () => readonly TBox[];
 }
 
@@ -61,6 +61,8 @@ export interface TAround {
   readonly drops: () => readonly Pickup[];
   /** Where the others of its pack are */
   readonly others: readonly TVec[];
+  /** The ground machines and stands take up all over town */
+  readonly fixtures: readonly TBox[];
   /** The damage its bite does */
   readonly bite: number;
 }
@@ -118,8 +120,8 @@ export class Companion {
   #sulking = 0;
   /** Seconds it has got nowhere */
   #stuck = 0;
-  /** Whether its own place by its owner is one it can get to from them, rather than right by them */
-  #posted = false;
+  /** Its place by its owner, from where they are: right by them, while its own is one it can't get to from them */
+  #post: TVec = ZERO;
   /** Whether it stays out of trouble, with little left */
   #wary = false;
   /** How it got onto what its owner rides: where it jumped from, and how long ago, up to when it was on */
@@ -148,7 +150,7 @@ export class Companion {
    * @returns The zombie or the drop, or `null`
    */
   get after(): TNullable<Pickup | Zombie> {
-    return !this.body.fallen && (this.#errand.kind === "bite" || this.#errand.kind === "fetch") ? this.#errand.target : null;
+    return this.#errand.kind === "bite" || this.#errand.kind === "fetch" ? this.#errand.target : null;
   }
 
   /**
@@ -207,11 +209,11 @@ export class Companion {
 
     if (this.#thinking <= 0) {
       this.#thinking = THINK_EVERY;
-      this.#posted = this.#hasPost(owner.pos);
+      this.#post = this.#postBy(owner.pos);
       this.#errand = errandOf(companion, {
         at: body.pos,
         owner: owner.pos,
-        post: this.#post(owner.pos),
+        post: add(owner.pos, this.#post),
         settled: this.#errand.kind === "settle",
         zombies: this.#resting > 0 || this.#wary || owner.dead ? [] : around.zombies(),
         drops: this.#sulking > 0 || this.#wary || owner.dead ? [] : around.drops(),
@@ -242,7 +244,7 @@ export class Companion {
       this.#thinking = 0;
     }
 
-    this.#walk(owner.pos, around.others, seconds);
+    this.#walk(owner.pos, around, seconds);
   }
 
   /**
@@ -266,7 +268,7 @@ export class Companion {
     const { level, fixtures } = this.#world;
 
     this.#land();
-    this.body.appear(slideCircle(level.grid("player"), owner, offset(owner, Math.PI * 0.8 + this.#slot, heel.near), radius, [...level.playerBlockersNear(owner, LOOK_AROUND), ...fixtures()]));
+    this.body.appear(slideCircle(level.grid("player"), owner, offset(owner, sideOf(this.#slot), heel.near), radius, [...level.playerBlockersNear(owner, LOOK_AROUND), ...fixtures()]));
     this.#errand = { kind: "settle" };
     this.#thinking = THINK_EVERY;
   }
@@ -309,26 +311,17 @@ export class Companion {
   }
 
   /**
-   * Checks whether its own place by its owner is any good: in the open from them, with nothing there to hurt it. The
-   * first of a pack has none but right by them.
+   * Finds its place by its owner: its own, if that's in the open from them with nothing there to hurt it, or else right
+   * by them.
    *
    * @param owner Where the player is
-   * @returns Whether it is
+   * @returns How far off them, and which way
    */
-  #hasPost(owner: TVec): boolean {
-    const post = postOf(this.#slot, owner);
+  #postBy(owner: TVec): TVec {
+    const post = postOf(this.#slot);
+    const at = add(owner, post);
 
-    return this.#slot > 0 && this.#world.level.openBetween(owner, post) && !this.#world.perilous(post);
-  }
-
-  /**
-   * Finds where its place by its owner is.
-   *
-   * @param owner Where the player is
-   * @returns The spot
-   */
-  #post(owner: TVec): TVec {
-    return this.#posted ? postOf(this.#slot, owner) : owner;
+    return this.#world.level.openBetween(owner, at) && !this.#world.perilous(at) ? post : ZERO;
   }
 
   /**
@@ -370,23 +363,24 @@ export class Companion {
    * would come at the player.
    *
    * @param owner Where the player is
-   * @param others Where the others of its pack are, whom it keeps off
+   * @param around The others of its pack, whom it keeps off, and what stands about
    * @param seconds The frame time
    */
-  #walk(owner: TVec, others: readonly TVec[], seconds: number): void {
+  #walk(owner: TVec, around: TAround, seconds: number): void {
     const { body } = this;
     const { radius } = this.#companion;
-    const { level, horde, fixtures } = this.#world;
+    const { level, horde } = this.#world;
     const errand = this.#errand;
-    const post = this.#post(owner);
+    const post = add(owner, this.#post);
     const pace = paceOf(this.#companion, errand.kind, distance(body.pos, post)) * this.#world.grip(body.pos);
     const goal = errand.kind === "bite" || errand.kind === "fetch" ? errand.target.pos : post;
     const straight = errand.kind !== "heel" || level.openBetween(body.pos, goal);
     const round = straight ? null : horde.wayToPlayer(body.pos);
     const heading = round && length(round) > 0 ? round : normalize(sub(goal, body.pos));
     const step = Math.min(pace * seconds, straight ? distance(body.pos, goal) : Infinity);
-    const moved = add(add(scale(heading, step), body.thrown(seconds)), makeRoom(this.#slot, body.pos, others, radius * 2 + ELBOW_ROOM));
-    const to = slideCircle(level.grid("player"), body.pos, add(body.pos, moved), radius, [...level.playerBlockersNear(body.pos, LOOK_AROUND), ...fixtures()]);
+    const moved = add(add(scale(heading, step), body.thrown(seconds)), makeRoom(this.#slot, body.pos, around.others, radius * 2 + ELBOW_ROOM));
+    const near = around.fixtures.filter(box => circleTouchesBox(body.pos, LOOK_AROUND, box));
+    const to = slideCircle(level.grid("player"), body.pos, add(body.pos, moved), radius, [...level.playerBlockersNear(body.pos, LOOK_AROUND), ...near]);
 
     this.#stuck = pace > 0 && distance(body.pos, to) < step * GETTING_THERE ? this.#stuck + seconds : 0;
     body.step(to, pace === 0 ? "idle" : pace < RUNS_FROM ? "move" : "rush", seconds);

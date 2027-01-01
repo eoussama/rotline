@@ -3,6 +3,7 @@ import type { TPerkId } from "../content/perks";
 import type { TCrit } from "../content/weapons";
 import type { Arsenal } from "./arsenal";
 import type { Defenses } from "./defenses";
+import type { TPackMakeup } from "./pack";
 import type { Pickups } from "./pickups";
 import type { World } from "./world";
 
@@ -196,7 +197,7 @@ export class PerkKit {
    *
    * @returns It, one and as it is without the perk
    */
-  get pack(): { readonly pugs: number; readonly health: number; readonly bite: number } {
+  get pack(): TPackMakeup {
     return this.owns("packLeader") ? perkEffect("packLeader", this.rank("packLeader")) : { pugs: 1, health: 1, bite: 1 };
   }
 

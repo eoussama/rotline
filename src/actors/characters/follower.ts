@@ -5,11 +5,11 @@ import type { TVec } from "../../core/vec";
 import type { TPetLook } from "../../systems/looks";
 
 import { createHealth, damage, isDead, tick } from "../../core/health";
-import { addPush, stepPush } from "../../core/knockback";
+import { addThrow, haltPush, stepPush } from "../../core/knockback";
 import { distance, wayOf } from "../../core/vec";
 import { DEV } from "../../dev";
 import { SETTINGS } from "../../settings";
-import { Character } from "./character";
+import { Character, HURT_FLASH } from "./character";
 
 
 
@@ -21,18 +21,12 @@ const LIES = 5;
 const FADE_OUT = 0.8;
 
 /**
- * Seconds it flashes and winces after a blow, seconds between its yelps as something keeps at it, and how much of its
- * shape a blow squashes.
+ * Seconds it winces after a blow, seconds between its yelps as something keeps at it, and how much of its shape a blow
+ * squashes.
  */
-const FLASH = 0.15;
 const WINCE = 0.28;
 const YELPS_EVERY = 0.45;
 const SQUASH = 0.22;
-
-/**
- * How much of it shows as it flashes.
- */
-const FLASHED = 0.4;
 
 /**
  * What a follower tells whoever looks after it.
@@ -42,6 +36,8 @@ export interface TFollowerListeners {
   readonly hurt: (body: Follower) => void;
   /** It's had too much, and fell */
   readonly fell: (body: Follower) => void;
+  /** Whether whoever runs the game tells how it fares, which is then not for this device to say */
+  readonly told: () => boolean;
 }
 
 /**
@@ -64,8 +60,10 @@ export class Follower extends Character {
   #biting = 0;
   #flash = 0;
   #wincing = 0;
+  /** The share it had left as it was last told to be hurt, or better since, for one that's told how it fares */
+  #felt = 1;
   /** Seconds since it last yelped, and since it fell */
-  #sinceYelp = 0;
+  #sinceYelp = YELPS_EVERY;
   #lain = 0;
 
   /**
@@ -120,8 +118,7 @@ export class Follower extends Character {
     this.#shown = 0;
     this.#biting = 0;
     this.inside = false;
-    this.#push.x = 0;
-    this.#push.y = 0;
+    haltPush(this.#push);
     this.#show();
   }
 
@@ -165,7 +162,7 @@ export class Follower extends Character {
    * @param amount The damage
    */
   hurt(amount: number): void {
-    if (amount <= 0 || this.fallen || DEV.options.invincible) {
+    if (amount <= 0 || this.fallen || DEV.options.invincible || this.#on.told()) {
       return;
     }
 
@@ -177,10 +174,7 @@ export class Follower extends Character {
       return;
     }
 
-    // Fire keeps at it every frame, which it takes a blow at a time as far as anyone sees and hears.
-    if (this.#sinceYelp >= YELPS_EVERY) {
-      this.#sinceYelp = 0;
-      this.#flash = FLASH;
+    if (this.#startle()) {
       this.#wincing = WINCE;
       this.squash(SQUASH);
       this.#on.hurt(this);
@@ -194,8 +188,8 @@ export class Follower extends Character {
    * @param speed How hard, in world units per second
    */
   shove(direction: TVec, speed: number): void {
-    if (!this.fallen) {
-      addPush(this.#push, direction, speed, Math.max(speed, Math.hypot(this.#push.x, this.#push.y)));
+    if (!this.fallen && !this.#on.told()) {
+      addThrow(this.#push, direction, speed);
     }
   }
 
@@ -218,7 +212,7 @@ export class Follower extends Character {
   mimic(look: TPetLook, seconds: number): void {
     const { at, facing, pose, inside } = look;
 
-    this.told(look);
+    this.told(look.health);
     this.inside = inside;
     this.face(wayOf(facing));
     this.pos.setTo(at.x, at.y);
@@ -230,7 +224,6 @@ export class Follower extends Character {
     }
 
     this.#age(seconds);
-    this.#shown = Math.min(1, this.#shown + seconds / FADE_IN);
     this.pose = pose;
     this.#show();
   }
@@ -238,13 +231,13 @@ export class Follower extends Character {
   /**
    * Has how much it has left be as whoever runs the game last told, showing what that did to it.
    *
-   * @param look What it looks like
+   * @param left The share of its health it has left
    */
-  told(look: Pick<TPetLook, "health">): void {
-    const { health } = look;
-    const { fallen, share } = this;
+  told(left: number): void {
+    const { fallen } = this;
 
-    this.health = { ...this.health, current: health * this.health.max };
+    this.health = { ...this.health, current: left * this.health.max };
+    this.#felt = Math.max(this.#felt, left);
 
     if (this.fallen && !fallen) {
       this.#fall();
@@ -252,14 +245,10 @@ export class Follower extends Character {
     else if (!this.fallen && fallen) {
       this.recover();
     }
-    // What's told is a little coarser than what it is.
-    else if (share - health > 0.01) {
+    // What's told is a little coarser than what it is, and fire takes only a little at a time.
+    else if (this.#felt - left > 0.01 && this.#startle()) {
+      this.#felt = left;
       this.#on.hurt(this);
-
-      if (this.#sinceYelp >= YELPS_EVERY) {
-        this.#sinceYelp = 0;
-        this.#flash = FLASH;
-      }
     }
   }
 
@@ -272,7 +261,6 @@ export class Follower extends Character {
    */
   step(to: TVec, pose: TPose, seconds: number): void {
     this.#age(seconds);
-    this.#shown = Math.min(1, this.#shown + seconds / FADE_IN);
     this.health = tick(this.health, seconds);
     this.pose = this.#biting > 0 ? "attack" : this.#wincing > 0 ? "hit" : pose;
 
@@ -308,20 +296,37 @@ export class Follower extends Character {
   }
 
   /**
+   * Has it flash, unless it did a moment ago: fire keeps at it every frame, which it takes a blow at a time as far as
+   * anyone sees and hears.
+   *
+   * @returns Whether it does
+   */
+  #startle(): boolean {
+    if (this.#sinceYelp < YELPS_EVERY) {
+      return false;
+    }
+
+    this.#sinceYelp = 0;
+    this.#flash = HURT_FLASH.seconds;
+
+    return true;
+  }
+
+  /**
    * It's had too much.
    */
   #fall(): void {
     this.#lain = 0;
     this.#shown = 1;
     this.inside = false;
-    this.#flash = FLASH;
+    this.#flash = HURT_FLASH.seconds;
     this.#biting = 0;
     this.pose = "death";
     this.#on.fell(this);
   }
 
   /**
-   * Lets what plays on it run out.
+   * Fades it in, and lets what plays on it run out.
    *
    * @param seconds The frame time
    */
@@ -330,6 +335,7 @@ export class Follower extends Character {
     this.#flash = Math.max(0, this.#flash - seconds);
     this.#wincing = Math.max(0, this.#wincing - seconds);
     this.#sinceYelp += seconds;
+    this.#shown = Math.min(1, this.#shown + seconds / FADE_IN);
   }
 
   /**
@@ -337,6 +343,6 @@ export class Follower extends Character {
    */
   #show(): void {
     this.graphics.isVisible = !this.gone && !this.inside;
-    this.graphics.opacity = this.#shown * (this.#flash > 0 ? FLASHED : 1);
+    this.graphics.opacity = this.#shown * (this.#flash > 0 ? HURT_FLASH.shown : 1);
   }
 }

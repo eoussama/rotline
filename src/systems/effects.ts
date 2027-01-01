@@ -385,7 +385,7 @@ export class Effects {
    * @returns Whether it does
    */
   hurts(at: TVec): boolean {
-    return this.#lying.some(({ kind, position, radius }) => SETTINGS.pools[kind].damage > 0 && distance(position, at) <= radius);
+    return isDefined(poolAt(this.#lying.filter(({ kind }) => SETTINGS.pools[kind].damage > 0), at));
   }
 
   /**
