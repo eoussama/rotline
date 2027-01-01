@@ -19,7 +19,10 @@ export interface TRace {
   readonly timer: number;
   /** How many checkpoints anyone got to, the finish among them */
   readonly reached: number;
-  /** The seats of those who got home, in the order they did, whether or not they're there still */
+  /**
+   * The seats of those who got home, in the order they did, whether or not they're there still; for one whose seat went
+   * to someone else, a number no seat has
+   */
   readonly home: readonly number[];
   /** Everyone's seats by the place they came in, once it's over */
   readonly final: readonly number[];

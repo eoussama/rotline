@@ -45,6 +45,6 @@ export const RACE_FIXED: readonly TFeatureId[] = ["cars", "twists", "butcher", "
 /**
  * What a race pays each of them in points: for a checkpoint, and how much more for every one after, for getting home,
  * for each second left on the clock then, and, among others, by the place they came in; and how much of what felling the
- * dead and picking up their coins pays in other runs, since a car fells them by the dozen.
+ * dead, picking up their coins and nuking them pays in other runs, since a car fells them by the dozen.
  */
 export const RACE_POINTS = { gate: 100, more: 25, home: 2500, second: 50, places: [1500, 800, 400, 0], dead: 0.06 } as const;

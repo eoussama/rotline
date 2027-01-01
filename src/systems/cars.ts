@@ -238,7 +238,7 @@ export interface TCarListeners {
   readonly blew: (id: number, center: TVec, blast: TBlast) => void;
   /** A wreck fell apart */
   readonly fell: (at: TVec) => void;
-  /** Whether one comes to no harm, whatever hits it, as with someone in it who's done with their race */
+  /** Whether one comes to no harm, whatever hits it, as with someone in it who's done with their race, or just back at a checkpoint */
   readonly spared: (id: number) => boolean;
 }
 

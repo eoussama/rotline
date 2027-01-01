@@ -157,7 +157,10 @@ export interface TStint {
   wanted: readonly TArmoryItem[];
   /** What of that waited on something to be done as the run started, to say at its end which of it is */
   asked: readonly TArmoryItem[];
-  /** Seconds spent nailing the next board onto a window */
+  /**
+   * Seconds use has been held for, to nail the next board onto a window or to go back to a race's last checkpoint;
+   * below zero once it took them there, until they let go
+   */
   rebuilding: number;
   /** Seconds the player's death has left to play before the run ends */
   dying: number;

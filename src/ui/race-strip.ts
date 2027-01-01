@@ -63,7 +63,7 @@ export class RaceStrip {
     }
 
     const { on, seconds, hurry, checkpoints, racers } = race;
-    const gained = isDefined(this.#seconds) ? seconds - this.#seconds : 0;
+    const gained = on && isDefined(this.#seconds) ? seconds - this.#seconds : 0;
 
     if (gained > GAINED) {
       setText(this.#gained, t("+{seconds} s", { seconds: Math.round(gained) }));

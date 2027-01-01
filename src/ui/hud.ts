@@ -1203,6 +1203,13 @@ export class Hud {
   }
 
   /**
+   * Has the on-screen prompt no longer count as held, though a finger may still be on it, until it's pressed again.
+   */
+  dropPrompt(): void {
+    this.#prompt.toggleAttribute("data-held", false);
+  }
+
+  /**
    * Whether the melee weapon's button is held down, which keeps a motor cutting.
    *
    * @returns Whether it is
@@ -1817,27 +1824,29 @@ export class Hud {
   #rollScore(score: number): void {
     const now = performance.now() / 1000;
     const seconds = Math.min(0.1, now - this.#rolledAt);
+    // What comes in by fractions of a point only shows once it makes a whole one.
+    const whole = Math.floor(score);
 
     this.#rolledAt = now;
 
     if (this.#snapScore) {
       this.#snapScore = false;
-      this.#rolled = score;
-      this.#lastScore = score;
+      this.#rolled = whole;
+      this.#lastScore = whole;
     }
 
-    if (score > this.#lastScore) {
+    if (whole > this.#lastScore) {
       const merged = now - this.#gained.at <= SCORE_ROLL.merge;
 
-      this.#gained = { amount: (merged ? this.#gained.amount : 0) + score - this.#lastScore, at: now };
+      this.#gained = { amount: (merged ? this.#gained.amount : 0) + whole - this.#lastScore, at: now };
       this.#gain.hidden = false;
       setText(this.#gain, `+${points(this.#gained.amount)}`);
       replay(this.#gain, "hud__gain--in");
       replay(this.#score, "hud__score--bump");
     }
 
-    this.#lastScore = score;
-    this.#rolled = score < this.#rolled ? score : rollToward(this.#rolled, score, seconds, SCORE_ROLL.rate);
+    this.#lastScore = whole;
+    this.#rolled = whole < this.#rolled ? whole : rollToward(this.#rolled, whole, seconds, SCORE_ROLL.rate);
     setText(this.#score, points(Math.round(this.#rolled)));
   }
 

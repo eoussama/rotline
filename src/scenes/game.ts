@@ -2801,7 +2801,12 @@ export class GameScene extends Scene {
   #goBack(held: boolean, seconds: number): void {
     const { rebuilding } = this.#stint;
 
-    // Once it has taken them there, it takes letting go of use for it to do so again.
+    // Once it has taken them there, it takes letting go of use for it to do so again, and of the prompt, which is gone
+    // for as long as they're safe and wouldn't tell.
+    if (rebuilding < 0 && !this.#seat.inReach && this.#turn.mine) {
+      this.#hud.dropPrompt();
+    }
+
     this.#stint.rebuilding = held && (this.#seat.inReach || rebuilding < 0) ? rebuilding + seconds : 0;
 
     if (this.#stint.rebuilding >= RACE.back.hold) {
@@ -5060,7 +5065,7 @@ export class GameScene extends Scene {
       const plan = this.#plan(round);
       const kind = pickOne(DEV.options.kinds, this.#random) ?? pickKind(round, this.#random, this.#run.cast);
 
-      this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor, this.#race ? rollElite(round, this.#random, undefined, this.#run.cast) : null);
+      this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor, from === this.#race ? rollElite(round, this.#random, undefined, this.#run.cast) : null);
     }
   }
 

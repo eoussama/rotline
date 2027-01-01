@@ -356,7 +356,8 @@ export class Race implements THordeRoad {
     if (anew) {
       // Whoever had their seat before may have got home, and keeps their place.
       this.#race = { ...this.#race, home: this.#race.home.map((home, index) => (home === seat ? MOST_SEATS + index : home)) };
-      this.#racers.set(seat, { ...AT_START, passed: Math.min(RACE.legs - 1, ...others) });
+      // How often that one was brought back goes on, or the others could miss that someone else is here.
+      this.#racers.set(seat, { ...AT_START, backs: this.racer(seat).backs, passed: Math.min(RACE.legs - 1, ...others) });
     }
 
     this.bring();

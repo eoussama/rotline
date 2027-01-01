@@ -301,6 +301,12 @@ describe("a race on the go", () => {
     reach(on, 1, 1);
     on.turn.as(2, () => on.race.admit(true));
     expect(on.race.racer(2)).toMatchObject({ passed: 1, held: RACE.back.held });
+
+    // Someone else in that seat right after can be told from the one before.
+    const { backs } = on.race.racer(2);
+
+    on.turn.as(2, () => on.race.admit(true));
+    expect(on.race.racer(2).backs).toBeGreaterThan(backs);
   });
 });
 
