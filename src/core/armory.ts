@@ -2,11 +2,13 @@ import type { TNullable } from "@eoussama/core";
 import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
 import type { TCompanionId } from "../content/companions";
 import type { TMilestoneId } from "../content/milestones";
+import type { TDone } from "./deeds";
 import type { TProgress } from "./progress";
 
 import { ARMORY } from "../content/armory";
 import { COMPANIONS } from "../content/companions";
 import { VEHICLE_IDS } from "../content/vehicles";
+import { deedShare } from "./deeds";
 
 
 
@@ -203,15 +205,36 @@ export function neededFor(unlocked: ReadonlySet<TArmoryKey>, item: TArmoryItem):
 }
 
 /**
+ * Works out what it takes to have done all the armory asks for.
+ *
+ * @returns It
+ */
+export function allDone(): TDone {
+  return ARMORY.reduce<TDone>((done, { deed }) => (deed ? { ...done, [deed.id]: Math.max(done[deed.id] ?? 0, deed.target) } : done), {});
+}
+
+/**
+ * Finds how near a player is to something in the armory: as near as the farther of what they've banked for it and what
+ * they've done of what it asks.
+ *
+ * @param progress The player's progress
+ * @param item It
+ * @returns How near, from 0 to 1
+ */
+function nearness(progress: TProgress, item: TArmoryItem): number {
+  return Math.min(1, progress.bank / item.price, deedShare(progress.done, item.deed));
+}
+
+/**
  * Checks whether a player can buy something from the armory now.
  *
  * @param progress The player's progress
  * @param item What they'd buy
  * @param unlocked Everything they've unlocked, where it's worked out already
- * @returns Whether it's still to unlock, nothing has to come before it, and the bank covers it
+ * @returns Whether it's still to unlock, nothing has to come before it, they've done what it asks, and the bank covers it
  */
 export function canBuy(progress: TProgress, item: TArmoryItem, unlocked: ReadonlySet<TArmoryKey> = unlockedOf(progress)): boolean {
-  return !unlocked.has(item.key) && neededFor(unlocked, item) === null && progress.bank >= item.price && onShow(progress, item, unlocked);
+  return !unlocked.has(item.key) && neededFor(unlocked, item) === null && nearness(progress, item) === 1 && onShow(progress, item, unlocked);
 }
 
 /**
@@ -230,14 +253,24 @@ export function buyItem(progress: TProgress, item: TArmoryItem): TNullable<TProg
 }
 
 /**
- * Finds the cheapest thing left in the armory that nothing else has to come before, to work toward.
+ * Lists what's left in the armory to work toward, that nothing else has to come before.
  *
  * @param progress The player's progress
- * @param over Leaves out what costs this much or less, such as what the bank covers already
- * @returns It, or `null` with nothing left
+ * @returns The things, cheapest first
  */
-export function nextItem(progress: TProgress, over = 0): TNullable<TArmoryItem> {
+export function leftToBuy(progress: TProgress): readonly TArmoryItem[] {
   const unlocked = unlockedOf(progress);
 
-  return ARMORY.filter(item => item.price > over && !unlocked.has(item.key) && neededFor(unlocked, item) === null && onShow(progress, item, unlocked)).toSorted((a, b) => a.price - b.price)[0] ?? null;
+  return ARMORY.filter(item => !unlocked.has(item.key) && neededFor(unlocked, item) === null && onShow(progress, item, unlocked)).toSorted((a, b) => a.price - b.price);
+}
+
+/**
+ * Finds what a player is nearest to in the armory: the cheapest thing they can buy, or else the one they lack the smallest
+ * part of.
+ *
+ * @param progress The player's progress
+ * @returns It, or `null` with nothing left
+ */
+export function nextItem(progress: TProgress): TNullable<TArmoryItem> {
+  return leftToBuy(progress).toSorted((a, b) => nearness(progress, b) - nearness(progress, a))[0] ?? null;
 }

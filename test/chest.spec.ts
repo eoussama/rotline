@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { ARMORY } from "../src/content/armory";
 import { EXPLOSIVES } from "../src/content/explosives";
-import { buyItem, FULL_STOCK, stockOf } from "../src/core/armory";
+import { allDone, buyItem, FULL_STOCK, stockOf } from "../src/core/armory";
 import { rollSupplies } from "../src/core/chest";
 import { createLoadout } from "../src/core/loadout";
 import { NO_PROGRESS } from "../src/core/progress";
@@ -65,7 +65,7 @@ describe.each(["rot", "K3F9QZ", "12345"])("the supply chests of seed %s", (text)
     .flatMap(node => plan.landmarksAt(node).filter(({ kind }) => kind === "chest").map(() => ringOf(node)));
 
   it("stand behind the barricades, a couple of them, one near", () => {
-    const some = buyItem({ ...NO_PROGRESS, bank: 1e6 }, ARMORY.find(({ key }) => key === "station:chest")!)!;
+    const some = buyItem({ ...NO_PROGRESS, bank: 1e6, done: allDone() }, ARMORY.find(({ key }) => key === "station:chest")!)!;
     const rings = chests(new TownPlan(seed, catalog, stockOf(some)));
 
     expect(rings).toHaveLength(2);

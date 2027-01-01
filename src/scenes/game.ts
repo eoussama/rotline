@@ -96,7 +96,7 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
-import { buyItem, companionOf, FULL_STOCK, inStock, nextItem, stockOf, withAll } from "../core/armory";
+import { buyItem, canBuy, companionOf, FULL_STOCK, inStock, leftToBuy, stockOf, unlockedOf, withAll } from "../core/armory";
 import { takePrize } from "../core/box";
 import { carTrouble } from "../core/cars";
 import { rollSupplies } from "../core/chest";
@@ -104,6 +104,7 @@ import { slideCircle } from "../core/collision";
 import { bossGrit, crewPlan } from "../core/crew";
 import { addCrit } from "../core/crit";
 import { dailySeed, dayOf } from "../core/daily";
+import { countDeeds, deedShare } from "../core/deeds";
 import { downShares, UP } from "../core/downs";
 import { rollDrops } from "../core/drops";
 import { smoothDamp, zoomBy } from "../core/feel";
@@ -1679,10 +1680,10 @@ export class GameScene extends Scene {
       return;
     }
 
-    this.#run.seconds += own;
+    this.#passTime(own);
     this.#checkMilestones();
     this.#checkTasks();
-    this.#checkGoal();
+    this.#checkReach();
     this.#own.orders = [{ input, pressed, own, seconds }];
     this.#own.view = this.camera.viewport;
 
@@ -1744,7 +1745,7 @@ export class GameScene extends Scene {
 
     this.#checkMilestones();
     this.#checkTasks();
-    this.#checkGoal();
+    this.#checkReach();
     seat.orders = [host.order({ input, pressed, own, seconds: own * speed, ...(card && { card: { hand: card.hand, move: card.move } }) })];
     seat.view = this.camera.viewport;
     seat.hear();
@@ -3276,7 +3277,10 @@ export class GameScene extends Scene {
 
     if (who instanceof Zombie) {
       this.#cues.ranOver(who.bodyCenter, Math.min(1, speed / worst));
-      this.#horde.hit(who, harm * this.#walkerHealth, way, speed * shove);
+
+      if (this.#horde.hit(who, harm * this.#walkerHealth, way, speed * shove)) {
+        this.#count({ kind: "ranOver" });
+      }
     }
     else if (who instanceof Player) {
       who.shove(way, speed * aside);
@@ -3626,7 +3630,8 @@ export class GameScene extends Scene {
 
     // A match has no rounds of zombies to learn on, nor ones that differ, nor anything to call out but itself.
     if (!this.#versus) {
-      this.#stint.goal = nextItem(this.#progress, this.#progress.bank);
+      this.#stint.wanted = leftToBuy(this.#progress).filter(item => !canBuy(this.#progress, item));
+      this.#stint.asked = this.#stint.wanted.filter(({ deed }) => deedShare(this.#progress.done, deed) < 1);
       this.#stint.learning = this.#guide.basics;
 
       if (this.#guide.teaches("move")) {
@@ -3901,6 +3906,27 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Lets time go by in the run, and counts every second of it for those on their feet.
+   *
+   * @param own The seconds that went by for the players
+   */
+  #passTime(own: number): void {
+    const before = Math.floor(this.#run.seconds);
+
+    this.#run.seconds += own;
+
+    const seconds = Math.floor(this.#run.seconds) - before;
+
+    if (seconds > 0) {
+      this.#each(({ player }) => {
+        if (!player.dead) {
+          this.#count({ kind: "time", seconds });
+        }
+      });
+    }
+  }
+
+  /**
    * Spends points, counting them into the run's stats.
    *
    * @param points The points
@@ -3953,7 +3979,7 @@ export class GameScene extends Scene {
 
     // Short of finishing one, it's all counted as the run is banked.
     if (finished.length > 0) {
-      this.#keep(progress);
+      this.#keep({ ...progress, done: countDeeds(progress.done, this.#stint.counted, stats) });
       this.#stint.counted = stats;
       this.#stint.tasks.push(...finished);
 
@@ -3964,24 +3990,29 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Calls out, once a run, the next thing in the armory as soon as the run has earned what the bank
-   * lacked for it.
+   * Calls out, once a run, the first thing in the armory the run brings in reach: by what it earned, or by what
+   * it got done.
    */
-  #checkGoal(): void {
-    const { goal, banked } = this.#stint;
+  #checkReach(): void {
+    const { wanted, wantedAt, banked, counted, stats } = this.#stint;
+    const second = Math.floor(this.#run.seconds);
 
-    if (!goal) {
+    // It takes more than a moment to get there, so it's only looked at every second.
+    if (wanted.length === 0 || second === wantedAt) {
       return;
     }
+
+    this.#stint.wantedAt = second;
 
     const { worth, rate } = owed(this.#progress, this.#earnings, banked);
+    const progress = { ...this.#progress, bank: this.#progress.bank + worth * rate, done: countDeeds(this.#progress.done, counted, stats) };
+    const unlocked = unlockedOf(progress);
+    const near = wanted.find(item => canBuy(progress, item, unlocked));
 
-    if (this.#progress.bank + worth * rate < goal.price) {
-      return;
+    if (near) {
+      this.#stint.wanted = [];
+      this.#feedback.inReach(near.name);
     }
-
-    this.#stint.goal = null;
-    this.#feedback.inReach(goal.name);
   }
 
   /**
@@ -4059,9 +4090,9 @@ export class GameScene extends Scene {
     if (stats !== this.#stint.counted && !this.#versus) {
       const { progress, finished } = countToday(kept, day, this.#stint.counted, stats);
 
+      kept = { ...progress, done: countDeeds(progress.done, this.#stint.counted, stats) };
       this.#stint.counted = stats;
       this.#stint.tasks.push(...finished);
-      kept = progress;
     }
 
     if (kept !== this.#progress) {
@@ -5803,6 +5834,7 @@ export class GameScene extends Scene {
         place,
         short: place === null ? 0 : (recordsFor(this.#progress, this.#choice.mode, shared)[0]?.score ?? 0) - (earned - this.#stint.lent),
         unlocked: this.#stint.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
+        earned: this.#stint.asked.filter(({ deed }) => deedShare(this.#progress.done, deed) === 1).map(({ name }) => name),
         recorded,
         banked: banked && { points: banked.points, doubled: this.#daily !== null && banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
         lacked: this.#lacked,

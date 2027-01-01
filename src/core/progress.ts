@@ -6,12 +6,14 @@ import type { TModifierId } from "../content/modifiers";
 import type { TSurvivorId } from "../content/survivors";
 import type { TTaskId } from "../content/tasks";
 import type { TTipId } from "../content/tips";
+import type { TDone } from "./deeds";
 import type { TRunStats } from "./run-stats";
 import type { TStreak, TToday } from "./today";
 
 import { isObject } from "@eoussama/core";
 
 import { ARMORY } from "../content/armory";
+import { DEED_IDS } from "../content/deeds";
 import { MILESTONES } from "../content/milestones";
 import { RUN_MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
@@ -19,6 +21,7 @@ import { TASKS } from "../content/tasks";
 import { TIPS } from "../content/tips";
 import { isAmount } from "./amounts";
 import { DAILY_BONUS } from "./daily";
+import { addDone } from "./deeds";
 import { masteryOf } from "./mastery";
 import { threatOf } from "./threat";
 
@@ -58,6 +61,8 @@ export interface TProgress {
   readonly bought: readonly TArmoryKey[];
   /** What was bought since the last run, which the next one brings early */
   readonly fresh: readonly TArmoryKey[];
+  /** What they got done over every run, which the armory asks for along with the points */
+  readonly done: TDone;
   /** The points earned as each survivor over every run, which rank them up */
   readonly mastery: Readonly<Partial<Record<TSurvivorId, number>>>;
   /** The day whose daily run was last finished, or `null` */
@@ -78,7 +83,7 @@ const WELCOME_BACK = 25_000;
 /**
  * Progress before a first run.
  */
-export const NO_PROGRESS: TProgress = { milestones: [], records: [], bank: 0, bought: [], fresh: [], mastery: {}, daily: null, today: null, streak: null, learned: [] };
+export const NO_PROGRESS: TProgress = { milestones: [], records: [], bank: 0, bought: [], fresh: [], done: {}, mastery: {}, daily: null, today: null, streak: null, learned: [] };
 
 /**
  * How many of a mode's best runs are kept.
@@ -115,6 +120,7 @@ export function readProgress(saved: unknown): TProgress {
     bank,
     bought,
     fresh: readKeys(saved.fresh).filter(key => bought.includes(key)),
+    done: readDone(saved.done, milestones, records),
     mastery,
     daily: typeof saved.daily === "string" ? saved.daily : null,
     today: readToday(saved.today),
@@ -136,6 +142,45 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  */
 function isDay(value: unknown): value is string {
   return typeof value === "string" && DAY.test(value) && Number.isFinite(Date.parse(value));
+}
+
+/**
+ * What reaching each milestone proves a player got done.
+ */
+const PROOFS: Readonly<Record<TMilestoneId, TDone>> = {
+  round5: { round: 5 },
+  round10: { round: 10 },
+  round20: { round: 20 },
+  round30: { round: 30 },
+  butcher: { butcher: 1, bosses: 1 },
+  hulk: { bosses: 1 },
+  matriarch: { bosses: 1 },
+  sawyer: { bosses: 1 },
+  evolution: { evolutions: 1 },
+  streak: { streak: 100 },
+  goals: { goals: 5 },
+  felled: { melee: 100 },
+  criticals: { criticals: 60 },
+  escape: { escapes: 1 },
+};
+
+/**
+ * Reads what a player got done. Someone who played before it was counted starts with what their milestones and the runs on
+ * record prove.
+ *
+ * @param saved What was saved
+ * @param milestones The milestones they reached
+ * @param records The runs on record
+ * @returns It
+ */
+function readDone(saved: unknown, milestones: readonly TMilestoneId[], records: readonly TRecord[]): TDone {
+  if (isObject(saved)) {
+    const kept = saved as Readonly<Record<string, unknown>>;
+
+    return Object.fromEntries(DEED_IDS.flatMap(id => (isAmount(kept[id]) ? [[id, kept[id]]] : [])));
+  }
+
+  return [...new Set(milestones)].map(id => PROOFS[id]).concat(records.map(({ round, seconds, kills }) => ({ round, seconds, kills }))).reduce(addDone, {});
 }
 
 /**

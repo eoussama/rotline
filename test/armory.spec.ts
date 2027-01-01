@@ -16,7 +16,7 @@ import { PERKS, TRAP_PERKS } from "../src/content/perks";
 import { SURVIVORS } from "../src/content/survivors";
 import { TRAPS } from "../src/content/traps";
 import { GUNS, MELEE } from "../src/content/weapons";
-import { BARE_STOCK, buyItem, drivesAny, fillIn, freshFirst, FULL_STOCK, inStock, isFresh, neededFor, nextItem, stockOf, unlockedOf, withAll } from "../src/core/armory";
+import { allDone, BARE_STOCK, buyItem, drivesAny, fillIn, freshFirst, FULL_STOCK, inStock, isFresh, neededFor, nextItem, stockOf, unlockedOf, withAll } from "../src/core/armory";
 import { DAILY_BONUS, dailySeed, dayOf } from "../src/core/daily";
 import { createLoadout, newGun, refillAll, rollBench, stockExplosive, upgradeActiveGun } from "../src/core/loadout";
 import { bankRun, NO_PROGRESS, owed, readProgress } from "../src/core/progress";
@@ -121,7 +121,7 @@ describe("the daily run", () => {
 });
 
 describe("the armory", () => {
-  const rich = { ...NO_PROGRESS, bank: 10_000_000 };
+  const rich = { ...NO_PROGRESS, bank: 10_000_000, done: allDone() };
   const having = (...keys: readonly string[]): typeof rich => keys.reduce((progress, key) => buyItem(progress, ARMORY.find(item => item.key === key)!)!, rich);
 
   it("leaves a new player only Sam, the pistol and the knife", () => {
@@ -160,16 +160,41 @@ describe("the armory", () => {
     const item = ARMORY[0]!;
     const bought = buyItem(rich, item)!;
 
-    expect(buyItem({ ...NO_PROGRESS, bank: item.price - 1 }, item)).toBeNull();
+    expect(buyItem({ ...rich, bank: item.price - 1 }, item)).toBeNull();
     expect(bought).toMatchObject({ bank: rich.bank - item.price, bought: [item.key], fresh: [item.key] });
     expect(buyItem(bought, item)).toBeNull();
   });
 
-  it("points past what the bank covers already, to what comes next", () => {
-    const next = nextItem({ ...NO_PROGRESS, bank: 1600 }, 1600);
+  it("points at the cheapest thing one can have, or else at what's nearest, by the points and by what it asks for", () => {
+    const named = (progress: TProgress): string | undefined => nextItem(progress)?.key;
 
-    expect(next?.price).toBe(Math.min(...ARMORY.filter(item => item.needs === null && item.price > 1600).map(item => item.price)));
-    expect(nextItem(NO_PROGRESS, Infinity)).toBeNull();
+    expect(named({ ...NO_PROGRESS, bank: 1600 })).toBe("station:bench");
+    expect(named({ ...NO_PROGRESS, bank: 1600, bought: ["station:bench"] })).toBe("melee:bat");
+    // There's enough for most of it, but all that's done of what any of it asks for is all but one of the runners.
+    expect(named({ ...NO_PROGRESS, bank: 90_000, bought: ["station:bench", "melee:bat", "gun:smg", "explosive:grenade", "perk:quickHands"], done: { runner: 24 } })).toBe("survivor:lis");
+  });
+
+  it("asks for more than points for all but a few of the first things, and threat, which comes after a milestone", () => {
+    const only = ARMORY.filter(({ deed, kind }) => deed === null && kind !== "threat");
+
+    expect(only.map(({ key }) => key).sort()).toEqual(["explosive:grenade", "gun:smg", "melee:bat", "perk:quickHands", "station:bench"]);
+    expect(Math.max(...only.map(({ price }) => price))).toBeLessThanOrEqual(4000);
+  });
+
+  it("sells nothing before what it asks for is done, and keeps what was bought before it asked", () => {
+    const lis = ARMORY.find(({ key }) => key === "survivor:lis")!;
+
+    expect(buyItem({ ...rich, done: { ...rich.done, runner: 24 } }, lis)).toBeNull();
+    expect(buyItem({ ...rich, done: { runner: 25 } }, lis)?.bought).toEqual(["survivor:lis"]);
+    expect(inStock(stockOf({ ...NO_PROGRESS, bought: ["survivor:lis"] }), "survivor", "lis")).toBe(true);
+  });
+
+  it("asks for more the dearer something is, of the same kind", () => {
+    const asked = ARMORY.flatMap(({ deed, price, key }) => (deed ? [{ ...deed, price, key }] : []));
+
+    for (const a of asked) {
+      expect(asked.filter(b => b.id === a.id && b.price > a.price && b.target < a.target).map(({ key }) => key), a.key).toEqual([]);
+    }
   });
 
   it("points at the cheapest thing left, until there's nothing", () => {

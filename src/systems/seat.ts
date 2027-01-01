@@ -150,8 +150,12 @@ export interface TStint {
   skipped: number;
   /** What the run banked so far: all of it at its end, and before that whenever the player may be leaving */
   banked: TNullable<TTally>;
-  /** The next thing in the armory the bank doesn't cover yet, until the run has earned the rest */
-  goal: TNullable<TArmoryItem>;
+  /** What's in the armory that the player could have next but can't yet, until the run has brought the first of it in reach */
+  wanted: readonly TArmoryItem[];
+  /** The second of the run it was last looked at in */
+  wantedAt: number;
+  /** What of that waited on something to be done as the run started, to say at its end which of it is */
+  asked: readonly TArmoryItem[];
   /** Seconds spent nailing the next board onto a window */
   rebuilding: number;
   /** Seconds the player's death has left to play before the run ends */
@@ -196,7 +200,9 @@ export function createStint(): TStint {
     lent: 0,
     skipped: 0,
     banked: null,
-    goal: null,
+    wanted: [],
+    wantedAt: 0,
+    asked: [],
     rebuilding: 0,
     dying: SETTINGS.player.deathSeconds,
     stats,

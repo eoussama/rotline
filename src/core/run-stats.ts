@@ -18,12 +18,19 @@ export interface TRunStats {
   /** The highest round reached */
   readonly round: number;
   readonly kills: number;
+  /** Seconds spent on their feet */
+  readonly seconds: number;
+  /** Zombies killed, by kind */
+  readonly kinds: Readonly<Partial<Record<TZombieKind, number>>>;
   /** Elites felled */
   readonly elites: number;
   /** The bosses felled, the Butcher among them, in the order they fell */
   readonly bosses: readonly TZombieKind[];
   /** Zombies felled with a melee weapon */
   readonly felled: number;
+  /** Zombies killed by blasts, and run over */
+  readonly blown: number;
+  readonly ranOver: number;
   /** Critical hits landed */
   readonly criticals: number;
   /** Round goals met */
@@ -72,6 +79,8 @@ export type TRunEvent
     | { readonly kind: "critical"; readonly count: number }
     | { readonly kind: "blown"; readonly count: number }
     | { readonly kind: "felled"; readonly count: number }
+    | { readonly kind: "ranOver" }
+    | { readonly kind: "time"; readonly seconds: number }
     | { readonly kind: "goal" }
     | { readonly kind: "ability" }
     | { readonly kind: "explosive"; readonly explosive: TExplosive }
@@ -100,9 +109,13 @@ export function createStats(): TRunStats {
   return {
     round: 0,
     kills: 0,
+    seconds: 0,
+    kinds: {},
     elites: 0,
     bosses: [],
     felled: 0,
+    blown: 0,
+    ranOver: 0,
     criticals: 0,
     goals: 0,
     abilities: 0,
@@ -144,6 +157,7 @@ export function countEvent(stats: TRunStats, event: TRunEvent): TRunStats {
       return {
         ...stats,
         kills: stats.kills + 1,
+        kinds: { ...stats.kinds, [event.zombie]: (stats.kinds[event.zombie] ?? 0) + 1 },
         elites: stats.elites + (event.elite ? 1 : 0),
         bosses: event.boss ? [...stats.bosses, event.zombie] : stats.bosses,
       };
@@ -161,9 +175,14 @@ export function countEvent(stats: TRunStats, event: TRunEvent): TRunStats {
     case "critical":
       return { ...stats, criticals: stats.criticals + event.count };
 
-    // Only a round's goal counts what's blown up.
+    case "time":
+      return { ...stats, seconds: stats.seconds + event.seconds };
+
     case "blown":
-      return stats;
+      return { ...stats, blown: stats.blown + event.count };
+
+    case "ranOver":
+      return { ...stats, ranOver: stats.ranOver + 1 };
 
     case "felled":
       return { ...stats, felled: stats.felled + event.count };
@@ -279,6 +298,8 @@ export function statRows(stats: TRunStats): readonly TStatRow[] {
     ...(isDefined(favorite) ? [[t("Favorite gun"), GUNS[favorite].name] as const] : []),
     [t("Critical hits"), points(stats.criticals)],
     [t("Melee kills"), points(stats.felled)],
+    [t("Blast kills"), points(stats.blown)],
+    [t("Run over"), points(stats.ranOver)],
     [t("Elites felled"), points(stats.elites)],
     [t("Bosses felled"), points(stats.bosses.length)],
     [t("Grenades thrown"), points(stats.explosives.grenade)],

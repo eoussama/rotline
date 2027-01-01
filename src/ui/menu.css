@@ -293,7 +293,7 @@
   text-shadow: inherit;
   cursor: var(--cursor-hand);
   display: grid;
-  grid-template: "picture name left" auto "picture bar bar" auto / auto minmax(0, 1fr) auto;
+  grid-template: "picture name left" auto "picture bar bar" auto "deed deed deed" auto / auto minmax(0, 1fr) auto;
   gap: 3px 10px;
   align-items: center;
 }
@@ -1018,13 +1018,13 @@
 
 /* Where it turns up, or what comes along with it, under what it does. */
 .menu__item--unlock {
-  grid-template-areas: "picture label value" "picture detail detail" "picture more more";
+  grid-template: "picture label value" auto "picture detail detail" auto "picture more more" auto "deed deed deed" 1fr / auto minmax(0, 1fr) auto;
 }
 
 /* Where a card is too narrow for a long name beside its price, the price goes under the name. */
 @container cards (max-width: 309px) {
   .menu__item--unlock {
-    grid-template: "picture label" auto "picture value" auto "picture detail" auto "picture more" auto / auto minmax(0, 1fr);
+    grid-template: "picture label" auto "picture value" auto "picture detail" auto "picture more" auto "deed deed" 1fr / auto minmax(0, 1fr);
   }
 
   .menu__item--unlock .menu__value {
@@ -1056,6 +1056,60 @@
   opacity: 0.8;
 }
 
+/* What something asks for on top of its price, which fills up behind the words as it's done. */
+.menu__deed {
+  --share: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  gap: 3px 10px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: rgb(10 8 6 / 62%);
+  box-shadow: inset 0 0 0 1px rgb(243 239 226 / 14%);
+  color: var(--ink);
+  font-size: calc(12px * var(--type));
+  font-weight: 600;
+  text-shadow: var(--shadow);
+}
+
+.menu__deed[hidden] {
+  display: none;
+}
+
+:is(.menu__item--unlock, .menu__next) > .menu__deed {
+  grid-area: deed;
+  align-self: end;
+  margin-top: 4px;
+}
+
+.menu__deed::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(var(--onward), rgb(255 154 61 / 38%), rgb(255 210 74 / 48%));
+  transform-origin: var(--start);
+  scale: var(--share) 1;
+}
+
+.menu__deed-count {
+  flex: none;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu__deed--done::before {
+  background: linear-gradient(var(--good-mid), var(--good-low));
+}
+
+.menu__deed--done .menu__deed-count {
+  color: var(--good-pale);
+}
+
 /* What it is glows behind it in its own color. */
 .menu__item--unlock .menu__picture {
   background: radial-gradient(circle, color-mix(in srgb, var(--glow, transparent) 42%, transparent), transparent 72%), rgb(0 0 0 / 38%);
@@ -1066,7 +1120,7 @@
   opacity: 0.75;
 }
 
-.menu__item--short .menu__picture {
+.menu__item--shut .menu__picture {
   filter: brightness(0.45) saturate(0.5);
 }
 

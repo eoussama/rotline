@@ -33,6 +33,7 @@ import { POWER_UPS } from "../content/power-ups";
 import { GUNS, MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { ZOMBIES } from "../content/zombies";
+import { allDone } from "../core/armory";
 import { evolveActiveGun, isMaxed, modActiveGun, ranksOf, refillAll, takeGun, updateActiveGun, upgradeActiveGun } from "../core/loadout";
 import { perkRanks } from "../core/perks";
 import { NO_PROGRESS } from "../core/progress";
@@ -292,6 +293,7 @@ export class DevMode {
         note: "Armory and milestones, from the next run on",
         buttons: [
           { name: "Everything", use: () => keep({ ...progress(), bought: ARMORY.map(({ key }) => key), milestones: MILESTONES.map(({ id }) => id) }) },
+          { name: "All the Armory asks for", use: () => keep({ ...progress(), done: allDone() }) },
           { name: "Nothing, like a new player", use: () => keep(NO_PROGRESS) },
           { name: "What I really have", use: () => keep(loadProgress()) },
         ],
