@@ -1221,19 +1221,17 @@ export class Feedback {
   }
 
   /**
-   * The survivor let their ability go: its name is called over a boom, a ring in its color rolls
-   * out, and what it does shows.
+   * The survivor let their ability go: a boom, a ring in its color rolls out, and what it does shows. The HUD says its
+   * name.
    *
    * @param survivor Whose it is
    * @param effect What it does
    * @param at Where
    */
   ability(survivor: TSurvivorId, effect: TAbilityEffect, at: TVec): void {
-    const { name, color } = ABILITIES[survivor];
-    const tint = Color.fromHex(color);
+    const tint = Color.fromHex(ABILITIES[survivor].color);
     const reach = effect.kind === "heal" || effect.kind === "fire" || effect.kind === "stun" ? effect.radius : 110;
 
-    this.#announce("hype", name, 3);
     this.#mixer.synth?.boom(0.9);
     this.#mixer.synth?.sting(STABS.ability);
     this.#mixer.duck(0.7);

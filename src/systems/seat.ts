@@ -11,6 +11,7 @@ import type { TBenchPick, TLoadout } from "../core/loadout";
 import type { TTally } from "../core/progress";
 import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
+import type { TSpecial } from "../core/special";
 import type { TTeamCall } from "../core/team-call";
 import type { TBox, TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
@@ -252,6 +253,9 @@ export class Seat {
 
   /** What they're calling to their team */
   calling: TNullable<TTeamCall> = null;
+
+  /** The ability they let go of last, till it's over */
+  special: TNullable<TSpecial> = null;
 
   /** Seconds left to thank whoever got them up */
   grateful = 0;

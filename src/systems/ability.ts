@@ -10,6 +10,7 @@ import type { Bullets } from "./bullets";
 import type { Horde } from "./horde";
 import type { Rivals } from "./rivals";
 
+import { isDefined } from "@eoussama/core";
 import { Color } from "excalibur";
 
 import { PLAIN_SHOT } from "../actors/bullet";
@@ -18,6 +19,7 @@ import { RIVAL_HARM, RUSH } from "../content/versus";
 import { abilityEffect, chargeFor, ringOfWays } from "../core/ability";
 import { refillAll } from "../core/loadout";
 import { pickOne } from "../core/random";
+import { lastsFor } from "../core/special";
 import { offset } from "../core/vec";
 
 
@@ -251,6 +253,7 @@ export class Ability {
     const { player, arsenal } = this.#needs;
     const effect = abilityEffect(ABILITIES[this.#survivor], this.#rank);
     const at = { x: player.pos.x, y: player.pos.y };
+    const lasts = lastsFor(effect, isDefined(this.rivals));
 
     this.#charge = 0;
     this.#on.used(effect, at);
@@ -259,28 +262,28 @@ export class Ability {
       case "supply":
         arsenal.loadout = refillAll(arsenal.loadout);
         arsenal.bottomless = true;
-        this.#run(effect, effect.seconds);
+        this.#run(effect, lasts);
         break;
 
       case "slow":
-        this.#run(effect, effect.seconds);
+        this.#run(effect, lasts);
         break;
 
       case "rampage":
         arsenal.rage = effect.melee;
         player.shield(this.#guard(effect.guard));
-        this.#run(effect, effect.seconds);
+        this.#run(effect, lasts);
         break;
 
       case "ring":
-        this.#run(effect, effect.rings * effect.gap, effect.gap, effect.rings);
+        this.#run(effect, lasts, effect.gap, effect.rings);
         break;
 
       case "heal":
-        player.shield(this.#guard(effect.guard));
+        player.shield(lasts);
         this.#on.healed(effect.share);
         this.#on.wave(at, effect.radius, 0, effect.push);
-        this.#run(effect, this.#guard(effect.guard));
+        this.#run(effect, lasts);
         break;
 
       case "fire":
@@ -290,7 +293,7 @@ export class Ability {
         break;
 
       case "shells":
-        this.#run(effect, effect.count * effect.gap, effect.gap, effect.count);
+        this.#run(effect, lasts, effect.gap, effect.count);
         break;
 
       case "stun":

@@ -1,4 +1,6 @@
+import type { TAbilityEffect } from "../content/abilities";
 import type { TCallId } from "../content/calls";
+import type { TSurvivorId } from "../content/survivors";
 import type { TBlast } from "../content/weapons";
 import type { Bullets } from "./bullets";
 import type { TCue, TCueStage, TFlight } from "./cues";
@@ -8,7 +10,10 @@ import type { Horde, THit } from "./horde";
 import type { Pickups } from "./pickups";
 import type { Seat } from "./seat";
 
+import { isDefined } from "@eoussama/core";
+
 import { Zombie } from "../actors/characters/zombie";
+import { startSpecial } from "../core/special";
 import { startCall } from "../core/team-call";
 import { SETTINGS } from "../settings";
 import { isCue, playCue } from "./cues";
@@ -95,6 +100,12 @@ function reflect(stage: TToldStage, cue: TCue): void {
     case "called":
       if (seat) {
         seat.calling = startCall(first as TCallId);
+      }
+      break;
+
+    case "ability":
+      if (seat && !mine) {
+        seat.special = startSpecial(first as TSurvivorId, second as TAbilityEffect, isDefined(seat.ability.rivals));
       }
       break;
 

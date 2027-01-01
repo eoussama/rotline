@@ -34,6 +34,7 @@ import type { TBox, TVec } from "../core/vec";
 import type { TMatchEvent } from "../core/versus";
 import type { TCrewTag } from "../fx/crew-tags";
 import type { TExplosion } from "../fx/fx";
+import type { TSpecialMark } from "../fx/special-rings";
 import type { TAction, TFrameInput } from "../input/player-input";
 import type { TSetup } from "../net/session";
 import type { TRunner } from "../resources";
@@ -58,6 +59,7 @@ import type { TBanner, TBossBar, TEarlyStart, TFallen, TPicker, TPickerCard, TTw
 
 import type { TRoomActions, TRunChoice } from "../ui/menu";
 import type { TPlayerView, TScoreboard } from "../ui/scoreboard";
+import type { TSpecialView } from "../ui/special-card";
 import type { TWaymark } from "../ui/waymarks";
 import { invariant, isDefined } from "@eoussama/core";
 
@@ -68,6 +70,7 @@ import { partPicture } from "../art/boat-parts";
 import { paintWalls } from "../art/building";
 import { paintDefenses } from "../art/defenses";
 import { companionSkin, createSurvivorSkin, survivorBody } from "../art/wardrobe";
+import { ABILITIES } from "../content/abilities";
 import { BARRELS } from "../content/barrels";
 import { WALL_TIERS } from "../content/building";
 import { TEAM_CALLS } from "../content/calls";
@@ -132,6 +135,7 @@ import { earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, sco
 import { mixSeed, randomSeed, seedOf } from "../core/seed";
 import { shellFlight } from "../core/shot";
 import { fromGround, toGround } from "../core/slant";
+import { fadeSpecial, SPECIAL_LEAVES, SPECIAL_TIMED, SPECIAL_TITLE, startSpecial } from "../core/special";
 import { rerollPrice, useStation } from "../core/stations";
 import { callFor, canCall, fadeCall, GRATEFUL, startCall } from "../core/team-call";
 import { threatenedPlan } from "../core/threat";
@@ -148,6 +152,7 @@ import { ChromaSplit } from "../fx/chroma-split";
 import { CrewTags } from "../fx/crew-tags";
 import { Highlight } from "../fx/highlight";
 import { warmShaders } from "../fx/materials";
+import { SpecialRings } from "../fx/special-rings";
 import { readLayout, useBindings } from "../input/controls";
 import { PlayerInput } from "../input/player-input";
 import { touchScreen } from "../input/touch-screen";
@@ -492,6 +497,7 @@ export class GameScene extends Scene {
   #chroma!: ChromaSplit;
   /** What tells players apart in the town */
   #crewTags!: CrewTags;
+  #specialRings!: SpecialRings;
   #crosshair!: Crosshair;
   readonly #rig = new CameraRig();
   /** Keeps the camera within the town, which moves its edges as it grows */
@@ -926,6 +932,7 @@ export class GameScene extends Scene {
     this.#arm();
     this.#highlight = new Highlight(this);
     this.#chroma = new ChromaSplit(this);
+    this.#specialRings = new SpecialRings(this);
     this.#crewTags = new CrewTags(this);
     this.#crosshair = new Crosshair(container);
     this.#hud = new Hud(
@@ -1151,7 +1158,12 @@ export class GameScene extends Scene {
     });
     const ability = new Ability({ player, arsenal, bullets: this.#bullets, horde: this.#horde, random: this.#random }, {
       ready: () => this.#cues.abilityReady(),
-      used: (effect, at) => this.#cues.ability(this.#seat.profile.survivor, effect, at),
+      used: (effect, at) => {
+        const { profile: { survivor } } = this.#seat;
+
+        this.#seat.special = startSpecial(survivor, effect, isDefined(this.#rivals));
+        this.#cues.ability(survivor, effect, at);
+      },
       over: () => this.#cues.abilityOver(),
       wave: (at, radius, damage, push) => this.#shockwave(at, radius, damage, push, waveHarm(damage / this.#walkerHealth)),
       healed: share => this.#heal(this.#player.health.max * share),
@@ -1511,7 +1523,7 @@ export class GameScene extends Scene {
       boss: zombies.some(zombie => isBoss(zombie.kind)),
       combo: (multiplier(this.#stint.score, SETTINGS.scoring) - 1) / (maxMultiplier - 1),
       calling: this.#phase === "playing",
-      titled: isDefined(this.#banner()),
+      titled: isDefined(this.#banner()) || this.#special?.titled === true,
       view: this.camera.viewport,
       // The town takes on a modifier's look only while its round is fought.
       modifier: this.#fighting && !this.#endless ? this.#modifier : null,
@@ -1536,6 +1548,7 @@ export class GameScene extends Scene {
 
     this.#chroma.show(this.#player, this.#player.dashing.left, this.#player.dashing.direction);
     this.#updateTimescale(engine);
+    this.#specialRings.marks = this.#phase === "title" ? [] : this.#crew.flatMap(seat => this.#ringOf(seat));
     this.#crewTags.tags = this.#crowded && this.#phase !== "title" ? this.#crew.map(seat => this.#tagOf(seat)) : [];
     this.#updateHud(input.device);
     this.#updateCrosshair(input, real);
@@ -2027,6 +2040,7 @@ export class GameScene extends Scene {
 
     for (const seat of this.#crew) {
       seat.calling = fadeCall(seat.calling, own);
+      seat.special = fadeSpecial(seat.special, own, seconds);
       seat.grateful = Math.max(0, seat.grateful - own);
     }
 
@@ -5256,7 +5270,7 @@ export class GameScene extends Scene {
    * @returns Their tag
    */
   #tagOf(seat: Seat): TCrewTag {
-    const { player, calling, standing } = seat;
+    const { player, calling, standing, special } = seat;
     const { own, name, color } = this.#viewOf(seat);
 
     return {
@@ -5268,6 +5282,45 @@ export class GameScene extends Scene {
       health: this.#isRival(seat) ? null : player.healthShare,
       down: downShares(standing, SETTINGS.crew.downs),
       call: calling && standing.state !== "out" ? { text: TEAM_CALLS[calling.id].text, age: TEAM_CALLS[calling.id].seconds - calling.left } : null,
+      special: special && !player.dead ? { name: ABILITIES[special.survivor].name, color: ABILITIES[special.survivor].color, age: special.age } : null,
+    };
+  }
+
+  /**
+   * Marks a player whose ability goes on, on foot, where it shows.
+   *
+   * @param seat The player's seat
+   * @returns Its mark, if there's any to show
+   */
+  #ringOf(seat: Seat): readonly TSpecialMark[] {
+    const { player, special } = seat;
+
+    return special && special.left > 0 && !player.dead && player.rides === null ? [{ at: player.pos, color: ABILITIES[special.survivor].color, share: special.left / special.lasts, age: special.age }] : [];
+  }
+
+  /**
+   * The player's own ability since they let it go, for the HUD.
+   *
+   * @returns It, or `null` with none going on
+   */
+  get #special(): TNullable<TSpecialView> {
+    const { player, special } = this.#own;
+
+    if (!special || player.dead || this.#phase === "over") {
+      return null;
+    }
+
+    const { survivor, age, left, lasts } = special;
+    const { name, description, color } = ABILITIES[survivor];
+
+    return {
+      name,
+      description,
+      color,
+      portrait: PortraitUrls[survivor],
+      titled: age < SPECIAL_TITLE,
+      leaving: age > SPECIAL_TITLE - SPECIAL_LEAVES,
+      left: left > 0 && lasts >= SPECIAL_TIMED ? { seconds: left, share: left / lasts } : null,
     };
   }
 
@@ -5616,6 +5669,7 @@ export class GameScene extends Scene {
         fuel: this.#arsenal.fuel,
       },
       ability: this.#ability.view,
+      special: this.#special,
       contract: this.#endless || this.#sailing || this.#run.rounds.phase !== "fighting" ? null : this.#seat.goals.view,
       building: this.#building.unlocked ? { active: this.#building.active, gate: this.#building.gate, removable: this.#building.removable } : null,
       waymarks: this.#phase === "playing" ? [...this.#boatMarks(), ...this.#mateMarks()] : [],
@@ -6453,6 +6507,7 @@ export class GameScene extends Scene {
     seat.helping = null;
     seat.eager = false;
     seat.calling = null;
+    seat.special = null;
     seat.grateful = 0;
     seat.loud = 0;
   }
@@ -6725,6 +6780,7 @@ export class GameScene extends Scene {
     seat.helping = null;
     seat.eager = false;
     seat.calling = null;
+    seat.special = null;
     seat.orders = [];
     seat.asked = STILL;
     player.graphics.isVisible = false;

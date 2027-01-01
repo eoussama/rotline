@@ -13,6 +13,7 @@ import type { TGoalView } from "../systems/goals";
 import type { TCarView } from "./car-plate";
 import type { TMateView } from "./crew-panel";
 import type { THudMatch } from "./match-view";
+import type { TSpecialView } from "./special-card";
 import type { TWaymark } from "./waymarks";
 
 import { isDefined } from "@eoussama/core";
@@ -29,6 +30,7 @@ import { CarPlate } from "./car-plate";
 import { CrewPanel } from "./crew-panel";
 import { button, chip, element, icon, playButton, replay, setHidden, setText, setTicking } from "./dom";
 import { KillFeed } from "./kill-feed";
+import { SpecialCard } from "./special-card";
 import { Waymarks } from "./waymarks";
 
 import "./theme.css";
@@ -644,6 +646,8 @@ export interface THudState {
   /** The car the player is in, or `null` on foot */
   readonly car: TNullable<TCarView>;
   readonly ability: TAbilityView;
+  /** It since the player let it go, or `null` with none going on */
+  readonly special: TNullable<TSpecialView>;
   /** What the round asks for, or `null` when it asks nothing */
   readonly contract: TNullable<TGoalView>;
   /** How building stands, or `null` with nothing to build with */
@@ -788,6 +792,7 @@ export class Hud {
   readonly #waymarks = new Waymarks();
   readonly #crew: CrewPanel;
   readonly #car = new CarPlate();
+  readonly #special = new SpecialCard();
   /** The ability's charge last shown, so its ring is only repainted as it changes */
   #shownCharge = "";
   /** What the round asks for, and how far along it is */
@@ -991,7 +996,7 @@ export class Hud {
     this.#boss.append(this.#bossName, bossBar);
     this.#buffs = element("div", "hud__buffs");
     this.#trouble.hidden = true;
-    center.append(scorePlate, this.#boss, this.#buffs, this.#trouble);
+    center.append(scorePlate, this.#boss, this.#special.timer, this.#buffs, this.#trouble);
 
     // The gun in hand on a plate: its picture on a glow in its tier's color, the ammo with each
     // round under it, its name and level, and why it won't fire; the explosives, the other gun and
@@ -1127,6 +1132,7 @@ export class Hud {
       this.#build,
       this.#ability,
       prompts,
+      this.#special.title,
       this.#banner,
       this.#call,
       this.#hint,
@@ -1219,6 +1225,7 @@ export class Hud {
     this.#showWeapons(state.weapons);
     this.#showCar(state.car);
     this.#showAbility(state.ability);
+    this.#special.show(state.special);
     this.#showContract(state.contract);
     this.#showBuilding(state.building);
 
@@ -1274,7 +1281,8 @@ export class Hud {
     setHidden(this.#stats, !isDefined(state.fps));
     setText(this.#stats, isDefined(state.fps) ? `${Math.round(state.fps)} FPS` : "");
 
-    this.#hint.classList.toggle("hud__hint--shown", state.hint);
+    // Upright, the time an ability has left takes its place.
+    this.#hint.classList.toggle("hud__hint--shown", state.hint && !state.special);
 
     if (state.hint) {
       setText(this.#hint, hintFor(state.device, state.weapons.pouch, isDefined(state.building)));

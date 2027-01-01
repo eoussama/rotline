@@ -29,7 +29,7 @@
 }
 
 /* What they say goes the way the language is read. */
-:root[dir="rtl"] .hud :is(.hud__round, .hud__twist, .hud__contract, .hud__chip, .hud__boss-name, .hud__gun, .hud__ammo-status, .hud__tally, .hud__stats, .hud__hint, .hud__tip, .hud__prompt, .hud__call, .hud__banner, .waymark, .picker) {
+:root[dir="rtl"] .hud :is(.hud__round, .hud__twist, .hud__contract, .hud__chip, .hud__boss-name, .hud__gun, .hud__ammo-status, .hud__tally, .hud__stats, .hud__hint, .hud__tip, .hud__prompt, .hud__call, .hud__banner, .special__words, .special-timer__name, .waymark, .picker) {
   direction: rtl;
 }
 

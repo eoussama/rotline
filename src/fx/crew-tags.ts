@@ -24,12 +24,12 @@ const RING = { size: 96, radius: 40, line: 7, under: 13, drawn: 0.36, flat: 0.62
 
 /**
  * How a tag is laid out over a player's head, in world units: how high it floats, how high a name and a call are
- * drawn, the bar's size, and the gap between name and bar.
+ * drawn, the bar's size, and the gap between name and bar; and how high an ability's name over theirs is, and how far over it.
  */
-const LAYOUT = { over: 3, name: 11.5, call: 14, width: 28, bar: 2.5, gap: 1.5 } as const;
+const LAYOUT = { over: 3, name: 11.5, call: 14, width: 28, bar: 2.5, gap: 1.5, special: 15, above: 0.5 } as const;
 
 /**
- * How long a call takes to pop in, in seconds, and how much bigger it starts.
+ * How long a call or an ability's name takes to pop in, in seconds, and how much bigger it starts.
  */
 const POP = { seconds: 0.16, big: 0.5 } as const;
 
@@ -60,11 +60,13 @@ export interface TCrewTag {
   readonly down: TNullable<{ readonly left: number; readonly helped: number }>;
   /** What they're calling, and for how long they have been, in seconds */
   readonly call: TNullable<{ readonly text: string; readonly age: number }>;
+  /** Their ability while it goes on, and how long it has, in seconds */
+  readonly special: TNullable<{ readonly name: string; readonly color: string; readonly age: number }>;
 }
 
 /**
  * Tells players apart: a ring in their own color around everyone's feet, and over teammates' heads their name, a
- * bar once they're hurt or down, and what they call.
+ * bar once they're hurt or down, what they call, and the ability they let go of.
  */
 export class CrewTags {
   /** Who's shown, none in a run played alone */
@@ -102,13 +104,13 @@ export class CrewTags {
   }
 
   /**
-   * Draws what's over a player's head: their name over a bar, or what they call in its place.
+   * Draws what's over a player's head: their name over a bar, or what they call in its place, with their ability over it.
    *
    * @param context The graphics context
    * @param tag The player's tag
    */
   #drawTag(context: ExcaliburGraphicsContext, tag: TCrewTag): void {
-    const { own, at: { x }, head, name, color, health, down, call } = tag;
+    const { own, at: { x }, head, name, color, health, down, call, special } = tag;
     const foot = head - LAYOUT.over;
     const { helped, left } = down ?? { helped: 0, left: health };
     const bar = helped > 0 ? helped : left;
@@ -125,14 +127,26 @@ export class CrewTags {
     const y = foot - (barred ? LAYOUT.bar + LAYOUT.gap : 0);
 
     if (call) {
-      const pop = 1 + POP.big * Math.max(0, 1 - call.age / POP.seconds);
-
-      this.#labels.draw(context, call.text, color, { x, y }, LAYOUT.call * pop);
+      this.#labels.draw(context, call.text, color, { x, y }, LAYOUT.call * popOf(call.age));
     }
     else if (!own) {
       this.#labels.draw(context, name, color, { x, y }, LAYOUT.name);
     }
+
+    if (special && !own) {
+      this.#labels.draw(context, special.name, special.color, { x, y: y - (call ? LAYOUT.call : LAYOUT.name) - LAYOUT.above }, LAYOUT.special * popOf(special.age));
+    }
   }
+}
+
+/**
+ * Works out how much larger something that just popped in is drawn.
+ *
+ * @param age How long it's been there, in seconds
+ * @returns What multiplies its size
+ */
+function popOf(age: number): number {
+  return 1 + POP.big * Math.max(0, 1 - age / POP.seconds);
 }
 
 /**
