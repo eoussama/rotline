@@ -43,7 +43,7 @@ function fakeScene() {
  * @returns The actor
  */
 function actorAt(x: number, y: number, width = 0, height = 0): Actor {
-  const actor = { pos: { x, y }, isActive: true, scene: null, body: { sleep: () => {} }, actions: { fade: () => {} }, graphics: { opacity: 1, get bounds() {
+  const actor = { pos: { x, y }, isActive: true, scene: null, body: { sleep: () => {} }, graphics: { opacity: 1, get bounds() {
     return { left: actor.pos.x, top: actor.pos.y - height, right: actor.pos.x + width, bottom: actor.pos.y };
   } } };
 
@@ -68,11 +68,11 @@ describe("stage", () => {
     const near = stage.add(actorAt(50, 50));
     const far = stage.add(actorAt(5000, 50));
 
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
     expect(held.has(near)).toBe(true);
     expect(held.has(far)).toBe(false);
 
-    stage.update(viewAt(5000, 50));
+    stage.update(viewAt(5000, 50), 0);
     expect(held.has(near)).toBe(false);
     expect(held.has(far)).toBe(true);
     expect(inScene(far)).toBe(true);
@@ -83,10 +83,33 @@ describe("stage", () => {
     const { held, scene } = fakeScene();
     const stage = new Stage(scene, CHUNK);
 
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
 
     expect(held.has(stage.add(actorAt(80, 20)))).toBe(true);
     expect(held.has(stage.add(actorAt(4000, 20)))).toBe(false);
+  });
+
+  it("fades in what's added over some real time, up to as much as there is of it", () => {
+    const { scene } = fakeScene();
+    const stage = new Stage(scene, CHUNK);
+    const whole = stage.add(actorAt(50, 50));
+
+    stage.fadeIn = 0.5;
+
+    const shade = actorAt(60, 50);
+
+    shade.graphics.opacity = 0.8;
+    stage.add(shade);
+    expect(whole.graphics.opacity).toBe(1);
+    expect(shade.graphics.opacity).toBe(0);
+    stage.update(viewAt(50, 50), 0.25);
+    expect(shade.graphics.opacity).toBeCloseTo(0.4);
+    stage.update(viewAt(50, 50), 0.5);
+    expect(shade.graphics.opacity).toBe(0.8);
+    // From then on it's for others to say.
+    shade.graphics.opacity = 0.3;
+    stage.update(viewAt(50, 50), 0.5);
+    expect(shade.graphics.opacity).toBe(0.3);
   });
 
   it("doesn't swap a stretch out the moment the camera steps past it and back", () => {
@@ -94,10 +117,10 @@ describe("stage", () => {
     const stage = new Stage(scene, CHUNK);
     const edge = stage.add(actorAt(-120, 50));
 
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
     expect(held.has(edge)).toBe(true);
 
-    stage.update(viewAt(200, 50));
+    stage.update(viewAt(200, 50), 0);
     expect(held.has(edge)).toBe(true);
   });
 
@@ -107,7 +130,7 @@ describe("stage", () => {
     const wide = stage.add(actorAt(-600, 50, 700, 40));
     const tall = stage.add(actorAt(50, 900, 20, 860));
 
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
 
     expect(held.has(wide)).toBe(true);
     expect(held.has(tall)).toBe(true);
@@ -118,7 +141,7 @@ describe("stage", () => {
     const stage = new Stage(scene, CHUNK);
     const sign = stage.add(actorAt(0, 0), true);
 
-    stage.update(viewAt(9000, 9000));
+    stage.update(viewAt(9000, 9000), 0);
 
     expect(held.has(sign)).toBe(true);
   });
@@ -128,12 +151,12 @@ describe("stage", () => {
     const stage = new Stage(scene, CHUNK);
     const carried = stage.add(actorAt(50, 50));
 
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
     carried.pos.x = 5000;
-    stage.update(viewAt(5000, 50));
+    stage.update(viewAt(5000, 50), 0);
     expect(held.has(carried)).toBe(true);
 
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
     expect(held.has(carried)).toBe(false);
   });
 
@@ -143,8 +166,8 @@ describe("stage", () => {
     const shadow = stage.add(actorAt(50, 50));
 
     // Hidden where it was lifted while the player walks off with the prop...
-    stage.update(viewAt(50, 50));
-    stage.update(viewAt(5000, 50));
+    stage.update(viewAt(50, 50), 0);
+    stage.update(viewAt(5000, 50), 0);
     expect(held.has(shadow)).toBe(false);
 
     // ...then laid under it where it's set down.
@@ -152,7 +175,7 @@ describe("stage", () => {
     stage.moved(shadow);
     expect(held.has(shadow)).toBe(true);
 
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
     expect(held.has(shadow)).toBe(false);
   });
 
@@ -161,10 +184,10 @@ describe("stage", () => {
     const stage = new Stage(scene, CHUNK);
     const door = stage.add(actorAt(50, 50));
 
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
     stage.remove(door);
-    stage.update(viewAt(5000, 50));
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(5000, 50), 0);
+    stage.update(viewAt(50, 50), 0);
 
     expect(held.has(door)).toBe(false);
   });
@@ -175,7 +198,7 @@ describe("stage", () => {
 
     stage.add(actorAt(50, 50));
     stage.add(actorAt(60, 60), true);
-    stage.update(viewAt(50, 50));
+    stage.update(viewAt(50, 50), 0);
     stage.clear();
 
     expect(held.size).toBe(0);

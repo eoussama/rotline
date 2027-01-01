@@ -20,6 +20,8 @@ export class CameraRig {
   #focus: TNullable<TVec> = null;
   #velocity: TVec = ZERO;
   #target: TVec = ZERO;
+  /** Whether it's taken about by hand, and follows no one */
+  #roams = false;
 
   /**
    * A camera strategy that eases the camera toward the target. It goes first, before shake and
@@ -32,8 +34,8 @@ export class CameraRig {
     return {
       target: this,
       action: (rig, camera, _engine, elapsed) => {
-        const focus = rig.#ease(elapsed / 1000);
-        const lift = isUpright(camera.viewport) ? camera.viewport.height * SETTINGS.camera.uprightLift : 0;
+        const focus = rig.#ease(elapsed / 1000, SETTINGS.camera.smoothTime);
+        const lift = !rig.#roams && isUpright(camera.viewport) ? camera.viewport.height * SETTINGS.camera.uprightLift : 0;
 
         return vec(focus.x, focus.y + lift);
       },
@@ -61,9 +63,34 @@ export class CameraRig {
   }
 
   /**
+   * Lets go of what the camera follows, to be taken about by hand from where it is.
+   *
+   * @param from The middle of what it shows
+   */
+  roam(from: TVec): void {
+    this.#roams = true;
+    this.#focus = { x: from.x, y: from.y };
+    this.#target = this.#focus;
+    this.#velocity = ZERO;
+  }
+
+  /**
+   * Takes the camera some way by hand. It's moved here, as the world may be standing still, and everything in it.
+   *
+   * @param by How far
+   * @param within Keeps where it goes in town
+   * @param seconds The real time passed
+   */
+  pan(by: TVec, within: (at: TVec) => TVec, seconds: number): void {
+    this.#target = within(add(this.#target, by));
+    this.#ease(seconds, SETTINGS.camera.look.smoothTime);
+  }
+
+  /**
    * Jumps the camera straight to what it follows, such as at the start of a run.
    */
   snap(): void {
+    this.#roams = false;
     this.#focus = null;
     this.#velocity = ZERO;
   }
@@ -72,16 +99,17 @@ export class CameraRig {
    * Eases the focus toward the target.
    *
    * @param seconds The frame time
+   * @param smoothTime Roughly how many seconds it takes to catch up
    * @returns The new focus
    */
-  #ease(seconds: number): TVec {
+  #ease(seconds: number, smoothTime: number): TVec {
     if (!this.#focus) {
       this.#focus = this.#target;
 
       return this.#focus;
     }
 
-    const eased = smoothDampVec(this.#focus, this.#target, this.#velocity, SETTINGS.camera.smoothTime, seconds);
+    const eased = smoothDampVec(this.#focus, this.#target, this.#velocity, smoothTime, seconds);
 
     this.#focus = eased.value;
     this.#velocity = eased.velocity;

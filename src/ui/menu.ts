@@ -126,6 +126,8 @@ export interface TMenuActions {
   readonly giveUp: () => void;
   /** Starts a fresh run after dying, in the same town if it had a seed or a day */
   readonly retry: (choice: TRunChoice) => void;
+  /** Steps aside for the player to look around the town they fell in */
+  readonly look: () => void;
   /** Ends the run and goes back to the title screen */
   readonly quit: () => void;
   /** The preferences changed */
@@ -1024,6 +1026,15 @@ export class Menu {
   }
 
   /**
+   * Shows how the last run went again.
+   */
+  comeBack(): void {
+    if (this.#ended) {
+      this.showSummary(this.#ended);
+    }
+  }
+
+  /**
    * Shows the game-over screen with how the run went.
    *
    * @param summary The run
@@ -1364,6 +1375,7 @@ export class Menu {
         return [
           ...this.#nextRun(),
           this.#armoryButton(),
+          { kind: "button", label: t("Look around"), use: this.#actions.look },
           ...(this.#ended?.recorded && !this.#ended.match ? [{ kind: "button" as const, label: t("Share result"), use: () => this.#share(), text: () => SHARED[this.#shared ?? "dropped"] }] : []),
           { kind: "button", label: this.#leaving, use: this.#actions.quit },
         ];
@@ -2462,8 +2474,8 @@ export class Menu {
       this.#actions.used();
 
       // Back to how the run went, with how near the next unlock is now.
-      if (this.#returnTo === "over" && this.#ended) {
-        this.showSummary(this.#ended);
+      if (this.#returnTo === "over") {
+        this.comeBack();
       }
       else {
         this.show(this.#returnTo);

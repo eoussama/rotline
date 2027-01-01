@@ -113,6 +113,7 @@ import { blastDamage } from "../core/hazards";
 import { sameValue } from "../core/ledger";
 import { inWindow } from "../core/level";
 import { canBlowUp, canEvolve, canReroll, gunName, levelBrings, levelOf, otherGun, partsBoost, previewUpgrade, ranksOf, refillAll, spendExplosive, stockExplosive, takeGun } from "../core/loadout";
+import { lookWithin } from "../core/looking";
 import { masteryOf } from "../core/mastery";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
@@ -136,7 +137,7 @@ import { callFor, canCall, fadeCall, GRATEFUL, startCall } from "../core/team-ca
 import { threatenedPlan } from "../core/threat";
 import { countToday, playDay } from "../core/today";
 import { MOST_SEATS, Turn } from "../core/turn";
-import { circleTouchesBox, closestInBox, distance, length, normalize, offset, scale, sub, wayOf, ZERO } from "../core/vec";
+import { add, circleTouchesBox, closestInBox, distance, length, normalize, offset, scale, sub, wayOf, ZERO } from "../core/vec";
 import { blastHarm, createMatch, temper, waveHarm } from "../core/versus";
 import { shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
@@ -188,6 +189,7 @@ import { World } from "../systems/world";
 import { applyComfort } from "../ui/comfort";
 import { Crosshair } from "../ui/crosshair";
 import { Hud } from "../ui/hud";
+import { LookAround } from "../ui/look-around";
 import { inPlace, matchBanner, matchEnd, matchHud, matchTable } from "../ui/match-view";
 import { Menu } from "../ui/menu";
 import { markRoom, readLink, readRoom } from "../ui/share";
@@ -501,6 +503,9 @@ export class GameScene extends Scene {
   #input!: PlayerInput;
   #hud!: Hud;
   #menu!: Menu;
+  /** The town to look around once a run is over, and how near it was seen from before the player did, or `null` if they haven't */
+  #look!: LookAround;
+  #lookedFrom: TNullable<number> = null;
   #phase: TPhase = "title";
   /** When the last frame ran, in real milliseconds, for what runs while the world is slowed or stopped */
   #lastFrame = performance.now();
@@ -958,6 +963,7 @@ export class GameScene extends Scene {
           this.#restart(engine);
         });
       },
+      look: () => this.#lookAround(),
       quit: () => {
         this.#leave();
         this.#together.leave();
@@ -971,6 +977,7 @@ export class GameScene extends Scene {
       used: () => this.#feedback.sound("menuConfirm"),
       dev: DEV.on ? () => this.#toggleDev(engine) : undefined,
     }, this.#together);
+    this.#look = new LookAround(container);
     this.#menu.seed = this.#seed.text;
     this.#menu.progress = this.#progress;
     this.#guide.on = preferences.tips;
@@ -1380,7 +1387,7 @@ export class GameScene extends Scene {
     const { grid, bounds } = this.#level.data;
 
     // Zoomed out no farther than the town fills the screen, so its edge never shows.
-    this.#zoom.least = Math.max(SETTINGS.camera.zoom.least, screen.width / (base * (bounds.right - bounds.left) * grid.tileSize), screen.height / (base * (bounds.bottom - bounds.top) * grid.tileSize));
+    this.#zoom.least = Math.max(SETTINGS.camera[this.#phase === "over" ? "look" : "zoom"].least, screen.width / (base * (bounds.right - bounds.left) * grid.tileSize), screen.height / (base * (bounds.bottom - bounds.top) * grid.tileSize));
     this.camera.zoom = base * Math.max(this.#zoom.least, this.#zoom.current * this.#stretch.share) * this.#feedback.zoom;
 
     const now = performance.now();
@@ -1460,6 +1467,9 @@ export class GameScene extends Scene {
         if (over === "dev") {
           this.#dev?.panel.control(controls);
         }
+        else if (this.#look.open) {
+          this.#gaze(input, controls.back, real);
+        }
         else {
           this.#menu.control(controls);
         }
@@ -1486,6 +1496,7 @@ export class GameScene extends Scene {
     this.#feedback.update(real, seconds, {
       paused: this.#phase === "paused" && !this.#running,
       still: !this.#going && this.#phase !== "title",
+      cleared: this.#look.open,
       device: input.device,
       muzzle: playing && !this.#player.dead && !this.#player.swinging && !this.#player.inside && !this.#handsFull && !this.#arsenal.sawing ? this.#player.muzzle(this.#arsenal.gun.id) : null,
       sawing: playing && !this.#player.dead && !this.#player.inside && this.#arsenal.sawing,
@@ -1519,7 +1530,7 @@ export class GameScene extends Scene {
     this.#own.view = this.camera.viewport;
 
     // Nor does it wait on that when it has a whole run's growth to catch up with.
-    if (this.#world.update(this.camera.viewport, this.#views, this.#company?.follows === true && !this.#company.ready)) {
+    if (this.#world.update(this.camera.viewport, this.#views, this.#company?.follows === true && !this.#company.ready ? "rushed" : this.#look.open ? "brisk" : "steady", real)) {
       this.#fitCamera();
     }
 
@@ -5473,6 +5484,54 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Has everything stand aside for the player to look around the town, now the run is over.
+   */
+  #lookAround(): void {
+    this.#menu.show(null);
+    this.#hud.show(false);
+    this.#look.open = true;
+    this.#rig.roam(this.camera.pos);
+
+    if (!isDefined(this.#lookedFrom)) {
+      this.#lookedFrom = this.#zoom.target;
+      // Whoever ran the game may have no more to tell of what's past the town they played in.
+      this.#world.follow(null);
+    }
+  }
+
+  /**
+   * Takes the camera about the town as the player asks, till they've seen enough. It stays where they left it.
+   *
+   * @param input What they ask for
+   * @param back Whether they want back
+   * @param real The real time passed
+   */
+  #gaze(input: TFrameInput, back: boolean, real: number): void {
+    const { look: { speed, closer }, zoom: { most } } = SETTINGS.camera;
+    const { viewport } = this.camera;
+    const { width, height } = viewport;
+    const looked = this.#look.take(input.device);
+
+    if (back || looked.done) {
+      this.#feedback.sound("menuConfirm");
+      this.#look.open = false;
+      this.#hud.show(true);
+      this.#menu.comeBack();
+
+      return;
+    }
+
+    const stick = input.device === "gamepad" ? closer ** (-input.aim.y * real) : 1;
+
+    this.#zoom.target = Math.min(most, Math.max(this.#zoom.least, this.#zoom.target * looked.closer * stick));
+    this.#rig.pan(
+      add(scale(input.move, speed * Math.max(width, height) * real), scale(looked.by, width / this.engine.canvas.clientWidth)),
+      at => lookWithin(at, viewport, this.#bounds.target),
+      real,
+    );
+  }
+
+  /**
    * Has the camera stand back as the car the player is in, or whoever they watch, picks up speed.
    *
    * @param real The real time passed
@@ -5643,6 +5702,14 @@ export class GameScene extends Scene {
    */
   #setPhase(engine: Engine, phase: TPhase): void {
     this.#phase = phase;
+    this.#look.open = false;
+
+    // The next run is seen from as near as the last one was, before its player looked around.
+    if (phase !== "over" && isDefined(this.#lookedFrom)) {
+      Object.assign(this.#zoom, { current: this.#lookedFrom, target: this.#lookedFrom, velocity: 0 });
+      this.#lookedFrom = null;
+    }
+
     this.#updateTimescale(engine);
 
     if (!this.#running) {

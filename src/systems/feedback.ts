@@ -318,6 +318,11 @@ export interface TFeedbackWorld {
 }
 
 /**
+ * How long the gray of someone's end takes to lift off the town as they look around it, in seconds.
+ */
+const CLEARS = 0.5;
+
+/**
  * What the scene tells the feedback each frame.
  */
 export interface TFeedbackScene {
@@ -325,6 +330,8 @@ export interface TFeedbackScene {
   readonly paused: boolean;
   /** Whether the world stands still behind the pause menu, the cards or the results, and its weather with it */
   readonly still: boolean;
+  /** Whether the player looks around the town once it's all over, with nothing of how they fell left over it */
+  readonly cleared: boolean;
   /** What the player plays with, which may vibrate */
   readonly device: TDevice;
   /** Where the gun in hand's barrel ends, while one is out */
@@ -411,6 +418,8 @@ export class Feedback {
   readonly #rumble = new Rumble();
   /** Whether the player is falling, which holds the world slow and the bars over it */
   #falling = false;
+  /** How far what hung over the screen as they fell has lifted, from 0 to 1 */
+  #cleared = 0;
   /** What's called out in the middle of the screen, one thing at a time */
   #calls = NO_CALLS;
   /** Who felled whom of late, in a match */
@@ -2714,6 +2723,7 @@ export class Feedback {
     this.#clock += real;
     this.#warps = stepWarps(this.#warps, real);
     this.#bars = Math.max(0, this.#bars - real);
+    this.#cleared = Math.min(1, Math.max(0, this.#cleared + (scene.cleared ? real : -real) / CLEARS));
     this.#jolt();
     this.#trauma = decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay);
     this.#recent = fadeKills(this.#recent, real, rules.memory);
@@ -2735,7 +2745,7 @@ export class Feedback {
     this.#stormOn(moving, scene.weather);
     this.#mixer.hearth(HEARTH.level * Math.max(0, 1 - scene.fire / HEARTH.reach));
 
-    this.#post.update(passed, { still: scene.still, health: scene.health, heat: this.#heat, slow: slowed, bars: this.#bars > 0 || this.#falling, view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: scene.still ? 0 : boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark, scene.choking * CHOKED), light: scene.light, sight: scene.sight, lamps: this.#fx.lamps, glare });
+    this.#post.update(passed, { still: scene.still, health: scene.health + (1 - scene.health) * this.#cleared, heat: this.#heat, slow: slowed * (1 - this.#cleared), bars: !scene.cleared && (this.#bars > 0 || this.#falling), view: scene.view, mood: scene.modifier ? { color: scene.modifier.color, amount: scene.modifier.tint } : null, weather: scene.weather, bolt: scene.still ? 0 : boltGlow(this.#lightning.since) * glare, dark: Math.max(scene.modifier?.dark ?? 0, scene.weather.dark, scene.choking * CHOKED), light: scene.light, sight: scene.sight, lamps: this.#fx.lamps, glare });
     // The dead's heart is still.
     this.#heartbeat(beat, this.#post.clock, this.#falling ? 0 : hurt);
 
@@ -2938,6 +2948,7 @@ export class Feedback {
     this.#release = 0;
     this.#bars = 0;
     this.#falling = false;
+    this.#cleared = 0;
     this.#calls = NO_CALLS;
     this.#feed = [];
     this.#jolts = [];

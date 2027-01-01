@@ -37,8 +37,10 @@ interface TChunkRange {
  */
 export class Stage {
   readonly scene: Scene;
-  /** How long what's added now takes to fade in, in milliseconds; 0 shows it at once */
+  /** How long what's added now takes to fade in, in seconds; 0 shows it at once */
   fadeIn = 0;
+  /** What's fading in, with how much of it there is to show, how far it is, and how long it takes */
+  readonly #fading = new Map<Actor, { readonly opacity: number; readonly over: number; age: number }>();
   /** How wide and tall a chunk of town is, in world units */
   readonly #chunkSize: number;
   /** Every actor the town added, by the chunks its image covers */
@@ -86,10 +88,8 @@ export class Stage {
     }
 
     if (this.fadeIn > 0) {
-      const opacity = actor.graphics.opacity;
-
+      this.#fading.set(actor, { opacity: actor.graphics.opacity, over: this.fadeIn, age: 0 });
       actor.graphics.opacity = 0;
-      actor.actions.fade(opacity, this.fadeIn);
     }
 
     return actor;
@@ -103,6 +103,7 @@ export class Stage {
   remove(actor: Actor): void {
     this.#unfile(actor);
     this.#pinned.delete(actor);
+    this.#fading.delete(actor);
     this.#leave(actor);
   }
 
@@ -126,11 +127,21 @@ export class Stage {
   /**
    * Brings the chunks near the camera into the scene and takes those far from it out. Actors that
    * moved without saying so, such as a prop being carried, are filed again under where they are
-   * as one of their chunks leaves.
+   * as one of their chunks leaves. What fades in does so whether or not the world stands still, as the town grows then too.
    *
    * @param view What the camera shows, in world units
+   * @param seconds The real time passed
    */
-  update(view: TBox): void {
+  update(view: TBox, seconds: number): void {
+    for (const [actor, fading] of this.#fading) {
+      fading.age += seconds;
+      actor.graphics.opacity = fading.opacity * Math.min(1, fading.age / fading.over);
+
+      if (fading.age >= fading.over) {
+        this.#fading.delete(actor);
+      }
+    }
+
     const wanted = this.#range(view, SHOW_MARGIN);
 
     if (this.#wanted && sameRange(wanted, this.#wanted)) {
@@ -165,6 +176,7 @@ export class Stage {
     this.#chunks.clear();
     this.#homes.clear();
     this.#pinned.clear();
+    this.#fading.clear();
     this.#shown.clear();
     this.#wanted = null;
   }

@@ -92,9 +92,9 @@ export interface TWorldNeeds {
 }
 
 /**
- * How long a piece of the town takes to fade in once it's built, in milliseconds.
+ * How long a piece of the town takes to fade in once it's built, in seconds.
  */
-const FADE_IN_MS = 600;
+const FADE_IN = 0.6;
 
 /**
  * How many crossings past what the camera shows the town is built, so its edge is never seen.
@@ -102,15 +102,16 @@ const FADE_IN_MS = 600;
 const BUILD_MARGIN = 1;
 
 /**
+ * How much of a hurry the town grows in: as it's played in, as it's only looked around with nothing else going on, or
+ * as it catches up with a run that's on, before the player is in it.
+ */
+export type TGrowthPace = "steady" | "brisk" | "rushed";
+
+/**
  * How long the town may spend growing in a frame, in milliseconds: at least one piece, or the ground of
  * one cell, then more while there's time.
  */
-const GROW_BUDGET_MS = 4;
-
-/**
- * And how long when it catches up with a run that's on, before the player is in it.
- */
-const RUSH_BUDGET_MS = 40;
+const GROW_BUDGET_MS: Readonly<Record<TGrowthPace, number>> = { steady: 4, brisk: 9, rushed: 40 };
 
 /**
  * A crossing built: with every one around it, as a door opened onto it, or just by itself, as someone
@@ -330,17 +331,18 @@ export class World {
    *
    * @param view What the camera shows, in world units
    * @param views What every player sees
-   * @param rushed Whether to grow all that can be at once, with no one there to notice the frames it takes
+   * @param pace How much of a hurry it's in
+   * @param seconds The real time passed
    * @returns Whether the town grew this frame
    */
-  update(view: TBox, views: readonly TBox[], rushed: boolean): boolean {
-    this.#stage.update(view);
+  update(view: TBox, views: readonly TBox[], pace: TGrowthPace, seconds: number): boolean {
+    this.#stage.update(view, seconds);
     this.#extend(views);
 
-    const deadline = performance.now() + (rushed ? RUSH_BUDGET_MS : GROW_BUDGET_MS);
+    const deadline = performance.now() + GROW_BUDGET_MS[pace];
     let grew = false;
 
-    this.#stage.fadeIn = FADE_IN_MS;
+    this.#stage.fadeIn = FADE_IN;
 
     do {
       if (paintNextGround()) {

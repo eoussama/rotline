@@ -445,6 +445,8 @@ export const SETTINGS = {
     drive: { ahead: 0.36, out: 0.84, smoothTime: 0.6 },
     /** Zooming with Ctrl and the wheel: how much each pixel scrolled zooms, the limits either way, and roughly how many seconds the camera takes to get there */
     zoom: { perPixel: 0.0015, least: 0.75, most: 2, smoothTime: 0.12 },
+    /** Looking around once a run is over: how much of the longer side of the screen it moves in a second, how many times closer the stick brings it in one, how far out it zooms, and roughly how many seconds it takes to catch up with a finger */
+    look: { speed: 0.6, closer: 2.4, least: 0.55, smoothTime: 0.05 },
     /** How far in tablets and phones start, so the survivor isn't tiny on a small screen: phones, the smallest, the closest */
     touchZoom: { tablet: 1.45, phone: 1.9 },
   },
