@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TVec } from "../core/vec";
 
 import { ZERO } from "../core/vec";
@@ -8,6 +9,11 @@ import { ZERO } from "../core/vec";
  * What a canvas is painted with, on the page or in a worker.
  */
 export type TPainter = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/**
+ * A picture's pixels: four numbers each, from the top left corner, row by row.
+ */
+export type TPixels = Uint8ClampedArray<ArrayBuffer>;
 
 /**
  * The most pixels a canvas can have to be painted without the graphics card, which is a little slower but never holds
@@ -59,6 +65,24 @@ export function paintSpare(width: number, height: number, paint: (context: TPain
   }
 
   return created;
+}
+
+/**
+ * Paints a square picture for its pixels alone, on the page or in a worker.
+ *
+ * @param size How wide and tall it is, in pixels
+ * @param paint Draws on it
+ * @returns Its pixels, or `null` where there's nothing to paint with
+ */
+export function paintPixels(size: number, paint: (context: TPainter) => void): TNullable<TPixels> {
+  let pixels: TNullable<TPixels> = null;
+
+  paintSpare(size, size, (context) => {
+    paint(context);
+    pixels = context.getImageData(0, 0, size, size).data;
+  });
+
+  return pixels;
 }
 
 /**

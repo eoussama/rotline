@@ -1,6 +1,9 @@
 import type { TNullable } from "@eoussama/core";
 import type { TGround } from "../core/fragment";
 import type { TStreets } from "./atlas";
+import type { TPixels } from "./canvas";
+
+import { tryCatchSync } from "@eoussama/core";
 
 import { shelf } from "../fx/shelf";
 
@@ -14,11 +17,12 @@ export interface TPiecesAt extends Omit<TStreets, "image"> {
 }
 
 /**
- * A cell's ground for the worker to paint.
+ * A cell's ground for the worker to paint, and the street pieces to paint it with.
  */
 export interface TGroundAsked {
   readonly id: number;
   readonly ground: TGround;
+  readonly pieces: TPiecesAt;
 }
 
 /**
@@ -26,7 +30,7 @@ export interface TGroundAsked {
  */
 export interface TGroundPainted {
   readonly id: number;
-  readonly pixels: TNullable<Uint8ClampedArray<ArrayBuffer>>;
+  readonly pixels: TNullable<TPixels>;
 }
 
 /**
@@ -44,7 +48,7 @@ class SidePainter {
   /** Whether it has failed, after which everything's painted on the page */
   #failed = false;
   /** Who waits for each cell it was asked for */
-  readonly #waiting = new Map<number, (pixels: TGroundPainted["pixels"]) => void>();
+  readonly #waiting = new Map<number, (pixels: TNullable<TPixels>) => void>();
   #asked = 0;
 
   /**
@@ -72,26 +76,32 @@ class SidePainter {
    * @param streets The streets tileset
    * @returns Its pixels, or `null` if it couldn't
    */
-  async paint(ground: TGround, streets: TStreets): Promise<TGroundPainted["pixels"]> {
-    const worker = this.#worker ??= this.#start(streets);
-    const order: TGroundAsked = { id: this.#asked++, ground };
+  async paint(ground: TGround, streets: TStreets): Promise<TNullable<TPixels>> {
+    // Some pages aren't let have a worker, such as one shown inside another's.
+    const [, worker] = tryCatchSync(() => this.#worker ??= this.#start());
+
+    if (!worker) {
+      this.#stop();
+
+      return null;
+    }
+
+    const { image, tile, columns } = streets;
+    const asked: TGroundAsked = { id: this.#asked++, ground, pieces: { url: image.src, tile, columns } };
 
     return new Promise((resolve) => {
-      this.#waiting.set(order.id, resolve);
-      worker.postMessage(order);
+      this.#waiting.set(asked.id, resolve);
+      worker.postMessage(asked);
     });
   }
 
   /**
    * Starts the worker.
    *
-   * @param streets The streets tileset
-   * @returns The worker
+   * @returns It
    */
-  #start(streets: TStreets): Worker {
-    const { image, tile, columns } = streets;
+  #start(): Worker {
     const worker = new Worker(new URL("./ground-worker.ts", import.meta.url), { type: "module" });
-    const pieces: TPiecesAt = { url: image.src, tile, columns };
 
     worker.addEventListener("message", ({ data: { id, pixels } }: MessageEvent<TGroundPainted>) => {
       const done = this.#waiting.get(id);
@@ -104,7 +114,6 @@ class SidePainter {
       }
     });
     worker.addEventListener("error", () => this.#stop());
-    worker.postMessage(pieces);
 
     return worker;
   }

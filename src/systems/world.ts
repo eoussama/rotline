@@ -117,7 +117,7 @@ export type TGrowthPace = "steady" | "brisk" | "rushed";
 
 /**
  * How long the town may spend growing in a frame, in milliseconds: at least one piece, or the ground of
- * one cell, then more while there's time.
+ * one cell where nothing paints that away from the page, then more while there's time.
  */
 const GROW_BUDGET_MS: Readonly<Record<TGrowthPace, number>> = { steady: 4, brisk: 9, rushed: 40 };
 
@@ -356,9 +356,9 @@ export class World {
 
   /**
    * Grows the town out past what the players see, a few pieces a frame, fading each in: the
-   * crossings a door opened onto first, then those nearest them. A piece's ground is painted cell
-   * by cell before the next piece, since painting it all at once would take a few frames' time. Only
-   * the stretch of town near the camera is kept in the scene.
+   * crossings a door opened onto first, then those nearest them. Its ground is painted
+   * away from the page meanwhile, or else cell by cell before the next piece, since painting it all at
+   * once would take a few frames' time. Only the stretch of town near the camera is kept in the scene.
    *
    * @param view What the camera shows, in world units
    * @param views What every player sees

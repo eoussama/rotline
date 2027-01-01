@@ -122,7 +122,7 @@ export interface TPlot extends TGritCell {
 }
 
 /**
- * Grows grass over a cell's pavement, in ragged patches that spread and join the greener it gets,
+ * Paints a cell's street piece with grass grown over its pavement, in ragged patches that spread and join the greener it gets,
  * until none of the pavement is left. The patches are laid out over the whole town rather than cell
  * by cell, and how green it is runs smoothly from corner to corner, so grass carries on from one
  * cell into the next.
@@ -132,14 +132,9 @@ export interface TPlot extends TGritCell {
  * @param pixels The street piece's pixels as they come
  * @param left Where the cell's left edge is on the canvas, in pixels
  * @param top Where its top edge is
- * @returns Whether any grows there, or nothing was painted, the piece neither
  */
-export function growGrass(context: TPainter, plot: TPlot, pixels: Uint8ClampedArray, left: number, top: number): boolean {
+export function growGrass(context: TPainter, plot: TPlot, pixels: Uint8ClampedArray, left: number, top: number): void {
   const { x, y, size, tile, piece, grass } = plot;
-
-  if (Math.max(...grass) <= 0) {
-    return false;
-  }
 
   const image = new ImageData(pixels.slice(), size);
   const { data } = image;
@@ -183,8 +178,6 @@ export function growGrass(context: TPainter, plot: TPlot, pixels: Uint8ClampedAr
   }
 
   context.putImageData(image, left, top);
-
-  return true;
 }
 
 /**

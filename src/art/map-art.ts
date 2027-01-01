@@ -354,6 +354,7 @@ function groundCell(ground: TGround, painted: GroundPicture, tileSize: number): 
   const corner = vec(cell.x * CELL_TILES * tileSize - SKIRT * scale, cell.y * CELL_TILES * tileSize - SKIRT * scale);
   const actor = new Actor({ pos: corner, anchor: vec(0, 0), z: GROUND_DEPTH, scale: vec(scale, scale) });
 
+  painted.shownBy = actor;
   actor.graphics.use(ground.piece === PIECES.sea ? new SeaSurface(painted, { ...cell, size: CELL_TILES * tile, tile }, SKIRT, ground.shores ?? []) : painted);
 
   return actor;

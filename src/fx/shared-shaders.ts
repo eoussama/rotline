@@ -14,7 +14,7 @@ type TSet = Parameters<Shader["trySetUniform"]>;
 /**
  * The first shader compiled from each pair of sources, which the others like it draw with.
  */
-const compiled = new Map<string, Shader>();
+const compiled = new Map<string, SharedShader>();
 
 /**
  * The shader each program drew for last, whose values it still holds.
@@ -22,17 +22,17 @@ const compiled = new Map<string, Shader>();
 const drawing = new WeakMap<WebGLProgram, Shader>();
 
 /**
- * The values each program was offered but doesn't take. The engine offers every one it knows of each time it draws,
- * and would ask the graphics card after these anew every time.
- */
-const unused = new WeakMap<WebGLProgram, Set<string>>();
-
-/**
  * A material's shader, with values of its own but drawn by the same program as every other from the same
  * sources. The engine compiles one for each material, and each one stops the game for as long as that
  * takes, such as whenever a zombie first glows in another color.
  */
 class SharedShader extends Shader {
+  /**
+   * The values its program was offered but doesn't take. The engine offers every one it knows of each time it draws,
+   * and would ask the graphics card after these anew every time.
+   */
+  #unused = new Set<string>();
+
   /**
    * Readies the shader: compiled if it's the first from its sources, and otherwise sharing the first's program.
    *
@@ -49,6 +49,8 @@ class SharedShader extends Shader {
     }
 
     const { program, attributes } = first;
+
+    this.#unused = first.#unused;
 
     // The engine keeps the rest of what it learned while compiling to itself.
     Object.assign(this, { program, attributes, _uniforms: Reflect.get(first, "_uniforms"), _compiled: true });
@@ -77,14 +79,14 @@ class SharedShader extends Shader {
    * @returns Whether the shader takes it
    */
   override trySetUniform(kind: TSet[0], name: string, ...value: readonly unknown[]): boolean {
-    if (unused.get(this.program)?.has(name)) {
+    if (this.#unused.has(name)) {
       return false;
     }
 
     const taken = super.trySetUniform(...[kind, name, ...value] as TSet);
 
     if (!taken && this.compiled && this.isCurrentlyBound) {
-      unused.set(this.program, (unused.get(this.program) ?? new Set()).add(name));
+      this.#unused.add(name);
     }
 
     return taken;

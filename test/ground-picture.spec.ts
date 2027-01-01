@@ -1,6 +1,7 @@
-import type { ExcaliburGraphicsContextWebGL } from "excalibur";
+import type { Actor, ExcaliburGraphicsContextWebGL } from "excalibur";
 import type { TStreets } from "../src/art/atlas";
-import type { TGroundAsked, TGroundPainted } from "../src/art/side-painter";
+import type { TPixels } from "../src/art/canvas";
+import type { TGroundAsked } from "../src/art/side-painter";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +31,17 @@ async function fresh() {
   vi.resetModules();
 
   return import("../src/art/ground-picture");
+}
+
+/**
+ * Waits until everything that's been answered has been heard.
+ *
+ * @returns Once it has
+ */
+async function settle(): Promise<void> {
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
 }
 
 /**
@@ -114,6 +126,23 @@ describe("the ground's pictures", () => {
     expect(cells.every(({ dirty }) => !dirty)).toBe(true);
   });
 
+  it("never lets go of what's in the scene, though it's been out of sight the longest, as nothing would want it again", async () => {
+    fakePage();
+
+    const { GroundPicture, paintNextGround } = await fresh();
+    const cells = Array.from({ length: CELLS }, (_, cell) => new GroundPicture(String(cell), 10, () => {}, NEVER));
+    const near = { isActive: true, scene: {} };
+
+    for (const [index, cell] of cells.entries()) {
+      cell.shownBy = (index < 5 ? near : { isActive: true, scene: null }) as unknown as Actor;
+      cell.want();
+      paintNextGround();
+      vi.advanceTimersByTime(100);
+    }
+
+    expect(cells.filter(({ dirty }) => !dirty)).toEqual([...cells.slice(0, 5), ...cells.slice(5 - KEPT)]);
+  });
+
   it("forgets what was waiting as its town goes", async () => {
     fakePage();
 
@@ -171,11 +200,9 @@ describe("the ground's pictures", () => {
         painted,
         gone,
         lay,
-        answer: async (id: number, pixels: TGroundPainted["pixels"] = new Uint8ClampedArray(400)) => {
+        answer: async (id: number, pixels: TPixels | null = new Uint8ClampedArray(400)) => {
           hear({ data: { id, pixels } });
-          await Promise.resolve();
-          await Promise.resolve();
-          await Promise.resolve();
+          await settle();
         },
       };
     }
@@ -230,6 +257,41 @@ describe("the ground's pictures", () => {
 
       expect(asked).toEqual([0, 1, 2]);
       expect(painted.toSorted()).toEqual([0, 1, 2]);
+    });
+
+    it("paints everything on the page where there can be no worker", async () => {
+      const { lay, paintNextGround, painted } = await withWorker();
+
+      vi.stubGlobal("Worker", class {
+        constructor() {
+          throw new Error("not here");
+        }
+      });
+      [0, 1, 2].map(lay).forEach(cell => cell.want());
+      paintNextGround();
+      await settle();
+
+      while (paintNextGround()) {
+        // All of it.
+      }
+
+      expect(painted.toSorted()).toEqual([0, 1, 2]);
+    });
+
+    it("keeps nothing that comes back once its town is gone, where the next has a picture of the same ground", async () => {
+      const { lay, paintNextGround, paintedAlready, leaveUnpainted, answer } = await withWorker();
+      const [old, next] = [lay(0), lay(0)];
+
+      old.want();
+      paintNextGround();
+      leaveUnpainted();
+      next.want();
+      paintNextGround();
+      await answer(0);
+      expect(old.dirty).toBe(true);
+      expect(paintedAlready("0")).toBeUndefined();
+      await answer(1);
+      expect(paintedAlready("0")).toBe(next);
     });
 
     it("lets go of what it painted too once there's too much", async () => {

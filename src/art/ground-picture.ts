@@ -1,11 +1,13 @@
-import type { ExcaliburGraphicsContext } from "excalibur";
-import type { TGroundPainted } from "./side-painter";
+import type { TNullable } from "@eoussama/core";
+import type { Actor, ExcaliburGraphicsContext } from "excalibur";
+import type { TPixels } from "./canvas";
 
 import { Canvas } from "excalibur";
 
 import { closest } from "../core/vec";
 import { shelf } from "../fx/shelf";
 import { sidePainter } from "./side-painter";
+import { inScene } from "./stage";
 
 
 
@@ -31,18 +33,23 @@ const PAINTED = new Map<string, GroundPicture>();
 const UNPAINTED = new Set<GroundPicture>();
 
 /**
+ * How many towns were left, to tell whether ground that comes back painted is still wanted.
+ */
+let left = 0;
+
+/**
  * A cell's ground, painted once and kept until too many others are, if it's out of sight by then. It's painted again
  * once it's wanted again.
  */
 export class GroundPicture extends Canvas {
+  /** Who shows it in the town there is now */
+  shownBy: TNullable<Actor> = null;
   readonly #key: string;
-  readonly #size: number;
-  readonly #aside: () => Promise<TGroundPainted["pixels"]>;
+  readonly #aside: () => Promise<TNullable<TPixels>>;
   /** When it was last wanted, painted or drawn, in milliseconds */
   #seen = 0;
-  /** Whether it's being painted away from the page, and whether it was, which leaves its own canvas blank */
+  /** Whether it's being painted away from the page */
   #coming = false;
-  #hung = false;
 
   /**
    * Lays a cell's ground, not painted yet.
@@ -52,20 +59,20 @@ export class GroundPicture extends Canvas {
    * @param draw Paints it on the page
    * @param aside Paints it away from the page
    */
-  constructor(key: string, size: number, draw: (context: CanvasRenderingContext2D) => void, aside: () => Promise<TGroundPainted["pixels"]>) {
+  constructor(key: string, size: number, draw: (context: CanvasRenderingContext2D) => void, aside: () => Promise<TNullable<TPixels>>) {
     super({ width: size, height: size, cache: true, draw });
     this.#key = key;
-    this.#size = size;
     this.#aside = aside;
   }
 
   /**
-   * Whether it has yet to be painted.
+   * Whether it's in the scene, in view or just past it. It can't go then: it's only wanted again as it comes into the
+   * scene, so it would be painted the moment it's seen.
    *
-   * @returns Whether it has
+   * @returns Whether it is
    */
-  override get dirty(): boolean {
-    return super.dirty && !this.#hung;
+  get #near(): boolean {
+    return this.shownBy !== null && inScene(this.shownBy);
   }
 
   /**
@@ -85,21 +92,26 @@ export class GroundPicture extends Canvas {
    * @returns When it is, or couldn't be
    */
   async paintAside(): Promise<void> {
+    const town = left;
+
     this.#coming = true;
 
     const pixels = await this.#aside();
 
     this.#coming = false;
 
-    if (this.dirty) {
-      this.#hung = pixels !== null && shelf.hang(this._bitmap, pixels, this.#size);
+    // The next town may have a picture of its own of the same ground.
+    if (!this.dirty || town !== left) {
+      return;
+    }
 
-      if (this.#hung) {
-        this.#keep();
-      }
-      else {
-        UNPAINTED.add(this);
-      }
+    if (pixels && shelf.hang(this._bitmap, pixels, this.width)) {
+      // As good as painted, though its own canvas stays blank. The engine keeps that to itself.
+      Object.assign(this, { _dirty: false });
+      this.#keep();
+    }
+    else {
+      UNPAINTED.add(this);
     }
   }
 
@@ -119,7 +131,7 @@ export class GroundPicture extends Canvas {
     PAINTED.set(this.#key, this);
 
     while (PAINTED.size > PAINTED_KEPT) {
-      const oldest = closest(PAINTED.values(), painted => painted.#seen, this.#seen - OUT_OF_SIGHT)?.item;
+      const oldest = closest(PAINTED.values(), painted => painted.#near ? Infinity : painted.#seen, this.#seen - OUT_OF_SIGHT)?.item;
 
       if (!oldest) {
         break;
@@ -137,11 +149,7 @@ export class GroundPicture extends Canvas {
    * @param y Its top edge
    */
   protected override _drawImage(context: ExcaliburGraphicsContext, x: number, y: number): void {
-    if (this.dirty) {
-      this.rasterize();
-    }
-
-    context.drawImage(this._bitmap, x, y);
+    super._drawImage(context, x, y);
     this.#seen = performance.now();
   }
 
@@ -153,7 +161,6 @@ export class GroundPicture extends Canvas {
     shelf.forget(this._bitmap);
     this._bitmap.width = 0;
     this._bitmap.height = 0;
-    this.#hung = false;
     this.flagDirty();
   }
 }
@@ -170,10 +177,11 @@ export function paintedAlready(key: string): GroundPicture | undefined {
 }
 
 /**
- * Has no more of the ground that's waiting painted, as its town is gone.
+ * Has no more of the ground that's waiting painted, as its town is gone, nor keeps what's on its way.
  */
 export function leaveUnpainted(): void {
   UNPAINTED.clear();
+  left++;
 }
 
 /**
@@ -184,23 +192,26 @@ export function leaveUnpainted(): void {
  * @returns Whether one was painted here
  */
 export function paintNextGround(now = false): boolean {
-  for (const ground of UNPAINTED) {
-    const aside = !now && sidePainter.works;
+  const aside = !now && sidePainter.works;
 
+  for (const ground of UNPAINTED) {
     if (aside && sidePainter.busy) {
       break;
     }
 
     UNPAINTED.delete(ground);
 
-    if (ground.dirty && aside) {
-      void ground.paintAside();
+    if (!ground.dirty) {
+      continue;
     }
-    else if (ground.dirty) {
+
+    if (!aside) {
       ground.rasterize();
 
       return true;
     }
+
+    void ground.paintAside();
   }
 
   return false;

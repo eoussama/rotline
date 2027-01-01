@@ -2801,12 +2801,12 @@ export class GameScene extends Scene {
   #goBack(held: boolean, seconds: number): void {
     const { rebuilding } = this.#stint;
 
-    // Once it has taken them there, it takes letting go of use for it to do so again, and of the prompt, which is gone
-    // for as long as they're safe and wouldn't tell.
-    if (rebuilding < 0 && !this.#seat.inReach && this.#turn.mine) {
+    // The prompt is gone for as long as they're safe there, and wouldn't tell if they let go of it.
+    if (!this.#seat.inReach && this.#turn.mine) {
       this.#hud.dropPrompt();
     }
 
+    // Once it has taken them there, it takes letting go of use for it to do so again.
     this.#stint.rebuilding = held && (this.#seat.inReach || rebuilding < 0) ? rebuilding + seconds : 0;
 
     if (this.#stint.rebuilding >= RACE.back.hold) {
