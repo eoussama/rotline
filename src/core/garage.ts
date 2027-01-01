@@ -109,6 +109,16 @@ export function rankIn(kit: TCarKit, id: TTuneId): number {
 }
 
 /**
+ * Counts all that's built into a car.
+ *
+ * @param kit What was done to the car
+ * @returns The ranks of everything, added up
+ */
+function builtInto(kit: TCarKit): number {
+  return TUNE_IDS.reduce((sum, each) => sum + rankIn(kit, each), 0);
+}
+
+/**
  * Works out how a car drives with all that's built into it. It never takes up more room.
  *
  * @param build How it came
@@ -166,6 +176,30 @@ export function shockOf(kit: TCarKit): TNullable<typeof SHOCK_HULL[number]> {
 }
 
 /**
+ * Works out what a repair station charges for something, for a car as it is now, which may have been beaten up since the
+ * cards were dealt.
+ *
+ * @param kind What it does
+ * @param car The car
+ * @returns The points
+ */
+export function garagePrice(kind: TGaragePick["kind"], car: TGarageCar): number {
+  const { health, most, fuel, kit, kit: { fixes, fills } } = car;
+  const { fix, fill, tune } = PRICES;
+
+  switch (kind) {
+    case "fix":
+      return priced((most - health) * fix.each * fix.grows ** fixes);
+
+    case "fill":
+      return priced((1 - fuel) * fill.each * fill.grows ** fills);
+
+    case "tune":
+      return priced(tune.first * tune.grows ** builtInto(kit));
+  }
+}
+
+/**
  * Deals what a repair station can do for a car: fixing it if it's worn, filling its tank if there's room in it, and
  * something to build into it on each card left. Asked again, it deals the same until something's built into it.
  *
@@ -173,15 +207,13 @@ export function shockOf(kit: TCarKit): TNullable<typeof SHOCK_HULL[number]> {
  * @returns The cards, none for a car it can do nothing more for
  */
 export function garagePicks(car: TGarageCar): TGaragePick[] {
-  const { id, health, most, fuel, kit, kit: { fixes, fills } } = car;
-  const { fix, fill, tune } = PRICES;
-  const built = TUNE_IDS.reduce((sum, each) => sum + rankIn(kit, each), 0);
-  const price = priced(tune.first * tune.grows ** built);
-  const tunes = shuffled(TUNE_IDS, diceFor(id, CARDS_SALT, built)).filter(each => rankIn(kit, each) < TUNE_RANKS);
+  const { id, health, most, fuel, kit } = car;
+  const price = garagePrice("tune", car);
+  const tunes = shuffled(TUNE_IDS, diceFor(id, CARDS_SALT, builtInto(kit))).filter(each => rankIn(kit, each) < TUNE_RANKS);
 
   return [
-    ...(health < most * SCRATCHED ? [{ kind: "fix", price: priced((most - health) * fix.each * fix.grows ** fixes) } as const] : []),
-    ...(hasRoom(fuel) ? [{ kind: "fill", price: priced((1 - fuel) * fill.each * fill.grows ** fills) } as const] : []),
+    ...(health < most * SCRATCHED ? [{ kind: "fix", price: garagePrice("fix", car) } as const] : []),
+    ...(hasRoom(fuel) ? [{ kind: "fill", price: garagePrice("fill", car) } as const] : []),
     ...tunes.map(each => ({ kind: "tune", id: each, price } as const)),
   ].slice(0, CARDS);
 }

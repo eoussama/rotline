@@ -116,7 +116,7 @@ import { isEased, staysAway } from "../core/features";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { clock, points } from "../core/format";
 import { createLevel } from "../core/fragment";
-import { garageChange, garagePicks, isGaragePick, rankIn } from "../core/garage";
+import { garageChange, garagePicks, garagePrice, isGaragePick, rankIn } from "../core/garage";
 import { getawayGoal } from "../core/getaway";
 import { isSolid, nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { blastDamage } from "../core/hazards";
@@ -4428,6 +4428,8 @@ export class GameScene extends Scene {
     const { cars, driving } = this.#world;
     const car = this.#bayed;
     const at = car && cars.find(car.id)?.pose.at;
+    // What's done to the car makes the next time dearer, not this one.
+    const price = pick && car ? garagePrice(pick.kind, car) : 0;
 
     if (!pick || !car || !at || !driving.service(car.id, pick)) {
       this.#fold(engine, null);
@@ -4437,7 +4439,7 @@ export class GameScene extends Scene {
     }
 
     this.#fold(engine, picked);
-    this.#spend(pick.price);
+    this.#spend(price);
     this.#paid();
     this.#cues.worked(at, pick.kind);
   }
@@ -4856,8 +4858,10 @@ export class GameScene extends Scene {
 
     const service = pick && isGaragePick(pick) ? pick : null;
 
-    // Too dear for them, it stays there to pick once they have the points.
-    if (service && this.#stint.score.score < service.price) {
+    const car = service && this.#bayed;
+
+    if (service && car && this.#stint.score.score < garagePrice(service.kind, car)) {
+      // Too dear for them, it stays there to pick once they have the points.
       if (this.#turn.mine) {
         this.#feedback.sound("denied");
       }
@@ -5776,7 +5780,7 @@ export class GameScene extends Scene {
       reroll: null,
       points: score,
       choices: services.map((pick): TPickerCard => {
-        const { price } = pick;
+        const price = garagePrice(pick.kind, car);
         const { name, description } = pick.kind === "tune" ? TUNES[pick.id] : SERVICES[pick.kind];
 
         return {

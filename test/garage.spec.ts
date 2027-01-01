@@ -8,7 +8,7 @@ import { VEHICLE_IDS, vehicleOf } from "../src/content/vehicles";
 import { stockOf } from "../src/core/armory";
 import { carGround } from "../src/core/driving";
 import { addFragment, createLevel } from "../src/core/fragment";
-import { garageChange, garagePicks, PLAIN_KIT, ramShare, rankIn, shockOf, soundKit, tunedBuild, wearShare, worked } from "../src/core/garage";
+import { garageChange, garagePicks, garagePrice, PLAIN_KIT, ramShare, rankIn, shockOf, soundKit, tunedBuild, wearShare, worked } from "../src/core/garage";
 import { CELL_TILES } from "../src/core/grid";
 import { NO_PROGRESS } from "../src/core/progress";
 import { seedOf } from "../src/core/seed";
@@ -83,6 +83,16 @@ function getsAway(from: TVec, fits: (at: TVec, heading: number) => boolean): boo
 }
 
 describe("what a repair station offers for a car", () => {
+  it("is charged for by what the car is like as it's done, not as the cards were dealt", () => {
+    const scratched: TGarageCar = { ...WHOLE, health: 47 };
+    const beaten: TGarageCar = { ...scratched, health: 10 };
+    const [fix] = garagePicks(scratched);
+
+    expect(fix).toEqual({ kind: "fix", price: garagePrice("fix", scratched) });
+    expect(garagePrice("fix", beaten)).toBe(garagePicks(beaten)[0]?.price);
+    expect(garagePrice("fix", beaten)).toBeGreaterThan(garagePrice("fix", scratched) * 5);
+  });
+
   it("is only what can be done: a fix for one that's worn, gas for one with room for it, and things to build in", () => {
     const kinds = (car: TGarageCar): string[] => garagePicks(car).map(({ kind }) => kind);
 
