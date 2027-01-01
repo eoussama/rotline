@@ -23,7 +23,7 @@ import { DEFAULT_BINDINGS } from "../core/bindings";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
 import { fixed, GAP, inOrder, t } from "../core/words";
-import { moveKeys, pressFor } from "../input/controls";
+import { CANCEL_KEYS, moveKeys, pressFor } from "../input/controls";
 import { IconUrls } from "../resources";
 import { CarPlate } from "./car-plate";
 import { CrewPanel } from "./crew-panel";
@@ -439,11 +439,6 @@ const PICK_HINTS: Readonly<Record<TDevice, string>> = {
   gamepad: t("Choose with the D-pad and press A"),
   touch: t("Tap a card to take it"),
 };
-
-/**
- * What canceling is pressed with, on each device.
- */
-const CANCEL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: t("Esc"), gamepad: "B", touch: "" };
 
 /**
  * The fuel a motor is low at, as a share of its tank.

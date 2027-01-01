@@ -15,6 +15,11 @@ import { t } from "../core/words";
 const controls: { bindings: TBindings; layout: ReadonlyMap<string, string> } = { bindings: DEFAULT_BINDINGS, layout: new Map() };
 
 /**
+ * What canceling, or going back, is pressed with on each device.
+ */
+export const CANCEL_KEYS: Readonly<Record<TDevice, string>> = { keyboard: t("Esc"), gamepad: "B", touch: "" };
+
+/**
  * Part of a browser that tells what's written on each key, which only some have.
  */
 interface TKeyboardLayouts {

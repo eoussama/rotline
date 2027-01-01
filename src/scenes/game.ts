@@ -139,7 +139,7 @@ import { countToday, playDay } from "../core/today";
 import { MOST_SEATS, Turn } from "../core/turn";
 import { add, circleTouchesBox, closestInBox, distance, length, normalize, offset, scale, sub, wayOf, ZERO } from "../core/vec";
 import { blastHarm, createMatch, temper, waveHarm } from "../core/versus";
-import { shortSide, viewScale } from "../core/view";
+import { longSide, shortSide, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
 import { t } from "../core/words";
 import { DEV } from "../dev";
@@ -5507,9 +5507,8 @@ export class GameScene extends Scene {
    * @param real The real time passed
    */
   #gaze(input: TFrameInput, back: boolean, real: number): void {
-    const { look: { speed, closer }, zoom: { most } } = SETTINGS.camera;
+    const { look: { speed, closer }, zoom: { most, perPixel } } = SETTINGS.camera;
     const { viewport } = this.camera;
-    const { width, height } = viewport;
     const looked = this.#look.take(input.device);
 
     if (back || looked.done) {
@@ -5523,9 +5522,9 @@ export class GameScene extends Scene {
 
     const stick = input.device === "gamepad" ? closer ** (-input.aim.y * real) : 1;
 
-    this.#zoom.target = Math.min(most, Math.max(this.#zoom.least, this.#zoom.target * looked.closer * stick));
+    this.#zoom.target = zoomBy(this.#zoom.target * looked.closer * stick, looked.scrolled, perPixel, this.#zoom.least, most);
     this.#rig.pan(
-      add(scale(input.move, speed * Math.max(width, height) * real), scale(looked.by, width / this.engine.canvas.clientWidth)),
+      add(scale(input.move, speed * longSide(viewport) * real), scale(looked.by, viewport.width / this.engine.screen.viewport.width)),
       at => lookWithin(at, viewport, this.#bounds.target),
       real,
     );

@@ -53,7 +53,7 @@ export function isUpright(view: TViewSize): boolean {
  * @param view The view's size
  * @returns The length
  */
-function longSide(view: TViewSize): number {
+export function longSide(view: TViewSize): number {
   return Math.max(view.width, view.height);
 }
 

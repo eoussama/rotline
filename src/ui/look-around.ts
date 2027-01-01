@@ -1,30 +1,32 @@
 import type { TNullable } from "@eoussama/core";
+import type { TDrag } from "../core/looking";
 import type { TVec } from "../core/vec";
 import type { TDevice } from "../input/player-input";
 
 import { dragView } from "../core/looking";
 import { add, ZERO } from "../core/vec";
 import { t } from "../core/words";
-import { moveKeys } from "../input/controls";
-import { chip, element, playButton, setHidden, setText } from "./dom";
+import { CANCEL_KEYS, moveKeys } from "../input/controls";
+import { scrolledUp } from "../input/player-input";
+import { element, playButton, setHidden, setText } from "./dom";
 import "./look-around.css";
 
 
 
 /**
- * How far the town was dragged, in pixels, and how much closer it was brought, since it was last asked.
+ * How far the town was dragged, in pixels, and how much closer it was pinched, since it was last asked.
  */
-export interface TLook {
-  readonly by: TVec;
-  readonly closer: number;
+export interface TLook extends TDrag {
+  /** How far the wheel scrolled up, in pixels */
+  readonly scrolled: number;
   /** Whether the player is done looking */
   readonly done: boolean;
 }
 
 /**
- * How much a pixel scrolled brings the town closer, and how many pixels a line counts as, for wheels that scroll by lines.
+ * Nothing done at all.
  */
-const WHEEL = { perPixel: 0.0015, line: 16 } as const;
+const NOTHING: TLook = { by: ZERO, closer: 1, scrolled: 0, done: false };
 
 /**
  * What to do to look around, with each device.
@@ -51,12 +53,10 @@ function hintFor(device: TDevice): string {
 export class LookAround {
   readonly #root = element("div", "look");
   readonly #hint = element("div", "look__hint legible");
-  readonly #key = element("span", "look__key");
+  readonly #key = element("span", "hud__key");
   /** Where each finger down is, or the mouse, by pointer */
   readonly #down = new Map<number, TVec>();
-  #by = ZERO;
-  #closer = 1;
-  #done = false;
+  #look = NOTHING;
 
   /**
    * Builds it, out of sight.
@@ -66,10 +66,10 @@ export class LookAround {
   constructor(container: HTMLElement) {
     const foot = element("div", "look__foot");
     const back = playButton("look__back plate--steel", t("Back"), () => {
-      this.#done = true;
+      this.#look = { ...this.#look, done: true };
     });
 
-    back.append(chip("look__word", t("Back")), this.#key);
+    back.append(t("Back"), this.#key);
     foot.append(this.#hint, back);
     this.#root.append(foot);
     this.#root.hidden = true;
@@ -79,19 +79,15 @@ export class LookAround {
       if (event.target === this.#root) {
         this.#root.setPointerCapture(event.pointerId);
         this.#down.set(event.pointerId, { x: event.clientX, y: event.clientY });
-        this.#root.toggleAttribute("data-held", true);
       }
     });
     this.#root.addEventListener("pointermove", event => this.#drag(event));
-
-    for (const release of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-      this.#root.addEventListener(release, event => this.#letGo(event.pointerId));
-    }
-
+    // However a finger comes off it, the town's let go of then.
+    this.#root.addEventListener("lostpointercapture", event => this.#down.delete(event.pointerId));
     this.#root.addEventListener("wheel", (event) => {
       // Kept from the page, which would zoom itself or scroll.
       event.preventDefault();
-      this.#closer *= Math.exp(-event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL.line : 1) * WHEEL.perPixel);
+      this.#look = { ...this.#look, scrolled: this.#look.scrolled + scrolledUp(event) };
     }, { passive: false });
     this.#root.addEventListener("contextmenu", event => event.preventDefault());
   }
@@ -113,10 +109,7 @@ export class LookAround {
   set open(open: boolean) {
     setHidden(this.#root, !open);
     this.#down.clear();
-    this.#root.toggleAttribute("data-held", false);
-    this.#by = ZERO;
-    this.#closer = 1;
-    this.#done = false;
+    this.#look = NOTHING;
   }
 
   /**
@@ -126,14 +119,11 @@ export class LookAround {
    * @returns It
    */
   take(device: TDevice): TLook {
-    const look = { by: this.#by, closer: this.#closer, done: this.#done };
+    const look = this.#look;
 
-    this.#by = ZERO;
-    this.#closer = 1;
-    this.#done = false;
+    this.#look = NOTHING;
     setText(this.#hint, hintFor(device));
-    setText(this.#key, device === "keyboard" ? t("Esc") : "B");
-    setHidden(this.#key, device === "touch");
+    setText(this.#key, CANCEL_KEYS[device]);
 
     return look;
   }
@@ -155,17 +145,6 @@ export class LookAround {
     const { by, closer } = dragView(from, to, other);
 
     this.#down.set(event.pointerId, to);
-    this.#by = add(this.#by, by);
-    this.#closer *= closer;
-  }
-
-  /**
-   * Lets go of the town with a finger.
-   *
-   * @param id Which
-   */
-  #letGo(id: number): void {
-    this.#down.delete(id);
-    this.#root.toggleAttribute("data-held", this.#down.size > 0);
+    this.#look = { ...this.#look, by: add(this.#look.by, by), closer: this.#look.closer * closer };
   }
 }

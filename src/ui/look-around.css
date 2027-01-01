@@ -13,7 +13,7 @@
   display: none;
 }
 
-.look[data-held] {
+.look:active {
   cursor: grabbing;
 }
 
@@ -58,14 +58,7 @@
   translate: 0 1px;
 }
 
-.look__key {
-  padding: 3px 6px;
-  border-radius: 3px;
-  background: rgb(0 0 0 / 45%);
-  font-size: 13px;
-}
-
-.look__key[hidden] {
+.look__back .hud__key:empty {
   display: none;
 }
 

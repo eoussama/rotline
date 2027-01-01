@@ -70,6 +70,7 @@ import { gunName, levelBrings, levelOf } from "../core/loadout";
 import { falloff, strides } from "../core/mix";
 import { perkName, perkRank } from "../core/perks";
 import { pickWeighted } from "../core/random";
+import { fadeToward } from "../core/see-through";
 import { stepWarps, warp, warpDepth, warpedSpeed } from "../core/time-warp";
 import { add, distance, ZERO } from "../core/vec";
 import { boltGlow, NO_LIGHTNING, stepLightning } from "../core/weather";
@@ -2723,7 +2724,7 @@ export class Feedback {
     this.#clock += real;
     this.#warps = stepWarps(this.#warps, real);
     this.#bars = Math.max(0, this.#bars - real);
-    this.#cleared = Math.min(1, Math.max(0, this.#cleared + (scene.cleared ? real : -real) / CLEARS));
+    this.#cleared = fadeToward(this.#cleared, scene.cleared ? 1 : 0, real / CLEARS);
     this.#jolt();
     this.#trauma = decayTrauma(this.#trauma, real, SETTINGS.feel.traumaDecay);
     this.#recent = fadeKills(this.#recent, real, rules.memory);

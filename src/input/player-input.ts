@@ -81,6 +81,16 @@ const RIGHT_BUTTON = 2;
 const WHEEL_LINE_PIXELS = 16;
 
 /**
+ * Tells how far a wheel scrolled up, which brings things closer.
+ *
+ * @param event The wheel's event
+ * @returns How far, in pixels
+ */
+export function scrolledUp(event: WheelEvent): number {
+  return -event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PIXELS : 1);
+}
+
+/**
  * Milliseconds the mouse wheel is ignored after it swaps guns, since one flick of a trackpad or
  * smooth-scrolling wheel sends many events.
  */
@@ -162,7 +172,7 @@ export class PlayerInput {
 
       // With Ctrl, or a trackpad pinch, which browsers send the same way, the wheel zooms.
       if (event.ctrlKey) {
-        this.#zoom -= event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PIXELS : 1);
+        this.#zoom += scrolledUp(event);
 
         return;
       }
