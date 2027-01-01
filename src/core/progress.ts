@@ -448,7 +448,8 @@ export function recordsFor(progress: TProgress, mode: TModeId, shared = false): 
 
 /**
  * Adds a run to the player's leaderboard, keeping only each mode's best, alone and with others. One that was on it already, as
- * the player fell and got back up, takes its own place.
+ * the player fell and got back up, takes its own place. One that couldn't be read back is left out, as how far a run
+ * with others got is told by another player's device.
  *
  * @param progress The progress
  * @param record The run
@@ -456,6 +457,10 @@ export function recordsFor(progress: TProgress, mode: TModeId, shared = false): 
  * make it
  */
 export function addRecord(progress: TProgress, record: TRecord): { readonly progress: TProgress; readonly place: TNullable<number> } {
+  if (!readRecord(record)) {
+    return { progress, place: null };
+  }
+
   const before = progress.records.filter(({ at, seed }) => at !== record.at || seed !== record.seed);
   const shared = isShared(record);
   const board = recordsFor({ ...progress, records: [...before, record] }, record.mode, shared).slice(0, RECORDS_KEPT);

@@ -108,6 +108,13 @@ describe("records", () => {
     }
 
     expect(addRecord(progress, run(50)).place).toBeNull();
+
+    // Nor does one another device told nonsense of, however good.
+    for (const nonsense of ["x".repeat(99), Number.NaN, -1, {}]) {
+      expect(addRecord(progress, { ...run(5000), round: nonsense as number })).toEqual({ progress, place: null });
+      expect(addRecord(progress, { ...run(5000), seconds: nonsense as number })).toEqual({ progress, place: null });
+    }
+
     expect(addRecord(progress, run(5000)).place).toBe(1);
     expect(recordsFor(addRecord(progress, run(5000)).progress, "survival")).toHaveLength(RECORDS_KEPT);
   });
