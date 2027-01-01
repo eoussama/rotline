@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../src/content/perks";
 import type { TScore } from "../src/core/scoring";
 
@@ -6,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { EXPLOSIVES } from "../src/content/explosives";
 import { PERK_EFFECTS, perkEffect, PERKS } from "../src/content/perks";
 import { GUNS, MELEE } from "../src/content/weapons";
-import { stockOf } from "../src/core/armory";
+import { FULL_STOCK, stockOf } from "../src/core/armory";
 import { BOX_PRICE, boxOffer, boxPrice, hasBox, nextSpot, prizeName, prizeUpgrades, reelStep, rollPrize, takePrize, usesBeforeMoving } from "../src/core/box";
 import { CALM, coolFrenzy, feedFrenzy, frenzyRate } from "../src/core/frenzy";
 import { activeGun, createLoadout, levelOf, takeGun } from "../src/core/loadout";
@@ -47,6 +48,15 @@ describe("perks", () => {
     expect(perkRanks("packMule")).toBe(3);
     expect([1, 2, 3].map(rank => perkLoadout(createLoadout(), "packMule", rank).slots)).toEqual([3, 4, 5]);
     expect(perkOffer("packMule", new Map([["packMule", 3]]), points(99_999)).blocked).toBe("owned");
+  });
+
+  it("sells no rank of Pack Leader that brings no one new, once all that came along fell", () => {
+    const blocked = (rank: number, wiped: boolean, had = 99_999): TNullable<string> => perkOffer("packLeader", new Map([["packLeader", rank]]), points(had), FULL_STOCK, wiped).blocked;
+
+    expect([0, 1, 2, 3, 4, 5].map(rank => blocked(rank, true))).toEqual([null, null, null, null, "fallen", "owned"]);
+    expect([0, 1, 2, 3, 4, 5].map(rank => blocked(rank, false))).toEqual([null, null, null, null, null, "owned"]);
+    expect(blocked(4, true, 10)).toBe("points");
+    expect(perkOffer("quickHands", new Map(), points(99_999), FULL_STOCK, true).blocked).toBeNull();
   });
 
   it("makes every rank stronger than the one before, and dearer", () => {

@@ -448,10 +448,10 @@ describe("driving", () => {
     const [plain, tuned] = [garage(), garage()];
 
     for (const id of ["engine", "tank", "plating"] as const) {
-      expect(tuned.driving.service(7, { kind: "tune", id, price: 0 })).toBe(true);
+      expect(tuned.driving.service(7, { kind: "tune", id })).toBe(true);
     }
 
-    expect(tuned.driving.service(99, { kind: "fix", price: 0 })).toBe(false);
+    expect(tuned.driving.service(99, { kind: "fix" })).toBe(false);
     expect(tuned.rigs.get(7)?.braced).toBeLessThan(1);
 
     for (const { driving } of [plain, tuned]) {
@@ -475,11 +475,11 @@ describe("driving", () => {
       driving.update(1 / 60);
     }
 
-    driving.service(7, { kind: "fix", price: 0 });
+    driving.service(7, { kind: "fix" });
     expect(mended).toEqual([7]);
     expect(rideOf(driving, 1).motion.fuel).toBeLessThan(0.3);
 
-    driving.service(7, { kind: "fill", price: 0 });
+    driving.service(7, { kind: "fill" });
     expect(rideOf(driving, 1).motion.fuel).toBe(1);
     expect(driving.core(1)!.motion!.fuel).toBe(1);
     expect(rideOf(driving, 1).kit).toMatchObject({ fixes: 1, fills: 1 });
@@ -490,7 +490,7 @@ describe("driving", () => {
     const pose = { at: { x: 2000, y: 900 }, heading: Math.PI / 2 };
 
     driving.board(8);
-    driving.service(7, { kind: "tune", id: "ram", price: 0 });
+    driving.service(7, { kind: "tune", id: "ram" });
     expect(driving.lineUp(99, pose)).toBe(false);
     expect(driving.lineUp(7, pose, { ram: 2, plating: 3 })).toBe(true);
 
@@ -535,7 +535,7 @@ describe("driving", () => {
     driving.board(7);
     expect(driving.discharge(7, near)).toBeNull();
 
-    driving.service(7, { kind: "tune", id: "shock", price: 0 });
+    driving.service(7, { kind: "tune", id: "shock" });
 
     expect(driving.discharge(7, () => false)).toBeNull();
 
@@ -553,7 +553,7 @@ describe("driving", () => {
   it("tells whoever joins what was built into it, as far as that can be so", () => {
     const [here, there] = [garage(), garage()];
 
-    here.driving.service(7, { kind: "tune", id: "plating", price: 0 });
+    here.driving.service(7, { kind: "tune", id: "plating" });
     tell(here, there);
     expect(there.rigs.get(7)).toEqual(here.rigs.get(7));
 

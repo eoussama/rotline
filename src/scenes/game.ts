@@ -50,7 +50,6 @@ import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
 import type { TPetLook, TPlayerLook } from "../systems/looks";
-import type { TPerkInReach } from "../systems/perk-machines";
 import type { TRun } from "../systems/run";
 import type { TCardMove, TCardPlay, TInReach, TOrder, TProfile, TStint } from "../systems/seat";
 import type { TApart } from "../systems/together";
@@ -86,7 +85,7 @@ import { BOON_EFFECTS, MILESTONES, unlockName } from "../content/milestones";
 import { isVersus, MODE_RULES, MODES } from "../content/modes";
 import { MODIFIERS } from "../content/modifiers";
 import { MODS } from "../content/mods";
-import { PACK_PERK, perkEffect, PERKS, REVIVE } from "../content/perks";
+import { perkEffect, PERKS, REVIVE } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { RACE, RACE_POINTS } from "../content/race";
 import { seatColor } from "../content/seats";
@@ -2932,14 +2931,14 @@ export class GameScene extends Scene {
       return;
     }
 
-    const perk = this.#world.perks.nearest(feet, score, range);
+    const perk = this.#world.perks.nearest(feet, score, range, this.#seat.pack.wiped);
     const box = this.#world.box.nearest(feet, score, range, this.#arsenal.loadout);
     const trap = this.#world.traps.nearest(feet, score, range);
     const carry = this.#world.carrying.nearest(feet, range);
     const things: TInReach[] = [
       ...(getaway ? [{ kind: "getaway" as const, ...getaway }] : []),
       ...(station ? [{ kind: "station" as const, ...station }] : []),
-      ...(perk ? [{ kind: "perk" as const, ...perk, offer: this.#worthwhile(perk) }] : []),
+      ...(perk ? [{ kind: "perk" as const, ...perk }] : []),
       ...(box ? [{ kind: "box" as const, ...box }] : []),
       ...(trap ? [{ kind: "trap" as const, ...trap }] : []),
       ...(carry ? [{ kind: "carry" as const, ...carry }] : []),
@@ -4428,8 +4427,6 @@ export class GameScene extends Scene {
     const { cars, driving } = this.#world;
     const car = this.#bayed;
     const at = car && cars.find(car.id)?.pose.at;
-    // What's done to the car makes the next time dearer, not this one.
-    const price = pick && car ? garagePrice(pick.kind, car) : 0;
 
     if (!pick || !car || !at || !driving.service(car.id, pick)) {
       this.#fold(engine, null);
@@ -4439,7 +4436,8 @@ export class GameScene extends Scene {
     }
 
     this.#fold(engine, picked);
-    this.#spend(price);
+    // For the car as it was before: what's done to it makes the next time dearer, not this one.
+    this.#spend(garagePrice(pick.kind, car));
     this.#paid();
     this.#cues.worked(at, pick.kind);
   }
@@ -4620,20 +4618,6 @@ export class GameScene extends Scene {
       x: centers.reduce((sum, center) => sum + center.x, 0) / Math.max(1, centers.length),
       y: centers.reduce((sum, center) => sum + center.y, 0) / Math.max(1, centers.length),
     };
-  }
-
-  /**
-   * Offers a perk only where it does something: a rank of Pack Leader that brings no one new does nothing for those that fell.
-   *
-   * @param machine The perk machine in reach
-   * @returns What it offers
-   */
-  #worthwhile(machine: TPerkInReach): TOffer {
-    const { perk, offer } = machine;
-    const { pack } = this.#seat;
-    const wasted = perk === PACK_PERK && !isDefined(offer.blocked) && pack.wiped && perkEffect(PACK_PERK, this.#perks.rank(perk) + 1).pugs <= this.#perks.pack.pugs;
-
-    return wasted ? { ...offer, blocked: "fallen" } : offer;
   }
 
   /**

@@ -1,4 +1,4 @@
-import type { TGarageCar, TGaragePick } from "../src/core/garage";
+import type { TGarageCar } from "../src/core/garage";
 import type { TVec } from "../src/core/vec";
 
 import { describe, expect, it } from "vitest";
@@ -40,7 +40,7 @@ function builtUp(times: number): { readonly car: TGarageCar; readonly prices: nu
     const [pick] = garagePicks(car);
 
     if (pick) {
-      prices.push(pick.price);
+      prices.push(garagePrice(pick.kind, car));
       car = { ...car, kit: worked(car.kit, pick) };
     }
   }
@@ -86,10 +86,8 @@ describe("what a repair station offers for a car", () => {
   it("is charged for by what the car is like as it's done, not as the cards were dealt", () => {
     const scratched: TGarageCar = { ...WHOLE, health: 47 };
     const beaten: TGarageCar = { ...scratched, health: 10 };
-    const [fix] = garagePicks(scratched);
 
-    expect(fix).toEqual({ kind: "fix", price: garagePrice("fix", scratched) });
-    expect(garagePrice("fix", beaten)).toBe(garagePicks(beaten)[0]?.price);
+    expect(garagePicks(scratched)).toEqual(garagePicks(beaten));
     expect(garagePrice("fix", beaten)).toBeGreaterThan(garagePrice("fix", scratched) * 5);
   });
 
@@ -111,14 +109,13 @@ describe("what a repair station offers for a car", () => {
   });
 
   it("costs more the more there's to do, and the more was done", () => {
-    const priceOf = (car: TGarageCar, kind: TGaragePick["kind"]): number => garagePicks(car).find(pick => pick.kind === kind)!.price;
     const worn = { ...WHOLE, health: 8 };
     const dry = { ...WHOLE, fuel: 0 };
 
-    expect(priceOf(worn, "fix")).toBeGreaterThan(priceOf({ ...WHOLE, health: 30 }, "fix"));
-    expect(priceOf({ ...worn, kit: worked(PLAIN_KIT, { kind: "fix", price: 0 }) }, "fix")).toBeGreaterThan(priceOf(worn, "fix"));
-    expect(priceOf(dry, "fill")).toBeGreaterThan(priceOf({ ...WHOLE, fuel: 0.6 }, "fill"));
-    expect(priceOf({ ...dry, kit: worked(PLAIN_KIT, { kind: "fill", price: 0 }) }, "fill")).toBeGreaterThan(priceOf(dry, "fill"));
+    expect(garagePrice("fix", worn)).toBeGreaterThan(garagePrice("fix", { ...WHOLE, health: 30 }));
+    expect(garagePrice("fix", { ...worn, kit: worked(PLAIN_KIT, { kind: "fix" }) })).toBeGreaterThan(garagePrice("fix", worn));
+    expect(garagePrice("fill", dry)).toBeGreaterThan(garagePrice("fill", { ...WHOLE, fuel: 0.6 }));
+    expect(garagePrice("fill", { ...dry, kit: worked(PLAIN_KIT, { kind: "fill" }) })).toBeGreaterThan(garagePrice("fill", dry));
 
     const { prices } = builtUp(8);
 
@@ -138,11 +135,11 @@ describe("what a repair station offers for a car", () => {
   it("says what each card changes", () => {
     const { kit } = builtUp(100).car;
 
-    expect(garageChange({ kind: "fix", price: 0 }, { ...WHOLE, health: 12 })).toMatchObject({ before: "25%", after: "100%", gain: "+75%" });
-    expect(garageChange({ kind: "fill", price: 0 }, { ...WHOLE, fuel: 0.4 })).toMatchObject({ before: "40%", after: "100%", gain: "+60%" });
-    expect(garageChange({ kind: "tune", id: "ram", price: 0 }, WHOLE)).toMatchObject({ before: "100%", after: "125%", gain: "+25%" });
-    expect(garageChange({ kind: "tune", id: "shock", price: 0 }, WHOLE)).toMatchObject({ before: "–", after: "8 s", gain: null });
-    expect(garageChange({ kind: "tune", id: "shock", price: 0 }, { ...WHOLE, kit: { ...kit, tunes: { shock: 1 } } })).toMatchObject({ before: "8 s", after: "6 s" });
+    expect(garageChange({ kind: "fix" }, { ...WHOLE, health: 12 })).toMatchObject({ before: "25%", after: "100%", gain: "+75%" });
+    expect(garageChange({ kind: "fill" }, { ...WHOLE, fuel: 0.4 })).toMatchObject({ before: "40%", after: "100%", gain: "+60%" });
+    expect(garageChange({ kind: "tune", id: "ram" }, WHOLE)).toMatchObject({ before: "100%", after: "125%", gain: "+25%" });
+    expect(garageChange({ kind: "tune", id: "shock" }, WHOLE)).toMatchObject({ before: "–", after: "8 s", gain: null });
+    expect(garageChange({ kind: "tune", id: "shock" }, { ...WHOLE, kit: { ...kit, tunes: { shock: 1 } } })).toMatchObject({ before: "8 s", after: "6 s" });
   });
 });
 

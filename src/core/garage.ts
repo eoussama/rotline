@@ -27,11 +27,9 @@ export interface TCarKit {
 export const PLAIN_KIT: TCarKit = { tunes: {}, fixes: 0, fills: 0 };
 
 /**
- * What a repair station can do for a car, and the points it takes.
+ * What a repair station can do for a car. What it takes isn't on the card, as the car may be beaten up behind it.
  */
-export type TGaragePick
-  = | { readonly kind: "fix" | "fill"; readonly price: number }
-    | { readonly kind: "tune"; readonly id: TTuneId; readonly price: number };
+export type TGaragePick = { readonly kind: "fix" | "fill" } | { readonly kind: "tune"; readonly id: TTuneId };
 
 /**
  * Tells what a repair station can do for a car from what the bench can for a gun, among cards.
@@ -208,13 +206,12 @@ export function garagePrice(kind: TGaragePick["kind"], car: TGarageCar): number 
  */
 export function garagePicks(car: TGarageCar): TGaragePick[] {
   const { id, health, most, fuel, kit } = car;
-  const price = garagePrice("tune", car);
   const tunes = shuffled(TUNE_IDS, diceFor(id, CARDS_SALT, builtInto(kit))).filter(each => rankIn(kit, each) < TUNE_RANKS);
 
   return [
-    ...(health < most * SCRATCHED ? [{ kind: "fix", price: garagePrice("fix", car) } as const] : []),
-    ...(hasRoom(fuel) ? [{ kind: "fill", price: garagePrice("fill", car) } as const] : []),
-    ...tunes.map(each => ({ kind: "tune", id: each, price } as const)),
+    ...(health < most * SCRATCHED ? [{ kind: "fix" } as const] : []),
+    ...(hasRoom(fuel) ? [{ kind: "fill" } as const] : []),
+    ...tunes.map(each => ({ kind: "tune", id: each } as const)),
   ].slice(0, CARDS);
 }
 

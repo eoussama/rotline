@@ -173,12 +173,13 @@ export class PerkMachines {
    * @param feet Where the player stands
    * @param score The run's score
    * @param range How far the player can reach
+   * @param wiped Whether all that came along with them fell
    * @returns The machine and its offer, or `null`
    */
-  nearest(feet: TVec, score: TScore, range: number): TNullable<TPerkInReach> {
+  nearest(feet: TVec, score: TScore, range: number, wiped: boolean): TNullable<TPerkInReach> {
     const found = nearestTo(this.#machines, machine => machine.reach, feet, range);
 
-    return isDefined(found) ? { perk: found.item.perk, offer: perkOffer(found.item.perk, this.#ranks, score, this.#stocks(this.#turn.seat)), distance: found.distance, view: found.item.body } : null;
+    return isDefined(found) ? { perk: found.item.perk, offer: perkOffer(found.item.perk, this.#ranks, score, this.#stocks(this.#turn.seat), wiped), distance: found.distance, view: found.item.body } : null;
   }
 
   /**

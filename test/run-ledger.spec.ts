@@ -13,6 +13,7 @@ import { createScore } from "../src/core/scoring";
 import { Turn } from "../src/core/turn";
 import { LedgerKeeper, LedgerTeller } from "../src/net/ledger";
 import { Goals } from "../src/systems/goals";
+import { Pack } from "../src/systems/pack";
 import { runLedger } from "../src/systems/run-ledger";
 import { createStint } from "../src/systems/seat";
 
@@ -25,15 +26,17 @@ const SAVED = { ...NO_PROGRESS, bank: 480_000, mastery: { sam: 90_000 } };
  *
  * @returns How their run stands, and what the ledger puts in it
  */
-function guest(): { readonly stint: TStint; readonly goals: Goals; readonly part: (name: string) => TLedgerSection } {
+function guest(): { readonly stint: TStint; readonly goals: Goals; readonly pack: Pack; readonly part: (name: string) => TLedgerSection } {
   const stint: TStint = { ...createStint(), score: { ...createScore(), earned: 1200 }, given: 500, highlighted: 2 };
   const goals = new Goals(Math.random, { met: () => {}, missed: () => {} });
-  const needs = { turn: new Turn(), seats: [{ id: 0, stint, goals }], dealt: () => {} } as unknown as TRunLedgerNeeds;
+  const pack = new Pack({} as never, {} as never, {} as never);
+  const needs = { turn: new Turn(), seats: [{ id: 0, stint, goals, pack }], dealt: () => {} } as unknown as TRunLedgerNeeds;
   const { own } = runLedger(needs);
 
   return {
     stint,
     goals,
+    pack,
     part: (name) => {
       const section = own.get(name);
 
@@ -117,24 +120,17 @@ describe("who's in a run", () => {
 
 describe("a run that's taken over", () => {
   it("is told which pugs fell, and which didn't after all", () => {
-    const lost = new Set([0, 2]);
-    const pack = {
-      get lost() {
-        return [...lost];
-      },
-      mourn: (slot: number, fell: boolean) => (fell ? lost.add(slot) : lost.delete(slot)),
-    };
-    const part = runLedger({ turn: new Turn(), seats: [{ id: 0, pack }] } as unknown as TRunLedgerNeeds).own.get("pack");
+    const { pack, part } = guest();
+    const own = new Map([["pack", part("pack")]]);
 
-    invariant(part, "There's nothing about pugs");
+    [0, 2].forEach(slot => pack.mourn(slot, true));
 
-    const own = new Map([["pack", part]]);
     const whole = new LedgerTeller(own).whole();
 
-    lost.clear();
-    lost.add(1);
+    pack.forget();
+    pack.mourn(1, true);
     expect(new LedgerKeeper(own).settle(whole)).toBe(true);
-    expect([...lost]).toEqual([0, 2]);
+    expect(pack.lost).toEqual([0, 2]);
   });
 
   it.each([{ id: "blades", target: 20, done: 4, state: "open" } as const, null])("goes on from how many goals each player met in a row, with %o set", (contract) => {

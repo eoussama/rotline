@@ -30,8 +30,8 @@ export interface TCompanionBite {
 
 /**
  * A companion: it comes along on every run once unlocked, brings its owner what zombies drop and
- * bites those that get close. What would hurt its owner hurts it too, and it falls once it's had too much, till the
- * next round starts.
+ * bites those that get close. What would hurt its owner hurts it too, and once it's had too much it falls, for the
+ * rest of the run.
  */
 export interface TCompanion {
   readonly name: string;
