@@ -1,6 +1,5 @@
 import type { TAbilityEffect } from "../content/abilities";
 import type { TCallId } from "../content/calls";
-import type { TSurvivorId } from "../content/survivors";
 import type { TBlast } from "../content/weapons";
 import type { Bullets } from "./bullets";
 import type { TCue, TCueStage, TFlight } from "./cues";
@@ -105,7 +104,7 @@ function reflect(stage: TToldStage, cue: TCue): void {
 
     case "ability":
       if (seat && !mine) {
-        seat.special = startSpecial(first as TSurvivorId, second as TAbilityEffect, isDefined(seat.ability.rivals));
+        seat.special = startSpecial(second as TAbilityEffect, isDefined(seat.ability.rivals));
       }
       break;
 

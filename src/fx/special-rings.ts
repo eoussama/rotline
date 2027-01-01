@@ -2,7 +2,8 @@ import type { ExcaliburGraphicsContext, Scene } from "excalibur";
 import type { TVec } from "../core/vec";
 
 import { blob, paintCanvas } from "../art/canvas";
-import { wayOf } from "../core/vec";
+import { SPECIAL_LAST } from "../core/special";
+import { wayOf, ZERO } from "../core/vec";
 import { DrawLayer, stamp } from "./draw-layer";
 
 
@@ -30,9 +31,9 @@ const PIECE = 34;
 const LANDS = { seconds: 0.28, from: 1.3 } as const;
 
 /**
- * The share of its time from which on an ability is running out, which its ring blinks over, and how often in a second.
+ * How often in a second a ring blinks as its ability runs out.
  */
-const LAST = { share: 0.25, blinks: 3.2 } as const;
+const BLINKS = 3.2;
 
 /**
  * The glow around their feet: how wide its picture is, in pixels, how large it's drawn, and how strongly.
@@ -99,14 +100,14 @@ export class SpecialRings {
     const { pieces, spots, glow } = this.#artOf(color);
     const landed = Math.min(1, age / LANDS.seconds);
     const size = RING.drawn * (1 + (LANDS.from - 1) * (1 - landed) ** 2);
-    const bright = share > LAST.share ? 1 : 0.6 + 0.4 * Math.cos(age * LAST.blinks * Math.PI * 2);
+    const bright = share > SPECIAL_LAST ? 1 : 0.6 + 0.4 * Math.cos(age * BLINKS * Math.PI * 2);
+    const left = Math.ceil(share * RING.pieces);
     const { opacity } = context;
 
     stamp(context, glow, { x: at.x, y: at.y, rotation: 0, scale: GLOW.drawn * RING.flat, stretch: 1 / RING.flat, opacity: landed * bright * GLOW.opacity * (0.85 + 0.15 * Math.sin(age * 5)) });
-    context.opacity = landed;
 
     for (const [index, { x, y }] of spots.entries()) {
-      const lit = index < Math.ceil(share * RING.pieces);
+      const lit = index < left;
 
       context.opacity = landed * (lit ? bright : 1);
       context.drawImage(pieces, index * PIECE, lit ? 0 : PIECE, PIECE, PIECE, at.x + (x - PIECE / 2) * size, at.y + (y - PIECE / 2) * size, PIECE * size, PIECE * size);
@@ -180,7 +181,7 @@ function paintArt(color: string): TRingArt {
     spots,
     pieces: paintCanvas(pieces * PIECE, PIECE * 2, (context) => {
       for (const [index, angle] of middles.entries()) {
-        const spot = spots[index] ?? { x: 0, y: 0 };
+        const spot = spots[index] ?? ZERO;
 
         for (const lit of [true, false]) {
           const row = lit ? 0 : PIECE;

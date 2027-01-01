@@ -2,6 +2,7 @@ import type { ExcaliburGraphicsContext } from "excalibur";
 
 import { isDefined } from "@eoussama/core";
 import { Canvas } from "excalibur";
+import { closest } from "../core/vec";
 import { shelf } from "../fx/shelf";
 
 
@@ -68,9 +69,9 @@ export class GroundPicture extends Canvas {
     PAINTED.set(this.#key, this);
 
     while (PAINTED.size > PAINTED_KEPT) {
-      const [oldest] = [...PAINTED.values()].sort((a, b) => a.#seen - b.#seen);
+      const oldest = closest(PAINTED.values(), painted => painted.#seen, this.#seen - OUT_OF_SIGHT)?.item;
 
-      if (!oldest || this.#seen - oldest.#seen < OUT_OF_SIGHT) {
+      if (!oldest) {
         break;
       }
 

@@ -1161,7 +1161,7 @@ export class GameScene extends Scene {
       used: (effect, at) => {
         const { profile: { survivor } } = this.#seat;
 
-        this.#seat.special = startSpecial(survivor, effect, isDefined(this.#rivals));
+        this.#seat.special = startSpecial(effect, isDefined(this.#rivals));
         this.#cues.ability(survivor, effect, at);
       },
       over: () => this.#cues.abilityOver(),
@@ -5270,7 +5270,7 @@ export class GameScene extends Scene {
    * @returns Their tag
    */
   #tagOf(seat: Seat): TCrewTag {
-    const { player, calling, standing, special } = seat;
+    const { player, profile, calling, standing, special } = seat;
     const { own, name, color } = this.#viewOf(seat);
 
     return {
@@ -5282,7 +5282,7 @@ export class GameScene extends Scene {
       health: this.#isRival(seat) ? null : player.healthShare,
       down: downShares(standing, SETTINGS.crew.downs),
       call: calling && standing.state !== "out" ? { text: TEAM_CALLS[calling.id].text, age: TEAM_CALLS[calling.id].seconds - calling.left } : null,
-      special: special && !player.dead ? { name: ABILITIES[special.survivor].name, color: ABILITIES[special.survivor].color, age: special.age } : null,
+      special: special && !player.dead ? { name: ABILITIES[profile.survivor].name, color: ABILITIES[profile.survivor].color, age: special.age } : null,
     };
   }
 
@@ -5293,9 +5293,9 @@ export class GameScene extends Scene {
    * @returns Its mark, if there's any to show
    */
   #ringOf(seat: Seat): readonly TSpecialMark[] {
-    const { player, special } = seat;
+    const { player, profile, special } = seat;
 
-    return special && special.left > 0 && !player.dead && player.rides === null ? [{ at: player.pos, color: ABILITIES[special.survivor].color, share: special.left / special.lasts, age: special.age }] : [];
+    return special && special.left > 0 && !player.dead && player.rides === null ? [{ at: player.pos, color: ABILITIES[profile.survivor].color, share: special.left / special.lasts, age: special.age }] : [];
   }
 
   /**
@@ -5304,13 +5304,13 @@ export class GameScene extends Scene {
    * @returns It, or `null` with none going on
    */
   get #special(): TNullable<TSpecialView> {
-    const { player, special } = this.#own;
+    const { player, profile: { survivor }, special } = this.#own;
 
     if (!special || player.dead || this.#phase === "over") {
       return null;
     }
 
-    const { survivor, age, left, lasts } = special;
+    const { age, left, lasts } = special;
     const { name, description, color } = ABILITIES[survivor];
 
     return {
@@ -5900,7 +5900,6 @@ export class GameScene extends Scene {
       warm: () => this.#cues.engineWarm(),
       off: () => this.#castOff(),
     });
-    this.#fitCamera(world);
 
     return world;
   }
@@ -7133,11 +7132,9 @@ export class GameScene extends Scene {
 
   /**
    * Keeps the camera within the town as it stands.
-   *
-   * @param world The town
    */
-  #fitCamera(world = this.#world): void {
-    const { left, top, right, bottom } = world.extent;
+  #fitCamera(): void {
+    const { left, top, right, bottom } = this.#world.extent;
 
     this.#bounds.target = new BoundingBox(left, top, right, bottom);
   }
@@ -7169,6 +7166,7 @@ export class GameScene extends Scene {
     // Every run builds its town afresh.
     this.#world.dispose();
     this.#world = this.#buildWorld(seed);
+    this.#fitCamera();
     this.#horde.reset();
     this.#bullets.reset();
     this.#explosives.reset();

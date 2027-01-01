@@ -54,8 +54,8 @@ describe("a survivor's ability, once let go", () => {
   });
 
   it("runs out by the players' clock, or by the world's for what it did to the horde", () => {
-    const sam = startSpecial("sam", abilityEffect(ABILITIES.sam, 1), false);
-    const vex = startSpecial("vex", abilityEffect(ABILITIES.vex, 1), false);
+    const sam = startSpecial(abilityEffect(ABILITIES.sam, 1), false);
+    const vex = startSpecial(abilityEffect(ABILITIES.vex, 1), false);
 
     expect(runOut(sam, 1).lasted).toBeCloseTo(sam.lasts, 1);
     expect(runOut(sam, 0.5).lasted).toBeCloseTo(sam.lasts, 1);
@@ -64,7 +64,7 @@ describe("a survivor's ability, once let go", () => {
   });
 
   it("is named for as long as it takes to read, however soon it's over", () => {
-    const shaun = startSpecial("shaun", abilityEffect(ABILITIES.shaun, 1), false);
+    const shaun = startSpecial(abilityEffect(ABILITIES.shaun, 1), false);
 
     expect(shaun.lasts).toBeLessThan(SPECIAL_TITLE);
     expect(runOut(shaun, 1).lasted).toBeCloseTo(shaun.lasts, 1);

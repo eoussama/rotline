@@ -325,6 +325,29 @@ export function waveHarm(damage: number): number {
 }
 
 /**
+ * Works out how long something keeps a player from harm: for less in a match, where those shooting at them wait it out.
+ *
+ * @param seconds How long it does in a run
+ * @param match Whether they're in a match
+ * @returns How long it does here, in seconds
+ */
+export function guardFor(seconds: number, match: boolean): number {
+  return match ? Math.min(RIVAL_HARM.guard, seconds) : seconds;
+}
+
+/**
+ * Works out how long something leaves another player reeling.
+ *
+ * @param seconds How long it holds a zombie
+ * @returns How long it holds them, in seconds
+ */
+export function reelsFor(seconds: number): number {
+  const { share, most } = RIVAL_HARM.stun;
+
+  return Math.min(most, seconds * share);
+}
+
+/**
  * The share of the spots, the best of them, that someone comes back at one of.
  */
 const CHOICE = 0.25;

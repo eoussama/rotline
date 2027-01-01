@@ -1,17 +1,15 @@
 import type { TNullable } from "@eoussama/core";
 import type { TAbilityEffect } from "../content/abilities";
-import type { TSurvivorId } from "../content/survivors";
 
 import { RIVAL_HARM } from "../content/versus";
+import { guardFor, reelsFor } from "./versus";
 
 
 
 /**
- * A survivor's ability since it was let go: whose it is, how long it lasts and still does, and how long ago that was, in
- * seconds.
+ * A survivor's ability since it was let go: how long it lasts and still does, and how long ago that was, in seconds.
  */
 export interface TSpecial {
-  readonly survivor: TSurvivorId;
   /** Whether it's about what it did to the horde, which slows down with the world, rather than about the survivor */
   readonly outward: boolean;
   readonly lasts: number;
@@ -36,6 +34,11 @@ export const SPECIAL_LEAVES = 0.22;
 export const SPECIAL_TIMED = 2;
 
 /**
+ * The share of its time from which on an ability is running out, which all that counts it down shows alike.
+ */
+export const SPECIAL_LAST = 0.25;
+
+/**
  * Works out how long an ability lasts: what it does for the survivor, or to those around them, until the last of it.
  *
  * @param effect What it does
@@ -43,8 +46,6 @@ export const SPECIAL_TIMED = 2;
  * @returns How long, in seconds
  */
 export function lastsFor(effect: TAbilityEffect, match: boolean): number {
-  const { guard, burn, stun } = RIVAL_HARM;
-
   switch (effect.kind) {
     case "supply":
 
@@ -57,31 +58,30 @@ export function lastsFor(effect: TAbilityEffect, match: boolean): number {
       return effect.rings * effect.gap;
 
     case "heal":
-      return match ? Math.min(guard, effect.guard) : effect.guard;
+      return guardFor(effect.guard, match);
 
     case "fire":
-      return match ? burn.seconds : effect.burn.seconds;
+      return match ? RIVAL_HARM.burn.seconds : effect.burn.seconds;
 
     case "shells":
       return effect.count * effect.gap;
 
     case "stun":
-      return match ? Math.min(stun.most, effect.seconds * stun.share) : effect.seconds;
+      return match ? reelsFor(effect.seconds) : effect.seconds;
   }
 }
 
 /**
  * Starts the clock on an ability someone let go.
  *
- * @param survivor Whose it is
  * @param effect What it does
  * @param match Whether it's in a match
  * @returns It, just let go
  */
-export function startSpecial(survivor: TSurvivorId, effect: TAbilityEffect, match: boolean): TSpecial {
+export function startSpecial(effect: TAbilityEffect, match: boolean): TSpecial {
   const lasts = lastsFor(effect, match);
 
-  return { survivor, outward: effect.kind === "fire" || effect.kind === "stun", lasts, left: lasts, age: 0 };
+  return { outward: effect.kind === "fire" || effect.kind === "stun", lasts, left: lasts, age: 0 };
 }
 
 /**

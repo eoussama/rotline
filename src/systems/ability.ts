@@ -15,12 +15,13 @@ import { Color } from "excalibur";
 
 import { PLAIN_SHOT } from "../actors/bullet";
 import { ABILITIES } from "../content/abilities";
-import { RIVAL_HARM, RUSH } from "../content/versus";
+import { RUSH } from "../content/versus";
 import { abilityEffect, chargeFor, ringOfWays } from "../core/ability";
 import { refillAll } from "../core/loadout";
 import { pickOne } from "../core/random";
 import { lastsFor } from "../core/special";
 import { offset } from "../core/vec";
+import { guardFor } from "../core/versus";
 
 
 
@@ -271,7 +272,7 @@ export class Ability {
 
       case "rampage":
         arsenal.rage = effect.melee;
-        player.shield(this.#guard(effect.guard));
+        player.shield(guardFor(effect.guard, isDefined(this.rivals)));
         this.#run(effect, lasts);
         break;
 
@@ -339,16 +340,6 @@ export class Ability {
       this.#stop();
       this.#on.over();
     }
-  }
-
-  /**
-   * How long it keeps the player from harm: for less in a match, where those shooting at them wait it out.
-   *
-   * @param seconds How long it does in a run
-   * @returns How long it does here
-   */
-  #guard(seconds: number): number {
-    return this.rivals ? Math.min(RIVAL_HARM.guard, seconds) : seconds;
   }
 
   /**

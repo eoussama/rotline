@@ -11,6 +11,7 @@ import { RIVAL_HARM } from "../content/versus";
 import { inSwing } from "../core/melee";
 import { Past } from "../core/past";
 import { distance } from "../core/vec";
+import { reelsFor } from "../core/versus";
 
 
 
@@ -313,9 +314,7 @@ export class Rivals {
    * @param seconds How long it would hold a zombie, which it does a player for less
    */
   stun(player: Player, seconds: number): void {
-    const { share, most } = RIVAL_HARM.stun;
-
-    player.stun(Math.min(most, seconds * share));
+    player.stun(reelsFor(seconds));
   }
 
   /**

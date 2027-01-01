@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 
-import { element, replay, setHidden, setText, setTicking } from "./dom";
+import { SPECIAL_LAST } from "../core/special";
+import { element, icon, setHidden, setText, setTicking } from "./dom";
 import "./special-card.css";
 
 
@@ -27,18 +28,13 @@ export interface TSpecialView {
 const FITTING = 13;
 
 /**
- * The share of its time from which on an ability is running out.
- */
-const LAST_OF_IT = 0.25;
-
-/**
  * Says what the player's ability is as they let it go, across the side of the screen with the survivor's face by it, and
  * counts down for as long as it lasts, under the score.
  */
 export class SpecialCard {
   readonly title = element("div", "special");
   readonly timer = element("div", "special-timer");
-  readonly #face = element("img", "special__face");
+  readonly #face = icon("special__face");
   readonly #name = element("div", "special__name stencil");
   readonly #line = element("div", "special__line");
   readonly #counted = element("span", "special-timer__name");
@@ -54,8 +50,6 @@ export class SpecialCard {
   constructor() {
     const words = element("div", "special__words");
 
-    this.#face.alt = "";
-    this.#face.draggable = false;
     words.append(this.#name, this.#line);
     this.title.append(element("span", "special__band"), this.#face, words);
     this.title.hidden = true;
@@ -78,7 +72,6 @@ export class SpecialCard {
       setText(this.#line, description);
       this.title.style.setProperty("--long", String(Math.max(1, name.length / FITTING)));
       this.#face.src = portrait;
-      replay(this.title, "special--in");
     }
 
     setHidden(this.title, !titled);
@@ -86,21 +79,19 @@ export class SpecialCard {
 
     const left = special?.left ?? null;
 
+    this.#paint(special);
     setHidden(this.timer, !left);
 
     if (!special || !left) {
-      this.#paint(special);
-
       return;
     }
 
     const { seconds, share } = left;
     const shown = share.toFixed(3);
 
-    this.#paint(special);
     setText(this.#counted, special.name);
     setTicking(this.#seconds, Math.ceil(seconds), String);
-    this.timer.classList.toggle("special-timer--last", share <= LAST_OF_IT);
+    this.timer.classList.toggle("special-timer--last", share <= SPECIAL_LAST);
 
     if (shown !== this.#share) {
       this.#share = shown;
