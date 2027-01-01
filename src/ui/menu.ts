@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
+import type { TFeatureId } from "../content/features";
 import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId, TRunModeId, TVersusId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
@@ -28,15 +29,17 @@ import { version } from "../../package.json";
 import { ABILITIES } from "../content/abilities";
 import { ARENAS } from "../content/arenas";
 import { ARMORY } from "../content/armory";
+import { FEATURES } from "../content/features";
 import { MILESTONES, unlockDescription, unlockName } from "../content/milestones";
 import { isVersus, MODES, RUN_MODES, VERSUS_MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { STREAK_PAY, TASK_PAY } from "../content/tasks";
 import { USUAL_MATCH } from "../content/versus";
-import { canBuy, neededFor, nextItem, onShow, topThreat, unlockedOf } from "../core/armory";
+import { canBuy, neededFor, nextItem, onShow, stockOf, topThreat, unlockedOf } from "../core/armory";
 import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
 import { DAILY_BONUS, dayOf } from "../core/daily";
 import { deedLine, deedShare } from "../core/deeds";
+import { isPlayed, leavable } from "../core/features";
 import { clock, ordinal, percent, points } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
@@ -66,7 +69,7 @@ import "./menu.css";
 /**
  * The menu's screens.
  */
-export type TMenuScreen = "title" | "daily" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "fallen" | "over" | "records" | "armory" | "together" | "lobby";
+export type TMenuScreen = "title" | "daily" | "seed" | "setup" | "paused" | "settings" | "comfort" | "controls" | "fallen" | "over" | "records" | "armory" | "together" | "lobby" | "custom";
 
 /**
  * What the player picks before a run: who they play, and how.
@@ -78,6 +81,8 @@ export interface TRunChoice {
   readonly threat: number;
   /** What's settled for a match, should the mode be one */
   readonly match: TMatchSetup;
+  /** What's left out of what's played in a room, which a run played alone never goes without */
+  readonly off: readonly TFeatureId[];
 }
 
 /**
@@ -187,6 +192,8 @@ export interface TRunSummary extends TShareable {
   readonly earned: readonly string[];
   /** Whether the run counted toward records and unlocks, which runs in dev mode don't */
   readonly recorded: boolean;
+  /** Whether only what it earned counts, as some of the dead were left out of it */
+  readonly eased: boolean;
   /** What the run banked, or `null` when it banked nothing */
   readonly banked: TNullable<TBankedLine>;
   /** The points it fell short of getting the player back up, or `null` when that isn't why it ended */
@@ -221,12 +228,35 @@ export interface TBankedLine {
 type TItem
   = | TButtonItem
     | { readonly kind: "level"; readonly label: string; readonly key: TLevelPreference }
-    | { readonly kind: "toggle"; readonly label: string; readonly key: TTogglePreference }
+    | TToggleItem
+    | TLeadItem
     | { readonly kind: "binding"; readonly label: string; readonly action: TBindable }
     | TFieldItem
     | { readonly kind: "tab"; readonly shelf: TShelf }
     | { readonly kind: "unlock"; readonly unlock: TArmoryItem }
     | TChoiceItem;
+
+/**
+ * A line that turns something on and off.
+ */
+interface TToggleItem {
+  readonly kind: "toggle";
+  readonly label: string;
+  readonly on: () => boolean;
+  readonly flip: () => void;
+  /** What it's listed under, along with those next to it */
+  readonly group?: string;
+}
+
+/**
+ * A line that leads to a screen of its own, with how things stand there.
+ */
+interface TLeadItem {
+  readonly kind: "lead";
+  readonly label: string;
+  readonly state: () => string;
+  readonly use: () => void;
+}
 
 /**
  * A line to type in, such as a town's seed.
@@ -363,7 +393,7 @@ const INVITED: Readonly<Record<TShared, string>> = { ...SHARED, dropped: t("Invi
  */
 const HANDLED_KEYS = new Set(["Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: t("Paused"), settings: t("Settings"), comfort: t("Settings"), controls: t("Settings"), fallen: t("You died"), over: t("You died"), records: "Rotline", armory: t("Armory"), together: "Rotline", lobby: "Rotline" };
+const TITLES: Readonly<Record<TMenuScreen, string>> = { title: "Rotline", daily: "Rotline", seed: "Rotline", setup: "Rotline", paused: t("Paused"), settings: t("Settings"), comfort: t("Settings"), controls: t("Settings"), fallen: t("You died"), over: t("You died"), records: "Rotline", armory: t("Armory"), together: "Rotline", lobby: "Rotline", custom: "Rotline" };
 
 const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   title: "",
@@ -380,6 +410,7 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
   armory: t("Everything you earn in a run is banked. What you unlock here is yours for good, and turns up in your next run."),
   together: "",
   lobby: "",
+  custom: "",
 };
 
 /**
@@ -779,7 +810,7 @@ export class Menu {
   #rows: HTMLElement[] = [];
   #highlighted = 0;
   /** Who the next run is played as, and how */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, off: [] };
   /** The mode last picked against the dead, which is all there is to play alone, and against other players */
   #runMode: TRunModeId = "survival";
   /** The last survivor picked out of those they've unlocked */
@@ -868,7 +899,7 @@ export class Menu {
    */
   show(screen: TNullable<TMenuScreen>): void {
     // The room may be gone by the time they're back from somewhere else.
-    if (screen === "lobby" && !this.#room.here) {
+    if ((screen === "lobby" || screen === "custom") && !this.#room.here) {
       this.show("together");
 
       return;
@@ -894,7 +925,7 @@ export class Menu {
       return;
     }
 
-    if (!SETTINGS_SCREENS.has(screen) && screen !== "armory") {
+    if (!SETTINGS_SCREENS.has(screen) && screen !== "armory" && screen !== "custom") {
       this.#returnTo = screen;
     }
 
@@ -944,11 +975,13 @@ export class Menu {
       ? this.#setupLine()
       : screen === "lobby"
         ? lobbyLine(this.#room, this.#loadingText)
-        : screen === "together" && why
-          ? APART[why]
-          : screen === "paused" && gathering?.members.some(({ seat, aboard }) => aboard && seat !== gathering.here)
-            ? t("The town goes on while this is open.")
-            : TAGLINES[screen];
+        : screen === "custom"
+          ? isVersus(this.#choice.mode) ? t("What's off stays out of the match, for everyone.") : t("What's off stays out of the run, for everyone. With any zombies off, it only earns points: no records, milestones, daily tasks or Armory requirements.")
+          : screen === "together" && why
+            ? APART[why]
+            : screen === "paused" && gathering?.members.some(({ seat, aboard }) => aboard && seat !== gathering.here)
+              ? t("The town goes on while this is open.")
+              : TAGLINES[screen];
 
     setText(this.#tagline, line);
     this.#tagline.hidden = line === "";
@@ -964,8 +997,15 @@ export class Menu {
     this.#ownUp();
 
     // Out of the room, they're back where they'd go into another.
-    if (screen === "lobby" && !this.#room.here) {
+    if ((screen === "lobby" || screen === "custom") && !this.#room.here) {
       this.show("together");
+
+      return;
+    }
+
+    // What's left out is the host's to pick.
+    if (screen === "custom" && !this.#hosts) {
+      this.show("lobby");
 
       return;
     }
@@ -1016,7 +1056,17 @@ export class Menu {
     this.#items = this.#itemsOf(screen);
     this.#rows = this.#items.map((item, index) => this.#row(item, index));
     this.#tabs.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind === "tab"));
-    this.#list.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind !== "tab"));
+    this.#list.replaceChildren(...this.#rows.flatMap((row, index) => {
+      const item = this.#items[index];
+      const before = this.#items[index - 1];
+      const group = item?.kind === "toggle" ? item.group : null;
+
+      if (item?.kind === "tab") {
+        return [];
+      }
+
+      return group && (before?.kind !== "toggle" || before.group !== group) ? [chip("menu__heading menu__group stencil", group), row] : [row];
+    }));
     // How many lines there are to pick from before the first button, which a room sets out side by side.
     const picks = this.#items.findIndex(({ kind }) => kind === "button");
 
@@ -1110,9 +1160,9 @@ export class Menu {
     this.#showBanked(summary);
     fillPairs(this.#summary, match?.rows ?? summaryRows(summary), match?.rows[0]?.[0] ?? t("Score"));
     fillPairs(this.#details, summary.details);
-    setText(this.#place, !summary.recorded ? "Dev mode: nothing is saved" : isDefined(summary.place) ? placeLine(summary.place, summary) : "");
+    setText(this.#place, !summary.recorded ? "Dev mode: nothing is saved" : summary.eased ? t("Some zombies were off: only the points count") : isDefined(summary.place) ? placeLine(summary.place, summary) : "");
     this.#place.classList.toggle("menu__place--best", summary.recorded && summary.place === 1);
-    this.#place.classList.toggle("menu__place--quiet", !summary.recorded);
+    this.#place.classList.toggle("menu__place--quiet", !summary.recorded || summary.eased);
     this.#unlocked.replaceChildren(
       ...summary.unlocked.map(name => chip("menu__unlock", t("Unlocked: {name}", { name }))),
       ...(summary.earned.length > 0 ? [chip("menu__unlock", t("Requirement met: {names}", { names: named(summary.earned) }))] : []),
@@ -1297,7 +1347,7 @@ export class Menu {
       this.#actions.moved();
     }
 
-    if ((item?.kind === "button" || item?.kind === "binding" || item?.kind === "unlock" || item?.kind === "tab") && controls.adjust !== 0) {
+    if ((item?.kind === "button" || item?.kind === "toggle" || item?.kind === "lead" || item?.kind === "binding" || item?.kind === "unlock" || item?.kind === "tab") && controls.adjust !== 0) {
       this.#highlight(this.#toward(controls.adjust, 0));
     }
 
@@ -1415,6 +1465,13 @@ export class Menu {
       case "lobby":
         return this.#roomItems();
 
+      case "custom":
+        return [
+          ...this.#leavable.map(id => this.#featureToggle(id)),
+          { kind: "button", label: t("Turn everything on"), use: () => this.#leaveOut([]) },
+          { kind: "button", label: t("Back"), use: () => this.#back() },
+        ];
+
       case "paused":
         return [
           { kind: "button", label: t("Resume"), use: this.#actions.resume },
@@ -1442,11 +1499,11 @@ export class Menu {
           { kind: "level", label: t("Ambiance volume"), key: "musicVolume" },
           { kind: "level", label: t("Effects volume"), key: "effectsVolume" },
           { kind: "level", label: t("Touch aim assist"), key: "aimAssist" },
-          { kind: "toggle", label: t("Screen shake"), key: "screenShake" },
-          { kind: "toggle", label: t("Damage numbers"), key: "damageNumbers" },
-          { kind: "toggle", label: t("High effects"), key: "highEffects" },
-          ...(canRumble() ? [{ kind: "toggle" as const, label: t("Vibration"), key: "vibration" as const }] : []),
-          { kind: "toggle", label: t("Show FPS"), key: "showFps" },
+          this.#preference(t("Screen shake"), "screenShake"),
+          this.#preference(t("Damage numbers"), "damageNumbers"),
+          this.#preference(t("High effects"), "highEffects"),
+          ...(canRumble() ? [this.#preference(t("Vibration"), "vibration")] : []),
+          this.#preference(t("Show FPS"), "showFps"),
           { kind: "button", label: t("Comfort and language"), use: () => this.show("comfort") },
           ...(hasButtons() ? [{ kind: "button" as const, label: t("Controls"), use: () => this.show("controls") }] : []),
           ...(this.#actions.dev ? [{ kind: "button" as const, label: "Dev mode", use: this.#actions.dev }] : []),
@@ -1459,7 +1516,7 @@ export class Menu {
           this.#option(t("Colors"), "colorVision", COLOR_VISION_IDS, id => COLOR_VISIONS[id], id => (id === "full" ? t("As they were painted") : t("Shifted, so what looks alike to you doesn't"))),
           // The game starts over to speak another, which a run in the middle of it wouldn't survive.
           ...(this.#returnTo === "title" ? [this.#option(t("Language"), "language", LANGUAGE_IDS, id => LANGUAGES[id].name, id => (id === spokenLanguage() ? t("What the game speaks") : t("The game restarts to speak it")))] : []),
-          { kind: "toggle", label: t("Tips"), key: "tips" },
+          this.#preference(t("Tips"), "tips"),
           { kind: "button", label: t("Back"), use: () => this.#back() },
         ];
 
@@ -1513,9 +1570,57 @@ export class Menu {
       this.#remember(mode);
     }
 
-    if (this.#screen === "lobby") {
+    if (this.#screen === "lobby" || this.#screen === "custom") {
       this.#actions.room?.change(this.#choice, this.#roomSeed);
     }
+  }
+
+  /**
+   * Lists what the player can leave out of what's played in their room, the way it's played.
+   *
+   * @returns It, in the order it's listed
+   */
+  get #leavable(): readonly TFeatureId[] {
+    return leavable(stockOf(this.#progress), this.#progress.done.round ?? 0).filter(id => isPlayed(id, this.#choice.mode));
+  }
+
+  /**
+   * Leaves things out of what's played in the player's room.
+   *
+   * @param off What's left out from now on
+   */
+  #leaveOut(off: readonly TFeatureId[]): void {
+    this.#pick({ off });
+    this.#refresh();
+  }
+
+  /**
+   * Builds the line that turns something on and off in the player's room.
+   *
+   * @param id What can be left out
+   * @returns The line
+   */
+  #featureToggle(id: TFeatureId): TToggleItem {
+    const { name, dead } = FEATURES[id];
+    const on = (): boolean => !this.#choice.off.includes(id);
+
+    return { kind: "toggle", label: name, group: dead ? t("Zombies") : t("In town"), on, flip: () => this.#leaveOut(on() ? [...this.#choice.off, id] : this.#choice.off.filter(left => left !== id)) };
+  }
+
+  /**
+   * Builds the line that leads to all that can be left out of what's played in the player's room, there once they've
+   * unlocked any of it.
+   *
+   * @returns The line, or none
+   */
+  #customLead(): readonly TLeadItem[] {
+    const state = (): string => {
+      const off = this.#leavable.filter(id => this.#choice.off.includes(id)).length;
+
+      return off > 0 ? t("{count} off", { count: off }) : t("All on");
+    };
+
+    return this.#leavable.length > 0 ? [{ kind: "lead", label: t("Customize"), state, use: () => this.show("custom") }] : [];
   }
 
   /**
@@ -1580,6 +1685,7 @@ export class Menu {
               },
               enter: () => this.#move(1),
             },
+            ...this.#customLead(),
             { kind: "button" as const, label: t("Start"), use: () => this.#actions.room?.start(), text: this.#unlessLoading(t("Start")) },
           ]
         : []),
@@ -1731,7 +1837,8 @@ export class Menu {
   #toBring(): TRunChoice {
     this.#daily = false;
     this.#invited = null;
-    this.#choice = this.#lockedBy(this.#choice.survivor) ? { ...this.#choice, survivor: "sam" } : this.#choice;
+    // Every room opens with everything in it.
+    this.#choice = { ...this.#choice, survivor: this.#lockedBy(this.#choice.survivor) ? "sam" : this.#choice.survivor, off: [] };
 
     return this.#choice;
   }
@@ -1748,15 +1855,17 @@ export class Menu {
     this.#hosts = hosts;
 
     if (hosts && !before) {
-      const { mode, threat, seed, match } = gathering.setup;
+      const { mode, threat, seed, match, off } = gathering.setup;
       const tier = Math.min(threat, topThreat(this.#progress));
+      const ours = leavable(stockOf(this.#progress), this.#progress.done.round ?? 0);
+      const left = off.filter(id => ours.includes(id));
 
       this.#roomSeed = seed;
-      this.#choice = { ...this.#choice, mode, threat: tier, match };
+      this.#choice = { ...this.#choice, mode, threat: tier, match, off: left };
       this.#remember(mode);
 
-      // A tier they've yet to unlock themselves isn't theirs to call.
-      if (tier !== threat) {
+      // A tier they've yet to unlock themselves isn't theirs to call, nor is what they couldn't turn back on.
+      if (tier !== threat || left.length !== off.length) {
         this.#actions.room?.change(this.#choice, seed);
       }
     }
@@ -1786,6 +1895,17 @@ export class Menu {
         this.#refresh();
       }
     });
+  }
+
+  /**
+   * Builds the line that turns a preference on and off.
+   *
+   * @param label What the preference is called
+   * @param key The preference
+   * @returns The line
+   */
+  #preference(label: string, key: TTogglePreference): TToggleItem {
+    return { kind: "toggle", label, on: () => this.#preferences[key], flip: () => this.#setPreferences(toggle(this.#preferences, key)) };
   }
 
   /**
@@ -1967,7 +2087,7 @@ export class Menu {
       row.style.setProperty("--glow", item.unlock.color);
       row.append(picture, label(item.unlock.name), element("span", "menu__value"), element("span", "menu__detail"), element("span", "menu__more"), ...(item.unlock.deed ? [deedRow()] : []), element("span", "menu__toward"));
     }
-    else if (item.kind === "toggle" || item.kind === "binding") {
+    else if (item.kind === "toggle" || item.kind === "lead" || item.kind === "binding") {
       row.append(label(item.label), element("span", "menu__value"));
     }
     else if (item.kind === "button") {
@@ -2280,8 +2400,9 @@ export class Menu {
       return 0;
     }
 
-    // The armory's tabs and its last button stay put as its cards scroll under them.
-    const pinned = (index: number): number => (this.#screen !== "armory" ? 0 : this.#items[index]?.kind === "tab" ? -PINNED : this.#items[index]?.kind === "button" ? PINNED : 0);
+    // The armory's tabs and its last button stay put as its cards scroll under them, as a room's buttons do.
+    const scrolls = this.#screen === "armory" || this.#screen === "lobby" || this.#screen === "custom";
+    const pinned = (index: number): number => (!scrolls ? 0 : this.#items[index]?.kind === "tab" ? -PINNED : this.#items[index]?.kind === "button" ? PINNED : 0);
     const apart = boxes.map((box, index) => ({ index, x: box.left - from.left, y: box.top - from.top + pinned(index) - pinned(this.#highlighted) }));
 
     if (across !== 0) {
@@ -2522,7 +2643,7 @@ export class Menu {
     this.#stopListening();
     this.#actions.used();
 
-    if (item.kind === "button") {
+    if (item.kind === "button" || item.kind === "lead") {
       item.use();
     }
     else if (item.kind === "binding") {
@@ -2531,7 +2652,7 @@ export class Menu {
       }
     }
     else if (item.kind === "toggle") {
-      this.#setPreferences(toggle(this.#preferences, item.key));
+      item.flip();
     }
     else if (item.kind === "field") {
       // A keyboard or gamepad lands in the field, to type.
@@ -2562,6 +2683,10 @@ export class Menu {
       // Others are there with them, so leaving takes a press of its own.
       this.#field()?.blur();
       this.#highlight(this.#items.length - 1);
+    }
+    else if (this.#screen === "custom") {
+      this.#actions.used();
+      this.show("lobby");
     }
     else if (this.#screen === "armory") {
       this.#actions.used();
@@ -2678,12 +2803,21 @@ export class Menu {
         }
       }
       else if (item.kind === "toggle") {
-        const on = this.#preferences[item.key];
+        const on = item.on();
 
         row.setAttribute("aria-pressed", String(on));
 
         if (value) {
           setText(value, on ? t("On") : t("Off"));
+        }
+      }
+      else if (item.kind === "lead") {
+        const state = item.state();
+
+        row.setAttribute("aria-label", `${item.label}: ${state}`);
+
+        if (value) {
+          setText(value, `${state} ›`);
         }
       }
       else if (item.kind === "binding") {

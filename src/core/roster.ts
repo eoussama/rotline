@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TEliteKind } from "../content/elites";
+import type { TFeatureId } from "../content/features";
 import type { TZombieKind, TZombieSpec } from "../content/zombies";
 import type { TRandom } from "./random";
 import type { TVec } from "./vec";
@@ -7,6 +8,7 @@ import type { TVec } from "./vec";
 import { isDefined } from "@eoussama/core";
 
 import { ZOMBIES } from "../content/zombies";
+import { staysAway } from "./features";
 import { pickBy, pickOne } from "./random";
 import { dot, length, normalize } from "./vec";
 
@@ -32,17 +34,19 @@ const BUTCHER_ROUND = 7;
 const BOSSES: readonly TZombieKind[] = ["boss", "matriarch", "sawyer"];
 
 /**
- * What a run is cast with: the round each kind first comes in, and which boss comes first.
+ * What a run is cast with: the round each kind first comes in, which boss comes first, and what whoever opened the room
+ * left out.
  */
 export interface TCast {
   readonly debuts: Readonly<Partial<Record<TZombieKind, number>>>;
   readonly firstBoss: number;
+  readonly off: readonly TFeatureId[];
 }
 
 /**
  * The cast of a run that shuffles nothing: each kind comes as soon as it's fair.
  */
-export const USUAL_CAST: TCast = { debuts: {}, firstBoss: 0 };
+export const USUAL_CAST: TCast = { debuts: {}, firstBoss: 0, off: [] };
 
 /**
  * The rounds a new kind of zombie turns up in, past the first few, and the kinds that take those
@@ -74,21 +78,24 @@ const ELITE_KINDS: readonly TEliteKind[] = ["armored", "fast", "explosive", "spl
 const FRONT_HALF_ANGLE = Math.PI / 3;
 
 /**
- * Tells whether a round is special.
+ * Tells whether a round is special. One whose boss is left out of the run is as it would be without.
  *
  * @param round The round number, from 1
+ * @param cast The run's cast
  * @returns The kind of special round, or `null` for a regular one
  */
-export function specialRound(round: number): TNullable<TSpecialRound> {
-  if (round % BOSS_EVERY === 0) {
+export function specialRound(round: number, cast: TCast = USUAL_CAST): TNullable<TSpecialRound> {
+  const { off } = cast;
+
+  if (round % BOSS_EVERY === 0 && !off.includes("bosses")) {
     return "boss";
   }
 
-  if (round % BOSS_EVERY === BUTCHER_ROUND) {
+  if (round % BOSS_EVERY === BUTCHER_ROUND && !off.includes("butcher")) {
     return "butcher";
   }
 
-  return round % HOUND_EVERY === 0 ? "hounds" : null;
+  return round % HOUND_EVERY === 0 && !off.includes("hounds") ? "hounds" : null;
 }
 
 /**
@@ -96,11 +103,12 @@ export function specialRound(round: number): TNullable<TSpecialRound> {
  * which boss comes first, so no two runs go the same way.
  *
  * @param random The random generator
+ * @param off What's left out of the run
  * @returns The cast
  */
-export function castRun(random: TRandom): TCast {
+export function castRun(random: TRandom, off: TCast["off"] = []): TCast {
   const debuts: Partial<Record<TZombieKind, number>> = {};
-  let waiting = LATECOMERS;
+  let waiting = LATECOMERS.filter(({ kind }) => !staysAway(off, kind));
 
   for (const round of DEBUT_ROUNDS) {
     const picked = pickOne(waiting.filter(spec => (spec.firstRound ?? Infinity) <= round), random);
@@ -111,7 +119,7 @@ export function castRun(random: TRandom): TCast {
     }
   }
 
-  return { debuts, firstBoss: Math.floor(random() * BOSSES.length) };
+  return { debuts, firstBoss: Math.floor(random() * BOSSES.length), off };
 }
 
 /**
@@ -134,7 +142,7 @@ export function putOff(round: number, cast: TCast): TCast {
     .toSorted((a, b) => a.debut - b.debut);
   let after = (waiting.at(-1)?.debut ?? round) + 1;
 
-  while (specialRound(after) !== null) {
+  while (specialRound(after, cast) !== null) {
     after++;
   }
 
@@ -169,10 +177,10 @@ export function bossBetween(round: number, cast: TCast = USUAL_CAST): TZombieKin
  *
  * @param spec The kind
  * @param cast The run's cast
- * @returns The round, or `null` for one that only comes in special rounds
+ * @returns The round, or `null` for one that only comes in special rounds, or not at all
  */
 function debutOf(spec: TZombieSpec, cast: TCast): TNullable<number> {
-  return cast.debuts[spec.kind] ?? spec.firstRound;
+  return staysAway(cast.off, spec.kind) ? null : cast.debuts[spec.kind] ?? spec.firstRound;
 }
 
 /**
@@ -205,15 +213,16 @@ export function newcomer(round: number, cast: TCast): TNullable<TZombieSpec> {
  * @param random The random generator
  * @param boost Multiplies the chance, such as for a round that calls for more elites, which has
  * some from its first round
+ * @param cast The run's cast
  * @returns The elite, or `null` for a plain zombie
  */
-export function rollElite(round: number, random: TRandom, boost = 1): TNullable<TEliteKind> {
+export function rollElite(round: number, random: TRandom, boost = 1, cast: TCast = USUAL_CAST): TNullable<TEliteKind> {
   const { from, perRound, most, boosted } = ELITE_CHANCE;
   const usual = Math.max(0, (round - from + 1) * perRound);
   // A round that calls for more elites, such as under a blood moon, has them from its start.
   const chance = boost > 1 ? Math.min(boosted.most, Math.max(boosted.least, usual * boost)) : Math.min(most, usual);
 
-  if (random() >= chance) {
+  if (cast.off.includes("elites") || random() >= chance) {
     return null;
   }
 
@@ -245,7 +254,7 @@ export function kindsFor(round: number, cast: TCast = USUAL_CAST): TZombieSpec[]
  * @returns The kind
  */
 export function pickKind(round: number, random: TRandom, cast: TCast = USUAL_CAST): TZombieKind {
-  if (specialRound(round) === "hounds") {
+  if (specialRound(round, cast) === "hounds") {
     return "hound";
   }
 

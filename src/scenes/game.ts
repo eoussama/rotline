@@ -26,6 +26,7 @@ import type { TPreferences } from "../core/preferences";
 import type { TEarnings, TProgress, TTally } from "../core/progress";
 import type { TRandom } from "../core/random";
 import type { TRansom } from "../core/revive";
+import type { TCast } from "../core/roster";
 import type { TRoundPlan } from "../core/rounds";
 import type { TRunEvent } from "../core/run-stats";
 import type { TSeed } from "../core/seed";
@@ -107,6 +108,7 @@ import { dailySeed, dayOf } from "../core/daily";
 import { countDeeds, deedShare } from "../core/deeds";
 import { downShares, UP } from "../core/downs";
 import { rollDrops } from "../core/drops";
+import { isEased } from "../core/features";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { clock, points } from "../core/format";
 import { createLevel } from "../core/fragment";
@@ -129,7 +131,7 @@ import { addRecord, bankRun, isShared, newMilestones, owed, reach, recordsFor, u
 import { pickOne, seededRandom } from "../core/random";
 import { ransom, revivePrice } from "../core/revive";
 import { lacksRivals } from "../core/room";
-import { bossBetween, bossFor, castRun, kindHealth, newcomer, pickKind, putOff, rollElite, specialRound } from "../core/roster";
+import { bossBetween, bossFor, castRun, kindHealth, kindsFor, newcomer, pickKind, putOff, rollElite, specialRound } from "../core/roster";
 import { createRounds, roundPlan, startEarly, stepRounds } from "../core/rounds";
 import { countEvent, statRows } from "../core/run-stats";
 import { earlyBonus, multiplier, refund, scoreEarly, scoreKill, scorePickup, scoreRound, spend, tickScore } from "../core/scoring";
@@ -382,11 +384,12 @@ function runnerOf(profile: TProfile): TRunner {
  * Names a round for the countdown before it.
  *
  * @param round The round number
+ * @param cast The run's cast
  * @returns Its name, such as "Round 4" or "Hound round"
  */
-function roundName(round: number): string {
+function roundName(round: number, cast: TCast): string {
   const names = { hounds: t("Hound round"), boss: t("Boss round"), butcher: t("Butcher round") } as const;
-  const special = specialRound(round);
+  const special = specialRound(round, cast);
 
   return isDefined(special) ? names[special] : t("Round {round}", { round });
 }
@@ -403,7 +406,7 @@ export class GameScene extends Scene {
   /** The seed the player chose: the day's for a daily run, else the one they loaded, or the page address's; every run replays it until they play a random town again */
   #loaded: TSeed | null = this.#linked;
   /** Who the run is played as, and how, as picked before it */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, off: [] };
   /** Who the player is in the room they're in, for the run that's next in it, which may change while one is on */
   #guise: TSurvivorId = this.#choice.survivor;
   /** How many there were as the match started, which its arena is as big as */
@@ -3135,6 +3138,10 @@ export class GameScene extends Scene {
    * or the one coming next.
    */
   #sendBoss(): void {
+    if (this.#run.cast.off.includes("bosses")) {
+      return;
+    }
+
     const plan = this.#plan(Math.max(this.#roundNumber, 1));
     const boss = bossBetween(this.#roundNumber, this.#run.cast);
 
@@ -3644,7 +3651,7 @@ export class GameScene extends Scene {
     this.#building.reset();
     this.#guide.reset();
     this.#vortexes.reset();
-    this.#run.cast = castRun(this.#random);
+    this.#run.cast = castRun(this.#random, this.#choice.off);
     this.#each(() => this.#outfit());
 
     // A match has no rounds of zombies to learn on, nor ones that differ, nor anything to call out but itself.
@@ -3661,17 +3668,27 @@ export class GameScene extends Scene {
     }
 
     this.#each(({ profile }) => {
-      const { defense } = SURVIVORS[profile.survivor].start;
+      const defense = this.#broughtAlong(profile);
 
       this.#joined();
 
       // What they brought along stands a step away as the run starts, for them to move.
-      if (isDefined(defense) && !this.#turn.follows && !this.#versus) {
+      if (defense && !this.#turn.follows) {
         this.#deploy(defense);
       }
     });
 
     this.#dev?.mode.begin();
+  }
+
+  /**
+   * The defense a player's survivor brings along, which no match has, nor a run without any.
+   *
+   * @param profile What the player brings
+   * @returns The defense, or `null` with none
+   */
+  #broughtAlong(profile: TProfile): TNullable<TDefenseId> {
+    return this.#versus || this.#choice.off.includes("defenses") ? null : SURVIVORS[profile.survivor].start.defense ?? null;
   }
 
   /**
@@ -3729,6 +3746,16 @@ export class GameScene extends Scene {
    */
   get #even(): boolean {
     return this.#versus !== null && this.#choice.match.even;
+  }
+
+  /**
+   * Whether the run counts for more than the points it earns: toward records, milestones, the day's tasks and what the
+   * armory asks for. A match doesn't, nor does a run that's easier for what was left out of it.
+   *
+   * @returns Whether it does
+   */
+  get #counts(): boolean {
+    return !this.#versus && !isEased(this.#choice.off);
   }
 
   /**
@@ -3854,7 +3881,7 @@ export class GameScene extends Scene {
    * @returns The plan
    */
   #threatened(round: number): TRoundPlan {
-    return crewPlan(threatenedPlan(roundPlan(round), this.#threat), this.#crew.length);
+    return crewPlan(threatenedPlan(roundPlan(round, this.#run.cast), this.#threat), this.#crew.length);
   }
 
   /**
@@ -3901,12 +3928,12 @@ export class GameScene extends Scene {
    */
   #rollModifier(round: number): TNullable<TModifierId> {
     if (isDefined(DEV.options.modifier)) {
-      return specialRound(round) === null ? DEV.options.modifier : null;
+      return specialRound(round, this.#run.cast) === null ? DEV.options.modifier : null;
     }
 
     const open = availableModifiers(unlockedModifiers(this.#progress));
 
-    return rollModifier(round, fairModifiers(open, round, this.#run.cast), this.#run.modifier, this.#random);
+    return rollModifier(round, fairModifiers(open, round, this.#run.cast), this.#run.modifier, this.#random, this.#run.cast);
   }
 
   /**
@@ -3963,7 +3990,7 @@ export class GameScene extends Scene {
    * so it's never lost, and called out with what it unlocks.
    */
   #checkMilestones(): void {
-    const reached = this.#versus ? [] : newMilestones(this.#progress, this.#stint.stats);
+    const reached = this.#counts ? newMilestones(this.#progress, this.#stint.stats) : [];
 
     if (reached.length === 0) {
       return;
@@ -3987,7 +4014,7 @@ export class GameScene extends Scene {
   #checkTasks(): void {
     const { stats } = this.#stint;
 
-    if (stats === this.#stint.checked || this.#versus) {
+    if (stats === this.#stint.checked || !this.#counts) {
       return;
     }
 
@@ -4023,7 +4050,7 @@ export class GameScene extends Scene {
     }
 
     const { worth, rate } = owed(this.#progress, this.#earnings, banked);
-    const progress = { ...this.#progress, bank: this.#progress.bank + worth * rate, done: countDeeds(this.#progress.done, counted, stats) };
+    const progress = { ...this.#progress, bank: this.#progress.bank + worth * rate, done: this.#counts ? countDeeds(this.#progress.done, counted, stats) : this.#progress.done };
     const near = wanted.find(item => covers(progress, item));
 
     if (near) {
@@ -4108,7 +4135,7 @@ export class GameScene extends Scene {
       kept = played.progress;
     }
 
-    if (stats !== this.#stint.counted && !this.#versus) {
+    if (stats !== this.#stint.counted && this.#counts) {
       const { progress, finished } = countRun(kept, day, this.#stint.counted, stats);
 
       kept = progress;
@@ -4420,10 +4447,10 @@ export class GameScene extends Scene {
    * Keeps the run among the mode's best, if it makes the board. It's ranked by everything earned, not what
    * was left unspent.
    *
-   * @returns Where it placed, from 1, or `null` if it didn't
+   * @returns Where it placed, from 1, or `null` if it didn't, or doesn't count
    */
   #record(): TNullable<number> {
-    if (this.#outside) {
+    if (this.#outside || !this.#counts) {
       return null;
     }
 
@@ -4802,7 +4829,7 @@ export class GameScene extends Scene {
     for (let count = 0; count < step.spawn; count++) {
       const kind = sent ? pickOne(sent, this.#random) ?? "walker" : pickKind(step.state.round, this.#random, this.#run.cast);
       // Hounds run as a pack of equals; anything else can come as an elite, the bounty first of all.
-      const elite = plan.special === "hounds" ? null : this.#run.bounty ? "bounty" : rollElite(step.state.round, this.#random, modifier?.elites);
+      const elite = plan.special === "hounds" ? null : this.#run.bounty ? "bounty" : rollElite(step.state.round, this.#random, modifier?.elites, this.#run.cast);
 
       this.#run.bounty = false;
       this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor, elite);
@@ -4814,6 +4841,8 @@ export class GameScene extends Scene {
       this.#cues.roundStarted(step.started === this.#run.first, modifier?.id);
 
       const { started } = step;
+      // With some of the dead left out, there may be none of those a goal asks for.
+      const sent = modifier?.kinds ?? (isEased(this.#choice.off) ? kindsFor(started, this.#run.cast).map(({ kind }) => kind) : null);
 
       // Every round opens a fresh allowance of power-ups, and a fresh second wind, and brings back who's out.
       this.#powerUps.newRound();
@@ -4822,7 +4851,7 @@ export class GameScene extends Scene {
         pack.muster(player.pos);
         this.#count({ kind: "round", round: started - stint.skipped });
         player.secondWind ||= perks.owns("secondWind");
-        goals.start(started, plan.special === "hounds" ? ["hound"] : modifier?.kinds ?? null, canBlowUp(arsenal.loadout));
+        goals.start(started, plan.special === "hounds" ? ["hound"] : sent, canBlowUp(arsenal.loadout));
       });
 
       // A kind of zombie turning up for the first time is called out, with how to deal with it.
@@ -4848,7 +4877,7 @@ export class GameScene extends Scene {
 
     if (isDefined(step.cleared)) {
       const { cleared } = step;
-      const special = specialRound(cleared);
+      const special = specialRound(cleared, this.#run.cast);
       const times = (isDefined(special) ? SETTINGS.scoring.specialBonus[special] : 1) * (modifier?.bonus ?? 1);
 
       this.#each(({ goals }) => goals.end());
@@ -5427,10 +5456,10 @@ export class GameScene extends Scene {
 
     if (phase === "break") {
       // Clearing a hound round refilled every gun.
-      return round < this.#run.first ? { title: t("Get ready"), subtitle: this.#getaway ? t("Find the boat's three parts") : undefined } : { title: t("Round {round} cleared", { round }), subtitle: specialRound(round) === "hounds" ? t("Ammo refilled") : undefined };
+      return round < this.#run.first ? { title: t("Get ready"), subtitle: this.#getaway ? t("Find the boat's three parts") : undefined } : { title: t("Round {round} cleared", { round }), subtitle: specialRound(round, this.#run.cast) === "hounds" ? t("Ammo refilled") : undefined };
     }
 
-    const special = specialRound(round);
+    const special = specialRound(round, this.#run.cast);
     const subtitles = { hounds: t("The hounds are loose"), boss: t("The {boss} is coming", { boss: ZOMBIES[bossFor(round, this.#run.cast)].name }), butcher: t("The Butcher is here") } as const;
 
     const twist = this.#twist ?? undefined;
@@ -5454,7 +5483,7 @@ export class GameScene extends Scene {
     const next = early.state.round + 1;
     const votes = this.#votes;
 
-    return { round: roundName(next), seconds: Math.ceil(early.skipped), votes: votes && votes.of > 1 ? { ...votes, mine: this.#seat.eager } : null, bonus: earlyBonus(next, early.skipped, SETTINGS.scoring) };
+    return { round: roundName(next, this.#run.cast), seconds: Math.ceil(early.skipped), votes: votes && votes.of > 1 ? { ...votes, mine: this.#seat.eager } : null, bonus: earlyBonus(next, early.skipped, SETTINGS.scoring) };
   }
 
   /**
@@ -5844,7 +5873,7 @@ export class GameScene extends Scene {
       const recorded = !DEV.on;
       const round = this.#roundNumber;
       const banked = this.#bank();
-      const place = this.#versus ? null : this.#record();
+      const place = this.#record();
       const shared = this.#run.crew > 1;
 
       // It may have brought them a rank higher.
@@ -5863,6 +5892,7 @@ export class GameScene extends Scene {
         unlocked: this.#stint.reached.flatMap(id => MILESTONES.filter(milestone => milestone.id === id).map(milestone => unlockName(milestone.unlock))),
         earned: this.#stint.asked.filter(({ deed }) => deedShare(this.#progress.done, deed) === 1).map(({ name }) => name),
         recorded,
+        eased: !this.#versus && isEased(this.#choice.off),
         banked: banked && { points: banked.points, doubled: this.#daily !== null && banked.rate > 1, rank: banked.rank, survivor: SURVIVORS[this.#choice.survivor].name },
         lacked: this.#lacked,
         cut: this.#cut,
@@ -6019,7 +6049,8 @@ export class GameScene extends Scene {
       if (loaded) {
         // A body that won't load leaves the run to Sam, who loads with the game.
         this.#company = company;
-        start(loaded[0] === true ? choice : { ...choice, survivor: "sam" });
+        // Nothing's left out of a run played alone, whatever the last room left out.
+        start({ ...choice, survivor: loaded[0] === true ? choice.survivor : "sam", off: [] });
       }
     });
   }
@@ -6067,7 +6098,7 @@ export class GameScene extends Scene {
    */
   #roomActions(engine: Engine): TRoomActions {
     // Who they play as is no business of the room's.
-    const setupOf = ({ mode, threat, match }: TRunChoice, seed: string): TSetup => ({ mode, threat, seed, match });
+    const setupOf = ({ mode, threat, match, off }: TRunChoice, seed: string): TSetup => ({ mode, threat, seed, match, off });
 
     return {
       open: (choice, seed) => {
@@ -6243,7 +6274,7 @@ export class GameScene extends Scene {
    * @returns Whether it started, rather than was called off or couldn't be shown
    */
   async muster(engine: Engine, muster: TMuster): Promise<boolean> {
-    const { party, seed, mode, threat, match } = muster;
+    const { party, seed, mode, threat, match, off } = muster;
     const { profiles, here } = party;
 
     this.#stopStarting();
@@ -6264,7 +6295,7 @@ export class GameScene extends Scene {
     this.#company = party;
     this.#loaded = seed;
     this.#daily = null;
-    this.#choice = { survivor: profiles[here]?.survivor ?? this.#choice.survivor, mode, threat, match };
+    this.#choice = { survivor: profiles[here]?.survivor ?? this.#choice.survivor, mode, threat, match, off };
     this.#players = match.players;
     this.#restart(engine);
     this.#backstage.check();
@@ -6916,7 +6947,7 @@ export class GameScene extends Scene {
   #comeIn(seat: Seat): void {
     const { id, player, profile } = seat;
     const [mate] = this.#standing;
-    const { defense } = SURVIVORS[profile.survivor].start;
+    const defense = this.#broughtAlong(profile);
     const anew = this.#newcomers.delete(id);
 
     this.#appear(seat);
@@ -6936,7 +6967,7 @@ export class GameScene extends Scene {
 
       this.#cues.came(player.pos, this.#who);
 
-      if (anew && isDefined(defense) && !this.#versus) {
+      if (anew && defense) {
         this.#deploy(defense);
       }
     });

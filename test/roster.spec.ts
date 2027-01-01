@@ -8,7 +8,7 @@ import { armoredDamage, bossBetween, bossFor, castRun, hasDebuted, kindHealth, k
 
 describe("specialRound", () => {
   it("sends hounds every fifth round and the boss every tenth", () => {
-    expect([1, 4, 5, 9, 10, 15, 20].map(specialRound)).toEqual([null, null, "hounds", null, "boss", "hounds", "boss"]);
+    expect([1, 4, 5, 9, 10, 15, 20].map(round => specialRound(round))).toEqual([null, null, "hounds", null, "boss", "hounds", "boss"]);
   });
 });
 
@@ -133,15 +133,15 @@ describe("armoredDamage", () => {
 
 describe("special rounds", () => {
   it("brings the Butcher on the 7th of every ten, and the bosses in turn on every 10th", () => {
-    expect([7, 17, 27].map(specialRound)).toEqual(["butcher", "butcher", "butcher"]);
+    expect([7, 17, 27].map(round => specialRound(round))).toEqual(["butcher", "butcher", "butcher"]);
     expect([10, 20, 30, 40].map(round => bossFor(round))).toEqual(["boss", "matriarch", "sawyer", "boss"]);
-    expect([10, 20, 30].map(round => bossFor(round, { debuts: {}, firstBoss: 2 }))).toEqual(["sawyer", "boss", "matriarch"]);
+    expect([10, 20, 30].map(round => bossFor(round, { debuts: {}, firstBoss: 2, off: [] }))).toEqual(["sawyer", "boss", "matriarch"]);
   });
 
   it("sends a boss between their rounds that neither came last nor comes next", () => {
     for (const firstBoss of [0, 1, 2]) {
       for (let round = 0; round < 60; round++) {
-        const cast = { debuts: {}, firstBoss };
+        const cast = { debuts: {}, firstBoss, off: [] };
         const last = Math.floor(round / 10) * 10;
         const between = bossBetween(round, cast);
 

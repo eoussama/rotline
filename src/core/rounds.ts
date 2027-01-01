@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { TSpecialRound } from "./roster";
+import type { TCast, TSpecialRound } from "./roster";
 
 import { specialRound } from "./roster";
 
@@ -67,11 +67,12 @@ const ESCORT = { boss: 0.5, butcher: 0.75 } as const;
  * with a part of the usual wave.
  *
  * @param round The round number, from 1
+ * @param cast The run's cast
  * @returns The plan
  */
-export function roundPlan(round: number): TRoundPlan {
+export function roundPlan(round: number, cast?: TCast): TRoundPlan {
   const step = round - 1;
-  const special = specialRound(round);
+  const special = specialRound(round, cast);
   const { zombies, hounds, health, alive, spawns, speed, blows } = GROWTH;
   const regular = Math.round(zombies.first + zombies.perRound * step + zombies.curve * step * step);
   const totals: Readonly<Record<TSpecialRound | "regular", number>> = {

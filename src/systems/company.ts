@@ -1,4 +1,5 @@
 import type { TNullable } from "@eoussama/core";
+import type { TFeatureId } from "../content/features";
 import type { TModeId } from "../content/modes";
 import type { TMatchPlan } from "../content/versus";
 import type { TZombieKind } from "../content/zombies";
@@ -177,4 +178,6 @@ export interface TMuster {
   readonly threat: number;
   /** What was settled for a match, which means nothing to a run */
   readonly match: TMatchPlan;
+  /** What's left out of it */
+  readonly off: readonly TFeatureId[];
 }

@@ -19,6 +19,10 @@
 }
 
 /* The survivor stands beside the run to go on; the ways out share the last line. */
+.menu[data-screen="lobby"] .menu__item:first-child {
+  align-content: center;
+}
+
 .menu[data-screen="lobby"] .menu__item {
   grid-column: span 3;
 }
@@ -28,7 +32,7 @@
   grid-row: span 2;
 }
 
-.menu[data-screen="lobby"] .menu__list:is([data-picks="4"], [data-picks="6"]) .menu__item:first-child {
+.menu[data-screen="lobby"] .menu__list:is([data-picks="4"], [data-picks="6"], [data-picks="8"]) .menu__item:first-child {
   grid-row: span 3;
 }
 
@@ -57,6 +61,67 @@
   bottom: -10px;
   border-radius: 5px;
   background-color: #14100c;
+  box-shadow: 0 4px 0 #14100c;
+}
+
+/* A line brought into view stops clear of it. */
+.menu[data-screen="lobby"] .menu__item:not(.menu__item--button) {
+  scroll-margin-bottom: 52px;
+}
+
+/* All that can be left out of what's played in a room, in pairs: what the town holds, then who comes. */
+.menu[data-screen="custom"] .menu__panel {
+  width: min(760px, 100%);
+  padding-top: 16px;
+  padding-bottom: 0;
+  overflow: hidden auto;
+}
+
+.menu[data-front][data-screen="custom"] .menu__title {
+  font-size: 36px;
+}
+
+.menu[data-front][data-screen="custom"] .menu__tape {
+  margin-bottom: 20px;
+}
+
+.menu[data-screen="custom"] .menu__tagline {
+  margin-bottom: 8px;
+}
+
+.menu[data-screen="custom"] .menu__version {
+  display: none;
+}
+
+.menu[data-screen="custom"] .menu__list {
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.menu__group {
+  grid-column: 1 / -1;
+  text-align: start;
+}
+
+.menu__group:not(:first-child) {
+  margin-top: 6px;
+}
+
+.menu[data-screen="custom"] .menu__item--toggle {
+  scroll-margin: 36px 0 52px;
+}
+
+/* However long the list, turning it all back on and going back stay in view under it, with nothing of it in sight
+   between the two. */
+.menu[data-screen="custom"] .menu__item--button {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  border-radius: 5px;
+  background-color: #14100c;
+  box-shadow: 0 0 0 8px #14100c;
+  font-size: min(16px, 3.7vw);
+  letter-spacing: 0.04em;
 }
 
 .lobby {
@@ -160,23 +225,27 @@
 
 /* A match takes more settling than a run, so its room makes do with less on top for all of it to fit. */
 @media (max-height: 860px) {
-  .menu[data-front][data-screen="lobby"]:has([data-picks="6"], [data-picks="7"]) .menu__title {
+  .menu[data-front][data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__title {
     font-size: 36px;
   }
 
-  .menu[data-front][data-screen="lobby"]:has([data-picks="6"], [data-picks="7"]) .menu__tape {
+  .menu[data-front][data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__tape {
     margin-bottom: 8px;
   }
 
-  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"]) .menu__tagline {
+  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__tagline {
     margin-bottom: 8px;
   }
 
-  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"]) .menu__version {
+  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__version {
     display: none;
   }
 
-  .menu[data-screen="lobby"] .menu__list:is([data-picks="6"], [data-picks="7"]) {
+  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__board {
+    margin-bottom: 4px;
+  }
+
+  .menu[data-screen="lobby"] .menu__list:is([data-picks="6"], [data-picks="7"], [data-picks="8"]) {
     gap: 5px 8px;
   }
 }
@@ -245,7 +314,7 @@
     grid-column: 1 / -1;
   }
 
-  .menu[data-screen="lobby"] .menu__list:is([data-picks="6"], [data-picks="7"]) .menu__item:not(.menu__item--button) {
+  .menu[data-screen="lobby"] .menu__list:is([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__item:not(.menu__item--button) {
     grid-column: 1 / -1;
   }
 
@@ -305,6 +374,10 @@
 
 /* An upright phone: one under the other. */
 @media (orientation: portrait) and (max-width: 600px) {
+  .menu[data-screen="custom"] .menu__item--toggle {
+    grid-column: 1 / -1;
+  }
+
   .menu[data-screen="lobby"] .menu__title {
     font-size: clamp(28px, 11vw, 64px);
   }

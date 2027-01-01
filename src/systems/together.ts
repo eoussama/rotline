@@ -181,7 +181,7 @@ export class Together {
    * @param code The room's code
    */
   join(code: string): void {
-    void this.#enter({ by: "code", code }, { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH });
+    void this.#enter({ by: "code", code }, { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH, off: [] });
   }
 
   /**

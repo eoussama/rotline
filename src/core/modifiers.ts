@@ -23,10 +23,11 @@ export const MODIFIER_RULES = { from: 4, chance: 0.4 } as const;
  * @param unlocked The modifiers that can come
  * @param previous The modifier the round before came with, which never comes twice in a row
  * @param random The dice
+ * @param cast The run's cast
  * @returns The modifier, or `null` for a round as it is
  */
-export function rollModifier(round: number, unlocked: readonly TModifierId[], previous: TNullable<TModifierId>, random: TRandom): TNullable<TModifierId> {
-  if (round < MODIFIER_RULES.from || specialRound(round) !== null || previous !== null) {
+export function rollModifier(round: number, unlocked: readonly TModifierId[], previous: TNullable<TModifierId>, random: TRandom, cast?: TCast): TNullable<TModifierId> {
+  if (round < MODIFIER_RULES.from || specialRound(round, cast) !== null || previous !== null) {
     return null;
   }
 
@@ -38,7 +39,8 @@ export function rollModifier(round: number, unlocked: readonly TModifierId[], pr
 }
 
 /**
- * Leaves out the modifiers that send only kinds the player hasn't met by a round.
+ * Leaves out the modifiers that send only kinds the player hasn't met by a round, and those made of what's left out of
+ * the run.
  *
  * @param modifiers The modifiers
  * @param round The round
@@ -46,7 +48,13 @@ export function rollModifier(round: number, unlocked: readonly TModifierId[], pr
  * @returns Those the round can come with
  */
 export function fairModifiers(modifiers: readonly TModifierId[], round: number, cast: TCast): TModifierId[] {
-  return modifiers.filter(id => MODIFIERS[id].kinds?.every(kind => hasDebuted(kind, round, cast)) ?? true);
+  const { off } = cast;
+
+  return modifiers.filter((id) => {
+    const { kinds, elites, bounty } = MODIFIERS[id];
+
+    return !off.includes("twists") && !(off.includes("elites") && (elites > 1 || bounty)) && (kinds?.every(kind => hasDebuted(kind, round, cast)) ?? true);
+  });
 }
 
 /**

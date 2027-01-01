@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TLedger, TLedgerSection } from "../core/ledger";
+import type { TCast } from "../core/roster";
 import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { Turn } from "../core/turn";
@@ -58,7 +59,7 @@ export interface TRunLedger {
 /**
  * What a run comes to, but for its clocks.
  */
-type TRunWhat = Pick<TRun, "first" | "cast" | "cleared" | "outcome" | "modifier" | "bounty" | "lost" | "over"> & Pick<TRun["rounds"], "round" | "phase"> & { readonly beat: number };
+type TRunWhat = Pick<TRun, "first" | "cleared" | "outcome" | "modifier" | "bounty" | "lost" | "over"> & Pick<TRun["rounds"], "round" | "phase"> & { readonly cast: Omit<TCast, "off">; readonly beat: number };
 
 /**
  * What a run's clocks say: how long it has lasted, and how long ago or how soon what else is timed was or is.
@@ -81,15 +82,16 @@ interface TRunWhen {
 function runSection(run: TRunLedgerNeeds["run"]): TLedgerSection {
   return ledgerSection<TRunWhat, TRunWhen>({
     list: () => {
-      const { seconds, rounds: { round, phase, timer, toSpawn }, roundStartedAt, titledAt, endlessTimer, first, cast, cleared, outcome, modifier, bounty, lost, over } = run();
+      const { seconds, rounds: { round, phase, timer, toSpawn }, roundStartedAt, titledAt, endlessTimer, first, cast: { debuts, firstBoss }, cleared, outcome, modifier, bounty, lost, over } = run();
 
-      return [[0, { round, phase, first, cast, cleared, outcome, modifier, bounty, lost, over, beat: Math.floor(seconds / BEAT) }, { seconds, timer, toSpawn, fought: seconds - roundStartedAt, titled: seconds - titledAt, endless: endlessTimer }]];
+      return [[0, { round, phase, first, cast: { debuts, firstBoss }, cleared, outcome, modifier, bounty, lost, over, beat: Math.floor(seconds / BEAT) }, { seconds, timer, toSpawn, fought: seconds - roundStartedAt, titled: seconds - titledAt, endless: endlessTimer }]];
     },
     put: (_, { round, phase, first, cast, cleared, outcome, modifier, bounty, lost, over }, { seconds, timer, toSpawn, fought, titled, endless }) => {
       const own = run();
       const now = Math.abs(seconds - own.seconds) > DRIFT ? seconds : own.seconds;
 
-      Object.assign(own, { first, cast, cleared, outcome, modifier, bounty, lost, over, seconds: now, rounds: { round, phase, timer, toSpawn }, roundStartedAt: now - fought, titledAt: now - titled, endlessTimer: endless });
+      // What's left out of the run was settled before it, and read as it was.
+      Object.assign(own, { first, cast: { ...cast, off: own.cast.off }, cleared, outcome, modifier, bounty, lost, over, seconds: now, rounds: { round, phase, timer, toSpawn }, roundStartedAt: now - fought, titledAt: now - titled, endlessTimer: endless });
 
       return true;
     },
