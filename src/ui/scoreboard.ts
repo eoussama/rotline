@@ -35,6 +35,16 @@ export interface TScoreboard {
 }
 
 /**
+ * Finds the seat of who plays here.
+ *
+ * @param players Everyone who plays
+ * @returns Their seat
+ */
+export function ownSeat(players: readonly TPlayerView[]): number {
+  return players.find(({ own }) => own)?.seat ?? 0;
+}
+
+/**
  * Builds the table that sets the players side by side.
  *
  * @param board How they did

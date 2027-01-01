@@ -109,6 +109,32 @@ export function runsDown(way: TWay): boolean {
 }
 
 /**
+ * Every way opposite another.
+ */
+export const BACK: Readonly<Record<TWay, TWay>> = { north: "south", south: "north", east: "west", west: "east" };
+
+/**
+ * Finds which way one crossing lies from another right next to it.
+ *
+ * @param from The crossing
+ * @param to The one next to it
+ * @returns The way
+ */
+export function wayBetween(from: TNode, to: TNode): TWay {
+  return WAY_LIST.find(way => keyOf(beside(from, way)) === keyOf(to)) ?? "east";
+}
+
+/**
+ * Lists the ways gone from crossing to crossing, each right next to the one before.
+ *
+ * @param nodes The crossings
+ * @returns The way from each to the next, one fewer than there are of them
+ */
+export function waysAlong(nodes: readonly TNode[]): TWay[] {
+  return nodes.slice(1).map((node, index) => wayBetween(nodes[index] ?? node, node));
+}
+
+/**
  * Gets the cell a crossing sits on.
  *
  * @param node The crossing

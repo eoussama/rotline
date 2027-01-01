@@ -72,6 +72,7 @@ function meet(count: number, clear: (ground: TBox) => boolean = () => true, foll
     seats: () => seats,
     returns: () => count > 1,
     clear,
+    now: () => 100,
   } as unknown as TRaceNeeds;
 
   const race = new Race(needs, {
@@ -124,7 +125,7 @@ describe("a race on the go", () => {
     on.race.update(0.2);
     expect(on.told).toEqual(["off"]);
     expect(on.race.holds).toBe(false);
-    expect(on.race.left).toBeGreaterThan(RACE.clock.start);
+    expect(on.race.clock).toBeGreaterThan(RACE.clock.start);
   });
 
   it("has racers through checkpoints in order only, and puts time on the clock for the first there", () => {
@@ -135,12 +136,12 @@ describe("a race on the go", () => {
     reach(on, 0, 2);
     expect(on.race.racer(0).passed).toBe(0);
 
-    const { left } = on.race;
+    const { clock } = on.race;
 
     reach(on, 0, 1);
     reach(on, 1, 1);
     expect(on.told).toEqual(["off", `0 passed 1, first, ${RACE_POINTS.gate}`, `1 passed 1, after, ${RACE_POINTS.gate}`]);
-    expect(on.race.left!).toBeGreaterThan(left!);
+    expect(on.race.clock).toBeGreaterThan(clock);
     expect(on.race.leg).toBe(2);
   });
 
@@ -160,6 +161,51 @@ describe("a race on the go", () => {
     expect(on.race.order).toEqual([1, 0]);
     expect(on.race.outcome).toBe("finished");
     expect(on.race.share(0)).toBe(1);
+  });
+
+  it("keeps the place of whoever got home and left, and pays and ranks the rest by it", () => {
+    const on = meet(3);
+    const home = (seat: number): void => {
+      for (let gate = 1; gate <= RACE.legs; gate++) {
+        reach(on, seat, gate);
+      }
+    };
+
+    on.race.update(RACE.ready);
+    home(0);
+
+    const [, ...others] = on.seats;
+
+    on.seats.splice(0, 3, ...others);
+    home(1);
+    expect(on.race.order).toEqual([0, 1, 2]);
+
+    const { clock } = on.race;
+
+    expect(on.told.at(-1)).toBe(`1 passed ${RACE.legs}, after, ${RACE_POINTS.home + RACE_POINTS.second * Math.floor(clock) + RACE_POINTS.places[1]}`);
+
+    // Someone new in the winner's seat isn't home, nor does the winner lose their place to them.
+    on.seats.push({ id: 0, player: { dead: false, pos: { x: 0, y: 0 } } } as unknown as TMeet["seats"][number]);
+    on.turn.as(0, () => on.race.admit(true));
+    expect(on.race.isHome(0)).toBe(false);
+    expect(on.race.order.indexOf(1)).toBe(1);
+    on.race.update(1 / 60);
+    expect(on.race.state.phase).toBe("on");
+  });
+
+  it("has who came in where said once it's over, and nothing after changes it", () => {
+    const on = meet(2);
+
+    on.race.update(RACE.ready);
+    reach(on, 1, 1);
+    on.race.update(500);
+
+    const { final } = on.race.state;
+
+    expect(final).toEqual([1, 0]);
+    drive(on, 0, nodeMiddle(COURSE.nodes.at(-1)!));
+    on.race.follow(1 / 60);
+    expect(on.race.order).toEqual(final);
   });
 
   it("is over for everyone still on their way as the clock runs out", () => {
@@ -207,6 +253,29 @@ describe("a race on the go", () => {
     expect(pose.heading).toBeCloseTo(heading);
     expect(distance(pose.at, { x: spots[0]!.x * tileSize, y: spots[0]!.y * tileSize })).toBeGreaterThan(tileSize);
     expect(spots.some(spot => distance(pose.at, { x: spot.x * tileSize, y: spot.y * tileSize }) < 1)).toBe(true);
+  });
+
+  it("leaves a racer in their own place when it's only their own car that stands there", () => {
+    const at = (spot: TVec): TVec => ({ x: spot.x * tileSize, y: spot.y * tileSize });
+    const on = meet(4, ground => !GRID.some(spot => inBox(at(spot), ground)));
+
+    // Whoever comes in as the rest are lined up isn't put down ahead of them all.
+    on.turn.as(2, () => on.race.admit(true));
+    expect(on.cars.get(102)).toMatchObject({ pose: { at: at(GRID[2]!) }, by: 2 });
+  });
+
+  it("has whoever's just back wait a moment before they can go back again, with no harm to their car meanwhile", () => {
+    const on = meet(1);
+
+    on.race.update(RACE.ready);
+    expect(on.race.offer).not.toBeNull();
+    expect(on.race.isSafe(0)).toBe(false);
+    on.race.bring();
+    expect(on.race.offer).toBeNull();
+    expect(on.race.isSafe(0)).toBe(true);
+    on.race.update(RACE.back.held);
+    expect(on.race.offer).not.toBeNull();
+    expect(on.race.isSafe(0)).toBe(false);
   });
 
   it("finds room farther along with all of a checkpoint's places taken", () => {
@@ -322,8 +391,9 @@ describe("where a race goes next", () => {
     say();
     expect(guest.race.state).toEqual(host.race.state);
     expect(guest.race.racer(1)).toEqual(host.race.racer(1));
+    expect(guest.race.order).toEqual(host.race.order);
     guest.race.follow(2);
-    expect(guest.race.left).toBeCloseTo(host.race.left! - 2);
+    expect(guest.race.clock).toBeCloseTo(host.race.clock - 2);
     expect(guest.race.leg).toBe(2);
   });
 });

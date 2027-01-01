@@ -685,20 +685,22 @@ export class TownPlan {
    * @returns It, so
    */
   #raced(built: TFragment): TFragment {
+    if (this.#road.length === 0) {
+      return built;
+    }
+
     const cells = new Set(built.ground.map(({ cell }) => keyOf(cell)));
 
-    return this.#road.length === 0
-      ? built
-      : {
-          ...built,
-          paint: this.#paint.filter(paint => cells.has(cellOf(paint))),
-          props: built.props.filter(({ name, image }) => {
-            const spec = this.#catalog.get(name);
-            const base = spec?.solid && !CAR_PROPS.has(name) && !Object.hasOwn(SETTINGS.carry.things, name) ? propBase(spec, image) : null;
+    return {
+      ...built,
+      paint: this.#paint.filter(paint => cells.has(cellOf(paint))),
+      props: built.props.filter(({ name, image }) => {
+        const spec = this.#catalog.get(name);
+        const base = spec?.solid && !CAR_PROPS.has(name) && !Object.hasOwn(SETTINGS.carry.things, name) ? propBase(spec, image) : null;
 
-            return !base || !this.#road.some(ground => boxesOverlap(ground, base));
-          }),
-        };
+        return !base || !this.#road.some(ground => boxesOverlap(ground, base));
+      }),
+    };
   }
 
   /**
@@ -751,17 +753,16 @@ export class TownPlan {
    * @returns It, with the cars on it
    */
   #linedUp(built: TFragment): TFragment {
-    const { course } = this;
     const model = CARS.across.find(({ make }) => make === this.#racer)?.model;
-    const ahead = course?.way === "east" ? 1 : -1;
-    const car = model && waysOf(model).find(({ faces }) => Math.cos(faces) * ahead > 0.999);
+    const lanes = this.course && lanesAt(this.course, 0);
+    const car = model && lanes && waysOf(model).find(({ faces }) => Math.cos(faces - lanes.heading) > 0.999);
     const spec = car && this.#catalog.get(car.prop);
 
-    if (!course || !spec) {
+    if (!lanes || !spec) {
       return built;
     }
 
-    return { ...built, props: [...built.props, ...lanesAt(course, 0).spots.map(spot => ({ name: spec.name, image: imageAbout(spec, spot), worn: 1, works: WHOLE_WORKS }))] };
+    return { ...built, props: [...built.props, ...lanes.spots.map(spot => ({ name: spec.name, image: imageAbout(spec, spot), worn: 1, works: WHOLE_WORKS }))] };
   }
 
   /**

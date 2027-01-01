@@ -9,7 +9,7 @@ import { alongTrack, onTrack, trackThrough } from "../src/core/track";
 
 
 
-const ON: TRace = { phase: "on", timer: 20, reached: 0, home: [] };
+const ON: TRace = { phase: "on", timer: 20, reached: 0, home: [], final: [] };
 
 /**
  * Has someone get through checkpoints one after the other.
@@ -23,7 +23,7 @@ function through(race: TRace, seat: number, count: number): { readonly race: TRa
   let now: { readonly race: TRace; readonly racer: TRacer } = { race, racer: AT_START };
 
   for (let gate = 0; gate < count; gate++) {
-    now = passGate(now.race, now.racer, seat, 10);
+    now = passGate(now.race, now.racer, seat, 10, 60 + gate);
   }
 
   return now;
@@ -33,33 +33,35 @@ describe("a race's clock", () => {
   it("has everyone wait, and then starts with the first leg's time and a little more", () => {
     const waiting = stepRace(LINED_UP, RACE.ready - 0.5, [0], 12);
 
-    expect(waiting).toMatchObject({ race: { phase: "ready", timer: 0.5 }, event: null });
-    expect(stepRace(waiting.race, 1, [0], 12)).toEqual({ race: { phase: "on", timer: RACE.clock.start + 12, reached: 0, home: [] }, event: "off" });
+    expect(waiting).toMatchObject({ phase: "ready", timer: 0.5 });
+    expect(stepRace(waiting, 1, [0], 12)).toEqual({ phase: "on", timer: RACE.clock.start + 12, reached: 0, home: [], final: [] });
   });
 
   it("gets the next leg's time from whoever's first to a checkpoint, and nothing from those after them", () => {
-    const first = passGate(ON, AT_START, 0, 11);
+    const first = passGate(ON, AT_START, 0, 11, 30);
 
     expect(first).toEqual({ race: { ...ON, timer: 31, reached: 1 }, racer: { ...AT_START, passed: 1 }, gained: 11 });
-    expect(passGate(first.race, AT_START, 1, 11)).toEqual({ race: first.race, racer: { ...AT_START, passed: 1 }, gained: 0 });
+    expect(passGate(first.race, AT_START, 1, 11, 32)).toEqual({ race: first.race, racer: { ...AT_START, passed: 1 }, gained: 0 });
   });
 
   it("leaves the others only so long once someone's home", () => {
-    const { race } = through(ON, 2, RACE.legs);
+    const { race, racer } = through(ON, 2, RACE.legs);
 
     expect(race).toMatchObject({ reached: RACE.legs, home: [2], timer: RACE.clock.others });
-    expect(passGate({ ...ON, timer: 7, reached: RACE.legs - 1 }, { ...AT_START, passed: RACE.legs - 1 }, 0, 10)).toMatchObject({ race: { timer: 7, home: [0] }, gained: 0 });
+    // And how long it took them is kept.
+    expect(racer.homeAt).toBe(60 + RACE.legs - 1);
+    expect(passGate({ ...ON, timer: 7, reached: RACE.legs - 1 }, { ...AT_START, passed: RACE.legs - 1 }, 0, 10, 90)).toMatchObject({ race: { timer: 7, home: [0] }, gained: 0 });
   });
 
   it("is over as it runs out, or once everyone still in the race is home", () => {
-    expect(stepRace(ON, 21, [0], 10)).toEqual({ race: { ...ON, phase: "over", timer: 0 }, event: "over" });
+    expect(stepRace(ON, 21, [0], 10)).toEqual({ ...ON, phase: "over", timer: 0 });
 
     const { race } = through(ON, 0, RACE.legs);
 
-    expect(stepRace(race, 0.1, [0, 1], 10).event).toBeNull();
-    expect(stepRace(race, 0.1, [0], 10).event).toBe("over");
+    expect(stepRace(race, 0.1, [0, 1], 10).phase).toBe("on");
+    expect(stepRace(race, 0.1, [0], 10).phase).toBe("over");
     // Once it is, nothing more happens to it.
-    expect(stepRace({ ...race, phase: "over" }, 100, [0], 10)).toEqual({ race: { ...race, phase: "over" }, event: null });
+    expect(stepRace({ ...race, phase: "over" }, 100, [0], 10)).toEqual({ ...race, phase: "over" });
   });
 
   it("leaves less time leg by leg, with more threat, and in a faster car", () => {
@@ -105,6 +107,8 @@ describe("the places in a race", () => {
     ];
 
     expect(raceOrder({ ...ON, home: [3, 1] }, running)).toEqual([3, 1, 2, 0]);
+    // Whoever got home and left since still came in ahead.
+    expect(raceOrder({ ...ON, home: [3, 1] }, running.slice(0, 3))).toEqual([3, 1, 2, 0]);
     // Who got through more checkpoints is ahead, wherever they've turned back to since.
     expect(raceOrder(ON, [{ seat: 0, passed: 3, along: 2000 }, { seat: 1, passed: 4, along: 1500 }])).toEqual([1, 0]);
   });
@@ -125,10 +129,10 @@ describe("a way through the world", () => {
   });
 
   it("tells how far along it anything is, by the stretch asked for", () => {
-    expect(alongTrack(track, { x: 40, y: -30 })).toBeCloseTo(40);
-    expect(alongTrack(track, { x: 120, y: 50 })).toBeCloseTo(100 + 50 / SLANT);
-    expect(alongTrack(track, { x: -50, y: 0 })).toBe(0);
-    expect(alongTrack(track, { x: 40, y: 0 }, 2)).toBeCloseTo(track.marks[2] ?? 0);
+    expect(alongTrack(track, { x: 40, y: -30 })).toEqual({ along: 40, off: 30 });
+    expect(alongTrack(track, { x: 120, y: 50 }).along).toBeCloseTo(100 + 50 / SLANT);
+    expect(alongTrack(track, { x: -50, y: 0 })).toEqual({ along: 0, off: 50 });
+    expect(alongTrack(track, { x: 40, y: 0 }, 2).along).toBeCloseTo(track.marks[2] ?? 0);
   });
 
   it("finds the point some way along it, and which way it goes on from there", () => {

@@ -17,6 +17,7 @@ import { clock, ordinal, points } from "../core/format";
 import { FEED } from "../core/kill-feed";
 import { t } from "../core/words";
 import { IconUrls } from "../resources";
+import { ownSeat } from "./scoreboard";
 
 
 
@@ -173,16 +174,6 @@ export function inPlace(versus: Versus, players: readonly TPlayerView[]): readon
     .map(player => ({ player, place: versus.place(player.seat) ?? players.length, ...versus.tally(player.seat) }))
     .sort((one, other) => one.place - other.place || other.kills - one.kills || one.deaths - other.deaths || one.player.seat - other.player.seat)
     .map(({ player }) => player);
-}
-
-/**
- * Finds the seat of who plays here.
- *
- * @param players Everyone in the match
- * @returns Their seat
- */
-function ownSeat(players: readonly TPlayerView[]): number {
-  return players.find(({ own }) => own)?.seat ?? 0;
 }
 
 /**

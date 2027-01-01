@@ -119,14 +119,6 @@
   box-shadow: 0 0 0 1px #14110e;
 }
 
-[dir="rtl"] .race__dot {
-  margin-inline: -6.5px 0;
-}
-
-[dir="rtl"] .race__dot--own {
-  margin-inline: -8.5px 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .race--hurry .race__clock {
     animation: none;

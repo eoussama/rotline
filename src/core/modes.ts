@@ -12,6 +12,21 @@ import { MODE_RULES } from "../content/modes";
 export type TOutcome = "fell" | "timeUp" | "held" | "escaped" | "left" | "finished" | "late";
 
 /**
+ * The ways a run ends that are worth cheering.
+ */
+const WON: ReadonlySet<TOutcome> = new Set<TOutcome>(["held", "escaped", "finished"]);
+
+/**
+ * Checks whether a run ended well.
+ *
+ * @param outcome How it ended
+ * @returns Whether it did
+ */
+export function isWon(outcome: TOutcome): boolean {
+  return WON.has(outcome);
+}
+
+/**
  * Checks whether a run's mode has ended it: against the clock once time is up, at the target round once
  * it's cleared, or once the boat out of town is gone. Survival only ends when the player falls.
  *

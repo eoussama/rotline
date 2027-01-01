@@ -10,22 +10,23 @@ import { invariant } from "@eoussama/core";
 
 import { RACE } from "../content/race";
 import { CELL_TILES } from "../core/grid";
+import { pathLength } from "../core/path";
 import { shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
 import { boxesOverlap, distance } from "../core/vec";
-import { beside, isLaid, keyOf, nodeCell, ringOf, WAY_LIST, WAYS, WORLD_CELLS } from "./lattice";
+import { BACK, beside, isLaid, keyOf, nodeCell, ringOf, WAY_LIST, wayBetween, WAYS, waysAlong } from "./lattice";
+import { cellsBox, tilesOf } from "./lots";
 
 
 
 /**
- * The way a race is run through a town: every crossing on it, in order, which of them end a leg, and which way it
- * starts off. The last one is the finish.
+ * The way a race is run through a town: every crossing on it, in order, and which of them end a leg. The last one is the
+ * finish.
  */
 export interface TCourse {
   readonly nodes: readonly TNode[];
   /** The crossings that end a leg, by their place along the way, counted from 0 */
   readonly gates: readonly number[];
-  readonly way: "east" | "west";
 }
 
 /**
@@ -65,11 +66,6 @@ const AWAY = 2;
 const GRID = { aside: 1.45, across: 5.4, down: 3.6 } as const;
 
 /**
- * Every way opposite another.
- */
-const BACK: Readonly<Record<TWay, TWay>> = { north: "south", south: "north", east: "west", west: "east" };
-
-/**
  * How far a race's road reaches to either side of its middle, in tiles: all of a cell but for the curbs.
  */
 const LANES = CELL_TILES / 2 - 0.6;
@@ -93,47 +89,13 @@ export function nodeMiddle(node: TNode): TVec {
 }
 
 /**
- * Measures how far it is from one crossing along a way to another.
- *
- * @param nodes The crossings on the way
- * @param from Where from, by its place among them
- * @param to Where to
- * @returns How far, in tiles
- */
-export function alongWay(nodes: readonly TNode[], from = 0, to = nodes.length - 1): number {
-  return nodes.slice(from + 1, to + 1).reduce((sum, node, index) => sum + distance(nodeMiddle(node), nodeMiddle(nodes[from + index] ?? node)), 0);
-}
-
-/**
- * Finds which way one crossing lies from another right next to it.
- *
- * @param from The crossing
- * @param to The one next to it
- * @returns The way
- */
-export function wayBetween(from: TNode, to: TNode): TWay {
-  return WAY_LIST.find(way => keyOf(beside(from, way)) === keyOf(to)) ?? "east";
-}
-
-/**
- * Names the street between two crossings next to each other, whichever comes first.
- *
- * @param one A crossing
- * @param other The other
- * @returns Its name
- */
-export function streetKey(one: TNode, other: TNode): string {
-  return [keyOf(one), keyOf(other)].sort().join("|");
-}
-
-/**
  * Counts how many of a way's crossings are gone straight over.
  *
  * @param nodes The crossings
  * @returns The share of them, from 0 to 1
  */
 function straightness(nodes: readonly TNode[]): number {
-  const ways = nodes.slice(1).map((node, index) => wayBetween(nodes[index] ?? node, node));
+  const ways = waysAlong(nodes);
 
   return ways.filter((way, index) => way === ways[index - 1]).length / ways.length;
 }
@@ -151,7 +113,7 @@ function straightness(nodes: readonly TNode[]): number {
 function wayFrom(streets: Streets, start: TNode, way: TWay, length: number, random: TRandom): TNullable<TNode[]> {
   const behind = beside(start, BACK[way]);
   const path: TNode[] = [start, beside(start, way)];
-  const gone = [0, alongWay(path)];
+  const gone = [0, pathLength(path.map(nodeMiddle))];
   // Never through the town's own start, which is laid out by hand with every street of it shut, nor up behind the cars.
   const passed = new Set([keyOf({ x: 0, y: 0 }), keyOf(behind), ...path.map(keyOf)]);
 
@@ -203,7 +165,7 @@ function wayFrom(streets: Streets, start: TNode, way: TWay, length: number, rand
  * @returns The crossings that end each, by their place among them
  */
 function legsOf(nodes: readonly TNode[]): number[] {
-  const whole = alongWay(nodes);
+  const whole = pathLength(nodes.map(nodeMiddle));
   const gates: number[] = [];
   let gone = 0;
 
@@ -236,14 +198,13 @@ export function courseOf(seed: number, streets: Streets): TCourse {
 
   // Shorter only in a town with no room for more.
   for (const share of [1, 0.75, 0.5, 0.25]) {
-    const found: { readonly nodes: TNode[]; readonly way: "east" | "west"; readonly worth: number }[] = [];
+    const found: { readonly nodes: TNode[]; readonly worth: number }[] = [];
 
     for (const start of starts) {
-      const way = random() < 0.5 ? "east" : "west";
-      const nodes = wayFrom(streets, start, way, RACE.length * share, random);
+      const nodes = wayFrom(streets, start, random() < 0.5 ? "east" : "west", RACE.length * share, random);
 
       if (nodes) {
-        found.push({ nodes, way, worth: (distance(nodeMiddle(start), nodeMiddle(nodes.at(-1) ?? start)) / RACE.length) * AWAY + straightness(nodes) });
+        found.push({ nodes, worth: (distance(nodeMiddle(start), nodeMiddle(nodes.at(-1) ?? start)) / RACE.length) * AWAY + straightness(nodes) });
       }
 
       if (found.length === CHOICES) {
@@ -254,7 +215,7 @@ export function courseOf(seed: number, streets: Streets): TCourse {
     const [best] = found.sort((one, other) => other.worth - one.worth);
 
     if (best) {
-      return { nodes: best.nodes, gates: legsOf(best.nodes), way: best.way };
+      return { nodes: best.nodes, gates: legsOf(best.nodes) };
     }
   }
 
@@ -269,9 +230,7 @@ export function courseOf(seed: number, streets: Streets): TCourse {
  * @returns The ground, in tiles
  */
 export function gateTiles(course: TCourse, index: number): TTileRect {
-  const { x, y } = nodeCell(course.nodes[index] ?? { x: 0, y: 0 });
-
-  return { left: x * CELL_TILES, top: y * CELL_TILES, right: (x + 1) * CELL_TILES, bottom: (y + 1) * CELL_TILES };
+  return cellsBox([nodeCell(course.nodes[index] ?? { x: 0, y: 0 })]);
 }
 
 /**
@@ -322,6 +281,19 @@ export function leavesWay(road: readonly TTileRect[], stands: readonly TTileRect
 }
 
 /**
+ * Finds which way a race goes on from a crossing, or at its finish, which way it came.
+ *
+ * @param course The way it's run
+ * @param index The crossing, by its place along it
+ * @returns Which way
+ */
+function wayOn(course: TCourse, index: number): TWay {
+  const [from, to] = course.nodes.slice(Math.min(index, course.nodes.length - 2));
+
+  return from && to ? wayBetween(from, to) : "east";
+}
+
+/**
  * Finds where cars line up at a crossing on a race's way, two by two, pointing the way it goes on.
  *
  * @param course The way
@@ -329,10 +301,8 @@ export function leavesWay(road: readonly TTileRect[], stands: readonly TTileRect
  * @returns The middle of each place, in tiles, those in front first, and the way they point, over the ground, in radians
  */
 export function lanesAt(course: TCourse, index: number): { readonly spots: readonly TVec[]; readonly heading: number } {
-  const { nodes, way } = course;
-  const { [index]: node = { x: 0, y: 0 }, [index + 1]: next } = nodes;
-  const { x, y } = nodeMiddle(node);
-  const on = WAYS[next ? wayBetween(node, next) : way];
+  const { x, y } = nodeMiddle(course.nodes[index] ?? { x: 0, y: 0 });
+  const on = WAYS[wayOn(course, index)];
   const { aside, across, down } = GRID;
 
   return {
@@ -351,7 +321,7 @@ export function gridAhead(course: TCourse): TTile {
   const [start = { x: 0, y: 0 }] = course.nodes;
   const { x, y } = nodeMiddle(start);
 
-  return { x: Math.floor(x) + CELL_TILES * WAYS[course.way].x, y: Math.floor(y) };
+  return { x: Math.floor(x) + CELL_TILES * WAYS[wayOn(course, 0)].x, y: Math.floor(y) };
 }
 
 /**
@@ -362,8 +332,7 @@ export function gridAhead(course: TCourse): TTile {
  */
 export function gridTiles(course: TCourse): TTile[] {
   const [start = { x: 0, y: 0 }] = course.nodes;
-  const cell = nodeCell(start);
-  const sides = Array.from({ length: CELL_TILES }, (_, index) => index);
+  const { x, y } = nodeCell(start);
 
-  return [-1, 0, 1].flatMap(dx => sides.flatMap(row => sides.map(column => ({ x: (cell.x + dx) * CELL_TILES + column, y: cell.y * CELL_TILES + row })))).filter(({ x }) => x >= 0 && x < WORLD_CELLS * CELL_TILES);
+  return tilesOf([-1, 0, 1].map(aside => ({ x: x + aside, y })));
 }

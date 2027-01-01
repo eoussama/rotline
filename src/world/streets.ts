@@ -9,10 +9,9 @@ import { isDefined } from "@eoussama/core";
 
 import { diceFor } from "../core/seed";
 import { blockIn, inArena } from "./arena";
-import { streetKey } from "./course";
 import { districtOf, DISTRICTS } from "./districts";
 import { Land, middleOf } from "./land";
-import { ACROSS, beside, blockCells, DOWN, holdsBarricade, isLaid, keyOf, ringOf, START_CELL, WAY_LIST } from "./lattice";
+import { ACROSS, beside, blockCells, DOWN, holdsBarricade, isLaid, keyOf, ringOf, START_CELL, WAY_LIST, waysAlong } from "./lattice";
 
 
 
@@ -164,7 +163,7 @@ export class Streets {
   readonly land: Land;
   readonly #seed: number;
   readonly #arena: TNullable<TArena>;
-  /** The streets a race goes down, by name */
+  /** The streets a race goes down, by their keys */
   readonly #raced: ReadonlySet<string>;
   /** Each block's district, worked out once */
   readonly #districts = new Map<string, TDistrict>();
@@ -184,7 +183,7 @@ export class Streets {
   constructor(seed: number, arena: TNullable<TArena> = null, course: TNullable<TCourse> = null) {
     this.#seed = seed;
     this.#arena = arena;
-    this.#raced = new Set(course?.nodes.slice(1).map((node, index) => streetKey(course.nodes[index] ?? node, node)));
+    this.#raced = new Set(course && waysAlong(course.nodes).map((way, index) => edgeKey(edgeOf(course.nodes[index] ?? { x: 0, y: 0 }, way))));
     this.land = new Land(seed);
   }
 
@@ -255,7 +254,7 @@ export class Streets {
         street = ends === 2 ? "free" : ends === 1 ? "gated" : street;
       }
 
-      if (this.#raced.has(streetKey(edge.from, endOf(edge)))) {
+      if (this.#raced.has(key)) {
         street = "free";
       }
 

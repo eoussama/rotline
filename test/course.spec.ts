@@ -11,12 +11,13 @@ import { RACE } from "../src/content/race";
 import { VEHICLE_IDS, vehicleOf } from "../src/content/vehicles";
 import { addFragment, createLevel } from "../src/core/fragment";
 import { CELL_TILES } from "../src/core/grid";
+import { pathLength } from "../src/core/path";
 import { boxesOverlap, distance } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { Level } from "../src/systems/level";
 import { carsIn, groundOf, takenIn } from "../src/world/car-room";
-import { alongWay, courseOf, gridAhead, lanesAt, leavesWay, nodeMiddle, roadOf, wayBetween } from "../src/world/course";
-import { areaCells, beside, isLaid, keyOf, nodeCell, nodesAround, ringOf, WORLD_CELLS } from "../src/world/lattice";
+import { courseOf, gridAhead, lanesAt, leavesWay, nodeMiddle, roadOf } from "../src/world/course";
+import { areaCells, BACK, beside, isLaid, keyOf, nodeCell, nodesAround, ringOf, runsDown, wayBetween, waysAlong, WORLD_CELLS } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
 import { paintOn } from "../src/world/road-paint";
 import { Streets } from "../src/world/streets";
@@ -84,7 +85,7 @@ describe("the way a race is run through a town", () => {
   it("is the same every time, whatever the town, and as long as it should be", () => {
     for (const seed of SEEDS) {
       const course = courseOf(seed, new Streets(seed));
-      const length = alongWay(course.nodes);
+      const length = pathLength(course.nodes.map(nodeMiddle));
 
       expect(length, `${seed}`).toBeGreaterThanOrEqual(RACE.length);
       expect(length, `${seed}`).toBeLessThan(RACE.length + CELL_TILES * 3);
@@ -98,23 +99,24 @@ describe("the way a race is run through a town", () => {
   it("goes down streets that are there, never crosses itself, and keeps out of the town's own start", () => {
     for (const seed of SEEDS) {
       const streets = new Streets(seed);
-      const { nodes, way } = courseOf(seed, streets);
+      const { nodes } = courseOf(seed, streets);
       const [first, second] = nodes as [TNode, TNode];
+      const way = wayBetween(first, second);
 
       expect(new Set(nodes.map(keyOf)).size).toBe(nodes.length);
       expect(nodes.some(node => ringOf(node) === 0)).toBe(false);
       expect(nodes.slice(1).every((node, index) => isLaid(streets.street(nodes[index]!, wayBetween(nodes[index]!, node))))).toBe(true);
-      expect(wayBetween(first, second)).toBe(way);
+      expect(runsDown(way)).toBe(false);
       // There's a street behind for cars to line up on, which it never comes back by.
-      expect(isLaid(streets.street(first, way === "east" ? "west" : "east"))).toBe(true);
-      expect(nodes.map(keyOf)).not.toContain(keyOf(beside(first, way === "east" ? "west" : "east")));
+      expect(isLaid(streets.street(first, BACK[way]))).toBe(true);
+      expect(nodes.map(keyOf)).not.toContain(keyOf(beside(first, BACK[way])));
     }
   });
 
   it("is run in legs of about the same length, the last of which ends where it does", () => {
     for (const seed of SEEDS) {
       const { nodes, gates } = courseOf(seed, new Streets(seed));
-      const legs = gates.map((gate, index) => alongWay(nodes, index === 0 ? 0 : gates[index - 1], gate));
+      const legs = gates.map((gate, index) => pathLength(nodes.slice(gates[index - 1] ?? 0, gate + 1).map(nodeMiddle)));
 
       expect(gates).toHaveLength(RACE.legs);
       expect(gates.at(-1)).toBe(nodes.length - 1);
@@ -149,7 +151,7 @@ describe("what's painted on a race's road", () => {
       const { nodes } = course;
       const paint = paintOn(course);
       const count = (mark: TRoadMark): number => paint.filter(one => one.mark === mark).length;
-      const turns = nodes.slice(2).filter((node, index) => wayBetween(nodes[index]!, nodes[index + 1]!) !== wayBetween(nodes[index + 1]!, node)).length;
+      const turns = waysAlong(nodes).filter((way, index, ways) => index > 0 && way !== ways[index - 1]).length;
 
       expect([count("start"), count("checkpoint"), count("finish")], `${seed}`).toEqual([1, RACE.legs - 1, 1]);
       expect(count("turn"), `${seed}`).toBe(turns);
@@ -217,7 +219,7 @@ describe.each(BUILT)("a town raced through, from seed %i", (seed) => {
   });
 
   it("lines up four whole cars with full tanks, pointing the way it goes, with nothing else by them", () => {
-    const { spots } = lanesAt(course, 0);
+    const { spots, heading } = lanesAt(course, 0);
     const cars = pieces.flatMap(piece => [...carsIn(piece, CATALOG).values()]).filter(({ base }) => spots.some(spot => distance(spot, { x: (base.left + base.right) / 2, y: (base.top + base.bottom) / 2 }) < 0.1));
 
     expect(cars).toHaveLength(4);
@@ -225,7 +227,7 @@ describe.each(BUILT)("a town raced through, from seed %i", (seed) => {
     for (const { car, placement } of cars) {
       expect(car.make).toBe("sports");
       expect(car.armored).toBe(false);
-      expect(Math.cos(car.faces)).toBeCloseTo(course.way === "east" ? 1 : -1);
+      expect(Math.cos(car.faces - heading)).toBeCloseTo(1);
       expect(placement).toMatchObject({ worn: 1, works: { flats: 0, engine: true, fuel: 1 } });
     }
 

@@ -32,8 +32,10 @@ export class RaceStrip {
   readonly #way = element("span", "race__way");
   readonly #done = element("span", "race__done");
   readonly #dots = new Map<number, HTMLElement>();
+  /** What was on the clock last, or `null` till they're off */
   #seconds: TNullable<number> = null;
-  #marked = "";
+  /** The checkpoints that are marked on it */
+  #marked: TNullable<readonly number[]> = null;
 
   /**
    * Builds the strip.
@@ -55,12 +57,12 @@ export class RaceStrip {
 
     if (!race) {
       this.#seconds = null;
-      this.#gained.hidden = true;
+      setHidden(this.#gained, true);
 
       return;
     }
 
-    const { seconds, hurry, checkpoints, racers } = race;
+    const { on, seconds, hurry, checkpoints, racers } = race;
     const gained = isDefined(this.#seconds) ? seconds - this.#seconds : 0;
 
     if (gained > GAINED) {
@@ -69,7 +71,8 @@ export class RaceStrip {
       replay(this.#gained, "race__gained--in");
     }
 
-    this.#seconds = seconds;
+    // What it starts with isn't gained.
+    this.#seconds = on ? seconds : null;
     setText(this.#clock, clock(Math.ceil(seconds)));
     this.root.classList.toggle("race--hurry", hurry);
     this.#mark(checkpoints, racers.find(({ own }) => own)?.share ?? 0);
@@ -77,16 +80,14 @@ export class RaceStrip {
   }
 
   /**
-   * Marks the checkpoints along the way, those the player has behind them too, and how far they've come.
+   * Marks the checkpoints along the way, and how much of it the player has behind them.
    *
-   * @param checkpoints How far along each is, from 0 to 1
+   * @param checkpoints How far along each is, from 0 to 1, the same list all race
    * @param share How much of the way the player has behind them
    */
   #mark(checkpoints: readonly number[], share: number): void {
-    const key = checkpoints.join();
-
-    if (this.#marked !== key) {
-      this.#marked = key;
+    if (this.#marked !== checkpoints) {
+      this.#marked = checkpoints;
       this.#way.querySelectorAll(".race__gate").forEach(gate => gate.remove());
       this.#way.append(...checkpoints.map((at, index) => {
         const gate = element("span", index === checkpoints.length - 1 ? "race__gate race__gate--last" : "race__gate");

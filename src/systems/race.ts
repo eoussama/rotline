@@ -20,14 +20,17 @@ import { RACE } from "../content/race";
 import { VEHICLES } from "../content/vehicles";
 import { carGround } from "../core/driving";
 import { ledgerSection } from "../core/ledger";
+import { inWorld } from "../core/props";
 import { AT_START, gatePay, legSeconds, LINED_UP, passGate, raceOrder, stepRace } from "../core/race";
 import { fromGround } from "../core/slant";
 import { freeOffer } from "../core/stations";
 import { alongTrack, onTrack, trackThrough } from "../core/track";
-import { add, boxAround, boxAroundAll, circleTouchesBox, distance, inBox, rotate, scale } from "../core/vec";
+import { MOST_SEATS } from "../core/turn";
+import { add, boxAround, boxAroundAll, circleTouchesBox, inBox, rotate, scale } from "../core/vec";
 import { t } from "../core/words";
 import { SETTINGS } from "../settings";
-import { gateTiles, lanesAt, nodeMiddle, wayBetween } from "../world/course";
+import { gateTiles, lanesAt, nodeMiddle } from "../world/course";
+import { waysAlong } from "../world/lattice";
 
 
 
@@ -85,6 +88,8 @@ export interface TRaceNeeds {
   readonly returns: () => boolean;
   /** Whether nothing's in the way on some ground */
   readonly clear: (ground: TBox) => boolean;
+  /** How long the run has gone on for, in seconds */
+  readonly now: () => number;
 }
 
 /**
@@ -113,10 +118,17 @@ export interface TRaceMark {
  * device that runs the game decides it all; the others are told, and only count the clock down in between.
  */
 export class Race implements THordeRoad {
+  /** How far along the way each checkpoint is, the last of them the finish, from 0 to 1 */
+  readonly checkpoints: readonly number[];
   readonly #needs: TRaceNeeds;
   readonly #on: TRaceListeners;
-  /** The way, in the world */
+  /** The way, in the world, and how long all of it is over the ground */
   readonly #track: TTrack;
+  readonly #whole: number;
+  /** The crossings it turns at, by their place along it */
+  readonly #turns: readonly number[];
+  /** How long each leg may take, in seconds */
+  readonly #legs: readonly number[];
   /** The ground each checkpoint takes up, across the road */
   readonly #gates: readonly TBox[];
   readonly #racers = new Map<number, TRacer>();
@@ -135,17 +147,21 @@ export class Race implements THordeRoad {
    * @param on Told how it goes
    */
   constructor(needs: TRaceNeeds, on: TRaceListeners) {
-    const { course, cars } = needs;
+    const { course, cars, make, tier } = needs;
     const { tileSize } = SETTINGS;
 
     this.#needs = needs;
     this.#on = on;
     this.#track = trackThrough(course.nodes.map(node => scale(nodeMiddle(node), tileSize)));
-    this.#gates = course.gates.map((gate) => {
-      const { left, top, right, bottom } = gateTiles(course, gate);
 
-      return { left: left * tileSize, top: top * tileSize, right: right * tileSize, bottom: bottom * tileSize };
-    });
+    const { marks } = this.#track;
+    const ways = waysAlong(course.nodes);
+
+    this.#whole = marks.at(-1) ?? 0;
+    this.#turns = course.nodes.flatMap((_, index) => (index > 0 && isDefined(ways[index]) && ways[index] !== ways[index - 1] ? [index] : []));
+    this.#gates = course.gates.map(gate => inWorld(gateTiles(course, gate), tileSize));
+    this.#legs = course.gates.map((gate, index) => legSeconds((marks[gate] ?? 0) - (marks[course.gates[index - 1] ?? 0] ?? 0), VEHICLES[make].build.top, index + 1, tier));
+    this.checkpoints = course.gates.map(gate => (marks[gate] ?? 0) / this.#whole);
     this.#grid = lanesAt(course, 0).spots.flatMap(spot => cars.around(boxAround(scale(spot, tileSize), 1)).slice(0, 1).map(({ id }) => id));
   }
 
@@ -177,34 +193,14 @@ export class Race implements THordeRoad {
   }
 
   /**
-   * Seconds left on the clock.
-   *
-   * @returns The seconds, or `null` before they're off
-   */
-  get left(): TNullable<number> {
-    const { phase, timer } = this.#race;
-
-    return phase === "ready" ? null : timer;
-  }
-
-  /**
    * What the clock shows: what's left on it, or before they're off what it starts with.
    *
    * @returns The seconds
    */
   get clock(): number {
-    return this.left ?? RACE.clock.start + this.#legSeconds(1);
-  }
+    const { phase, timer } = this.#race;
 
-  /**
-   * How far along the way each checkpoint is, the last of them the finish.
-   *
-   * @returns The shares of it, from 0 to 1
-   */
-  get checkpoints(): readonly number[] {
-    const { marks } = this.#track;
-
-    return this.#needs.course.gates.map(gate => (marks[gate] ?? 0) / (marks.at(-1) ?? 1));
+    return phase === "ready" ? RACE.clock.start + this.#secondsFor(1) : timer;
   }
 
   /**
@@ -233,16 +229,26 @@ export class Race implements THordeRoad {
    * @returns Whether they did
    */
   isHome(seat: number): boolean {
-    return this.racer(seat).passed === RACE.legs;
+    return this.#race.home.includes(seat);
   }
 
   /**
-   * Everyone in it, whoever's ahead first.
+   * Checks whether nothing harms a racer's car: they're home, or only just back at a checkpoint.
+   *
+   * @param seat Their seat
+   * @returns Whether nothing does
+   */
+  isSafe(seat: number): boolean {
+    return this.isHome(seat) || this.racer(seat).held > 0;
+  }
+
+  /**
+   * Everyone in it, whoever's ahead first, along with those who got home before they left.
    *
    * @returns Their seats
    */
   get order(): readonly number[] {
-    return raceOrder(this.#race, this.#needs.seats().map(({ id }) => ({ seat: id, passed: this.racer(id).passed, along: this.#along.get(id) ?? 0 })));
+    return this.#race.final.length > 0 ? this.#race.final : raceOrder(this.#race, this.#needs.seats().map(({ id }) => ({ seat: id, passed: this.racer(id).passed, along: this.#alongOf(id) })));
   }
 
   /**
@@ -252,7 +258,7 @@ export class Race implements THordeRoad {
    * @returns The share, from 0 to 1
    */
   share(seat: number): number {
-    return this.isHome(seat) ? 1 : (this.#along.get(seat) ?? 0) / (this.#track.marks.at(-1) ?? 1);
+    return this.#alongOf(seat) / this.#whole;
   }
 
   /**
@@ -280,13 +286,18 @@ export class Race implements THordeRoad {
    */
   update(seconds: number): void {
     const { turn, seats } = this.#needs;
-    const { race, event } = stepRace(this.#race, seconds, seats().map(({ id }) => id), this.#legSeconds(1));
+    const { phase } = this.#race;
 
-    this.#race = race;
+    this.#race = stepRace(this.#race, seconds, seats().map(({ id }) => id), this.#secondsFor(1));
     this.#trace();
 
-    if (event === "off") {
+    if (phase === "ready" && this.#race.phase === "on") {
       this.#on.off();
+    }
+
+    // Everyone's own device has them a little farther on than others do, so who came in where is said just once.
+    if (phase === "on" && this.#race.phase === "over") {
+      this.#race = { ...this.#race, final: this.order };
     }
 
     for (const { id, player } of seats()) {
@@ -304,22 +315,17 @@ export class Race implements THordeRoad {
 
     this.#race = phase === "over" ? this.#race : { ...this.#race, timer: Math.max(0, timer - seconds) };
 
-    for (const { id, player } of this.#needs.seats()) {
-      const racer = this.racer(id);
-
-      this.#racers.set(id, { ...racer, held: Math.max(0, racer.held - seconds), down: player.dead ? racer.down + seconds : 0 });
-    }
-
+    this.#needs.seats().forEach(({ id, player }) => this.#age(id, player.dead, seconds));
     this.#trace();
   }
 
   /**
-   * What someone on foot can do about it: be back at the last checkpoint.
+   * What a racer can do about being stuck: be back at the last checkpoint.
    *
-   * @returns The offer, or `null` before they're off, and for whoever's home
+   * @returns The offer, or `null` before they're off, for whoever's just back there, and for whoever's home
    */
   get offer(): TNullable<TOffer> {
-    return this.#race.phase === "on" && !this.isHome(this.#needs.turn.seat) ? { ...freeOffer("ride", t("Back to the last checkpoint")), hold: true } : null;
+    return this.#race.phase === "on" && !this.isSafe(this.#needs.turn.seat) ? { ...freeOffer("ride", t("Back to the last checkpoint")), hold: true } : null;
   }
 
   /**
@@ -332,7 +338,7 @@ export class Race implements THordeRoad {
     // Their own, or while someone else has that, one no one's in, of which there's always one.
     const car = [seat, ...this.#grid.keys()].map(place => this.#grid[place]).find(id => isDefined(id) && driving.riders(id).every(rider => rider === seat));
 
-    if (isDefined(car) && driving.lineUp(car, this.#poseFor(racer.passed, seat), RACE.built)) {
+    if (isDefined(car) && driving.lineUp(car, this.#poseFor(racer.passed, seat, car), RACE.built)) {
       this.#racers.set(seat, { ...racer, held: RACE.back.held, down: 0, backs: racer.backs + 1 });
       this.#on.back(RACE.back.held);
     }
@@ -348,6 +354,8 @@ export class Race implements THordeRoad {
     const others = seats().filter(({ id }) => id !== seat).map(({ id }) => this.racer(id).passed);
 
     if (anew) {
+      // Whoever had their seat before may have got home, and keeps their place.
+      this.#race = { ...this.#race, home: this.#race.home.map((home, index) => (home === seat ? MOST_SEATS + index : home)) };
       this.#racers.set(seat, { ...AT_START, passed: Math.min(RACE.legs - 1, ...others) });
     }
 
@@ -396,10 +404,10 @@ export class Race implements THordeRoad {
   ahead(seat: number, views: readonly TBox[]): TNullable<TVec> {
     const { ahead, over } = RACE.swarm;
     const { clear } = this.#needs;
-    const from = (this.#along.get(seat) ?? 0) + ahead;
-    const most = this.#track.marks.at(-1) ?? 0;
+    const from = this.#alongOf(seat) + ahead;
 
-    if (this.isHome(seat)) {
+    // Past the finish there's no more road, and whoever's home is at the end of it.
+    if (from >= this.#whole) {
       return null;
     }
 
@@ -408,7 +416,7 @@ export class Race implements THordeRoad {
       const { at, way } = onTrack(this.#track, along);
       const spot = add(at, fromGround(scale(rotate(way, Math.PI / 2), (Math.random() * 2 - 1) * ASTRAY.aside * SETTINGS.tileSize)));
 
-      if (along < most && !views.some(view => circleTouchesBox(spot, UNSEEN, view)) && clear(boxAround(spot, ROOM))) {
+      if (along < this.#whole && !views.some(view => circleTouchesBox(spot, UNSEEN, view)) && clear(boxAround(spot, ROOM))) {
         return spot;
       }
     }
@@ -424,11 +432,11 @@ export class Race implements THordeRoad {
    * @returns Whether they have
    */
   behind(seat: number, at: TVec): boolean {
-    const along = this.#along.get(seat) ?? 0;
+    const along = this.#alongOf(seat);
     const { passed } = onTrack(this.#track, along);
     const its = alongTrack(this.#track, at, Math.max(0, passed - 4), Math.min(this.#track.points.length - 1, passed + 5));
 
-    return its < along - RACE.swarm.behind || distance(at, onTrack(this.#track, its).at) > RACE.swarm.over;
+    return its.along < along - RACE.swarm.behind || its.off > RACE.swarm.over;
   }
 
   /**
@@ -438,27 +446,15 @@ export class Race implements THordeRoad {
    * @returns Where, or `null` once they're home
    */
   next(seat: number): TNullable<TRaceMark> {
-    const { course: { nodes, gates } } = this.#needs;
     const { passed } = this.racer(seat);
-    const goal = gates[passed];
+    const goal = this.#needs.course.gates[passed];
 
     if (!isDefined(goal)) {
       return null;
     }
 
-    const along = this.#along.get(seat) ?? 0;
-    const start = onTrack(this.#track, along + TURNING).passed;
-    const turns = (index: number): boolean => {
-      const [before, node, after] = nodes.slice(index - 1, index + 2);
-
-      return before !== undefined && node !== undefined && after !== undefined && wayBetween(before, node) !== wayBetween(node, after);
-    };
-    let to = Math.min(start + 1, goal);
-
-    while (to < goal && !turns(to)) {
-      to += 1;
-    }
-
+    const start = onTrack(this.#track, this.#alongOf(seat) + TURNING).passed;
+    const to = Math.min(goal, this.#turns.find(turn => turn > start) ?? goal);
     const at = this.#track.points[to];
 
     return at ? { at, gate: to === goal ? passed + 1 : null } : null;
@@ -477,16 +473,16 @@ export class Race implements THordeRoad {
 
           return [[0, { ...race, beat: Math.floor(timer / BEAT) }, timer]];
         },
-        put: (_, { phase, reached, home }, timer) => {
-          this.#race = { phase, reached, home, timer };
+        put: (_, { phase, reached, home, final }, timer) => {
+          this.#race = { phase, reached, home, final, timer };
 
           return true;
         },
       })],
-      ["racers", ledgerSection<Pick<TRacer, "backs" | "passed">, number>({
-        list: () => Array.from(this.#racers, ([seat, { passed, backs, held }]) => [seat, { passed, backs }, held]),
-        put: (seat, { passed, backs }, held) => {
-          this.#racers.set(Number(seat), { passed, backs, held, down: this.racer(Number(seat)).down });
+      ["racers", ledgerSection<Pick<TRacer, "backs" | "homeAt" | "passed">, number>({
+        list: () => Array.from(this.#racers, ([seat, { passed, backs, homeAt, held }]) => [seat, { passed, backs, homeAt }, held]),
+        put: (seat, { passed, backs, homeAt }, held) => {
+          this.#racers.set(Number(seat), { passed, backs, homeAt, held, down: this.racer(Number(seat)).down });
 
           return true;
         },
@@ -496,17 +492,40 @@ export class Race implements THordeRoad {
   }
 
   /**
-   * Works out how long a leg may take.
+   * How long a leg may take.
    *
    * @param leg Which, from 1
-   * @returns The seconds
+   * @returns The seconds, or 0 past the last
    */
-  #legSeconds(leg: number): number {
-    const { course: { gates }, make, tier } = this.#needs;
-    const { marks } = this.#track;
-    const [from, to] = [gates[leg - 2] ?? 0, gates[leg - 1] ?? 0];
+  #secondsFor(leg: number): number {
+    return this.#legs[leg - 1] ?? 0;
+  }
 
-    return legSeconds((marks[to] ?? 0) - (marks[from] ?? 0), VEHICLES[make].build.top, leg, tier);
+  /**
+   * How far along the way a racer is.
+   *
+   * @param seat Their seat
+   * @returns How far, over the ground
+   */
+  #alongOf(seat: number): number {
+    return this.#along.get(seat) ?? 0;
+  }
+
+  /**
+   * Counts down how long a racer's wheels are still held, and up how long they've been down.
+   *
+   * @param seat Their seat
+   * @param dead Whether they're down
+   * @param seconds The seconds that passed
+   * @returns How they do then
+   */
+  #age(seat: number, dead: boolean, seconds: number): TRacer {
+    const was = this.racer(seat);
+    const racer = { ...was, held: Math.max(0, was.held - seconds), down: dead ? was.down + seconds : 0 };
+
+    this.#racers.set(seat, racer);
+
+    return racer;
   }
 
   /**
@@ -518,7 +537,7 @@ export class Race implements THordeRoad {
     for (const { id } of seats()) {
       const { passed } = this.racer(id);
 
-      this.#along.set(id, passed === RACE.legs ? this.#track.marks.at(-1) ?? 0 : alongTrack(this.#track, this.#spotOf(id), gates[passed - 1] ?? 0, gates[passed]));
+      this.#along.set(id, this.isHome(id) ? this.#whole : alongTrack(this.#track, this.#spotOf(id), gates[passed - 1] ?? 0, gates[passed]).along);
     }
   }
 
@@ -543,22 +562,18 @@ export class Race implements THordeRoad {
    */
   #tend(dead: boolean, seconds: number): void {
     const { turn: { seat } } = this.#needs;
-    const racer = this.racer();
-    const held = Math.max(0, racer.held - seconds);
-    const down = dead ? racer.down + seconds : 0;
+    const racer = this.#age(seat, dead, seconds);
     const gate = this.#gates[racer.passed];
-
-    this.#racers.set(seat, { ...racer, held, down });
 
     if (this.#race.phase !== "on") {
       return;
     }
 
-    if (down >= RACE.back.down && this.#needs.returns()) {
+    if (racer.down >= RACE.back.down && this.#needs.returns()) {
       this.bring();
     }
     else if (gate && !dead && inBox(this.#spotOf(seat), gate)) {
-      this.#pass({ ...racer, held, down });
+      this.#pass(racer);
     }
   }
 
@@ -568,13 +583,13 @@ export class Race implements THordeRoad {
    * @param racer How they do
    */
   #pass(racer: TRacer): void {
-    const { turn: { seat }, seats } = this.#needs;
-    const { left } = this;
-    const passed = passGate(this.#race, racer, seat, this.#legSeconds(racer.passed + 2));
+    const { turn: { seat }, now } = this.#needs;
+    const { timer } = this.#race;
+    const passed = passGate(this.#race, racer, seat, this.#secondsFor(racer.passed + 2), now());
 
     this.#race = passed.race;
     this.#racers.set(seat, passed.racer);
-    this.#on.passed(passed.racer.passed, passed.gained, gatePay(passed.race, passed.racer.passed, seat, seats().length - 1, left ?? 0));
+    this.#on.passed(passed.racer.passed, passed.gained, gatePay(passed.race, passed.racer.passed, seat, this.order.length - 1, timer));
   }
 
   /**
@@ -583,10 +598,11 @@ export class Race implements THordeRoad {
    *
    * @param passed How many they got through
    * @param seat Their seat
-   * @returns How their car stands there
+   * @param car The car they're put back in
+   * @returns How it stands there
    */
-  #poseFor(passed: number, seat: number): TCarPose {
-    const { course, course: { gates }, make } = this.#needs;
+  #poseFor(passed: number, seat: number, car: number): TCarPose {
+    const { course, course: { gates } } = this.#needs;
     const from = gates[passed - 1] ?? 0;
     const { spots, heading } = lanesAt(course, from);
     const usual = [...spots.slice(seat, seat + 1), ...spots].map(spot => ({ at: scale(spot, SETTINGS.tileSize), heading }));
@@ -597,20 +613,22 @@ export class Race implements THordeRoad {
       return { at, heading: Math.atan2(way.y, way.x) };
     });
 
-    return [...usual, ...farther].find(pose => this.#hasRoom(pose, make)) ?? usual[0] ?? { at: this.#track.points[from] ?? { x: 0, y: 0 }, heading };
+    return [...usual, ...farther].find(pose => this.#hasRoom(pose, car)) ?? usual[0] ?? { at: this.#track.points[from] ?? { x: 0, y: 0 }, heading };
   }
 
   /**
    * Checks whether there's room for a car to stand somewhere.
    *
    * @param pose How it would
-   * @param make Its make
+   * @param car The car
    * @returns Whether there is
    */
-  #hasRoom(pose: TCarPose, make: TVehicleId): boolean {
-    const { cars, clear } = this.#needs;
+  #hasRoom(pose: TCarPose, car: number): boolean {
+    const { cars, clear, make } = this.#needs;
     const ground = carGround(pose, VEHICLES[make].build.size);
+    const near = cars.around(boxAroundAll(ground));
 
-    return cars.around(boxAroundAll(ground)).length === 0 && ground.every(clear);
+    // Where it stands itself isn't clear for it being there, but it got there, so only another car could be in its way.
+    return near.every(({ id }) => id === car) && (near.length > 0 || ground.every(clear));
   }
 }

@@ -94,7 +94,7 @@ import { TASK_PAY } from "../content/tasks";
 import { lookOf, tierAt, tierColor } from "../content/tiers";
 import { TIPS } from "../content/tips";
 import { SERVICES, TUNE_RANKS, TUNES } from "../content/tunes";
-import { vehicleOf } from "../content/vehicles";
+import { USUAL_CAR, vehicleOf } from "../content/vehicles";
 import { HEARD, MATCH, MATCH_CHARGE, MATCH_POINTS, MATCH_REGEN, RIVAL_HARM, USUAL_MATCH, VERSUS_RULES } from "../content/versus";
 import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
@@ -126,7 +126,7 @@ import { lookWithin } from "../core/looking";
 import { masteryOf } from "../core/mastery";
 import { inSwing } from "../core/melee";
 import { musicMood } from "../core/mix";
-import { modeOutcome, timeLeft } from "../core/modes";
+import { isWon, modeOutcome, timeLeft } from "../core/modes";
 import { availableModifiers, fairModifiers, modifiedPlan, rollModifier } from "../core/modifiers";
 import { perkName } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
@@ -343,11 +343,6 @@ const COUNTED = { ready: 3, over: 5 } as const;
 const LAST_MINUTE = 60;
 
 /**
- * The ways a run ends that no one cheers.
- */
-const LOST: ReadonlySet<TOutcome> = new Set<TOutcome>(["late", "left", "timeUp"]);
-
-/**
  * How far around the player blockers are looked for each frame: farther than a dash carries them
  * in one frame.
  */
@@ -422,7 +417,7 @@ export class GameScene extends Scene {
   /** The seed the player chose: the day's for a daily run, else the one they loaded, or the page address's; every run replays it until they play a random town again */
   #loaded: TSeed | null = this.#linked;
   /** Who the run is played as, and how, as picked before it */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, car: "pickup", off: [] };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, car: USUAL_CAR, off: [] };
   /** Who the player is in the room they're in, for the run that's next in it, which may change while one is on */
   #guise: TSurvivorId = this.#choice.survivor;
   /** How many there were as the match started, which its arena is as big as */
@@ -830,7 +825,7 @@ export class GameScene extends Scene {
    * @returns Both
    */
   get #reach(): { readonly round: number; readonly seconds: number } {
-    return { round: this.#race ? this.#race.racer(this.#turn.here).passed + 1 : this.#roundNumber, seconds: this.#stint.homeAt ?? this.#run.seconds };
+    return { round: this.#race ? this.#race.racer(this.#turn.here).passed + 1 : this.#roundNumber, seconds: this.#race?.racer(this.#turn.here).homeAt ?? this.#run.seconds };
   }
 
   /**
@@ -2121,16 +2116,9 @@ export class GameScene extends Scene {
     // Only the device that runs the game knows for sure who can't make it to the boat anymore.
     this.#getaway?.update(this.#present.map(({ player }) => player.pos), this.#turn.follows ? 1 : this.#ashore.filter(({ standing }) => standing.state !== "out").length, seconds);
 
-    // No more of them come once there's no one left to come for. And another device's horde is only shown here.
-    if (this.#versus && !this.#turn.follows) {
-      this.#intrude(this.#versus, seconds);
-    }
-    else if (this.#race) {
-      this.#swarm(this.#race, seconds);
-    }
-    else if (!this.#sailing && !this.#turn.follows) {
-      this.#poll();
-      this.#spawn(seconds);
+    // Another device's horde is only shown here.
+    if (!this.#turn.follows) {
+      this.#sendMore(seconds);
     }
 
     const pets = this.#pets;
@@ -2362,7 +2350,7 @@ export class GameScene extends Scene {
         this.#checkMilestones();
       }
 
-      this.#each(() => this.#cues.ended(!LOST.has(this.#outcomeFor(outcome))));
+      this.#each(() => this.#cues.ended(isWon(this.#outcomeFor(outcome))));
       this.#end(engine);
     }
   }
@@ -2800,9 +2788,8 @@ export class GameScene extends Scene {
    */
   get #wayBack(): TNullable<TInReach> {
     const offer = this.#race?.offer;
-    const said = this.#carView?.failing !== false || this.#seat.stalled >= RACE.back.stalled || this.#stint.rebuilding > 0;
 
-    return offer ? { kind: "back", offer, distance: Infinity, view: null, said } : null;
+    return offer ? { kind: "back", offer, distance: Infinity, view: null, said: this.#carView?.failing !== false || this.#seat.stalled >= RACE.back.stalled || this.#stint.rebuilding > 0 } : null;
   }
 
   /**
@@ -2812,13 +2799,19 @@ export class GameScene extends Scene {
    * @param seconds The frame time
    */
   #goBack(held: boolean, seconds: number): void {
-    this.#stint.rebuilding = held && this.#seat.inReach ? this.#stint.rebuilding + seconds : 0;
+    const { rebuilding } = this.#stint;
 
-    // When they're there is for the device that runs the game to say.
-    if (this.#stint.rebuilding >= RACE.back.hold && !this.#turn.follows) {
-      this.#stint.rebuilding = 0;
+    // Once it has taken them there, it takes letting go of use for it to do so again.
+    this.#stint.rebuilding = held && (this.#seat.inReach || rebuilding < 0) ? rebuilding + seconds : 0;
+
+    if (this.#stint.rebuilding >= RACE.back.hold) {
+      this.#stint.rebuilding = -Infinity;
       this.#seat.stalled = 0;
-      this.#race?.bring();
+
+      // When they're there is for the device that runs the game to say.
+      if (!this.#turn.follows) {
+        this.#race?.bring();
+      }
     }
   }
 
@@ -3322,7 +3315,7 @@ export class GameScene extends Scene {
           this.#scoreKill(zombie);
         }
 
-        this.#each(() => this.#gain(SETTINGS.powerUps.nukePoints));
+        this.#each(() => this.#gain(SETTINGS.powerUps.nukePoints * this.#deadWorth));
         this.#cues.explode("nuke", this.#player.pos, SETTINGS.resolution.width / 2);
         break;
 
@@ -3945,12 +3938,21 @@ export class GameScene extends Scene {
   }
 
   /**
-   * The points multiplier from double points.
+   * How much of the usual the dead pay, as they come by the dozen in a race.
    *
-   * @returns 2 while double points runs, 1 otherwise
+   * @returns The share of it
+   */
+  get #deadWorth(): number {
+    return this.#race ? RACE_POINTS.dead : 1;
+  }
+
+  /**
+   * How many times their points the dead pay, twice while double points runs.
+   *
+   * @returns How many times
    */
   get #pointsFactor(): number {
-    return (this.#powerUps.buffs.doublePoints > 0 ? 2 : 1) * (this.#race ? RACE_POINTS.dead : 1);
+    return (this.#powerUps.buffs.doublePoints > 0 ? 2 : 1) * this.#deadWorth;
   }
 
   /**
@@ -5022,21 +5024,43 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has the dead come down the road at whoever's in a race, tougher with every leg of it.
+   * Has more zombies come, round by round, or as a match or a race has them, till there's no one left to come for.
    *
-   * @param race The race
    * @param seconds The world's seconds that passed
    */
-  #swarm(race: Race, seconds: number): void {
-    const { leg, state: { phase } } = race;
+  #sendMore(seconds: number): void {
+    if (this.#versus) {
+      const { intruders, state: { phase } } = this.#versus;
 
-    this.#run.rounds = { round: leg, phase: phase === "on" ? "fighting" : "break", timer: 0, toSpawn: 0 };
+      this.#trickle(this.#versus, intruders?.round ?? 1, phase !== "ready", seconds);
+    }
+    else if (this.#race) {
+      const { leg, state: { phase } } = this.#race;
 
-    if (race.summons(this.#horde.count, seconds)) {
-      const plan = this.#plan(leg);
-      const kind = pickOne(DEV.options.kinds, this.#random) ?? pickKind(leg, this.#random, this.#run.cast);
+      this.#trickle(this.#race, leg, phase === "on", seconds);
+    }
+    else if (!this.#sailing) {
+      this.#poll();
+      this.#spawn(seconds);
+    }
+  }
 
-      this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor, rollElite(leg, this.#random, undefined, this.#run.cast));
+  /**
+   * Has zombies come one by one, as tough as in a round of a run, for what has no rounds of its own.
+   *
+   * @param from What says when one comes: a match, or a race, where some are elites
+   * @param round The round
+   * @param fighting Whether they come yet
+   * @param seconds The world's seconds that passed
+   */
+  #trickle(from: Race | Versus, round: number, fighting: boolean, seconds: number): void {
+    this.#run.rounds = { round, phase: fighting ? "fighting" : "break", timer: 0, toSpawn: 0 };
+
+    if (from.summons(this.#horde.count, seconds)) {
+      const plan = this.#plan(round);
+      const kind = pickOne(DEV.options.kinds, this.#random) ?? pickKind(round, this.#random, this.#run.cast);
+
+      this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor, this.#race ? rollElite(round, this.#random, undefined, this.#run.cast) : null);
     }
   }
 
@@ -5278,7 +5302,7 @@ export class GameScene extends Scene {
       case "coin":
         // Coins pay everyone, whoever picks them up, but for players up against each other.
         (this.#versus ? [this.#seat] : this.#crew).forEach(({ id }) => this.#turn.as(id, () => {
-          this.#gain(Math.ceil(amount * this.#pointsFactor));
+          this.#gain(amount * this.#pointsFactor);
           this.#count({ kind: "coin" });
         }));
         break;
@@ -6137,7 +6161,7 @@ export class GameScene extends Scene {
         smoke: (at, thick) => this.#feedback.smoked(at, thick),
         blew: (car, center, blast) => this.#onCarBlown(car, center, blast),
         fell: at => this.#cues.worn(at),
-        spared: car => this.#race !== null && this.#world.driving.riders(car).some(seat => this.#race?.isHome(seat)),
+        spared: car => this.#race !== null && this.#world.driving.riders(car).some(seat => this.#race?.isSafe(seat)),
       },
       stock,
       driving: {
@@ -6642,6 +6666,7 @@ export class GameScene extends Scene {
           seats: () => this.#crew,
           returns: () => this.#crowded,
           clear: ground => this.#level.groundClear(ground, this.#world.fixtures),
+          now: () => this.#run.seconds,
         }, {
           off: () => {
             this.#run.titledAt = this.#run.seconds;
@@ -6707,22 +6732,30 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Counts out the last seconds before a race is on, and before its time is up, and notes when this device's player got
-   * home. Every device does for itself, by what it was told.
+   * Counts out the last seconds before a race is on, and before its time is up. Every device does for itself, by what it
+   * was told.
    *
    * @param race The race
    */
   #countOut(race: Race): void {
     const { state: { phase, timer } } = race;
+
+    this.#tick(phase === "over" ? null : timer, phase === "on");
+  }
+
+  /**
+   * Counts a clock down a second at a time, out loud for its last few.
+   *
+   * @param left The seconds left on it, or `null` while there's nothing to count
+   * @param on Whether it's how long something goes on for, rather than how long until it's on
+   */
+  #tick(left: TNullable<number>, on: boolean): void {
     const was = this.#second;
+    const second = left === null ? null : Math.ceil(left);
 
-    if (race.isHome(this.#turn.here)) {
-      this.#stint.homeAt ??= this.#run.seconds;
-    }
+    this.#second = second;
 
-    this.#second = phase === "over" ? null : Math.ceil(timer);
-
-    if (this.#second !== null && was !== null && this.#second < was && this.#second > 0 && this.#second <= (phase === "on" ? COUNTED.over : COUNTED.ready)) {
+    if (second !== null && was !== null && second < was && second > 0 && second <= (on ? COUNTED.over : COUNTED.ready)) {
       this.#feedback.countdown();
     }
   }
@@ -6756,45 +6789,16 @@ export class GameScene extends Scene {
    */
   #callClock(versus: Versus): void {
     const { on, left, state: { phase, timer } } = versus;
-    const now = phase === "ready" ? timer : on ? left : null;
-    const second = now === null ? null : Math.ceil(now);
-    const was = this.#second;
+    const was = this.#second ?? 0;
 
-    this.#second = second;
+    this.#tick(phase === "ready" ? timer : on ? left : null, on);
 
-    if (second === null || was === null || second >= was) {
-      return;
-    }
-
-    if (second > 0 && second <= (on ? COUNTED.over : COUNTED.ready)) {
-      this.#feedback.countdown();
-    }
-
-    if (on && was > LAST_MINUTE && second <= LAST_MINUTE) {
+    if (on && was > LAST_MINUTE && (this.#second ?? Infinity) <= LAST_MINUTE) {
       const { ahead, rules: { paired } } = versus;
       const leader = this.#crew.find(({ id }) => versus.tally(id).side === ahead);
 
       // The score of two sides is up all along.
       this.#feedback.lastMinute(paired ? null : !leader ? t("Nobody's in the lead") : leader.id === this.#turn.here ? t("You're in the lead") : t("{name} is in the lead", { name: survivorName(...this.#whoIs(leader)) }));
-    }
-  }
-
-  /**
-   * Has zombies come into a match, tougher as it goes on.
-   *
-   * @param versus The match
-   * @param seconds The world's seconds that passed
-   */
-  #intrude(versus: Versus, seconds: number): void {
-    const { round } = versus.intruders ?? { round: 1 };
-
-    this.#run.rounds = { round, phase: versus.state.phase === "ready" ? "break" : "fighting", timer: 0, toSpawn: 0 };
-
-    if (versus.summons(this.#horde.count, seconds)) {
-      const plan = this.#plan(round);
-      const kind = pickKind(round, this.#random, this.#run.cast);
-
-      this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor);
     }
   }
 

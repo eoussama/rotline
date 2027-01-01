@@ -11,6 +11,11 @@ import { t } from "../core/words";
 export type TVehicleId = "pickup" | "sports" | "truck";
 
 /**
+ * The make anyone starts with.
+ */
+export const USUAL_CAR: TVehicleId = "pickup";
+
+/**
  * A spot on a car, in world units: over the ground from its middle, with its front along x, and how high up.
  */
 export interface TCarSpot {

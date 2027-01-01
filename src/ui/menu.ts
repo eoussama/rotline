@@ -37,7 +37,7 @@ import { isVersus, MODES, RUN_MODES, VERSUS_MODES } from "../content/modes";
 import { RACE } from "../content/race";
 import { SURVIVORS } from "../content/survivors";
 import { STREAK_PAY, TASK_PAY } from "../content/tasks";
-import { VEHICLE_IDS } from "../content/vehicles";
+import { USUAL_CAR, VEHICLE_IDS } from "../content/vehicles";
 import { USUAL_MATCH } from "../content/versus";
 import { canBuy, itemOf, neededFor, nextItem, onShow, stockOf, topThreat, unlockedOf } from "../core/armory";
 import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
@@ -46,6 +46,7 @@ import { deedLine, deedShare } from "../core/deeds";
 import { inPlay, leavable } from "../core/features";
 import { clock, ordinal, percent, points, reached } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
+import { isWon } from "../core/modes";
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
 import { bankRate, isShared, NO_PROGRESS, recordsFor } from "../core/progress";
 import { sidesText } from "../core/room";
@@ -386,11 +387,6 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
   finished: { title: t("You made it"), tagline: t("All the way across town.") },
   late: { title: t("Out of time"), tagline: t("The finish was still ahead.") },
 };
-
-/**
- * The ways a run ends that there's cause to cheer for.
- */
-const WON: ReadonlySet<TOutcome> = new Set<TOutcome>(["held", "escaped", "finished"]);
 
 /**
  * What the button that shares a run says after each way that went.
@@ -848,7 +844,7 @@ export class Menu {
   #rows: HTMLElement[] = [];
   #highlighted = 0;
   /** Who the next run is played as, and how */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, car: "pickup", off: [] };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, car: USUAL_CAR, off: [] };
   /** The mode last picked against the dead, which is all there is to play alone, and against other players */
   #runMode: TRunModeId = "survival";
   /** The last survivor picked out of those they've unlocked */
@@ -1205,7 +1201,7 @@ export class Menu {
 
     this.#ended = summary;
     this.#shared = null;
-    this.#root.toggleAttribute("data-won", match ? match.won : WON.has(summary.outcome));
+    this.#root.toggleAttribute("data-won", match ? match.won : isWon(summary.outcome));
     this.#showBanked(summary);
     fillPairs(this.#summary, match?.rows ?? summaryRows(summary), match?.rows[0]?.[0] ?? t("Score"));
     fillPairs(this.#details, summary.details);
@@ -2118,7 +2114,7 @@ export class Menu {
    * @returns The line, or none for any other mode
    */
   #carChoice(makes: readonly TVehicleId[]): readonly TChoiceItem[] {
-    const at = (index: number): TArmoryItem => itemOf(`vehicle:${makes[index] ?? "pickup"}`);
+    const at = (index: number): TArmoryItem => itemOf(`vehicle:${makes[index] ?? USUAL_CAR}`);
 
     return this.#choice.mode !== "race"
       ? []
@@ -2127,7 +2123,7 @@ export class Menu {
           label: t("Car"),
           count: makes.length,
           picked: () => Math.max(0, makes.indexOf(this.#choice.car)),
-          pick: index => this.#pick({ car: makes[index] ?? "pickup" }),
+          pick: index => this.#pick({ car: makes[index] ?? USUAL_CAR }),
           name: index => at(index).name,
           describe: index => at(index).description,
           picture: index => armoryPicture(at(index)),

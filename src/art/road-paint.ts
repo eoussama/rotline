@@ -7,7 +7,8 @@ import { Actor, vec } from "excalibur";
 import { ART_TILE_PIXELS } from "../core/props";
 import { seededRandom } from "../core/random";
 import { SLANT } from "../core/slant";
-import { WAYS } from "../world/lattice";
+import { cross } from "../core/vec";
+import { runsDown, WAYS } from "../world/lattice";
 import { paintCanvas, paintedImage, trace } from "./canvas";
 import { artScale } from "./map-art";
 
@@ -26,9 +27,10 @@ const COLORS = { ochre: "#c8a044", white: "#d9d3c5", dark: "#23211f", line: "rgb
 
 /**
  * How much of a cell's width the bands across the road take, and how much of it shows through where the paint has worn
- * off: how many bare patches there are for each tile of it, and how large they are, in tiles.
+ * off: how many bare patches there are for each tile of it, and how large they are, how thick the line round it all is,
+ * and how much room its picture leaves past it, in tiles.
  */
-const LOOK = { across: 5.1, worn: 5, patch: { least: 0.02, most: 0.1 }, line: 0.045 } as const;
+const LOOK = { across: 5.1, worn: 5, patch: { least: 0.02, most: 0.1 }, line: 0.045, rim: 0.1 } as const;
 
 /**
  * The seed the paint is worn off from, the same everywhere.
@@ -142,16 +144,16 @@ function shapesOf(mark: TRoadMark, side: number, half: number): TShapes {
  * Wears paint off here and there.
  *
  * @param context Where it's painted
- * @param reach How far it reaches from its middle, in tiles
+ * @param reach How far it reaches from its middle, along the way and to either side, in tiles
  * @param dice The dice for where
  */
-function wearOff(context: CanvasRenderingContext2D, reach: number, dice: TRandom): void {
+function wearOff(context: CanvasRenderingContext2D, reach: TVec, dice: TRandom): void {
   const { worn, patch: { least, most } } = LOOK;
 
   context.globalCompositeOperation = "destination-out";
 
-  for (let left = Math.round(worn * (reach * 2) ** 2); left > 0; left--) {
-    const [x, y] = [(dice() * 2 - 1) * reach, (dice() * 2 - 1) * reach];
+  for (let left = Math.round(worn * reach.x * reach.y * 4); left > 0; left--) {
+    const [x, y] = [(dice() * 2 - 1) * reach.x, (dice() * 2 - 1) * reach.y];
     const size = least + (most - least) * dice() ** 3;
 
     context.globalAlpha = 0.35 + dice() * 0.65;
@@ -169,31 +171,35 @@ function wearOff(context: CanvasRenderingContext2D, reach: number, dice: TRandom
  */
 function picture(paint: TRoadPaint): ReturnType<typeof paintedImage> {
   const { mark, way, then } = paint;
-  const key = `${mark}|${way}|${then}`;
+  // One that points the way it goes on lies along that, whichever way it came.
+  const lies = mark === "bend" ? then : way;
+  const side = mark === "turn" ? cross(WAYS[way], WAYS[then]) : 0;
+  const key = `${mark}|${lies}|${side}`;
   const done = painted.get(key);
 
   if (done) {
     return done;
   }
 
-  // One that points the way it goes on lies along that.
-  const along = WAYS[mark === "bend" ? then : way];
-  const side = mark === "turn" ? WAYS[way].x * WAYS[then].y - WAYS[way].y * WAYS[then].x : 0;
+  const along = WAYS[lies];
   // The road is as wide whichever way it runs on the screen, so wider over the ground across it.
-  const upright = mark === "bend" ? along.y !== 0 : along.y === 0;
-  const half = LOOK.across / 2 / (upright ? SLANT : 1);
-  const reach = Math.max(half, 2.1) + 0.1;
-  const pixels = Math.ceil(reach * 2 * ART_TILE_PIXELS);
-  const image = paintedImage(paintCanvas(pixels, pixels, (context) => {
-    context.translate(pixels / 2, pixels / 2);
+  const upright = mark === "bend" ? runsDown(lies) : !runsDown(lies);
+  const shapes = shapesOf(mark, side, LOOK.across / 2 / (upright ? SLANT : 1));
+  const corners = shapes.flatMap(([, all]) => all);
+  const reach = { x: Math.max(...corners.map(({ x }) => Math.abs(x))) + LOOK.rim, y: Math.max(...corners.map(({ y }) => Math.abs(y))) + LOOK.rim };
+  // No larger than what's on it, and as flat as the ground is seen.
+  const [wide, tall] = runsDown(lies) ? [reach.y, reach.x] : [reach.x, reach.y];
+  const [width, height] = [Math.ceil(wide * 2 * ART_TILE_PIXELS), Math.ceil(tall * 2 * ART_TILE_PIXELS * SLANT)];
+  const image = paintedImage(paintCanvas(width, height, (context) => {
+    context.translate(width / 2, height / 2);
     context.scale(ART_TILE_PIXELS, ART_TILE_PIXELS * SLANT);
     context.rotate(Math.atan2(along.y, along.x));
     context.lineWidth = LOOK.line;
     context.lineJoin = "round";
     context.strokeStyle = COLORS.line;
 
-    for (const [color, corners] of shapesOf(mark, side, half)) {
-      trace(context, corners);
+    for (const [color, outline] of shapes) {
+      trace(context, outline);
       context.closePath();
       context.fillStyle = color;
       context.fill();

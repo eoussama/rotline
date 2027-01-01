@@ -4,8 +4,8 @@ import type { TWay } from "./lattice";
 
 import { CELL_TILES } from "../core/grid";
 import { add, scale } from "../core/vec";
-import { nodeMiddle, wayBetween } from "./course";
-import { ACROSS, DOWN, keyOf, WAYS } from "./lattice";
+import { nodeMiddle } from "./course";
+import { ACROSS, DOWN, keyOf, runsDown, WAYS, waysAlong } from "./lattice";
 
 
 
@@ -39,17 +39,13 @@ const OFF = { band: CELL_TILES / 2 - 0.6, bend: CELL_TILES / 2 - 0.8, start: 2.5
  * @returns What's painted, from its start to its finish
  */
 export function paintOn(course: TCourse): TRoadPaint[] {
-  const { nodes, gates, way: first } = course;
-  const wayAt = (index: number): TWay => {
-    const [node, next] = [nodes[index], nodes[index + 1]];
-
-    return node && next ? wayBetween(node, next) : first;
-  };
+  const { nodes, gates } = course;
+  const ways = waysAlong(nodes);
 
   return nodes.flatMap((node, index): TRoadPaint[] => {
     const from = nodeMiddle(node);
-    const way = wayAt(index);
-    const before = wayAt(index - 1);
+    // The way it came, or at its start, where it came from nowhere, the way it goes on.
+    const { [index - 1]: before = ways[index] ?? "east", [index]: way = before } = ways;
     const placed = (mark: TRoadMark, off: number, along: TWay, then = along): TRoadPaint => ({ mark, at: add(from, scale(WAYS[along], off)), way: along, then });
 
     if (index === nodes.length - 1) {
@@ -57,14 +53,14 @@ export function paintOn(course: TCourse): TRoadPaint[] {
     }
 
     // Every cell of the street on from here, up to the next crossing, where it goes on or turns.
-    const cells = WAYS[way].x === 0 ? DOWN : ACROSS;
-    const then = index + 2 < nodes.length ? wayAt(index + 1) : way;
+    const cells = runsDown(way) ? DOWN : ACROSS;
+    const { [index + 1]: then = way } = ways;
     const street = Array.from({ length: cells - 1 }, (_, step) => placed(step === cells - 2 && then !== way ? "turn" : "onward", (step + 1) * CELL_TILES, way, step === cells - 2 ? then : way));
 
     return [
       ...(index === 0 ? [placed("start", OFF.start, way)] : []),
       ...(gates.includes(index) ? [placed("checkpoint", -OFF.band, before)] : []),
-      ...(index > 0 && before !== way ? [placed("bend", OFF.bend, before, way)] : []),
+      ...(before !== way ? [placed("bend", OFF.bend, before, way)] : []),
       ...street,
     ];
   });

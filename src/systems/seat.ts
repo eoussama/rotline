@@ -172,8 +172,6 @@ export interface TStint {
   day: string;
   /** When it was put on the leaderboard, or `null` before the player first fell */
   recordedAt: TNullable<number>;
-  /** How long the run had gone on, in seconds, as they got home in a race, or `null` while they haven't */
-  homeAt: TNullable<number>;
   /** The day's tasks it finished, and the days in a row it was the first of today to make, for its end */
   readonly tasks: TTaskSpec[];
   streak: TNullable<number>;
@@ -213,7 +211,6 @@ export function createStint(): TStint {
     learning: false,
     day: dayOf(Date.now()),
     recordedAt: null,
-    homeAt: null,
     tasks: [],
     streak: null,
     reached: [],

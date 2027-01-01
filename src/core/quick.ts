@@ -2,6 +2,7 @@ import type { TQuickKind } from "../net/rooms-protocol";
 import type { TSetup } from "../net/session";
 
 import { VERSUS_MODES } from "../content/modes";
+import { USUAL_CAR } from "../content/vehicles";
 import { USUAL_MATCH } from "../content/versus";
 import { MOST_SEATS } from "./turn";
 import { pairingsOf } from "./versus";
@@ -32,7 +33,7 @@ export function quickSetup(kind: TQuickKind, players: number, played: number): T
     threat: 0,
     seed: "",
     match: { ...USUAL_MATCH, pairing: played % pairingsOf(players) },
-    car: "pickup",
+    car: USUAL_CAR,
     off: [],
   };
 }

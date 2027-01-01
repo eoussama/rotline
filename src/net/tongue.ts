@@ -59,7 +59,7 @@ const PHRASES = [
   // How players do against each other.
   "match duelists phase winner final alone side deaths assists dealt wins settled beat means seat helped place even pairing players",
   // How a race goes.
-  "race racers passed backs home",
+  "race racers passed backs home homeAt",
   // How a hit lands.
   "fired lobbed reacted success fail dealt killed travel force critical armored",
 ].flatMap(phrase => phrase.split(" "));

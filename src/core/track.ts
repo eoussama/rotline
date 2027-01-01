@@ -1,7 +1,7 @@
 import type { TVec } from "./vec";
 
 import { toGround } from "./slant";
-import { between, closest, distance, length, normalize, sub, ZERO } from "./vec";
+import { between, distance, dot, length, normalize, sub, ZERO } from "./vec";
 
 
 
@@ -34,28 +34,33 @@ export function trackThrough(points: readonly TVec[]): TTrack {
 }
 
 /**
- * Finds how far along a way a point is, by the nearest of it.
+ * Finds how far along a way a point is, by the nearest of it, and how far off it.
  *
  * @param track The way
  * @param at The point
  * @param from The stretch of it to look at, by the points it goes from
  * @param to And to
- * @returns How far
+ * @returns How far along it is, over the ground, and how far off, as it's drawn
  */
-export function alongTrack(track: TTrack, at: TVec, from = 0, to = track.points.length - 1): number {
+export function alongTrack(track: TTrack, at: TVec, from = 0, to = track.points.length - 1): { readonly along: number; readonly off: number } {
   const { points, marks } = track;
+  let along = marks[from] ?? 0;
+  let off = Infinity;
 
-  const spots = points.slice(from, to).map((start, step) => {
-    const index = from + step;
-    const end = points[index + 1] ?? start;
+  for (let index = from; index < to; index++) {
+    const { [index]: start = ZERO, [index + 1]: end = start } = points;
+    const { [index]: mark = 0, [index + 1]: next = mark } = marks;
     const whole = sub(end, start);
-    const share = Math.max(0, Math.min(1, ((at.x - start.x) * whole.x + (at.y - start.y) * whole.y) / Math.max(1, whole.x ** 2 + whole.y ** 2)));
-    const mark = marks[index] ?? 0;
+    const share = Math.max(0, Math.min(1, dot(sub(at, start), whole) / Math.max(1, dot(whole, whole))));
+    const gap = distance(at, between(start, end, share));
 
-    return { spot: between(start, end, share), along: mark + ((marks[index + 1] ?? mark) - mark) * share };
-  });
+    if (gap <= off) {
+      along = mark + (next - mark) * share;
+      off = gap;
+    }
+  }
 
-  return closest(spots, ({ spot }) => distance(at, spot), Infinity)?.item.along ?? marks[from] ?? 0;
+  return { along, off };
 }
 
 /**

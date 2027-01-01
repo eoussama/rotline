@@ -259,6 +259,21 @@ export interface THordeRoad {
 }
 
 /**
+ * How often one out of sight is looked at to see whether a player has left it behind on such a road, in seconds.
+ */
+const LEFT_BEHIND = 0.5;
+
+/**
+ * A zombie that's to come: its kind, its health, in pistol hits, its speed, and what makes it an elite, if it is one.
+ */
+interface TWaiting {
+  readonly kind: TZombieKind;
+  readonly health: number;
+  readonly speed: number;
+  readonly elite: TNullable<TEliteKind>;
+}
+
+/**
  * A player the horde is after: whose seat they have, and them.
  */
 export interface TPrey {
@@ -393,7 +408,7 @@ export class Horde {
   #sent = 0;
   #zombies: readonly Zombie[] = [];
   /** Zombies sent but not yet appeared, waiting for a spawn out of the player's sight */
-  #waiting: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly elite: TNullable<TEliteKind> }[] = [];
+  #waiting: TWaiting[] = [];
   /** Zombies to appear at a given spot on the next frame, such as those a splitting elite splits into */
   #arrivals: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly at: TVec; readonly raised: boolean; readonly flung: TNullable<TVec> }[] = [];
   /** Whether a zombie looked for a way round this frame: one does at a time, so a crowd held up at once never slows a frame */
@@ -1139,6 +1154,8 @@ export class Horde {
    * @param views What each player's camera shows, in world units
    */
   #march(road: THordeRoad, views: readonly TBox[]): void {
+    let appeared = false;
+
     for (let left = Math.min(this.#waiting.length, this.#chases.length); left > 0; left--) {
       const { 0: next } = this.#waiting;
       const chase = this.#chases[this.#sent % this.#chases.length];
@@ -1146,19 +1163,16 @@ export class Horde {
 
       this.#sent += 1;
 
-      if (!next || !chase || !spot) {
-        continue;
+      if (next && chase && spot) {
+        this.#bringIn(next, spot, chase);
+        this.#waiting.shift();
+        appeared = true;
       }
-
-      const zombie = this.#pool(next.kind).acquire();
-
-      zombie.revive(spot, next.speed, next.health);
-      zombie.prey = chase.id;
-      this.#crown(zombie, next.elite);
-      this.#waiting.shift();
     }
 
-    this.#gather();
+    if (appeared) {
+      this.#gather();
+    }
   }
 
   /**
@@ -1166,16 +1180,12 @@ export class Horde {
    *
    * @param road The road they come down
    * @param views What each player's camera shows, in world units
+   * @param seconds The frame time
    */
-  #overtake(road: THordeRoad, views: readonly TBox[]): void {
+  #overtake(road: THordeRoad, views: readonly TBox[], seconds: number): void {
     for (const zombie of this.#zombies) {
-      const chase = this.#chaseOf(zombie);
-
-      if (!chase || views.some(view => inBox(zombie.pos, view)) || !road.behind(chase.id, zombie.pos)) {
-        continue;
-      }
-
-      const spot = road.ahead(chase.id, views);
+      const chase = this.#outOfSight(zombie, views, seconds, LEFT_BEHIND) ? this.#chaseOf(zombie) : null;
+      const spot = chase && road.behind(chase.id, zombie.pos) ? road.ahead(chase.id, views) : null;
 
       if (spot) {
         zombie.relocate(spot);
@@ -1208,11 +1218,7 @@ export class Horde {
         break;
       }
 
-      const zombie = this.#pool(next.kind).acquire();
-
-      zombie.revive(spot, next.speed, next.health);
-      zombie.prey = chase.id;
-      this.#crown(zombie, next.elite);
+      const zombie = this.#bringIn(next, spot, chase);
 
       if (!unseen) {
         this.#surface(zombie, views);
@@ -1229,6 +1235,43 @@ export class Horde {
   }
 
   /**
+   * Brings in one of the zombies waiting, after one of the players.
+   *
+   * @param waiting What it is
+   * @param spot Where it appears
+   * @param chase Who it's after
+   * @returns It
+   */
+  #bringIn(waiting: TWaiting, spot: TVec, chase: TChase): Zombie {
+    const { kind, speed, health, elite } = waiting;
+    const zombie = this.#pool(kind).acquire();
+
+    zombie.revive(spot, speed, health);
+    zombie.prey = chase.id;
+    this.#crown(zombie, elite);
+
+    return zombie;
+  }
+
+  /**
+   * Counts how long a zombie has been out of every player's sight, over and over.
+   *
+   * @param zombie The zombie
+   * @param views What each player's camera shows, in world units
+   * @param seconds The frame time
+   * @param after The seconds to count up to
+   * @returns Whether it's been that long just now
+   */
+  #outOfSight(zombie: Zombie, views: readonly TBox[], seconds: number, after: number): boolean {
+    const unseen = views.some(view => inBox(zombie.pos, view)) ? 0 : zombie.unseen + seconds;
+    const due = unseen >= after;
+
+    zombie.unseen = due ? 0 : unseen;
+
+    return due;
+  }
+
+  /**
    * Moves zombies long out of every player's sight and a long walk away to a spawn nearer whoever they're
    * after, still out of sight, so stragglers left behind across the town come back into the fight.
    *
@@ -1240,20 +1283,7 @@ export class Horde {
     const { seconds: after, tiles: far } = SETTINGS.zombie.regroup;
 
     for (const zombie of this.#zombies) {
-      if (views.some(view => inBox(zombie.pos, view))) {
-        zombie.unseen = 0;
-        continue;
-      }
-
-      zombie.unseen += seconds;
-
-      if (zombie.unseen < after) {
-        continue;
-      }
-
-      zombie.unseen = 0;
-
-      const chase = this.#chaseOf(zombie);
+      const chase = this.#outOfSight(zombie, views, seconds, after) ? this.#chaseOf(zombie) : null;
 
       if (!chase?.field) {
         continue;
@@ -1611,7 +1641,7 @@ export class Horde {
     this.#choosePrey();
 
     if (this.road) {
-      this.#overtake(this.road, views);
+      this.#overtake(this.road, views, seconds);
     }
     else {
       this.#regroup(views, seconds);

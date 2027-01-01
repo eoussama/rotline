@@ -9,6 +9,7 @@ import type { TProfile } from "./seat";
 import { tryCatch } from "@eoussama/core";
 
 import { version } from "../../package.json";
+import { USUAL_CAR } from "../content/vehicles";
 import { USUAL_MATCH } from "../content/versus";
 import { quickSetup } from "../core/quick";
 import { DEV } from "../dev";
@@ -181,7 +182,7 @@ export class Together {
    * @param code The room's code
    */
   join(code: string): void {
-    void this.#enter({ by: "code", code }, { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH, car: "pickup", off: [] });
+    void this.#enter({ by: "code", code }, { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH, car: USUAL_CAR, off: [] });
   }
 
   /**

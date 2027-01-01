@@ -6,6 +6,7 @@ import type { TPlayerView, TScoreboard } from "./scoreboard";
 import { RACE } from "../content/race";
 import { ordinal, points } from "../core/format";
 import { inOrder, t } from "../core/words";
+import { ownSeat } from "./scoreboard";
 
 
 
@@ -47,6 +48,8 @@ export interface TRaceEnd {
 export interface THudRace {
   /** The leg the player's on, and how they're placed, in place of a run's round */
   readonly line: string;
+  /** Whether they're off */
+  readonly on: boolean;
   /** What's on the clock */
   readonly seconds: number;
   /** Whether it's nearly up */
@@ -77,11 +80,12 @@ export function checkpointsOf(passed: number): string {
  */
 export function raceHud(race: Race, players: readonly TPlayerView[]): THudRace {
   const { clock, checkpoints, order, state: { phase } } = race;
-  const here = players.find(({ own }) => own)?.seat ?? 0;
+  const here = ownSeat(players);
   const leg = t("Leg {leg} of {all}", { leg: Math.min(race.racer(here).passed + 1, RACE.legs), all: RACE.legs });
 
   return {
-    line: players.length > 1 ? `${leg} · ${ordinal(order.indexOf(here) + 1)}` : leg,
+    line: order.length > 1 ? `${leg} · ${ordinal(order.indexOf(here) + 1)}` : leg,
+    on: phase === "on",
     seconds: clock,
     hurry: phase === "on" && clock <= HURRY,
     checkpoints,
@@ -100,7 +104,7 @@ export function raceHud(race: Race, players: readonly TPlayerView[]): THudRace {
  */
 export function raceBanner(race: Race, here: number, since: number): TNullable<TBanner> {
   const { state: { phase, timer } } = race;
-  const { held, passed } = race.racer(here);
+  const { held } = race.racer(here);
   const waits = phase === "ready" ? timer : held;
 
   if (waits > 0) {
@@ -111,7 +115,7 @@ export function raceBanner(race: Race, here: number, since: number): TNullable<T
     return null;
   }
 
-  if (passed === RACE.legs) {
+  if (race.isHome(here)) {
     return { title: t("You made it"), subtitle: t("Waiting for the others") };
   }
 
@@ -126,14 +130,13 @@ export function raceBanner(race: Race, here: number, since: number): TNullable<T
  * @returns The table: their place, how many checkpoints they got through and their points
  */
 export function raceTable(race: Race, players: readonly TScorer[]): TScoreboard {
-  const ahead = ({ seat }: TScorer): number => race.order.indexOf(seat);
-
   return {
     heads: [t("Place"), t("Checkpoints"), t("Score")],
-    lines: players.toSorted((one, other) => ahead(one) - ahead(other)).map((player, index) => ({
+    // Those who left since aren't listed, but came in ahead all the same.
+    lines: race.order.flatMap((seat, index) => players.filter(player => player.seat === seat).map(player => ({
       ...player,
-      figures: [ordinal(index + 1), checkpointsOf(race.racer(player.seat).passed), points(player.score)],
-    })),
+      figures: [ordinal(index + 1), checkpointsOf(race.racer(seat).passed), points(player.score)],
+    }))),
   };
 }
 
