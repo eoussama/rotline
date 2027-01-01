@@ -434,6 +434,9 @@ export class GameScene extends Scene {
   readonly #seats: Seat[] = [];
   /** The seats of those who came into the run while it was on, until they're there for the first time */
   readonly #newcomers = new Set<number>();
+
+  /** Whether the player is still on their way into a run that was on already, where all that's told of them was counted before they left it */
+  #outside = false;
   /** Whose looks are loading for them to come into a run another device decides, by seat */
   readonly #enrolling = new Map<number, { readonly survivor: TSurvivorId; ready: boolean }>();
   #horde!: Horde;
@@ -1734,6 +1737,11 @@ export class GameScene extends Scene {
       this.#seatRiders(own);
 
       return;
+    }
+
+    // Whoever decided the run as they came in is gone, and they're in by the word of whoever does now.
+    if (this.#outside) {
+      this.#enter();
     }
 
     const seat = this.#own;
@@ -4065,6 +4073,10 @@ export class GameScene extends Scene {
    * @returns All it banked, or `null` with nothing
    */
   #bank(): TNullable<TTally> {
+    if (this.#outside) {
+      return null;
+    }
+
     const day = dayOf(Date.now());
 
     this.#settle(this.#stint.day);
@@ -4411,6 +4423,10 @@ export class GameScene extends Scene {
    * @returns Where it placed, from 1, or `null` if it didn't
    */
   #record(): TNullable<number> {
+    if (this.#outside) {
+      return null;
+    }
+
     const { survivor, mode } = this.#choice;
     const { score: { earned, kills }, lent } = this.#stint;
     const { seconds, crew } = this.#run;
@@ -5333,9 +5349,11 @@ export class GameScene extends Scene {
    * @returns Its mark, if there's any to show
    */
   #ringOf(seat: Seat): readonly TSpecialMark[] {
-    const { player, profile, special } = seat;
+    const { id, player, profile, special } = seat;
+    // Another device tells who's on the boat, and not that they ride it.
+    const riding = player.riding || this.#getaway?.carries(id) === true;
 
-    return special && special.left > 0 && !player.dead && !player.riding ? [{ at: player.pos, color: ABILITIES[profile.survivor].color, share: special.left / special.lasts, age: special.age }] : [];
+    return special && special.left > 0 && !player.dead && !riding ? [{ at: player.pos, color: ABILITIES[profile.survivor].color, share: special.left / special.lasts, age: special.age }] : [];
   }
 
   /**
@@ -6163,6 +6181,10 @@ export class GameScene extends Scene {
     const plan = this.#plan(Math.max(this.#roundNumber, 1));
     const { speedFactor } = plan;
 
+    if (this.#outside) {
+      this.#enter();
+    }
+
     this.#told = 1;
     this.#world.follow(null);
     this.#seats.forEach(({ goals }) => goals.lead(round));
@@ -6282,6 +6304,7 @@ export class GameScene extends Scene {
     this.#takePart();
     this.#faceOff();
     this.#seatAll(company?.live ? company.profiles : [this.#brought, ...company?.profiles.slice(1) ?? []]);
+    this.#outside = company?.live === true && company.follows && company.late;
     this.#newcomers.clear();
     this.#enrolling.clear();
     this.#tellAll();
@@ -7121,6 +7144,7 @@ export class GameScene extends Scene {
     const { stint } = this.#own;
     const startedAt = Date.now() - this.#run.seconds * 1000;
 
+    this.#outside = false;
     stint.given = stint.score.earned;
     stint.counted = stint.stats;
     stint.checked = stint.stats;

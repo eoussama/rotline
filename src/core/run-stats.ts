@@ -265,6 +265,11 @@ export function favoriteGun(stats: TRunStats): TNullable<TGunId> {
   let best: TNullable<TGunId> = null;
 
   for (const [gun, shots] of Object.entries(stats.shotsByGun) as [TGunId, number][]) {
+    // Another device may have told of a gun there's no such thing as.
+    if (!Object.hasOwn(GUNS, gun)) {
+      continue;
+    }
+
     if (best === null || shots > (stats.shotsByGun[best] ?? 0)) {
       best = gun;
     }

@@ -135,9 +135,13 @@ describe("tallies told by someone else", () => {
   });
 
   it("stay as they were where one couldn't be so, however deep", () => {
-    const own = { shots: { pistol: 3 }, bosses: ["brute"], kills: 4 };
+    const own = { shots: { pistol: 3 }, kinds: { runner: 2 }, levels: [1], kills: 4 };
 
-    expect(soundTallies({ shots: { pistol: Infinity }, bosses: { brute: 1 } as never, kills: 5 }, own)).toEqual({ ...own, kills: 5 });
+    expect(soundTallies({ shots: { pistol: Infinity }, kinds: { runner: 3 }, levels: { brute: 1 } as never, kills: 5 }, own)).toEqual({ ...own, kinds: { runner: 3 }, kills: 5 });
+  });
+
+  it.each<unknown>(["Infinity", null, true, { valueOf: 1, toString: 1, more: "x" }, { deep: { deeper: Number.NaN } }])("never hold anything but amounts, such as %j", (odd) => {
+    expect(soundTallies({ kinds: { runner: odd as never } }, { kinds: { runner: 2 } })).toEqual({ kinds: { runner: 2 } });
   });
 });
 

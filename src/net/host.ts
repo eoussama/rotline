@@ -43,7 +43,7 @@ import { writeValue } from "./values";
  * milliseconds. And how often everyone's told what the others have to themselves, in milliseconds, with how their runs went in as
  * many tellings.
  */
-const RULES = { snapshots: 50, talks: 15, stats: 60, shares: 3, bodies: 2048, cues: 2600, lag: 350, screen: 4096, stray: 1600, jam: 60_000, patience: 20_000, absence: 10_000, spares: 1000, reckoned: 5 } as const;
+const RULES = { snapshots: 50, talks: 15, stats: 60, shares: 3, bodies: 2048, cues: 2600, lag: 350, screen: 4096, stray: 1600, jam: 60_000, patience: 20_000, absence: 10_000, spares: 1000, reckoned: 2 } as const;
 
 /**
  * How long the place of someone whose connection was lost is held, in milliseconds, and how long a run that was taken
