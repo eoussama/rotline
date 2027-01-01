@@ -16,6 +16,8 @@
   --knob: 58px;
   --knob-gap: 8px;
   --knob-edge: 14px;
+  /* The room a race's clock takes under the score, for what stands under that. */
+  --strip: 0px;
   position: fixed;
   inset: 0;
   pointer-events: none;
@@ -26,6 +28,10 @@
   -webkit-user-select: none;
   /* Its parts keep their places whichever way the language is read, as hands and eyes know them. */
   direction: ltr;
+}
+
+.hud--race {
+  --strip: calc(38px * var(--type));
 }
 
 /* What they say goes the way the language is read. */
@@ -2752,7 +2758,7 @@
     /* How far down the banners and calls stand. */
     /* Under what the score gains and the power-ups running out, and the banner under its longest: larger text
        takes more lines too. */
-    --hint: calc(var(--head) + 46px * var(--type));
+    --hint: calc(var(--head) + 46px * var(--type) + var(--strip));
     --banner: max(20%, calc(var(--hint) + 38px * var(--type) * var(--type)));
     /* As much of a row as the perks have beside the score, with the room around them. */
     --dots: max(52px, 50vw - 96px);
@@ -2927,7 +2933,7 @@
     --weapon-top: calc(64px + env(safe-area-inset-bottom));
     --beside: 176px;
     --pause: 40px;
-    --hint: calc(20px + 28px * var(--type));
+    --hint: calc(20px + 28px * var(--type) + var(--strip));
     --banner: max(24%, calc(var(--hint) + 46px * var(--type) * var(--type)));
     --edge-bottom: max(8px, env(safe-area-inset-bottom));
     --knob: min(44px, 13.4vw);
@@ -3212,7 +3218,7 @@
     --weapon-top: calc(var(--edge-bottom) + min(17vh, 150px));
     --prompts: calc(var(--edge-bottom) + 92px);
     --prompt-gap: 10px;
-    --hint: calc(var(--head) + 43px * var(--type));
+    --hint: calc(var(--head) + 43px * var(--type) + var(--strip));
     --banner: max(16%, calc(var(--hint) + 47px * var(--type) * var(--type)));
   }
 }

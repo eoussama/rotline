@@ -5,6 +5,7 @@ import type { TStock } from "./armory";
 
 import { FEATURE_IDS, FEATURES } from "../content/features";
 import { isVersus } from "../content/modes";
+import { RACE_FIXED } from "../content/race";
 import { IDLE_FEATURES, VERSUS_RULES } from "../content/versus";
 import { BARE_STOCK } from "./armory";
 
@@ -50,13 +51,17 @@ export function isEased(off: readonly TFeatureId[]): boolean {
 }
 
 /**
- * Checks whether there's any of something that can be left out in a mode at all.
+ * Checks whether there's any of something in a mode at all that it can do without.
  *
- * @param id What can be left out
+ * @param id What can be left out of others
  * @param mode The mode
  * @returns Whether there is
  */
 export function isPlayed(id: TFeatureId, mode: TModeId): boolean {
+  if (mode === "race") {
+    return !RACE_FIXED.includes(id);
+  }
+
   return !isVersus(mode) || (!IDLE_FEATURES.includes(id) && (!FEATURES[id].dead || VERSUS_RULES[mode].zombies !== null));
 }
 

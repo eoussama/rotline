@@ -60,6 +60,7 @@ export const CUES = {
   explode: "all",
   fall: "own",
   fitted: "all",
+  gate: "each",
   goalMet: "own",
   goalMissed: "own",
   gotUp: "each",

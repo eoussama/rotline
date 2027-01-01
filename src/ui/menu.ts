@@ -5,6 +5,7 @@ import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId, TRunModeId, TVersusId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
+import type { TVehicleId } from "../content/vehicles";
 import type { TMatchSetup } from "../content/versus";
 import type { TBindable, TBindings } from "../core/bindings";
 import type { TDeedLine } from "../core/deeds";
@@ -32,15 +33,17 @@ import { ARMORY } from "../content/armory";
 import { FEATURES } from "../content/features";
 import { MILESTONES, unlockDescription, unlockName } from "../content/milestones";
 import { isVersus, MODES, RUN_MODES, VERSUS_MODES } from "../content/modes";
+import { RACE } from "../content/race";
 import { SURVIVORS } from "../content/survivors";
 import { STREAK_PAY, TASK_PAY } from "../content/tasks";
+import { VEHICLE_IDS } from "../content/vehicles";
 import { USUAL_MATCH } from "../content/versus";
-import { canBuy, neededFor, nextItem, onShow, stockOf, topThreat, unlockedOf } from "../core/armory";
+import { canBuy, itemOf, neededFor, nextItem, onShow, stockOf, topThreat, unlockedOf } from "../core/armory";
 import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
 import { DAILY_BONUS, dayOf } from "../core/daily";
 import { deedLine, deedShare } from "../core/deeds";
 import { inPlay, leavable } from "../core/features";
-import { clock, ordinal, percent, points } from "../core/format";
+import { clock, ordinal, percent, points, reached } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
 import { bankRate, isShared, NO_PROGRESS, recordsFor } from "../core/progress";
@@ -81,6 +84,8 @@ export interface TRunChoice {
   readonly threat: number;
   /** What's settled for a match, should the mode be one */
   readonly match: TMatchSetup;
+  /** The car a race is run in */
+  readonly car: TVehicleId;
   /** What's left out of what's played in a room, which a run played alone never goes without */
   readonly off: readonly TFeatureId[];
 }
@@ -177,7 +182,6 @@ export interface TRevival extends TRansom {
  */
 export interface TRunSummary extends TShareable {
   readonly bestCombo: number;
-  readonly seconds: number;
   /** How the run ended */
   readonly outcome: TOutcome;
   /** How the run went in detail */
@@ -375,6 +379,8 @@ const ENDINGS: Readonly<Record<TOutcome, { readonly title: string; readonly tagl
   held: { title: t("You made it"), tagline: t("The line held.") },
   escaped: { title: t("You got away"), tagline: t("The town is behind you.") },
   left: { title: t("Left behind"), tagline: t("The boat went without you.") },
+  finished: { title: t("You made it"), tagline: t("All the way across town.") },
+  late: { title: t("Out of time"), tagline: t("The finish was still ahead.") },
 };
 
 /**
@@ -597,7 +603,7 @@ function recordLine(record: TRecord, place: number): HTMLElement {
   line.append(
     chip("menu__record-place stencil", String(place)),
     chip("menu__record-score stencil", points(record.score)),
-    chip("menu__record-detail", [t("Round {round}", { round: record.round }), ...(isShared(record) ? [t("{count} players", { count: record.crew })] : []), ...(record.threat > 0 ? [t("Threat {tier}", { tier: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
+    chip("menu__record-detail", [reached(record.mode === "race", record.round, record.seconds), ...(isShared(record) ? [t("{count} players", { count: record.crew })] : []), ...(record.threat > 0 ? [t("Threat {tier}", { tier: record.threat })] : []), SURVIVORS[record.survivor].name, when].join(" · ")),
   );
 
   return line;
@@ -759,12 +765,14 @@ function hasButtons(): boolean {
  * @returns The rows, top to bottom
  */
 function summaryRows(summary: TRunSummary): readonly (readonly [string, string])[] {
+  const { round, raced, score, kills, bestCombo, seconds } = summary;
+
   return [
-    ...(isDefined(summary.round) ? [[t("Round"), String(summary.round)] as const] : []),
-    [t("Score"), points(summary.score)],
-    [t("Kills"), points(summary.kills)],
-    [t("Best combo"), inOrder(`×${summary.bestCombo}`)],
-    [t("Survived"), clock(summary.seconds)],
+    ...(isDefined(round) ? [raced ? [t("Checkpoints"), inOrder(`${Math.min(round, RACE.legs) - 1}/${RACE.legs - 1}`)] as const : [t("Round"), String(round)] as const] : []),
+    [t("Score"), points(score)],
+    [t("Kills"), points(kills)],
+    [t("Best combo"), inOrder(`×${bestCombo}`)],
+    [raced ? t("Time") : t("Survived"), clock(seconds)],
   ];
 }
 
@@ -830,7 +838,7 @@ export class Menu {
   #rows: HTMLElement[] = [];
   #highlighted = 0;
   /** Who the next run is played as, and how */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, off: [] };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, car: "pickup", off: [] };
   /** The mode last picked against the dead, which is all there is to play alone, and against other players */
   #runMode: TRunModeId = "survival";
   /** The last survivor picked out of those they've unlocked */
@@ -1035,6 +1043,22 @@ export class Menu {
       return;
     }
 
+    this.#reline(screen);
+
+    if (screen !== "over") {
+      this.#sayTagline(screen);
+    }
+
+    this.#showBoard();
+    this.#refresh();
+  }
+
+  /**
+   * Has the screen list what there is to do on it by now, with the same line highlighted.
+   *
+   * @param screen The screen
+   */
+  #reline(screen: TMenuScreen): void {
     const nameOf = (item: TItem | undefined): string => (!item || item.kind === "tab" || item.kind === "unlock" ? "" : item.label);
     const on = nameOf(this.#items[this.#highlighted]);
     const items = this.#itemsOf(screen);
@@ -1049,13 +1073,6 @@ export class Menu {
       // On the first line they're on whatever comes first, such as when there was only a way out so far.
       this.#highlighted = this.#highlighted === 0 ? 0 : Math.max(0, this.#items.findIndex(item => nameOf(item) === on));
     }
-
-    if (screen !== "over") {
-      this.#sayTagline(screen);
-    }
-
-    this.#showBoard();
-    this.#refresh();
   }
 
   /**
@@ -1443,18 +1460,19 @@ export class Menu {
         return [
           this.#survivorChoice(SURVIVOR_IDS),
           modeChoice(RUN_MODES, () => this.#runMode, mode => this.#pick({ mode })),
+          ...this.#carChoice(VEHICLE_IDS),
           ...this.#threatChoice(),
           {
             kind: "button",
             label: t("Start"),
             use: () => this.#start(),
             ready: () => {
-              const locked = this.#lockedBy(this.#choice.survivor);
+              const locked = this.#lock;
 
               return locked !== null && this.#canAfford(locked);
             },
             text: () => {
-              const locked = this.#lockedBy(this.#choice.survivor);
+              const locked = this.#lock;
 
               return this.#loadingText ?? (locked ? this.#lackFor(locked) ?? t("Unlock for {price}", { price: points(locked.price) }) : t("Start"));
             },
@@ -1583,7 +1601,7 @@ export class Menu {
 
     this.#choice = { ...this.#choice, ...picked };
 
-    if (survivor && !this.#lockedBy(survivor)) {
+    if (survivor && !this.#lockedBy(`survivor:${survivor}`)) {
       this.#own = survivor;
     }
 
@@ -1687,13 +1705,14 @@ export class Menu {
     // Strangers' rooms run by themselves: nobody settles what's played, and those who come late are let in.
     const hosting = gathering.hosting && !strangers;
     const joining = playing && isVersus(playing) ? t("Join the match") : t("Join the run");
+    const makes = this.#makes;
 
     return [
-      this.#survivorChoice(this.#even ? SURVIVOR_IDS : SURVIVOR_IDS.filter(id => !this.#lockedBy(id))),
+      this.#survivorChoice(this.#even ? SURVIVOR_IDS : SURVIVOR_IDS.filter(id => !this.#lockedBy(`survivor:${id}`))),
       ...(hosting
         ? [
             this.#gameChoice(),
-            ...(isVersus(this.#choice.mode) ? this.#matchChoices(gathering.members) : [modeChoice(RUN_MODES, () => this.#runMode, mode => this.#pick({ mode })), ...this.#threatChoice()]),
+            ...(isVersus(this.#choice.mode) ? this.#matchChoices(gathering.members) : [modeChoice(makes.length > 0 ? RUN_MODES : RUN_MODES.filter(mode => mode !== "race"), () => this.#runMode, mode => this.#pick({ mode })), ...this.#carChoice(makes), ...this.#threatChoice()]),
             {
               kind: "field" as const,
               label: t("Seed"),
@@ -1851,15 +1870,20 @@ export class Menu {
   }
 
   /**
-   * What the player goes into a room with: as they last played, or as Sam when they haven't unlocked who they picked.
+   * What the player goes into a room with: as they last played, or as Sam when they haven't unlocked who they picked,
+   * and only to race in a car of theirs.
    *
    * @returns What they pick
    */
   #toBring(): TRunChoice {
     this.#daily = false;
     this.#invited = null;
+
+    const { mode, survivor } = this.#choice;
+
     // Every room opens with everything in it.
-    this.#choice = { ...this.#choice, survivor: this.#lockedBy(this.#choice.survivor) ? "sam" : this.#choice.survivor, off: [] };
+    this.#choice = { ...this.#choice, survivor: this.#lockedBy(`survivor:${survivor}`) ? "sam" : survivor, ...this.#raced(mode, this.#choice.car), off: [] };
+    this.#remember(this.#choice.mode);
 
     return this.#choice;
   }
@@ -1876,17 +1900,19 @@ export class Menu {
     this.#hosts = hosts;
 
     if (hosts && !before) {
-      const { mode, threat, seed, match, off } = gathering.setup;
+      const { mode, threat, seed, match, car, off } = gathering.setup;
       const tier = Math.min(threat, topThreat(this.#progress));
       const ours = this.#leavable;
       const left = off.filter(id => ours.includes(id));
+      const raced = this.#raced(mode, car);
 
       this.#roomSeed = seed;
-      this.#choice = { ...this.#choice, mode, threat: tier, match, off: left };
-      this.#remember(mode);
+      this.#choice = { ...this.#choice, ...raced, threat: tier, match, off: left };
+      this.#remember(raced.mode);
 
-      // A tier they've yet to unlock themselves isn't theirs to call, nor is what they couldn't turn back on.
-      if (tier !== threat || left.length !== off.length) {
+      // A tier they've yet to unlock themselves isn't theirs to call, nor is a car they don't have, or what they couldn't
+      // turn back on.
+      if (tier !== threat || left.length !== off.length || raced.mode !== mode || raced.car !== car) {
         this.#actions.room?.change(this.#choice, seed);
       }
     }
@@ -1897,7 +1923,7 @@ export class Menu {
    * out everybody. The room hears of it from whatever screen they're on, as the host may start at any time.
    */
   #ownUp(): void {
-    if (!this.#even && this.#lockedBy(this.#choice.survivor)) {
+    if (!this.#even && this.#lockedBy(`survivor:${this.#choice.survivor}`)) {
       this.#choice = { ...this.#choice, survivor: this.#own };
       this.#actions.room?.change(this.#choice, this.#roomSeed);
     }
@@ -2048,6 +2074,53 @@ export class Menu {
       name: tier => (tier === 0 ? t("None") : String(tier)),
       describe: tier => (tier === 0 ? t("The usual horde for the usual pay") : ARMORY.find(({ key }) => key === `threat:${tier}`)?.description ?? ""),
     }];
+  }
+
+  /**
+   * Lists the makes of car the player has unlocked.
+   *
+   * @returns The makes
+   */
+  get #makes(): readonly TVehicleId[] {
+    return VEHICLE_IDS.filter(make => !this.#lockedBy(`vehicle:${make}`));
+  }
+
+  /**
+   * Has a room the player settles raced in only in a car of theirs, and no race run in it without one.
+   *
+   * @param mode The mode
+   * @param car The car a race is run in
+   * @returns What's played in it, and the car
+   */
+  #raced(mode: TModeId, car: TVehicleId): Pick<TRunChoice, "car" | "mode"> {
+    const makes = this.#makes;
+    const [first] = makes;
+
+    return first ? { mode, car: makes.includes(car) ? car : first } : { mode: mode === "race" ? "survival" : mode, car };
+  }
+
+  /**
+   * Builds the line that picks the car a race is run in, with what the armory asks for one that isn't the player's yet.
+   *
+   * @param makes The makes there are to pick from
+   * @returns The line, or none for any other mode
+   */
+  #carChoice(makes: readonly TVehicleId[]): readonly TChoiceItem[] {
+    const at = (index: number): TArmoryItem => itemOf(`vehicle:${makes[index] ?? "pickup"}`);
+
+    return this.#choice.mode !== "race"
+      ? []
+      : [{
+          kind: "choice",
+          label: t("Car"),
+          count: makes.length,
+          picked: () => Math.max(0, makes.indexOf(this.#choice.car)),
+          pick: index => this.#pick({ car: makes[index] ?? "pickup" }),
+          name: index => at(index).name,
+          describe: index => at(index).description,
+          picture: index => armoryPicture(at(index)),
+          more: index => this.#deedLines(at(index)),
+        }];
   }
 
   /**
@@ -2269,15 +2342,38 @@ export class Menu {
   }
 
   /**
-   * Finds what in the armory still holds a survivor back.
+   * Finds what in the armory still holds something back.
    *
-   * @param survivor The survivor
-   * @returns Their place in the armory, or `null` when they can be played
+   * @param held Its key there
+   * @returns Its place in the armory, or `null` when it's the player's, or was never in there
    */
-  #lockedBy(survivor: TSurvivorId): TNullable<TArmoryItem> {
-    const item = ARMORY.find(({ key }) => key === `survivor:${survivor}`);
+  #lockedBy(held: string): TNullable<TArmoryItem> {
+    const item = ARMORY.find(({ key }) => key === held);
 
     return item && !this.#owned.has(item.key) ? item : null;
+  }
+
+  /**
+   * What the armory still holds back of the run as picked: whom it's played as, or the car it's raced in.
+   *
+   * @returns It, or `null` when the run can start
+   */
+  get #lock(): TNullable<TArmoryItem> {
+    const { survivor, mode, car } = this.#choice;
+
+    return this.#lockedBy(`survivor:${survivor}`) ?? (mode === "race" ? this.#lockedBy(`vehicle:${car}`) : null);
+  }
+
+  /**
+   * Shows what the armory asks for something besides coins, as long as it isn't the player's.
+   *
+   * @param item The thing
+   * @returns The line, or none
+   */
+  #deedLines(item: TArmoryItem): readonly HTMLElement[] {
+    const deed = this.#lockedBy(item.key)?.deed;
+
+    return deed ? [showDeed(deedRow(), deedLine(this.#progress.done, deed))] : [];
   }
 
   /**
@@ -2304,7 +2400,7 @@ export class Menu {
    * @returns The lines
    */
   #survivorMore(survivor: TSurvivorId): readonly HTMLElement[] {
-    const deed = this.#even ? null : this.#lockedBy(survivor)?.deed;
+    const deed = this.#even ? null : this.#lockedBy(`survivor:${survivor}`)?.deed;
     const ability = element("span", "one-of");
 
     setOneOf(ability, SURVIVOR_IDS.map((id) => {
@@ -2543,7 +2639,7 @@ export class Menu {
    * Starts the run as picked: in the seed's town, if one was typed.
    */
   #start(): void {
-    const locked = this.#lockedBy(this.#choice.survivor);
+    const locked = this.#lock;
 
     if (locked) {
       this.#actions.buy(locked);
@@ -2577,6 +2673,12 @@ export class Menu {
   #step(item: TChoiceItem, step: number): void {
     this.#cancelPlay();
     item.pick((item.picked() + step + item.count) % item.count);
+
+    // A race has a car to pick too.
+    if (this.#screen === "setup") {
+      this.#reline("setup");
+    }
+
     this.#refresh();
   }
 

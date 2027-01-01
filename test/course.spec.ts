@@ -3,6 +3,7 @@ import type { TTile } from "../src/core/grid";
 import type { TTileRect } from "../src/core/props";
 import type { TCourse } from "../src/world/course";
 import type { TNode } from "../src/world/lattice";
+import type { TRoadMark } from "../src/world/road-paint";
 
 import { describe, expect, it } from "vitest";
 
@@ -14,9 +15,10 @@ import { boxesOverlap, distance } from "../src/core/vec";
 import { SETTINGS } from "../src/settings";
 import { Level } from "../src/systems/level";
 import { carsIn, groundOf, takenIn } from "../src/world/car-room";
-import { alongWay, courseOf, gridAhead, gridSpots, nodeMiddle, wayBetween } from "../src/world/course";
+import { alongWay, courseOf, gridAhead, lanesAt, leavesWay, nodeMiddle, roadOf, wayBetween } from "../src/world/course";
 import { areaCells, beside, isLaid, keyOf, nodeCell, nodesAround, ringOf, WORLD_CELLS } from "../src/world/lattice";
 import { TownPlan } from "../src/world/plan";
+import { paintOn } from "../src/world/road-paint";
 import { Streets } from "../src/world/streets";
 import { CATALOG } from "./open-ground";
 
@@ -140,6 +142,34 @@ describe("the way a race is run through a town", () => {
   });
 });
 
+describe("what's painted on a race's road", () => {
+  it("is an arrow before every turn and chevrons past it, a band at every checkpoint, and all of it on the road", () => {
+    for (const seed of SEEDS) {
+      const course = courseOf(seed, new Streets(seed));
+      const { nodes } = course;
+      const paint = paintOn(course);
+      const count = (mark: TRoadMark): number => paint.filter(one => one.mark === mark).length;
+      const turns = nodes.slice(2).filter((node, index) => wayBetween(nodes[index]!, nodes[index + 1]!) !== wayBetween(nodes[index + 1]!, node)).length;
+
+      expect([count("start"), count("checkpoint"), count("finish")], `${seed}`).toEqual([1, RACE.legs - 1, 1]);
+      expect(count("turn"), `${seed}`).toBe(turns);
+      expect(count("bend"), `${seed}`).toBe(turns);
+      expect(paint.filter(({ at }) => !roadOf(course).some(({ left, top, right, bottom }) => at.x >= left && at.x <= right && at.y >= top && at.y <= bottom)), `${seed}`).toEqual([]);
+    }
+  });
+
+  it("has every arrow turn the way the road does", () => {
+    const [seed = 1] = SEEDS;
+    const course = courseOf(seed, new Streets(seed));
+    const paint = paintOn(course);
+
+    for (const { way, then } of paint.filter(({ mark }) => mark === "turn")) {
+      expect(then).not.toBe(way);
+      expect(paint.some(bend => bend.mark === "bend" && bend.way === way && bend.then === then)).toBe(true);
+    }
+  });
+});
+
 describe.each(BUILT)("a town raced through, from seed %i", (seed) => {
   const plan = new TownPlan(seed, CATALOG, undefined, false, null, "sports");
   const course = plan.course!;
@@ -147,11 +177,11 @@ describe.each(BUILT)("a town raced through, from seed %i", (seed) => {
 
   it("leaves room for the widest car all the way", () => {
     const stands = pieces.flatMap((piece) => {
-      // A barrel gives way to a car, one way or another.
-      const { sturdy } = takenIn({ ...piece, props: piece.props.filter(({ name }) => !name.startsWith("barrel-")) }, CATALOG);
+      // What's light enough gives way to a car, one way or another.
+      const { sturdy, slight } = takenIn({ ...piece, props: piece.props.filter(({ name }) => !Object.hasOwn(SETTINGS.carry.things, name)) }, CATALOG);
       const cars = [...carsIn(piece, CATALOG).entries()].filter(([{ works }]) => works?.fuel !== 1).flatMap(([, car]) => groundOf(car));
 
-      return [...sturdy, ...cars, ...piece.doors.flatMap(({ tiles }) => tiles.map(({ x, y }) => ({ left: x, top: y, right: x + 1, bottom: y + 1 })))];
+      return [...sturdy, ...slight, ...cars, ...piece.doors.flatMap(({ tiles }) => tiles.map(({ x, y }) => ({ left: x, top: y, right: x + 1, bottom: y + 1 })))];
     });
 
     const roads = course.nodes.flatMap(node => [node, ...nodesAround(node)]).flatMap(node => areaCells(node, way => plan.streets.street(node, way))).map(({ cell }) => cell);
@@ -159,8 +189,35 @@ describe.each(BUILT)("a town raced through, from seed %i", (seed) => {
     expect(drivable(course, roads, stands)).toBe(true);
   });
 
+  it("shows all that's painted on its road, each just once", () => {
+    const shown = pieces.flatMap(({ paint }) => paint ?? []);
+
+    expect(shown).toHaveLength(paintOn(course).length);
+    expect(new Set(shown)).toEqual(new Set(paintOn(course)));
+  });
+
+  it("leaves room to get past every car on its road at speed", () => {
+    const { spots } = lanesAt(course, 0);
+
+    for (const piece of pieces) {
+      const cars = [...carsIn(piece, CATALOG).values()].filter(({ base }) => !spots.some(spot => distance(spot, { x: (base.left + base.right) / 2, y: (base.top + base.bottom) / 2 }) < 0.1));
+
+      expect(leavesWay(roadOf(course), cars.flatMap(groundOf))).toBe(true);
+    }
+  });
+
+  it("has nothing on its road that would stop a car dead but other cars", () => {
+    const stands = pieces.flatMap((piece) => {
+      const { sturdy, slight } = takenIn({ ...piece, props: piece.props.filter(({ name }) => !Object.hasOwn(SETTINGS.carry.things, name)) }, CATALOG);
+
+      return [...sturdy, ...slight];
+    });
+
+    expect(stands.filter(stood => roadOf(course).some(road => boxesOverlap(road, stood)))).toEqual([]);
+  });
+
   it("lines up four whole cars with full tanks, pointing the way it goes, with nothing else by them", () => {
-    const spots = gridSpots(course);
+    const { spots } = lanesAt(course, 0);
     const cars = pieces.flatMap(piece => [...carsIn(piece, CATALOG).values()]).filter(({ base }) => spots.some(spot => distance(spot, { x: (base.left + base.right) / 2, y: (base.top + base.bottom) / 2 }) < 0.1));
 
     expect(cars).toHaveLength(4);

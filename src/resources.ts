@@ -162,6 +162,11 @@ export const IconUrls = perWeapon(id => baked(iconImages, `icon-${id}.png`));
 export { default as BoatIconUrl } from "../assets/ui/icon-boat.svg";
 
 /**
+ * The mark for where a race goes next: a checkered flag.
+ */
+export { default as RaceIconUrl } from "../assets/ui/icon-race.svg";
+
+/**
  * Gets the address of a gun's icon as it looks at a level.
  *
  * @param id The gun

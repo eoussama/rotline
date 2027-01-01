@@ -1,5 +1,6 @@
 import type { TNullable } from "@eoussama/core";
 import type { TTile } from "../core/grid";
+import type { TTileRect } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TVec } from "../core/vec";
 import type { TNode, TWay } from "./lattice";
@@ -11,8 +12,8 @@ import { RACE } from "../content/race";
 import { CELL_TILES } from "../core/grid";
 import { shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
-import { distance } from "../core/vec";
-import { beside, isLaid, keyOf, nodeCell, ringOf, WAY_LIST, WORLD_CELLS } from "./lattice";
+import { boxesOverlap, distance } from "../core/vec";
+import { beside, isLaid, keyOf, nodeCell, ringOf, WAY_LIST, WAYS, WORLD_CELLS } from "./lattice";
 
 
 
@@ -58,15 +59,26 @@ const ONWARD = 5;
 const AWAY = 2;
 
 /**
- * Where cars stand as a race starts, in tiles from the middle of its first crossing: how far either side of the middle
- * of the road, and how far behind the first two the others are.
+ * Where cars line up at a crossing, in tiles from its middle: how far either side of the middle of the road, and how far
+ * behind the first two the others are, on a street that runs across the screen and on one that runs up and down it.
  */
-const GRID = { aside: 1.45, back: 5.4 } as const;
+const GRID = { aside: 1.45, across: 5.4, down: 3.6 } as const;
 
 /**
  * Every way opposite another.
  */
 const BACK: Readonly<Record<TWay, TWay>> = { north: "south", south: "north", east: "west", west: "east" };
+
+/**
+ * How far a race's road reaches to either side of its middle, in tiles: all of a cell but for the curbs.
+ */
+const LANES = CELL_TILES / 2 - 0.6;
+
+/**
+ * How wide a way is left past what stands on a race's road, one and a half cars' width or so, and how far before and after
+ * it anything else counts as beside it, so no one has to weave between two in less than a car's length, in tiles.
+ */
+const PASSING = { room: 3.2, apart: 2.5 } as const;
 
 /**
  * Finds the middle of a crossing.
@@ -250,27 +262,83 @@ export function courseOf(seed: number, streets: Streets): TCourse {
 }
 
 /**
- * Finds where a race starts, and whether it heads right from there, or left.
+ * Finds the ground a crossing on a race's way takes up, all across the road.
  *
  * @param course The way
- * @returns The middle of its first crossing, in tiles, and 1 for right or -1 for left
+ * @param index The crossing, by its place along it
+ * @returns The ground, in tiles
  */
-function headOf(course: TCourse): { readonly middle: TVec; readonly ahead: 1 | -1 } {
-  const [start = { x: 0, y: 0 }] = course.nodes;
+export function gateTiles(course: TCourse, index: number): TTileRect {
+  const { x, y } = nodeCell(course.nodes[index] ?? { x: 0, y: 0 });
 
-  return { middle: nodeMiddle(start), ahead: course.way === "east" ? 1 : -1 };
+  return { left: x * CELL_TILES, top: y * CELL_TILES, right: (x + 1) * CELL_TILES, bottom: (y + 1) * CELL_TILES };
 }
 
 /**
- * Finds where each car stands as a race starts, two by two.
+ * Finds the road a race is run down, between its curbs.
  *
  * @param course The way
- * @returns The middle of each, in tiles, those in front first
+ * @returns The ground from each crossing on it to the next, in tiles
  */
-export function gridSpots(course: TCourse): TVec[] {
-  const { middle: { x, y }, ahead } = headOf(course);
+export function roadOf(course: TCourse): TTileRect[] {
+  const { nodes } = course;
 
-  return [0, GRID.back].flatMap(back => [-GRID.aside, GRID.aside].map(aside => ({ x: x - back * ahead, y: y + aside })));
+  return nodes.slice(1).map((node, index) => {
+    const [from, to] = [nodeMiddle(nodes[index] ?? node), nodeMiddle(node)];
+
+    return { left: Math.min(from.x, to.x) - LANES, top: Math.min(from.y, to.y) - LANES, right: Math.max(from.x, to.x) + LANES, bottom: Math.max(from.y, to.y) + LANES };
+  });
+}
+
+/**
+ * Checks whether anyone racing past what stands on a race's road has room to, beside it and whatever stands just before
+ * and after it.
+ *
+ * @param road The road, in tiles
+ * @param stands What stands there, in tiles
+ * @returns Whether they do
+ */
+export function leavesWay(road: readonly TTileRect[], stands: readonly TTileRect[]): boolean {
+  return road.every((ground) => {
+    const { left, top, right, bottom } = ground;
+    const down = bottom - top > right - left;
+    const here = stands.filter(stood => boxesOverlap(ground, stood));
+    const [from, to] = down ? [left, right] : [top, bottom];
+
+    return here.every((stood) => {
+      const near = here.filter(other => (down ? other.top < stood.bottom + PASSING.apart && other.bottom > stood.top - PASSING.apart : other.left < stood.right + PASSING.apart && other.right > stood.left - PASSING.apart));
+      const across = near.map((other): readonly [number, number] => (down ? [other.left, other.right] : [other.top, other.bottom])).toSorted(([one], [other]) => one - other);
+      let open = from;
+
+      return [...across, [to, to] as const].some(([start, end]) => {
+        const fits = start - open >= PASSING.room;
+
+        open = Math.max(open, end);
+
+        return fits;
+      });
+    });
+  });
+}
+
+/**
+ * Finds where cars line up at a crossing on a race's way, two by two, pointing the way it goes on.
+ *
+ * @param course The way
+ * @param index The crossing, by its place along it
+ * @returns The middle of each place, in tiles, those in front first, and the way they point, over the ground, in radians
+ */
+export function lanesAt(course: TCourse, index: number): { readonly spots: readonly TVec[]; readonly heading: number } {
+  const { nodes, way } = course;
+  const { [index]: node = { x: 0, y: 0 }, [index + 1]: next } = nodes;
+  const { x, y } = nodeMiddle(node);
+  const on = WAYS[next ? wayBetween(node, next) : way];
+  const { aside, across, down } = GRID;
+
+  return {
+    spots: [0, on.x === 0 ? down : across].flatMap(back => [-aside, aside].map(side => ({ x: x - on.x * back - on.y * side, y: y - on.y * back + on.x * side }))),
+    heading: Math.atan2(on.y, on.x),
+  };
 }
 
 /**
@@ -280,9 +348,10 @@ export function gridSpots(course: TCourse): TVec[] {
  * @returns The tile in the middle of it
  */
 export function gridAhead(course: TCourse): TTile {
-  const { middle: { x, y }, ahead } = headOf(course);
+  const [start = { x: 0, y: 0 }] = course.nodes;
+  const { x, y } = nodeMiddle(start);
 
-  return { x: Math.floor(x) + CELL_TILES * ahead, y: Math.floor(y) };
+  return { x: Math.floor(x) + CELL_TILES * WAYS[course.way].x, y: Math.floor(y) };
 }
 
 /**

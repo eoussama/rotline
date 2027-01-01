@@ -58,6 +58,8 @@ const PHRASES = [
   "rev fittings guns active explosives ammo magazine reserve reloading magazineSize maxReserve reloadTime level evolved mod mods rank perks boons score best bestCombo combo comboTimer lent skipped contract inRow target done state open met missed choices hand pickPrice rerolls color survivor locked fresh slots pouch defenseDiscount bullet",
   // How players do against each other.
   "match duelists phase winner final alone side deaths assists dealt wins settled beat means seat helped place even pairing players",
+  // How a race goes.
+  "race racers passed backs home",
   // How a hit lands.
   "fired lobbed reacted success fail dealt killed travel force critical armored",
 ].flatMap(phrase => phrase.split(" "));

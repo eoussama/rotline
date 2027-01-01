@@ -6,10 +6,10 @@ import { MODE_RULES } from "../content/modes";
 
 
 /**
- * How a run ended: the player fell, the clock ran out, the target round was held, the player got away, or
- * everyone else did.
+ * How a run ended: the player fell, the clock ran out, the target round was held, the player got away or
+ * everyone else did, or they made it through a race or ran out of time in it.
  */
-export type TOutcome = "fell" | "timeUp" | "held" | "escaped" | "left";
+export type TOutcome = "fell" | "timeUp" | "held" | "escaped" | "left" | "finished" | "late";
 
 /**
  * Checks whether a run's mode has ended it: against the clock once time is up, at the target round once

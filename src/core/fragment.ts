@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TTrapKind } from "../content/traps";
+import type { TRoadPaint } from "../world/road-paint";
 import type { TCarWorks } from "./car-parts";
 import type { TTile } from "./grid";
 import type { TBarrelSpot, TBase, TBlocker, TBulk, TDoor, TLevel, TWindow } from "./level";
@@ -103,6 +104,8 @@ export interface TFragment {
   readonly terminals: readonly TTile[];
   readonly barrels: readonly TBarrelSpot[];
   readonly fires?: readonly TFire[];
+  /** What's painted on its road for a race */
+  readonly paint?: readonly TRoadPaint[];
 }
 
 /**

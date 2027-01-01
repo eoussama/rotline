@@ -1,3 +1,4 @@
+import { RACE } from "../content/race";
 import { t } from "./words";
 
 
@@ -19,13 +20,29 @@ export function clock(seconds: number): string {
 }
 
 /**
+ * Writes how far a run got: the round it reached, or how far along a race, or how long the whole way took.
+ *
+ * @param raced Whether it was a race
+ * @param round The round, or in a race the leg, one past the last for a race run to its end
+ * @param seconds How long it took
+ * @returns It, in words
+ */
+export function reached(raced: boolean, round: number, seconds: number): string {
+  if (!raced) {
+    return t("Round {round}", { round });
+  }
+
+  return round > RACE.legs ? t("Across town in {time}", { time: clock(seconds) }) : t("Leg {leg} of {all}", { leg: round, all: RACE.legs });
+}
+
+/**
  * Writes a place someone came in, such as `2nd`.
  *
- * @param place The place, 2 or more: the first has words of its own
+ * @param place The place, from 1
  * @returns The place
  */
 export function ordinal(place: number): string {
-  return place === 2 ? t("2nd") : place === 3 ? t("3rd") : t("{place}th", { place });
+  return place === 1 ? t("1st") : place === 2 ? t("2nd") : place === 3 ? t("3rd") : t("{place}th", { place });
 }
 
 /**

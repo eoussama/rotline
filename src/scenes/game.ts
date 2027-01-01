@@ -11,6 +11,7 @@ import type { TModifierId, TModifierSpec } from "../content/modifiers";
 import type { TPowerUpId } from "../content/power-ups";
 import type { TSurvivorId, TWho } from "../content/survivors";
 import type { TDeed, TNearby } from "../content/tips";
+import type { TVehicleId } from "../content/vehicles";
 import type { TBlast, TCrit, TGunId, TMeleeId, TUpgradeId } from "../content/weapons";
 import type { TWeatherSpec } from "../content/weather";
 import type { TZombieKind } from "../content/zombies";
@@ -22,6 +23,7 @@ import type { TGarageCar, TGaragePick } from "../core/garage";
 import type { TTile } from "../core/grid";
 import type { TWindow } from "../core/level";
 import type { TBenchPick, TOwnedGun } from "../core/loadout";
+import type { TOutcome } from "../core/modes";
 import type { TPreferences } from "../core/preferences";
 import type { TEarnings, TProgress, TTally } from "../core/progress";
 import type { TRandom } from "../core/random";
@@ -85,6 +87,7 @@ import { MODIFIERS } from "../content/modifiers";
 import { MODS } from "../content/mods";
 import { perkEffect, PERKS, REVIVE } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
+import { RACE, RACE_POINTS } from "../content/race";
 import { seatColor } from "../content/seats";
 import { survivorName, SURVIVORS } from "../content/survivors";
 import { TASK_PAY } from "../content/tasks";
@@ -128,6 +131,7 @@ import { availableModifiers, fairModifiers, modifiedPlan, rollModifier } from ".
 import { perkName } from "../core/perks";
 import { rollPowerUp } from "../core/power-ups";
 import { addRecord, bankRun, isShared, newMilestones, owed, reach, recordsFor, unlockedBoons, unlockedModifiers } from "../core/progress";
+import { raceOutcome } from "../core/race";
 import { pickOne, seededRandom } from "../core/random";
 import { ransom, revivePrice } from "../core/revive";
 import { lacksRivals } from "../core/room";
@@ -160,7 +164,7 @@ import { readLayout, useBindings } from "../input/controls";
 import { PlayerInput } from "../input/player-input";
 import { touchScreen } from "../input/touch-screen";
 import { TouchSticks } from "../input/touch-sticks";
-import { Art, BoatIconUrl, CompanionArt, fetchRunner, gunIconUrl, loadLate, loadRun, loadRunner, PortraitUrls } from "../resources";
+import { Art, BoatIconUrl, CompanionArt, fetchRunner, gunIconUrl, loadLate, loadRun, loadRunner, PortraitUrls, RaceIconUrl } from "../resources";
 import { SETTINGS } from "../settings";
 import { Ability } from "../systems/ability";
 import { Arsenal } from "../systems/arsenal";
@@ -183,6 +187,7 @@ import { PerkKit } from "../systems/perk-kit";
 import { Pickups } from "../systems/pickups";
 import { PowerUps } from "../systems/power-ups";
 import { sentProfile } from "../systems/profiles";
+import { Race } from "../systems/race";
 import { asSeen, Rivals } from "../systems/rivals";
 import { createRun } from "../systems/run";
 import { runLedger } from "../systems/run-ledger";
@@ -200,6 +205,7 @@ import { Hud } from "../ui/hud";
 import { LookAround } from "../ui/look-around";
 import { inPlace, matchBanner, matchEnd, matchHud, matchTable } from "../ui/match-view";
 import { Menu } from "../ui/menu";
+import { raceBanner, raceHud } from "../ui/race-view";
 import { markRoom, readLink, readRoom } from "../ui/share";
 
 
@@ -246,6 +252,11 @@ const HELD_SECONDS = 0.8;
  * The color the boat out of town is marked in, as CSS.
  */
 const BOAT_COLOR = "#7cc6d6";
+
+/**
+ * The color of the mark for where a race goes next.
+ */
+const RACE_COLOR = "#f2c230";
 
 /**
  * How far from a boss the zombies it calls appear.
@@ -332,6 +343,11 @@ const COUNTED = { ready: 3, over: 5 } as const;
 const LAST_MINUTE = 60;
 
 /**
+ * The ways a run ends that no one cheers.
+ */
+const LOST: ReadonlySet<TOutcome> = new Set<TOutcome>(["late", "left", "timeUp"]);
+
+/**
  * How far around the player blockers are looked for each frame: farther than a dash carries them
  * in one frame.
  */
@@ -406,7 +422,7 @@ export class GameScene extends Scene {
   /** The seed the player chose: the day's for a daily run, else the one they loaded, or the page address's; every run replays it until they play a random town again */
   #loaded: TSeed | null = this.#linked;
   /** Who the run is played as, and how, as picked before it */
-  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, off: [] };
+  #choice: TRunChoice = { survivor: "sam", mode: "survival", threat: 0, match: USUAL_MATCH, car: "pickup", off: [] };
   /** Who the player is in the room they're in, for the run that's next in it, which may change while one is on */
   #guise: TSurvivorId = this.#choice.survivor;
   /** How many there were as the match started, which its arena is as big as */
@@ -489,6 +505,8 @@ export class GameScene extends Scene {
   /** The match being played, or `null` in a run, and the whole second its clock was last at */
   #versus: TNullable<Versus> = null;
   #second: TNullable<number> = null;
+  /** The race being run, or `null` in any other mode */
+  #race: TNullable<Race> = null;
   /** Why the run ended before its time, when the room it was played in is gone */
   #cut: TNullable<TApart> = null;
   /** The seat of the teammate shown to someone who's out of the run until the next round */
@@ -803,6 +821,16 @@ export class GameScene extends Scene {
    */
   get #roundNumber(): number {
     return Math.max(this.#run.rounds.round, this.#run.first);
+  }
+
+  /**
+   * What the run is remembered by: the round it got to, or in a race the leg the player did, one past the last once
+   * they're home; and how long it took them.
+   *
+   * @returns Both
+   */
+  get #reach(): { readonly round: number; readonly seconds: number } {
+    return { round: this.#race ? this.#race.racer(this.#turn.here).passed + 1 : this.#roundNumber, seconds: this.#stint.homeAt ?? this.#run.seconds };
   }
 
   /**
@@ -1715,8 +1743,15 @@ export class GameScene extends Scene {
     if (this.#versus) {
       this.#referee(engine, this.#versus, own);
     }
-    else if (!this.#fall(engine, own)) {
-      this.#finish(engine);
+    else {
+      if (this.#race) {
+        this.#race.update(own);
+        this.#countOut(this.#race);
+      }
+
+      if (!this.#fall(engine, own)) {
+        this.#finish(engine);
+      }
     }
 
     this.#dev?.mode.update();
@@ -1759,6 +1794,11 @@ export class GameScene extends Scene {
     if (this.#versus) {
       this.#versus.follow(own);
       this.#callClock(this.#versus);
+    }
+
+    if (this.#race) {
+      this.#race.follow(own);
+      this.#countOut(this.#race);
     }
 
     this.#checkMilestones();
@@ -1903,7 +1943,9 @@ export class GameScene extends Scene {
     }
 
     if (drives) {
-      driving.drive({ move: input.move, keys: input.device === "keyboard", handbrake: input.dashHeld }, own);
+      const held = this.#race?.holds === true;
+
+      driving.drive({ move: held ? ZERO : input.move, keys: input.device === "keyboard", handbrake: held || input.dashHeld }, own);
     }
 
     if (aboard) {
@@ -2079,6 +2121,9 @@ export class GameScene extends Scene {
     if (this.#versus && !this.#turn.follows) {
       this.#intrude(this.#versus, seconds);
     }
+    else if (this.#race) {
+      this.#swarm(this.#race, seconds);
+    }
     else if (!this.#sailing && !this.#turn.follows) {
       this.#poll();
       this.#spawn(seconds);
@@ -2219,7 +2264,8 @@ export class GameScene extends Scene {
     if (this.#crowded && this.#seat.standing.state !== "up") {
       this.#point(null, true, seconds);
 
-      if (this.#versus) {
+      // Nor is there anything to pay for in a race, which has them back at the last checkpoint in a moment.
+      if (this.#versus || this.#race) {
         this.#seat.inReach = null;
       }
       else {
@@ -2240,6 +2286,10 @@ export class GameScene extends Scene {
    * @returns Whether anyone can
    */
   get #hopeful(): boolean {
+    if (this.#race) {
+      return this.#crowded;
+    }
+
     return this.#crowded && !this.#versus && this.#crew.some(({ id }) => this.#turn.as(id, () => this.#redeemable && this.#stint.score.score >= this.#revivePrice));
   }
 
@@ -2292,7 +2342,7 @@ export class GameScene extends Scene {
    */
   #finish(engine: Engine): void {
     // Against the clock or to a target round, the mode itself can end the run.
-    const outcome = this.#endless ? null : modeOutcome(this.#choice.mode, this.#run.seconds, this.#run.cleared, this.#getaway?.state.phase === "gone");
+    const outcome = this.#race ? this.#race.outcome : this.#endless ? null : modeOutcome(this.#choice.mode, this.#run.seconds, this.#run.cleared, this.#getaway?.state.phase === "gone");
 
     if (isDefined(outcome)) {
       this.#run.outcome = outcome;
@@ -2308,9 +2358,23 @@ export class GameScene extends Scene {
         this.#checkMilestones();
       }
 
-      this.#each(() => this.#cues.ended(outcome === "escaped" ? isDefined(this.#aboard) : outcome !== "timeUp"));
+      this.#each(() => this.#cues.ended(!LOST.has(this.#outcomeFor(outcome))));
       this.#end(engine);
     }
+  }
+
+  /**
+   * Tells how the run came out for whoever's turn it is, which may not be as it did for everyone.
+   *
+   * @param outcome How it ended
+   * @returns How it did for them
+   */
+  #outcomeFor(outcome: TOutcome): TOutcome {
+    if (outcome === "escaped") {
+      return this.#aboard ? "escaped" : "left";
+    }
+
+    return outcome === "finished" && this.#race ? raceOutcome(this.#race.state, this.#turn.seat) : outcome;
   }
 
   /**
@@ -2455,7 +2519,7 @@ export class GameScene extends Scene {
    * @param seconds The frame time
    */
   #teach(input: TFrameInput, pressed: ReadonlySet<TAction>, seconds: number): void {
-    if (!this.#guide.busy || this.#player.dead || this.#versus) {
+    if (!this.#guide.busy || this.#player.dead || this.#versus || this.#race) {
       return;
     }
 
@@ -2540,6 +2604,8 @@ export class GameScene extends Scene {
       case "mate":
 
       case "fit":
+
+      case "back":
 
       case "ransom":
         return null;
@@ -2723,6 +2789,36 @@ export class GameScene extends Scene {
   }
 
   /**
+   * The way back to a race's last checkpoint. It's worth saying to whoever's out of their car, or whose car is stuck or
+   * about to blow up.
+   *
+   * @returns It, or `null` outside a race
+   */
+  get #wayBack(): TNullable<TInReach> {
+    const offer = this.#race?.offer;
+    const said = this.#carView?.failing !== false || this.#seat.stalled >= RACE.back.stalled || this.#stint.rebuilding > 0;
+
+    return offer ? { kind: "back", offer, distance: Infinity, view: null, said } : null;
+  }
+
+  /**
+   * Counts how long a racer holds use to go back to the last checkpoint, and has them there once that's long enough.
+   *
+   * @param held Whether they do
+   * @param seconds The frame time
+   */
+  #goBack(held: boolean, seconds: number): void {
+    this.#stint.rebuilding = held && this.#seat.inReach ? this.#stint.rebuilding + seconds : 0;
+
+    // When they're there is for the device that runs the game to say.
+    if (this.#stint.rebuilding >= RACE.back.hold && !this.#turn.follows) {
+      this.#stint.rebuilding = 0;
+      this.#seat.stalled = 0;
+      this.#race?.bring();
+    }
+  }
+
+  /**
    * What zombies break through when it's in their way: what the player built, cars they left there, and props they
    * set down. What lies about the town is left be, since zombies find their way around it.
    *
@@ -2800,7 +2896,19 @@ export class GameScene extends Scene {
     // Nor from a car, but the street.
     const { driving } = this.#world;
 
-    if (driving.riding()) {
+    const riding = driving.riding();
+
+    // No one leaves their car in a race: there's the last checkpoint to go back to, whatever they got it into.
+    if (riding && this.#race) {
+      this.#seat.stalled = length(toGround(riding.ride.motion.velocity)) < RACE.back.slow ? this.#seat.stalled + seconds : 0;
+      this.#seat.inReach = this.#wayBack;
+      this.#point(null, true, seconds);
+      this.#goBack(held, seconds);
+
+      return;
+    }
+
+    if (riding) {
       const out = driving.nearest(feet);
 
       this.#seat.inReach = out && { kind: "ride", ...out, ...(this.#bayed && { bayed: true, offer: { ...out.offer, switches: t("Repair station") } }) };
@@ -2843,7 +2951,7 @@ export class GameScene extends Scene {
     const car = this.#versus || things.some(({ kind, offer }) => kind !== "carry" && !isDefined(offer.blocked)) ? null : driving.nearest(feet);
     const useful: TInReach[] = car && !isDefined(car.offer.blocked) ? [...things, { kind: "ride", ...car }] : things;
     // The closest thing in reach is the one the prompt offers.
-    const inReach = useful.reduce<TNullable<TInReach>>((best, thing) => (!best || thing.distance < best.distance ? thing : best), null) ?? this.#leftToUse(feet, car);
+    const inReach = useful.reduce<TNullable<TInReach>>((best, thing) => (!best || thing.distance < best.distance ? thing : best), null) ?? this.#leftToUse(feet, car) ?? this.#wayBack;
 
     this.#seat.inReach = inReach;
     this.#point(inReach?.view ?? null, !isDefined(inReach?.offer.blocked), seconds);
@@ -2862,6 +2970,12 @@ export class GameScene extends Scene {
         this.#spend(inReach.offer.price);
         this.#cues.nailBoard(this.#middle(inReach.window.tiles));
       }
+
+      return;
+    }
+
+    if (inReach?.kind === "back") {
+      this.#goBack(held, seconds);
 
       return;
     }
@@ -3662,11 +3776,14 @@ export class GameScene extends Scene {
       this.#stint.asked = this.#stint.wanted.filter(({ deed }) => deedShare(this.#progress.done, deed) < 1);
       this.#stint.learning = this.#guide.basics;
 
-      if (this.#guide.teaches("move")) {
-        this.#run.rounds = { ...this.#run.rounds, timer: this.#run.rounds.timer + LEARNING_SECONDS };
-      }
+      // Nor is a race run in rounds.
+      if (!this.#race) {
+        if (this.#guide.teaches("move")) {
+          this.#run.rounds = { ...this.#run.rounds, timer: this.#run.rounds.timer + LEARNING_SECONDS };
+        }
 
-      this.#castRound(this.#run.rounds.round + 1);
+        this.#castRound(this.#run.rounds.round + 1);
+      }
     }
 
     this.#each(({ profile }) => {
@@ -3829,7 +3946,7 @@ export class GameScene extends Scene {
    * @returns 2 while double points runs, 1 otherwise
    */
   get #pointsFactor(): number {
-    return this.#powerUps.buffs.doublePoints > 0 ? 2 : 1;
+    return (this.#powerUps.buffs.doublePoints > 0 ? 2 : 1) * (this.#race ? RACE_POINTS.dead : 1);
   }
 
   /**
@@ -3962,7 +4079,8 @@ export class GameScene extends Scene {
   #passTime(own: number): boolean {
     const before = Math.floor(this.#run.seconds);
 
-    this.#run.seconds += own;
+    // A race is timed from when they're off.
+    this.#run.seconds += this.#race?.state.phase === "ready" ? 0 : own;
 
     const seconds = Math.floor(this.#run.seconds) - before;
 
@@ -4179,8 +4297,8 @@ export class GameScene extends Scene {
   get #stockKey(): string {
     const stock = `${this.#progress.bought.length}|${this.#progress.fresh.join()}`;
 
-    // Only a run out by boat needs the harbor.
-    return this.#choice.mode === "escape" ? `${stock}|harbor` : stock;
+    // Only a run out by boat needs the harbor, and only a race the cars lined up for it.
+    return this.#choice.mode === "escape" ? `${stock}|harbor` : this.#racer ? `${stock}|race|${this.#racer}` : stock;
   }
 
   /**
@@ -4458,12 +4576,12 @@ export class GameScene extends Scene {
 
     const { survivor, mode } = this.#choice;
     const { score: { earned, kills }, lent } = this.#stint;
-    const { seconds, crew } = this.#run;
+    const { crew } = this.#run;
     const at = this.#stint.recordedAt ?? Date.now();
 
     this.#stint.recordedAt = at;
 
-    const added = addRecord(this.#progress, { score: earned - lent, round: this.#roundNumber, kills, seconds, survivor, mode, seed: this.#seed.text, threat: this.#threat, crew, at });
+    const added = addRecord(this.#progress, { ...this.#reach, score: earned - lent, kills, survivor, mode, seed: this.#seed.text, threat: this.#threat, crew, at });
 
     this.#keep(added.progress);
 
@@ -4626,7 +4744,7 @@ export class GameScene extends Scene {
    * @returns The rounds after it and the seconds skipped, or `null` when it can't be
    */
   get #skippable(): ReturnType<typeof startEarly> {
-    return this.#versus || this.#endless || this.#sailing || this.#getaway?.lastStand ? null : startEarly(this.#run.rounds);
+    return this.#versus || this.#race || this.#endless || this.#sailing || this.#getaway?.lastStand ? null : startEarly(this.#run.rounds);
   }
 
   /**
@@ -4900,6 +5018,25 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Has the dead come down the road at whoever's in a race, tougher with every leg of it.
+   *
+   * @param race The race
+   * @param seconds The world's seconds that passed
+   */
+  #swarm(race: Race, seconds: number): void {
+    const { leg, state: { phase } } = race;
+
+    this.#run.rounds = { round: leg, phase: phase === "on" ? "fighting" : "break", timer: 0, toSpawn: 0 };
+
+    if (race.summons(this.#horde.count, seconds)) {
+      const plan = this.#plan(leg);
+      const kind = pickOne(DEV.options.kinds, this.#random) ?? pickKind(leg, this.#random, this.#run.cast);
+
+      this.#horde.spawn(kind, this.#healthOf(kind, plan), plan.speedFactor, rollElite(leg, this.#random, undefined, this.#run.cast));
+    }
+  }
+
+  /**
    * The player would have the next round start now, or, asked again, not yet. Alone, it does; with others,
    * once everyone standing would.
    */
@@ -5137,7 +5274,7 @@ export class GameScene extends Scene {
       case "coin":
         // Coins pay everyone, whoever picks them up, but for players up against each other.
         (this.#versus ? [this.#seat] : this.#crew).forEach(({ id }) => this.#turn.as(id, () => {
-          this.#gain(amount * this.#pointsFactor);
+          this.#gain(Math.ceil(amount * this.#pointsFactor));
           this.#count({ kind: "coin" });
         }));
         break;
@@ -5201,6 +5338,23 @@ export class GameScene extends Scene {
         ? { id, picture: BoatIconUrl, color: BOAT_COLOR, at: { x, y }, share: phase === "warming" ? warmth : null, urgent: phase === "boarding" || (phase === "warming" && !minded) }
         : { id, picture: partPicture(id), color: PARTS[id].color, at: { x, y }, share: null, urgent: false };
     });
+  }
+
+  /**
+   * Gets the mark for where a race goes next.
+   *
+   * @returns It, none in any other mode
+   */
+  #raceMarks(): TWaymark[] {
+    const next = this.#player.dead ? null : this.#race?.next(this.#turn.seat);
+
+    if (!next) {
+      return [];
+    }
+
+    const { x, y } = this.engine.screen.worldToPageCoordinates(vec(next.at.x, next.at.y));
+
+    return [{ id: "race", picture: RaceIconUrl, color: RACE_COLOR, at: { x, y }, share: null, urgent: false }];
   }
 
   /**
@@ -5339,10 +5493,10 @@ export class GameScene extends Scene {
       return null;
     }
 
-    const back = this.#versus?.returns ? this.#versus.backIn(this.#turn.here) ?? 0 : null;
+    const back = this.#race ? this.#race.backIn(this.#turn.here) : this.#versus?.returns ? this.#versus.backIn(this.#turn.here) ?? 0 : null;
 
     if (back !== null) {
-      return { state: "back", left: 1 - back / MATCH.back, seconds: Math.max(1, Math.ceil(back)), watches: false };
+      return { state: "back", left: 1 - back / (this.#race ? RACE.back.down : MATCH.back), seconds: Math.max(1, Math.ceil(back)), watches: false };
     }
 
     const { left, helped } = downShares(standing, SETTINGS.crew.downs) ?? { left: 0, helped: 0 };
@@ -5448,6 +5602,10 @@ export class GameScene extends Scene {
 
     if (this.#versus) {
       return matchBanner(this.#versus, this.#everyone, this.#run.seconds - this.#run.titledAt);
+    }
+
+    if (this.#race) {
+      return raceBanner(this.#race, this.#turn.here, this.#run.seconds - this.#run.titledAt);
     }
 
     if (this.#endless || this.#run.seconds - this.#run.titledAt >= TITLE_SECONDS) {
@@ -5759,12 +5917,12 @@ export class GameScene extends Scene {
       },
       ability: this.#ability.view,
       special: this.#special,
-      contract: this.#endless || this.#sailing || this.#run.rounds.phase !== "fighting" ? null : this.#seat.goals.view,
+      contract: this.#race || this.#endless || this.#sailing || this.#run.rounds.phase !== "fighting" ? null : this.#seat.goals.view,
       building: this.#building.unlocked ? { active: this.#building.active, gate: this.#building.gate, removable: this.#building.removable } : null,
-      waymarks: this.#phase === "playing" ? [...this.#boatMarks(), ...this.#mateMarks()] : [],
+      waymarks: this.#phase === "playing" ? [...this.#raceMarks(), ...this.#boatMarks(), ...this.#mateMarks()] : [],
       mates: this.#mates(),
       fallen: playing ? this.#fallen() : null,
-      prompt: playing ? (this.#fitting ?? this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? this.#seat.inReach?.offer ?? null) : null,
+      prompt: playing ? (this.#fitting ?? this.#world.carrying.heldOffer ?? this.#defenses.heldOffer ?? this.#getaway?.heldOffer(this.#player.pos) ?? this.#building.offer ?? (this.#seat.inReach?.kind === "back" && !this.#seat.inReach.said ? null : this.#seat.inReach?.offer) ?? null) : null,
       banner: playing ? this.#banner() : null,
       early: playing ? this.#early() : null,
       call: playing ? this.#feedback.call : null,
@@ -5777,6 +5935,7 @@ export class GameScene extends Scene {
       alive: this.#horde.count,
       kills: this.#stint.score.kills,
       match: this.#versus && matchHud(this.#versus, this.#everyone, this.#feedback.feed),
+      race: this.#race && raceHud(this.#race, this.#lineup),
       cooldowns: this.#player.dashReadiness,
       fps: this.#showFps ? this.#fps : null,
       device,
@@ -5873,7 +6032,7 @@ export class GameScene extends Scene {
       this.#together.rest();
       const { earned, kills, bestCombo } = this.#stint.score;
       const recorded = !DEV.on;
-      const round = this.#roundNumber;
+      const { round, seconds } = this.#reach;
       const banked = this.#bank();
       const place = this.#record();
       const shared = this.#run.crew > 1;
@@ -5882,11 +6041,12 @@ export class GameScene extends Scene {
       this.#together.play();
       this.#menu.showSummary({
         round: this.#endless ? null : round,
+        raced: this.#race !== null,
         score: earned,
         kills,
         bestCombo,
-        seconds: this.#run.seconds,
-        outcome: this.#run.outcome === "escaped" && !this.#aboard ? "left" : this.#run.outcome,
+        seconds,
+        outcome: this.#outcomeFor(this.#run.outcome),
         mode: shared ? t("{mode} · Co-op", { mode: MODES[this.#choice.mode].name }) : MODES[this.#choice.mode].name,
         details: statRows(this.#stint.stats),
         place,
@@ -5971,7 +6131,8 @@ export class GameScene extends Scene {
       },
       stock,
       driving: {
-        may: make => DEV.options.drive || inStock(this.#seat.profile.stock, "vehicle", make),
+        // In a race everyone drives the one it's run in, whoever has it.
+        may: make => DEV.options.drive || make === this.#racer || inStock(this.#seat.profile.stock, "vehicle", make),
         crashed: (_, { at, speed }) => this.#cues.crunched(at, Math.min(1, speed / SETTINGS.cars.crash.worst)),
         walkers: (at, reach) => this.#inTheWay(at, reach),
         ranInto: (who, blow) => this.#onRunOver(who, blow),
@@ -5979,6 +6140,7 @@ export class GameScene extends Scene {
       stocks: seat => this.#stockFor(seat),
       harbor: this.#choice.mode === "escape",
       arena: this.#versusMode ? { players: this.#players, place: this.#choice.match.place } : null,
+      racer: this.#racer,
     });
 
     // Told how the town grows, it only grows as it's told.
@@ -6100,7 +6262,7 @@ export class GameScene extends Scene {
    */
   #roomActions(engine: Engine): TRoomActions {
     // Who they play as is no business of the room's.
-    const setupOf = ({ mode, threat, match, off }: TRunChoice, seed: string): TSetup => ({ mode, threat, seed, match, off });
+    const setupOf = ({ mode, threat, match, car, off }: TRunChoice, seed: string): TSetup => ({ mode, threat, seed, match, car, off });
 
     return {
       open: (choice, seed) => {
@@ -6276,7 +6438,7 @@ export class GameScene extends Scene {
    * @returns Whether it started, rather than was called off or couldn't be shown
    */
   async muster(engine: Engine, muster: TMuster): Promise<boolean> {
-    const { party, seed, mode, threat, match, off } = muster;
+    const { party, seed, mode, threat, match, car, off } = muster;
     const { profiles, here } = party;
 
     this.#stopStarting();
@@ -6297,7 +6459,7 @@ export class GameScene extends Scene {
     this.#company = party;
     this.#loaded = seed;
     this.#daily = null;
-    this.#choice = { survivor: profiles[here]?.survivor ?? this.#choice.survivor, mode, threat, match, off };
+    this.#choice = { survivor: profiles[here]?.survivor ?? this.#choice.survivor, mode, threat, match, car, off };
     this.#players = match.players;
     this.#restart(engine);
     this.#backstage.check();
@@ -6351,6 +6513,10 @@ export class GameScene extends Scene {
     const starts = this.#level.startsFor(this.#seats.length);
 
     this.#each(seat => this.#startOver(seat, places?.get(seat.id) ?? starts[seat.id]));
+    this.#race = this.#setUpRace();
+    this.#horde.road = this.#race;
+    this.#race?.line();
+    this.#seatRiders(0);
     this.#rig.track(this.#player.pos, ZERO);
     this.#arm();
     company?.begin(this.#stage);
@@ -6433,6 +6599,119 @@ export class GameScene extends Scene {
       wage: wage => this.#each(() => this.#gain(wage)),
       turned: event => this.#turned(event),
     });
+  }
+
+  /**
+   * The make of car a race is run in.
+   *
+   * @returns It, or `null` in any other mode
+   */
+  get #racer(): TNullable<TVehicleId> {
+    const { mode, car } = this.#choice;
+
+    return mode === "race" ? car : null;
+  }
+
+  /**
+   * Sets up the race that's about to be run, if it's one, through the town built for it.
+   *
+   * @returns It, or `null` for any other mode
+   */
+  #setUpRace(): TNullable<Race> {
+    const { course, cars, driving } = this.#world;
+    const make = this.#racer;
+
+    return course && make
+      ? new Race({
+          turn: this.#turn,
+          course,
+          make,
+          tier: this.#threat,
+          cars,
+          driving,
+          seats: () => this.#crew,
+          returns: () => this.#crowded,
+          clear: ground => this.#level.groundClear(ground, this.#world.fixtures),
+        }, {
+          off: () => {
+            this.#run.titledAt = this.#run.seconds;
+            this.#cues.roundStarted(true);
+          },
+          passed: (passed, gained, pay) => this.#onGate(passed, gained, pay),
+          back: guard => this.#onBack(guard),
+        })
+      : null;
+  }
+
+  /**
+   * Has a racer have what getting through a checkpoint brings them: its points, a car as good as new with its tank full, and some of
+   * their health.
+   *
+   * @param passed How many that makes
+   * @param gained The seconds it put on the clock
+   * @param pay The points it pays
+   */
+  #onGate(passed: number, gained: number, pay: number): void {
+    const { driving } = this.#world;
+    const riding = driving.riding();
+
+    this.#gain(pay);
+    this.#heal(this.#player.health.max * RACE.heal);
+
+    if (riding) {
+      driving.overhaul(riding.ride.id);
+    }
+
+    // Every leg opens a fresh allowance of power-ups, as a round does.
+    if (gained > 0) {
+      this.#powerUps.newRound();
+    }
+
+    this.#cues.gate(this.#player.pos, passed, gained);
+  }
+
+  /**
+   * Has a racer who's back at a checkpoint on their feet again, if they were down, with whatever's about thrown back.
+   *
+   * @param guard How long nothing harms them, in seconds
+   */
+  #onBack(guard: number): void {
+    const { player } = this.#seat;
+    const at = this.#world.driving.aboard()?.at ?? player.pos;
+    const { radius, damage, push } = REVIVE;
+
+    this.#dropAll();
+
+    if (player.dead) {
+      rise(this.#seat, 1, guard);
+    }
+    else {
+      player.shield(guard);
+    }
+
+    this.#shockwave({ x: at.x, y: at.y }, radius, damage, push);
+    this.#cues.returned({ x: at.x, y: at.y });
+  }
+
+  /**
+   * Counts out the last seconds before a race is on, and before its time is up, and notes when this device's player got
+   * home. Every device does for itself, by what it was told.
+   *
+   * @param race The race
+   */
+  #countOut(race: Race): void {
+    const { state: { phase, timer } } = race;
+    const was = this.#second;
+
+    if (race.racer(this.#turn.here).passed === RACE.legs) {
+      this.#stint.homeAt ??= this.#run.seconds;
+    }
+
+    this.#second = phase === "over" ? null : Math.ceil(timer);
+
+    if (this.#second !== null && was !== null && this.#second < was && this.#second > 0 && this.#second <= (phase === "on" ? COUNTED.over : COUNTED.ready)) {
+      this.#feedback.countdown();
+    }
   }
 
   /**
@@ -6669,6 +6948,7 @@ export class GameScene extends Scene {
           ["powers", this.#powerUps.ledger],
           ...(this.#getaway ? [["boat", this.#getaway.ledger] as const] : []),
           ...(this.#versus?.ledger ?? []),
+          ...(this.#race?.ledger ?? []),
           ...shared,
         ]),
         own,
@@ -6956,6 +7236,9 @@ export class GameScene extends Scene {
     this.#turn.as(id, () => {
       if (this.#versus) {
         this.#versus.admit(seat, anew);
+      }
+      else if (this.#race) {
+        this.#race.admit(anew);
       }
       else if (mate && !player.dead) {
         this.#standBy(mate);

@@ -13,13 +13,14 @@ import type { TGoalView } from "../systems/goals";
 import type { TCarView } from "./car-plate";
 import type { TMateView } from "./crew-panel";
 import type { THudMatch } from "./match-view";
+import type { THudRace } from "./race-view";
 import type { TSpecialView } from "./special-card";
 import type { TWaymark } from "./waymarks";
 
 import { isDefined } from "@eoussama/core";
 import { explosiveIcon } from "../art/explosives";
 import { EXPLOSIVE_KINDS } from "../content/explosives";
-import { TIP_KEYS, tipText } from "../content/tips";
+import { TIP_KEYS, TIPS, tipText } from "../content/tips";
 import { DEFAULT_BINDINGS } from "../core/bindings";
 import { rollToward } from "../core/feel";
 import { points } from "../core/format";
@@ -30,6 +31,7 @@ import { CarPlate } from "./car-plate";
 import { CrewPanel } from "./crew-panel";
 import { button, chip, element, icon, playButton, replay, setHidden, setText, setTicking } from "./dom";
 import { KillFeed } from "./kill-feed";
+import { RaceStrip } from "./race-strip";
 import { SpecialCard } from "./special-card";
 import { Waymarks } from "./waymarks";
 
@@ -68,6 +70,19 @@ function hintFor(device: TDevice, pouch: THudWeapons["pouch"], builds: boolean):
     t("{key} uses", { key: press("interact") }),
     mouse ? t("Esc pauses") : t("Start pauses"),
   ].join(" · ");
+}
+
+/**
+ * Words the controls hint for a race, which is all at the wheel.
+ *
+ * @param device The device used last
+ * @returns The hint
+ */
+function raceHintFor(device: TDevice): string {
+  const tip = TIPS.find(({ id }) => id === "drive");
+  const drives = tip ? [tipText(tip, device).replaceAll(GAP, (_, part: string) => pressFor(TIP_KEYS[part] ?? "interact", device))] : [];
+
+  return [...drives, device === "touch" ? t("Stuck? Hold the prompt to go back to the last checkpoint") : t("Stuck? Hold {key} to go back to the last checkpoint", { key: pressFor("interact", device) })].join(" · ");
 }
 
 /**
@@ -678,6 +693,8 @@ export interface THudState {
   readonly kills: number;
   /** How the match stands, in place of the round and what's killed, or `null` in a run */
   readonly match: TNullable<THudMatch>;
+  /** How the race stands, in place of the round, or `null` in any other run */
+  readonly race: TNullable<THudRace>;
   /** How ready each dash is, from 0 to 1: one, or more with Footwork */
   readonly cooldowns: readonly number[];
   /** The frame rate, or `null` to hide it, as the settings ask */
@@ -823,6 +840,8 @@ export class Hud {
   /** The fuse and heat shown now, in steps, so styles only change when they show a change */
   #shownFuse = -1;
   #shownHeat = -1;
+  /** How a race stands: its clock, and how far along everyone is */
+  readonly #race = new RaceStrip();
   readonly #boss: HTMLElement;
   /** The perks owned, by name, or where there's no room as dots a tap names, and the timer that turns them back */
   readonly #perks: HTMLButtonElement;
@@ -996,7 +1015,7 @@ export class Hud {
     this.#boss.append(this.#bossName, bossBar);
     this.#buffs = element("div", "hud__buffs");
     this.#trouble.hidden = true;
-    center.append(scorePlate, this.#boss, this.#special.timer, this.#buffs, this.#trouble);
+    center.append(scorePlate, this.#race.root, this.#boss, this.#special.timer, this.#buffs, this.#trouble);
 
     // The gun in hand on a plate: its picture on a glow in its tier's color, the ammo with each
     // round under it, its name and level, and why it won't fire; the explosives, the other gun and
@@ -1212,7 +1231,9 @@ export class Hud {
     this.#healthFill.style.width = `${healthShare * 100}%`;
     this.#healthFill.classList.toggle("hud__health-fill--low", healthShare < 0.35);
     this.#showMatch(state.match);
-    setText(this.#round, state.match ? state.match.line : isDefined(state.round) ? [t("Round {round}", { round: state.round }), ...(isDefined(state.goal) ? [state.goal] : [])].join(" · ") : t("Endless"));
+    this.#race.show(state.race);
+    this.root.classList.toggle("hud--race", state.race !== null);
+    setText(this.#round, state.race ? state.race.line : state.match ? state.match.line : isDefined(state.round) ? [t("Round {round}", { round: state.round }), ...(isDefined(state.goal) ? [state.goal] : [])].join(" · ") : t("Endless"));
     this.#showTwist(this.#twist, this.#twist, state.twist);
 
     if (this.#portrait.getAttribute("src") !== state.portrait) {
@@ -1285,7 +1306,7 @@ export class Hud {
     this.#hint.classList.toggle("hud__hint--shown", state.hint && !state.special);
 
     if (state.hint) {
-      setText(this.#hint, hintFor(state.device, state.weapons.pouch, isDefined(state.building)));
+      setText(this.#hint, state.race ? raceHintFor(state.device) : hintFor(state.device, state.weapons.pouch, isDefined(state.building)));
     }
 
     this.#showTip(state.tip, state.device);

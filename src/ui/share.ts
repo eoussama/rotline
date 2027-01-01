@@ -2,7 +2,7 @@ import type { TNullable } from "@eoussama/core";
 
 import { isDefined, tryCatch, tryCatchSync } from "@eoussama/core";
 
-import { points } from "../core/format";
+import { points, reached } from "../core/format";
 import { t } from "../core/words";
 import { touchScreen } from "../input/touch-screen";
 import { readCode } from "../net/rooms-protocol";
@@ -13,8 +13,12 @@ import { readCode } from "../net/rooms-protocol";
  * What there is to share of a run.
  */
 export interface TShareable {
-  /** The round reached, or `null` with no rounds to reach */
+  /** The round reached, or in a race the leg, one past the last for whoever got home, or `null` with no rounds to reach */
   readonly round: TNullable<number>;
+  /** Whether it was a race */
+  readonly raced: boolean;
+  /** How long it took */
+  readonly seconds: number;
   readonly score: number;
   readonly kills: number;
   /** The mode played, by name */
@@ -37,11 +41,11 @@ export type TShared = "shared" | "copied" | "dropped" | "failed";
  * @returns The message, without a link
  */
 export function shareText(run: TShareable): string {
-  const { round, score, kills, mode, day, threat } = run;
+  const { round, raced, seconds, score, kills, mode, day, threat } = run;
 
   return [
     isDefined(day) ? t("I scored {score} in Rotline's daily run of {day}.", { score: points(score), day }) : t("I scored {score} in Rotline.", { score: points(score) }),
-    [mode, ...(isDefined(round) ? [t("Round {round}", { round })] : []), t("{kills} kills", { kills: points(kills) }), ...(threat > 0 ? [t("Threat {tier}", { tier: threat })] : [])].join(" · "),
+    [mode, ...(isDefined(round) ? [reached(raced, round, seconds)] : []), t("{kills} kills", { kills: points(kills) }), ...(threat > 0 ? [t("Threat {tier}", { tier: threat })] : [])].join(" · "),
     isDefined(day) ? t("Can you beat it today?") : t("Can you beat it in the same town?"),
   ].join("\n");
 }

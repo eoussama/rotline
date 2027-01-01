@@ -5,6 +5,8 @@ import type { TMilestoneId } from "../content/milestones";
 import type { TDone } from "./deeds";
 import type { TProgress } from "./progress";
 
+import { invariant } from "@eoussama/core";
+
 import { ARMORY } from "../content/armory";
 import { COMPANIONS } from "../content/companions";
 import { VEHICLE_IDS } from "../content/vehicles";
@@ -36,6 +38,20 @@ export const FULL_STOCK: TStock = { locked: new Set(), fresh: [] };
  * The armory's things, by key.
  */
 const ITEMS: ReadonlyMap<string, TArmoryItem> = new Map(ARMORY.map(item => [item.key, item]));
+
+/**
+ * Finds something in the armory.
+ *
+ * @param key Its key there, of something it has
+ * @returns It
+ */
+export function itemOf(key: TArmoryKey): TArmoryItem {
+  const item = ITEMS.get(key);
+
+  invariant(item, `The armory has no ${key}`);
+
+  return item;
+}
 
 /**
  * Lists something from the armory and all it brings along, and what that brings in turn.

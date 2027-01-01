@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { RACE } from "../src/content/race";
 import { readLink, shareText } from "../src/ui/share";
 
 
 
-const RUN = { round: 14, score: 42_000, kills: 1234, mode: "Survival", day: null, threat: 0 };
+const RUN = { round: 14, raced: false, seconds: 900, score: 42_000, kills: 1234, mode: "Survival", day: null, threat: 0 };
 
 describe("sharing a run", () => {
   it("says how it went, and dares a friend to the same town", () => {
@@ -15,6 +16,13 @@ describe("sharing a run", () => {
     expect(shareText({ ...RUN, day: "2026-12-23" })).toContain("daily run of 2026-12-23");
     expect(shareText({ ...RUN, threat: 3 })).toContain("Threat 3");
     expect(shareText({ ...RUN, round: null })).not.toContain("Round");
+  });
+
+  it("says how far a race got, or how long all of it took", () => {
+    const race = { ...RUN, raced: true, seconds: 161 };
+
+    expect(shareText({ ...race, round: 6 })).toContain("Leg 6 of 10");
+    expect(shareText({ ...race, round: RACE.legs + 1 })).toContain("Across town in 2:41");
   });
 });
 

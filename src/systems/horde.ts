@@ -249,6 +249,16 @@ export interface THordeListeners {
 }
 
 /**
+ * A road the horde comes at players down, from ahead of them, rather than out of the spawns about town.
+ */
+export interface THordeRoad {
+  /** Finds where one turns up in a player's way, out of everyone's sight, if there's anywhere right now */
+  readonly ahead: (seat: number, views: readonly TBox[]) => TNullable<TVec>;
+  /** Whether a player has left one behind them for good */
+  readonly behind: (seat: number, at: TVec) => boolean;
+}
+
+/**
  * A player the horde is after: whose seat they have, and them.
  */
 export interface TPrey {
@@ -362,6 +372,8 @@ export class Horde {
   off: readonly TFeatureId[] = [];
   /** Multiplies how hard zombies' blows land on the player, but not their charges, which hit hard already */
   might = 1;
+  /** The road they come down in a race, or `null` while they come out of the spawns about town */
+  road: TNullable<THordeRoad> = null;
   /**
    * In the dark, whose light zombies are seen by, and how far from it they start fading from sight and
    * are gone by, in world units, or `null` when the town is lit
@@ -1120,6 +1132,58 @@ export class Horde {
   }
 
   /**
+   * Brings in the zombies waiting to come down the road, each ahead of one of the players, who take turns. One there's
+   * nowhere for right now waits for another's turn.
+   *
+   * @param road The road
+   * @param views What each player's camera shows, in world units
+   */
+  #march(road: THordeRoad, views: readonly TBox[]): void {
+    for (let left = Math.min(this.#waiting.length, this.#chases.length); left > 0; left--) {
+      const { 0: next } = this.#waiting;
+      const chase = this.#chases[this.#sent % this.#chases.length];
+      const spot = chase && road.ahead(chase.id, views);
+
+      this.#sent += 1;
+
+      if (!next || !chase || !spot) {
+        continue;
+      }
+
+      const zombie = this.#pool(next.kind).acquire();
+
+      zombie.revive(spot, next.speed, next.health);
+      zombie.prey = chase.id;
+      this.#crown(zombie, next.elite);
+      this.#waiting.shift();
+    }
+
+    this.#gather();
+  }
+
+  /**
+   * Has the zombies a player has left behind turn up ahead of them again, out of everyone's sight.
+   *
+   * @param road The road they come down
+   * @param views What each player's camera shows, in world units
+   */
+  #overtake(road: THordeRoad, views: readonly TBox[]): void {
+    for (const zombie of this.#zombies) {
+      const chase = this.#chaseOf(zombie);
+
+      if (!chase || views.some(view => inBox(zombie.pos, view)) || !road.behind(chase.id, zombie.pos)) {
+        continue;
+      }
+
+      const spot = road.ahead(chase.id, views);
+
+      if (spot) {
+        zombie.relocate(spot);
+      }
+    }
+  }
+
+  /**
    * Brings in the zombies waiting, each at a spawn out of sight near one of the players, who take turns, or
    * while every spawn is in sight, in a room behind a window, where it digs itself out of the ground.
    * With no such room either, they step out as far from the player as can be, so a wave always comes.
@@ -1535,10 +1599,24 @@ export class Horde {
   update(prey: readonly TPrey[], seconds: number, views: readonly TBox[], breakables: TBreakables, machines: TMachines, pets: readonly TPet[]): void {
     this.#pets = pets;
     this.#track(prey);
-    this.#appear(views);
+
+    if (this.road) {
+      this.#march(this.road, views);
+    }
+    else {
+      this.#appear(views);
+    }
+
     this.#arrive(views);
     this.#choosePrey();
-    this.#regroup(views, seconds);
+
+    if (this.road) {
+      this.#overtake(this.road, views);
+    }
+    else {
+      this.#regroup(views, seconds);
+    }
+
     this.#burnAll(seconds);
     this.#rebuildHash();
 

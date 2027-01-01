@@ -32,6 +32,7 @@ export function quickSetup(kind: TQuickKind, players: number, played: number): T
     threat: 0,
     seed: "",
     match: { ...USUAL_MATCH, pairing: played % pairingsOf(players) },
+    car: "pickup",
     off: [],
   };
 }

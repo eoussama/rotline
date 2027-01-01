@@ -83,6 +83,9 @@ function garage(walls: readonly TBox[] = [], may: (seat: number, make: TVehicleI
     mend: (id) => {
       mended.push(id);
     },
+    renew: (id) => {
+      gone.delete(id);
+    },
     knock: (car, amount) => {
       if (amount > 0) {
         knocks.push({ car, amount });
@@ -480,6 +483,49 @@ describe("driving", () => {
     expect(rideOf(driving, 1).motion.fuel).toBe(1);
     expect(driving.core(1)!.motion!.fuel).toBe(1);
     expect(rideOf(driving, 1).kit).toMatchObject({ fixes: 1, fills: 1 });
+  });
+
+  it("is lined up anywhere for whoever's to drive it, as good as new, with what it's to have built in", () => {
+    const { driving, turn, stood, rigs } = garage([], () => true, { flats: 2, engine: false, fuel: 0 });
+    const pose = { at: { x: 2000, y: 900 }, heading: Math.PI / 2 };
+
+    driving.board(8);
+    driving.service(7, { kind: "tune", id: "ram", price: 0 });
+    expect(driving.lineUp(99, pose)).toBe(false);
+    expect(driving.lineUp(7, pose, { ram: 2, plating: 3 })).toBe(true);
+
+    expect(driving.riders(8)).toEqual([]);
+    expect(driving.riders(7)).toEqual([0]);
+    expect(rideOf(driving)).toMatchObject({ fit: { flats: 0, engine: true }, kit: { tunes: { ram: 1, plating: 3 } }, motion: { ...pose, velocity: { x: 0, y: 0 }, fuel: 1 } });
+    expect(stood.get(7)?.pose).toEqual(pose);
+    expect(rigs.get(7)?.braced).toBeLessThan(1);
+
+    // Whoever it's next lined up for has it to themselves.
+    turn.as(1, () => driving.lineUp(7, pose));
+    expect(driving.riders(7)).toEqual([1]);
+    expect(driving.aboard()).toBeNull();
+  });
+
+  it("is as good as new with its tank full as it goes, for nothing, wherever it goes ahead of where it's shown too", () => {
+    const { driving, turn, mended } = garage([], () => true, { flats: 0, engine: true, fuel: 0.3 });
+
+    turn.as(1, () => driving.board(7));
+
+    for (let frame = 0; frame < 60; frame++) {
+      turn.as(1, () => driving.drive(RIGHT, 1 / 60));
+      driving.update(1 / 60);
+    }
+
+    const { velocity } = rideOf(driving, 1).motion;
+
+    driving.overhaul(99);
+    expect(mended).toEqual([]);
+
+    driving.overhaul(7);
+    expect(mended).toEqual([7]);
+    expect(rideOf(driving, 1).motion).toMatchObject({ velocity, fuel: 1 });
+    expect(driving.core(1)!.motion!.fuel).toBe(1);
+    expect(rideOf(driving, 1).kit).toMatchObject({ fixes: 0, fills: 0 });
   });
 
   it("sets its shock hull off only once it's charged again, and with someone for it to reach", () => {

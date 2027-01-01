@@ -464,6 +464,20 @@ export class Cars {
   }
 
   /**
+   * Makes a car as it came with the town again, a wreck too, whatever was done to it since.
+   *
+   * @param id Its map object
+   */
+  renew(id: number): void {
+    const car = this.#cars.get(id);
+
+    if (car) {
+      this.#make(car, { ...car.came, holes: 0, by: car.by }, { fuse: SETTINGS.cars.fuse, embers: 0 });
+      this.#hurt.delete(car);
+    }
+  }
+
+  /**
    * Takes a car off the ground it's filed by.
    *
    * @param car The car
@@ -512,14 +526,7 @@ export class Cars {
 
       return isDefined(car);
     },
-    drop: (id) => {
-      const car = this.#cars.get(Number(id));
-
-      if (car) {
-        this.#make(car, { ...car.came, holes: 0, by: car.by }, { fuse: SETTINGS.cars.fuse, embers: 0 });
-        this.#hurt.delete(car);
-      }
-    },
+    drop: id => this.renew(Number(id)),
   });
 
   /**

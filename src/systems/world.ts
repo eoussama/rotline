@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { Scene } from "excalibur";
 import type { TLabel } from "../actors/sign";
+import type { TVehicleId } from "../content/vehicles";
 import type { TStock } from "../core/armory";
 import type { TFragment, TGrowingLevel } from "../core/fragment";
 import type { TTile } from "../core/grid";
@@ -9,6 +10,7 @@ import type { TDoor } from "../core/level";
 import type { TRandom } from "../core/random";
 import type { Turn } from "../core/turn";
 import type { TBox } from "../core/vec";
+import type { TCourse } from "../world/course";
 import type { TDistrict } from "../world/districts";
 import type { THarbor } from "../world/harbor";
 import type { TNode } from "../world/lattice";
@@ -23,6 +25,7 @@ import type { TTrapListeners } from "./traps";
 
 import { leaveUnpainted, paintNextGround } from "../art/ground-picture";
 import { showFragment } from "../art/map-art";
+import { showPaint } from "../art/road-paint";
 import { Stage } from "../art/stage";
 import { inStock } from "../core/armory";
 import { addFragment, createLevel } from "../core/fragment";
@@ -92,6 +95,8 @@ export interface TWorldNeeds {
   readonly harbor: boolean;
   /** The arena a match is played in, or `null` for a run through the town */
   readonly arena: TNullable<TArenaWish>;
+  /** The make of car a race is run in through it, or `null` for no race */
+  readonly racer: TNullable<TVehicleId>;
 }
 
 /**
@@ -207,7 +212,7 @@ export class World {
     this.seeThrough = new SeeThrough();
     this.#plan = needs.arena
       ? matchPlan(seed, Art.catalog, needs.stock, needs.arena.players, needs.arena.place)
-      : new TownPlan(seed, Art.catalog, needs.stock, needs.harbor);
+      : new TownPlan(seed, Art.catalog, needs.stock, needs.harbor, null, needs.racer);
 
     for (const fragment of this.#plan.start()) {
       this.#add(fragment);
@@ -248,6 +253,15 @@ export class World {
    */
   get harbor(): TNullable<THarbor> {
     return this.#plan.harbor;
+  }
+
+  /**
+   * The way a race is run through the town.
+   *
+   * @returns It, or `null` in a town that isn't raced through
+   */
+  get course(): TNullable<TCourse> {
+    return this.#plan.course;
   }
 
   /**
@@ -458,6 +472,8 @@ export class World {
 
     const shown = showFragment(this.#stage, added, SETTINGS.tileSize);
     const barrels = this.barrels.add(added.barrels);
+
+    fragment.paint?.forEach(paint => this.#stage.add(showPaint(paint, SETTINGS.tileSize)));
 
     this.stations.add(added.stations);
     this.perks.add(added.perks);

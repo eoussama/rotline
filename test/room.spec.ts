@@ -28,7 +28,7 @@ function gatheringOf(survivors: readonly TSurvivorId[], changed: Partial<TGather
     playing: null,
     startsIn: null,
     seeking: false,
-    setup: { mode, threat: 0, seed: "", match: USUAL_MATCH, off: [] },
+    setup: { mode, threat: 0, seed: "", match: USUAL_MATCH, car: "pickup", off: [] },
     ...others,
   };
 }

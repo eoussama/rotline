@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TFeatureId } from "../content/features";
 import type { TModeId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
+import type { TVehicleId } from "../content/vehicles";
 import type { TMatchSetup } from "../content/versus";
 import type { TCompany, TMuster } from "../systems/company";
 import type { TSentProfile, TSentStock } from "../systems/profiles";
@@ -17,6 +18,7 @@ import { ARENAS } from "../content/arenas";
 import { isVersus, MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { THREAT_TIERS } from "../content/threat";
+import { VEHICLES } from "../content/vehicles";
 import { MATCH, USUAL_MATCH } from "../content/versus";
 import { inPlay, readFeatures, stockWithout } from "../core/features";
 import { quickSetup, quickWait } from "../core/quick";
@@ -76,6 +78,8 @@ export interface TSetup {
   readonly seed: string;
   /** What's settled for a match, should the mode be one */
   readonly match: TMatchSetup;
+  /** The car a race is run in, should it be one */
+  readonly car: TVehicleId;
   /** What's left out of it */
   readonly off: readonly TFeatureId[];
 }
@@ -229,13 +233,13 @@ type TSaid
  * @throws {RangeError} For nonsense
  */
 function readSetup(setup: TSetup): TSetup {
-  const { mode, threat, seed, match: { place, even, pairing }, off } = setup;
+  const { mode, threat, seed, match: { place, even, pairing }, car, off } = setup;
 
-  if (!Object.hasOwn(MODES, mode) || !Number.isInteger(threat) || typeof seed !== "string" || (place !== null && !Object.hasOwn(ARENAS, place)) || !Number.isInteger(pairing)) {
+  if (!Object.hasOwn(MODES, mode) || !Number.isInteger(threat) || typeof seed !== "string" || (place !== null && !Object.hasOwn(ARENAS, place)) || !Number.isInteger(pairing) || !Object.hasOwn(VEHICLES, car)) {
     throw new RangeError("The host plays nothing there is");
   }
 
-  return { mode, threat: Math.min(THREAT_TIERS, Math.max(0, threat)), seed: seed.slice(0, TYPED_SEED_LENGTH), match: { place, even: even === true, pairing: Math.min(ROOM_SEATS - 2, Math.max(0, pairing)) }, off: readFeatures(off) };
+  return { mode, threat: Math.min(THREAT_TIERS, Math.max(0, threat)), seed: seed.slice(0, TYPED_SEED_LENGTH), match: { place, even: even === true, pairing: Math.min(ROOM_SEATS - 2, Math.max(0, pairing)) }, car, off: readFeatures(off) };
 }
 
 /**
@@ -1115,9 +1119,9 @@ export class Session {
    */
   #setupFrom(setup: TSetup): TSetup {
     const read = readSetup(setup);
-    const { mode, match: { pairing } } = read;
+    const { mode, car, match: { pairing } } = read;
 
-    return this.#kind === null ? read : { mode, threat: 0, seed: "", match: { ...USUAL_MATCH, pairing }, off: [] };
+    return this.#kind === null ? read : { mode, threat: 0, seed: "", match: { ...USUAL_MATCH, pairing }, car, off: [] };
   }
 
   /**
@@ -1351,7 +1355,7 @@ export class Session {
 
     const seated = this.#seated;
     const setup = this.#setup;
-    const { mode, threat, match, off } = setup;
+    const { mode, threat, match, car, off } = setup;
     const seed = seedOf(setup.seed) ?? randomSeed();
     const players = seated.length + 1;
 
@@ -1379,7 +1383,7 @@ export class Session {
     this.#town = town;
     seated.forEach(({ line, seat }) => this.#say(line, { say: "start", late: false, again: false, run: this.#run, here: seat, ...town, profiles, pool: sentStock(party.pool) }));
     this.#gather();
-    this.#needs.start({ party, seed, mode, threat, match: { ...match, players }, off: inPlay(off, mode) });
+    this.#needs.start({ party, seed, mode, threat, match: { ...match, players }, car, off: inPlay(off, mode) });
   }
 
   /**
@@ -1392,7 +1396,7 @@ export class Session {
     const { run, here, late, players } = said;
     const profiles = said.profiles.map(profile => profile && readProfile(profile));
     const setup = this.#setupFrom(said.setup);
-    const { mode, threat, match, off } = setup;
+    const { mode, threat, match, car, off } = setup;
     // It ends up in everyone's records.
     const seed = seedOf(said.seed.slice(0, TYPED_SEED_LENGTH));
     const line = this.#host?.line;
@@ -1426,7 +1430,7 @@ export class Session {
       this.#needs.carryOn(party);
     }
     else {
-      this.#needs.start({ party, seed, mode, threat, match: { ...match, players }, off: inPlay(off, mode) });
+      this.#needs.start({ party, seed, mode, threat, match: { ...match, players }, car, off: inPlay(off, mode) });
     }
   }
 

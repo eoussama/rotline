@@ -13,8 +13,8 @@ describe("clock", () => {
 });
 
 describe("ordinal", () => {
-  it("names the places after first", () => {
-    expect([2, 3, 4].map(ordinal)).toEqual(["2nd", "3rd", "4th"]);
+  it("names every place", () => {
+    expect([1, 2, 3, 4].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th"]);
   });
 });
 

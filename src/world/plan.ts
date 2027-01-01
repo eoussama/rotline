@@ -5,7 +5,7 @@ import type { TVehicleId } from "../content/vehicles";
 import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
-import type { TPropCatalog } from "../core/props";
+import type { TPropCatalog, TTileRect } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TArena } from "./arena";
 import type { TNeighbor } from "./car-room";
@@ -15,6 +15,7 @@ import type { THarbor } from "./harbor";
 import type { TLandmark } from "./landmarks";
 import type { TBlock, TNode, TStreets } from "./lattice";
 import type { TBlockLayout, TLotLayout, TOpening } from "./lots";
+import type { TRoadPaint } from "./road-paint";
 
 import { isDefined } from "@eoussama/core";
 import { DEFENSES } from "../content/defenses";
@@ -22,17 +23,19 @@ import { PACK_PERK, PERKS, TRAP_PERKS } from "../content/perks";
 import { BARE_STOCK, drivesAny, fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
 import { WHOLE_WORKS } from "../core/car-parts";
 import { CELL_TILES } from "../core/grid";
+import { propBase } from "../core/props";
 import { pickOne, shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
-import { distanceSquared } from "../core/vec";
+import { boxesOverlap, distanceSquared } from "../core/vec";
+import { SETTINGS } from "../settings";
 import { arenaFinds, arenaMiddle, arenaNodes, arenasOf, AROUND, blockIn, findsDice, fitLot, inArena, standRing } from "./arena";
 import { leaveAskew } from "./askew";
 import { FragmentBuilder } from "./builder";
 import { buildingsFragment } from "./buildings";
-import { imageAbout, neighborOf } from "./car-room";
+import { carsIn, groundOf, imageAbout, neighborOf } from "./car-room";
 import { leaveSupplies } from "./car-supplies";
-import { CARS, waysOf } from "./cars";
-import { courseOf, gridAhead, gridSpots, gridTiles } from "./course";
+import { CAR_PROPS, CARS, waysOf } from "./cars";
+import { courseOf, gridAhead, gridTiles, lanesAt, leavesWay, roadOf } from "./course";
 import { byWeight, DISTRICTS } from "./districts";
 import { meanGrowth, overgrowthOf } from "./greenery";
 import { harborOf, inWake, pierFragment } from "./harbor";
@@ -41,6 +44,7 @@ import { areaCells, blocksAround, insideWorld, keyOf, nodeCell, nodesAround, rin
 import { blockRing, findSpots, generatedLot, lotFragment, spacedSpots } from "./lots";
 import { PIECES, SOFT_PIECES } from "./pieces";
 import { plazaFragment } from "./plazas";
+import { cellOf, paintOn } from "./road-paint";
 import { crossingFragment, hasBay, roomFor } from "./roads";
 import { START_LOTS, START_NODE, START_PERK, startFragment, startLot } from "./start";
 import { leaveBadly } from "./stranded";
@@ -489,6 +493,10 @@ export class TownPlan {
   readonly course: TNullable<TCourse>;
   /** The make of car everyone races in */
   readonly #racer: TNullable<TVehicleId>;
+  /** The road a race is run down, in tiles */
+  readonly #road: readonly TTileRect[];
+  /** What's painted on it */
+  readonly #paint: readonly TRoadPaint[];
   readonly #catalog: TPropCatalog;
   readonly #stock: TStock;
   readonly #landmarks: TLandmarks;
@@ -518,6 +526,8 @@ export class TownPlan {
     this.arena = arena;
     this.#racer = racer;
     this.course = racer && courseOf(seed, new Streets(seed));
+    this.#road = this.course ? roadOf(this.course) : [];
+    this.#paint = this.course ? paintOn(this.course) : [];
     this.streets = new Streets(seed, arena, this.course);
     this.harbor = withHarbor ? harborOf(seed, this.streets) : null;
     this.#catalog = catalog;
@@ -616,7 +626,7 @@ export class TownPlan {
 
     // A race may come by the town's own start, which is all one piece: no one starts there then.
     if (ringOf(node) <= 1 && !this.#built.has(keyOf(START_NODE))) {
-      return [{ ...this.#begin(), player: null }, ...this.build(node)];
+      return [this.#opened(this.#raced({ ...this.#begin(), player: null })), ...this.build(node)];
     }
 
     this.#built.add(keyOf(node));
@@ -659,11 +669,67 @@ export class TownPlan {
     // A match's streets are kept as they are, the same for everyone from wherever they come.
     const around = [...new Set(blocksAround(node).map(block => this.#blocks.get(keyOf(block)))), ...waters.map(water => neighborOf(water, this.#catalog))].filter(isDefined);
     const grid = this.#isGrid(node);
-    const left = this.arena || grid ? fragment : leaveBadly(fragment, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), { kept, around });
-    const parked = this.#parked(left, reserved);
+    const raced = this.#raced(fragment);
+    const left = this.arena || grid ? raced : leaveBadly(raced, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), { kept, around });
+    const parked = this.#opened(this.#parked(left, reserved));
     const crossing = grid ? this.#linedUp(parked) : this.#supplied(parked, this.streets.district(node), ROAD_SUPPLY_SALT, node, kept);
 
     return [...blocks, crossing, ...waters, ...pier];
+  }
+
+  /**
+   * Clears a race's road of whatever would stop a car dead that it can neither send flying nor break, such as couches
+   * and pipes, and paints the way on it.
+   *
+   * @param built The piece of town
+   * @returns It, so
+   */
+  #raced(built: TFragment): TFragment {
+    const cells = new Set(built.ground.map(({ cell }) => keyOf(cell)));
+
+    return this.#road.length === 0
+      ? built
+      : {
+          ...built,
+          paint: this.#paint.filter(paint => cells.has(cellOf(paint))),
+          props: built.props.filter(({ name, image }) => {
+            const spec = this.#catalog.get(name);
+            const base = spec?.solid && !CAR_PROPS.has(name) && !Object.hasOwn(SETTINGS.carry.things, name) ? propBase(spec, image) : null;
+
+            return !base || !this.#road.some(ground => boxesOverlap(ground, base));
+          }),
+        };
+  }
+
+  /**
+   * Has the cars left on a race's road that there's no getting past at speed gone from it. The rest stay, to go around.
+   *
+   * @param built The piece of town
+   * @returns It, so
+   */
+  #opened(built: TFragment): TFragment {
+    if (this.#road.length === 0) {
+      return built;
+    }
+
+    const cars = carsIn(built, this.#catalog);
+    const kept: TTileRect[] = [];
+
+    return {
+      ...built,
+      props: built.props.filter((prop) => {
+        const car = cars.get(prop);
+        const grounds = car ? groundOf(car) : [];
+
+        if (grounds.length > 0 && !leavesWay(this.#road, [...kept, ...grounds])) {
+          return false;
+        }
+
+        kept.push(...grounds);
+
+        return true;
+      }),
+    };
   }
 
   /**
@@ -695,7 +761,7 @@ export class TownPlan {
       return built;
     }
 
-    return { ...built, props: [...built.props, ...gridSpots(course).map(spot => ({ name: spec.name, image: imageAbout(spec, spot), worn: 1, works: WHOLE_WORKS }))] };
+    return { ...built, props: [...built.props, ...lanesAt(course, 0).spots.map(spot => ({ name: spec.name, image: imageAbout(spec, spot), worn: 1, works: WHOLE_WORKS }))] };
   }
 
   /**

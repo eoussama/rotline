@@ -154,7 +154,7 @@ function playerIn(means: TMeans, to: string | null, survivor: TProfile["survivor
     },
     power: 1,
     profile: { survivor, rank: 2, boons: new Set(), stock: FULL_STOCK },
-    setup: { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH, off: [] },
+    setup: { mode: "survival", threat: 0, seed: "", match: USUAL_MATCH, car: "pickup", off: [] },
     kept: () => {},
     changed: gathering => (told.gathering = gathering),
     start: muster => told.musters.push(muster),
@@ -452,12 +452,12 @@ describe("a session", () => {
     const other = playerIn(means, "ABCDE", "sam");
 
     await settle();
-    host.session.plan({ mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH, off: ["cars", "runner"] });
+    host.session.plan({ mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH, car: "pickup", off: ["cars", "runner"] });
     guest.session.play({ survivor: "matt", rank: 9, boons: new Set(), stock: FULL_STOCK });
     await settle();
 
     const members = [{ seat: 0, survivor: "sam", rank: 2 }, { seat: 1, survivor: "matt", rank: 5 }, { seat: 2, survivor: "sam", rank: 2 }].map(member => ({ ...member, peer: member.seat, aboard: false }));
-    const room = { code: "ABCDE", strangers: null, host: 0, members, setup: { mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH, off: ["cars", "runner"] }, playing: null, startsIn: null, seeking: false };
+    const room = { code: "ABCDE", strangers: null, host: 0, members, setup: { mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH, car: "pickup", off: ["cars", "runner"] }, playing: null, startsIn: null, seeking: false };
 
     // A busy machine may take longer to pass it all on.
     await vi.waitFor(() => {
@@ -483,7 +483,7 @@ describe("a session", () => {
     first.session.leave();
     await new Promise(resolve => setTimeout(resolve, 260));
     // A link can lead to any seed, but none gets longer than one that's typed.
-    host.session.plan({ mode: "survival", threat: 0, seed: "a town".repeat(1000), match: USUAL_MATCH, off: [] });
+    host.session.plan({ mode: "survival", threat: 0, seed: "a town".repeat(1000), match: USUAL_MATCH, car: "pickup", off: [] });
     host.session.start();
     await settle();
 
@@ -498,7 +498,7 @@ describe("a session", () => {
     expect(theirs?.party.profiles).toEqual(ours?.party.profiles);
     expect(theirs?.party.profiles.map(profile => profile?.survivor)).toEqual(["sam", undefined, "nia"]);
     // What's next is something else by now, which isn't what's on.
-    host.session.plan({ mode: "deathmatch", threat: 0, seed: "", match: USUAL_MATCH, off: [] });
+    host.session.plan({ mode: "deathmatch", threat: 0, seed: "", match: USUAL_MATCH, car: "pickup", off: [] });
     await vi.waitFor(() => expect(second.told.gathering).toMatchObject({ playing: "survival", setup: { mode: "deathmatch" } }));
 
     host.session.rest();
@@ -512,7 +512,7 @@ describe("a session", () => {
     const match = { place: "docks", even: true, pairing: 0 } as const;
 
     // The bosses were left out of a run before, and a match has none.
-    const setup = { mode: "deathmatch", threat: 0, seed: "rot", match, off: ["perks", "bosses"] } as const;
+    const setup = { mode: "deathmatch", threat: 0, seed: "rot", match, car: "pickup", off: ["perks", "bosses"] } as const;
 
     await settle();
     host.session.plan(setup);
@@ -634,7 +634,7 @@ describe("a session", () => {
     const other = playerIn(means, "ABCDE", "nia");
 
     await settle();
-    host.session.plan({ mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH, off: ["cars", "runner"] });
+    host.session.plan({ mode: "clock", threat: 1, seed: "rot", match: USUAL_MATCH, car: "pickup", off: ["cars", "runner"] });
     await settle();
     host.session.leave();
 
@@ -1040,7 +1040,7 @@ describe("a session", () => {
     expect(second.told.gathering).toMatchObject({ strangers: "versus", hosting: false });
     expect(second.told.gathering?.startsIn).toBeGreaterThan(5);
     // Nobody settles what they play.
-    first.session.plan({ mode: "clock", threat: 3, seed: "mine", match: USUAL_MATCH, off: [] });
+    first.session.plan({ mode: "clock", threat: 3, seed: "mine", match: USUAL_MATCH, car: "pickup", off: [] });
     await vi.advanceTimersByTimeAsync(20_000);
     expect([first, second].map(({ told }) => told.musters.map(({ mode, match }) => [mode, match.even, match.players]))).toEqual([[["deathmatch", true, 2]], [["deathmatch", true, 2]]]);
     first.session.leave();
@@ -1230,11 +1230,11 @@ describe("a session", () => {
     const host = playerIn(means, null, "sam");
 
     await settle();
-    host.session.plan({ mode: "infested", threat: 3, seed: "buy my things", match: { place: "park", even: false, pairing: 1 }, off: ["guns"] });
+    host.session.plan({ mode: "infested", threat: 3, seed: "buy my things", match: { place: "park", even: false, pairing: 1 }, car: "pickup", off: ["guns"] });
 
     const guest = playerIn(means, "versus", "lis");
 
-    await vi.waitFor(() => expect(guest.told.gathering?.setup).toEqual({ mode: "infested", threat: 0, seed: "", match: { ...USUAL_MATCH, pairing: 1 }, off: [] }));
+    await vi.waitFor(() => expect(guest.told.gathering?.setup).toEqual({ mode: "infested", threat: 0, seed: "", match: { ...USUAL_MATCH, pairing: 1 }, car: "pickup", off: [] }));
     host.session.start();
     await settle();
     expect(guest.told.musters).toHaveLength(0);

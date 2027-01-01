@@ -11,7 +11,7 @@ import { FEATURE_IDS, FEATURES } from "../src/content/features";
 import { MODIFIERS } from "../src/content/modifiers";
 import { ZOMBIES } from "../src/content/zombies";
 import { BARE_STOCK, FULL_STOCK } from "../src/core/armory";
-import { isEased, isPlayed, leavable, readFeatures, staysAway, stockWithout } from "../src/core/features";
+import { inPlay, isEased, isPlayed, leavable, readFeatures, staysAway, stockWithout } from "../src/core/features";
 import { availableModifiers, fairModifiers, rollModifier } from "../src/core/modifiers";
 import { seededRandom } from "../src/core/random";
 import { castRun, kindsFor, newcomer, pickKind, rollElite, specialRound } from "../src/core/roster";
@@ -105,6 +105,11 @@ describe("what a room leaves out", () => {
     for (const id of FEATURE_IDS.filter(feature => FEATURES[feature].holds.length > 0)) {
       expect(goneWithout([id]).every(key => locked.has(key)), id).toBe(!isPlayed(id, "infested"));
     }
+  });
+
+  it("leaves a race its cars, and only lists what a race has any of", () => {
+    expect(FEATURE_IDS.filter(id => !isPlayed(id, "race"))).toEqual(["cars", "twists", "butcher", "bosses"]);
+    expect(inPlay(["cars", "hounds", "perks", "bosses"], "race")).toEqual(["hounds", "perks"]);
   });
 
   it("only eases a run when it's some of the dead", () => {

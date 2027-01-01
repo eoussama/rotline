@@ -238,7 +238,7 @@ function ramWear(speed: number, doing: number, ride: TRide, other: TRide): numbe
  * What driving needs from the rest of the game.
  */
 export interface TDrivingNeeds {
-  readonly cars: Pick<Cars, "around" | "find" | "knock" | "mend" | "nearest" | "rig" | "stand">;
+  readonly cars: Pick<Cars, "around" | "find" | "knock" | "mend" | "nearest" | "renew" | "rig" | "stand">;
   readonly turn: Turn;
   /** What cars drive over and into, besides each other */
   readonly street: () => TStreet;
@@ -600,6 +600,20 @@ export class Driving {
   }
 
   /**
+   * Has a car as good as new as it goes, with its tank full, and for nothing.
+   *
+   * @param id The car's map object
+   */
+  overhaul(id: number): void {
+    const kept = this.#kept.get(id);
+
+    if (kept) {
+      this.#needs.cars.mend(id);
+      this.#fill(kept, 1);
+    }
+  }
+
+  /**
    * Has a car's tank hold as much as it was filled to, on its way ahead of where it's shown too.
    *
    * @param kept The car
@@ -653,6 +667,37 @@ export class Driving {
 
     // Off the ground the town parked it on, or it would stand in its own way.
     this.#place({ ...ride, places, changes: ride.changes + 1 }, ride.motion, false);
+
+    return true;
+  }
+
+  /**
+   * Puts the player at the wheel of a car somewhere, which stands there as good as new with its tank full, whatever
+   * became of it before.
+   *
+   * @param id The car's map object
+   * @param pose How it stands there
+   * @param built What comes built into it where nothing was before, by its ranks
+   * @returns Whether there's such a car
+   */
+  lineUp(id: number, pose: TCarPose, built: TCarKit["tunes"] = {}): boolean {
+    const { cars, turn: { seat } } = this.#needs;
+
+    this.vacate(seat);
+
+    const car = cars.find(id);
+
+    if (!car) {
+      return false;
+    }
+
+    const { places, changes, kit, ...ride } = this.#rideOf(car);
+
+    cars.renew(id);
+
+    const kept = this.#place({ ...ride, kit: { ...kit, tunes: { ...built, ...kit.tunes } }, places: places.map((_, place) => (place === 0 ? seat : null)), fit: { flats: 0, engine: true }, changes: changes + 1, asked: NOTHING }, { ...pose, velocity: ZERO, spin: 0, fuel: 1 }, false);
+
+    kept.ahead = null;
 
     return true;
   }

@@ -44,8 +44,8 @@ import type { TTraffic } from "./wheels";
 
 import { isDefined } from "@eoussama/core";
 import { Color, vec } from "excalibur";
-
 import { tierGlow } from "../art/tiers";
+
 import { ABILITIES } from "../content/abilities";
 import { COMBO_CALLS, MULTI_KILLS } from "../content/combos";
 import { COMPANIONS } from "../content/companions";
@@ -56,6 +56,7 @@ import { GETAWAY, PARTS } from "../content/getaway";
 import { MODIFIERS } from "../content/modifiers";
 import { MODS } from "../content/mods";
 import { PERKS } from "../content/perks";
+import { RACE } from "../content/race";
 import { ANNOUNCER, DISTANT } from "../content/sounds";
 import { survivorName } from "../content/survivors";
 import { tierAt, tierFor } from "../content/tiers";
@@ -115,6 +116,11 @@ const CALL_NOTES: Readonly<Record<TCallId, readonly number[]>> = { here: [0, 7],
  * The ring under someone who's back on their feet: how far it reaches, and its color.
  */
 const UP_AGAIN = { radius: 70, color: Color.fromHex("#8fe39a") } as const;
+
+/**
+ * The ring under someone who got through a checkpoint: how far it reaches, and its color.
+ */
+const GATE = { radius: 130, color: Color.fromHex("#f2c230") } as const;
 
 /**
  * How much each of the announcer's lines matters: one said while a line that matters as much or
@@ -1155,6 +1161,22 @@ export class Feedback {
     this.#playAt("meleeHit", at, 0.75);
     this.#playAt("board", at, 0.85);
     this.#announce("word", t("{name} fitted", { name: PARTS[part].title }), left === 0 ? 2 : 1, left === 0 ? t("Start the engine") : t("{count} to go", { count: left }), { shown: () => this.#mixer.synth?.cheer(left === 0 ? CHEERS.cleared : CHEERS.goal) });
+  }
+
+  /**
+   * Someone got through a checkpoint in a race: a ring runs out from them, and for whoever did, it's called with the
+   * time it put on the clock.
+   *
+   * @param at Where
+   * @param passed How many that makes
+   * @param gained The seconds it put on the clock, if it was the first to get there
+   */
+  gate(at: TVec, passed: number, gained: number): void {
+    this.#fx.pulse(at, GATE.radius, GATE.color);
+
+    if (!this.#elsewhere && passed < RACE.legs) {
+      this.#announce("word", t("Checkpoint {count} of {all}", { count: passed, all: RACE.legs - 1 }), 1, gained > 0 ? t("+{seconds} seconds", { seconds: Math.round(gained) }) : null, { shown: () => this.#mixer.synth?.cheer(CHEERS.goal) });
+    }
   }
 
   /**

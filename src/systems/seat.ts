@@ -12,6 +12,7 @@ import type { TTally } from "../core/progress";
 import type { TRunStats } from "../core/run-stats";
 import type { TScore } from "../core/scoring";
 import type { TSpecial } from "../core/special";
+import type { TOffer } from "../core/stations";
 import type { TTeamCall } from "../core/team-call";
 import type { TBox, TVec } from "../core/vec";
 import type { TAction, TFrameInput } from "../input/player-input";
@@ -60,7 +61,9 @@ export type TInReach
     | ({ readonly kind: "defense" } & TDefenseInReach)
     | ({ readonly kind: "mend" } & TMendInReach)
     | ({ readonly kind: "mate" } & TMateInReach)
-    | ({ readonly kind: "ransom" } & Omit<TMateInReach, "seat">);
+    | ({ readonly kind: "ransom" } & Omit<TMateInReach, "seat">)
+    /** Back to the last checkpoint of a race, and whether that's worth saying right now: it can be done at any time */
+    | { readonly kind: "back"; readonly offer: TOffer; readonly distance: number; readonly view: null; readonly said: boolean };
 
 /**
  * What a player asks for over a frame, or over a stretch of one.
@@ -169,6 +172,8 @@ export interface TStint {
   day: string;
   /** When it was put on the leaderboard, or `null` before the player first fell */
   recordedAt: TNullable<number>;
+  /** How long the run had gone on, in seconds, as they got home in a race, or `null` while they haven't */
+  homeAt: TNullable<number>;
   /** The day's tasks it finished, and the days in a row it was the first of today to make, for its end */
   readonly tasks: TTaskSpec[];
   streak: TNullable<number>;
@@ -208,6 +213,7 @@ export function createStint(): TStint {
     learning: false,
     day: dayOf(Date.now()),
     recordedAt: null,
+    homeAt: null,
     tasks: [],
     streak: null,
     reached: [],
@@ -251,6 +257,8 @@ export class Seat {
   standing: TStanding = UP;
   /** The seat of the teammate they're helping up, if any */
   helping: TNullable<number> = null;
+  /** How long their car has barely moved for in a race, in seconds */
+  stalled = 0;
   /** Whether they'd have the next round start now, which it does once everyone standing would */
   eager = false;
 
