@@ -18,7 +18,7 @@ import { isVersus, MODES } from "../content/modes";
 import { SURVIVORS } from "../content/survivors";
 import { THREAT_TIERS } from "../content/threat";
 import { MATCH, USUAL_MATCH } from "../content/versus";
-import { readFeatures, stockWithout } from "../core/features";
+import { inPlay, readFeatures, stockWithout } from "../core/features";
 import { quickSetup, quickWait } from "../core/quick";
 import { isRolled, randomSeed, seedOf, TYPED_SEED_LENGTH } from "../core/seed";
 import { matchProfile, readProfile, readStock, sentProfile, sentStock } from "../systems/profiles";
@@ -256,7 +256,8 @@ function isSeat(seat: number): boolean {
  * @returns What of it they bring
  */
 function broughtTo(setup: TSetup, profile: TProfile): TProfile {
-  const { mode, match, off } = setup;
+  const { mode, match } = setup;
+  const off = inPlay(setup.off, mode);
   const brought = isVersus(mode) ? matchProfile(profile, match.even) : profile;
 
   return off.length === 0 ? brought : { ...brought, stock: stockWithout(brought.stock, off) };
@@ -1378,7 +1379,7 @@ export class Session {
     this.#town = town;
     seated.forEach(({ line, seat }) => this.#say(line, { say: "start", late: false, again: false, run: this.#run, here: seat, ...town, profiles, pool: sentStock(party.pool) }));
     this.#gather();
-    this.#needs.start({ party, seed, mode, threat, match: { ...match, players }, off });
+    this.#needs.start({ party, seed, mode, threat, match: { ...match, players }, off: inPlay(off, mode) });
   }
 
   /**
@@ -1425,7 +1426,7 @@ export class Session {
       this.#needs.carryOn(party);
     }
     else {
-      this.#needs.start({ party, seed, mode, threat, match: { ...match, players }, off });
+      this.#needs.start({ party, seed, mode, threat, match: { ...match, players }, off: inPlay(off, mode) });
     }
   }
 

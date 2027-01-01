@@ -108,7 +108,7 @@ import { dailySeed, dayOf } from "../core/daily";
 import { countDeeds, deedShare } from "../core/deeds";
 import { downShares, UP } from "../core/downs";
 import { rollDrops } from "../core/drops";
-import { isEased } from "../core/features";
+import { isEased, staysAway } from "../core/features";
 import { smoothDamp, zoomBy } from "../core/feel";
 import { clock, points } from "../core/format";
 import { createLevel } from "../core/fragment";
@@ -3511,7 +3511,8 @@ export class GameScene extends Scene {
    */
   #summon(zombie: Zombie, count: number): void {
     const plan = this.#threatened(this.#roundNumber);
-    const called = ZOMBIES[zombie.kind].calls ?? "walker";
+    const own = ZOMBIES[zombie.kind].calls ?? "walker";
+    const called = staysAway(this.#choice.off, own) ? "walker" : own;
     // What a boss calls is a fight of its own; what a gravecaller digs up is worth next to nothing.
     const raised = !isBoss(zombie.kind);
     // The graves stay shut while the street already holds as many as the round allows; a boss calls past that, but not forever.
@@ -3652,6 +3653,7 @@ export class GameScene extends Scene {
     this.#guide.reset();
     this.#vortexes.reset();
     this.#run.cast = castRun(this.#random, this.#choice.off);
+    this.#horde.off = this.#choice.off;
     this.#each(() => this.#outfit());
 
     // A match has no rounds of zombies to learn on, nor ones that differ, nor anything to call out but itself.
@@ -4078,7 +4080,7 @@ export class GameScene extends Scene {
   get #earnings(): TEarnings {
     const { score, given } = this.#stint;
 
-    return { earned: this.#versus?.pay(score.kills) ?? score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#threat, brought: this.#stock.fresh };
+    return { earned: this.#versus?.pay(score.kills) ?? score.earned - given, survivor: this.#choice.survivor, day: this.#daily, threat: this.#threat, brought: this.#own.profile.stock.fresh };
   }
 
   /**

@@ -511,8 +511,11 @@ describe("a session", () => {
     const host = playerIn(means, null, "sam");
     const match = { place: "docks", even: true, pairing: 0 } as const;
 
+    // The bosses were left out of a run before, and a match has none.
+    const setup = { mode: "deathmatch", threat: 0, seed: "rot", match, off: ["perks", "bosses"] } as const;
+
     await settle();
-    host.session.plan({ mode: "deathmatch", threat: 0, seed: "rot", match, off: [] });
+    host.session.plan(setup);
     host.session.start();
     await settle();
     expect(host.told.musters).toEqual([]);
@@ -520,14 +523,15 @@ describe("a session", () => {
     const guest = playerIn(means, "ABCDE", "lis");
 
     await settle();
-    await vi.waitFor(() => expect(guest.told.gathering?.setup).toEqual({ mode: "deathmatch", threat: 0, seed: "rot", match, off: [] }));
+    await vi.waitFor(() => expect(guest.told.gathering?.setup).toEqual(setup));
     host.session.start();
     await settle();
 
     const [ours] = host.told.musters;
     const [theirs] = guest.told.musters;
 
-    expect(ours).toMatchObject({ mode: "deathmatch", match: { ...match, players: 2 } });
+    expect(theirs?.off).toEqual(["perks"]);
+    expect(ours).toMatchObject({ mode: "deathmatch", off: ["perks"], match: { ...match, players: 2 } });
     expect(theirs).toMatchObject({ mode: "deathmatch", match: { ...match, players: 2 } });
     expect(theirs?.party.profiles).toEqual(ours?.party.profiles);
     // On equal footing, nobody's rank counts.

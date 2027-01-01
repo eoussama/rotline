@@ -146,6 +146,20 @@ describe("zombies digging themselves out", () => {
     expect(heaves.filter(({ who }) => who === broken).map(({ heave }) => heave)).toEqual([2, OUT]);
   });
 
+  it("never break down into a kind that was left out", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const { horde, pass } = street();
+
+    horde.off = ["runner"];
+    horde.spawnAt("walker", 100, 1, { x: 500, y: 320 });
+    pass(0.8);
+    horde.hit(only(horde), 60, { x: 1, y: 0 }, 50);
+    pass(FRAME);
+
+    expect(only(horde).kind).toBe("walker");
+  });
+
   it("are shown by another device from wherever it first hears of them", () => {
     const { horde, heaves } = street();
     const look: TBodyLook = { id: 9, kind: "walker", at: { x: 500, y: 320 }, facing: 0, pose: "attack", elite: null, glow: null, burning: false, hop: 0, dug: 0.82, winds: null, health: null };

@@ -4,6 +4,7 @@ import type { Player } from "../actors/characters/player";
 import type { TZombieGlow } from "../actors/characters/zombie";
 import type { TCompanionBite } from "../content/companions";
 import type { TEliteKind } from "../content/elites";
+import type { TFeatureId } from "../content/features";
 import type { TBlast, TChill } from "../content/weapons";
 import type { TZombieKind } from "../content/zombies";
 import type { TBurn } from "../core/burn";
@@ -32,6 +33,7 @@ import { blockingAhead } from "../core/carry";
 import { hitsWall, keepAway, resolveCircle, slideCircle } from "../core/collision";
 import { findDetour } from "../core/detour";
 import { heavesBetween } from "../core/digging";
+import { staysAway } from "../core/features";
 import { litShare } from "../core/feel";
 import { computeFlowField, flowDirection, flowDistance, stillFlows } from "../core/flow-field";
 import { nearestTiles, tileAt, tileCenter } from "../core/grid";
@@ -356,6 +358,8 @@ export class Horde {
   instakill = false;
   /** The round being fought, from 1: later rounds break zombies down more often */
   round = 1;
+  /** What's left out of what's played, so no zombie breaks down into a kind that stays away */
+  off: readonly TFeatureId[] = [];
   /** Multiplies how hard zombies' blows land on the player, but not their charges, which hit hard already */
   might = 1;
   /**
@@ -850,7 +854,7 @@ export class Horde {
       // An elite holds together, or what makes it one would be lost.
       const into = isDefined(zombie.elite) ? null : breakDown(zombie.kind, before, zombie.health, zombie.maxHealth, this.round, SETTINGS.zombie.breakdown, Math.random);
 
-      if (isDefined(into)) {
+      if (isDefined(into) && !staysAway(this.off, into)) {
         this.#breakInto(zombie, into);
 
         return false;
