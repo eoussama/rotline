@@ -410,6 +410,55 @@ describe("a player's pack", () => {
     expect(next.pack.afoot).toHaveLength(2);
   });
 
+  it("has those that fell before whoever runs the game next came along stay gone till the next round", () => {
+    const here = kennel();
+    const late = kennel();
+    const perk = PERK_EFFECTS.packLeader[4];
+
+    here.makeup = perk;
+    here.pass(1);
+    here.pack.afoot.slice(1).forEach(pet => pet.hurt(1e6));
+    here.pass(8);
+    late.follows = true;
+    late.pack.mimic(here.pack.seen, false, FRAME);
+    // What another player's perks are is only known once this device runs the game.
+    late.makeup = perk;
+    late.follows = false;
+    late.told.length = 0;
+    late.pass(1);
+    expect(late.pack.afoot).toHaveLength(1);
+    expect(late.pack.seen).toHaveLength(1);
+    expect(late.told).toEqual([]);
+    late.pack.muster(HOME);
+    expect(late.pack.afoot).toHaveLength(LARGEST_PACK);
+  });
+
+  it("waits while its player is away, and those that fell aren't back any sooner for it", () => {
+    const den = kennel();
+
+    den.makeup = PERK_EFFECTS.packLeader[4];
+    den.pass(1);
+    den.pack.afoot.slice(2).forEach(pet => pet.hurt(1e6));
+    den.pack.afoot[0]!.hurt(30);
+
+    const { share } = den.pack.afoot[0]!;
+
+    den.pack.rest(7);
+    expect([...den.scene].filter(body => body instanceof Follower && body.graphics.isVisible)).toHaveLength(0);
+    expect(den.pack.resume({ x: HOME.x + 64, y: HOME.y }, 7)).toBe(true);
+    den.pass(FRAME, { x: HOME.x + 64, y: HOME.y });
+    expect(den.pack.afoot).toHaveLength(2);
+    expect(den.pack.afoot[0]!.share).toBeCloseTo(share, 1);
+    expect(distance(den.pack.afoot[0]!.pos, { x: HOME.x + 64, y: HOME.y })).toBeLessThan(64);
+
+    // By the next round they all would be.
+    den.pack.rest(7);
+    den.pack.resume(HOME, 8);
+    expect(den.pack.afoot).toHaveLength(LARGEST_PACK);
+    den.pack.join(null, HOME);
+    expect(den.pack.resume(HOME, 8)).toBe(false);
+  });
+
   it("tells of those who fall in a car that whoever's in it came to run the game in", () => {
     const here = kennel();
     const next = kennel();

@@ -6661,7 +6661,7 @@ export class GameScene extends Scene {
     seat.asked = STILL;
     player.graphics.isVisible = false;
     player.dismount();
-    pack.join(null, player.pos);
+    pack.rest(this.#roundNumber);
   }
 
   /**
@@ -6741,7 +6741,11 @@ export class GameScene extends Scene {
         player.shield(SETTINGS.crew.downs.guard);
       }
 
-      this.#joined();
+      // Whoever goes on as they were has those with them as they left them.
+      if (anew || !seat.pack.resume(player.pos, this.#roundNumber)) {
+        this.#joined();
+      }
+
       this.#cues.came(player.pos, this.#who);
 
       if (anew && isDefined(defense) && !this.#versus) {

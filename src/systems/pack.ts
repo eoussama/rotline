@@ -63,6 +63,10 @@ export class Pack {
   /** Who's along on this run: which companion, and each of them, by their place in the pack */
   #along: TNullable<TCompanionId> = null;
   #members: readonly Companion[] = [];
+  /** Whether whoever ran the game told of them last: one it didn't tell of fell, and was gone, before this device heard of any */
+  #told = false;
+  /** The round whoever they're with went away in, leaving them as they were */
+  #left = 0;
 
   /**
    * Starts with no one along.
@@ -102,17 +106,47 @@ export class Pack {
    * @param owner Where the player starts
    */
   join(id: TNullable<TCompanionId>, owner: TVec): void {
-    for (const { body } of this.#members) {
-      body.graphics.isVisible = false;
-      body.mounted = null;
-    }
-
+    this.#hide();
     this.#along = id;
     this.#members = [];
+    this.#told = false;
 
     if (id) {
       this.#enlist(id, 1, owner);
     }
+  }
+
+  /**
+   * Has them wait out of sight, as they are, while whoever they're with is away.
+   *
+   * @param round The round it is
+   */
+  rest(round: number): void {
+    this.#left = round;
+    this.#hide();
+  }
+
+  /**
+   * Has them be back with whoever they're with, who was away. Those that fell are only back if it's another round by now.
+   *
+   * @param owner Where the player stands
+   * @param round The round it is
+   * @returns Whether any waited
+   */
+  resume(owner: TVec, round: number): boolean {
+    for (const { body } of this.#members.filter(({ body: { fallen } }) => fallen)) {
+      if (round === this.#left) {
+        body.vanish();
+      }
+      else {
+        body.recover();
+      }
+    }
+
+    this.#told &&= round === this.#left;
+    this.settle(owner);
+
+    return this.#members.length > 0;
   }
 
   /**
@@ -144,9 +178,15 @@ export class Pack {
     const { fetch, bite: { damage, guard } } = COMPANIONS[this.#along];
 
     for (const { body } of this.#enlist(this.#along, pugs, owner.pos)) {
-      this.#on.came(body.pos);
+      if (this.#told) {
+        body.vanish();
+      }
+      else {
+        this.#on.came(body.pos);
+      }
     }
 
+    this.#told = false;
     this.#toughen(this.#along, health);
 
     const fixtures = this.#world.fixtures();
@@ -183,6 +223,7 @@ export class Pack {
 
     const { pugs, health } = this.#world.makeup();
 
+    this.#told = true;
     // One that's gone already counts too, or it'd turn up again once this device is the one to run the game.
     this.#enlist(this.#along, Math.max(pugs, ...looks.map(({ slot }) => slot + 1)), looks[0]?.at ?? ZERO);
     this.#toughen(this.#along, health);
@@ -228,6 +269,8 @@ export class Pack {
    * @param owner Where the player stands
    */
   muster(owner: TVec): void {
+    this.#told = false;
+
     for (const member of this.#members.filter(({ body }) => body.fallen)) {
       member.body.recover();
       member.settle(owner);
@@ -244,6 +287,16 @@ export class Pack {
     for (const member of this.#members.filter(({ body }) => !body.fallen)) {
       member.settle(owner);
       member.body.hurt(member.body.health.max);
+    }
+  }
+
+  /**
+   * Has none of them seen, on anything or off it.
+   */
+  #hide(): void {
+    for (const { body } of this.#members) {
+      body.graphics.isVisible = false;
+      body.mounted = null;
     }
   }
 
