@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TRegen } from "../core/health";
 import type { TDistrict } from "../world/districts";
+import type { TFeatureId } from "./features";
 import type { TVersusId } from "./modes";
 import type { TPerkId } from "./perks";
 import type { TGunId, TMeleeId } from "./weapons";
@@ -166,6 +167,12 @@ export const RIVAL_HARM = {
   stun: { pace: 0.3, share: 0.6, most: 1.8 },
   guard: 1.5,
 } as const;
+
+/**
+ * What a match has none of, of all that can be left out of a run: there's nothing to build or drive in one, no one comes
+ * along, and no round ends with a boss.
+ */
+export const IDLE_FEATURES: readonly TFeatureId[] = ["building", "defenses", "cars", "pugs", "twists", "butcher", "bosses", "elites"];
 
 /**
  * Perks a match has no machines for: those for what isn't built in one, and the ones it settles for everyone.

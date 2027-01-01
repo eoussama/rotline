@@ -2,7 +2,7 @@ import type { TZombieKind } from "./zombies";
 
 import { t } from "../core/words";
 import { PACK_PERK, TRAP_PERKS } from "./perks";
-import { ZOMBIES } from "./zombies";
+import { BOSSES, SPECIAL_ROUNDS, ZOMBIES } from "./zombies";
 
 
 
@@ -93,9 +93,9 @@ export const FEATURES: Readonly<Record<TFeatureId, TFeatureSpec>> = {
   riot: common("riot"),
   brute: common("brute"),
   gravecaller: common("gravecaller"),
-  hounds: dead(ZOMBIES.hound.name, ["hound"], 5),
-  butcher: dead(ZOMBIES.butcher.name, ["butcher"], 7),
-  bosses: dead(t("Bosses"), ["boss", "matriarch", "sawyer"], 10),
+  hounds: dead(ZOMBIES.hound.name, ["hound"], SPECIAL_ROUNDS.hounds),
+  butcher: dead(ZOMBIES.butcher.name, ["butcher"], SPECIAL_ROUNDS.butcher),
+  bosses: dead(t("Bosses"), BOSSES, SPECIAL_ROUNDS.boss),
   elites: dead(t("Elites"), [], 8),
 };
 

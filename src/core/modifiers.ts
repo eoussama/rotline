@@ -50,10 +50,14 @@ export function rollModifier(round: number, unlocked: readonly TModifierId[], pr
 export function fairModifiers(modifiers: readonly TModifierId[], round: number, cast: TCast): TModifierId[] {
   const { off } = cast;
 
+  if (off.includes("twists")) {
+    return [];
+  }
+
   return modifiers.filter((id) => {
     const { kinds, elites, bounty } = MODIFIERS[id];
 
-    return !off.includes("twists") && !(off.includes("elites") && (elites > 1 || bounty)) && (kinds?.every(kind => hasDebuted(kind, round, cast)) ?? true);
+    return !(off.includes("elites") && (elites > 1 || bounty)) && (kinds?.every(kind => hasDebuted(kind, round, cast)) ?? true);
   });
 }
 

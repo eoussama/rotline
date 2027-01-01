@@ -5,25 +5,15 @@ import type { TStock } from "./armory";
 
 import { FEATURE_IDS, FEATURES } from "../content/features";
 import { isVersus } from "../content/modes";
-import { VERSUS_RULES } from "../content/versus";
+import { IDLE_FEATURES, VERSUS_RULES } from "../content/versus";
 import { BARE_STOCK } from "./armory";
 
 
 
 /**
- * What only runs have: matches have nothing to build or drive, no companions, and no rounds to end with a boss.
+ * What in the armory goes with each thing that can be left out, by its keys.
  */
-const OF_RUNS: ReadonlySet<TFeatureId> = new Set(["building", "defenses", "cars", "pugs", "twists", "butcher", "bosses", "elites"]);
-
-/**
- * Lists what in the armory goes with something that can be left out.
- *
- * @param id What's left out
- * @returns The keys
- */
-function keysOf(id: TFeatureId): readonly string[] {
-  return [...BARE_STOCK.locked].filter(key => FEATURES[id].holds.some(start => key.startsWith(start)));
-}
+const KEYS = Object.fromEntries(FEATURE_IDS.map((id): [TFeatureId, readonly string[]] => [id, [...BARE_STOCK.locked].filter(key => FEATURES[id].holds.some(start => key.startsWith(start)))])) as Readonly<Record<TFeatureId, readonly string[]>>;
 
 /**
  * Takes what's left out of a run away from what a player can bring to it, as if they'd yet to unlock it.
@@ -33,9 +23,9 @@ function keysOf(id: TFeatureId): readonly string[] {
  * @returns What they bring
  */
 export function stockWithout(stock: TStock, off: readonly TFeatureId[]): TStock {
-  const gone = new Set(off.flatMap(keysOf));
+  const gone = new Set(off.flatMap(id => KEYS[id]));
 
-  return gone.size === 0 ? stock : { locked: new Set([...stock.locked, ...gone]), fresh: stock.fresh.filter(key => !gone.has(key)) };
+  return { locked: new Set([...stock.locked, ...gone]), fresh: stock.fresh.filter(key => !gone.has(key)) };
 }
 
 /**
@@ -67,7 +57,19 @@ export function isEased(off: readonly TFeatureId[]): boolean {
  * @returns Whether there is
  */
 export function isPlayed(id: TFeatureId, mode: TModeId): boolean {
-  return !isVersus(mode) || (!OF_RUNS.has(id) && (!FEATURES[id].dead || VERSUS_RULES[mode].zombies !== null));
+  return !isVersus(mode) || (!IDLE_FEATURES.includes(id) && (!FEATURES[id].dead || VERSUS_RULES[mode].zombies !== null));
+}
+
+/**
+ * Keeps what there's any of in a mode, of things that can be left out: a room may be set for another mode than it was
+ * when they were.
+ *
+ * @param ids The things
+ * @param mode The mode
+ * @returns Those there are any of
+ */
+export function inPlay(ids: readonly TFeatureId[], mode: TModeId): readonly TFeatureId[] {
+  return ids.filter(id => isPlayed(id, mode));
 }
 
 /**
@@ -82,7 +84,7 @@ export function leavable(stock: TStock, reached: number): readonly TFeatureId[] 
   return FEATURE_IDS.filter((id) => {
     const { holds, from } = FEATURES[id];
 
-    return holds.length > 0 ? keysOf(id).some(key => !stock.locked.has(key)) : reached >= from;
+    return holds.length > 0 ? KEYS[id].some(key => !stock.locked.has(key)) : reached >= from;
   });
 }
 

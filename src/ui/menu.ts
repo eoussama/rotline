@@ -39,7 +39,7 @@ import { canBuy, neededFor, nextItem, onShow, stockOf, topThreat, unlockedOf } f
 import { BINDABLE_NAMES, bindButton, bindKey, canBindKey, DEFAULT_BINDINGS, onPad } from "../core/bindings";
 import { DAILY_BONUS, dayOf } from "../core/daily";
 import { deedLine, deedShare } from "../core/deeds";
-import { isPlayed, leavable } from "../core/features";
+import { inPlay, leavable } from "../core/features";
 import { clock, ordinal, percent, points } from "../core/format";
 import { MASTERY, masteryOf } from "../core/mastery";
 import { adjustLevel, clampLevel, COLOR_VISIONS, LEVEL_STEPS, TEXT_SIZES, toggle } from "../core/preferences";
@@ -419,6 +419,21 @@ const TAGLINES: Readonly<Record<TMenuScreen, string>> = {
 const SETTINGS_SCREENS: ReadonlySet<TMenuScreen> = new Set(["settings", "comfort", "controls"]);
 
 /**
+ * The screens of a room, which close with it.
+ */
+const ROOM_SCREENS: ReadonlySet<TNullable<TMenuScreen>> = new Set(["lobby", "custom"]);
+
+/**
+ * Finds which group of switches a line is in.
+ *
+ * @param item The line
+ * @returns The group's name, if it's a switch in one
+ */
+function groupOf(item: TItem | undefined): string | undefined {
+  return item?.kind === "toggle" ? item.group : undefined;
+}
+
+/**
  * How long a screen that ends a fight takes no presses once it's up, in milliseconds and in frames, for
  * when those are slow to come: so keys still pressed from it buy nothing, and skip nothing.
  */
@@ -433,6 +448,11 @@ const RECORDS_SHOWN = 5;
  * The letters past which a result's title is set smaller, to keep to one line on a phone held sideways.
  */
 const LONG_TITLE = 20;
+
+/**
+ * How many lines to pick from a room shows with all there is around them: with more it makes do with less on top.
+ */
+const MANY_PICKS = 5;
 
 /**
  * Keeps a key still held down from doing anything more until it's let go of.
@@ -899,7 +919,7 @@ export class Menu {
    */
   show(screen: TNullable<TMenuScreen>): void {
     // The room may be gone by the time they're back from somewhere else.
-    if ((screen === "lobby" || screen === "custom") && !this.#room.here) {
+    if (ROOM_SCREENS.has(screen) && !this.#room.here) {
       this.show("together");
 
       return;
@@ -997,7 +1017,7 @@ export class Menu {
     this.#ownUp();
 
     // Out of the room, they're back where they'd go into another.
-    if ((screen === "lobby" || screen === "custom") && !this.#room.here) {
+    if (ROOM_SCREENS.has(screen) && !this.#room.here) {
       this.show("together");
 
       return;
@@ -1058,19 +1078,19 @@ export class Menu {
     this.#tabs.replaceChildren(...this.#rows.filter((_, index) => this.#items[index]?.kind === "tab"));
     this.#list.replaceChildren(...this.#rows.flatMap((row, index) => {
       const item = this.#items[index];
-      const before = this.#items[index - 1];
-      const group = item?.kind === "toggle" ? item.group : null;
+      const group = groupOf(item);
 
       if (item?.kind === "tab") {
         return [];
       }
 
-      return group && (before?.kind !== "toggle" || before.group !== group) ? [chip("menu__heading menu__group stencil", group), row] : [row];
+      return group && group !== groupOf(this.#items[index - 1]) ? [chip("menu__heading menu__group stencil", group), row] : [row];
     }));
     // How many lines there are to pick from before the first button, which a room sets out side by side.
     const picks = this.#items.findIndex(({ kind }) => kind === "button");
 
     this.#list.dataset.picks = String(picks);
+    this.#list.toggleAttribute("data-long", picks > MANY_PICKS);
     // And how many buttons, as strangers have no one to invite.
     this.#list.dataset.ways = String(this.#items.length - picks);
   }
@@ -1347,7 +1367,8 @@ export class Menu {
       this.#actions.moved();
     }
 
-    if ((item?.kind === "button" || item?.kind === "toggle" || item?.kind === "lead" || item?.kind === "binding" || item?.kind === "unlock" || item?.kind === "tab") && controls.adjust !== 0) {
+    // Every other line leaves left and right to get about by.
+    if (item && item.kind !== "level" && item.kind !== "choice" && item.kind !== "field" && controls.adjust !== 0) {
       this.#highlight(this.#toward(controls.adjust, 0));
     }
 
@@ -1467,7 +1488,7 @@ export class Menu {
 
       case "custom":
         return [
-          ...this.#leavable.map(id => this.#featureToggle(id)),
+          ...inPlay(this.#leavable, this.#choice.mode).map(id => this.#featureToggle(id)),
           { kind: "button", label: t("Turn everything on"), use: () => this.#leaveOut([]) },
           { kind: "button", label: t("Back"), use: () => this.#back() },
         ];
@@ -1570,18 +1591,18 @@ export class Menu {
       this.#remember(mode);
     }
 
-    if (this.#screen === "lobby" || this.#screen === "custom") {
+    if (ROOM_SCREENS.has(this.#screen)) {
       this.#actions.room?.change(this.#choice, this.#roomSeed);
     }
   }
 
   /**
-   * Lists what the player can leave out of what's played in their room, the way it's played.
+   * Lists what the player could leave out of a room of theirs, whatever's played in it.
    *
    * @returns It, in the order it's listed
    */
   get #leavable(): readonly TFeatureId[] {
-    return leavable(stockOf(this.#progress), this.#progress.done.round ?? 0).filter(id => isPlayed(id, this.#choice.mode));
+    return leavable(stockOf(this.#progress), this.#progress.done.round ?? 0);
   }
 
   /**
@@ -1615,12 +1636,12 @@ export class Menu {
    */
   #customLead(): readonly TLeadItem[] {
     const state = (): string => {
-      const off = this.#leavable.filter(id => this.#choice.off.includes(id)).length;
+      const off = inPlay(this.#choice.off, this.#choice.mode).length;
 
       return off > 0 ? t("{count} off", { count: off }) : t("All on");
     };
 
-    return this.#leavable.length > 0 ? [{ kind: "lead", label: t("Customize"), state, use: () => this.show("custom") }] : [];
+    return inPlay(this.#leavable, this.#choice.mode).length > 0 ? [{ kind: "lead", label: t("Customize"), state, use: () => this.show("custom") }] : [];
   }
 
   /**
@@ -1857,7 +1878,7 @@ export class Menu {
     if (hosts && !before) {
       const { mode, threat, seed, match, off } = gathering.setup;
       const tier = Math.min(threat, topThreat(this.#progress));
-      const ours = leavable(stockOf(this.#progress), this.#progress.done.round ?? 0);
+      const ours = this.#leavable;
       const left = off.filter(id => ours.includes(id));
 
       this.#roomSeed = seed;
@@ -2401,7 +2422,7 @@ export class Menu {
     }
 
     // The armory's tabs and its last button stay put as its cards scroll under them, as a room's buttons do.
-    const scrolls = this.#screen === "armory" || this.#screen === "lobby" || this.#screen === "custom";
+    const scrolls = this.#screen === "armory" || ROOM_SCREENS.has(this.#screen);
     const pinned = (index: number): number => (!scrolls ? 0 : this.#items[index]?.kind === "tab" ? -PINNED : this.#items[index]?.kind === "button" ? PINNED : 0);
     const apart = boxes.map((box, index) => ({ index, x: box.left - from.left, y: box.top - from.top + pinned(index) - pinned(this.#highlighted) }));
 

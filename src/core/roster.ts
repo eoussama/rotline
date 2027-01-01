@@ -7,7 +7,7 @@ import type { TVec } from "./vec";
 
 import { isDefined } from "@eoussama/core";
 
-import { ZOMBIES } from "../content/zombies";
+import { BOSSES, SPECIAL_ROUNDS, ZOMBIES } from "../content/zombies";
 import { staysAway } from "./features";
 import { pickBy, pickOne } from "./random";
 import { dot, length, normalize } from "./vec";
@@ -18,20 +18,6 @@ import { dot, length, normalize } from "./vec";
  * A round out of the ordinary: a pack of hounds, or a boss or the Butcher with a smaller wave.
  */
 export type TSpecialRound = "hounds" | "boss" | "butcher";
-
-/**
- * How often the special rounds come: hounds every 5th round, a boss every 10th instead, and the
- * Butcher on the 7th of every ten.
- */
-const HOUND_EVERY = 5;
-const BOSS_EVERY = 10;
-const BUTCHER_ROUND = 7;
-
-/**
- * The bosses, taking turns: the Hulk, the Matriarch, the Sawyer, and round again, starting with
- * whichever the run's cast says.
- */
-const BOSSES: readonly TZombieKind[] = ["boss", "matriarch", "sawyer"];
 
 /**
  * What a run is cast with: the round each kind first comes in, which boss comes first, and what whoever opened the room
@@ -87,15 +73,15 @@ const FRONT_HALF_ANGLE = Math.PI / 3;
 export function specialRound(round: number, cast: TCast = USUAL_CAST): TNullable<TSpecialRound> {
   const { off } = cast;
 
-  if (round % BOSS_EVERY === 0 && !off.includes("bosses")) {
+  if (round % SPECIAL_ROUNDS.boss === 0 && !off.includes("bosses")) {
     return "boss";
   }
 
-  if (round % BOSS_EVERY === BUTCHER_ROUND && !off.includes("butcher")) {
+  if (round % SPECIAL_ROUNDS.boss === SPECIAL_ROUNDS.butcher && !off.includes("butcher")) {
     return "butcher";
   }
 
-  return round % HOUND_EVERY === 0 && !off.includes("hounds") ? "hounds" : null;
+  return round % SPECIAL_ROUNDS.hounds === 0 && !off.includes("hounds") ? "hounds" : null;
 }
 
 /**
@@ -157,7 +143,7 @@ export function putOff(round: number, cast: TCast): TCast {
  * @returns The boss's kind
  */
 export function bossFor(round: number, cast: TCast = USUAL_CAST): TZombieKind {
-  return BOSSES[(Math.max(1, Math.floor(round / BOSS_EVERY)) - 1 + cast.firstBoss) % BOSSES.length] ?? "boss";
+  return BOSSES[(Math.max(1, Math.floor(round / SPECIAL_ROUNDS.boss)) - 1 + cast.firstBoss) % BOSSES.length] ?? "boss";
 }
 
 /**
@@ -169,7 +155,7 @@ export function bossFor(round: number, cast: TCast = USUAL_CAST): TZombieKind {
  * @returns The boss's kind
  */
 export function bossBetween(round: number, cast: TCast = USUAL_CAST): TZombieKind {
-  return bossFor((Math.floor(round / BOSS_EVERY) + 2) * BOSS_EVERY, cast);
+  return bossFor((Math.floor(round / SPECIAL_ROUNDS.boss) + 2) * SPECIAL_ROUNDS.boss, cast);
 }
 
 /**

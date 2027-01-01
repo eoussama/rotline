@@ -10,7 +10,7 @@ import { FEATURES } from "../content/features";
 import { isVersus, MODES } from "../content/modes";
 import { seatColor } from "../content/seats";
 import { SURVIVORS } from "../content/survivors";
-import { isPlayed } from "../core/features";
+import { inPlay } from "../core/features";
 import { clock } from "../core/format";
 import { lacksRivals, sidesIn } from "../core/room";
 import { inOrder, t } from "../core/words";
@@ -103,7 +103,7 @@ export function lobbyBoard(gathering: TNullable<TGathering>): readonly HTMLEleme
   // Whoever hosts friends sees what's next in what they pick. Among strangers nobody picks it.
   if (!hosting || strangers) {
     const next = element("div", "lobby__next");
-    const without = off.filter(id => isPlayed(id, mode)).map(id => FEATURES[id].name);
+    const without = inPlay(off, mode).map(id => FEATURES[id].name);
     const terms = isVersus(mode) ? [match.even ? t("Equal footing") : t("Own progress"), ...(match.place ? [ARENAS[match.place].name] : [])] : threat > 0 ? [t("Threat {tier}", { tier: threat })] : [];
 
     next.append(

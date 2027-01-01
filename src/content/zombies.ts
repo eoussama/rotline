@@ -280,6 +280,18 @@ export const ZOMBIES: Readonly<Record<TZombieKind, TZombieSpec>> = {
 };
 
 /**
+ * The bosses that take turns to end a round: the Hulk, the Matriarch, the Sawyer, and round again, starting with
+ * whichever the run's cast says.
+ */
+export const BOSSES: readonly TZombieKind[] = ["boss", "matriarch", "sawyer"];
+
+/**
+ * How often the special rounds come: hounds every so many, a boss every so many instead, and the Butcher on one of every
+ * ten.
+ */
+export const SPECIAL_ROUNDS = { hounds: 5, boss: 10, butcher: 7 } as const;
+
+/**
  * Checks whether a kind is special: a boss, or one the player is warned of as it first turns up.
  *
  * @param kind The kind

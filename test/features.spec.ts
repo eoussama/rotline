@@ -1,5 +1,6 @@
 import type { TFeatureId } from "../src/content/features";
 import type { TModeId } from "../src/content/modes";
+import type { TModifierId } from "../src/content/modifiers";
 import type { TStock } from "../src/core/armory";
 import type { TCast } from "../src/core/roster";
 
@@ -8,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { ARMORY } from "../src/content/armory";
 import { FEATURE_IDS, FEATURES } from "../src/content/features";
 import { MODIFIERS } from "../src/content/modifiers";
-import { isBoss, ZOMBIES } from "../src/content/zombies";
+import { ZOMBIES } from "../src/content/zombies";
 import { BARE_STOCK, FULL_STOCK } from "../src/core/armory";
 import { isEased, isPlayed, leavable, readFeatures, staysAway, stockWithout } from "../src/core/features";
 import { availableModifiers, fairModifiers, rollModifier } from "../src/core/modifiers";
@@ -23,6 +24,11 @@ import { matchStock } from "../src/world/arena";
  * Every round worth looking at.
  */
 const ROUNDS = Array.from({ length: 40 }, (_, index) => index + 1);
+
+/**
+ * All that can be left out that keeps some kind of zombie away.
+ */
+const WITH_KINDS = FEATURE_IDS.filter(id => FEATURES[id].kinds.length > 0);
 
 /**
  * Casts a run with something left out.
@@ -97,9 +103,7 @@ describe("what a room leaves out", () => {
 
     // What's listed for a match has something in it there, and what isn't has nothing anyone could use.
     for (const id of FEATURE_IDS.filter(feature => FEATURES[feature].holds.length > 0)) {
-      const keys = goneWithout([id]).filter(key => key !== "station:garage");
-
-      expect(keys.every(key => locked.has(key)), id).toBe(!isPlayed(id, "infested"));
+      expect(goneWithout([id]).every(key => locked.has(key)), id).toBe(!isPlayed(id, "infested"));
     }
   });
 
@@ -119,7 +123,7 @@ describe("a run with some of the dead left out", () => {
   });
 
   it("never sends them, nor calls them out", () => {
-    for (const off of FEATURE_IDS.filter(id => FEATURES[id].kinds.length > 0)) {
+    for (const off of WITH_KINDS) {
       const cast = without([off]);
       const random = seededRandom(3);
 
@@ -147,6 +151,9 @@ describe("a run with some of the dead left out", () => {
   });
 
   it("has an ordinary round, or hounds, where a boss would come", () => {
+    const bossless = without(["bosses"]);
+
+    expect(ROUNDS.every(round => specialRound(round, bossless) !== "boss")).toBe(true);
     expect(specialRound(10, without(["bosses"]))).toBe("hounds");
     expect(specialRound(10, without(["bosses", "hounds"]))).toBeNull();
     expect(specialRound(7, without(["butcher"]))).toBeNull();
@@ -155,25 +162,20 @@ describe("a run with some of the dead left out", () => {
   });
 
   it("has no modifiers made of them, and none at all with those out", () => {
-    const all = availableModifiers(new Set(Object.keys(MODIFIERS) as (keyof typeof MODIFIERS)[]));
-    const fair = (off: readonly TFeatureId[]): readonly string[] => fairModifiers(all, 30, without(off));
+    const all = availableModifiers(new Set(Object.keys(MODIFIERS) as TModifierId[]));
+    const fair = (off: readonly TFeatureId[]): readonly TModifierId[] => fairModifiers(all, 30, without(off));
 
     expect(fair([])).toEqual(all);
     expect(fair(["twists"])).toEqual([]);
-    expect(fair(["elites"]).some(id => MODIFIERS[id as keyof typeof MODIFIERS].bounty)).toBe(false);
+    expect(fair(["elites"]).some(id => MODIFIERS[id].bounty)).toBe(false);
 
-    for (const off of FEATURE_IDS.filter(id => FEATURES[id].kinds.length > 0)) {
-      expect(fairModifiers(all, 30, without([off])).some(id => MODIFIERS[id].kinds?.some(kind => FEATURES[off].kinds.includes(kind)))).toBe(false);
+    for (const off of WITH_KINDS) {
+      expect(fair([off]).some(id => MODIFIERS[id].kinds?.some(kind => FEATURES[off].kinds.includes(kind)))).toBe(false);
     }
 
     // A round that would have been special takes one like any other.
     expect(rollModifier(5, all, null, () => 0)).toBeNull();
     expect(rollModifier(5, all, null, () => 0, without(["hounds"]))).not.toBeNull();
-  });
-
-  it("leaves no boss of any round with the bosses out", () => {
-    expect(FEATURES.bosses.kinds.every(isBoss)).toBe(true);
-    expect(ROUNDS.every(round => specialRound(round, without(["bosses"])) !== "boss")).toBe(true);
   });
 });
 

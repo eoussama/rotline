@@ -9,13 +9,11 @@ import type { TLandmark } from "./landmarks";
 import type { TBlock, TNode } from "./lattice";
 import type { TLotLayout, TOpening } from "./lots";
 import type { Streets } from "./streets";
-import { WALLS } from "../content/building";
-import { COMPANIONS } from "../content/companions";
-import { DEFENSES } from "../content/defenses";
-import { PERKS, TRAP_PERKS } from "../content/perks";
-import { VEHICLE_IDS } from "../content/vehicles";
-import { IDLE_PERKS } from "../content/versus";
+
+import { PERKS } from "../content/perks";
+import { IDLE_FEATURES, IDLE_PERKS } from "../content/versus";
 import { inStock } from "../core/armory";
+import { stockWithout } from "../core/features";
 import { shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
 import { beside, insideWorld, isLaid, keyOf, nodeCell, ringOf, WAY_LIST } from "./lattice";
@@ -277,15 +275,7 @@ export function standRing(seed: number, at: TTile): number {
  * @returns What a match can hold
  */
 export function matchStock(stock: TStock): TStock {
-  const idle = [
-    ...Object.keys(WALLS).map(wall => `wall:${wall}`),
-    ...Object.keys(DEFENSES).map(defense => `defense:${defense}`),
-    ...Object.keys(COMPANIONS).map(companion => `companion:${companion}`),
-    ...VEHICLE_IDS.map(make => `vehicle:${make}`),
-    ...[...IDLE_PERKS, ...Object.values(TRAP_PERKS)].map(perk => `perk:${perk}`),
-  ];
-
-  return { locked: new Set([...stock.locked, ...idle]), fresh: [] };
+  return { locked: new Set([...stockWithout(stock, IDLE_FEATURES).locked, ...IDLE_PERKS.map(perk => `perk:${perk}`)]), fresh: [] };
 }
 
 /**

@@ -19,12 +19,12 @@
 }
 
 /* The survivor stands beside the run to go on; the ways out share the last line. */
-.menu[data-screen="lobby"] .menu__item:first-child {
-  align-content: center;
-}
-
 .menu[data-screen="lobby"] .menu__item {
   grid-column: span 3;
+}
+
+.menu[data-screen="lobby"] .menu__item:first-child {
+  align-content: center;
 }
 
 /* Every line but the survivor's is half as wide, so an odd number of them goes three beside it and the rest in pairs. */
@@ -225,27 +225,27 @@
 
 /* A match takes more settling than a run, so its room makes do with less on top for all of it to fit. */
 @media (max-height: 860px) {
-  .menu[data-front][data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__title {
+  .menu[data-front][data-screen="lobby"]:has([data-long]) .menu__title {
     font-size: 36px;
   }
 
-  .menu[data-front][data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__tape {
+  .menu[data-front][data-screen="lobby"]:has([data-long]) .menu__tape {
     margin-bottom: 8px;
   }
 
-  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__tagline {
+  .menu[data-screen="lobby"]:has([data-long]) .menu__tagline {
     margin-bottom: 8px;
   }
 
-  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__version {
+  .menu[data-screen="lobby"]:has([data-long]) .menu__version {
     display: none;
   }
 
-  .menu[data-screen="lobby"]:has([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__board {
+  .menu[data-screen="lobby"]:has([data-long]) .menu__board {
     margin-bottom: 4px;
   }
 
-  .menu[data-screen="lobby"] .menu__list:is([data-picks="6"], [data-picks="7"], [data-picks="8"]) {
+  .menu[data-screen="lobby"] .menu__list[data-long] {
     gap: 5px 8px;
   }
 }
@@ -314,7 +314,7 @@
     grid-column: 1 / -1;
   }
 
-  .menu[data-screen="lobby"] .menu__list:is([data-picks="6"], [data-picks="7"], [data-picks="8"]) .menu__item:not(.menu__item--button) {
+  .menu[data-screen="lobby"] .menu__list[data-long] .menu__item:not(.menu__item--button) {
     grid-column: 1 / -1;
   }
 
