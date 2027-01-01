@@ -230,6 +230,16 @@ export function runLedger(needs: TRunLedgerNeeds): TRunLedger {
     own: new Map([
       ["perks", perkSection(seat, perks)],
       ["loadout", loadoutSection(seat)],
+      // Which of those that came along with them fell, as no one sees that anymore once they're gone from where they lay.
+      ["pack", ledgerSection<true>({
+        list: () => seat().pack.lost.map(slot => [slot, true]),
+        put: (slot) => {
+          seat().pack.mourn(Number(slot), true);
+
+          return true;
+        },
+        drop: slot => seat().pack.mourn(Number(slot), false),
+      })],
       ["score", ledgerSection<Omit<TScore, "comboTimer"> & Pick<TStint, "lent" | "skipped">, number>({
         list: () => {
           const { score: { comboTimer, ...score }, lent, skipped } = seat().stint;

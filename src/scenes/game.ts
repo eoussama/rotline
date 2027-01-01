@@ -50,6 +50,7 @@ import type { TChargeKind } from "../systems/explosives";
 import type { TGetawayInReach } from "../systems/getaway";
 import type { TBreakables } from "../systems/horde";
 import type { TPetLook, TPlayerLook } from "../systems/looks";
+import type { TPerkInReach } from "../systems/perk-machines";
 import type { TRun } from "../systems/run";
 import type { TCardMove, TCardPlay, TInReach, TOrder, TProfile, TStint } from "../systems/seat";
 import type { TApart } from "../systems/together";
@@ -85,7 +86,7 @@ import { BOON_EFFECTS, MILESTONES, unlockName } from "../content/milestones";
 import { isVersus, MODE_RULES, MODES } from "../content/modes";
 import { MODIFIERS } from "../content/modifiers";
 import { MODS } from "../content/mods";
-import { perkEffect, PERKS, REVIVE } from "../content/perks";
+import { PACK_PERK, perkEffect, PERKS, REVIVE } from "../content/perks";
 import { POWER_UPS } from "../content/power-ups";
 import { RACE, RACE_POINTS } from "../content/race";
 import { seatColor } from "../content/seats";
@@ -1183,12 +1184,8 @@ export class GameScene extends Scene {
       came: at => this.#cues.companion("came", at),
       winced: pet => this.#feedback.petHurt(pet),
       fell: at => this.#cues.companion("fell", at),
-      // Whatever hurt it was nobody's doing, and whoever it's with is the one to know. In a race it's back as soon as they are.
-      down: (companion, count) => {
-        if (!this.#race) {
-          this.#turn.as(id, () => this.#cues.packDown(companion, count));
-        }
-      },
+      // Whatever hurt it was nobody's doing, and whoever it's with is the one to know.
+      down: (companion, count) => this.#turn.as(id, () => this.#cues.packDown(companion, count)),
     });
     const ability = new Ability({ player, arsenal, bullets: this.#bullets, horde: this.#horde, random: this.#random }, {
       ready: () => this.#cues.abilityReady(),
@@ -2942,7 +2939,7 @@ export class GameScene extends Scene {
     const things: TInReach[] = [
       ...(getaway ? [{ kind: "getaway" as const, ...getaway }] : []),
       ...(station ? [{ kind: "station" as const, ...station }] : []),
-      ...(perk ? [{ kind: "perk" as const, ...perk }] : []),
+      ...(perk ? [{ kind: "perk" as const, ...perk, offer: this.#worthwhile(perk) }] : []),
       ...(box ? [{ kind: "box" as const, ...box }] : []),
       ...(trap ? [{ kind: "trap" as const, ...trap }] : []),
       ...(carry ? [{ kind: "carry" as const, ...carry }] : []),
@@ -4624,6 +4621,20 @@ export class GameScene extends Scene {
   }
 
   /**
+   * Offers a perk only where it does something: a rank of Pack Leader that brings no one new does nothing for those that fell.
+   *
+   * @param machine The perk machine in reach
+   * @returns What it offers
+   */
+  #worthwhile(machine: TPerkInReach): TOffer {
+    const { perk, offer } = machine;
+    const { pack } = this.#seat;
+    const wasted = perk === PACK_PERK && !isDefined(offer.blocked) && pack.wiped && perkEffect(PACK_PERK, this.#perks.rank(perk) + 1).pugs <= this.#perks.pack.pugs;
+
+    return wasted ? { ...offer, blocked: "fallen" } : offer;
+  }
+
+  /**
    * Checks whether a zombie is climbing through a window's gap.
    *
    * @param window The window
@@ -4978,8 +4989,7 @@ export class GameScene extends Scene {
       // Every round opens a fresh allowance of power-ups, and a fresh second wind, and brings back who's out.
       this.#powerUps.newRound();
       this.#downs.bringBack(this.#crew);
-      this.#each(({ player, perks, goals, arsenal, stint, pack }) => {
-        pack.muster(player.pos);
+      this.#each(({ player, perks, goals, arsenal, stint }) => {
         this.#count({ kind: "round", round: started - stint.skipped });
         player.secondWind ||= perks.owns("secondWind");
         goals.start(started, plan.special === "hounds" ? ["hound"] : sent, canBlowUp(arsenal.loadout));
@@ -6684,8 +6694,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has a racer have what getting through a checkpoint brings them: its points, a car as good as new with its tank full, some of
-   * their health, and those that came along with them on their feet.
+   * Has a racer have what getting through a checkpoint brings them: its points, a car as good as new with its tank full, and some of
+   * their health.
    *
    * @param passed How many that makes
    * @param gained The seconds it put on the clock
@@ -6697,7 +6707,6 @@ export class GameScene extends Scene {
 
     this.#gain(pay);
     this.#heal(this.#player.health.max * RACE.heal);
-    this.#seat.pack.muster(this.#player.pos);
 
     if (riding) {
       driving.overhaul(riding.ride.id);
@@ -6712,8 +6721,8 @@ export class GameScene extends Scene {
   }
 
   /**
-   * Has a racer who's back at a checkpoint on their feet again, if they were down, as those that came along with them are, with
-   * whatever's about thrown back.
+   * Has a racer who's back at a checkpoint on their feet again, if they were down, with whatever's about
+   * thrown back.
    *
    * @param guard How long nothing harms them, in seconds
    */
@@ -6731,7 +6740,6 @@ export class GameScene extends Scene {
       player.shield(guard);
     }
 
-    this.#seat.pack.muster(at);
     this.#shockwave({ x: at.x, y: at.y }, radius, damage, push);
     this.#cues.returned({ x: at.x, y: at.y });
   }
@@ -6901,6 +6909,7 @@ export class GameScene extends Scene {
     // The town grows from there, till they tell what they see of it.
     seat.view = viewAround(seat.player.pos, this.camera.viewport);
     seat.stint = createStint();
+    seat.pack.forget();
     seat.inReach = null;
     seat.standing = UP;
     seat.helping = null;
@@ -7184,7 +7193,7 @@ export class GameScene extends Scene {
     seat.asked = STILL;
     player.graphics.isVisible = false;
     player.dismount();
-    pack.rest(this.#roundNumber);
+    pack.rest();
   }
 
   /**
@@ -7268,7 +7277,7 @@ export class GameScene extends Scene {
       }
 
       // Whoever goes on as they were has those with them as they left them.
-      if (anew || !seat.pack.resume(player.pos, this.#roundNumber)) {
+      if (anew || !seat.pack.resume(player.pos)) {
         this.#joined();
       }
 

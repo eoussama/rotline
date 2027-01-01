@@ -275,13 +275,14 @@ export class Companion {
 
   /**
    * Sits the companion by the player on what they ride, such as a boat's deck: it jumps on, or turns up there from
-   * too far off for that. All but the first of a pack go inside, where there's room for them.
+   * too far off for that. All but one of a pack go inside, where there's room for them.
    *
    * @param at Where it sits
    * @param depth How deep it's drawn there, or `null` for as deep as where it is
+   * @param within Whether it goes inside
    * @param seconds The frame time
    */
-  ride(at: TVec, depth: TNullable<number>, seconds: number): void {
+  ride(at: TVec, depth: TNullable<number>, within: boolean, seconds: number): void {
     const { body } = this;
 
     if (body.fallen) {
@@ -306,7 +307,7 @@ export class Companion {
 
     this.#hop.spent = share * HOP.seconds;
     body.mounted = depth;
-    body.inside = this.#slot > 0 && share === 1;
+    body.inside = within && share === 1;
     body.step(hopping(from, at, share, HOP.high), share < 1 ? "rush" : "idle", seconds);
   }
 

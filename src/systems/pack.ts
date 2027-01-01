@@ -41,7 +41,7 @@ export interface TPackWorld extends TCompanionWorld {
  * What a pack tells the scene.
  */
 export interface TPackListeners extends TCompanionListeners {
-  /** One of them turned up, to join the pack or back after it fell */
+  /** One more of them turned up, to join the pack */
   readonly came: (at: TVec) => void;
   /** Something hurt one of them, which every device sees for itself */
   readonly winced: (body: Follower) => void;
@@ -52,7 +52,7 @@ export interface TPackListeners extends TCompanionListeners {
 
 /**
  * Those that come along with a player: one, or more with the perk for it. Each fetches and bites by itself, but for what
- * another is after already. What would hurt their owner hurts them too, and whoever fell is back as the next round starts.
+ * another is after already. What would hurt their owner hurts them too, and whoever falls is gone for the rest of the run.
  */
 export class Pack {
   readonly #scene: Scene;
@@ -63,10 +63,10 @@ export class Pack {
   /** Who's along on this run: which companion, and each of them, by their place in the pack */
   #along: TNullable<TCompanionId> = null;
   #members: readonly Companion[] = [];
-  /** Whether whoever ran the game told of them last: one it didn't tell of fell, and was gone, before this device heard of any */
+  /** The places in the pack of those that fell on this run, for whoever runs the game next to go by */
+  readonly #lost = new Set<number>();
+  /** Whether whoever ran the game told of them last, and this device has yet to go on from there */
   #told = false;
-  /** The round whoever they're with went away in, leaving them as they were */
-  #left = 0;
 
   /**
    * Starts with no one along.
@@ -91,12 +91,21 @@ export class Pack {
   }
 
   /**
-   * Those that fell, and aren't back yet.
+   * Those that fell on this run, whom nothing brings back.
    *
-   * @returns Their bodies
+   * @returns Their places in the pack, from 0
    */
-  get #fallen(): readonly Follower[] {
-    return this.#members.filter(({ body: { fallen } }) => fallen).map(({ body }) => body);
+  get lost(): readonly number[] {
+    return [...this.#lost];
+  }
+
+  /**
+   * Whether none of those that came along is left.
+   *
+   * @returns Whether all of them fell
+   */
+  get wiped(): boolean {
+    return this.#members.length > 0 && this.#members.every(({ body }) => body.fallen);
   }
 
   /**
@@ -109,7 +118,30 @@ export class Pack {
   }
 
   /**
-   * Starts a run with one by the player, or with none.
+   * Has none of them have fallen, as their player starts a run.
+   */
+  forget(): void {
+    this.#lost.clear();
+    this.#told = false;
+  }
+
+  /**
+   * Notes that one of them fell, or didn't after all, by the word of whoever runs the game.
+   *
+   * @param slot Its place in the pack, from 0
+   * @param fell Whether it did
+   */
+  mourn(slot: number, fell: boolean): void {
+    if (fell) {
+      this.#lost.add(slot);
+    }
+    else {
+      this.#lost.delete(slot);
+    }
+  }
+
+  /**
+   * Has one by the player, or none. One that fell on this run already stays gone.
    *
    * @param id The companion, whose art has loaded, or `null` for none
    * @param owner Where the player starts
@@ -118,7 +150,6 @@ export class Pack {
     this.#hide();
     this.#along = id;
     this.#members = [];
-    this.#told = false;
 
     if (id) {
       this.#enlist(id, 1, owner);
@@ -127,28 +158,19 @@ export class Pack {
 
   /**
    * Has them wait out of sight, as they are, while whoever they're with is away. Those that fell are gone at once.
-   *
-   * @param round The round it is
    */
-  rest(round: number): void {
-    this.#left = round;
-    this.#fallen.forEach(body => body.vanish());
+  rest(): void {
+    this.#members.filter(({ body }) => body.fallen).forEach(({ body }) => body.vanish());
     this.#hide();
   }
 
   /**
-   * Has them be back with whoever they're with, who was away. Those that fell are only back if it's another round by now.
+   * Has them be back with whoever they're with, who was away, but for those that fell.
    *
    * @param owner Where the player stands
-   * @param round The round it is
-   * @returns Whether any waited
+   * @returns Whether there are any, fallen or not
    */
-  resume(owner: TVec, round: number): boolean {
-    if (round !== this.#left) {
-      this.#fallen.forEach(body => body.recover());
-    }
-
-    this.#told &&= round === this.#left;
+  resume(owner: TVec): boolean {
     this.settle(owner);
 
     return this.#members.length > 0;
@@ -179,19 +201,17 @@ export class Pack {
       return;
     }
 
+    this.#takeOver(owner.pos);
+
     const { pugs, health, bite } = this.#world.makeup();
     const { fetch, bite: { damage, guard } } = COMPANIONS[this.#along];
 
     for (const { body } of this.#enlist(this.#along, pugs, owner.pos)) {
-      if (this.#told) {
-        body.vanish();
-      }
-      else {
+      if (!body.fallen) {
         this.#on.came(body.pos);
       }
     }
 
-    this.#told = false;
     this.#toughen(this.#along, health);
 
     const fixtures = this.#world.fixtures();
@@ -215,7 +235,8 @@ export class Pack {
   }
 
   /**
-   * Shows them as whoever runs the game last told of them. One it no longer tells of fell, and has gone since.
+   * Shows them as whoever runs the game last told of them. One it doesn't tell of isn't seen: it fell, and has gone
+   * since, or only just joined.
    *
    * @param looks What each of them looks like
    * @param riding Whether something carries them along here, which has them where it is
@@ -260,27 +281,16 @@ export class Pack {
   /**
    * Sits them by the player on what they ride, such as a boat's deck.
    *
-   * @param at Where the first of them sits
+   * @param at Where the first of them still standing sits
    * @param depth How deep it's drawn there, or `null` for as deep as where it is
    * @param seconds The frame time
    */
   ride(at: TVec, depth: TNullable<number>, seconds: number): void {
-    this.#members.forEach(member => member.ride(at, depth, seconds));
-  }
+    this.#takeOver(at);
 
-  /**
-   * Has whoever fell be back by the player's side, as a round starts.
-   *
-   * @param owner Where the player stands
-   */
-  muster(owner: TVec): void {
-    this.#told = false;
+    const first = this.#members.find(({ body }) => !body.fallen);
 
-    for (const member of this.#members.filter(({ body }) => body.fallen)) {
-      member.body.recover();
-      member.settle(owner);
-      this.#on.came(member.body.pos);
-    }
+    this.#members.forEach(member => member.ride(at, depth, member !== first, seconds));
   }
 
   /**
@@ -292,6 +302,36 @@ export class Pack {
     for (const member of this.#members.filter(({ body }) => !body.fallen)) {
       member.settle(owner);
       member.body.hurt(member.body.health.max);
+    }
+  }
+
+  /**
+   * Goes on from what whoever ran the game last told of them, once this device runs it: one still lying where it fell is
+   * lost, one told to have fallen that was still shown up and about is gone, and one never told of had only just joined.
+   *
+   * @param owner Where the player is
+   */
+  #takeOver(owner: TVec): void {
+    if (!this.#told || this.#world.told()) {
+      return;
+    }
+
+    this.#told = false;
+
+    for (const [slot, member] of this.#members.entries()) {
+      const { body } = member;
+
+      if (body.fallen && !body.gone) {
+        this.#lost.add(slot);
+      }
+      else if (!body.fallen && this.#lost.has(slot)) {
+        body.vanish();
+      }
+      else if (body.gone && !this.#lost.has(slot)) {
+        body.recover();
+        member.settle(owner);
+        this.#on.came(body.pos);
+      }
     }
   }
 
@@ -354,6 +394,10 @@ export class Pack {
     body.recover();
     member.settle(owner);
 
+    if (this.#lost.has(slot)) {
+      body.vanish();
+    }
+
     return member;
   }
 
@@ -387,9 +431,10 @@ export class Pack {
       return;
     }
 
+    this.#lost.add(this.#members.findIndex(member => member.body === body));
     this.#on.fell(body.pos);
 
-    if (this.#along && this.#members.every(({ body: { fallen } }) => fallen)) {
+    if (this.#along && this.wiped) {
       this.#on.down(this.#along, this.#members.length);
     }
   }

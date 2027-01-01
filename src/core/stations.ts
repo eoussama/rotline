@@ -53,9 +53,10 @@ export type TOfferAction = "buyGun" | "refill" | "buyMelee" | "buyExplosive" | "
 /**
  * Why a station can't be used right now: `"armory"` for what the player hasn't unlocked, which is
  * only in town because a teammate has, `"locked"` for what opens later in the run, and `"parts"` for what takes
- * something they've yet to bring: a car that's missing some, or a repair station without a car in its bay.
+ * something they've yet to bring: a car that's missing some, or a repair station without a car in its bay. `"fallen"`
+ * is for what would only do those some good who came along with them, and fell.
  */
-export type TBlockReason = "armory" | "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty" | "whole" | "parts";
+export type TBlockReason = "armory" | "locked" | "points" | "owned" | "full" | "occupied" | "busy" | "cooling" | "noRoom" | "empty" | "whole" | "parts" | "fallen";
 
 /**
  * What a station, door or window offers the player right now.

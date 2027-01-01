@@ -116,6 +116,27 @@ describe("who's in a run", () => {
 });
 
 describe("a run that's taken over", () => {
+  it("is told which pugs fell, and which didn't after all", () => {
+    const lost = new Set([0, 2]);
+    const pack = {
+      get lost() {
+        return [...lost];
+      },
+      mourn: (slot: number, fell: boolean) => (fell ? lost.add(slot) : lost.delete(slot)),
+    };
+    const part = runLedger({ turn: new Turn(), seats: [{ id: 0, pack }] } as unknown as TRunLedgerNeeds).own.get("pack");
+
+    invariant(part, "There's nothing about pugs");
+
+    const own = new Map([["pack", part]]);
+    const whole = new LedgerTeller(own).whole();
+
+    lost.clear();
+    lost.add(1);
+    expect(new LedgerKeeper(own).settle(whole)).toBe(true);
+    expect([...lost]).toEqual([0, 2]);
+  });
+
   it.each([{ id: "blades", target: 20, done: 4, state: "open" } as const, null])("goes on from how many goals each player met in a row, with %o set", (contract) => {
     const [host, heir] = [guest(), guest()];
 

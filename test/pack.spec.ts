@@ -123,6 +123,19 @@ function kennel(): TKennel {
 }
 
 /**
+ * Has another device take the run over, told of those that fell and of what's seen of the rest.
+ *
+ * @param from Whoever ran it
+ * @param to Whoever runs it next
+ */
+function hand(from: TKennel, to: TKennel): void {
+  to.follows = true;
+  from.pack.lost.forEach(slot => to.pack.mourn(slot, true));
+  to.pack.mimic(from.pack.seen, false, FRAME);
+  to.follows = false;
+}
+
+/**
  * Stands a zombie somewhere.
  *
  * @param x How far along
@@ -155,7 +168,7 @@ describe("a player's pack", () => {
     }
   });
 
-  it("falls once it's had too much, lies there and is gone, and is back as the next round starts", () => {
+  it("falls once it's had too much, lies there, and is gone for the rest of the run", () => {
     const den = kennel();
     const [body] = den.pack.afoot;
 
@@ -173,12 +186,15 @@ describe("a player's pack", () => {
     expect(den.pack.seen).toEqual([]);
     expect(body!.graphics.isVisible).toBe(false);
 
-    den.pack.muster({ x: 200, y: 200 });
-    expect(den.pack.afoot).toEqual([body]);
-    expect(body!.share).toBe(1);
-    expect(distance(body!.pos, { x: 200, y: 200 })).toBeLessThan(60);
-    den.pass(1, { x: 200, y: 200 });
-    expect(body!.graphics).toMatchObject({ isVisible: true, opacity: 1 });
+    den.pass(30);
+    expect(den.pack.afoot).toEqual([]);
+    expect(body!.graphics.isVisible).toBe(false);
+
+    // The perk brings others, never that one.
+    den.makeup = PERK_EFFECTS.packLeader[1];
+    den.pass(1);
+    expect(den.pack.afoot).toHaveLength(2);
+    expect(den.pack.afoot).not.toContain(body);
   });
 
   it("only tells of all of them being down as the last one falls", () => {
@@ -294,16 +310,21 @@ describe("a player's pack", () => {
     expect(den.pack.afoot).toHaveLength(3);
     expect(den.pack.seen.every(({ inside }) => !inside)).toBe(true);
 
-    // Whoever was in a car that blew up fell with it, each thrown somewhere else.
+    // With the first gone, the next one takes its place on top.
+    den.pack.afoot[0]!.hurt(1e6);
+    den.pass(7);
     den.pack.ride({ x: 330, y: 330 }, 5, 1);
+    expect(den.pack.seen.map(({ slot, inside }) => [slot, inside])).toEqual([[1, false], [2, true]]);
+
+    // Whoever was in a car that blew up fell with it, each thrown somewhere else.
     den.pack.perish({ x: 400, y: 330 });
     den.pass(1);
     expect(den.pack.afoot).toEqual([]);
 
     const lie = den.pack.seen.map(({ at }) => at);
 
-    expect(lie).toHaveLength(3);
-    expect(Math.min(distance(lie[0]!, lie[1]!), distance(lie[1]!, lie[2]!), distance(lie[0]!, lie[2]!))).toBeGreaterThan(pug.radius);
+    expect(lie).toHaveLength(2);
+    expect(distance(lie[0]!, lie[1]!)).toBeGreaterThan(pug.radius);
   });
 
   it("starts the next run as one again, and leaves nothing behind once its player is gone for good", () => {
@@ -315,6 +336,7 @@ describe("a player's pack", () => {
     expect(den.scene.size).toBe(LARGEST_PACK);
 
     den.makeup = { pugs: 1, health: 1, bite: 1 };
+    den.pack.forget();
     den.pack.join("pug", HOME);
     den.pass(1);
     expect(den.pack.afoot).toHaveLength(1);
@@ -356,12 +378,6 @@ describe("a player's pack", () => {
     tell();
     expect(there.pack.seen).toHaveLength(1);
     expect(there.told).toEqual(["winced"]);
-
-    here.pack.muster(HOME);
-    here.pass(1);
-    tell();
-    expect(there.pack.seen.map(({ health }) => health)).toEqual([1, 1]);
-    expect(there.pack.afoot).toHaveLength(2);
   });
 
   it("yelps on another device as fire eats at it, however little that takes of one that takes a lot", () => {
@@ -397,20 +413,18 @@ describe("a player's pack", () => {
     // By now the one that fell is gone.
     here.pass(6);
     here.pack.afoot[0]!.hurt(30);
-    next.follows = true;
-    next.pack.mimic(here.pack.seen, false, FRAME);
-    next.follows = false;
+    hand(here, next);
     next.pass(FRAME);
 
     // The one that fell stays down, and the other is hurt still.
     expect(next.pack.afoot).toHaveLength(1);
     expect(next.pack.afoot[0]!.share).toBeCloseTo(here.pack.afoot[0]!.share, 1);
     expect(next.told).not.toContain("came");
-    next.pack.muster(HOME);
-    expect(next.pack.afoot).toHaveLength(2);
+    next.pass(30);
+    expect(next.pack.afoot).toHaveLength(1);
   });
 
-  it("has those that fell before whoever runs the game next came along stay gone till the next round", () => {
+  it("has those that fell before whoever runs the game next came along stay gone", () => {
     const here = kennel();
     const late = kennel();
     const perk = PERK_EFFECTS.packLeader[4];
@@ -419,21 +433,82 @@ describe("a player's pack", () => {
     here.pass(1);
     here.pack.afoot.slice(1).forEach(pet => pet.hurt(1e6));
     here.pass(8);
-    late.follows = true;
-    late.pack.mimic(here.pack.seen, false, FRAME);
+    hand(here, late);
     // What another player's perks are is only known once this device runs the game.
     late.makeup = perk;
-    late.follows = false;
     late.told.length = 0;
     late.pass(1);
     expect(late.pack.afoot).toHaveLength(1);
     expect(late.pack.seen).toHaveLength(1);
     expect(late.told).toEqual([]);
-    late.pack.muster(HOME);
-    expect(late.pack.afoot).toHaveLength(LARGEST_PACK);
+    late.pass(30);
+    expect(late.pack.afoot).toHaveLength(1);
   });
 
-  it("waits while its player is away, and those that fell aren't back any sooner for it", () => {
+  it("has one that had only just joined be there for whoever runs the game next, though no word of it had come", () => {
+    const here = kennel();
+    const next = kennel();
+
+    here.pass(1);
+    next.makeup = PERK_EFFECTS.packLeader[0];
+    hand(here, next);
+    expect(next.pack.afoot).toHaveLength(1);
+    next.pass(1);
+    expect(next.pack.afoot).toHaveLength(2);
+    expect(next.pack.lost).toEqual([]);
+  });
+
+  it("has one still lying where it fell stay gone for whoever runs the game next, in a car too", () => {
+    const here = kennel();
+    const next = kennel();
+
+    here.pass(1);
+    here.pack.afoot[0]!.hurt(1e6);
+    here.pass(1);
+    next.follows = true;
+    next.pack.mimic(here.pack.seen, false, FRAME);
+    next.follows = false;
+
+    for (let left = 8; left > 0; left -= FRAME) {
+      next.pack.ride(HOME, 5, FRAME);
+    }
+
+    next.pass(1);
+    expect(next.pack.afoot).toEqual([]);
+    expect(next.pack.lost).toEqual([0]);
+  });
+
+  it("has one told to have fallen be gone for whoever runs the game next, though it was still shown on its feet", () => {
+    const here = kennel();
+    const next = kennel();
+
+    here.pass(1);
+    next.follows = true;
+    next.pack.mimic(here.pack.seen, false, FRAME);
+    next.pack.mourn(0, true);
+    next.follows = false;
+    next.pass(1);
+    expect(next.pack.afoot).toEqual([]);
+    expect(next.told).toEqual([]);
+  });
+
+  it("isn't given anew to whoever comes back to a device that never saw them, till they start another run", () => {
+    const { pack } = kennel();
+
+    pack.leave();
+    pack.forget();
+    pack.mourn(0, true);
+    expect(pack.resume(HOME)).toBe(false);
+    pack.join("pug", HOME);
+    expect(pack.afoot).toEqual([]);
+    expect(pack.wiped).toBe(true);
+
+    pack.forget();
+    pack.join("pug", HOME);
+    expect(pack.afoot).toHaveLength(1);
+  });
+
+  it("waits while its player is away, and those that fell aren't back for it", () => {
     const den = kennel();
 
     den.makeup = PERK_EFFECTS.packLeader[4];
@@ -443,20 +518,22 @@ describe("a player's pack", () => {
 
     const { share } = den.pack.afoot[0]!;
 
-    den.pack.rest(7);
+    den.pack.rest();
     expect([...den.scene].filter(body => body instanceof Follower && body.graphics.isVisible)).toHaveLength(0);
-    expect(den.pack.resume({ x: HOME.x + 64, y: HOME.y }, 7)).toBe(true);
+    expect(den.pack.resume({ x: HOME.x + 64, y: HOME.y })).toBe(true);
     den.pass(FRAME, { x: HOME.x + 64, y: HOME.y });
     expect(den.pack.afoot).toHaveLength(2);
     expect(den.pack.afoot[0]!.share).toBeCloseTo(share, 1);
     expect(distance(den.pack.afoot[0]!.pos, { x: HOME.x + 64, y: HOME.y })).toBeLessThan(64);
 
-    // By the next round they all would be.
-    den.pack.rest(7);
-    den.pack.resume(HOME, 8);
-    expect(den.pack.afoot).toHaveLength(LARGEST_PACK);
+    // Nor with all of them gone, or whoever came back would be given a new one.
+    den.pack.afoot.forEach(pet => pet.hurt(1e6));
+    den.pack.rest();
+    expect(den.pack.resume(HOME)).toBe(true);
+    den.pass(1);
+    expect(den.pack.afoot).toEqual([]);
     den.pack.join(null, HOME);
-    expect(den.pack.resume(HOME, 8)).toBe(false);
+    expect(den.pack.resume(HOME)).toBe(false);
   });
 
   it("tells of those who fall in a car that whoever's in it came to run the game in", () => {

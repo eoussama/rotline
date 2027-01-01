@@ -1935,7 +1935,7 @@ export class Feedback {
    * @param count How many of them there are
    */
   packDown(id: TCompanionId, count: number): void {
-    this.#announce("reply", count > 1 ? t("All your pugs are down") : t("{name} is down", { name: COMPANIONS[id].name }), 0, t("Back when the next round starts"));
+    this.#announce("reply", count > 1 ? t("All your pugs are down") : t("{name} is down", { name: COMPANIONS[id].name }), 0, t("Gone for the rest of the run"));
   }
 
   /**
