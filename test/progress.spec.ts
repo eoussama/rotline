@@ -28,8 +28,8 @@ describe("run stats", () => {
       { kind: "shot", gun: "pistol", pellets: 1 },
       { kind: "hit" },
       { kind: "hit" },
-      { kind: "kill", zombie: "butcher", elite: false, boss: true },
-      { kind: "kill", zombie: "walker", elite: true, boss: false },
+      { kind: "kill", zombie: "butcher", elite: false },
+      { kind: "kill", zombie: "walker", elite: true },
       { kind: "hurt", amount: 20 },
       { kind: "heal", amount: 15 },
       { kind: "upgrade", level: 3 },
@@ -38,7 +38,7 @@ describe("run stats", () => {
     ] as const;
     const stats = events.reduce(countEvent, createStats());
 
-    expect(stats).toMatchObject({ round: 3, shots: 7, hits: 2, kills: 2, elites: 1, bosses: ["butcher"], damageTaken: 20, healed: 15, upgrades: 1, bestLevel: 3, bestCombo: 12 });
+    expect(stats).toMatchObject({ round: 3, shots: 7, hits: 2, kills: 2, elites: 1, bosses: 1, damageTaken: 20, healed: 15, upgrades: 1, bestLevel: 3, bestCombo: 12 });
     expect(favoriteGun(stats)).toBe("shotgun");
     expect(accuracy(stats)).toBeCloseTo(2 / 7);
   });
@@ -66,7 +66,7 @@ describe("run stats", () => {
 
 describe("milestones", () => {
   it("are reached once, by what a run did", () => {
-    const stats = { ...createStats(), round: 10, bosses: ["butcher" as const] };
+    const stats = { ...createStats(), round: 10, kinds: { butcher: 1 } };
 
     expect(newMilestones(NO_PROGRESS, stats)).toEqual(["round5", "butcher", "round10"]);
     expect(newMilestones(reach(NO_PROGRESS, ["round5"]), stats)).toEqual(["butcher", "round10"]);

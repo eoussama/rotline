@@ -226,6 +226,17 @@ function nearness(progress: TProgress, item: TArmoryItem): number {
 }
 
 /**
+ * Checks whether a player has the points for something in the armory, and did what it asks.
+ *
+ * @param progress The player's progress
+ * @param item It
+ * @returns Whether they have
+ */
+export function covers(progress: TProgress, item: TArmoryItem): boolean {
+  return nearness(progress, item) === 1;
+}
+
+/**
  * Checks whether a player can buy something from the armory now.
  *
  * @param progress The player's progress
@@ -234,7 +245,7 @@ function nearness(progress: TProgress, item: TArmoryItem): number {
  * @returns Whether it's still to unlock, nothing has to come before it, they've done what it asks, and the bank covers it
  */
 export function canBuy(progress: TProgress, item: TArmoryItem, unlocked: ReadonlySet<TArmoryKey> = unlockedOf(progress)): boolean {
-  return !unlocked.has(item.key) && neededFor(unlocked, item) === null && nearness(progress, item) === 1 && onShow(progress, item, unlocked);
+  return !unlocked.has(item.key) && neededFor(unlocked, item) === null && covers(progress, item) && onShow(progress, item, unlocked);
 }
 
 /**

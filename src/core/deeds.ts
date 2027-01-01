@@ -60,15 +60,24 @@ export function deedShare(done: TDone, deed: TDeed | null): number {
 }
 
 /**
+ * What a deed asks, and how far along it is: in words, such as `12 / 40`, and from 0 to 1.
+ */
+export interface TDeedLine {
+  readonly goal: string;
+  readonly count: string;
+  readonly share: number;
+}
+
+/**
  * Writes what a deed asks, and how far along it is.
  *
  * @param done What the player got done
  * @param deed The deed
- * @returns Both, the second such as `12 / 40`
+ * @returns It
  */
-export function deedLine(done: TDone, deed: TDeed): { readonly goal: string; readonly count: string } {
+export function deedLine(done: TDone, deed: TDeed): TDeedLine {
   const { id, target } = deed;
   const { goal, amount } = DEEDS[id];
 
-  return { goal: goal(target), count: inOrder(`${amount(Math.min(target, Math.floor(done[id] ?? 0)))} / ${amount(target)}`) };
+  return { goal: goal(target), share: deedShare(done, deed), count: inOrder(`${amount(Math.min(target, Math.floor(done[id] ?? 0)))} / ${amount(target)}`) };
 }

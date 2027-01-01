@@ -6,6 +6,7 @@ import type { TZombieKind } from "../content/zombies";
 import { isDefined } from "@eoussama/core";
 
 import { GUNS } from "../content/weapons";
+import { isBoss } from "../content/zombies";
 import { percent, points } from "./format";
 import { t } from "./words";
 
@@ -24,8 +25,8 @@ export interface TRunStats {
   readonly kinds: Readonly<Partial<Record<TZombieKind, number>>>;
   /** Elites felled */
   readonly elites: number;
-  /** The bosses felled, the Butcher among them, in the order they fell */
-  readonly bosses: readonly TZombieKind[];
+  /** The bosses felled, the Butcher among them */
+  readonly bosses: number;
   /** Zombies felled with a melee weapon */
   readonly felled: number;
   /** Zombies killed by blasts, and run over */
@@ -73,7 +74,7 @@ export interface TRunStats {
  */
 export type TRunEvent
   = | { readonly kind: "round"; readonly round: number }
-    | { readonly kind: "kill"; readonly zombie: TZombieKind; readonly elite: boolean; readonly boss: boolean }
+    | { readonly kind: "kill"; readonly zombie: TZombieKind; readonly elite: boolean }
     | { readonly kind: "shot"; readonly gun: TGunId; readonly pellets: number }
     | { readonly kind: "hit" }
     | { readonly kind: "critical"; readonly count: number }
@@ -112,7 +113,7 @@ export function createStats(): TRunStats {
     seconds: 0,
     kinds: {},
     elites: 0,
-    bosses: [],
+    bosses: 0,
     felled: 0,
     blown: 0,
     ranOver: 0,
@@ -159,7 +160,7 @@ export function countEvent(stats: TRunStats, event: TRunEvent): TRunStats {
         kills: stats.kills + 1,
         kinds: { ...stats.kinds, [event.zombie]: (stats.kinds[event.zombie] ?? 0) + 1 },
         elites: stats.elites + (event.elite ? 1 : 0),
-        bosses: event.boss ? [...stats.bosses, event.zombie] : stats.bosses,
+        bosses: stats.bosses + (isBoss(event.zombie) ? 1 : 0),
       };
 
     case "shot":
@@ -301,7 +302,7 @@ export function statRows(stats: TRunStats): readonly TStatRow[] {
     [t("Blast kills"), points(stats.blown)],
     [t("Run over"), points(stats.ranOver)],
     [t("Elites felled"), points(stats.elites)],
-    [t("Bosses felled"), points(stats.bosses.length)],
+    [t("Bosses felled"), points(stats.bosses)],
     [t("Grenades thrown"), points(stats.explosives.grenade)],
     [t("Sensor bombs set"), points(stats.explosives.mine)],
     [t("Damage taken"), points(stats.damageTaken)],

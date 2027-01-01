@@ -4,6 +4,7 @@ import type { TProgress } from "./progress";
 import type { TRunStats } from "./run-stats";
 
 import { STREAK_PAY, TASK_PAY, TASKS } from "../content/tasks";
+import { countDeeds } from "./deeds";
 import { pickDistinct } from "./random";
 import { diceFor, seedOf } from "./seed";
 
@@ -130,6 +131,21 @@ export function countToday(progress: TProgress, day: string, before: TRunStats, 
     progress: { ...progress, bank: progress.bank + finished.length * TASK_PAY.each + (last ? TASK_PAY.all : 0), today: { day, counts, paid: [...today.paid, ...finished.map(({ id }) => id)] } },
     finished,
   };
+}
+
+/**
+ * Counts what happened in a run toward all it can: the day's tasks, and what the armory asks for.
+ *
+ * @param progress The player's progress
+ * @param day The day
+ * @param before The run's stats when they were last counted, or as it started
+ * @param stats The run's stats now
+ * @returns The progress after, and the tasks just finished
+ */
+export function countRun(progress: TProgress, day: string, before: TRunStats, stats: TRunStats): ReturnType<typeof countToday> {
+  const counted = countToday(progress, day, before, stats);
+
+  return { ...counted, progress: { ...counted.progress, done: countDeeds(progress.done, before, stats) } };
 }
 
 /**

@@ -96,7 +96,7 @@ import { MELEE, UPGRADES } from "../content/weapons";
 import { WEATHERS } from "../content/weather";
 import { isBoss, PROJECTILES, ZOMBIES } from "../content/zombies";
 import { isLow } from "../core/ammo";
-import { buyItem, canBuy, companionOf, FULL_STOCK, inStock, leftToBuy, stockOf, unlockedOf, withAll } from "../core/armory";
+import { buyItem, companionOf, covers, FULL_STOCK, inStock, leftToBuy, stockOf, withAll } from "../core/armory";
 import { takePrize } from "../core/box";
 import { carTrouble } from "../core/cars";
 import { rollSupplies } from "../core/chest";
@@ -140,7 +140,7 @@ import { fadeSpecial, SPECIAL_LEAVES, SPECIAL_TIMED, SPECIAL_TITLE, startSpecial
 import { rerollPrice, useStation } from "../core/stations";
 import { callFor, canCall, fadeCall, GRATEFUL, startCall } from "../core/team-call";
 import { threatenedPlan } from "../core/threat";
-import { countToday, playDay } from "../core/today";
+import { countRun, playDay } from "../core/today";
 import { MOST_SEATS, Turn } from "../core/turn";
 import { add, circleTouchesBox, closestInBox, distance, length, normalize, offset, scale, sub, wayOf, ZERO } from "../core/vec";
 import { blastHarm, createMatch, temper, waveHarm } from "../core/versus";
@@ -1680,10 +1680,16 @@ export class GameScene extends Scene {
       return;
     }
 
-    this.#passTime(own);
+    const ticked = this.#passTime(own);
+
     this.#checkMilestones();
     this.#checkTasks();
-    this.#checkReach();
+
+    // It takes more than a moment to get there.
+    if (ticked) {
+      this.#checkReach();
+    }
+
     this.#own.orders = [{ input, pressed, own, seconds }];
     this.#own.view = this.camera.viewport;
 
@@ -1735,8 +1741,9 @@ export class GameScene extends Scene {
     const card = this.#card;
 
     this.#told = speed;
-    this.#run.seconds += own;
     this.#run.rounds = { ...rounds, timer: Math.max(0, rounds.timer - own * speed) };
+
+    const ticked = this.#passTime(own);
 
     if (this.#versus) {
       this.#versus.follow(own);
@@ -1745,7 +1752,11 @@ export class GameScene extends Scene {
 
     this.#checkMilestones();
     this.#checkTasks();
-    this.#checkReach();
+
+    if (ticked) {
+      this.#checkReach();
+    }
+
     seat.orders = [host.order({ input, pressed, own, seconds: own * speed, ...(card && { card: { hand: card.hand, move: card.move } }) })];
     seat.view = this.camera.viewport;
     seat.hear();
@@ -3630,7 +3641,7 @@ export class GameScene extends Scene {
 
     // A match has no rounds of zombies to learn on, nor ones that differ, nor anything to call out but itself.
     if (!this.#versus) {
-      this.#stint.wanted = leftToBuy(this.#progress).filter(item => !canBuy(this.#progress, item));
+      this.#stint.wanted = leftToBuy(this.#progress).filter(item => !covers(this.#progress, item));
       this.#stint.asked = this.#stint.wanted.filter(({ deed }) => deedShare(this.#progress.done, deed) < 1);
       this.#stint.learning = this.#guide.basics;
 
@@ -3909,8 +3920,9 @@ export class GameScene extends Scene {
    * Lets time go by in the run, and counts every second of it for those on their feet.
    *
    * @param own The seconds that went by for the players
+   * @returns Whether another second of the run began
    */
-  #passTime(own: number): void {
+  #passTime(own: number): boolean {
     const before = Math.floor(this.#run.seconds);
 
     this.#run.seconds += own;
@@ -3924,6 +3936,8 @@ export class GameScene extends Scene {
         }
       });
     }
+
+    return seconds > 0;
   }
 
   /**
@@ -3975,11 +3989,11 @@ export class GameScene extends Scene {
       this.#bank();
     }
 
-    const { progress, finished } = countToday(this.#progress, this.#stint.day, this.#stint.counted, stats);
+    const { progress, finished } = countRun(this.#progress, this.#stint.day, this.#stint.counted, stats);
 
     // Short of finishing one, it's all counted as the run is banked.
     if (finished.length > 0) {
-      this.#keep({ ...progress, done: countDeeds(progress.done, this.#stint.counted, stats) });
+      this.#keep(progress);
       this.#stint.counted = stats;
       this.#stint.tasks.push(...finished);
 
@@ -3994,20 +4008,15 @@ export class GameScene extends Scene {
    * it got done.
    */
   #checkReach(): void {
-    const { wanted, wantedAt, banked, counted, stats } = this.#stint;
-    const second = Math.floor(this.#run.seconds);
+    const { wanted, banked, counted, stats } = this.#stint;
 
-    // It takes more than a moment to get there, so it's only looked at every second.
-    if (wanted.length === 0 || second === wantedAt) {
+    if (wanted.length === 0) {
       return;
     }
 
-    this.#stint.wantedAt = second;
-
     const { worth, rate } = owed(this.#progress, this.#earnings, banked);
     const progress = { ...this.#progress, bank: this.#progress.bank + worth * rate, done: countDeeds(this.#progress.done, counted, stats) };
-    const unlocked = unlockedOf(progress);
-    const near = wanted.find(item => canBuy(progress, item, unlocked));
+    const near = wanted.find(item => covers(progress, item));
 
     if (near) {
       this.#stint.wanted = [];
@@ -4088,9 +4097,9 @@ export class GameScene extends Scene {
     }
 
     if (stats !== this.#stint.counted && !this.#versus) {
-      const { progress, finished } = countToday(kept, day, this.#stint.counted, stats);
+      const { progress, finished } = countRun(kept, day, this.#stint.counted, stats);
 
-      kept = { ...progress, done: countDeeds(progress.done, this.#stint.counted, stats) };
+      kept = progress;
       this.#stint.counted = stats;
       this.#stint.tasks.push(...finished);
     }
@@ -4910,7 +4919,7 @@ export class GameScene extends Scene {
 
     this.#scoreKill(zombie);
     this.#cues.kill(zombie);
-    this.#count({ kind: "kill", zombie: zombie.kind, elite: isDefined(zombie.elite), boss: isBoss(zombie.kind) });
+    this.#count({ kind: "kill", zombie: zombie.kind, elite: isDefined(zombie.elite) });
     this.#perks.killed();
     this.#ability.killed(this.#roundNumber, ZOMBIES[zombie.kind].points * (zombie.raised ? RAISED_WORTH : 1));
 
@@ -5855,7 +5864,7 @@ export class GameScene extends Scene {
   /**
    * Builds a run's town from a fresh seed: the one in the page address, or the one the player
    * loaded, or a random one. The run's dice roll from it too, so a seed replays the same town and
-   * the same rolls. Fits the camera to the town.
+   * the same rolls.
    *
    * @param seed The seed, or `null` for a random one
    * @returns The town

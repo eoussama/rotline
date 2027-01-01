@@ -61,12 +61,12 @@ describe("what a host tells of a guest's run", () => {
     const { stint, part } = guest();
 
     part("score").put(0, { score: 900, earned: 4000, kills: 31, combo: 3, bestCombo: 12, lent: 250, skipped: 6 }, 1.5);
-    part("stats").put(0, { ...createStats(), kills: 31, bosses: ["brute"], shotsByGun: { pistol: 40 } }, null);
+    part("stats").put(0, { ...createStats(), kills: 31, bosses: 2, shotsByGun: { pistol: 40 } }, null);
 
     expect(stint.score).toEqual({ score: 900, earned: 4000, kills: 31, combo: 3, bestCombo: 12, comboTimer: 1.5 });
     // What they were lent for coming late isn't theirs to bank.
     expect(stint).toMatchObject({ lent: 250, skipped: 6, given: 750 });
-    expect(stint.stats).toMatchObject({ kills: 31, bosses: ["brute"], shotsByGun: { pistol: 40 } });
+    expect(stint.stats).toMatchObject({ kills: 31, bosses: 2, shotsByGun: { pistol: 40 } });
     expect(kept(stint)).toMatchObject({ bank: 483_250, mastery: { sam: 93_250 } });
   });
 

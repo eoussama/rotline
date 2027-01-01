@@ -74,16 +74,16 @@ describe("round goals", () => {
     expect(ageContract(goal("blitz", 5), within - 1).state).toBe("open");
     expect(ageContract(goal("blitz", 5), within + 1).state).toBe("missed");
     expect(ageContract(goal("blades", 5), 999).state).toBe("open");
-    expect(countContract(ageContract(goal("blitz", 5), within + 1), { kind: "kill", zombie: "walker", elite: false, boss: false }).done).toBe(0);
+    expect(countContract(ageContract(goal("blitz", 5), within + 1), { kind: "kill", zombie: "walker", elite: false }).done).toBe(0);
   });
 
   it("that hunt special zombies count bosses and what the player is warned of", () => {
-    const hunted = (zombie: TZombieKind, boss = false): number => countContract(goal("hunter", 5), { kind: "kill", zombie, elite: false, boss }).done;
+    const hunted = (zombie: TZombieKind): number => countContract(goal("hunter", 5), { kind: "kill", zombie, elite: false }).done;
 
     expect(hunted("walker")).toBe(0);
     expect(hunted("hound")).toBe(0);
     expect(hunted("bloater")).toBe(1);
-    expect(hunted("butcher", true)).toBe(1);
+    expect(hunted("butcher")).toBe(1);
   });
 
   it("pay more in later rounds and for goals met in a row, up to double", () => {

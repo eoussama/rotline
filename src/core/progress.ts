@@ -145,9 +145,22 @@ function isDay(value: unknown): value is string {
 }
 
 /**
+ * Reads how much there is of each of several things, leaving out what makes no sense.
+ *
+ * @param saved What was saved
+ * @param ids The things
+ * @returns The amounts, by thing
+ */
+function readAmounts<T extends string>(saved: unknown, ids: readonly T[]): Readonly<Partial<Record<T, number>>> {
+  const kept = isObject(saved) ? saved as Readonly<Record<string, unknown>> : {};
+
+  return Object.fromEntries(ids.flatMap(id => (isAmount(kept[id]) ? [[id, kept[id]]] : []))) as Partial<Record<T, number>>;
+}
+
+/**
  * What reaching each milestone proves a player got done.
  */
-const PROOFS: Readonly<Record<TMilestoneId, TDone>> = {
+const PROOFS: Readonly<Partial<Record<TMilestoneId, TDone>>> = {
   round5: { round: 5 },
   round10: { round: 10 },
   round20: { round: 20 },
@@ -175,12 +188,10 @@ const PROOFS: Readonly<Record<TMilestoneId, TDone>> = {
  */
 function readDone(saved: unknown, milestones: readonly TMilestoneId[], records: readonly TRecord[]): TDone {
   if (isObject(saved)) {
-    const kept = saved as Readonly<Record<string, unknown>>;
-
-    return Object.fromEntries(DEED_IDS.flatMap(id => (isAmount(kept[id]) ? [[id, kept[id]]] : [])));
+    return readAmounts(saved, DEED_IDS);
   }
 
-  return [...new Set(milestones)].map(id => PROOFS[id]).concat(records.map(({ round, seconds, kills }) => ({ round, seconds, kills }))).reduce(addDone, {});
+  return [...new Set(milestones)].map(id => PROOFS[id] ?? {}).concat(records.map(({ round, seconds, kills }) => ({ round, seconds, kills }))).reduce(addDone, {});
 }
 
 /**
@@ -194,12 +205,11 @@ function readToday(saved: unknown): TNullable<TToday> {
     return null;
   }
 
-  const counts = isObject(saved.counts) ? saved.counts as Readonly<Record<string, unknown>> : {};
   const paid = Array.isArray(saved.paid) ? saved.paid : [];
 
   return {
     day: saved.day,
-    counts: Object.fromEntries(TASKS.flatMap(({ id }) => (isAmount(counts[id]) ? [[id, counts[id]]] : []))),
+    counts: readAmounts(saved.counts, TASKS.map(({ id }) => id)),
     paid: [...new Set(paid.filter((id): id is TTaskId => TASKS.some(task => task.id === id)))],
   };
 }

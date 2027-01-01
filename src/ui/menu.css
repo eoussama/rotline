@@ -1120,7 +1120,7 @@
   opacity: 0.75;
 }
 
-.menu__item--shut .menu__picture {
+.menu__item--unlock:not(.menu__item--owned, .menu__item--ready) .menu__picture {
   filter: brightness(0.45) saturate(0.5);
 }
 

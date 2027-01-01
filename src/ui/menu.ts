@@ -1,13 +1,12 @@
 import type { TNullable } from "@eoussama/core";
 import type { TArmoryItem, TArmoryKey, TArmoryKind } from "../content/armory";
-import type { TDeed } from "../content/deeds";
 import type { TMilestoneSpec } from "../content/milestones";
 import type { TModeId, TRunModeId, TVersusId } from "../content/modes";
 import type { TSurvivorId } from "../content/survivors";
 import type { TTaskSpec } from "../content/tasks";
 import type { TMatchSetup } from "../content/versus";
 import type { TBindable, TBindings } from "../core/bindings";
-import type { TDone } from "../core/deeds";
+import type { TDeedLine } from "../core/deeds";
 import type { TOutcome } from "../core/modes";
 import type { TColorVision, TLevelPreference, TOptionPreference, TPreferences, TTextSize, TTogglePreference } from "../core/preferences";
 import type { TProgress, TRecord } from "../core/progress";
@@ -604,18 +603,16 @@ function deedRow(): HTMLElement {
  * Shows what something in the armory asks for, and how far along it is.
  *
  * @param line Its line
- * @param done What the player got done
- * @param deed What it asks for
+ * @param asked What it asks for
  * @returns The line
  */
-function showDeed(line: HTMLElement, done: TDone, deed: TDeed): HTMLElement {
+function showDeed(line: HTMLElement, asked: TDeedLine): HTMLElement {
+  const { share } = asked;
   const [goal, count] = line.querySelectorAll<HTMLElement>(".menu__deed-goal, .menu__deed-count");
-  const share = deedShare(done, deed);
-  const { goal: asked, count: counted } = deedLine(done, deed);
 
   if (goal && count) {
-    setText(goal, asked);
-    setText(count, counted);
+    setText(goal, asked.goal);
+    setText(count, asked.count);
   }
 
   line.classList.toggle("menu__deed--done", share === 1);
@@ -638,7 +635,7 @@ const NAMED = 4;
 function named(names: readonly string[]): string {
   const rest = names.length - NAMED;
 
-  return `${names.slice(0, NAMED).join(", ")}${rest > 0 ? ` +${rest}` : ""}`;
+  return `${names.slice(0, NAMED).join(", ")}${rest > 0 ? ` ${inOrder(`+${rest}`)}` : ""}`;
 }
 
 /**
@@ -2064,6 +2061,7 @@ export class Menu {
    */
   #refreshUnlock(row: HTMLElement, unlock: TArmoryItem): void {
     const owned = this.#owned.has(unlock.key);
+    const ready = this.#canAfford(unlock);
     const needed = owned ? null : neededFor(this.#owned, unlock);
     const share = needed ? 0 : Math.min(1, this.#progress.bank / unlock.price);
     const note = needed ? t("Unlock first: {name}", { name: needed.name }) : unlock.note;
@@ -2077,8 +2075,7 @@ export class Menu {
 
     row.classList.toggle("menu__item--owned", owned);
     row.classList.toggle("menu__item--short", !owned && share < 1);
-    row.classList.toggle("menu__item--ready", this.#canAfford(unlock));
-    row.classList.toggle("menu__item--shut", !owned && !this.#canAfford(unlock));
+    row.classList.toggle("menu__item--ready", ready);
     row.style.setProperty("--share", share.toFixed(3));
     row.setAttribute("aria-label", [`${unlock.name}, ${owned ? state : t("{points} points", { points: state })}`, unlock.description, ...(note === null ? [] : [note]), ...(asked ? [`${asked.goal}, ${asked.count}`] : [])].join(". "));
 
@@ -2088,9 +2085,12 @@ export class Menu {
       setText(more, note ?? "");
     }
 
-    if (line && deed) {
-      line.hidden = owned;
-      showDeed(line, this.#progress.done, deed);
+    if (line) {
+      line.hidden = !asked;
+
+      if (asked) {
+        showDeed(line, asked);
+      }
     }
   }
 
@@ -2163,9 +2163,8 @@ export class Menu {
    * @returns The lines
    */
   #survivorMore(survivor: TSurvivorId): readonly HTMLElement[] {
-    const { rank, share, next } = masteryOf(this.#progress.mastery[survivor] ?? 0);
+    const deed = this.#even ? null : this.#lockedBy(survivor)?.deed;
     const ability = element("span", "one-of");
-    const mastery = element("span", "menu__mastery");
 
     setOneOf(ability, SURVIVOR_IDS.map((id) => {
       const { name, description, color } = ABILITIES[id];
@@ -2177,12 +2176,18 @@ export class Menu {
 
       return line;
     }), SURVIVOR_IDS.indexOf(survivor));
-    mastery.append(chip("menu__rank", t("Rank {rank} of {all}", { rank, all: MASTERY.length })), barOf(share), chip("menu__rank-next", next === null ? t("Mastered") : t("{points} earned", { points: points(next) })));
-
-    const { deed } = this.#lockedBy(survivor) ?? { deed: null };
 
     // There's no rank to speak of before they can be played.
-    return [ability, deed && !this.#even ? showDeed(deedRow(), this.#progress.done, deed) : mastery];
+    if (deed) {
+      return [ability, showDeed(deedRow(), deedLine(this.#progress.done, deed))];
+    }
+
+    const { rank, share, next } = masteryOf(this.#progress.mastery[survivor] ?? 0);
+    const mastery = element("span", "menu__mastery");
+
+    mastery.append(chip("menu__rank", t("Rank {rank} of {all}", { rank, all: MASTERY.length })), barOf(share), chip("menu__rank-next", next === null ? t("Mastered") : t("{points} earned", { points: points(next) })));
+
+    return [ability, mastery];
   }
 
   /**
@@ -2226,7 +2231,7 @@ export class Menu {
       const goal = button(`menu__next${this.#canAfford(next) ? " menu__next--ready" : ""}`, t("Armory: {name}", { name }), () => this.show("armory"));
       const open = deedShare(this.#progress.done, deed) < 1 ? deed : null;
 
-      goal.append(icon("menu__picture", armoryPicture(next)), chip("menu__next-name", name), chip("menu__next-left", this.#lackFor(next) ?? t("Ready to unlock")), barOf(Math.min(1, this.#progress.bank / price)), ...(open ? [showDeed(deedRow(), this.#progress.done, open)] : []));
+      goal.append(icon("menu__picture", armoryPicture(next)), chip("menu__next-name", name), chip("menu__next-left", this.#lackFor(next) ?? t("Ready to unlock")), barOf(Math.min(1, this.#progress.bank / price)), ...(open ? [showDeed(deedRow(), deedLine(this.#progress.done, open))] : []));
       lines.push(goal);
     }
 

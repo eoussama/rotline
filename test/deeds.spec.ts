@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { ARMORY } from "../src/content/armory";
 import { DEED_IDS, DEEDS } from "../src/content/deeds";
-import { isBoss, ZOMBIES } from "../src/content/zombies";
+import { ZOMBIES } from "../src/content/zombies";
 import { addDone, countDeeds, deedLine, deedShare } from "../src/core/deeds";
 import { NO_PROGRESS, readProgress } from "../src/core/progress";
 import { seededRandom } from "../src/core/random";
@@ -53,7 +53,7 @@ function runsTo(last: number): { readonly stats: TRunStats; readonly earned: num
       for (const zombie of [...sent, ...leader]) {
         const elite = special === null && rollElite(round, random) !== null;
 
-        stats = countEvent(stats, { kind: "kill", zombie, elite, boss: isBoss(zombie) });
+        stats = countEvent(stats, { kind: "kill", zombie, elite });
         earned += killPoints * 2 * ZOMBIES[zombie].points * (elite ? 3 : 1);
       }
 
@@ -66,15 +66,15 @@ function runsTo(last: number): { readonly stats: TRunStats; readonly earned: num
 
 describe("what the armory asks for", () => {
   it("adds up over every run, or keeps the best of them", () => {
-    const first = after([{ kind: "kill", zombie: "runner", elite: true, boss: false }, { kind: "round", round: 7 }, { kind: "time", seconds: 90 }, { kind: "blown", count: 3 }, { kind: "ranOver" }]);
-    const second = after([{ kind: "kill", zombie: "runner", elite: false, boss: false }, { kind: "kill", zombie: "butcher", elite: false, boss: true }, { kind: "round", round: 4 }, { kind: "time", seconds: 30 }]);
+    const first = after([{ kind: "kill", zombie: "runner", elite: true }, { kind: "round", round: 7 }, { kind: "time", seconds: 90 }, { kind: "blown", count: 3 }, { kind: "ranOver" }]);
+    const second = after([{ kind: "kill", zombie: "runner", elite: false }, { kind: "kill", zombie: "butcher", elite: false }, { kind: "round", round: 4 }, { kind: "time", seconds: 30 }]);
     const done = countDeeds(countDeeds({}, createStats(), first), createStats(), second);
 
     expect(done).toMatchObject({ kills: 3, runner: 2, butcher: 1, bosses: 1, elites: 1, blown: 3, ranOver: 1, round: 7, seconds: 90 });
   });
 
   it("counts a run only once, however often it's looked at on the way", () => {
-    const kill: TRunEvent = { kind: "kill", zombie: "crawler", elite: false, boss: false };
+    const kill: TRunEvent = { kind: "kill", zombie: "crawler", elite: false };
     const midway = after([kill, kill, { kind: "spend", points: 500 }]);
     const end = after([kill, { kind: "refund", points: 200 }], midway);
     const early = countDeeds({}, createStats(), midway);
@@ -86,8 +86,8 @@ describe("what the armory asks for", () => {
   });
 
   it("says how far along it is, never past the end", () => {
-    expect(deedLine({ seconds: 130.7 }, { id: "seconds", target: 360 })).toEqual({ goal: "Stay alive for 6:00 in one run", count: "2:10 / 6:00" });
-    expect(deedLine({ kills: 9000 }, { id: "kills", target: 1200 })).toEqual({ goal: "Kill 1,200 zombies", count: "1,200 / 1,200" });
+    expect(deedLine({ seconds: 130.7 }, { id: "seconds", target: 360 })).toEqual({ goal: "Stay alive for 6:00 in one run", count: "2:10 / 6:00", share: expect.closeTo(0.363, 3) as unknown });
+    expect(deedLine({ kills: 9000 }, { id: "kills", target: 1200 })).toEqual({ goal: "Kill 1,200 zombies", count: "1,200 / 1,200", share: 1 });
     expect(deedShare({}, { id: "goals", target: 4 })).toBe(0);
     expect(deedShare({ goals: 9 }, { id: "goals", target: 4 })).toBe(1);
     expect(deedShare({}, null)).toBe(1);

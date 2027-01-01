@@ -1,7 +1,7 @@
-import type { TRunStats } from "../core/run-stats";
+import type { TDeedSpec } from "./deeds";
 
-import { points } from "../core/format";
 import { t } from "../core/words";
+import { DEEDS } from "./deeds";
 
 
 
@@ -11,33 +11,29 @@ import { t } from "../core/words";
 export type TTaskId = "kills" | "melee" | "criticals" | "coins" | "goals" | "doors" | "round" | "combo" | "abilities" | "spins" | "spent";
 
 /**
- * A day's task: what it asks, how much of it, and what in a run counts toward it.
+ * A day's task: what it asks and what in a run counts toward it, which takes the best of the day's runs or adds up over
+ * them, and how much of it.
  */
-export interface TTaskSpec {
+export interface TTaskSpec extends TDeedSpec {
   readonly id: TTaskId;
-  /** What it asks, with the number in it */
-  readonly goal: (target: number) => string;
   readonly target: number;
-  readonly of: (stats: TRunStats) => number;
-  /** Whether it takes a single run's best, rather than adding up over the day's runs */
-  readonly best?: boolean;
 }
 
 /**
  * Every task. Each can be done by a new player with nothing unlocked, in a run or two.
  */
 export const TASKS: readonly TTaskSpec[] = [
-  { id: "kills", goal: target => t("Kill {count} zombies", { count: target }), target: 150, of: stats => stats.kills },
-  { id: "melee", goal: target => t("Kill {count} with melee", { count: target }), target: 25, of: stats => stats.felled },
-  { id: "criticals", goal: target => t("Land {count} critical hits", { count: target }), target: 20, of: stats => stats.criticals },
-  { id: "coins", goal: target => t("Pick up {count} coins", { count: target }), target: 40, of: stats => stats.coins },
-  { id: "goals", goal: target => t("Meet {count} round goals", { count: target }), target: 3, of: stats => stats.goals },
-  { id: "doors", goal: target => t("Clear {count} barricades", { count: target }), target: 3, of: stats => stats.doors },
-  { id: "round", goal: target => t("Reach round {round}", { round: target }), target: 7, of: stats => stats.round, best: true },
-  { id: "combo", goal: target => t("Reach a {count} kill streak", { count: target }), target: 25, of: stats => stats.bestCombo, best: true },
-  { id: "abilities", goal: target => t("Use your ability {count} times", { count: target }), target: 4, of: stats => stats.abilities },
-  { id: "spins", goal: () => t("Roll the mystery box twice"), target: 2, of: stats => stats.boxSpins },
-  { id: "spent", goal: target => t("Spend {count} points", { count: points(target) }), target: 5000, of: stats => stats.spent },
+  { ...DEEDS.kills, id: "kills", target: 150 },
+  { ...DEEDS.melee, id: "melee", target: 25 },
+  { ...DEEDS.criticals, id: "criticals", target: 20 },
+  { ...DEEDS.coins, id: "coins", target: 40 },
+  { ...DEEDS.goals, id: "goals", target: 3 },
+  { ...DEEDS.doors, id: "doors", target: 3 },
+  { ...DEEDS.round, id: "round", target: 7 },
+  { ...DEEDS.streak, id: "combo", target: 25 },
+  { ...DEEDS.abilities, id: "abilities", target: 4 },
+  { ...DEEDS.spins, goal: () => t("Roll the mystery box twice"), id: "spins", target: 2 },
+  { ...DEEDS.spent, id: "spent", target: 5000 },
 ];
 
 /**

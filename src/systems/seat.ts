@@ -152,8 +152,6 @@ export interface TStint {
   banked: TNullable<TTally>;
   /** What's in the armory that the player could have next but can't yet, until the run has brought the first of it in reach */
   wanted: readonly TArmoryItem[];
-  /** The second of the run it was last looked at in */
-  wantedAt: number;
   /** What of that waited on something to be done as the run started, to say at its end which of it is */
   asked: readonly TArmoryItem[];
   /** Seconds spent nailing the next board onto a window */
@@ -201,7 +199,6 @@ export function createStint(): TStint {
     skipped: 0,
     banked: null,
     wanted: [],
-    wantedAt: 0,
     asked: [],
     rebuilding: 0,
     dying: SETTINGS.player.deathSeconds,
