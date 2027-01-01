@@ -71,15 +71,22 @@ export function paintSpare(width: number, height: number, paint: (context: TPain
  * Paints a square picture for its pixels alone, on the page or in a worker.
  *
  * @param size How wide and tall it is, in pixels
- * @param paint Draws on it
- * @returns Its pixels, or `null` where there's nothing to paint with
+ * @param paint Draws on it, leaving none of it see-through
+ * @returns Its pixels, or `null` where there's nothing to paint with, or to read them back: a browser set to keep
+ * pages from telling people apart by their canvas hands out noise or blanks instead
  */
 export function paintPixels(size: number, paint: (context: TPainter) => void): TNullable<TPixels> {
   let pixels: TNullable<TPixels> = null;
 
   paintSpare(size, size, (context) => {
     paint(context);
-    pixels = context.getImageData(0, 0, size, size).data;
+
+    const { data } = context.getImageData(0, 0, size, size);
+
+    // The first few tell: noise is see-through here and there.
+    if (data.subarray(0, 32).every((value, index) => index % 4 !== 3 || value === 255)) {
+      pixels = data;
+    }
   });
 
   return pixels;

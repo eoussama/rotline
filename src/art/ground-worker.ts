@@ -29,17 +29,6 @@ async function fetchPieces(at: TPiecesAt): Promise<TPieces> {
 }
 
 /**
- * Checks whether pixels are what was painted. A browser set to keep pages from telling people apart by their canvas
- * hands out noise instead, and ground is never see-through.
- *
- * @param pixels The pixels
- * @returns Whether the first few are solid
- */
-function solid(pixels: TPixels): boolean {
-  return pixels.subarray(0, 32).every((value, index) => index % 4 !== 3 || value === 255);
-}
-
-/**
  * Paints a cell's ground.
  *
  * @param asked The cell
@@ -47,9 +36,8 @@ function solid(pixels: TPixels): boolean {
  */
 async function paint(asked: TGroundAsked): Promise<TNullable<TPixels>> {
   const laid = await (pieces ??= fetchPieces(asked.pieces));
-  const pixels = paintPixels(groundSize(laid.tile), context => paintGround(context, asked.ground, laid));
 
-  return pixels && solid(pixels) ? pixels : null;
+  return paintPixels(groundSize(laid.tile), context => paintGround(context, asked.ground, laid));
 }
 
 addEventListener("message", async ({ data }: MessageEvent<TGroundAsked>) => {

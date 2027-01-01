@@ -1,3 +1,4 @@
+import type { TNullable } from "@eoussama/core";
 import type { TGround } from "../core/fragment";
 import type { TPainter, TPixels } from "./canvas";
 
@@ -23,9 +24,10 @@ const GRIT_SEED = 0x6F7A;
 export const SKIRT = 1;
 
 /**
- * Each street piece's pixels, by its index in the streets tileset, for those grass has grown on.
+ * Each street piece's pixels, by its index in the streets tileset, for those grass has grown on, or `null` where they
+ * can't be read.
  */
-const PIECE_PIXELS = new Map<number, TPixels>();
+const PIECE_PIXELS = new Map<number, TNullable<TPixels>>();
 
 /**
  * The street pieces: the image they're all on, how large a tile is on it, in pixels, and how many make a row.
@@ -67,15 +69,15 @@ function pieceBox(piece: number, streets: TPieces): { readonly x: number; readon
  *
  * @param piece The street piece, by its index in the streets tileset
  * @param streets The tileset
- * @returns Its pixels
+ * @returns Its pixels, or `null` where they can't be read
  */
-function piecePixels(piece: number, streets: TPieces): TPixels {
+function piecePixels(piece: number, streets: TPieces): TNullable<TPixels> {
   let pixels = PIECE_PIXELS.get(piece);
 
-  if (!pixels) {
+  if (pixels === undefined) {
     const { x, y, size } = pieceBox(piece, streets);
 
-    pixels = paintPixels(size, context => context.drawImage(streets.image, x, y, size, size, 0, 0, size, size)) ?? new Uint8ClampedArray(size * size * 4);
+    pixels = paintPixels(size, context => context.drawImage(streets.image, x, y, size, size, 0, 0, size, size));
     PIECE_PIXELS.set(piece, pixels);
   }
 
@@ -126,10 +128,11 @@ export function paintGround(context: TPainter, ground: TGround, streets: TPieces
   const { tile } = streets;
   const size = CELL_TILES * tile;
   const plot = { x, y, size, tile };
+  const pixels = grass ? piecePixels(piece, streets) : null;
 
-  if (grass) {
-    // Painted along with the piece it grows on.
-    growGrass(context, { ...plot, piece, grass }, piecePixels(piece, streets), SKIRT, SKIRT);
+  // Grass is painted along with the piece it grows on, and left out where that can't be read.
+  if (grass && pixels) {
+    growGrass(context, { ...plot, piece, grass }, pixels, SKIRT, SKIRT);
   }
   else {
     layPiece(context, piece, streets);
