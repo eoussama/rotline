@@ -3475,7 +3475,7 @@ export class GameScene extends Scene {
 
     for (let index = 0; index < come; index++) {
       const angle = (index / count) * Math.PI * 2 + this.#random();
-      const at = offset(zombie.pos, angle, SUMMON_REACH);
+      const at = this.#horde.beside(zombie, offset(zombie.pos, angle, SUMMON_REACH), called);
 
       this.#horde.spawnAt(called, this.#healthOf(called, plan), plan.speedFactor, at, raised);
       this.#cues.raised(at, called);
@@ -6559,7 +6559,8 @@ export class GameScene extends Scene {
   #showSeat(look: TPlayerLook, seconds: number): void {
     const { [look.seat]: seat } = this.#seats;
 
-    if (!seat) {
+    // What they looked like a moment ago still comes in after word that they left.
+    if (!seat || seat.away) {
       return;
     }
 

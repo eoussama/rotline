@@ -13,7 +13,7 @@ import { CAR_SPOTS } from "../content/car-spots";
 import { holeMarks, isShot, showMark, wearMarks } from "../core/car-marks";
 import { pictureFor } from "../core/slant";
 import { rotate } from "../core/vec";
-import { stamp } from "../fx/draw-layer";
+import { drawOver, stamp } from "../fx/draw-layer";
 import { shaderMaterial } from "../fx/materials";
 import { drawBay } from "./car-bay";
 import { markPicture } from "./car-dents";
@@ -38,13 +38,6 @@ export interface TCarLooks {
   readonly shape: TCarBody;
   readonly own: number;
 }
-
-/**
- * How much nearer the viewer a car's marks are drawn than the car: next to nothing, so whatever stands in front of it
- * still covers them. Of all that's drawn just as near, plain pictures come before any with a material on, so with an
- * outline around it a car would cover its own marks.
- */
-const NEARER = 0.000001;
 
 /**
  * What chars a wreck there's no burned out picture of, such as one that isn't where the town parked it: the same for
@@ -346,23 +339,18 @@ export class CarPicture {
 
     const { opacity } = context;
 
-    context.save();
-    // An outline around the car is none around its dents.
-    context.material = null;
-    context.z += NEARER;
-    context.scale(1 / scale, 1 / scale);
-    context.translate(-corner.x, -corner.y);
+    drawOver(context, { x: scale, y: scale }, () => {
+      context.translate(-corner.x, -corner.y);
 
-    if (this.#gutted) {
-      drawBay(context, this.#looks.shape, this.#heading);
-    }
+      if (this.#gutted) {
+        drawBay(context, this.#looks.shape, this.#heading);
+      }
 
-    for (const { mark: { kind, reach, shape }, shown } of this.#drawn) {
-      const { image, scale: size } = markPicture(kind, shape);
+      for (const { mark: { kind, reach, shape }, shown } of this.#drawn) {
+        const { image, scale: size } = markPicture(kind, shape);
 
-      stamp(context, image, { x: shown.at.x, y: shown.at.y, rotation: 0, scale: reach * size, stretch: shown.width, opacity: opacity * shown.opacity });
-    }
-
-    context.restore();
+        stamp(context, image, { x: shown.at.x, y: shown.at.y, rotation: 0, scale: reach * size, stretch: shown.width, opacity: opacity * shown.opacity });
+      }
+    });
   }
 }

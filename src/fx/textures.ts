@@ -1,10 +1,10 @@
 import type { ImageSource } from "excalibur";
+import type { TPit } from "../art/pit";
 import type { TVec } from "../core/vec";
-import type { TPit } from "./pits";
 
-import { blob, paintCanvas, paintedImage } from "../art/canvas";
+import { blob, paintCanvas, paintedImage, trace } from "../art/canvas";
+import { paintPit } from "../art/pit";
 import { Resources } from "../resources";
-import { paintPit } from "./pits";
 
 
 
@@ -118,8 +118,7 @@ function cracks(seed: number): HTMLCanvasElement {
 
           if (joint === 0 && roll() < 0.55) {
             context.fillStyle = "rgba(24, 20, 17, 0.4)";
-            context.beginPath();
-            [from, to, across].forEach(({ x, y }) => context.lineTo(x, y));
+            trace(context, [from, to, across]);
             context.closePath();
             context.fill();
           }

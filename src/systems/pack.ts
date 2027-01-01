@@ -91,6 +91,15 @@ export class Pack {
   }
 
   /**
+   * Those that fell, and aren't back yet.
+   *
+   * @returns Their bodies
+   */
+  get #fallen(): readonly Follower[] {
+    return this.#members.filter(({ body: { fallen } }) => fallen).map(({ body }) => body);
+  }
+
+  /**
    * What they look like, for another device to show, but for those gone from where they fell.
    *
    * @returns Them
@@ -117,12 +126,13 @@ export class Pack {
   }
 
   /**
-   * Has them wait out of sight, as they are, while whoever they're with is away.
+   * Has them wait out of sight, as they are, while whoever they're with is away. Those that fell are gone at once.
    *
    * @param round The round it is
    */
   rest(round: number): void {
     this.#left = round;
+    this.#fallen.forEach(body => body.vanish());
     this.#hide();
   }
 
@@ -134,13 +144,8 @@ export class Pack {
    * @returns Whether any waited
    */
   resume(owner: TVec, round: number): boolean {
-    for (const { body } of this.#members.filter(({ body: { fallen } }) => fallen)) {
-      if (round === this.#left) {
-        body.vanish();
-      }
-      else {
-        body.recover();
-      }
+    if (round !== this.#left) {
+      this.#fallen.forEach(body => body.recover());
     }
 
     this.#told &&= round === this.#left;

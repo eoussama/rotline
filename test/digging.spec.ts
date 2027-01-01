@@ -44,5 +44,6 @@ describe("digging out of the ground", () => {
     expect(told(1)).toEqual([0, 1, 2, OUT]);
     expect(heavesBetween(1, 1)).toEqual([]);
     expect(heavesBetween(0.5, 0.5)).toEqual([]);
+    expect(heavesBetween(0, 0.82).at(-1)).toBe(2);
   });
 });

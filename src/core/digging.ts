@@ -10,6 +10,11 @@ const HEAVES = [
 const SLUMP = 0.035;
 
 /**
+ * How far along each heave starts, and when it's out.
+ */
+const STARTS = [...HEAVES.map(({ from }) => from), 1];
+
+/**
  * How many heaves it takes, which also stands for the moment after the last one, as it's out.
  */
 export const OUT = HEAVES.length;
@@ -49,5 +54,5 @@ export function riseOf(share: number): number {
  * @returns Which of them, from 0, and {@link OUT} as it's out
  */
 export function heavesBetween(before: number, after: number): readonly number[] {
-  return [...HEAVES.map(({ from }) => from), 1].flatMap((from, heave) => ((heave === OUT ? before < 1 && after >= 1 : before <= from && from < after) ? [heave] : []));
+  return STARTS.flatMap((from, heave) => ((heave === OUT ? before < 1 && after >= 1 : before <= from && from < after) ? [heave] : []));
 }

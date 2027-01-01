@@ -36,7 +36,7 @@ import { litShare } from "../core/feel";
 import { computeFlowField, flowDirection, flowDistance, stillFlows } from "../core/flow-field";
 import { nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
-import { addPush, haltPush, shove, stepPush } from "../core/knockback";
+import { addPush, addThrow, haltPush, shove, stepPush } from "../core/knockback";
 import { boardedWindowAhead, inWindow } from "../core/level";
 import { strides } from "../core/mix";
 import { Past } from "../core/past";
@@ -337,9 +337,9 @@ const SPLIT_FLING = 190;
 const SPLIT_SQUASH = 0.34;
 
 /**
- * How far out of view a zombie still shows, as tall as it stands, in world units.
+ * How far out of view a zombie still shows, in world units, which is as far out as those that only walk in turn up.
  */
-const IN_SIGHT = 48;
+const IN_SIGHT = SETTINGS.zombie.hiddenMargin * SETTINGS.tileSize;
 
 /**
  * A fire that only shows, on a zombie someone else's device burns.
@@ -687,7 +687,8 @@ export class Horde {
   }
 
   /**
-   * Drags the zombies around a point toward it, the faster the nearer and the lighter they are.
+   * Drags the zombies around a point toward it, the faster the nearer and the lighter they are, but for those still in
+   * the ground.
    *
    * @param center The point
    * @param radius How far it reaches
@@ -703,7 +704,7 @@ export class Horde {
       const gap = sub(center, zombie.pos);
       const span = length(gap);
 
-      if (zombie.health <= 0 || span > radius || span < 1) {
+      if (zombie.health <= 0 || zombie.dug < 1 || span > radius || span < 1) {
         return;
       }
 
@@ -932,6 +933,18 @@ export class Horde {
   }
 
   /**
+   * Finds where one can come up beside another: at a spot, or as near it as whatever's in the way lets it.
+   *
+   * @param zombie Who it comes up beside
+   * @param spot The spot
+   * @param kind Which kind comes up
+   * @returns Where it has room to stand
+   */
+  beside(zombie: Zombie, spot: TVec, kind: TZombieKind): TVec {
+    return this.#slide(zombie, spot, kind);
+  }
+
+  /**
    * Gets a new zombie's walking speed: the round's, a little faster or slower than the rest.
    *
    * @param kind The kind
@@ -960,7 +973,7 @@ export class Horde {
       zombie.raised = raised;
 
       if (flung) {
-        addPush(zombie.push, flung, SPLIT_FLING, SPLIT_FLING);
+        addThrow(zombie.push, flung, SPLIT_FLING);
         zombie.flinch = SETTINGS.zombie.flinch;
         zombie.squash(SPLIT_SQUASH);
       }
@@ -1048,8 +1061,7 @@ export class Horde {
     const { field } = chase;
 
     if (!chase.hidden) {
-      const margin = SETTINGS.zombie.hiddenMargin * SETTINGS.tileSize;
-      const seen = views.map(view => ({ left: view.left - margin, top: view.top - margin, right: view.right + margin, bottom: view.bottom + margin }));
+      const seen = views.map(view => ({ left: view.left - IN_SIGHT, top: view.top - IN_SIGHT, right: view.right + IN_SIGHT, bottom: view.bottom + IN_SIGHT }));
       const grid = this.#level.grid("path");
 
       chase.hidden = field
@@ -1389,13 +1401,20 @@ export class Horde {
   }
 
   /**
-   * Tells of the heaves a zombie took on its way out of the ground since a moment ago.
+   * Tells of the heaves a zombie took on its way out of the ground since a moment ago. Of one that turns up partway, only
+   * the last.
    *
    * @param zombie The zombie
-   * @param before How far along it was then, which is all the way for one that only starts
+   * @param before How far along it was then, which is all the way for one that only turned up
    */
   #heave(zombie: Zombie, before: number): void {
-    for (const heave of heavesBetween(before > zombie.dug ? 0 : before, zombie.dug)) {
+    const { dug } = zombie;
+
+    if (before === dug) {
+      return;
+    }
+
+    for (const heave of before > dug ? heavesBetween(0, dug).slice(-1) : heavesBetween(before, dug)) {
       this.#on.heaved(zombie, heave);
     }
   }
@@ -1627,6 +1646,7 @@ export class Horde {
     // What was dug up is still worth next to nothing.
     next.raised = zombie.raised;
     next.dig(zombie.dug);
+    this.#heave(next, 1);
     // Whatever else hits it this frame finds nothing left of it.
     zombie.health = 0;
     this.#pool(zombie.kind).release(zombie);
@@ -1649,9 +1669,9 @@ export class Horde {
       const speed = zombie.speed / ELITES.splitting.speed;
 
       for (let index = 0; index < count; index++) {
-        const side = rotate({ x: SPLIT_GAP, y: 0 }, (index / count) * Math.PI * 2);
+        const way = wayOf((index / count) * Math.PI * 2);
 
-        this.#arrivals.push({ kind: zombie.kind, health: Math.max(1, Math.round(zombie.maxHealth * health)), speed, at: add(zombie.pos, side), raised: false, flung: normalize(side) });
+        this.#arrivals.push({ kind: zombie.kind, health: Math.max(1, Math.round(zombie.maxHealth * health)), speed, at: add(zombie.pos, scale(way, SPLIT_GAP)), raised: false, flung: way });
       }
     }
   }
@@ -1799,10 +1819,11 @@ export class Horde {
    *
    * @param zombie The zombie
    * @param to Where it would end with nothing in the way
+   * @param kind Which kind goes there, if it isn't the zombie itself
    * @returns Where it ends
    */
-  #slide(zombie: Zombie, to: TVec): TVec {
-    const radius = girth(zombie.kind);
+  #slide(zombie: Zombie, to: TVec, kind = zombie.kind): TVec {
+    const radius = girth(kind);
 
     return slideCircle(this.#level.grid("zombie"), zombie.pos, to, radius, this.#level.blockersNear(zombie.pos, radius + distance(zombie.pos, to)));
   }

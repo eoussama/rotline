@@ -182,7 +182,7 @@ const TREAD = { width: 6.5, lap: 2 } as const;
  * How a zombie climbs out of the ground: how big the clods it throws up are, for its own size, and how hard they fly
  * against a blast's, and how much of its shape springing out squashes.
  */
-const CLIMB = { clods: 0.85, force: 0.42, squash: 0.14 } as const;
+const CLIMB = { clods: 0.033, force: 0.42, squash: 0.14 } as const;
 
 /**
  * What the effects ask of the world, and tell it, for sounds.
@@ -216,7 +216,7 @@ export class Fx {
   readonly #decals = new Decals(SETTINGS.fx.most.high.decals);
   /** The marks of sliding tires, kept apart so no blood makes way for them */
   readonly #treads = new Decals(SETTINGS.fx.most.high.treads);
-  readonly #pits = new Pits(() => fxTextures().pits);
+  readonly #pits = new Pits();
   readonly #gunfire = new Gunfire();
   readonly #blasts: Blasts;
   readonly #bodies: () => Iterable<{ readonly pos: TVec }>;
@@ -1761,7 +1761,7 @@ export class Fx {
    * @param heave Which heave it is, from 0, and {@link OUT} as it's out
    */
   heave(zombie: Zombie, heave: number): void {
-    const { pos, hole, scale: size, graphics, tag } = zombie;
+    const { pos, hole, graphics, tag } = zombie;
     const at = { x: pos.x, y: pos.y };
 
     if (heave === OUT) {
@@ -1779,7 +1779,7 @@ export class Fx {
     }
 
     this.#particles.burst("dust", at, heave === 0 ? 8 : 4);
-    this.#scatter(at, heave === 0 ? 5 : 3, TINTS.earth, CLIMB.clods * size.y, CLIMB.force);
+    this.#scatter(at, heave === 0 ? 5 : 3, TINTS.earth, CLIMB.clods * hole, CLIMB.force);
   }
 
   /**

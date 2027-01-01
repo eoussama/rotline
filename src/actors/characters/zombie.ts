@@ -132,8 +132,6 @@ export class Zombie extends Character {
   unseen = 0;
   /** How far along it is with digging itself out of the ground, from 0 to 1, when it's out */
   #dug = 1;
-  /** How much of it the player's light shows, from 0 to 1: all of it but in the dark */
-  #lit = 1;
 
   /**
    * Creates a zombie.
@@ -195,7 +193,6 @@ export class Zombie extends Character {
     this.unseen = 0;
     this.graphics.onPostDraw = null;
     this.#dug = 1;
-    this.#lit = 1;
     this.graphics.opacity = 1;
     this.unsquash();
   }
@@ -241,14 +238,23 @@ export class Zombie extends Character {
   }
 
   /**
+   * How much of it is still in the ground, from 0 to 1.
+   *
+   * @returns The share of its height
+   */
+  get #buried(): number {
+    return this.#dug < 1 ? 1 - riseOf(this.#dug) : 0;
+  }
+
+  /**
    * The middle of what shows of its body, which is less of it while it's still in the ground.
    *
    * @returns The body position, in world units
    */
   override get bodyCenter(): TVec {
-    const { x, y } = super.bodyCenter;
+    const whole = super.bodyCenter;
 
-    return { x, y: this.#dug < 1 ? this.pos.y + (y - this.pos.y) * riseOf(this.#dug) : y };
+    return this.#dug < 1 ? { x: whole.x, y: whole.y + (this.pos.y - whole.y) * this.#buried } : whole;
   }
 
   /**
@@ -257,7 +263,7 @@ export class Zombie extends Character {
    * @returns How much, in world units
    */
   get sunk(): number {
-    return this.#dug < 1 ? (1 - riseOf(this.#dug)) * this.graphics.bounds.height : 0;
+    return this.#dug < 1 ? this.#buried * this.graphics.bounds.height : 0;
   }
 
   /**
@@ -272,7 +278,7 @@ export class Zombie extends Character {
     const { current } = this.graphics;
 
     if (current instanceof FrameAnimation) {
-      current.sink(this.#dug < 1 ? 1 - riseOf(this.#dug) : 0, (this.hole * SLANT * BRINK) / this.scale.y);
+      current.sink(this.#buried, (this.hole * SLANT * BRINK) / this.scale.y);
     }
   }
 
@@ -282,7 +288,7 @@ export class Zombie extends Character {
    * @returns The share
    */
   get lit(): number {
-    return this.#lit;
+    return this.graphics.opacity;
   }
 
   /**
@@ -291,10 +297,7 @@ export class Zombie extends Character {
    * @param share How much shows, from 0 to 1
    */
   set lit(share: number) {
-    if (share !== this.#lit) {
-      this.#lit = share;
-      this.graphics.opacity = share;
-    }
+    this.graphics.opacity = share;
   }
 
   /**

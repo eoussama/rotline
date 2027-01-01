@@ -167,6 +167,17 @@ describe("the mirror", () => {
     expect(mirror.at(1050)?.bodies[0]?.at.x).toBeCloseTo(5600, 1);
   });
 
+  it("brings a zombie up out of the ground on its way, but never sinks one back into it", () => {
+    const mirror = new Mirror();
+
+    fill(mirror, snapshot(1000, [body(1, 5000, { dug: 0.2 }), body(2, 5000)]));
+    fill(mirror, snapshot(1050, [body(1, 5000, { dug: 0.4 }), body(2, 5600, { dug: 0.02 })]));
+
+    expect(mirror.at(1025)?.bodies[0]?.dug).toBeCloseTo(0.3, 1);
+    expect(mirror.at(1040)?.bodies[1]).toMatchObject({ dug: 1 });
+    expect(mirror.at(1050)?.bodies[1]?.dug).toBeLessThan(0.05);
+  });
+
   it("brings zombies in as they come and lets them go as they're gone", () => {
     const mirror = new Mirror();
     const ids = (time: number): number[] => mirror.at(time)?.bodies.map(({ id }) => id) ?? [];

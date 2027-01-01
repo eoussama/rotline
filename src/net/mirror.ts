@@ -230,8 +230,10 @@ export class Mirror {
       if (then) {
         const { winds, hop, dug } = body;
         const left = winds && then.winds ? winds.left + (then.winds.left - winds.left) * share : winds?.left ?? 0;
+        // One that's back in the ground starts over somewhere else, rather than sinking away where it was.
+        const climbed = Math.max(0, then.dug - dug);
 
-        return { ...body, ...this.#moved(body, then, share, span), hop: hop + (then.hop - hop) * share, dug: dug + (then.dug - dug) * share, winds: winds && { ...winds, left } };
+        return { ...body, ...this.#moved(body, then, share, span), hop: hop + (then.hop - hop) * share, dug: dug + climbed * share, winds: winds && { ...winds, left } };
       }
 
       const whole = !next || next.pieces.size >= next.count;

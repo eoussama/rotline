@@ -1,4 +1,5 @@
 import type { Color, ExcaliburGraphicsContext } from "excalibur";
+import type { TVec } from "../core/vec";
 
 import { Actor } from "excalibur";
 
@@ -21,6 +22,29 @@ export class DrawLayer extends Actor {
     this.graphics.forceOnScreen = true;
     this.graphics.onPostDraw = context => draw(context);
   }
+}
+
+/**
+ * How much nearer the viewer something drawn over an actor is than the actor: next to nothing, so whatever stands in front
+ * of it still covers both. Of all that's drawn just as near, plain pictures come before any with a material on, so an actor
+ * with an outline around it would cover what's drawn over it.
+ */
+const NEARER = 0.000001;
+
+/**
+ * Draws over an actor, in world units from where it stands, whatever outlines it.
+ *
+ * @param context The graphics context, moved to the actor and scaled as it is
+ * @param scale How large the actor is drawn
+ * @param draw Draws it
+ */
+export function drawOver(context: ExcaliburGraphicsContext, scale: TVec, draw: () => void): void {
+  context.save();
+  context.material = null;
+  context.z += NEARER;
+  context.scale(1 / scale.x, 1 / scale.y);
+  draw();
+  context.restore();
 }
 
 /**

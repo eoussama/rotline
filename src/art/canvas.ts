@@ -1,6 +1,9 @@
 import type { ImageSourceOptions } from "excalibur";
+import type { TVec } from "../core/vec";
 
 import { ImageSource, ImageSourceAttributeConstants } from "excalibur";
+
+import { ZERO } from "../core/vec";
 
 
 
@@ -48,6 +51,18 @@ export function paintedImage(canvas: HTMLCanvasElement, options?: ImageSourceOpt
   void source.ready.then(() => source.image.setAttribute(ImageSourceAttributeConstants.ForceUpload, "true"));
 
   return source;
+}
+
+/**
+ * Lays out a path from point to point, for what comes next to close, fill or stroke.
+ *
+ * @param context The canvas
+ * @param points The points
+ * @param by How far all of it is shifted
+ */
+export function trace(context: CanvasRenderingContext2D, points: readonly TVec[], by: TVec = ZERO): void {
+  context.beginPath();
+  points.forEach(({ x, y }) => context.lineTo(x + by.x, y + by.y));
 }
 
 /**
