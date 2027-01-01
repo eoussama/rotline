@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TTile } from "../core/grid";
 import type { TArena } from "./arena";
+import type { TCourse } from "./course";
 import type { TDistrict } from "./districts";
 import type { TBlock, TNode, TStreet, TWay } from "./lattice";
 
@@ -8,6 +9,7 @@ import { isDefined } from "@eoussama/core";
 
 import { diceFor } from "../core/seed";
 import { blockIn, inArena } from "./arena";
+import { streetKey } from "./course";
 import { districtOf, DISTRICTS } from "./districts";
 import { Land, middleOf } from "./land";
 import { ACROSS, beside, blockCells, DOWN, holdsBarricade, isLaid, keyOf, ringOf, START_CELL, WAY_LIST } from "./lattice";
@@ -155,13 +157,15 @@ function placeOf(cell: TTile): { readonly node: TNode; readonly column: number; 
  * whole town stays connected; quarters in open districts run free and may open a square in their
  * middle, and closed districts take most streets into their lots, leaving alleys with one way
  * through. Streets end at the sea. In a town with an arena, its streets all run free, and those out of
- * it are gated. Everything here is worked out from the seed and the coordinates
- * alone, so it's the same whatever has been built.
+ * it are gated; in one that's raced through, so do those on the way. Everything here is worked out from
+ * the seed and the coordinates alone, so it's the same whatever has been built.
  */
 export class Streets {
   readonly land: Land;
   readonly #seed: number;
   readonly #arena: TNullable<TArena>;
+  /** The streets a race goes down, by name */
+  readonly #raced: ReadonlySet<string>;
   /** Each block's district, worked out once */
   readonly #districts = new Map<string, TDistrict>();
   readonly #streets = new Map<string, TStreet>();
@@ -175,10 +179,12 @@ export class Streets {
    *
    * @param seed The run's seed
    * @param arena The part of town a match is played in, if any
+   * @param course The way a race is run through it, if any
    */
-  constructor(seed: number, arena: TNullable<TArena> = null) {
+  constructor(seed: number, arena: TNullable<TArena> = null, course: TNullable<TCourse> = null) {
     this.#seed = seed;
     this.#arena = arena;
+    this.#raced = new Set(course?.nodes.slice(1).map((node, index) => streetKey(course.nodes[index] ?? node, node)));
     this.land = new Land(seed);
   }
 
@@ -247,6 +253,10 @@ export class Streets {
         const ends = [edge.from, endOf(edge)].filter(node => inArena(this.#arena as TArena, node)).length;
 
         street = ends === 2 ? "free" : ends === 1 ? "gated" : street;
+      }
+
+      if (this.#raced.has(streetKey(edge.from, endOf(edge)))) {
+        street = "free";
       }
 
       this.#streets.set(key, street);

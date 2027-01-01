@@ -1,6 +1,7 @@
 import type { TNullable } from "@eoussama/core";
 import type { TDefenseId } from "../content/defenses";
 import type { TPerkId } from "../content/perks";
+import type { TVehicleId } from "../content/vehicles";
 import type { TStock } from "../core/armory";
 import type { TFragment } from "../core/fragment";
 import type { TTile } from "../core/grid";
@@ -8,6 +9,7 @@ import type { TPropCatalog } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TArena } from "./arena";
 import type { TNeighbor } from "./car-room";
+import type { TCourse } from "./course";
 import type { TDistrict } from "./districts";
 import type { THarbor } from "./harbor";
 import type { TLandmark } from "./landmarks";
@@ -18,6 +20,7 @@ import { isDefined } from "@eoussama/core";
 import { DEFENSES } from "../content/defenses";
 import { PACK_PERK, PERKS, TRAP_PERKS } from "../content/perks";
 import { BARE_STOCK, drivesAny, fillIn, freshFirst, FULL_STOCK, inStock } from "../core/armory";
+import { WHOLE_WORKS } from "../core/car-parts";
 import { CELL_TILES } from "../core/grid";
 import { pickOne, shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
@@ -26,8 +29,10 @@ import { arenaFinds, arenaMiddle, arenaNodes, arenasOf, AROUND, blockIn, findsDi
 import { leaveAskew } from "./askew";
 import { FragmentBuilder } from "./builder";
 import { buildingsFragment } from "./buildings";
-import { neighborOf } from "./car-room";
+import { imageAbout, neighborOf } from "./car-room";
 import { leaveSupplies } from "./car-supplies";
+import { CARS, waysOf } from "./cars";
+import { courseOf, gridAhead, gridSpots, gridTiles } from "./course";
 import { byWeight, DISTRICTS } from "./districts";
 import { meanGrowth, overgrowthOf } from "./greenery";
 import { harborOf, inWake, pierFragment } from "./harbor";
@@ -471,7 +476,7 @@ export function sectorFinds(seed: number, sector: TTile, room: TFindRoom, stock:
  * A seeded town that grows: which crossings and blocks are built, which crossings the player has
  * reached, and the fragments each step adds. The same seed always builds the same town, in whatever
  * order its doors are opened or the camera shows it. With an arena it's a match's: the arena and the town around
- * it, where nothing past the arena is of any use.
+ * it, where nothing past the arena is of any use. Raced through, it starts from where the race does, with cars lined up.
  */
 export class TownPlan {
   readonly seed: number;
@@ -480,6 +485,10 @@ export class TownPlan {
   readonly harbor: TNullable<THarbor>;
   /** The part of town a match is played in, or `null` for a run's town */
   readonly arena: TNullable<TArena>;
+  /** The way a race is run through town, or `null` when there's none */
+  readonly course: TNullable<TCourse>;
+  /** The make of car everyone races in */
+  readonly #racer: TNullable<TVehicleId>;
   readonly #catalog: TPropCatalog;
   readonly #stock: TStock;
   readonly #landmarks: TLandmarks;
@@ -502,11 +511,14 @@ export class TownPlan {
    * @param stock What the player's runs can bring, everything when left out
    * @param withHarbor Whether there's a boat to get away on
    * @param arena The part of town a match is played in, or `null` for a run
+   * @param racer The make of car a race is run in, or `null` for no race
    */
-  constructor(seed: number, catalog: TPropCatalog, stock: TStock = FULL_STOCK, withHarbor = false, arena: TNullable<TArena> = null) {
+  constructor(seed: number, catalog: TPropCatalog, stock: TStock = FULL_STOCK, withHarbor = false, arena: TNullable<TArena> = null, racer: TNullable<TVehicleId> = null) {
     this.seed = seed;
     this.arena = arena;
-    this.streets = new Streets(seed, arena);
+    this.#racer = racer;
+    this.course = racer && courseOf(seed, new Streets(seed));
+    this.streets = new Streets(seed, arena, this.course);
     this.harbor = withHarbor ? harborOf(seed, this.streets) : null;
     this.#catalog = catalog;
     this.#stock = stock;
@@ -514,7 +526,8 @@ export class TownPlan {
   }
 
   /**
-   * Starts the town: the start, then everything around it, or a match's whole arena and what's around that.
+   * Starts the town: the start, then everything around it, or a match's whole arena and what's around that. A race has a
+   * start of its own.
    *
    * @returns The fragments, in order
    */
@@ -525,6 +538,21 @@ export class TownPlan {
       return [player, ...[...arenaNodes(this.arena), ...arenaNodes(this.arena, 1)].flatMap(node => this.build(node))];
     }
 
+    if (this.course) {
+      const [first = START_NODE] = this.course.nodes;
+
+      return [new FragmentBuilder(this.#catalog).player(gridAhead(this.course)).build(), ...this.reach(first)];
+    }
+
+    return [this.#begin(), ...this.reach(START_NODE)];
+  }
+
+  /**
+   * Builds the town's own start, with its four lots.
+   *
+   * @returns It
+   */
+  #begin(): TFragment {
     this.#built.add(keyOf(START_NODE));
 
     const start = startFragment(this.seed, this.#catalog, this.#stock);
@@ -534,7 +562,7 @@ export class TownPlan {
       this.#blocks.set(keyOf(lot.block), stands);
     }
 
-    return [start, ...this.reach(START_NODE)];
+    return start;
   }
 
   /**
@@ -586,6 +614,11 @@ export class TownPlan {
       return [];
     }
 
+    // A race may come by the town's own start, which is all one piece: no one starts there then.
+    if (ringOf(node) <= 1 && !this.#built.has(keyOf(START_NODE))) {
+      return [{ ...this.#begin(), player: null }, ...this.build(node)];
+    }
+
     this.#built.add(keyOf(node));
 
     const { land } = this.streets;
@@ -625,10 +658,44 @@ export class TownPlan {
 
     // A match's streets are kept as they are, the same for everyone from wherever they come.
     const around = [...new Set(blocksAround(node).map(block => this.#blocks.get(keyOf(block)))), ...waters.map(water => neighborOf(water, this.#catalog))].filter(isDefined);
-    const left = this.arena ? fragment : leaveBadly(fragment, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), { kept, around });
-    const crossing = this.#supplied(this.#parked(left, reserved), this.streets.district(node), ROAD_SUPPLY_SALT, node, kept);
+    const grid = this.#isGrid(node);
+    const left = this.arena || grid ? fragment : leaveBadly(fragment, this.#catalog, diceFor(this.seed, STRANDED_SALT, node.x, node.y), { kept, around });
+    const parked = this.#parked(left, reserved);
+    const crossing = grid ? this.#linedUp(parked) : this.#supplied(parked, this.streets.district(node), ROAD_SUPPLY_SALT, node, kept);
 
     return [...blocks, crossing, ...waters, ...pier];
+  }
+
+  /**
+   * Checks whether a race starts from a crossing.
+   *
+   * @param node The crossing
+   * @returns Whether one does
+   */
+  #isGrid(node: TNode): boolean {
+    const first = this.course?.nodes[0];
+
+    return first !== undefined && keyOf(first) === keyOf(node);
+  }
+
+  /**
+   * Lines up the cars a race is run in, whole and with full tanks, pointing the way it goes.
+   *
+   * @param built The crossing it starts from
+   * @returns It, with the cars on it
+   */
+  #linedUp(built: TFragment): TFragment {
+    const { course } = this;
+    const model = CARS.across.find(({ make }) => make === this.#racer)?.model;
+    const ahead = course?.way === "east" ? 1 : -1;
+    const car = model && waysOf(model).find(({ faces }) => Math.cos(faces) * ahead > 0.999);
+    const spec = car && this.#catalog.get(car.prop);
+
+    if (!course || !spec) {
+      return built;
+    }
+
+    return { ...built, props: [...built.props, ...gridSpots(course).map(spot => ({ name: spec.name, image: imageAbout(spec, spot), worn: 1, works: WHOLE_WORKS }))] };
   }
 
   /**
@@ -657,8 +724,8 @@ export class TownPlan {
   }
 
   /**
-   * Lists the tiles by a crossing where nothing is put down: where a match's players come from, and under the
-   * boat's parts.
+   * Lists the tiles by a crossing where nothing is put down: where a match's players come from, where a race starts, and
+   * under the boat's parts.
    *
    * @param node The crossing
    * @returns The tiles
@@ -668,6 +735,10 @@ export class TownPlan {
       const start = middleTile(node);
 
       return [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => ({ x: start.x + dx, y: start.y + dy })));
+    }
+
+    if (this.course && this.#isGrid(node)) {
+      return gridTiles(this.course);
     }
 
     return this.harbor?.parts.filter(part => keyOf(part.node) === keyOf(node)).map(({ tile }) => tile) ?? [];
