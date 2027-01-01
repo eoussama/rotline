@@ -5295,7 +5295,7 @@ export class GameScene extends Scene {
   #ringOf(seat: Seat): readonly TSpecialMark[] {
     const { player, profile, special } = seat;
 
-    return special && special.left > 0 && !player.dead && player.rides === null ? [{ at: player.pos, color: ABILITIES[profile.survivor].color, share: special.left / special.lasts, age: special.age }] : [];
+    return special && special.left > 0 && !player.dead && !player.riding ? [{ at: player.pos, color: ABILITIES[profile.survivor].color, share: special.left / special.lasts, age: special.age }] : [];
   }
 
   /**
