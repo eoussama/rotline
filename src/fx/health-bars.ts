@@ -195,7 +195,7 @@ export class HealthBars {
     const width = wide * (1 - going * 0.4);
     const high = zombie ? LAYOUT.bar : LAYOUT.pet.bar;
     // Over the top of it as it's drawn now, however tall its kind stands.
-    const barTop = body.graphics.bounds.top - LAYOUT.over - high - going * MOTION.rise;
+    const barTop = body.graphics.bounds.top + (zombie?.sunk ?? 0) - LAYOUT.over - high - going * MOTION.rise;
     const left = body.pos.x - width / 2;
     const scale = 0.85 + pop * 0.15;
 

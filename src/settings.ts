@@ -50,8 +50,11 @@ export const SETTINGS = {
      * player, move to a spawn nearer, still out of sight, so they never take long to arrive.
      */
     regroup: { seconds: 3, tiles: 36 },
-    /** Seconds a zombie fades in over where it has to appear in sight, behind a window */
-    emergeSeconds: 0.8,
+    /**
+     * How a zombie digs itself out of the ground where it has to appear in sight, such as behind a window: for how many
+     * seconds, or a boss for longer, and how wide the hole it leaves is, as times its body's radius.
+     */
+    dig: { seconds: 1, boss: 1.4, hole: 1.28 },
     /** Body radius for crowding and walls */
     radius: 9,
     /** Radius bullets hit, matching the visible body, which is wider than the crowding radius */

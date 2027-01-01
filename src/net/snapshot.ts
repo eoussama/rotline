@@ -190,7 +190,7 @@ function readSpot(reader: Reader, from: TVec): TVec {
  * @param from The spot places are told from
  */
 function writeBody(writer: Writer, body: TBodyLook, from: TVec): void {
-  const { id, kind, at, facing, pose, elite, glow, burning, hop, shown, winds, health } = body;
+  const { id, kind, at, facing, pose, elite, glow, burning, hop, dug, winds, health } = body;
 
   writer.u16(id % 0x10000);
   writer.u8(KINDS.indexOf(kind) * POSE_ROOM + POSES.indexOf(pose));
@@ -199,7 +199,7 @@ function writeBody(writer: Writer, body: TBodyLook, from: TVec): void {
     + (glow === "rage" ? TELLS.rage : 0)
     + (glow === "chill" ? TELLS.chill : 0)
     + (hop > 0 ? TELLS.hop : 0)
-    + (shown < 1 ? TELLS.rising : 0)
+    + (dug < 1 ? TELLS.rising : 0)
     + (winds ? TELLS.winds : 0)
     + (isDefined(health) ? TELLS.health : 0)
     + (burning ? TELLS.burning : 0),
@@ -215,8 +215,8 @@ function writeBody(writer: Writer, body: TBodyLook, from: TVec): void {
     writer.u8(Math.min(SHARE, Math.round(hop)));
   }
 
-  if (shown < 1) {
-    writer.u8(shareOf(shown));
+  if (dug < 1) {
+    writer.u8(shareOf(dug));
   }
 
   if (winds) {
@@ -254,7 +254,7 @@ function readBody(reader: Reader, from: TVec): TBodyLook {
     facing: readAngle(reader),
     elite: has(TELLS.elite) ? listed(ELITE_LIST, reader.u8()) : null,
     hop: has(TELLS.hop) ? reader.u8() : 0,
-    shown: has(TELLS.rising) ? reader.u8() / SHARE : 1,
+    dug: has(TELLS.rising) ? reader.u8() / SHARE : 1,
     winds: has(TELLS.winds) ? { move: listed(MOVES, reader.u8()), angle: readAngle(reader), left: reader.u8() / CENTI, pace: reader.u8() } : null,
     health: has(TELLS.health) ? reader.u8() / SHARE : null,
   };

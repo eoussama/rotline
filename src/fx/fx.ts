@@ -24,6 +24,7 @@ import { goreOf } from "../art/gore";
 import { BARRELS } from "../content/barrels";
 import { MELEE } from "../content/weapons";
 import { isBoss, ZOMBIES } from "../content/zombies";
+import { OUT } from "../core/digging";
 import { pickOne } from "../core/random";
 import { litAt } from "../core/shade";
 import { length, offset, sub } from "../core/vec";
@@ -38,6 +39,7 @@ import { DrawLayer, stamp } from "./draw-layer";
 import { Gunfire } from "./gunfire";
 import { HealthBars } from "./health-bars";
 import { Particles } from "./particles";
+import { Pits } from "./pits";
 import { Swipes } from "./swipes";
 import { fxTextures } from "./textures";
 
@@ -177,6 +179,12 @@ const BARREL = { perPuff: 0.035, most: 1, smokes: 0.12, cooling: 0.55, rest: 0.1
 const TREAD = { width: 6.5, lap: 2 } as const;
 
 /**
+ * How a zombie climbs out of the ground: how big the clods it throws up are, for its own size, and how hard they fly
+ * against a blast's, and how much of its shape springing out squashes.
+ */
+const CLIMB = { clods: 0.85, force: 0.42, squash: 0.14 } as const;
+
+/**
  * What the effects ask of the world, and tell it, for sounds.
  */
 export interface TFxListeners {
@@ -208,6 +216,7 @@ export class Fx {
   readonly #decals = new Decals(SETTINGS.fx.most.high.decals);
   /** The marks of sliding tires, kept apart so no blood makes way for them */
   readonly #treads = new Decals(SETTINGS.fx.most.high.treads);
+  readonly #pits = new Pits(() => fxTextures().pits);
   readonly #gunfire = new Gunfire();
   readonly #blasts: Blasts;
   readonly #bodies: () => Iterable<{ readonly pos: TVec }>;
@@ -253,6 +262,7 @@ export class Fx {
 
       this.#treads.draw(context, viewport);
       this.#decals.draw(context, viewport);
+      this.#pits.draw(context, viewport);
       this.#blasts.drawLights(context);
       this.#drawShadows(context, viewport);
       this.#debris.drawGround(context);
@@ -1434,6 +1444,7 @@ export class Fx {
     this.#debris.update(seconds);
     this.#decals.update(seconds);
     this.#treads.update(seconds);
+    this.#pits.update(seconds);
     this.#gunfire.update(seconds);
     this.#blasts.update(seconds);
     this.#swipes.update(seconds);
@@ -1468,6 +1479,7 @@ export class Fx {
     this.#debris.reset();
     this.#decals.reset();
     this.#treads.reset();
+    this.#pits.reset();
     this.#gunfire.reset();
     this.#blasts.reset();
     this.#swipes.reset();
@@ -1511,11 +1523,12 @@ export class Fx {
    * @param count How many
    * @param tint Their color
    * @param size How big they are
+   * @param force How hard they're thrown, against a blast
    */
-  #scatter(position: TVec, count: number, tint: Color, size: number): void {
+  #scatter(position: TVec, count: number, tint: Color, size: number, force = 1): void {
     for (let chunk = 0; chunk < count; chunk++) {
       this.#debris.throw(
-        { x: position.x, y: position.y, angle: this.#random() * Math.PI * 2, speed: 80 + this.#random() * 200, lift: 160 + this.#random() * 220, spin: (this.#random() - 0.5) * 30, height: 6 },
+        { x: position.x, y: position.y, angle: this.#random() * Math.PI * 2, speed: (80 + this.#random() * 200) * force, lift: (160 + this.#random() * 220) * force, spin: (this.#random() - 0.5) * 30, height: 6 },
         { image: fxTextures().chunk, scale: size * (0.5 + this.#random() * 0.6), tint, linger: 4 },
       );
     }
@@ -1741,15 +1754,41 @@ export class Fx {
   }
 
   /**
-   * The ground breaks open where something was called up.
+   * A zombie heaves itself up out of the ground, which breaks open round it at first: earth flies, and its near edge
+   * hides what's still down there.
+   *
+   * @param zombie The zombie
+   * @param heave Which heave it is, from 0, and {@link OUT} as it's out
+   */
+  heave(zombie: Zombie, heave: number): void {
+    const { pos, hole, scale: size, graphics, tag } = zombie;
+    const at = { x: pos.x, y: pos.y };
+
+    if (heave === OUT) {
+      graphics.onPostDraw = null;
+      zombie.squash(CLIMB.squash);
+      this.#particles.burst("dust", at, 5);
+
+      return;
+    }
+
+    if (!graphics.onPostDraw) {
+      const edge = this.#pits.open(at, hole, tag);
+
+      graphics.onPostDraw = context => edge(context, zombie.scale);
+    }
+
+    this.#particles.burst("dust", at, heave === 0 ? 8 : 4);
+    this.#scatter(at, heave === 0 ? 5 : 3, TINTS.earth, CLIMB.clods * size.y, CLIMB.force);
+  }
+
+  /**
+   * Something calls a zombie up, which digs itself out: what called it wells up with it.
    *
    * @param at Where
-   * @param acid Whether acid wells up out of it rather than earth
+   * @param acid Whether that's acid
    */
   unearth(at: TVec, acid: boolean): void {
-    this.#particles.burst("dust", at, 14);
-    this.#crack(at, 30);
-
     if (acid) {
       this.#particles.burst("venom", at, 16, -Math.PI / 2, 1.8);
       this.#blasts.splash(at, 34, TINTS.acid, 0.35);
@@ -1758,7 +1797,6 @@ export class Fx {
       return;
     }
 
-    this.#scatter(at, 6, TINTS.earth, 0.5);
     this.#particles.burst("void", at, 8, -Math.PI / 2, 1.6);
     this.#blasts.light(at, 36, TINTS.void, 0.3);
   }

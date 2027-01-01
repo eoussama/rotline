@@ -1,8 +1,10 @@
 import type { ImageSource } from "excalibur";
 import type { TVec } from "../core/vec";
+import type { TPit } from "./pits";
 
 import { blob, paintCanvas, paintedImage } from "../art/canvas";
 import { Resources } from "../resources";
+import { paintPit } from "./pits";
 
 
 
@@ -33,6 +35,8 @@ export interface TFxTextures {
   readonly scorches: readonly HTMLImageElement[];
   /** Broken ground, cracked out from its middle */
   readonly cracks: readonly HTMLCanvasElement[];
+  /** The ground broken open where something dug itself out of it, in a few shapes */
+  readonly pits: readonly TPit[];
   /** A short curl of foam, as the sea's own ripples are drawn, for a boat's wash */
   readonly foam: ImageSource;
   /** A stretch of the mark a sliding tire leaves, soft at its sides, along x */
@@ -300,6 +304,7 @@ export function fxTextures(): TFxTextures {
     }),
     scorches: Resources.fx.scorches.map(scorch => scorch.image),
     cracks: [cracks(7), cracks(21), cracks(34)],
+    pits: [7, 20, 33].map(paintPit),
   };
 
   return textures;

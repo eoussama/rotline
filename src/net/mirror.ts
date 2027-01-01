@@ -228,10 +228,10 @@ export class Mirror {
       const then = next?.bodies.get(body.id);
 
       if (then) {
-        const { winds, hop } = body;
+        const { winds, hop, dug } = body;
         const left = winds && then.winds ? winds.left + (then.winds.left - winds.left) * share : winds?.left ?? 0;
 
-        return { ...body, ...this.#moved(body, then, share, span), hop: hop + (then.hop - hop) * share, winds: winds && { ...winds, left } };
+        return { ...body, ...this.#moved(body, then, share, span), hop: hop + (then.hop - hop) * share, dug: dug + (then.dug - dug) * share, winds: winds && { ...winds, left } };
       }
 
       const whole = !next || next.pieces.size >= next.count;

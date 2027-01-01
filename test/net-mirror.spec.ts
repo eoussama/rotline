@@ -12,7 +12,7 @@ import { PIECE_SIZE, readSnapshotPiece, writeSnapshot } from "../src/net/snapsho
 
 
 function body(id: number, x: number, more: Partial<TBodyLook> = {}): TBodyLook {
-  return { id, kind: "walker", at: { x, y: 2000 }, facing: 0, pose: "move", elite: null, glow: null, burning: false, hop: 0, shown: 1, winds: null, health: null, ...more };
+  return { id, kind: "walker", at: { x, y: 2000 }, facing: 0, pose: "move", elite: null, glow: null, burning: false, hop: 0, dug: 1, winds: null, health: null, ...more };
 }
 
 function player(seat: number, x: number, more: Partial<TPlayerLook> = {}): TPlayerLook {
@@ -55,7 +55,7 @@ function through(sent: TSnapshot): TSnapshotPiece[] {
 
 describe("snapshots", () => {
   it("come through as they were, near enough not to see", () => {
-    const special = body(65_535, 5400.3, { kind: "butcher", pose: "attack", elite: "bounty", hop: 40, shown: 0.4, winds: { move: "slam", angle: 2, left: 0.5, pace: 48 }, burning: true, health: 0.75 });
+    const special = body(65_535, 5400.3, { kind: "butcher", pose: "attack", elite: "bounty", hop: 40, dug: 0.4, winds: { move: "slam", angle: 2, left: 0.5, pace: 48 }, burning: true, health: 0.75 });
     const sent = snapshot(90_000, [body(1, 4000.13), special], [player(0, 5000), player(3, 9000, { standing: "down", bleed: 21.5, helped: 0.5, pets: [pet(0, 8990), pet(3, 9010, { inside: true, health: 0.001 })] }), player(2, 7000, { standing: "out", due: true })]);
     const [piece] = through(sent);
 
@@ -94,7 +94,7 @@ describe("snapshots", () => {
   });
 
   it("split so each piece fits in one packet, whatever's in them", () => {
-    const crowd = Array.from({ length: 160 }, (_, id) => body(id, 5000 + id, { elite: "armored", hop: 3, shown: 0.5, winds: { move: "leap", angle: 1, left: 1, pace: 50 }, health: 1 }));
+    const crowd = Array.from({ length: 160 }, (_, id) => body(id, 5000 + id, { elite: "armored", hop: 3, dug: 0.5, winds: { move: "leap", angle: 1, left: 1, pace: 50 }, health: 1 }));
     const pack = Array.from({ length: LARGEST_PACK }, (_, slot) => pet(slot, 1));
     const pieces = writeSnapshot([1], snapshot(1, crowd, [0, 1, 2, 3].map(seat => player(seat, 5000, { standing: "down", bleed: 1, pets: pack })), Array.from({ length: 16 }, (_, id) => car(id, 5000))));
 

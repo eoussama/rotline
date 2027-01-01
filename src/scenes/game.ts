@@ -829,6 +829,7 @@ export class GameScene extends Scene {
       slam: position => this.#onSlam(position),
       tear: (window, zombie) => this.#cues.tearBoard(this.#middle(window.tiles), Math.atan2(zombie.facingTo.y, zombie.facingTo.x)),
       step: zombie => this.#feedback.zombieStep(zombie),
+      heaved: (zombie, heave) => this.#feedback.zombieHeave(zombie, heave),
       broke: (zombie, into) => this.#cues.burst(zombie, into === "crawler"),
       // A charge hits harder than even a hydrant takes.
       rammed: barrel => this.#detonate(barrel),

@@ -31,11 +31,12 @@ import { ignite, stepBurn, UNBURNT } from "../core/burn";
 import { blockingAhead } from "../core/carry";
 import { hitsWall, keepAway, resolveCircle, slideCircle } from "../core/collision";
 import { findDetour } from "../core/detour";
+import { heavesBetween } from "../core/digging";
 import { litShare } from "../core/feel";
 import { computeFlowField, flowDirection, flowDistance, stillFlows } from "../core/flow-field";
 import { nearestTiles, tileAt, tileCenter } from "../core/grid";
 import { afterHit } from "../core/health";
-import { addPush, shove, stepPush } from "../core/knockback";
+import { addPush, haltPush, shove, stepPush } from "../core/knockback";
 import { boardedWindowAhead, inWindow } from "../core/level";
 import { strides } from "../core/mix";
 import { Past } from "../core/past";
@@ -233,6 +234,8 @@ export interface THordeListeners {
   readonly tear: (window: TWindow, zombie: Zombie) => void;
   /** A zombie took a step */
   readonly step: (zombie: Zombie) => void;
+  /** A zombie digging itself out of the ground heaved itself up: which heave it was, as {@link heavesBetween} counts them */
+  readonly heaved: (zombie: Zombie, heave: number) => void;
   /** A zombie broke down under its wounds into another kind, which took its place */
   readonly broke: (zombie: Zombie, into: TZombieKind) => void;
   /** A charging zombie ran into a standing barrel */
@@ -327,6 +330,18 @@ const BOSS_DRAG = 0.12;
 const SPLIT_GAP = 10;
 
 /**
+ * How hard what an elite splits into bursts out of it, in world units per second, and how much of its shape that
+ * squashes.
+ */
+const SPLIT_FLING = 190;
+const SPLIT_SQUASH = 0.34;
+
+/**
+ * How far out of view a zombie still shows, as tall as it stands, in world units.
+ */
+const IN_SIGHT = 48;
+
+/**
  * A fire that only shows, on a zombie someone else's device burns.
  */
 const ALIGHT: TBurn = { ...UNBURNT, seconds: 1 };
@@ -364,7 +379,7 @@ export class Horde {
   /** Zombies sent but not yet appeared, waiting for a spawn out of the player's sight */
   #waiting: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly elite: TNullable<TEliteKind> }[] = [];
   /** Zombies to appear at a given spot on the next frame, such as those a splitting elite splits into */
-  #arrivals: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly at: TVec; readonly raised: boolean }[] = [];
+  #arrivals: { readonly kind: TZombieKind; readonly health: number; readonly speed: number; readonly at: TVec; readonly raised: boolean; readonly flung: TNullable<TVec> }[] = [];
   /** Whether a zombie looked for a way round this frame: one does at a time, so a crowd held up at once never slows a frame */
   #sought = false;
   /** How many zombies turned on each machine and each animal this frame */
@@ -913,7 +928,7 @@ export class Horde {
    * @param raised Whether it's called up from the ground, worth little and carrying nothing
    */
   spawnAt(kind: TZombieKind, health: number, speedFactor: number, at: TVec, raised = false): void {
-    this.#arrivals.push({ kind, health, speed: this.#pace(kind, speedFactor), at: { x: at.x, y: at.y }, raised });
+    this.#arrivals.push({ kind, health, speed: this.#pace(kind, speedFactor), at: { x: at.x, y: at.y }, raised, flung: null });
   }
 
   /**
@@ -933,18 +948,41 @@ export class Horde {
   }
 
   /**
-   * Brings in the zombies sent to a spot: each appears there, stepping out of the shadows.
+   * Brings in the zombies sent to a spot: each digs itself out of the ground there, or bursts out of what it was part of.
+   *
+   * @param views What each player's camera shows, in world units
    */
-  #arrive(): void {
-    for (const { kind, health, speed, at, raised } of this.#arrivals.splice(0)) {
+  #arrive(views: readonly TBox[]): void {
+    for (const { kind, health, speed, at, raised, flung } of this.#arrivals.splice(0)) {
       const zombie = this.#pool(kind).acquire();
 
       zombie.revive(at, speed, health);
       zombie.raised = raised;
-      zombie.emerge(SETTINGS.zombie.emergeSeconds);
+
+      if (flung) {
+        addPush(zombie.push, flung, SPLIT_FLING, SPLIT_FLING);
+        zombie.flinch = SETTINGS.zombie.flinch;
+        zombie.squash(SPLIT_SQUASH);
+      }
+      else {
+        this.#surface(zombie, views);
+      }
     }
 
     this.#gather();
+  }
+
+  /**
+   * Has a zombie that just turned up dig itself out of the ground, if anyone's there to see it: out of sight it's just
+   * there.
+   *
+   * @param zombie The zombie
+   * @param views What each player's camera shows, in world units
+   */
+  #surface(zombie: Zombie, views: readonly TBox[]): void {
+    if (views.some(view => circleTouchesBox(zombie.pos, IN_SIGHT, view))) {
+      zombie.dig();
+    }
   }
 
   /**
@@ -960,12 +998,12 @@ export class Horde {
 
   /**
    * Outlines a zombie by what it is or what's come over it: an elite in its own color, always,
-   * then a frenzy in red, then a chill in ice.
+   * then a frenzy in red, then a chill in ice. One still in the ground gets none yet, which would run along the ground too.
    *
    * @param zombie The zombie
    */
   #dress(zombie: Zombie): void {
-    const glow: TNullable<TZombieGlow> = isDefined(zombie.elite) ? "elite" : zombie.rage > 0 ? "rage" : zombie.chill > 0 ? "chill" : null;
+    const glow: TNullable<TZombieGlow> = zombie.dug < 1 ? null : isDefined(zombie.elite) ? "elite" : zombie.rage > 0 ? "rage" : zombie.chill > 0 ? "chill" : null;
 
     if (glow === zombie.glow) {
       return;
@@ -1067,7 +1105,7 @@ export class Horde {
 
   /**
    * Brings in the zombies waiting, each at a spawn out of sight near one of the players, who take turns, or
-   * while every spawn is in sight, in a room behind a window, fading in as if stepping out of the shadows.
+   * while every spawn is in sight, in a room behind a window, where it digs itself out of the ground.
    * With no such room either, they step out as far from the player as can be, so a wave always comes.
    *
    * @param views What each player's camera shows, in world units
@@ -1097,7 +1135,7 @@ export class Horde {
       this.#crown(zombie, next.elite);
 
       if (!unseen) {
-        zombie.emerge(SETTINGS.zombie.emergeSeconds);
+        this.#surface(zombie, views);
       }
 
       this.#waiting.shift();
@@ -1157,7 +1195,7 @@ export class Horde {
 
       if (behind) {
         zombie.relocate(behind);
-        zombie.emerge(SETTINGS.zombie.emergeSeconds);
+        this.#surface(zombie, views);
       }
     }
   }
@@ -1300,7 +1338,7 @@ export class Horde {
     Zombie.after(this.#zombies.map(({ tag }) => tag));
 
     for (const zombie of this.#zombies) {
-      const { kind, elite, powers, seen: { shown } } = zombie;
+      const { kind, elite, powers } = zombie;
       const boost = isDefined(elite) ? ELITES[elite] : { health: 1, speed: 1 };
 
       zombie.speed = this.#pace(kind, speedFactor) * boost.speed;
@@ -1308,7 +1346,6 @@ export class Horde {
       zombie.health *= boost.health;
       zombie.powers = powers.phase === "windup" ? powers : createPowers(SETTINGS.powers.firstCooldown);
       zombie.attackCooldown = SETTINGS.zombie.windUp;
-      zombie.emerging = (1 - shown) * SETTINGS.zombie.emergeSeconds;
       zombie.hop(0);
     }
 
@@ -1325,8 +1362,10 @@ export class Horde {
   #mimic(zombie: Zombie, body: TBodyLook, seconds: number): void {
     const { elite, glow, burning, winds, health } = body;
     const from = { x: zombie.pos.x, y: zombie.pos.y };
+    const { dug } = zombie;
 
     zombie.mimic(body);
+    this.#heave(zombie, dug);
     zombie.elite = elite;
     zombie.rage = glow === "rage" ? 1 : 0;
     zombie.chill = glow === "chill" ? 1 : 0;
@@ -1346,6 +1385,18 @@ export class Horde {
 
     if (walked.steps > 0) {
       this.#on.step(zombie);
+    }
+  }
+
+  /**
+   * Tells of the heaves a zombie took on its way out of the ground since a moment ago.
+   *
+   * @param zombie The zombie
+   * @param before How far along it was then, which is all the way for one that only starts
+   */
+  #heave(zombie: Zombie, before: number): void {
+    for (const heave of heavesBetween(before > zombie.dug ? 0 : before, zombie.dug)) {
+      this.#on.heaved(zombie, heave);
     }
   }
 
@@ -1462,7 +1513,7 @@ export class Horde {
     this.#pets = pets;
     this.#track(prey);
     this.#appear(views);
-    this.#arrive();
+    this.#arrive(views);
     this.#choosePrey();
     this.#regroup(views, seconds);
     this.#burnAll(seconds);
@@ -1472,7 +1523,6 @@ export class Horde {
     this.#attackers.clear();
 
     for (const zombie of this.#zombies) {
-      zombie.stepEmerging(seconds, SETTINGS.zombie.emergeSeconds);
       this.#light(zombie);
       zombie.flinch = Math.max(0, zombie.flinch - seconds);
       zombie.chill = Math.max(0, zombie.chill - seconds);
@@ -1502,6 +1552,16 @@ export class Horde {
       }
 
       const chase = this.#chaseOf(zombie);
+
+      // Till it's out of the ground it only reaches for whoever it's after.
+      if (zombie.dug < 1) {
+        const { dug } = zombie;
+
+        zombie.climb(chase ? sub(chase.player.pos, zombie.pos) : ZERO, seconds);
+        this.#heave(zombie, dug);
+
+        continue;
+      }
 
       // What it does is the doing of whoever it's after, such as the barrel they had it run into.
       if (chase) {
@@ -1566,6 +1626,7 @@ export class Horde {
     next.walk(zombie.facingTo);
     // What was dug up is still worth next to nothing.
     next.raised = zombie.raised;
+    next.dig(zombie.dug);
     // Whatever else hits it this frame finds nothing left of it.
     zombie.health = 0;
     this.#pool(zombie.kind).release(zombie);
@@ -1590,7 +1651,7 @@ export class Horde {
       for (let index = 0; index < count; index++) {
         const side = rotate({ x: SPLIT_GAP, y: 0 }, (index / count) * Math.PI * 2);
 
-        this.#arrivals.push({ kind: zombie.kind, health: Math.max(1, Math.round(zombie.maxHealth * health)), speed, at: add(zombie.pos, side), raised: false });
+        this.#arrivals.push({ kind: zombie.kind, health: Math.max(1, Math.round(zombie.maxHealth * health)), speed, at: add(zombie.pos, side), raised: false, flung: normalize(side) });
       }
     }
   }
@@ -1716,6 +1777,13 @@ export class Horde {
    */
   #shove(zombie: Zombie, seconds: number): void {
     if (zombie.push.x === 0 && zombie.push.y === 0) {
+      return;
+    }
+
+    // Nothing budges one that's still in the ground.
+    if (zombie.dug < 1) {
+      haltPush(zombie.push);
+
       return;
     }
 

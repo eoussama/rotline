@@ -1350,6 +1350,16 @@ export class Feedback {
   }
 
   /**
+   * A zombie digging itself out of the ground heaved itself up, which every device sees for itself.
+   *
+   * @param zombie The zombie
+   * @param heave Which heave it was
+   */
+  zombieHeave(zombie: Zombie, heave: number): void {
+    this.#attacks.heaved(zombie, heave);
+  }
+
+  /**
    * A zombie broke down under its wounds: its head and flesh burst off, or its legs give out.
    *
    * @param zombie The zombie, as it was

@@ -44,6 +44,8 @@ export class FrameAnimation extends Graphic {
   readonly #frameCount: number;
   #elapsedMs = 0;
   #token = -1;
+  /** How much of its height is in the ground, from 0 to 1, and how far below the feet the ground hides it, in the sheet's pixels */
+  #sunk = { share: 0, edge: 0 };
 
   /**
    * Creates the animation, starting from its first frame.
@@ -81,6 +83,17 @@ export class FrameAnimation extends Graphic {
    */
   override get localBounds(): BoundingBox {
     return this.#bounds;
+  }
+
+  /**
+   * Sinks it into the ground, which hides what's in it.
+   *
+   * @param share How much of its height is in the ground, from 0 to 1
+   * @param edge How far below where the feet belong the ground hides it, in the sheet's pixels
+   */
+  sink(share: number, edge: number): void {
+    this.#sunk.share = share;
+    this.#sunk.edge = edge;
   }
 
   /**
@@ -123,11 +136,19 @@ export class FrameAnimation extends Graphic {
    */
   protected override _drawImage(context: ExcaliburGraphicsContext, x: number, y: number): void {
     const index = this.frameIndex;
+    const { share, edge } = this.#sunk;
+    const down = share * this.#bounds.height;
 
     for (const { source, frames, tint, offset } of this.#options.layers) {
       const frame = frames[index];
 
       if (!isDefined(frame)) {
+        continue;
+      }
+
+      const height = share > 0 ? Math.min(frame.height, Math.floor(edge - frame.top - down)) : frame.height;
+
+      if (height <= 0) {
         continue;
       }
 
@@ -137,7 +158,7 @@ export class FrameAnimation extends Graphic {
         context.tint = tint;
       }
 
-      context.drawImage(source.image, frame.x, frame.y, frame.width, frame.height, x + frame.left + (offset?.x ?? 0), y + frame.top + (offset?.y ?? 0), frame.width, frame.height);
+      context.drawImage(source.image, frame.x, frame.y, frame.width, height, x + frame.left + (offset?.x ?? 0), y + frame.top + down + (offset?.y ?? 0), frame.width, height);
       context.restore();
     }
   }

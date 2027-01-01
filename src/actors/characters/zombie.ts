@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { Material } from "excalibur";
+import type { Engine, Material } from "excalibur";
 import type { TCharacterSkin } from "../../art/skin";
 import type { TEliteKind } from "../../content/elites";
 import type { TZombieKind } from "../../content/zombies";
@@ -10,9 +10,13 @@ import type { TVec } from "../../core/vec";
 import type { TDevice } from "../../systems/defenses";
 import type { TBodyLook } from "../../systems/looks";
 
+import { FrameAnimation } from "../../art/frame-animation";
+import { isBoss, ZOMBIES } from "../../content/zombies";
 import { UNBURNT } from "../../core/burn";
+import { riseOf } from "../../core/digging";
 import { createPowers } from "../../core/powers";
 import { bendToward } from "../../core/shot";
+import { SLANT } from "../../core/slant";
 import { wayOf } from "../../core/vec";
 import { SETTINGS } from "../../settings";
 import { Character } from "./character";
@@ -29,6 +33,12 @@ const IDS = 0xFFFF;
  * have been out of sight.
  */
 const TAGS_APART = 1000;
+
+/**
+ * How far down the near edge of the hole it climbs out of the ground hides it, as a share of the way there from its
+ * middle.
+ */
+const BRINK = 0.92;
 
 /**
  * What a zombie glows with.
@@ -120,10 +130,8 @@ export class Zombie extends Character {
   stride = 0;
   /** Seconds it has been out of the player's sight */
   unseen = 0;
-  /** Seconds left of its fading in, where it appeared in sight */
-  emerging = 0;
-  /** How much of it has faded in, from 0 to 1 */
-  #emerged = 1;
+  /** How far along it is with digging itself out of the ground, from 0 to 1, when it's out */
+  #dug = 1;
   /** How much of it the player's light shows, from 0 to 1: all of it but in the dark */
   #lit = 1;
 
@@ -185,35 +193,86 @@ export class Zombie extends Character {
     this.graphics.material = null;
     this.pose = "move";
     this.unseen = 0;
-    this.emerging = 0;
-    this.#emerged = 1;
+    this.graphics.onPostDraw = null;
+    this.#dug = 1;
     this.#lit = 1;
-    this.#showOpacity();
+    this.graphics.opacity = 1;
     this.unsquash();
   }
 
   /**
-   * Fades it in over a while, as if stepping out of the shadows, where it appeared in sight.
+   * How far along it is with digging itself out of the ground, from 0 to 1, when it's out.
    *
-   * @param seconds How long it takes
+   * @returns The share
    */
-  emerge(seconds: number): void {
-    this.emerging = seconds;
-    this.#emerged = 0;
-    this.#showOpacity();
+  get dug(): number {
+    return this.#dug;
   }
 
   /**
-   * Carries on fading in, if it is.
+   * How wide the hole it digs itself out of is, from its middle, in world units.
    *
-   * @param seconds The frame time
-   * @param total How long fading in takes
+   * @returns The radius
    */
-  stepEmerging(seconds: number, total: number): void {
-    if (this.emerging > 0) {
-      this.emerging = Math.max(0, this.emerging - seconds);
-      this.#emerged = 1 - this.emerging / total;
-      this.#showOpacity();
+  get hole(): number {
+    return ZOMBIES[this.kind].radius * SETTINGS.zombie.dig.hole;
+  }
+
+  /**
+   * Has it dig itself out of the ground where it is, which {@link climb} sees to.
+   *
+   * @param from How far along it is already, from 0 to 1
+   */
+  dig(from = 0): void {
+    this.#dug = from;
+  }
+
+  /**
+   * Carries on climbing out of the ground.
+   *
+   * @param toward The way to whoever it's after, whom it reaches for
+   * @param seconds The frame time
+   */
+  climb(toward: TVec, seconds: number): void {
+    const { seconds: usual, boss } = SETTINGS.zombie.dig;
+
+    this.#dug = Math.min(1, this.#dug + seconds / (isBoss(this.kind) ? boss : usual));
+    this.strike(toward);
+  }
+
+  /**
+   * The middle of what shows of its body, which is less of it while it's still in the ground.
+   *
+   * @returns The body position, in world units
+   */
+  override get bodyCenter(): TVec {
+    const { x, y } = super.bodyCenter;
+
+    return { x, y: this.#dug < 1 ? this.pos.y + (y - this.pos.y) * riseOf(this.#dug) : y };
+  }
+
+  /**
+   * How far over it what belongs over its head is lower, while it's still in the ground.
+   *
+   * @returns How much, in world units
+   */
+  get sunk(): number {
+    return this.#dug < 1 ? (1 - riseOf(this.#dug)) * this.graphics.bounds.height : 0;
+  }
+
+  /**
+   * Shows what it's up to, with as much of it in the ground as there still is.
+   *
+   * @param engine The engine
+   * @param elapsed The frame time, in milliseconds
+   */
+  override onPostUpdate(engine: Engine, elapsed: number): void {
+    super.onPostUpdate(engine, elapsed);
+
+    const { current } = this.graphics;
+
+    if (current instanceof FrameAnimation) {
+      current.sink(this.#dug < 1 ? 1 - riseOf(this.#dug) : 0, (this.hole * SLANT * BRINK) / this.scale.y);
     }
   }
 
@@ -234,15 +293,8 @@ export class Zombie extends Character {
   set lit(share: number) {
     if (share !== this.#lit) {
       this.#lit = share;
-      this.#showOpacity();
+      this.graphics.opacity = share;
     }
-  }
-
-  /**
-   * Shows as much of it as has faded in and the light shows.
-   */
-  #showOpacity(): void {
-    this.graphics.opacity = this.#emerged * this.#lit;
   }
 
   /**
@@ -267,32 +319,28 @@ export class Zombie extends Character {
    * @param look What it looks like
    */
   mimic(look: TBodyLook): void {
-    const { at, facing, pose, hop, shown } = look;
+    const { at, facing, pose, hop, dug } = look;
 
     this.pos.setTo(at.x, at.y);
     this.facing = wayOf(facing);
     this.pose = pose;
     this.hop(hop);
-
-    if (shown !== this.#emerged) {
-      this.#emerged = shown;
-      this.#showOpacity();
-    }
+    this.#dug = dug;
   }
 
   /**
    * What it looks like to those it's told of, but for what only the horde knows.
    *
-   * @returns Its place, the way it faces, its pose, how high it is and how much of it shows
+   * @returns Its place, the way it faces, its pose, how high it is and how far it is out of the ground
    */
-  override get seen(): Pick<TBodyLook, "id" | "kind" | "at" | "facing" | "pose" | "elite" | "hop" | "shown"> {
+  override get seen(): Pick<TBodyLook, "id" | "kind" | "at" | "facing" | "pose" | "elite" | "hop" | "dug"> {
     return {
       ...super.seen,
       id: this.tag,
       kind: this.kind,
       elite: this.elite,
       hop: -this.graphics.offset.y * this.scale.y,
-      shown: this.#emerged,
+      dug: this.#dug,
     };
   }
 

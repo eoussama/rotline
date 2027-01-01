@@ -25,8 +25,8 @@ export interface TBodyLook {
   readonly burning: boolean;
   /** How high it's leaping */
   readonly hop: number;
-  /** How much of it shows as it comes out of the ground, from 0 to 1 */
-  readonly shown: number;
+  /** How far along it is with digging itself out of the ground, from 0 to 1, when it's out */
+  readonly dug: number;
   /** The move it's winding up for, which the ground warns of: which way, how long is left, and how fast it goes */
   readonly winds: TNullable<{ readonly move: TPowerMove; readonly angle: number; readonly left: number; readonly pace: number }>;
   /** A boss's health, as a share of all it had, or `null` for others, whose health nobody is shown */

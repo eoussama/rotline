@@ -9,6 +9,7 @@ import type { Synth } from "./synth";
 
 import { voiceOf } from "../content/attacks";
 import { isBoss, ZOMBIES } from "../content/zombies";
+import { OUT } from "../core/digging";
 import { offset } from "../core/vec";
 import { SETTINGS } from "../settings";
 
@@ -67,7 +68,7 @@ const REACH = { summon: 46, scream: 220 } as const;
  * The least time between two of a sound that several can make at once, in seconds, so a crowd doesn't drown the
  * street.
  */
-const GAPS = { ready: 0.12, raised: 0.25 } as const;
+const GAPS = { ready: 0.12, raised: 0.25, heave: 0.12 } as const;
 
 /**
  * What the horde's special attacks look and sound like, from the first sign of one to what it leaves behind.
@@ -479,6 +480,29 @@ export class Attacks {
       play("growl", near, 1.3);
       synth()?.crumble(0.7 * near);
       shake(TRAUMA.raised * near);
+    }
+  }
+
+  /**
+   * A zombie heaved itself up out of the ground: it growls as it breaks through, and earth falls off it.
+   *
+   * @param zombie Who
+   * @param heave Which heave it was, from 0, and {@link OUT} as it's out
+   */
+  heaved(zombie: Zombie, heave: number): void {
+    const { fx, play, synth } = this.#stage;
+    const near = this.#near(zombie.pos, zombie.kind);
+
+    fx.heave(zombie, heave);
+
+    if (near <= FAINTEST || heave === OUT || !this.#due(heave === 0 ? "raised" : "heave")) {
+      return;
+    }
+
+    synth()?.crumble((heave === 0 ? 0.5 : 0.26) * near);
+
+    if (heave === 0) {
+      play(zombie.kind === "hound" ? "houndBark" : "growl", 0.55 * near, zombie.kind === "hound" ? 0.8 : 1.15);
     }
   }
 
