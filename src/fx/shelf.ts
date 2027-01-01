@@ -40,6 +40,8 @@ class Shelf {
   /** The engine's context, or `null` before there is one, or without a graphics card */
   #context: TNullable<ExcaliburGraphicsContextWebGL> = null;
   readonly #kept = new Map<HTMLImageSource, WebGLTexture>();
+  /** The pictures painted away from the page, by the blank canvas that stands for each, until they're forgotten */
+  readonly #hung = new Map<HTMLImageSource, WebGLTexture>();
   /** The images on their way, so asking for one again waits on the same trip */
   readonly #coming = new Map<ImageSource, Promise<void>>();
   /** When the last of those on their way is there, since they go one at a time */
@@ -55,9 +57,9 @@ class Shelf {
     const load = textureLoader.load.bind(textureLoader);
     const drop = textureLoader.delete.bind(textureLoader);
 
-    textureLoader.load = (image, options, fresh) => this.#kept.get(image) ?? load(image, options, fresh);
+    textureLoader.load = (image, options, fresh) => this.#kept.get(image) ?? this.#hung.get(image) ?? load(image, options, fresh);
     textureLoader.delete = (image) => {
-      if (!this.#kept.has(image)) {
+      if (!this.#kept.has(image) && !this.#hung.has(image)) {
         drop(image);
       }
     };
@@ -122,12 +124,56 @@ class Shelf {
   }
 
   /**
-   * Has the engine let go of its copy of a picture now, rather than once it hasn't been drawn for a minute.
+   * Whether pictures painted away from the page can be hung up, which takes a graphics card.
+   *
+   * @returns Whether they can
+   */
+  get hangs(): boolean {
+    return this.#context !== null;
+  }
+
+  /**
+   * Puts a picture that was painted away from the page on the graphics card, for a canvas that stays blank itself and
+   * so takes up nothing, until it's forgotten.
+   *
+   * @param canvas The canvas, which is made as large as the picture is wide and tall
+   * @param pixels The picture's pixels, none of them see-through
+   * @param size How wide and tall it is, in pixels
+   * @returns Whether it's there
+   */
+  hang(canvas: HTMLCanvasElement, pixels: Uint8ClampedArray, size: number): boolean {
+    const gl = this.#context?.__gl;
+    const texture = gl?.createTexture();
+
+    if (!gl || !texture) {
+      return false;
+    }
+
+    canvas.width = size;
+    canvas.height = size;
+    this.#ready(gl, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    this.#hung.set(canvas, texture);
+
+    return true;
+  }
+
+  /**
+   * Has a picture's copy on the graphics card go now: one that was hung up, or the engine's own, rather than once it
+   * hasn't been drawn for a minute.
    *
    * @param image The picture, on the shelf or not
    */
   forget(image: HTMLImageSource): void {
-    this.#context?.textureLoader.delete(image);
+    const hung = this.#hung.get(image);
+
+    if (hung) {
+      this.#hung.delete(image);
+      this.#context?.__gl.deleteTexture(hung);
+    }
+    else {
+      this.#context?.textureLoader.delete(image);
+    }
   }
 
   /**
@@ -179,6 +225,21 @@ class Shelf {
   }
 
   /**
+   * Readies a new picture on the graphics card for its pixels.
+   *
+   * @param gl The graphics card
+   * @param texture The picture
+   */
+  #ready(gl: WebGL2RenderingContext, texture: WebGLTexture): void {
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  }
+
+  /**
    * Sends an image to the graphics card.
    *
    * @param image The image
@@ -194,12 +255,7 @@ class Shelf {
     const texture = this.#adopt(image) ? null : gl?.createTexture();
 
     if (gl && texture) {
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      this.#ready(gl, texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, unpacked);
       this.#kept.set(image, texture);
     }

@@ -1,4 +1,5 @@
 import type { TOvergrowth } from "../core/fragment";
+import type { TPainter } from "./canvas";
 import type { TGritCell } from "./grit";
 
 
@@ -131,12 +132,13 @@ export interface TPlot extends TGritCell {
  * @param pixels The street piece's pixels as they come
  * @param left Where the cell's left edge is on the canvas, in pixels
  * @param top Where its top edge is
+ * @returns Whether any grows there, or nothing was painted, the piece neither
  */
-export function growGrass(context: CanvasRenderingContext2D, plot: TPlot, pixels: Uint8ClampedArray, left: number, top: number): void {
+export function growGrass(context: TPainter, plot: TPlot, pixels: Uint8ClampedArray, left: number, top: number): boolean {
   const { x, y, size, tile, piece, grass } = plot;
 
   if (Math.max(...grass) <= 0) {
-    return;
+    return false;
   }
 
   const image = new ImageData(pixels.slice(), size);
@@ -181,6 +183,8 @@ export function growGrass(context: CanvasRenderingContext2D, plot: TPlot, pixels
   }
 
   context.putImageData(image, left, top);
+
+  return true;
 }
 
 /**

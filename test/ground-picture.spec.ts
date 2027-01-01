@@ -1,4 +1,6 @@
 import type { ExcaliburGraphicsContextWebGL } from "excalibur";
+import type { TStreets } from "../src/art/atlas";
+import type { TGroundAsked, TGroundPainted } from "../src/art/side-painter";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +13,13 @@ import { shelf } from "../src/fx/shelf";
  */
 const CELLS = 260;
 const KEPT = 192;
+
+/**
+ * Has nothing painted away from the page.
+ *
+ * @returns Nothing
+ */
+const NEVER = async (): Promise<null> => null;
 
 /**
  * Loads the module with nothing painted yet.
@@ -48,7 +57,7 @@ describe("the ground's pictures", () => {
 
     const { GroundPicture, paintNextGround } = await fresh();
     const painted: number[] = [];
-    const cells = [0, 1, 2].map(cell => new GroundPicture(String(cell), 10, () => painted.push(cell)));
+    const cells = [0, 1, 2].map(cell => new GroundPicture(String(cell), 10, () => painted.push(cell), NEVER));
 
     cells.forEach(cell => cell.want());
     cells.forEach(cell => cell.want());
@@ -67,7 +76,7 @@ describe("the ground's pictures", () => {
 
     const { GroundPicture, paintedAlready, paintNextGround } = await fresh();
     const painted: number[] = [];
-    const cells = Array.from({ length: CELLS }, (_, cell) => new GroundPicture(String(cell), 10, () => painted.push(cell)));
+    const cells = Array.from({ length: CELLS }, (_, cell) => new GroundPicture(String(cell), 10, () => painted.push(cell), NEVER));
 
     for (const cell of cells) {
       cell.want();
@@ -95,7 +104,7 @@ describe("the ground's pictures", () => {
     fakePage();
 
     const { GroundPicture, paintNextGround } = await fresh();
-    const cells = Array.from({ length: CELLS }, (_, cell) => new GroundPicture(String(cell), 10, () => {}));
+    const cells = Array.from({ length: CELLS }, (_, cell) => new GroundPicture(String(cell), 10, () => {}, NEVER));
 
     for (const cell of cells) {
       cell.want();
@@ -110,8 +119,130 @@ describe("the ground's pictures", () => {
 
     const { GroundPicture, leaveUnpainted, paintNextGround } = await fresh();
 
-    new GroundPicture("0", 10, () => {}).want();
+    new GroundPicture("0", 10, () => {}, NEVER).want();
     leaveUnpainted();
     expect(paintNextGround()).toBe(false);
+  });
+
+  describe("with a worker to paint them", () => {
+    const streets = { image: { src: "streets.png" }, tile: 1, columns: 30 } as unknown as TStreets;
+
+    /**
+     * Stands in for the page with a worker that answers only as it's told to.
+     *
+     * @returns The modules, cells to paint, what was painted on the page, and the worker: what it was asked for, and its answer
+     */
+    async function withWorker() {
+      fakePage();
+
+      const modules = await fresh();
+      const [{ sidePainter }, loaded] = await Promise.all([import("../src/art/side-painter"), import("../src/fx/shelf")]);
+      const asked: number[] = [];
+      const gone: unknown[] = [];
+      let hear: (event: unknown) => void = () => {};
+
+      vi.stubGlobal("OffscreenCanvas", class {});
+      vi.stubGlobal("Worker", class {
+        terminate(): void {}
+
+        addEventListener(kind: string, listener: (event: unknown) => void): void {
+          if (kind === "message") {
+            hear = listener;
+          }
+        }
+
+        postMessage(message: object): void {
+          if ("ground" in message) {
+            asked.push((message as TGroundAsked).ground.cell.x);
+          }
+        }
+      });
+      loaded.shelf.attach({
+        __gl: new Proxy({}, { get: (_, name) => name === "deleteTexture" ? (texture: unknown) => gone.push(texture) : () => ({}) }),
+        textureLoader: { load: () => ({}), delete: () => {} },
+      } as unknown as ExcaliburGraphicsContextWebGL);
+
+      const painted: number[] = [];
+      const lay = (x: number) => new modules.GroundPicture(String(x), 10, () => painted.push(x), async () => sidePainter.paint({ cell: { x, y: 0 }, piece: 0 }, streets));
+
+      return {
+        ...modules,
+        asked,
+        painted,
+        gone,
+        lay,
+        answer: async (id: number, pixels: TGroundPainted["pixels"] = new Uint8ClampedArray(400)) => {
+          hear({ data: { id, pixels } });
+          await Promise.resolve();
+          await Promise.resolve();
+          await Promise.resolve();
+        },
+      };
+    }
+
+    it("leaves them to it a few at a time, those that asked first going first, and paints none on the page", async () => {
+      const { lay, paintNextGround, paintedAlready, asked, painted, answer } = await withWorker();
+      const cells = [0, 1, 2, 3, 4].map(lay);
+
+      cells.forEach(cell => cell.want());
+      expect(paintNextGround()).toBe(false);
+      expect(paintNextGround()).toBe(false);
+      expect(asked).toEqual([0, 1, 2]);
+
+      await answer(0);
+      expect(cells[0]?.dirty).toBe(false);
+      expect(paintedAlready("0")).toBe(cells[0]);
+      // Wanted again as it's on its way, it isn't asked for twice.
+      cells[1]?.want();
+      paintNextGround();
+      expect(asked).toEqual([0, 1, 2, 3]);
+      expect(painted).toEqual([]);
+    });
+
+    it("paints on the page what can't wait, and keeps that over what comes back later", async () => {
+      const { lay, paintNextGround, asked, painted, answer } = await withWorker();
+      const [away, now] = [lay(0), lay(1)];
+
+      away.want();
+      paintNextGround();
+      away.rasterize();
+      await answer(0);
+      expect(painted).toEqual([0]);
+      expect(away._bitmap.width).toBe(10);
+
+      now.want();
+      expect(paintNextGround(true)).toBe(true);
+      expect(painted).toEqual([0, 1]);
+      expect(asked).toEqual([0]);
+    });
+
+    it("paints everything on the page from then on once it fails", async () => {
+      const { lay, paintNextGround, asked, painted, answer } = await withWorker();
+      const cells = [0, 1, 2].map(lay);
+
+      cells.forEach(cell => cell.want());
+      paintNextGround();
+      await answer(1, null);
+
+      while (paintNextGround()) {
+        // All of it.
+      }
+
+      expect(asked).toEqual([0, 1, 2]);
+      expect(painted.toSorted()).toEqual([0, 1, 2]);
+    });
+
+    it("lets go of what it painted too once there's too much", async () => {
+      const { lay, paintNextGround, gone, answer } = await withWorker();
+
+      for (let x = 0; x < CELLS; x++) {
+        lay(x).want();
+        paintNextGround();
+        await answer(x);
+        vi.advanceTimersByTime(100);
+      }
+
+      expect(gone).toHaveLength(CELLS - KEPT);
+    });
   });
 });

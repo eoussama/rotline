@@ -17,13 +17,11 @@ import { ART_TILE_PIXELS, inWorld } from "../core/props";
 import { boxMiddle } from "../core/vec";
 import { Art } from "../resources";
 import { CAR_PROPS } from "../world/cars";
-import { PIECES, SOFT_PIECES } from "../world/pieces";
-import { paintCanvas } from "./canvas";
+import { PIECES } from "../world/pieces";
 import { depthAt, stand } from "./depth";
-import { paintGrit } from "./grit";
+import { groundSize, paintGround, SKIRT } from "./ground-paint";
 import { GroundPicture, paintedAlready } from "./ground-picture";
-import { growGrass } from "./overgrowth";
-import { paintSea } from "./sea";
+import { sidePainter } from "./side-painter";
 import { SPIN_FRAMES } from "./spin";
 import { Afloat, SeaSurface } from "./water";
 
@@ -42,28 +40,11 @@ const FLAT_DEPTH = -0.5;
 export const SHADOW_DEPTH = -0.75;
 
 /**
- * The seed each cell's ground wear is painted from, mixed with the cell, so the same cell always
- * wears the same way.
- */
-const GRIT_SEED = 0x6F7A;
-
-/**
- * How many pixels of its own edge each cell's ground repeats past its sides, under its neighbors',
- * so the camera's fractional zoom never opens a hairline seam between cells.
- */
-const SKIRT = 1;
-
-/**
  * What floats on the sea, and how far apart two of them are when they rise and fall in step again, in
  * world units.
  */
 const FLOATING: ReadonlySet<string> = new Set(["buoy", "rowboat", "rowboat-sunk", "trawler", "trawler-sunk"]);
 const BOAT_PHASE = 190;
-
-/**
- * Each street piece's pixels, by its index in the streets tileset, for those grass has grown on.
- */
-const PIECE_PIXELS = new Map<number, Uint8ClampedArray>();
 
 /**
  * Gets how large map art is drawn at the game's tile size.
@@ -379,95 +360,17 @@ function groundCell(ground: TGround, painted: GroundPicture, tileSize: number): 
 }
 
 /**
- * Finds where a street piece lies in the streets tileset.
- *
- * @param piece The street piece, by its index
- * @returns Its corner and how large it is, in pixels
- */
-function pieceBox(piece: number): { readonly x: number; readonly y: number; readonly size: number } {
-  const { tile, columns } = Art.streets;
-  const size = CELL_TILES * tile;
-  const perRow = columns / CELL_TILES;
-
-  return { x: (piece % perRow) * size, y: Math.floor(piece / perRow) * size, size };
-}
-
-/**
- * Gets a street piece's pixels, read once and kept: reading them back off each cell's canvas would make
- * the game wait for the graphics card.
- *
- * @param piece The street piece, by its index in the streets tileset
- * @returns Its pixels
- */
-function piecePixels(piece: number): Uint8ClampedArray {
-  let pixels = PIECE_PIXELS.get(piece);
-
-  if (!pixels) {
-    const { x, y, size } = pieceBox(piece);
-    const canvas = paintCanvas(size, size, context => context.drawImage(Art.streets.image, x, y, size, size, 0, 0, size, size), true);
-
-    pixels = canvas.getContext("2d")?.getImageData(0, 0, size, size).data ?? new Uint8ClampedArray(size * size * 4);
-    PIECE_PIXELS.set(piece, pixels);
-  }
-
-  return pixels;
-}
-
-/**
  * Lays a cell's ground, to be painted, or reuses it from an earlier town, so a new run's town repaints only what's new.
  *
- * @param laid The cell's ground
- * @param laid.cell The cell
- * @param laid.piece The street piece, by its index in the streets tileset
- * @param laid.grass How overgrown its pavement is, at each corner
- * @param laid.shores The sides the sea on it laps against land
- * @returns The ground
+ * @param ground The cell's ground
+ * @returns Its picture
  */
-function paintedGround({ cell, piece, grass, shores }: TGround): GroundPicture {
+function paintedGround(ground: TGround): GroundPicture {
+  const { cell, piece, grass, shores } = ground;
   const key = `${cell.x},${cell.y},${piece},${grass?.map(level => level.toFixed(2)).join(" ") ?? ""},${shores?.join(" ") ?? ""}`;
-  const kept = paintedAlready(key);
+  const { streets } = Art;
 
-  if (kept) {
-    return kept;
-  }
-
-  const { image, tile } = Art.streets;
-  const { x: sourceX, y: sourceY, size } = pieceBox(piece);
-
-  return new GroundPicture(key, size + SKIRT * 2, (context) => {
-    // The piece drawn a pixel off every way first, then over it in place: its edge pixels repeat
-    // out into the skirt.
-    for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [0, 0]] as const) {
-      context.drawImage(image, sourceX, sourceY, size, size, SKIRT + dx * SKIRT, SKIRT + dy * SKIRT, size, size);
-    }
-
-    if (grass) {
-      growGrass(context, { x: cell.x, y: cell.y, size, tile, piece, grass }, piecePixels(piece), SKIRT, SKIRT);
-    }
-
-    context.save();
-    context.translate(SKIRT, SKIRT);
-
-    if (piece === PIECES.sea) {
-      paintSea(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, shores ?? []);
-    }
-    else {
-      paintGrit(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, !SOFT_PIECES.has(piece));
-    }
-
-    context.restore();
-
-    // What was painted over the piece repeats out into the skirt too.
-    if (grass || piece === PIECES.sea) {
-      const { canvas } = context;
-      const far = SKIRT + size;
-
-      context.drawImage(canvas, SKIRT, SKIRT, size, 1, SKIRT, 0, size, SKIRT);
-      context.drawImage(canvas, SKIRT, far - 1, size, 1, SKIRT, far, size, SKIRT);
-      context.drawImage(canvas, SKIRT, 0, 1, far + SKIRT, 0, 0, SKIRT, far + SKIRT);
-      context.drawImage(canvas, far - 1, 0, 1, far + SKIRT, far, 0, SKIRT, far + SKIRT);
-    }
-  });
+  return paintedAlready(key) ?? new GroundPicture(key, groundSize(streets.tile), context => paintGround(context, ground, streets), () => sidePainter.paint(ground, streets));
 }
 
 /**

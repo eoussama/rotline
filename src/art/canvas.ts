@@ -1,11 +1,13 @@
-import type { ImageSourceOptions } from "excalibur";
 import type { TVec } from "../core/vec";
-
-import { ImageSource, ImageSourceAttributeConstants } from "excalibur";
 
 import { ZERO } from "../core/vec";
 
 
+
+/**
+ * What a canvas is painted with, on the page or in a worker.
+ */
+export type TPainter = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /**
  * The most pixels a canvas can have to be painted without the graphics card, which is a little slower but never holds
@@ -37,20 +39,26 @@ export function paintCanvas(width: number, height: number, paint: (context: Canv
 }
 
 /**
- * Makes a picture to draw of a painted canvas. The engine counts it as loaded, and sends it to the
- * graphics card, before the browser has it ready, and keeps the blank it sent: so it's sent again once
- * it's there.
+ * Paints a canvas to paint others with or to read back, as `paintCanvas` does, in a worker too.
  *
- * @param canvas The canvas
- * @param options How it's sampled, as for any other picture
- * @returns The picture
+ * @param width Its width, in pixels
+ * @param height Its height, in pixels
+ * @param paint Draws on it
+ * @returns The canvas
  */
-export function paintedImage(canvas: HTMLCanvasElement, options?: ImageSourceOptions): ImageSource {
-  const source = ImageSource.fromHtmlCanvasElement(canvas, options);
+export function paintSpare(width: number, height: number, paint: (context: TPainter) => void): HTMLCanvasElement | OffscreenCanvas {
+  if ("document" in globalThis) {
+    return paintCanvas(width, height, paint, true);
+  }
 
-  void source.ready.then(() => source.image.setAttribute(ImageSourceAttributeConstants.ForceUpload, "true"));
+  const created = new OffscreenCanvas(width, height);
+  const context = created.getContext("2d", { willReadFrequently: true });
 
-  return source;
+  if (context) {
+    paint(context);
+  }
+
+  return created;
 }
 
 /**
@@ -74,7 +82,7 @@ export function trace(context: CanvasRenderingContext2D, points: readonly TVec[]
  * @param radius Its radius
  * @param stops The gradient's colors from the center out
  */
-export function blob(context: CanvasRenderingContext2D, x: number, y: number, radius: number, stops: readonly string[]): void {
+export function blob(context: TPainter, x: number, y: number, radius: number, stops: readonly string[]): void {
   const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
 
   stops.forEach((color, index) => gradient.addColorStop(index / Math.max(1, stops.length - 1), color));

@@ -1,9 +1,11 @@
 import type { ExcaliburGraphicsContext } from "excalibur";
+import type { TGroundPainted } from "./side-painter";
 
-import { isDefined } from "@eoussama/core";
 import { Canvas } from "excalibur";
+
 import { closest } from "../core/vec";
 import { shelf } from "../fx/shelf";
+import { sidePainter } from "./side-painter";
 
 
 
@@ -34,19 +36,36 @@ const UNPAINTED = new Set<GroundPicture>();
  */
 export class GroundPicture extends Canvas {
   readonly #key: string;
+  readonly #size: number;
+  readonly #aside: () => Promise<TGroundPainted["pixels"]>;
   /** When it was last wanted, painted or drawn, in milliseconds */
   #seen = 0;
+  /** Whether it's being painted away from the page, and whether it was, which leaves its own canvas blank */
+  #coming = false;
+  #hung = false;
 
   /**
    * Lays a cell's ground, not painted yet.
    *
    * @param key What tells it from any other ground
    * @param size How wide and tall it is, in pixels
-   * @param draw Paints it
+   * @param draw Paints it on the page
+   * @param aside Paints it away from the page
    */
-  constructor(key: string, size: number, draw: (context: CanvasRenderingContext2D) => void) {
+  constructor(key: string, size: number, draw: (context: CanvasRenderingContext2D) => void, aside: () => Promise<TGroundPainted["pixels"]>) {
     super({ width: size, height: size, cache: true, draw });
     this.#key = key;
+    this.#size = size;
+    this.#aside = aside;
+  }
+
+  /**
+   * Whether it has yet to be painted.
+   *
+   * @returns Whether it has
+   */
+  override get dirty(): boolean {
+    return super.dirty && !this.#hung;
   }
 
   /**
@@ -55,16 +74,47 @@ export class GroundPicture extends Canvas {
   want(): void {
     this.#seen = performance.now();
 
-    if (this.dirty) {
+    if (this.dirty && !this.#coming) {
       UNPAINTED.add(this);
     }
   }
 
   /**
-   * Paints it, and lets go of whichever have been out of sight the longest to make room for it.
+   * Has it painted away from the page, unless it has to be painted on it before that's done.
+   *
+   * @returns When it is, or couldn't be
+   */
+  async paintAside(): Promise<void> {
+    this.#coming = true;
+
+    const pixels = await this.#aside();
+
+    this.#coming = false;
+
+    if (this.dirty) {
+      this.#hung = pixels !== null && shelf.hang(this._bitmap, pixels, this.#size);
+
+      if (this.#hung) {
+        this.#keep();
+      }
+      else {
+        UNPAINTED.add(this);
+      }
+    }
+  }
+
+  /**
+   * Paints it right away.
    */
   override rasterize(): void {
     super.rasterize();
+    this.#keep();
+  }
+
+  /**
+   * Counts it among those painted, and lets go of whichever have been out of sight the longest to make room for it.
+   */
+  #keep(): void {
     this.#seen = performance.now();
     PAINTED.set(this.#key, this);
 
@@ -87,7 +137,11 @@ export class GroundPicture extends Canvas {
    * @param y Its top edge
    */
   protected override _drawImage(context: ExcaliburGraphicsContext, x: number, y: number): void {
-    super._drawImage(context, x, y);
+    if (this.dirty) {
+      this.rasterize();
+    }
+
+    context.drawImage(this._bitmap, x, y);
     this.#seen = performance.now();
   }
 
@@ -99,6 +153,7 @@ export class GroundPicture extends Canvas {
     shelf.forget(this._bitmap);
     this._bitmap.width = 0;
     this._bitmap.height = 0;
+    this.#hung = false;
     this.flagDirty();
   }
 }
@@ -122,20 +177,31 @@ export function leaveUnpainted(): void {
 }
 
 /**
- * Paints the ground of one more cell, of those that want it. Any still waiting when it comes into view is painted then.
+ * Paints the ground of one more cell, of those that want it, or has as many as it can at once painted away from the
+ * page. Any still waiting when it comes into view is painted then.
  *
- * @returns Whether there was one to paint
+ * @param now Whether it's wanted right now, so it can't wait for another to paint it
+ * @returns Whether one was painted here
  */
-export function paintNextGround(): boolean {
-  const [ground] = UNPAINTED;
+export function paintNextGround(now = false): boolean {
+  for (const ground of UNPAINTED) {
+    const aside = !now && sidePainter.works;
 
-  if (ground) {
+    if (aside && sidePainter.busy) {
+      break;
+    }
+
     UNPAINTED.delete(ground);
 
-    if (ground.dirty) {
+    if (ground.dirty && aside) {
+      void ground.paintAside();
+    }
+    else if (ground.dirty) {
       ground.rasterize();
+
+      return true;
     }
   }
 
-  return isDefined(ground);
+  return false;
 }

@@ -1,8 +1,10 @@
+import type { TNullable } from "@eoussama/core";
 import type { TRandom } from "../core/random";
+import type { TPainter } from "./canvas";
 
 import { seededRandom } from "../core/random";
 import { diceFor } from "../core/seed";
-import { blob, paintCanvas } from "./canvas";
+import { blob, paintSpare } from "./canvas";
 
 
 
@@ -36,8 +38,8 @@ function between(random: TRandom, min: number, max: number): number {
  * @param random The random generator
  * @returns The grain tile
  */
-function grainTile(random: TRandom): HTMLCanvasElement {
-  return paintCanvas(GRAIN_SIZE, GRAIN_SIZE, (context) => {
+function grainTile(random: TRandom): HTMLCanvasElement | OffscreenCanvas {
+  return paintSpare(GRAIN_SIZE, GRAIN_SIZE, (context) => {
     const pixels = context.createImageData(GRAIN_SIZE, GRAIN_SIZE);
 
     for (let index = 0; index < pixels.data.length; index += 4) {
@@ -63,7 +65,7 @@ function grainTile(random: TRandom): HTMLCanvasElement {
  * @param length How long it runs, in pixels
  * @param width How thick it is, in pixels
  */
-function crack(context: CanvasRenderingContext2D, random: TRandom, x: number, y: number, length: number, width: number): void {
+function crack(context: TPainter, random: TRandom, x: number, y: number, length: number, width: number): void {
   const steps = 6;
   let angle = random() * Math.PI * 2;
   let [atX, atY] = [x, y];
@@ -97,7 +99,7 @@ const GRAIN_SEED = 0x6F7B;
 /**
  * The grain, speckled once and repeated over the whole town.
  */
-let grain: HTMLCanvasElement | null = null;
+let grain: TNullable<HTMLCanvasElement | OffscreenCanvas> = null;
 
 /**
  * Where a cell's wear is: the cell, and how big cells and tiles are.
@@ -120,7 +122,7 @@ export interface TGritCell {
  * @param tile A tile's size, in pixels
  * @param random The cell's dice
  */
-function stains(context: CanvasRenderingContext2D, size: number, tile: number, random: TRandom): void {
+function stains(context: TPainter, size: number, tile: number, random: TRandom): void {
   const tiles = (size * size) / (tile * tile);
 
   for (let count = 0; count < tiles * STAINS_PER_TILE; count++) {
@@ -141,7 +143,7 @@ function stains(context: CanvasRenderingContext2D, size: number, tile: number, r
  * @param tile A tile's size, in pixels
  * @param random The cell's dice
  */
-function cracks(context: CanvasRenderingContext2D, size: number, tile: number, random: TRandom): void {
+function cracks(context: TPainter, size: number, tile: number, random: TRandom): void {
   const tiles = (size * size) / (tile * tile);
 
   context.strokeStyle = "rgb(18 15 12 / 42%)";
@@ -164,7 +166,7 @@ function cracks(context: CanvasRenderingContext2D, size: number, tile: number, r
  * @param seed The seed the wear is rolled from
  * @param cracked Whether the ground cracks, unlike a lawn
  */
-export function paintGrit(context: CanvasRenderingContext2D, cell: TGritCell, seed: number, cracked = true): void {
+export function paintGrit(context: TPainter, cell: TGritCell, seed: number, cracked = true): void {
   const { x, y, size, tile } = cell;
   const layers = cracked ? [[0, stains], [1, cracks]] as const : [[0, stains]] as const;
 

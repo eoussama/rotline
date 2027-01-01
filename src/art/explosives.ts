@@ -3,7 +3,8 @@ import type { Sprite } from "excalibur";
 import type { TExplosive } from "../content/explosives";
 import { isDefined } from "@eoussama/core";
 
-import { paintCanvas, paintedImage } from "./canvas";
+import { paintCanvas } from "./canvas";
+import { paintedImage } from "./painted-image";
 
 
 

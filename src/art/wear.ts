@@ -4,7 +4,8 @@ import type { TRandom } from "../core/random";
 
 import { pickOne, seededRandom } from "../core/random";
 import { seedOf } from "../core/seed";
-import { paintCanvas, paintedImage } from "./canvas";
+import { paintCanvas } from "./canvas";
+import { paintedImage } from "./painted-image";
 
 
 

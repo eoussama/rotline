@@ -2,8 +2,9 @@ import type { Graphic, ImageSource } from "excalibur";
 
 import { vec } from "excalibur";
 
-import { paintCanvas, paintedImage } from "./canvas";
+import { paintCanvas } from "./canvas";
 import { artScale } from "./map-art";
+import { paintedImage } from "./painted-image";
 
 
 

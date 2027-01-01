@@ -9,8 +9,9 @@ import { seededRandom } from "../core/random";
 import { SLANT } from "../core/slant";
 import { cross } from "../core/vec";
 import { runsDown, WAYS } from "../world/lattice";
-import { paintCanvas, paintedImage, trace } from "./canvas";
+import { paintCanvas, trace } from "./canvas";
 import { artScale } from "./map-art";
+import { paintedImage } from "./painted-image";
 
 
 

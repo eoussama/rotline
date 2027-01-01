@@ -1,4 +1,5 @@
 import type { TRandom } from "../core/random";
+import type { TPainter } from "./canvas";
 import type { TGritCell } from "./grit";
 
 import { diceFor } from "../core/seed";
@@ -50,7 +51,7 @@ const SEAM = 1.5;
  * @param tile A tile's size, in pixels
  * @param random The cell's dice
  */
-function mottle(context: CanvasRenderingContext2D, size: number, tile: number, random: TRandom): void {
+function mottle(context: TPainter, size: number, tile: number, random: TRandom): void {
   for (let patch = 0; patch < PATCHES; patch++) {
     const [x, y] = [random() * size, random() * size];
 
@@ -72,7 +73,7 @@ function mottle(context: CanvasRenderingContext2D, size: number, tile: number, r
  * @param seed The seed the patches are rolled from
  * @param shores The sides land is on
  */
-export function paintSea(context: CanvasRenderingContext2D, cell: TGritCell, seed: number, shores: readonly string[]): void {
+export function paintSea(context: TPainter, cell: TGritCell, seed: number, shores: readonly string[]): void {
   const { x, y, size, tile } = cell;
 
   context.save();

@@ -2,7 +2,8 @@ import type { ImageSource } from "excalibur";
 import type { TPit } from "../art/pit";
 import type { TVec } from "../core/vec";
 
-import { blob, paintCanvas, paintedImage, trace } from "../art/canvas";
+import { blob, paintCanvas, trace } from "../art/canvas";
+import { paintedImage } from "../art/painted-image";
 import { paintPit } from "../art/pit";
 import { Resources } from "../resources";
 

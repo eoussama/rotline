@@ -7,6 +7,11 @@ import { worldTime } from "./world-time";
 
 
 /**
+ * What the engine sets one of a shader's values with: its kind, its name and the value.
+ */
+type TSet = Parameters<Shader["trySetUniform"]>;
+
+/**
  * The first shader compiled from each pair of sources, which the others like it draw with.
  */
 const compiled = new Map<string, Shader>();
@@ -15,6 +20,12 @@ const compiled = new Map<string, Shader>();
  * The shader each program drew for last, whose values it still holds.
  */
 const drawing = new WeakMap<WebGLProgram, Shader>();
+
+/**
+ * The values each program was offered but doesn't take. The engine offers every one it knows of each time it draws,
+ * and would ask the graphics card after these anew every time.
+ */
+const unused = new WeakMap<WebGLProgram, Set<string>>();
 
 /**
  * A material's shader, with values of its own but drawn by the same program as every other from the same
@@ -55,6 +66,28 @@ class SharedShader extends Shader {
     }
 
     super.use();
+  }
+
+  /**
+   * Sets one of the shader's values, whatever its kind.
+   *
+   * @param kind Its kind
+   * @param name Its name
+   * @param value The value
+   * @returns Whether the shader takes it
+   */
+  override trySetUniform(kind: TSet[0], name: string, ...value: readonly unknown[]): boolean {
+    if (unused.get(this.program)?.has(name)) {
+      return false;
+    }
+
+    const taken = super.trySetUniform(...[kind, name, ...value] as TSet);
+
+    if (!taken && this.compiled && this.isCurrentlyBound) {
+      unused.set(this.program, (unused.get(this.program) ?? new Set()).add(name));
+    }
+
+    return taken;
   }
 
   /**

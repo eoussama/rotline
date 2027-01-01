@@ -1,5 +1,5 @@
 import type { TNullable } from "@eoussama/core";
-import type { AffineMatrix, Color, ExcaliburGraphicsContextWebGL, HTMLImageSource, RendererPlugin } from "excalibur";
+import type { AffineMatrix, Color, ExcaliburGraphicsContextWebGL, HTMLImageSource, ImageSourceOptions, RendererPlugin } from "excalibur";
 
 import { ImageSourceAttributeConstants, parseImageFiltering, parseImageWrapping, Shader, VertexBuffer } from "excalibur";
 
@@ -129,6 +129,8 @@ export class SmoothImages implements RendererPlugin {
   /** How many pictures are bound at once at most, and the images in this batch they're of */
   #most = 0;
   readonly #images = new Map<HTMLImageSource, TBound>();
+  /** How each image is to be drawn, as it says itself */
+  readonly #looks = new WeakMap<HTMLImageSource, ImageSourceOptions>();
   #count = 0;
 
   /**
@@ -332,19 +334,36 @@ export class SmoothImages implements RendererPlugin {
    * @returns The picture, which one it is among those bound, and its size
    */
   #bind(image: HTMLImageSource): TBound {
-    const { Filtering, ForceUpload, WrappingX, WrappingY } = ImageSourceAttributeConstants;
+    const { ForceUpload } = ImageSourceAttributeConstants;
     const fresh = image.getAttribute(ForceUpload) === "true";
-    const texture = this.#context.textureLoader.load(image, {
-      filtering: parseImageFiltering(image.getAttribute(Filtering) ?? "") ?? undefined,
-      wrapping: { x: parseImageWrapping(image.getAttribute(WrappingX) ?? ""), y: parseImageWrapping(image.getAttribute(WrappingY) ?? "") },
-    }, fresh);
+    const texture = this.#context.textureLoader.load(image, this.#looks.get(image) ?? this.#read(image), fresh);
 
-    image.removeAttribute(ForceUpload);
+    if (fresh) {
+      image.removeAttribute(ForceUpload);
+    }
 
     const bound = { texture, slot: this.#images.size, width: image.width, height: image.height };
 
     this.#images.set(image, bound);
 
     return bound;
+  }
+
+  /**
+   * Reads off an image how it's to be drawn, just once, since asking the page about every picture of every batch adds up.
+   *
+   * @param image The image
+   * @returns How
+   */
+  #read(image: HTMLImageSource): ImageSourceOptions {
+    const { Filtering, WrappingX, WrappingY } = ImageSourceAttributeConstants;
+    const look = {
+      filtering: parseImageFiltering(image.getAttribute(Filtering) ?? "") ?? undefined,
+      wrapping: { x: parseImageWrapping(image.getAttribute(WrappingX) ?? ""), y: parseImageWrapping(image.getAttribute(WrappingY) ?? "") },
+    };
+
+    this.#looks.set(image, look);
+
+    return look;
   }
 }

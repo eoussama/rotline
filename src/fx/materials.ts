@@ -290,7 +290,10 @@ export function shaderMaterial(scene: Scene, shader: TShader, uniforms: UniformD
 
   giveRoom(material, ROOM[shader] ?? 0);
 
-  return material;
+  // The engine would look through the whole shader for these every time it draws with it.
+  const { isUsingScreenTexture, isUsingOriginalTexture } = material;
+
+  return Object.defineProperties(material, { isUsingScreenTexture: { value: isUsingScreenTexture }, isUsingOriginalTexture: { value: isUsingOriginalTexture } });
 }
 
 /**

@@ -218,7 +218,7 @@ export class World {
       this.#add(fragment);
     }
 
-    while (paintNextGround()) {
+    while (paintNextGround(true)) {
       // All of it now, before the run starts.
     }
   }

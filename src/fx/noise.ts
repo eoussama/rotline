@@ -2,7 +2,8 @@ import type { ImageSource } from "excalibur";
 
 import { ImageWrapping } from "excalibur";
 
-import { paintCanvas, paintedImage } from "../art/canvas";
+import { paintCanvas } from "../art/canvas";
+import { paintedImage } from "../art/painted-image";
 import { diceFor } from "../core/seed";
 
 
