@@ -143,7 +143,7 @@ import { countToday, playDay } from "../core/today";
 import { MOST_SEATS, Turn } from "../core/turn";
 import { add, circleTouchesBox, closestInBox, distance, length, normalize, offset, scale, sub, wayOf, ZERO } from "../core/vec";
 import { blastHarm, createMatch, temper, waveHarm } from "../core/versus";
-import { longSide, shortSide, viewScale } from "../core/view";
+import { longSide, shortSide, viewAround, viewScale } from "../core/view";
 import { weatherOf } from "../core/weather";
 import { t } from "../core/words";
 import { DEV } from "../dev";
@@ -1396,10 +1396,10 @@ export class GameScene extends Scene {
     // the zoom flip between two values on alternate frames.
     const screen = engine.screen.resolution;
     const base = viewScale(screen, SETTINGS.resolution);
-    const { grid, bounds } = this.#level.data;
+    const { target: town } = this.#bounds;
 
     // Zoomed out no farther than the town fills the screen, so its edge never shows.
-    this.#zoom.least = Math.max(SETTINGS.camera[this.#phase === "over" ? "look" : "zoom"].least, screen.width / (base * (bounds.right - bounds.left) * grid.tileSize), screen.height / (base * (bounds.bottom - bounds.top) * grid.tileSize));
+    this.#zoom.least = Math.max(SETTINGS.camera[isDefined(this.#lookedFrom) ? "look" : "zoom"].least, screen.width / (base * town.width), screen.height / (base * town.height));
     this.camera.zoom = base * Math.max(this.#zoom.least, this.#zoom.current * this.#stretch.share) * this.#feedback.zoom;
 
     const now = performance.now();
@@ -1542,7 +1542,7 @@ export class GameScene extends Scene {
     this.#own.view = this.camera.viewport;
 
     // Nor does it wait on that when it has a whole run's growth to catch up with.
-    if (this.#world.update(this.camera.viewport, this.#views, this.#company?.follows === true && !this.#company.ready ? "rushed" : this.#look.open ? "brisk" : "steady", real)) {
+    if (this.#world.update(this.camera.viewport, this.#views, this.#look.open ? "brisk" : this.#company?.follows === true && !this.#company.ready ? "rushed" : "steady", real)) {
       this.#fitCamera();
     }
 
@@ -5900,7 +5900,7 @@ export class GameScene extends Scene {
       warm: () => this.#cues.engineWarm(),
       off: () => this.#castOff(),
     });
-    this.#fitCamera();
+    this.#fitCamera(world);
 
     return world;
   }
@@ -6501,6 +6501,8 @@ export class GameScene extends Scene {
   #startOver(seat: Seat, tile: TTile = this.#level.data.playerSpawn): void {
     seat.arsenal.reset(seat.profile.stock);
     seat.player.reset(this.#level.data.grid, tile);
+    // The town grows from there, till they tell what they see of it.
+    seat.view = viewAround(seat.player.pos, this.camera.viewport);
     seat.stint = createStint();
     seat.inReach = null;
     seat.standing = UP;
@@ -6723,7 +6725,6 @@ export class GameScene extends Scene {
 
       if (profile) {
         seat.profile = profile;
-        seat.view = this.camera.viewport;
         this.#appear(seat);
       }
       else {
@@ -7063,8 +7064,13 @@ export class GameScene extends Scene {
    * Has the screen be where this device's player is at once, rather than travel there.
    */
   #findOwn(): void {
-    this.#rig.track(this.#own.player.pos, ZERO);
+    const { pos } = this.#own.player;
+
+    this.#rig.track(pos, ZERO);
     this.#rig.snap();
+    // The town grows by what's in view before the camera gets to follow, and not where it was left.
+    this.camera.pos = pos.clone();
+    this.camera.updateViewport();
   }
 
   /**
@@ -7127,11 +7133,13 @@ export class GameScene extends Scene {
 
   /**
    * Keeps the camera within the town as it stands.
+   *
+   * @param world The town
    */
-  #fitCamera(): void {
-    const { grid, bounds } = this.#level.data;
+  #fitCamera(world = this.#world): void {
+    const { left, top, right, bottom } = world.extent;
 
-    this.#bounds.target = new BoundingBox(bounds.left * grid.tileSize, bounds.top * grid.tileSize, bounds.right * grid.tileSize, bounds.bottom * grid.tileSize);
+    this.#bounds.target = new BoundingBox(left, top, right, bottom);
   }
 
   /**
@@ -7170,7 +7178,7 @@ export class GameScene extends Scene {
     this.#feedback.reset();
     this.#powerUps.reset();
     this.#begin();
-    this.#rig.snap();
+    this.#findOwn();
     this.#setPhase(engine, phase);
 
     if (phase === "playing") {

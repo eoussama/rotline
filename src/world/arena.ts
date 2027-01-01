@@ -2,6 +2,7 @@ import type { TNullable } from "@eoussama/core";
 import type { TPerkId } from "../content/perks";
 import type { TStock } from "../core/armory";
 import type { TTile } from "../core/grid";
+import type { TTileRect } from "../core/props";
 import type { TRandom } from "../core/random";
 import type { TDistrict } from "./districts";
 import type { TLandmark } from "./landmarks";
@@ -15,9 +16,10 @@ import { PERKS, TRAP_PERKS } from "../content/perks";
 import { VEHICLE_IDS } from "../content/vehicles";
 import { IDLE_PERKS } from "../content/versus";
 import { inStock } from "../core/armory";
+import { CELL_TILES } from "../core/grid";
 import { shuffled } from "../core/random";
 import { diceFor } from "../core/seed";
-import { beside, insideWorld, isLaid, keyOf, ringOf, WAY_LIST } from "./lattice";
+import { beside, insideWorld, isLaid, keyOf, nodeCell, ringOf, WAY_LIST } from "./lattice";
 
 
 
@@ -114,6 +116,20 @@ export function blockIn(arena: TArena, block: TBlock): "in" | "out" | "edge" {
   const corners = [block, beside(block, "east"), beside(block, "south"), beside(beside(block, "east"), "south")].filter(node => inArena(arena, node)).length;
 
   return corners === 4 ? "in" : corners === 0 ? "out" : "edge";
+}
+
+/**
+ * Finds the part of town that's built all the way round an arena, from the farthest crossings around it on one side to
+ * those on the other.
+ *
+ * @param arena The arena
+ * @returns It, in tiles
+ */
+export function arenaGround(arena: TArena): TTileRect {
+  const from = nodeCell({ x: arena.from.x - AROUND, y: arena.from.y - AROUND });
+  const to = nodeCell({ x: arena.to.x + AROUND, y: arena.to.y + AROUND });
+
+  return { left: from.x * CELL_TILES, top: from.y * CELL_TILES, right: (to.x + 1) * CELL_TILES, bottom: (to.y + 1) * CELL_TILES };
 }
 
 /**

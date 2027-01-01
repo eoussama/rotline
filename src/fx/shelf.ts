@@ -122,6 +122,15 @@ class Shelf {
   }
 
   /**
+   * Has the engine let go of its copy of a picture now, rather than once it hasn't been drawn for a minute.
+   *
+   * @param image The picture, on the shelf or not
+   */
+  forget(image: HTMLImageSource): void {
+    this.#context?.textureLoader.delete(image);
+  }
+
+  /**
    * Clears away all but some images.
    *
    * @param sources The images to keep, on the shelf or not

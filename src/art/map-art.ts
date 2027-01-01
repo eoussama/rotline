@@ -8,7 +8,7 @@ import type { TBox } from "../core/vec";
 import type { Stage } from "./stage";
 
 import { isDefined } from "@eoussama/core";
-import { Actor, Animation, AnimationStrategy, Canvas, vec } from "excalibur";
+import { Actor, Animation, AnimationStrategy, vec } from "excalibur";
 import { CELL_TILES } from "../core/grid";
 
 
@@ -21,6 +21,7 @@ import { PIECES, SOFT_PIECES } from "../world/pieces";
 import { paintCanvas } from "./canvas";
 import { depthAt, stand } from "./depth";
 import { paintGrit } from "./grit";
+import { GroundPicture, paintedAlready } from "./ground-picture";
 import { growGrass } from "./overgrowth";
 import { paintSea } from "./sea";
 import { SPIN_FRAMES } from "./spin";
@@ -58,21 +59,6 @@ const SKIRT = 1;
  */
 const FLOATING: ReadonlySet<string> = new Set(["buoy", "rowboat", "rowboat-sunk", "trawler", "trawler-sunk"]);
 const BOAT_PHASE = 190;
-
-/**
- * How many cells' painted ground is kept for later towns: enough for a town of a good size.
- */
-const PAINTED_KEPT = 96;
-
-/**
- * Cells' painted ground, by cell and piece, least recently used first.
- */
-const PAINTED = new Map<string, Canvas>();
-
-/**
- * Ground laid but not painted yet, in the order it was laid.
- */
-const UNPAINTED: Canvas[] = [];
 
 /**
  * Each street piece's pixels, by its index in the streets tileset, for those grass has grown on.
@@ -341,9 +327,17 @@ export interface TShownFragment {
  * @returns What was drawn
  */
 export function showFragment(stage: Stage, added: TAdded, tileSize: number): TShownFragment {
-  const actors: Actor[] = added.ground.map(ground => groundCell(ground, tileSize));
+  const actors: Actor[] = [];
   const standing: Actor[] = [];
   const props = new Map<number, TShownProp>();
+
+  for (const ground of added.ground) {
+    const painted = paintedGround(ground);
+
+    // Painted ahead of time, and again as it comes near once its picture had to go.
+    painted.want();
+    stage.add(groundCell(ground, painted, tileSize), false, () => painted.want());
+  }
 
   for (const prop of added.props) {
     const shown = showProp(prop, tileSize);
@@ -364,41 +358,24 @@ export function showFragment(stage: Stage, added: TAdded, tileSize: number): TSh
 }
 
 /**
- * Paints one cell's ground: its street piece, worn with grit seeded by the cell and overgrown as far
+ * Shows one cell's ground: its street piece, worn with grit seeded by the cell and overgrown as far
  * as the town has it, or the sea.
  *
  * @param ground The cell's ground
+ * @param painted Its picture
  * @param tileSize The game's tile size, in world units
  * @returns Its actor
  */
-function groundCell(ground: TGround, tileSize: number): Actor {
+function groundCell(ground: TGround, painted: GroundPicture, tileSize: number): Actor {
   const { cell } = ground;
   const { tile } = Art.streets;
   const scale = tileSize / tile;
   const corner = vec(cell.x * CELL_TILES * tileSize - SKIRT * scale, cell.y * CELL_TILES * tileSize - SKIRT * scale);
   const actor = new Actor({ pos: corner, anchor: vec(0, 0), z: GROUND_DEPTH, scale: vec(scale, scale) });
 
-  const painted = paintedGround(ground);
-
   actor.graphics.use(ground.piece === PIECES.sea ? new SeaSurface(painted, { ...cell, size: CELL_TILES * tile, tile }, SKIRT, ground.shores ?? []) : painted);
 
   return actor;
-}
-
-/**
- * Paints the ground of one more cell, of those laid but not painted yet. Any still waiting when it comes
- * into view is painted then.
- *
- * @returns Whether there was one to paint
- */
-export function paintNextGround(): boolean {
-  const ground = UNPAINTED.shift();
-
-  if (ground?.dirty) {
-    ground.rasterize();
-  }
-
-  return isDefined(ground);
 }
 
 /**
@@ -437,82 +414,60 @@ function piecePixels(piece: number): Uint8ClampedArray {
 }
 
 /**
- * Paints a cell's ground, or reuses it from an earlier town: the same ground on the same cell
- * always looks the same, so a new run's town repaints only what's new.
+ * Lays a cell's ground, to be painted, or reuses it from an earlier town, so a new run's town repaints only what's new.
  *
  * @param laid The cell's ground
  * @param laid.cell The cell
  * @param laid.piece The street piece, by its index in the streets tileset
  * @param laid.grass How overgrown its pavement is, at each corner
  * @param laid.shores The sides the sea on it laps against land
- * @returns The painted ground
+ * @returns The ground
  */
-function paintedGround({ cell, piece, grass, shores }: TGround): Canvas {
+function paintedGround({ cell, piece, grass, shores }: TGround): GroundPicture {
   const key = `${cell.x},${cell.y},${piece},${grass?.map(level => level.toFixed(2)).join(" ") ?? ""},${shores?.join(" ") ?? ""}`;
-  const kept = PAINTED.get(key);
+  const kept = paintedAlready(key);
 
   if (kept) {
-    // Most recently used last, so the oldest goes first.
-    PAINTED.delete(key);
-    PAINTED.set(key, kept);
-
     return kept;
   }
 
   const { image, tile } = Art.streets;
   const { x: sourceX, y: sourceY, size } = pieceBox(piece);
-  const ground = new Canvas({
-    width: size + SKIRT * 2,
-    height: size + SKIRT * 2,
-    cache: true,
-    draw: (context) => {
-      // The piece drawn a pixel off every way first, then over it in place: its edge pixels repeat
-      // out into the skirt.
-      for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [0, 0]] as const) {
-        context.drawImage(image, sourceX, sourceY, size, size, SKIRT + dx * SKIRT, SKIRT + dy * SKIRT, size, size);
-      }
 
-      if (grass) {
-        growGrass(context, { x: cell.x, y: cell.y, size, tile, piece, grass }, piecePixels(piece), SKIRT, SKIRT);
-      }
-
-      context.save();
-      context.translate(SKIRT, SKIRT);
-
-      if (piece === PIECES.sea) {
-        paintSea(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, shores ?? []);
-      }
-      else {
-        paintGrit(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, !SOFT_PIECES.has(piece));
-      }
-
-      context.restore();
-
-      // What was painted over the piece repeats out into the skirt too.
-      if (grass || piece === PIECES.sea) {
-        const { canvas } = context;
-        const far = SKIRT + size;
-
-        context.drawImage(canvas, SKIRT, SKIRT, size, 1, SKIRT, 0, size, SKIRT);
-        context.drawImage(canvas, SKIRT, far - 1, size, 1, SKIRT, far, size, SKIRT);
-        context.drawImage(canvas, SKIRT, 0, 1, far + SKIRT, 0, 0, SKIRT, far + SKIRT);
-        context.drawImage(canvas, far - 1, 0, 1, far + SKIRT, far, 0, SKIRT, far + SKIRT);
-      }
-    },
-  });
-
-  UNPAINTED.push(ground);
-  PAINTED.set(key, ground);
-
-  for (const oldest of PAINTED.keys()) {
-    if (PAINTED.size <= PAINTED_KEPT) {
-      break;
+  return new GroundPicture(key, size + SKIRT * 2, (context) => {
+    // The piece drawn a pixel off every way first, then over it in place: its edge pixels repeat
+    // out into the skirt.
+    for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [0, 0]] as const) {
+      context.drawImage(image, sourceX, sourceY, size, size, SKIRT + dx * SKIRT, SKIRT + dy * SKIRT, size, size);
     }
 
-    PAINTED.delete(oldest);
-  }
+    if (grass) {
+      growGrass(context, { x: cell.x, y: cell.y, size, tile, piece, grass }, piecePixels(piece), SKIRT, SKIRT);
+    }
 
-  return ground;
+    context.save();
+    context.translate(SKIRT, SKIRT);
+
+    if (piece === PIECES.sea) {
+      paintSea(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, shores ?? []);
+    }
+    else {
+      paintGrit(context, { x: cell.x, y: cell.y, size, tile }, GRIT_SEED, !SOFT_PIECES.has(piece));
+    }
+
+    context.restore();
+
+    // What was painted over the piece repeats out into the skirt too.
+    if (grass || piece === PIECES.sea) {
+      const { canvas } = context;
+      const far = SKIRT + size;
+
+      context.drawImage(canvas, SKIRT, SKIRT, size, 1, SKIRT, 0, size, SKIRT);
+      context.drawImage(canvas, SKIRT, far - 1, size, 1, SKIRT, far, size, SKIRT);
+      context.drawImage(canvas, SKIRT, 0, 1, far + SKIRT, 0, 0, SKIRT, far + SKIRT);
+      context.drawImage(canvas, far - 1, 0, 1, far + SKIRT, far, 0, SKIRT, far + SKIRT);
+    }
+  });
 }
 
 /**

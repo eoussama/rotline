@@ -15,7 +15,7 @@ import { regionOf } from "../src/core/level";
 import { propCatalog } from "../src/core/props";
 import { SETTINGS } from "../src/settings";
 import { Level } from "../src/systems/level";
-import { arenaNodes, arenasOf, AROUND, matchStock } from "../src/world/arena";
+import { arenaGround, arenaNodes, arenasOf, AROUND, matchStock } from "../src/world/arena";
 import { insideWorld, ringOf, WORLD_CELLS } from "../src/world/lattice";
 import { matchPlan, TownPlan } from "../src/world/plan";
 import { Streets } from "../src/world/streets";
@@ -96,6 +96,19 @@ describe("arenas", () => {
     // Enough places to come in at that no one can watch them all, and for zombies as well.
     expect(level.clearOf(plan.spots).filter(reached).length).toBeGreaterThanOrEqual(players * 8);
     expect(level.spawns.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(MATCHES)("has ground everywhere it can be looked at: seed %i for %i", (seed, players) => {
+    const plan = matchPlan(seed, catalog, STOCK, players, null);
+    const arena = plan.arena as TArena;
+    const growing = createLevel(SIZE, SIZE, SETTINGS.tileSize);
+    const laid = new Set([...plan.start(), ...arenaNodes(arena, AROUND).flatMap(node => plan.build(node))].flatMap(fragment => addFragment(growing, fragment, catalog).ground.map(({ cell }) => `${cell.x},${cell.y}`)));
+    const { left, top, right, bottom } = arenaGround(arena);
+    const across = (right - left) / CELL_TILES;
+    const cells = Array.from({ length: across * ((bottom - top) / CELL_TILES) }, (_, index) => `${left / CELL_TILES + (index % across)},${top / CELL_TILES + Math.floor(index / across)}`);
+
+    expect(cells.length).toBeGreaterThan(100);
+    expect(cells.filter(cell => !laid.has(cell))).toEqual([]);
   });
 
   it("holds nothing that has no use in a match", () => {

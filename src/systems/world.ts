@@ -21,15 +21,18 @@ import type { Level } from "./level";
 import type { TBoxListeners } from "./mystery-box";
 import type { TTrapListeners } from "./traps";
 
-import { paintNextGround, showFragment } from "../art/map-art";
+import { leaveUnpainted, paintNextGround } from "../art/ground-picture";
+import { showFragment } from "../art/map-art";
 import { Stage } from "../art/stage";
 import { inStock } from "../core/armory";
 import { addFragment, createLevel } from "../core/fragment";
 import { CELL_TILES } from "../core/grid";
 import { ledgerSection, sameValue } from "../core/ledger";
+import { inWorld } from "../core/props";
 import { SeeThrough } from "../fx/see-through";
 import { Art } from "../resources";
 import { SETTINGS } from "../settings";
+import { arenaGround } from "../world/arena";
 import { nodesNear, WORLD_CELLS } from "../world/lattice";
 import { matchPlan, TownPlan } from "../world/plan";
 import { Barrels } from "./barrels";
@@ -222,6 +225,20 @@ export class World {
    */
   get seed(): number {
     return this.#plan.seed;
+  }
+
+  /**
+   * How far the town goes as it stands, in world units. Around a match's arena that's only as far as it's built all the
+   * way round: past that it's ragged, and never grows.
+   *
+   * @returns The box it fills
+   */
+  get extent(): TBox {
+    const { bounds, grid: { tileSize } } = this.#level.data;
+    const { arena } = this.#plan;
+    const { left, top, right, bottom } = arena ? arenaGround(arena) : bounds;
+
+    return inWorld({ left: Math.max(left, bounds.left), top: Math.max(top, bounds.top), right: Math.min(right, bounds.right), bottom: Math.min(bottom, bounds.bottom) }, tileSize);
   }
 
   /**
@@ -484,5 +501,6 @@ export class World {
    */
   dispose(): void {
     this.#stage.clear();
+    leaveUnpainted();
   }
 }

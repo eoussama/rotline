@@ -49,6 +49,8 @@ export class Stage {
   readonly #homes = new Map<Actor, readonly number[]>();
   /** Actors kept in the scene wherever they are, such as the box's sign, which moves with the box */
   readonly #pinned = new Set<Actor>();
+  /** What those that have to get ready for it do as they come into the scene */
+  readonly #entering = new Map<Actor, () => void>();
   /** The chunks in the scene */
   readonly #shown = new Set<number>();
   /** The chunks the camera last wanted, so the stage only changes when they do */
@@ -72,12 +74,17 @@ export class Stage {
    * @param actor The actor
    * @param pinned Whether it stays in the scene wherever it goes, for an actor that moves about
    * the town on its own, such as the box's sign
+   * @param entering What it does each time it comes into the scene, a little before it's seen
    * @returns The actor
    */
-  add<T extends Actor>(actor: T, pinned = false): T {
+  add<T extends Actor>(actor: T, pinned = false, entering?: () => void): T {
     // The town never moves by velocity: asleep, the engine skips moving its actors each frame,
     // while carrying and the box still place them by hand.
     actor.body.sleep();
+
+    if (entering) {
+      this.#entering.set(actor, entering);
+    }
 
     if (pinned) {
       this.#pinned.add(actor);
@@ -104,6 +111,7 @@ export class Stage {
     this.#unfile(actor);
     this.#pinned.delete(actor);
     this.#fading.delete(actor);
+    this.#entering.delete(actor);
     this.#leave(actor);
   }
 
@@ -177,6 +185,7 @@ export class Stage {
     this.#homes.clear();
     this.#pinned.clear();
     this.#fading.clear();
+    this.#entering.clear();
     this.#shown.clear();
     this.#wanted = null;
   }
@@ -274,6 +283,7 @@ export class Stage {
    */
   #enter(actor: Actor): void {
     if (!inScene(actor)) {
+      this.#entering.get(actor)?.();
       this.scene.add(actor);
     }
   }

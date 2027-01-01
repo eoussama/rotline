@@ -58,6 +58,19 @@ export function longSide(view: TViewSize): number {
 }
 
 /**
+ * Lays a view over the world with something in its middle.
+ *
+ * @param at What's in its middle
+ * @param view How much of the world it shows
+ * @returns What it shows
+ */
+export function viewAround(at: TVec, view: TViewSize): TBox {
+  const { width, height } = view;
+
+  return { left: at.x - width / 2, top: at.y - height / 2, right: at.x + width / 2, bottom: at.y + height / 2 };
+}
+
+/**
  * A thing out in the world as marked on the screen: where its mark goes, and which way the thing itself
  * lies from there, or `null` when the mark is right on it.
  */

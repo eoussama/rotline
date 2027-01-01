@@ -89,6 +89,23 @@ describe("stage", () => {
     expect(held.has(stage.add(actorAt(4000, 20)))).toBe(false);
   });
 
+  it("has what needs to get ready each time it comes into the scene", () => {
+    const { scene } = fakeScene();
+    const stage = new Stage(scene, CHUNK);
+    let times = 0;
+
+    stage.add(actorAt(50, 50), false, () => times++);
+    expect(times).toBe(0);
+    stage.update(viewAt(50, 50), 0);
+    expect(times).toBe(1);
+    stage.update(viewAt(5000, 50), 0);
+    stage.update(viewAt(50, 50), 0);
+    expect(times).toBe(2);
+    stage.clear();
+    stage.update(viewAt(50, 50), 0);
+    expect(times).toBe(2);
+  });
+
   it("fades in what's added over some real time, up to as much as there is of it", () => {
     const { scene } = fakeScene();
     const stage = new Stage(scene, CHUNK);
